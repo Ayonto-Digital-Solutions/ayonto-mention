@@ -100,6 +100,53 @@ TEXT_RELATIONSHIPS = [
     ("user_ayonto_text", "ayonto_Text", "SystemUser"),
 ]
 
+#: What every relationship of the export says about cascading, and the two
+#: things a business unit and the organization say differently.
+NO_CASCADE = {
+    "CascadeAssign": "NoCascade",
+    "CascadeDelete": "NoCascade",
+    "CascadeArchive": "NoCascade",
+    "CascadeReparent": "NoCascade",
+    "CascadeShare": "NoCascade",
+    "CascadeUnshare": "NoCascade",
+}
+
+
+def pointing_column(name: str) -> str:
+    """The column an ownership relationship of that name points through."""
+    for mark, column in (
+        ("business_unit_", "OwningBusinessUnit"),
+        ("_createdby", "CreatedBy"),
+        ("_modifiedby", "ModifiedBy"),
+        ("owner_", "OwnerId"),
+        ("team_", "OwningTeam"),
+        ("user_", "OwningUser"),
+        ("organization_", "OrganizationId"),
+    ):
+        if name.startswith(mark) or name.endswith(mark):
+            return column
+    return "ayonto_Other"
+
+
+def relationship_xml(name: str, referencing: str, referenced: str, column=None, cascades=None) -> str:
+    """One relationship. `column` and `cascades` default to what the export has."""
+    said = dict(NO_CASCADE)
+    if referenced in ("BusinessUnit", "Organization"):
+        said.update(CascadeDelete="Restrict", CascadeArchive="Restrict")
+    said.update(cascades or {})
+    lines = "".join(
+        f"    <{tag}>{value}</{tag}>\n" for tag, value in said.items() if value is not None
+    )
+    return (
+        f'  <EntityRelationship Name="{name}">\n'
+        f"    <ReferencingEntityName>{referencing}</ReferencingEntityName>\n"
+        f"    <ReferencedEntityName>{referenced}</ReferencedEntityName>\n"
+        f"{lines}"
+        f"    <ReferencingAttributeName>{column or pointing_column(name)}</ReferencingAttributeName>\n"
+        "  </EntityRelationship>"
+    )
+
+
 USER_ROLE = "bb22315f-fe5a-4ee5-90f6-d91aeea0f538"
 ADMIN_ROLE = "64eda698-44d8-4824-a3c6-385537511d81"
 
@@ -120,21 +167,66 @@ def contract_roles() -> list[dict]:
 
 
 def role_xml(role: dict) -> str:
+    """A role file. A test may leave a level out, or put XML in three places.
+
+    `level` None writes a privilege without one. `attributes` goes into the
+    role's start tag, `inside` next to the privileges and `after` behind them.
+    """
     privileges = "\n".join(
-        f'    <RolePrivilege name="{name}" level="{level}" />'
+        f'    <RolePrivilege name="{name}" />'
+        if level is None
+        else f'    <RolePrivilege name="{name}" level="{level}" />'
         for name, level in role["privileges"].items()
     )
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
-        f'<Role id="{{{role["id"]}}}" name="{role["name"]}" isinherited="1">\n'
+        f'<Role id="{{{role["id"]}}}" name="{role["name"]}" '
+        f'isinherited="{role.get("isinherited", "1")}"{role.get("attributes", "")}>\n'
+        "  <IsCustomizable>1</IsCustomizable>\n"
         "  <RolePrivileges>\n"
         f"{privileges}\n"
+        f'{role.get("inside", "")}'
         "  </RolePrivileges>\n"
+        f'{role.get("after", "")}'
         "</Role>\n"
     )
 
 
-def text_attribute_xml(column: dict, contract: dict, audited: bool) -> str:
+#: The columns Dataverse gives a user-owned table, with the types the export has.
+SYSTEM_COLUMNS = [
+    ("CreatedBy", "lookup"),
+    ("CreatedOn", "datetime"),
+    ("CreatedOnBehalfBy", "lookup"),
+    ("ImportSequenceNumber", "int"),
+    ("ModifiedBy", "lookup"),
+    ("ModifiedOn", "datetime"),
+    ("ModifiedOnBehalfBy", "lookup"),
+    ("OverriddenCreatedOn", "datetime"),
+    ("OwnerId", "owner"),
+    ("OwningBusinessUnit", "lookup"),
+    ("OwningTeam", "lookup"),
+    ("OwningUser", "lookup"),
+    ("statecode", "state"),
+    ("statuscode", "status"),
+    ("TimeZoneRuleVersionNumber", "int"),
+    ("UTCConversionTimeZoneCode", "int"),
+]
+
+
+def audit_flag(value: str | None) -> list[str]:
+    """The line that says whether a column is audited; None leaves it unsaid."""
+    return [] if value is None else [f"        <IsAuditEnabled>{value}</IsAuditEnabled>"]
+
+
+def system_attribute_xml(name: str, kind: str, audit: str | None = "0") -> str:
+    parts = [f'      <attribute PhysicalName="{name}">', f"        <Type>{kind}</Type>"]
+    parts.append("        <IsCustomField>0</IsCustomField>")
+    parts.extend(audit_flag(audit))
+    parts.append("      </attribute>")
+    return "\n".join(parts)
+
+
+def text_attribute_xml(column: dict, contract: dict, audit: str | None = "0") -> str:
     """One column of the tool table, with everything the checker reads of it."""
     kind = column["type"]
     parts = [f'      <attribute PhysicalName="{column["schemaName"]}">', f"        <Type>{kind}</Type>"]
@@ -152,7 +244,17 @@ def text_attribute_xml(column: dict, contract: dict, audited: bool) -> str:
     else:
         parts.append(f'        <RequiredLevel>{"required" if column["required"] else "none"}</RequiredLevel>')
         parts.append("        <IsCustomField>1</IsCustomField>")
-        parts.append(f'        <IsAuditEnabled>{"1" if audited else "0"}</IsAuditEnabled>')
+    parts.extend(audit_flag(audit))
+    if kind == "bit":
+        parts.append(f'        <AppDefaultValue>{"1" if column.get("default") else "0"}</AppDefaultValue>')
+        parts.append(f'        <optionset Name="ayonto_text_{column["logicalName"]}">')
+        parts.append("          <options>")
+        for value, label in ((1, "Yes"), (0, "No")):
+            parts.append(f'            <option value="{value}">')
+            parts.append(f'              <labels><label description="{label}" languagecode="1033" /></labels>')
+            parts.append("            </option>")
+        parts.append("          </options>")
+        parts.append("        </optionset>")
     if kind == "picklist":
         parts.append(f'        <optionset Name="ayonto_text_{column["logicalName"]}">')
         parts.append("          <options>")
@@ -169,15 +271,38 @@ def text_attribute_xml(column: dict, contract: dict, audited: bool) -> str:
 def text_entity_xml(
     contract: dict,
     *,
-    ownership: str = "UserOwned",
+    # None leaves the element out, for every switch that takes one.
+    ownership: str | None = "UserOwned",
     views: list[str] | None = None,
-    table_audited: bool = False,
-    audited_column: str | None = None,
+    table_audit: str | None = "0",
+    retrieve_audit: str | None = "0",
+    retrieve_multiple_audit: str | None = "0",
+    # Column name to what its audit flag says; None leaves the flag out. Works
+    # for the product's columns, the primary key and the platform's columns.
+    column_audit: dict[str, str | None] | None = None,
+    system_columns: list[tuple[str, str]] | None = None,
     extra_attributes: str = "",
 ) -> str:
+    said = column_audit or {}
     attributes = "\n".join(
-        text_attribute_xml(column, contract, audited=column["schemaName"] == audited_column)
-        for column in contract["columns"]
+        [
+            text_attribute_xml(column, contract, said.get(column["schemaName"], "0"))
+            for column in contract["columns"]
+        ]
+        + [
+            system_attribute_xml(name, kind, said.get(name, "0"))
+            for name, kind in (system_columns if system_columns is not None else SYSTEM_COLUMNS)
+        ]
+    )
+    switches = "".join(
+        f"      <{tag}>{value}</{tag}>\n"
+        for tag, value in (
+            ("OwnershipTypeMask", ownership),
+            ("IsAuditEnabled", table_audit),
+            ("IsRetrieveAuditEnabled", retrieve_audit),
+            ("IsRetrieveMultipleAuditEnabled", retrieve_multiple_audit),
+        )
+        if value is not None
     )
     declared = "\n".join(
         entity_key_xml(key["logicalName"], key["columns"]) for key in contract["keys"]
@@ -197,8 +322,7 @@ def text_entity_xml(
         "  <EntityInfo>\n"
         '    <entity Name="ayonto_Text">\n'
         "      <EntitySetName>ayonto_texts</EntitySetName>\n"
-        f"      <OwnershipTypeMask>{ownership}</OwnershipTypeMask>\n"
-        f'      <IsAuditEnabled>{"1" if table_audited else "0"}</IsAuditEnabled>\n'
+        f"{switches}"
         f"{attributes}\n"
         f"{extra_attributes}"
         f"{keys}"
@@ -295,14 +419,20 @@ def build_source(
     ledger_entity_set: str = "ayonto_mentionevents",
     ledger_keys: list[tuple[str, list[str]]] | None = None,
     legacy_keys: list[tuple[str, list[str]]] | None = None,
-    extra_relationships: list[tuple[str, str, str]] | None = None,
+    # A relationship is (name, table it is declared on, table it points at),
+    # optionally followed by the column it points through and by cascade values
+    # that differ from the export's.
+    legacy_relationships: list[tuple] | None = None,
+    extra_relationships: list[tuple] | None = None,
     extra_folders: dict[str, str] | None = None,
     with_text: bool = True,
+    # Whether Solution.xml declares the tool table; by default, whether it is there.
+    declare_text: bool | None = None,
     # The contract the tool table's fixture is built from. Hand in a falsified
     # copy to get a table source that drifted from the real one.
     text_contract: dict | None = None,
     text_options: dict | None = None,
-    text_relationships: list[tuple[str, str, str]] | None = None,
+    text_relationships: list[tuple] | None = None,
     roles: list[dict] | None = None,
     # The identifiers Solution.xml declares as roles; by default those of `roles`.
     role_components: list[str] | None = None,
@@ -345,8 +475,9 @@ def build_source(
             encoding="utf-8",
         )
 
-    if with_text:
+    if with_text if declare_text is None else declare_text:
         tables.append(("ayonto_Text", "ayonto_text"))
+    if with_text:
         text = src / "Entities" / "ayonto_Text"
         text.mkdir()
         (text / "Entity.xml").write_text(
@@ -401,17 +532,11 @@ def build_source(
     )
 
     relationships = (
-        LEGACY_RELATIONSHIPS
+        (legacy_relationships if legacy_relationships is not None else LEGACY_RELATIONSHIPS)
         + (text_relationships if text_relationships is not None else TEXT_RELATIONSHIPS)
         + (extra_relationships or [])
     )
-    nodes = "\n".join(
-        f'  <EntityRelationship Name="{name}">\n'
-        f"    <ReferencingEntityName>{referencing}</ReferencingEntityName>\n"
-        f"    <ReferencedEntityName>{referenced}</ReferencedEntityName>\n"
-        "  </EntityRelationship>"
-        for name, referencing, referenced in relationships
-    )
+    nodes = "\n".join(relationship_xml(*relationship) for relationship in relationships)
     (src / "Other" / "Relationships.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         f"<EntityRelationships>\n{nodes}\n</EntityRelationships>\n",
@@ -699,7 +824,17 @@ class ToolTableTests(unittest.TestCase):
             self.assertIn(table, said)
 
     def test_rejects_the_table_being_absent(self) -> None:
-        self.refused("ayonto_text", with_text=False, text_relationships=[])
+        # Declared in Solution.xml, and no folder to pack it from.
+        self.refused(
+            "src/Entities has no ayonto_Text folder",
+            with_text=False,
+            declare_text=True,
+            text_relationships=[],
+        )
+
+    def test_rejects_the_table_not_being_declared(self) -> None:
+        # The folder is there and would be packed into nothing.
+        self.refused('declares no <RootComponent type="1"> for \'ayonto_text\'', declare_text=False)
 
     # -- ownership and auditing ---------------------------------------------
 
@@ -707,13 +842,81 @@ class ToolTableTests(unittest.TestCase):
         # Then there are no "own rows", and whoever may read reads every row.
         self.refused("OwnershipTypeMask", "UserOwned", text_options={"ownership": "OrgOwned"})
 
+    def test_rejects_a_table_that_does_not_say_who_owns_its_rows(self) -> None:
+        self.refused("OwnershipTypeMask is None", text_options={"ownership": None})
+
     def test_rejects_an_audited_table(self) -> None:
-        self.refused("the table is audited", text_options={"table_audited": True})
+        self.refused("the table is audited", text_options={"table_audit": "1"})
+
+    def test_rejects_a_table_that_does_not_say_whether_it_is_audited(self) -> None:
+        self.refused("the table is audited", text_options={"table_audit": None})
+
+    def test_rejects_a_table_that_logs_who_read_a_row(self) -> None:
+        for switch, option in (
+            ("IsRetrieveAuditEnabled", "retrieve_audit"),
+            ("IsRetrieveMultipleAuditEnabled", "retrieve_multiple_audit"),
+        ):
+            for value in ("1", None):
+                with self.subTest(switch=switch, value=value), tempfile.TemporaryDirectory() as directory:
+                    code, said = run(build_source(Path(directory), text_options={option: value}))
+                    self.assertEqual(code, 1, said)
+                    self.assertIn(f"{switch} is {value!r}", said)
 
     def test_rejects_an_audited_column(self) -> None:
         self.refused(
-            "ayonto_Markdown: is audited", text_options={"audited_column": "ayonto_Markdown"}
+            "['ayonto_Markdown'] are audited",
+            text_options={"column_audit": {"ayonto_Markdown": "1"}},
         )
+
+    def test_rejects_a_column_that_does_not_say_whether_it_is_audited(self) -> None:
+        self.refused(
+            "['ayonto_Markdown'] are audited",
+            text_options={"column_audit": {"ayonto_Markdown": None}},
+        )
+
+    def test_rejects_an_audited_column_of_the_platform(self) -> None:
+        # The export audits the owner and the state. On the day somebody
+        # switches the table's auditing on, that would log who owned what.
+        self.refused(
+            "['OwnerId', 'statecode'] are audited",
+            text_options={"column_audit": {"OwnerId": "1", "statecode": "1"}},
+        )
+
+    def test_rejects_an_audited_primary_key(self) -> None:
+        self.refused(
+            "['ayonto_TextId'] are audited", text_options={"column_audit": {"ayonto_TextId": "1"}}
+        )
+
+    # -- the columns that are not the product's own --------------------------
+
+    def test_rejects_a_column_passed_off_as_the_platform_s(self) -> None:
+        # Marked as not custom, it is no column of the contract, no lookup and
+        # not audited as far as the other rules can tell.
+        hidden = (
+            '      <attribute PhysicalName="ayonto_HostAccount">\n'
+            "        <Type>lookup</Type>\n"
+            "        <IsCustomField>0</IsCustomField>\n"
+            "        <IsAuditEnabled>0</IsAuditEnabled>\n"
+            "      </attribute>\n"
+        )
+        self.refused(
+            "not the product's own drifted",
+            "unexpected ['ayonto_HostAccount']",
+            text_options={"extra_attributes": hidden},
+        )
+
+    def test_rejects_a_column_that_does_not_say_whose_it_is(self) -> None:
+        unsaid = (
+            '      <attribute PhysicalName="ayonto_Loose">\n'
+            "        <Type>nvarchar</Type>\n"
+            "        <IsAuditEnabled>0</IsAuditEnabled>\n"
+            "      </attribute>\n"
+        )
+        self.refused("unexpected ['ayonto_Loose']", text_options={"extra_attributes": unsaid})
+
+    def test_rejects_a_missing_ownership_column(self) -> None:
+        kept = [entry for entry in SYSTEM_COLUMNS if entry[0] != "OwningTeam"]
+        self.refused("missing ['OwningTeam']", text_options={"system_columns": kept})
 
     # -- the columns --------------------------------------------------------
 
@@ -766,16 +969,30 @@ class ToolTableTests(unittest.TestCase):
 
     def test_rejects_a_lookup(self) -> None:
         # What the table refers to, it names as text. A lookup would put a
-        # relationship into a host table or onto systemuser.
-        lookup = (
-            '      <attribute PhysicalName="ayonto_Recipient">\n'
-            "        <Type>lookup</Type>\n"
-            "        <RequiredLevel>none</RequiredLevel>\n"
-            "        <IsCustomField>1</IsCustomField>\n"
-            "        <IsAuditEnabled>0</IsAuditEnabled>\n"
-            "      </attribute>\n"
-        )
-        self.refused("ayonto_Recipient", text_options={"extra_attributes": lookup})
+        # relationship into a host table or onto systemuser. The column is one
+        # the contract has, so that it is the lookup rule that speaks and not
+        # the rule about columns nobody asked for.
+        def change(contract: dict) -> None:
+            column(contract, "ayonto_RecipientUserId")["type"] = "lookup"
+
+        self.drifted(change, "ayonto_RecipientUserId: is a lookup")
+
+    def test_rejects_a_two_option_column_with_another_default(self) -> None:
+        def change(contract: dict) -> None:
+            column(contract, "ayonto_EpisodeOpen")["default"] = True
+
+        self.drifted(change, "ayonto_EpisodeOpen: default '1', expected 0")
+
+    def test_rejects_a_two_option_column_whose_values_were_swapped(self) -> None:
+        root = build_source(self.root)
+        entity = root / "src" / "Entities" / "ayonto_Text" / "Entity.xml"
+        text = entity.read_text(encoding="utf-8")
+        self.assertEqual(1, text.count('description="Yes"'))
+        text = text.replace('description="Yes"', 'description="Maybe"')
+        entity.write_text(text.replace('description="No"', 'description="Yes"'), encoding="utf-8")
+        code, said = run(root)
+        self.assertEqual(code, 1, said)
+        self.assertIn("ayonto_EpisodeOpen: the choice values drifted", said)
 
     # -- the choices --------------------------------------------------------
 
@@ -850,6 +1067,74 @@ class ToolTableTests(unittest.TestCase):
 
     def test_rejects_a_relationship_declared_twice(self) -> None:
         self.refused("declared twice", extra_relationships=[TEXT_RELATIONSHIPS[0]])
+
+    def test_rejects_an_ownership_relationship_that_moved_to_another_table(self) -> None:
+        # Its name is still there, so a comparison of names would be content.
+        moved = [
+            (name, "ayonto_MentionEvent" if name == "owner_ayonto_text" else table, target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused(
+            "ayonto_text: relationships drifted", "missing ['owner_ayonto_text']", text_relationships=moved
+        )
+
+    def test_rejects_a_legacy_relationship_that_points_at_another_table_of_ours(self) -> None:
+        moved = [
+            (name, table, "ayonto_Text" if name == "user_ayonto_mention" else target)
+            for name, table, target in LEGACY_RELATIONSHIPS
+        ]
+        self.refused(
+            "relationship 'user_ayonto_mention' points at 'ayonto_text'", legacy_relationships=moved
+        )
+
+    def test_rejects_an_ownership_relationship_that_points_somewhere_else(self) -> None:
+        moved = [
+            (name, table, "Team" if name == "user_ayonto_text" else target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused(
+            "relationship 'user_ayonto_text' points at 'team' through 'owninguser'",
+            "expected 'systemuser' through 'owninguser'",
+            text_relationships=moved,
+        )
+
+    def test_rejects_an_ownership_relationship_through_another_column(self) -> None:
+        moved = [
+            (name, table, target, "ayonto_ActorUserId") if name == "owner_ayonto_text" else (name, table, target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused("through 'ayonto_actoruserid'", "expected 'owner' through 'ownerid'", text_relationships=moved)
+
+    def test_rejects_an_ownership_relationship_that_cascades(self) -> None:
+        # Sharing a user record would then share every row that user owns.
+        for tag, value in (
+            ("CascadeShare", "Cascade"),
+            ("CascadeAssign", "Cascade"),
+            ("CascadeDelete", "Cascade"),
+            ("CascadeReparent", "Restrict"),
+        ):
+            with self.subTest(tag=tag), tempfile.TemporaryDirectory() as directory:
+                changed = [
+                    (name, table, target, None, {tag: value}) if name == "user_ayonto_text" else (name, table, target)
+                    for name, table, target in TEXT_RELATIONSHIPS
+                ]
+                code, said = run(build_source(Path(directory), text_relationships=changed))
+                self.assertEqual(code, 1, said)
+                self.assertIn("relationship 'user_ayonto_text' cascades", said)
+                self.assertIn(f"{tag}={value}", said)
+
+    def test_rejects_an_ownership_relationship_that_does_not_say_what_it_cascades(self) -> None:
+        changed = [
+            (name, table, target, None, {"CascadeShare": None}) if name == "team_ayonto_text" else (name, table, target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused("does not say ['CascadeShare']", text_relationships=changed)
+
+    def test_accepts_a_business_unit_that_cannot_be_deleted_under_its_rows(self) -> None:
+        # What the export says, and the fixture with it: Restrict moves no row.
+        self.assertIn("<CascadeDelete>Restrict</CascadeDelete>", relationship_xml(*TEXT_RELATIONSHIPS[0]))
+        code, said = run(build_source(self.root))
+        self.assertEqual(code, 0, said)
 
 
 class RoleTests(unittest.TestCase):
@@ -936,6 +1221,43 @@ class RoleTests(unittest.TestCase):
             "99999999-2222-4333-8444-555555555555",
             role_components=[USER_ROLE, ADMIN_ROLE, "99999999-2222-4333-8444-555555555555"],
         )
+
+    def test_rejects_a_privilege_that_does_not_say_how_far_it_reaches(self) -> None:
+        self.role(USER_ROLE)["privileges"]["prvReadayonto_Text"] = None
+        self.refused("a privilege carries ['name']")
+
+    def test_rejects_a_role_for_teams_only(self) -> None:
+        self.role(USER_ROLE)["isinherited"] = "0"
+        self.refused("isinherited is '0'", "own rows")
+
+    def test_rejects_a_role_with_something_else_on_it(self) -> None:
+        self.role(USER_ROLE)["attributes"] = ' businessunitid="{0}"'
+        self.refused("carries the attributes", "businessunitid")
+
+    def test_rejects_a_privilege_where_none_is_read(self) -> None:
+        # Each of these is a privilege the checker would not have looked at.
+        nested = '    <Role><RolePrivileges><RolePrivilege name="prvReadayonto_Text" level="Global" /></RolePrivileges></Role>\n'
+        wrapped = '    <Extra><RolePrivilege name="prvReadayonto_Text" level="Global" /></Extra>\n'
+        second = '  <RolePrivileges><RolePrivilege name="prvReadayonto_Text" level="Global" /></RolePrivileges>\n'
+        loose = '  <RolePrivilege name="prvReadayonto_Text" level="Global" />\n'
+        for place, extra, expected in (
+            ("inside", nested, "where no privilege is read"),
+            ("inside", wrapped, "where no privilege is read"),
+            ("after", second, "carries 2 <RolePrivileges>"),
+            ("after", loose, "carries ['RolePrivilege']"),
+        ):
+            with self.subTest(expected=expected, extra=extra), tempfile.TemporaryDirectory() as directory:
+                roles = contract_roles()
+                roles[0][place] = extra
+                code, said = run(build_source(Path(directory), roles=roles))
+                self.assertEqual(code, 1, said)
+                self.assertIn(expected, said)
+
+    def test_rejects_a_privilege_with_something_inside_it(self) -> None:
+        self.role(USER_ROLE)["inside"] = (
+            '    <RolePrivilege name="prvAppendayonto_Text" level="Basic"><Depth>Global</Depth></RolePrivilege>\n'
+        )
+        self.refused("1 child(ren)")
 
     def test_rejects_a_role_written_into_customizations(self) -> None:
         self.refused(

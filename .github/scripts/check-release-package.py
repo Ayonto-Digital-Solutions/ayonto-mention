@@ -139,9 +139,73 @@ class PackagedTable(NamedTuple):
     no_lookups: bool = False
     #: True where neither the table nor any of its columns may be audited.
     never_audited: bool = False
-    #: The relationships the packaged table must carry, exactly. Empty means only
-    #: the generic rules are asked of it.
-    relationships: frozenset[str] = frozenset()
+    #: The relationships the packaged table must carry, exactly: each by name,
+    #: with the table it points at and the column that points, both lowercase.
+    #: Empty means only the generic rules are asked of it.
+    relationships: dict[str, tuple[str, str]] = {}
+    #: The columns that are not the product's own, exactly, or None where they
+    #: are not asserted. Without this a column marked as the platform's would be
+    #: counted by nothing: not as a column, not as a lookup, not as audited.
+    system_columns: frozenset[str] | None = None
+
+
+#: The columns Dataverse gives every user-owned table. The primary key is not
+#: among them: it is named after the table and stated with the table's columns.
+USER_OWNED_SYSTEM_COLUMNS = frozenset(
+    {
+        "CreatedBy",
+        "CreatedOn",
+        "CreatedOnBehalfBy",
+        "ImportSequenceNumber",
+        "ModifiedBy",
+        "ModifiedOn",
+        "ModifiedOnBehalfBy",
+        "OverriddenCreatedOn",
+        "OwnerId",
+        "OwningBusinessUnit",
+        "OwningTeam",
+        "OwningUser",
+        "statecode",
+        "statuscode",
+        "TimeZoneRuleVersionNumber",
+        "UTCConversionTimeZoneCode",
+    }
+)
+
+
+def ownership_relationships(logical: str) -> dict[str, tuple[str, str]]:
+    """The six relationships Dataverse gives a user-owned table.
+
+    By name, each with the platform table it points at and the column of ours
+    that points. Stated rather than read from the package: a relationship that
+    kept its name and points somewhere else is the mistake this is here for.
+    """
+    return {
+        f"business_unit_{logical}": ("businessunit", "owningbusinessunit"),
+        f"lk_{logical}_createdby": ("systemuser", "createdby"),
+        f"lk_{logical}_modifiedby": ("systemuser", "modifiedby"),
+        f"owner_{logical}": ("owner", "ownerid"),
+        f"team_{logical}": ("team", "owningteam"),
+        f"user_{logical}": ("systemuser", "owninguser"),
+    }
+
+
+#: What an ownership relationship may do when the user, team or business unit it
+#: points at is assigned, reparented, shared, deleted or archived: nothing, or —
+#: for deleting and archiving — refuse while rows of ours still point there, which
+#: is what the export says about a business unit. Every other value would move a
+#: row of ours, hand it to whoever somebody is shared with, or delete it along.
+ALLOWED_CASCADES = {
+    "CascadeAssign": frozenset({"NoCascade"}),
+    "CascadeReparent": frozenset({"NoCascade"}),
+    "CascadeShare": frozenset({"NoCascade"}),
+    "CascadeUnshare": frozenset({"NoCascade"}),
+    "CascadeDelete": frozenset({"NoCascade", "Restrict"}),
+    "CascadeArchive": frozenset({"NoCascade", "Restrict"}),
+}
+#: The ones every relationship has to state. Archiving is newer than the rest and
+#: is checked where it is stated.
+REQUIRED_CASCADES = frozenset(ALLOWED_CASCADES) - {"CascadeArchive"}
 
 
 LEGACY_TABLE = PackagedTable(
@@ -179,6 +243,8 @@ LEGACY_TABLE = PackagedTable(
     alternate_keys={},
     required=True,
     forbidden_substrings=(),
+    # The six it was exported with, each still pointing where it pointed.
+    relationships=ownership_relationships("ayonto_mention"),
 )
 
 LEDGER_TABLE = PackagedTable(
@@ -305,16 +371,8 @@ TEXT_TABLE = PackagedTable(
     forbidden_substrings=(),
     no_lookups=True,
     never_audited=True,
-    relationships=frozenset(
-        {
-            "business_unit_ayonto_text",
-            "lk_ayonto_text_createdby",
-            "lk_ayonto_text_modifiedby",
-            "owner_ayonto_text",
-            "team_ayonto_text",
-            "user_ayonto_text",
-        }
-    ),
+    relationships=ownership_relationships("ayonto_text"),
+    system_columns=USER_OWNED_SYSTEM_COLUMNS,
 )
 
 EXPECTED_TABLES = (LEGACY_TABLE, LEDGER_TABLE, TEXT_TABLE)
@@ -332,6 +390,16 @@ class PackagedRole(NamedTuple):
 #: rows. Anything deeper would let the holder read other people's rows, and the
 #: rows hold copies of business text and other people's requests.
 OWN_ROWS = "Basic"
+
+#: What a packaged role holds, and nothing else. Only what is listed here is
+#: read, so anything that is not listed is refused rather than passed over: a
+#: privilege in a place this file does not look would be one nobody checked.
+ROLE_ATTRIBUTES = frozenset({"id", "name", "isinherited"})
+ROLE_CHILDREN = frozenset({"IsCustomizable", "RolePrivileges"})
+PRIVILEGE_ATTRIBUTES = frozenset({"name", "level"})
+#: "Direct user (Basic) access level and team privileges". With the other value
+#: a user who holds the role through a team would not reach their own rows.
+ROLE_INHERITED = "1"
 
 #: The two roles the package installs, down to each privilege. Stated here and in
 #: the source checker, and held against the data contract by a test: a privilege
@@ -380,6 +448,13 @@ EXPECTED_ROLES = (
 #: Flip this to True in the same change that makes `check_plugin` insist on the
 #: guard's assembly. Until then, taking the roles out of `Solution.xml` and the
 #: contract is the other deliberate way to cut a release.
+#:
+#: The switch cannot be flipped on its own. While `PLUGIN_ASSEMBLY_REQUIRED` is
+#: False, `check_plugin` refuses every package that carries a plug-in, so a True
+#: here would be a claim about something the package cannot contain;
+#: `check_text_guard` refuses that combination. And once both are True, the
+#: change that flips them has to make `check_plugin` look for the guard's steps
+#: on Create and Update of `ayonto_text`, not only for the assembly.
 TEXT_GUARD_PACKAGED = False
 
 #: The privilege that makes the guard necessary.
@@ -567,7 +642,13 @@ def check_tables(root: ElementTree.Element) -> None:
     catch, and from v1.1.0 that failure has a direction it did not have before.
     """
     entities = root.findall("Entities/Entity")
-    packaged = {entity.findtext("Name") or "": entity for entity in entities}
+    # Counted before anything is looked up by name: of two tables with one name
+    # only the last would be checked, and the other would be imported unseen.
+    names = [entity.findtext("Name") or "" for entity in entities]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        raise PackageError(f"the package carries the table(s) {twice} more than once")
+    packaged = dict(zip(names, entities))
 
     known = {table.schema for table in EXPECTED_TABLES}
     unexpected = sorted(set(packaged) - known)
@@ -589,21 +670,53 @@ def check_tables(root: ElementTree.Element) -> None:
             f"{MINIMUM_RELATIONSHIPS} — the ownership relationships of the two user-owned tables"
         )
 
+    def lowered(node: ElementTree.Element, tag: str) -> str:
+        return (node.findtext(tag) or "").strip().lower()
+
+    declared = [relationship.get("Name", "") for relationship in relationships]
+    repeated = sorted({name for name in declared if declared.count(name) > 1})
+    if repeated:
+        raise PackageError(f"the package carries the relationship(s) {repeated} more than once")
+
     for table in EXPECTED_TABLES:
         if not table.relationships or table.schema not in packaged:
             continue
         carried = {
-            relationship.get("Name", "")
+            relationship.get("Name", ""): relationship
             for relationship in relationships
-            if (relationship.findtext("ReferencingEntityName") or "").lower() == table.logical
+            if lowered(relationship, "ReferencingEntityName") == table.logical
         }
-        if carried != table.relationships:
+        if set(carried) != set(table.relationships):
             raise PackageError(
                 f"{table.logical}: the packaged relationships are wrong — missing "
-                f"{sorted(table.relationships - carried)}, unexpected "
-                f"{sorted(carried - table.relationships)}. The table has its ownership "
+                f"{sorted(set(table.relationships) - set(carried))}, unexpected "
+                f"{sorted(set(carried) - set(table.relationships))}. The table has its ownership "
                 "relationships and no others; what it refers to, it names as text"
             )
+        for name, (target, column) in sorted(table.relationships.items()):
+            node = carried[name]
+            pointing = (lowered(node, "ReferencedEntityName"), lowered(node, "ReferencingAttributeName"))
+            if pointing != (target, column):
+                raise PackageError(
+                    f"relationship {name!r} points at {pointing[0]!r} through {pointing[1]!r}, "
+                    f"expected {target!r} through {column!r}"
+                )
+            cascades = {
+                child.tag: (child.text or "").strip() for child in node if child.tag.startswith("Cascade")
+            }
+            lacking = sorted(REQUIRED_CASCADES - set(cascades))
+            other = sorted(
+                f"{tag}={value}"
+                for tag, value in cascades.items()
+                if value not in ALLOWED_CASCADES.get(tag, frozenset())
+            )
+            if lacking or other:
+                raise PackageError(
+                    f"relationship {name!r} cascades — does not say {lacking}, and says {other}. "
+                    "Nothing done to a user, a team or a business unit may reach a row of this "
+                    "solution: an ownership relationship cascades nothing, and at most refuses a "
+                    "delete while rows still point there"
+                )
 
     ours = {table.logical for table in EXPECTED_TABLES}
     for relationship in relationships:
@@ -636,27 +749,54 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
             f"and solution XML serializes the {table.ownership} model as {table.ownership_mask}"
         )
 
+    # Every column the table has, the platform's included. Read below the table
+    # itself, so that the <attribute> elements of a view's query are not among them.
+    every = list(described.iter("attribute"))
+
     if table.never_audited:
         if described.findtext("IsAuditEnabled") != "0":
             raise PackageError(
                 f"{table.logical}: the packaged table is audited. Its rows hold copies of "
                 "business text, and the audit log would keep every version of them"
             )
+        for switch in ("IsRetrieveAuditEnabled", "IsRetrieveMultipleAuditEnabled"):
+            if described.findtext(switch) != "0":
+                raise PackageError(
+                    f"{table.logical}: {switch} is {described.findtext(switch)!r}, expected '0'. "
+                    "Nothing about this table is logged, also not who read a row"
+                )
+        # A column that does not say counts as audited. With the table's
+        # auditing off none of this logs anything; it is what keeps that true
+        # on the day somebody switches the table's auditing on.
         audited = sorted(
             attribute.get("PhysicalName", "")
-            for attribute in entity.iter("attribute")
-            if attribute.findtext("IsCustomField") == "1"
-            and attribute.findtext("IsAuditEnabled") != "0"
+            for attribute in every
+            if attribute.findtext("IsAuditEnabled") != "0"
         )
         if audited:
             raise PackageError(
-                f"{table.logical}: the column(s) {audited} are audited; no column of this "
-                "table may be"
+                f"{table.logical}: the column(s) {audited} are audited. No column of this "
+                "table may be, the platform's own included"
+            )
+
+    if table.system_columns is not None:
+        system = {
+            attribute.get("PhysicalName", "")
+            for attribute in every
+            if attribute.findtext("IsCustomField") != "1"
+            and attribute.findtext("Type") != "primarykey"
+        }
+        if system != table.system_columns:
+            raise PackageError(
+                f"{table.logical}: the columns that are not the product's own are wrong — missing "
+                f"{sorted(table.system_columns - system)}, unexpected "
+                f"{sorted(system - table.system_columns)}. A column that is neither the "
+                "platform's nor stated here is checked by nothing"
             )
 
     columns = {
         attribute.get("PhysicalName", "")
-        for attribute in entity.iter("attribute")
+        for attribute in every
         if attribute.findtext("IsCustomField") == "1"
         or attribute.findtext("Type") == "primarykey"
     }
@@ -680,7 +820,7 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
 
     lookups = sorted(
         attribute.get("PhysicalName", "")
-        for attribute in entity.iter("attribute")
+        for attribute in every
         if attribute.findtext("IsCustomField") == "1"
         and attribute.findtext("Type") in ("lookup", "customer", "owner")
     )
@@ -741,13 +881,52 @@ def check_roles(root: ElementTree.Element) -> None:
     found: dict[str, PackagedRole] = {}
     for role in section.findall("Role"):
         identifier = role.get("id", "").strip("{}").lower()
+        called = role.get("name") or identifier
         if identifier in found:
             raise PackageError(f"the package carries the role {identifier} twice")
+
+        # Only the places named here are read. Everything else is refused, so
+        # that nothing in a packaged role is there without having been looked at.
+        if set(role.attrib) != ROLE_ATTRIBUTES:
+            raise PackageError(
+                f"the role {called!r} carries the attributes {sorted(role.attrib)}, "
+                f"expected {sorted(ROLE_ATTRIBUTES)}"
+            )
+        if role.get("isinherited") != ROLE_INHERITED:
+            raise PackageError(
+                f"the role {called!r}: isinherited is {role.get('isinherited')!r}, expected "
+                f"{ROLE_INHERITED!r} — direct user (Basic) access and team privileges. With "
+                "anything else a user who holds the role through a team does not reach their "
+                "own rows"
+            )
+        stray = sorted({child.tag for child in role} - ROLE_CHILDREN)
+        if stray:
+            raise PackageError(
+                f"the role {called!r} carries {stray}, which is no part of a role of this solution"
+            )
+        sections = role.findall("RolePrivileges")
+        if len(sections) != 1:
+            raise PackageError(
+                f"the role {called!r} carries {len(sections)} <RolePrivileges>, expected one"
+            )
+        granted = sections[0].findall("RolePrivilege")
+        if len(sections[0]) != len(granted) or len(list(role.iter("RolePrivilege"))) != len(granted):
+            raise PackageError(
+                f"the role {called!r} carries a privilege, or something else, where no "
+                "privilege is read"
+            )
+
         privileges: dict[str, str] = {}
-        for privilege in role.findall("RolePrivileges/RolePrivilege"):
+        for privilege in granted:
+            if set(privilege.attrib) != PRIVILEGE_ATTRIBUTES or len(privilege) > 0:
+                raise PackageError(
+                    f"the role {called!r}: a privilege carries {sorted(privilege.attrib)} and "
+                    f"{len(privilege)} child(ren), expected exactly "
+                    f"{sorted(PRIVILEGE_ATTRIBUTES)} and none"
+                )
             name = privilege.get("name", "")
             if name in privileges:
-                raise PackageError(f"the role {role.get('name')!r} grants {name!r} twice")
+                raise PackageError(f"the role {called!r} grants {name!r} twice")
             privileges[name] = privilege.get("level", "")
         found[identifier] = PackagedRole(identifier, role.get("name", ""), privileges)
 
@@ -794,13 +973,26 @@ def is_published_build(environment=None) -> bool:
 
 
 def check_text_guard(
-    customizations_xml: bytes, published: bool, guarded: bool = TEXT_GUARD_PACKAGED
+    customizations_xml: bytes,
+    published: bool,
+    guarded: bool = TEXT_GUARD_PACKAGED,
+    plugin_packaged: bool = PLUGIN_ASSEMBLY_REQUIRED,
 ) -> str | None:
     """Roles that grant Create on the tool table, without the plug-in that guards it.
 
     Refuses a published build outright. For every other build it answers with the
     warning to print, or with None when there is nothing to say.
     """
+    # The switch is a statement about the package, and this is the one case in
+    # which the rest of this file already knows it to be false: with the plug-in
+    # gate closed, `check_plugin` has refused every package that carries one.
+    if guarded and not plugin_packaged:
+        raise PackageError(
+            "TEXT_GUARD_PACKAGED is True while PLUGIN_ASSEMBLY_REQUIRED is False: the guard "
+            "is said to be in a package that may carry no plug-in at all. The two are "
+            "flipped together, in the change that packs the guard"
+        )
+
     root = ElementTree.fromstring(customizations_xml)
     granting = sorted(
         role.get("name", "")

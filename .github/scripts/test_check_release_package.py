@@ -252,40 +252,129 @@ def stated_roles() -> list[dict]:
 
 
 def roles_xml(roles: list[dict]) -> str:
+    """The packaged roles. A test may leave a level out, or put XML in three places.
+
+    `level` None writes a privilege without one. `attributes` goes into the
+    role's start tag, `inside` next to the privileges and `after` behind them.
+    """
     declared = ""
     for role in roles:
         privileges = "".join(
-            f'<RolePrivilege name="{name}" level="{level}" />'
+            f'<RolePrivilege name="{name}" />'
+            if level is None
+            else f'<RolePrivilege name="{name}" level="{level}" />'
             for name, level in role["privileges"].items()
         )
         declared += (
-            f'<Role id="{{{role["id"]}}}" name="{role["name"]}" isinherited="1">'
-            f"<RolePrivileges>{privileges}</RolePrivileges></Role>"
+            f'<Role id="{{{role["id"]}}}" name="{role["name"]}" '
+            f'isinherited="{role.get("isinherited", "1")}"{role.get("attributes", "")}>'
+            "<IsCustomizable>1</IsCustomizable>"
+            f'<RolePrivileges>{privileges}{role.get("inside", "")}</RolePrivileges>'
+            f'{role.get("after", "")}</Role>'
         )
     return f"<Roles>{declared}</Roles>"
+
+
+#: The columns Dataverse gives a user-owned table, with the types the export has.
+SYSTEM_COLUMNS = [
+    ("CreatedBy", "lookup"),
+    ("CreatedOn", "datetime"),
+    ("CreatedOnBehalfBy", "lookup"),
+    ("ImportSequenceNumber", "int"),
+    ("ModifiedBy", "lookup"),
+    ("ModifiedOn", "datetime"),
+    ("ModifiedOnBehalfBy", "lookup"),
+    ("OverriddenCreatedOn", "datetime"),
+    ("OwnerId", "owner"),
+    ("OwningBusinessUnit", "lookup"),
+    ("OwningTeam", "lookup"),
+    ("OwningUser", "lookup"),
+    ("statecode", "state"),
+    ("statuscode", "status"),
+    ("TimeZoneRuleVersionNumber", "int"),
+    ("UTCConversionTimeZoneCode", "int"),
+]
+
+#: What every relationship of the export says about cascading. A business unit
+#: and the organization differ in two of them; see `relationship_xml`.
+NO_CASCADE = {
+    "CascadeAssign": "NoCascade",
+    "CascadeDelete": "NoCascade",
+    "CascadeArchive": "NoCascade",
+    "CascadeReparent": "NoCascade",
+    "CascadeShare": "NoCascade",
+    "CascadeUnshare": "NoCascade",
+}
+
+
+def pointing_column(name: str) -> str:
+    """The column an ownership relationship of that name points through."""
+    for mark, column in (
+        ("business_unit_", "OwningBusinessUnit"),
+        ("_createdby", "CreatedBy"),
+        ("_modifiedby", "ModifiedBy"),
+        ("owner_", "OwnerId"),
+        ("team_", "OwningTeam"),
+        ("user_", "OwningUser"),
+        ("organization_", "OrganizationId"),
+    ):
+        if name.startswith(mark) or name.endswith(mark):
+            return column
+    return "ayonto_Other"
+
+
+def relationship_xml(name: str, referencing: str, referenced: str, column=None, cascades=None) -> str:
+    """One packaged relationship. `column` and `cascades` default to the export's."""
+    said = dict(NO_CASCADE)
+    if referenced in ("BusinessUnit", "Organization"):
+        said.update(CascadeDelete="Restrict", CascadeArchive="Restrict")
+    said.update(cascades or {})
+    lines = "".join(f"<{tag}>{value}</{tag}>" for tag, value in said.items() if value is not None)
+    return (
+        f'<EntityRelationship Name="{name}"><ReferencingEntityName>{referencing}'
+        f"</ReferencingEntityName><ReferencedEntityName>{referenced}</ReferencedEntityName>"
+        f"{lines}<ReferencingAttributeName>{column or pointing_column(name)}"
+        "</ReferencingAttributeName></EntityRelationship>"
+    )
+
+
+def flag(tag: str, value: str | None) -> str:
+    """One switch of a table or a column; None leaves it unsaid."""
+    return "" if value is None else f"<{tag}>{value}</{tag}>"
 
 
 def table_xml(
     table,
     *,
-    ownership: str | None = None,
+    # None leaves the element out, for every switch that takes one.
+    ownership: str | None = "",
     columns: set[str] | None = None,
-    audited_table: bool = False,
-    audited_column: str | None = None,
+    table_audit: str | None = "0",
+    retrieve_audit: str | None = "0",
+    retrieve_multiple_audit: str | None = "0",
+    # Column name to what its audit flag says; None leaves the flag out. Works
+    # for the product's columns, the primary key and the platform's columns.
+    column_audit: dict[str, str | None] | None = None,
+    system_columns: list[tuple[str, str]] | None = None,
+    # A further column that is a lookup, and one of the stated columns as one.
     lookup: str | None = None,
+    lookup_column: str | None = None,
+    extra_attributes: str = "",
     keys: dict | None = None,
     views: list[str] | None = None,
 ) -> str:
     """The smallest packaged table the checker reads, built from its statement."""
+    said = column_audit or {}
     names = sorted(columns if columns is not None else table.columns)
     attributes = ""
     for name in names:
         primary = name.lower() == f"{table.logical}id"
+        kind = "primarykey" if primary else "lookup" if name == lookup_column else "nvarchar"
         attributes += (
             f'<attribute PhysicalName="{name}">'
-            f'<Type>{"primarykey" if primary else "nvarchar"}</Type>'
+            f"<Type>{kind}</Type>"
             f'<IsCustomField>{"0" if primary else "1"}</IsCustomField>'
-            f'<IsAuditEnabled>{"1" if name == audited_column else "0"}</IsAuditEnabled>'
+            f'{flag("IsAuditEnabled", said.get(name, "0"))}'
             "</attribute>"
         )
     if lookup:
@@ -293,6 +382,16 @@ def table_xml(
             f'<attribute PhysicalName="{lookup}"><Type>lookup</Type>'
             "<IsCustomField>1</IsCustomField><IsAuditEnabled>0</IsAuditEnabled></attribute>"
         )
+    # The platform's columns, for every table whose statement lists them.
+    platform = system_columns
+    if platform is None:
+        platform = SYSTEM_COLUMNS if table.system_columns is not None else []
+    for name, kind in platform:
+        attributes += (
+            f'<attribute PhysicalName="{name}"><Type>{kind}</Type><IsCustomField>0</IsCustomField>'
+            f'{flag("IsAuditEnabled", said.get(name, "0"))}</attribute>'
+        )
+    attributes += extra_attributes
     declared_keys = "".join(
         f"<EntityKey><LogicalName>{name}</LogicalName><EntityKeyAttributes>"
         + "".join(f"<AttributeName>{column}</AttributeName>" for column in covered)
@@ -300,17 +399,23 @@ def table_xml(
         for name, covered in (keys if keys is not None else table.alternate_keys).items()
     )
     shown = views if views is not None else sorted(table.views or {"Active"})
+    # A view's query has <attribute> elements of its own. They are no columns,
+    # and a checker that took them for columns would call them audited.
     saved = "".join(
         f'<savedquery><LocalizedNames><LocalizedName description="{view}" languagecode="1033" />'
-        "</LocalizedNames></savedquery>"
+        '</LocalizedNames><fetchxml><fetch><entity name="x"><attribute name="createdon" />'
+        "</entity></fetch></fetchxml></savedquery>"
         for view in shown
     )
+    owned = table.ownership_mask if ownership == "" else ownership
     return (
         f"<Entity><Name>{table.schema}</Name><EntityInfo><entity Name=\"{table.schema}\">"
         f"<attributes>{attributes}</attributes><EntityKeys>{declared_keys}</EntityKeys>"
         f"<EntitySetName>{table.entity_set}</EntitySetName>"
-        f'<IsAuditEnabled>{"1" if audited_table else "0"}</IsAuditEnabled>'
-        f"<OwnershipTypeMask>{ownership or table.ownership_mask}</OwnershipTypeMask>"
+        f'{flag("IsAuditEnabled", table_audit)}'
+        f'{flag("IsRetrieveAuditEnabled", retrieve_audit)}'
+        f'{flag("IsRetrieveMultipleAuditEnabled", retrieve_multiple_audit)}'
+        f'{flag("OwnershipTypeMask", owned)}'
         f"</entity></EntityInfo><SavedQueries><savedqueries>{saved}</savedqueries></SavedQueries>"
         "</Entity>"
     )
@@ -320,22 +425,23 @@ def package_xml(
     *,
     text: str | None = None,
     with_text: bool = True,
-    text_relationships: list[tuple[str, str, str]] | None = None,
+    # A relationship is (name, table it is declared on, table it points at),
+    # optionally followed by the column it points through and by cascade values
+    # that differ from the export's.
+    other_relationships: list[tuple] | None = None,
+    text_relationships: list[tuple] | None = None,
     roles: list[dict] | None = None,
+    further_tables: str = "",
 ) -> bytes:
     """A customizations.xml as the packer writes it, reduced to what is read."""
     tables = table_xml(checker.LEGACY_TABLE) + table_xml(checker.LEDGER_TABLE)
     if with_text:
         tables += text if text is not None else table_xml(checker.TEXT_TABLE)
-    relationships = OTHER_RELATIONSHIPS + (
-        text_relationships if text_relationships is not None else TEXT_RELATIONSHIPS
-    )
-    declared = "".join(
-        f'<EntityRelationship Name="{name}"><ReferencingEntityName>{referencing}'
-        f"</ReferencingEntityName><ReferencedEntityName>{referenced}</ReferencedEntityName>"
-        "</EntityRelationship>"
-        for name, referencing, referenced in relationships
-    )
+    tables += further_tables
+    relationships = (
+        other_relationships if other_relationships is not None else OTHER_RELATIONSHIPS
+    ) + (text_relationships if text_relationships is not None else TEXT_RELATIONSHIPS)
+    declared = "".join(relationship_xml(*relationship) for relationship in relationships)
     return (
         f"<ImportExportXml><Entities>{tables}</Entities>"
         f"{roles_xml(roles if roles is not None else stated_roles())}"
@@ -443,17 +549,88 @@ class PackagedToolTable(unittest.TestCase):
             "unexpected ['ayonto_Comment']", text=table_xml(checker.TEXT_TABLE, columns=columns)
         )
 
+    def test_a_table_that_does_not_say_who_owns_its_rows_is_refused(self):
+        self.refused("the table is None", text=table_xml(checker.TEXT_TABLE, ownership=None))
+
+    def test_a_table_packaged_twice_is_refused(self):
+        # Looked up by name, only one of the two would be checked: the other,
+        # organization-owned and audited here, would be imported unseen.
+        other = table_xml(checker.TEXT_TABLE, ownership="OrgOwned", table_audit="1")
+        for first, second in ((other, table_xml(checker.TEXT_TABLE)), (table_xml(checker.TEXT_TABLE), other)):
+            with self.subTest(first=first is other):
+                self.refused("['ayonto_Text'] more than once", text=first, further_tables=second)
+
     def test_an_audited_table_is_refused(self):
-        self.refused("is audited", text=table_xml(checker.TEXT_TABLE, audited_table=True))
+        self.refused("is audited", text=table_xml(checker.TEXT_TABLE, table_audit="1"))
+
+    def test_a_table_that_does_not_say_whether_it_is_audited_is_refused(self):
+        self.refused("is audited", text=table_xml(checker.TEXT_TABLE, table_audit=None))
+
+    def test_a_table_that_logs_who_read_a_row_is_refused(self):
+        for switch, option in (
+            ("IsRetrieveAuditEnabled", "retrieve_audit"),
+            ("IsRetrieveMultipleAuditEnabled", "retrieve_multiple_audit"),
+        ):
+            for value in ("1", None):
+                with self.subTest(switch=switch, value=value):
+                    self.refused(
+                        f"{switch} is {value!r}",
+                        text=table_xml(checker.TEXT_TABLE, **{option: value}),
+                    )
 
     def test_an_audited_column_is_refused(self):
         self.refused(
             "['ayonto_Markdown'] are audited",
-            text=table_xml(checker.TEXT_TABLE, audited_column="ayonto_Markdown"),
+            text=table_xml(checker.TEXT_TABLE, column_audit={"ayonto_Markdown": "1"}),
         )
 
+    def test_a_column_that_does_not_say_whether_it_is_audited_is_refused(self):
+        self.refused(
+            "['ayonto_Markdown'] are audited",
+            text=table_xml(checker.TEXT_TABLE, column_audit={"ayonto_Markdown": None}),
+        )
+
+    def test_an_audited_column_of_the_platform_is_refused(self):
+        # The export audits the owner and the state. On the day somebody
+        # switches the table's auditing on, that would log who owned what.
+        self.refused(
+            "['OwnerId', 'statecode'] are audited",
+            text=table_xml(checker.TEXT_TABLE, column_audit={"OwnerId": "1", "statecode": "1"}),
+        )
+
+    def test_an_audited_primary_key_is_refused(self):
+        self.refused(
+            "['ayonto_TextId'] are audited",
+            text=table_xml(checker.TEXT_TABLE, column_audit={"ayonto_TextId": "1"}),
+        )
+
+    def test_a_column_passed_off_as_the_platform_s_is_refused(self):
+        # Marked as not custom, it is no stated column, no lookup and not
+        # audited as far as the other rules can tell.
+        hidden = (
+            '<attribute PhysicalName="ayonto_HostAccount"><Type>lookup</Type>'
+            "<IsCustomField>0</IsCustomField><IsAuditEnabled>0</IsAuditEnabled></attribute>"
+        )
+        self.refused(
+            "not the product's own are wrong",
+            "unexpected ['ayonto_HostAccount']",
+            text=table_xml(checker.TEXT_TABLE, extra_attributes=hidden),
+        )
+
+    def test_a_missing_ownership_column_is_refused(self):
+        kept = [entry for entry in SYSTEM_COLUMNS if entry[0] != "OwningTeam"]
+        self.refused("missing ['OwningTeam']", text=table_xml(checker.TEXT_TABLE, system_columns=kept))
+
     def test_a_lookup_is_refused(self):
-        # What the table refers to, it names as text.
+        # What the table refers to, it names as text. One of the stated columns
+        # is packaged as a lookup, so that it is the lookup rule that speaks:
+        # this file checks no types, and nothing else would notice.
+        self.refused(
+            "carries the lookup column(s) ['ayonto_RecipientUserId']",
+            text=table_xml(checker.TEXT_TABLE, lookup_column="ayonto_RecipientUserId"),
+        )
+
+    def test_a_further_lookup_is_refused(self):
         self.refused(
             "ayonto_Recipient", text=table_xml(checker.TEXT_TABLE, lookup="ayonto_Recipient")
         )
@@ -476,6 +653,72 @@ class PackagedToolTable(unittest.TestCase):
             text_relationships=TEXT_RELATIONSHIPS
             + [("ayonto_text_recipient", "ayonto_Text", "SystemUser")],
         )
+
+    def test_a_relationship_packaged_twice_is_refused(self):
+        self.refused(
+            "['owner_ayonto_text'] more than once",
+            text_relationships=TEXT_RELATIONSHIPS + [("owner_ayonto_text", "ayonto_Text", "Owner")],
+        )
+
+    def test_an_ownership_relationship_that_moved_to_another_table_is_refused(self):
+        moved = [
+            (name, "ayonto_MentionEvent" if name == "owner_ayonto_text" else table, target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused("ayonto_text", "missing ['owner_ayonto_text']", text_relationships=moved)
+
+    def test_a_legacy_relationship_that_points_at_another_table_of_ours_is_refused(self):
+        moved = [
+            (name, table, "ayonto_Text" if name == "user_ayonto_mention" else target)
+            for name, table, target in OTHER_RELATIONSHIPS
+        ]
+        self.refused(
+            "relationship 'user_ayonto_mention' points at 'ayonto_text'", other_relationships=moved
+        )
+
+    def test_an_ownership_relationship_that_points_somewhere_else_is_refused(self):
+        moved = [
+            (name, table, "Team" if name == "user_ayonto_text" else target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused(
+            "relationship 'user_ayonto_text' points at 'team' through 'owninguser'",
+            "expected 'systemuser' through 'owninguser'",
+            text_relationships=moved,
+        )
+
+    def test_an_ownership_relationship_through_another_column_is_refused(self):
+        moved = [
+            (name, table, target, "ayonto_ActorUserId") if name == "owner_ayonto_text" else (name, table, target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused(
+            "through 'ayonto_actoruserid'", "expected 'owner' through 'ownerid'", text_relationships=moved
+        )
+
+    def test_an_ownership_relationship_that_cascades_is_refused(self):
+        # Sharing a user record would then share every row that user owns.
+        for tag, value in (
+            ("CascadeShare", "Cascade"),
+            ("CascadeAssign", "Cascade"),
+            ("CascadeDelete", "Cascade"),
+            ("CascadeReparent", "Restrict"),
+        ):
+            with self.subTest(tag=tag):
+                changed = [
+                    (name, table, target, None, {tag: value}) if name == "user_ayonto_text" else (name, table, target)
+                    for name, table, target in TEXT_RELATIONSHIPS
+                ]
+                self.refused(
+                    "relationship 'user_ayonto_text' cascades", f"{tag}={value}", text_relationships=changed
+                )
+
+    def test_an_ownership_relationship_that_does_not_say_what_it_cascades_is_refused(self):
+        changed = [
+            (name, table, target, None, {"CascadeShare": None}) if name == "team_ayonto_text" else (name, table, target)
+            for name, table, target in TEXT_RELATIONSHIPS
+        ]
+        self.refused("does not say ['CascadeShare']", text_relationships=changed)
 
 
 class PackagedRoles(unittest.TestCase):
@@ -530,6 +773,41 @@ class PackagedRoles(unittest.TestCase):
         self.role(USER_ROLE)["name"] = "Ayonto Text User"
         self.refused("is named 'Ayonto Text User'")
 
+    def test_a_privilege_that_does_not_say_how_far_it_reaches_is_refused(self):
+        self.role(USER_ROLE)["privileges"]["prvReadayonto_Text"] = None
+        self.refused("a privilege carries ['name']")
+
+    def test_a_role_for_teams_only_is_refused(self):
+        self.role(USER_ROLE)["isinherited"] = "0"
+        self.refused("isinherited is '0'", "own rows")
+
+    def test_a_role_with_something_else_on_it_is_refused(self):
+        self.role(USER_ROLE)["attributes"] = ' businessunitid="{0}"'
+        self.refused("carries the attributes", "businessunitid")
+
+    def test_a_privilege_where_none_is_read_is_refused(self):
+        # Each of these is a privilege the checker would not have looked at.
+        nested = '<Role><RolePrivileges><RolePrivilege name="prvReadayonto_Text" level="Global" /></RolePrivileges></Role>'
+        wrapped = '<Extra><RolePrivilege name="prvReadayonto_Text" level="Global" /></Extra>'
+        second = '<RolePrivileges><RolePrivilege name="prvReadayonto_Text" level="Global" /></RolePrivileges>'
+        loose = '<RolePrivilege name="prvReadayonto_Text" level="Global" />'
+        for place, extra, expected in (
+            ("inside", nested, "where no privilege is read"),
+            ("inside", wrapped, "where no privilege is read"),
+            ("after", second, "carries 2 <RolePrivileges>"),
+            ("after", loose, "carries ['RolePrivilege']"),
+        ):
+            with self.subTest(expected=expected, extra=extra):
+                self.roles = stated_roles()
+                self.role(USER_ROLE)[place] = extra
+                self.refused(expected)
+
+    def test_a_privilege_with_something_inside_it_is_refused(self):
+        self.role(USER_ROLE)["inside"] = (
+            '<RolePrivilege name="prvAppendayonto_Text" level="Basic"><Depth>Global</Depth></RolePrivilege>'
+        )
+        self.refused("1 child(ren)")
+
 
 class RolesNeedTheirGuard(unittest.TestCase):
     """Create on the tool table is only safe behind the plug-in that guards it."""
@@ -550,7 +828,24 @@ class RolesNeedTheirGuard(unittest.TestCase):
         self.assertIn("is not released", warning)
 
     def test_a_guarded_package_is_released_without_a_word(self):
-        self.assertIsNone(checker.check_text_guard(package_xml(), published=True, guarded=True))
+        self.assertIsNone(
+            checker.check_text_guard(package_xml(), published=True, guarded=True, plugin_packaged=True)
+        )
+
+    def test_the_guard_cannot_be_declared_packaged_while_no_plug_in_may_be(self):
+        # With the plug-in gate closed, every package that carries a plug-in has
+        # already been refused. A switch that says the guard is in there anyway
+        # would release the roles on its word alone.
+        for published in (True, False):
+            with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
+                checker.check_text_guard(
+                    package_xml(), published=published, guarded=True, plugin_packaged=False
+                )
+            self.assertIn("PLUGIN_ASSEMBLY_REQUIRED is False", str(refused.exception))
+
+    def test_the_two_gates_are_closed_together_in_the_committed_checker(self):
+        self.assertFalse(checker.TEXT_GUARD_PACKAGED)
+        self.assertFalse(checker.PLUGIN_ASSEMBLY_REQUIRED)
 
     def test_a_package_without_the_roles_needs_no_guard(self):
         self.assertIsNone(

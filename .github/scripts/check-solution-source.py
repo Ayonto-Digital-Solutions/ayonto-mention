@@ -119,6 +119,8 @@ class Column(NamedTuple):
     #: column. A value is what the plug-in and the control compare against, so a
     #: value that moved is a different protocol wearing the same label.
     options: tuple[tuple[int, str], ...] | None = None
+    #: <AppDefaultValue> of a two-option column, or None where none is asserted.
+    default: int | None = None
 
 
 #: The product's own event ledger. One row is one mention episode for one
@@ -199,9 +201,76 @@ class Table(NamedTuple):
     forbidden_substrings: tuple[str, ...]
     #: True where neither the table nor any of its columns may be audited.
     never_audited: bool = False
-    #: The relationships the table must carry, exactly. Empty means the generic
-    #: rules in `check_relationships` are all that is asked of it.
-    relationships: frozenset[str] = frozenset()
+    #: The relationships the table must carry, exactly: each by name, with the
+    #: table it points at and the column that points, both lowercase. Empty means
+    #: the generic rules in `check_relationships` are all that is asked of it.
+    relationships: dict[str, tuple[str, str]] = {}
+    #: The columns that are not the product's own, exactly, or None where they
+    #: are not asserted. Without this a column marked as the platform's would be
+    #: counted by nothing: not as a column, not as a lookup, not as audited.
+    system_columns: frozenset[str] | None = None
+
+
+#: The columns Dataverse gives every user-owned table. The primary key is not
+#: among them: it is named after the table and stated with the table's columns.
+USER_OWNED_SYSTEM_COLUMNS = frozenset(
+    {
+        "CreatedBy",
+        "CreatedOn",
+        "CreatedOnBehalfBy",
+        "ImportSequenceNumber",
+        "ModifiedBy",
+        "ModifiedOn",
+        "ModifiedOnBehalfBy",
+        "OverriddenCreatedOn",
+        "OwnerId",
+        "OwningBusinessUnit",
+        "OwningTeam",
+        "OwningUser",
+        "statecode",
+        "statuscode",
+        "TimeZoneRuleVersionNumber",
+        "UTCConversionTimeZoneCode",
+    }
+)
+
+
+def ownership_relationships(logical: str) -> dict[str, tuple[str, str]]:
+    """The six relationships Dataverse gives a user-owned table.
+
+    By name, each with the platform table it points at and the column of ours
+    that points. Stated rather than read from the file: a relationship that kept
+    its name and points somewhere else is the mistake this is here for.
+    """
+    return {
+        f"business_unit_{logical}": ("businessunit", "owningbusinessunit"),
+        f"lk_{logical}_createdby": ("systemuser", "createdby"),
+        f"lk_{logical}_modifiedby": ("systemuser", "modifiedby"),
+        f"owner_{logical}": ("owner", "ownerid"),
+        f"team_{logical}": ("team", "owningteam"),
+        f"user_{logical}": ("systemuser", "owninguser"),
+    }
+
+
+#: What an ownership relationship may do when the user, team or business unit it
+#: points at is assigned, reparented, shared, deleted or archived: nothing, or —
+#: for deleting and archiving — refuse while rows of ours still point there, which
+#: is what the export says about a business unit. Every other value would move a
+#: row of ours, hand it to whoever somebody is shared with, or delete it along.
+ALLOWED_CASCADES = {
+    "CascadeAssign": frozenset({"NoCascade"}),
+    "CascadeReparent": frozenset({"NoCascade"}),
+    "CascadeShare": frozenset({"NoCascade"}),
+    "CascadeUnshare": frozenset({"NoCascade"}),
+    "CascadeDelete": frozenset({"NoCascade", "Restrict"}),
+    "CascadeArchive": frozenset({"NoCascade", "Restrict"}),
+}
+#: The ones every relationship has to state. Archiving is newer than the rest and
+#: is checked where it is stated.
+REQUIRED_CASCADES = frozenset(ALLOWED_CASCADES) - {"CascadeArchive"}
+
+#: The two values of a two-option column, in the order the export writes them.
+TWO_OPTIONS = ((1, "Yes"), (0, "No"))
 
 
 #: How a column type of the contract reads in <Format>. Types that are not here
@@ -227,8 +296,12 @@ def text_columns(contract: dict) -> dict[str, Column]:
         else:
             required = "required" if column["required"] else "none"
         options = None
+        default = None
         if kind == "picklist":
             options = tuple((option["value"], option["label"]) for option in contract["choices"][column["choice"]])
+        if kind == "bit":
+            options = TWO_OPTIONS
+            default = 1 if column.get("default") else 0
         columns[column["schemaName"]] = Column(
             kind,
             TEXT_FORMATS.get(kind),
@@ -237,6 +310,7 @@ def text_columns(contract: dict) -> dict[str, Column]:
             column.get("minValue"),
             column.get("maxValue"),
             options,
+            default,
         )
     return columns
 
@@ -247,16 +321,11 @@ _TEXT = read_text_contract()
 #: legacy table has, and no others: every reference this table makes to a host
 #: record, a column or a user is text, so that nothing in a host table changes
 #: and the uninstall hangs on no relationship.
-TEXT_RELATIONSHIPS = frozenset(
-    {
-        "business_unit_ayonto_text",
-        "lk_ayonto_text_createdby",
-        "lk_ayonto_text_modifiedby",
-        "owner_ayonto_text",
-        "team_ayonto_text",
-        "user_ayonto_text",
-    }
-)
+TEXT_RELATIONSHIPS = ownership_relationships("ayonto_text")
+
+#: The relationships the legacy table exported with. Exact, and not this
+#: release's to change.
+LEGACY_RELATIONSHIPS = ownership_relationships("ayonto_mention")
 
 
 EXPECTED_TABLES = (
@@ -278,6 +347,7 @@ EXPECTED_TABLES = (
         alternate_keys={},
         required=True,
         forbidden_substrings=(),
+        relationships=LEGACY_RELATIONSHIPS,
     ),
     Table(
         folder="ayonto_MentionEvent",
@@ -338,20 +408,8 @@ EXPECTED_TABLES = (
         forbidden_substrings=(),
         never_audited=True,
         relationships=TEXT_RELATIONSHIPS,
+        system_columns=USER_OWNED_SYSTEM_COLUMNS,
     ),
-)
-
-#: The relationships the legacy table exported with. Exact, and not this
-#: release's to change.
-LEGACY_RELATIONSHIPS = frozenset(
-    {
-        "business_unit_ayonto_mention",
-        "lk_ayonto_mention_createdby",
-        "lk_ayonto_mention_modifiedby",
-        "owner_ayonto_mention",
-        "team_ayonto_mention",
-        "user_ayonto_mention",
-    }
 )
 
 #: The only tables our own may point at. Every one of these is a platform table
@@ -379,6 +437,16 @@ class Role(NamedTuple):
 #: `Local`, `Deep` and `Global` would each let the holder read rows of other
 #: people, and the rows hold copies of business text and other people's requests.
 OWN_ROWS = "Basic"
+
+#: What a role file holds, and nothing else. Only what is listed here is read,
+#: so anything that is not listed is refused rather than passed over: a privilege
+#: in a place this file does not look would be a privilege nobody checked.
+ROLE_ATTRIBUTES = frozenset({"id", "name", "isinherited"})
+ROLE_CHILDREN = frozenset({"IsCustomizable", "RolePrivileges"})
+PRIVILEGE_ATTRIBUTES = frozenset({"name", "level"})
+#: "Direct user (Basic) access level and team privileges". With the other value
+#: a user who holds the role through a team would not reach their own rows.
+ROLE_INHERITED = "1"
 
 #: The two roles, stated here rather than read from the contract, because a
 #: privilege is the one thing in this tree that decides who may read what. A
@@ -576,16 +644,54 @@ def check_table(table: Table, declared: set[str]) -> None:
             f"and solution XML serializes the {table.ownership} model as {table.ownership_mask}"
         )
 
-    if table.never_audited and described.findtext("IsAuditEnabled") != "0":
-        fail(
-            f"{logical}: the table is audited (IsAuditEnabled is "
-            f"{described.findtext('IsAuditEnabled')!r}). Its rows hold copies of business text, "
-            "and the audit log would keep every version of them"
+    # Every column the table has, the platform's included. Read below the table
+    # itself, so that the <attribute> elements of a view's query are not among them.
+    every = list(described.iter("attribute"))
+
+    if table.never_audited:
+        if described.findtext("IsAuditEnabled") != "0":
+            fail(
+                f"{logical}: the table is audited (IsAuditEnabled is "
+                f"{described.findtext('IsAuditEnabled')!r}). Its rows hold copies of business text, "
+                "and the audit log would keep every version of them"
+            )
+        for switch in ("IsRetrieveAuditEnabled", "IsRetrieveMultipleAuditEnabled"):
+            if described.findtext(switch) != "0":
+                fail(
+                    f"{logical}: {switch} is {described.findtext(switch)!r}, expected '0'. "
+                    "Nothing about this table is logged, also not who read a row"
+                )
+        # A column that does not say counts as audited. With the table's
+        # auditing off none of this logs anything; it is what keeps that true
+        # on the day somebody switches the table's auditing on.
+        audited = sorted(
+            attribute.get("PhysicalName", "")
+            for attribute in every
+            if attribute.findtext("IsAuditEnabled") != "0"
         )
+        if audited:
+            fail(
+                f"{logical}: the column(s) {audited} are audited. No column of this table may "
+                "be, the platform's own included"
+            )
+
+    if table.system_columns is not None:
+        system = {
+            attribute.get("PhysicalName", "")
+            for attribute in every
+            if attribute.findtext("IsCustomField") != "1" and attribute.findtext("Type") != "primarykey"
+        }
+        if system != table.system_columns:
+            fail(
+                f"{logical}: the columns that are not the product's own drifted — missing "
+                f"{sorted(table.system_columns - system)}, unexpected "
+                f"{sorted(system - table.system_columns)}. A column that is neither the "
+                "platform's nor in the data contract is checked by nothing"
+            )
 
     attributes = [
         attribute
-        for attribute in root.iter("attribute")
+        for attribute in every
         if attribute.findtext("IsCustomField") == "1" or attribute.findtext("Type") == "primarykey"
     ]
     columns = {attribute.get("PhysicalName", "") for attribute in attributes}
@@ -673,8 +779,10 @@ def check_column_shapes(logical: str, table: Table, attributes: list[ET.Element]
         if wanted.options is not None:
             problems.extend(option_problems(logical, name, attribute, wanted.options))
 
-        if table.never_audited and found_type != "primarykey" and attribute.findtext("IsAuditEnabled") != "0":
-            problems.append(f"{name}: is audited; no column of this table may be")
+        if wanted.default is not None and attribute.findtext("AppDefaultValue") != str(wanted.default):
+            problems.append(
+                f"{name}: default {attribute.findtext('AppDefaultValue')!r}, expected {wanted.default}"
+            )
 
     lookups = [
         attribute.get("PhysicalName", "")
@@ -731,35 +839,60 @@ def check_relationships() -> None:
     if twice:
         fail(f"relationships are declared twice: {twice}")
 
-    required = set(LEGACY_RELATIONSHIPS)
-    for table in EXPECTED_TABLES:
-        required |= table.relationships
-    missing = sorted(required - found)
-    if missing:
-        fail(f"relationships drifted — missing {missing}")
+    def lowered(node: ET.Element, tag: str) -> str:
+        return (node.findtext(tag) or "").strip().lower()
 
     for table in EXPECTED_TABLES:
         if not table.relationships:
             continue
-        declared = {
-            node.get("Name", "")
+        # By the table a relationship is declared on, not by its name: a
+        # relationship that kept its name and moved to another table is missing
+        # here and one too many there.
+        carried = {
+            node.get("Name", ""): node
             for node in nodes
-            if (node.findtext("ReferencingEntityName") or "").lower() == table.logical
+            if lowered(node, "ReferencingEntityName") == table.logical
         }
-        unexpected = sorted(declared - table.relationships)
+        missing = sorted(set(table.relationships) - set(carried))
+        if missing:
+            fail(f"{table.logical}: relationships drifted — missing {missing}")
+        unexpected = sorted(set(carried) - set(table.relationships))
         if unexpected:
             fail(
                 f"{table.logical}: carries the relationship(s) {unexpected}. The table has its "
                 "ownership relationships and no others — what it refers to, it names as text"
             )
 
+        for name, (target, column) in sorted(table.relationships.items()):
+            node = carried[name]
+            pointing = (lowered(node, "ReferencedEntityName"), lowered(node, "ReferencingAttributeName"))
+            if pointing != (target, column):
+                fail(
+                    f"relationship {name!r} points at {pointing[0]!r} through {pointing[1]!r}, "
+                    f"expected {target!r} through {column!r}"
+                )
+            cascades = {
+                child.tag: (child.text or "").strip() for child in node if child.tag.startswith("Cascade")
+            }
+            lacking = sorted(REQUIRED_CASCADES - set(cascades))
+            other = sorted(
+                f"{tag}={value}"
+                for tag, value in cascades.items()
+                if value not in ALLOWED_CASCADES.get(tag, frozenset())
+            )
+            if lacking or other:
+                fail(
+                    f"relationship {name!r} cascades — does not say {lacking}, and says {other}. "
+                    "Nothing done to a user, a team or a business unit may reach a row of this "
+                    "solution: an ownership relationship cascades nothing, and at most refuses a "
+                    "delete while rows still point there"
+                )
+
     ours = {table.logical for table in EXPECTED_TABLES}
     for node in nodes:
         name = node.get("Name", "")
-        if name in LEGACY_RELATIONSHIPS:
-            continue
-        referencing = (node.findtext("ReferencingEntityName") or "").lower()
-        referenced = (node.findtext("ReferencedEntityName") or "").lower()
+        referencing = lowered(node, "ReferencingEntityName")
+        referenced = lowered(node, "ReferencedEntityName")
         if referencing not in ours:
             fail(
                 f"relationship {name!r} is declared on {referencing!r}, which is not a table of this "
@@ -777,14 +910,41 @@ def check_relationships() -> None:
 
 def read_role(path: Path) -> Role:
     root = ET.parse(path).getroot()
+    where = path.relative_to(ROOT)
     if root.tag != "Role":
-        fail(f"{path.relative_to(ROOT)} is not a role: its root element is <{root.tag}>")
+        fail(f"{where} is not a role: its root element is <{root.tag}>")
+
+    # Only the places named here are read. Everything else is refused, so that
+    # nothing in a role file is there without having been looked at.
+    if set(root.attrib) != ROLE_ATTRIBUTES:
+        fail(f"{where}: the role carries the attributes {sorted(root.attrib)}, expected {sorted(ROLE_ATTRIBUTES)}")
+    if root.get("isinherited") != ROLE_INHERITED:
+        fail(
+            f"{where}: isinherited is {root.get('isinherited')!r}, expected {ROLE_INHERITED!r} — "
+            "direct user (Basic) access and team privileges. With anything else a user who "
+            "holds the role through a team does not reach their own rows"
+        )
+    stray = sorted({child.tag for child in root} - ROLE_CHILDREN)
+    if stray:
+        fail(f"{where}: the role carries {stray}, which is no part of a role of this solution")
+    sections = root.findall("RolePrivileges")
+    if len(sections) != 1:
+        fail(f"{where}: the role carries {len(sections)} <RolePrivileges>, expected one")
+
+    granted = sections[0].findall("RolePrivilege")
+    if len(sections[0]) != len(granted) or len(list(root.iter("RolePrivilege"))) != len(granted):
+        fail(f"{where}: the role carries a privilege, or something else, where no privilege is read")
 
     privileges: dict[str, str] = {}
-    for privilege in root.findall("./RolePrivileges/RolePrivilege"):
+    for privilege in granted:
+        if set(privilege.attrib) != PRIVILEGE_ATTRIBUTES or len(privilege) > 0:
+            fail(
+                f"{where}: a privilege carries {sorted(privilege.attrib)} and {len(privilege)} "
+                f"child(ren), expected exactly {sorted(PRIVILEGE_ATTRIBUTES)} and none"
+            )
         name = privilege.get("name", "")
         if name in privileges:
-            fail(f"{path.relative_to(ROOT)} grants {name!r} twice")
+            fail(f"{where} grants {name!r} twice")
         privileges[name] = privilege.get("level", "")
     return Role(root.get("id", "").strip("{}").lower(), root.get("name", ""), privileges)
 
