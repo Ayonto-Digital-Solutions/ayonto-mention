@@ -16,9 +16,7 @@
     "ownership": "UserOwned",
     "primaryIdAttribute": "ayonto_textid",
     "primaryNameAttribute": "ayonto_name",
-    "auditEnabled": false,
-    "viewId": "ed784772-7507-4f0c-b29e-8cf95929247f",
-    "viewName": "Active Text Rows"
+    "auditEnabled": false
   },
   "columns": [
     {
@@ -494,7 +492,7 @@
   },
   "keys": [
     {
-      "schemaName": "ayonto_text_ak_key",
+      "schemaName": "ayonto_Text_AK_Key",
       "logicalName": "ayonto_text_ak_key",
       "displayName": "Text Row Key",
       "columns": [
@@ -680,6 +678,11 @@
       "description": "The caller is the user who created the host record (createdby)."
     },
     {
+      "code": "N",
+      "name": "no version yet",
+      "description": "No field state row exists yet for the host record and column."
+    },
+    {
       "code": "O",
       "name": "own upload",
       "description": "The caller uploaded the image (ayonto_actoruserid)."
@@ -758,7 +761,8 @@
         "actorUserId",
         "modifiedOn",
         "directory",
-        "committed"
+        "committed",
+        "withheld"
       ],
       "rejections": [
         "COLUMN_NOT_ENABLED",
@@ -918,14 +922,16 @@
           ],
           "anyOf": [
             [
-              "C"
-            ],
-            [
-              "M"
-            ],
-            [
               "S",
               "SF"
+            ],
+            [
+              "C",
+              "N"
+            ],
+            [
+              "M",
+              "N"
             ]
           ]
         }
@@ -1098,7 +1104,8 @@
         "IMAGE_INVALID",
         "IMAGE_TYPE_NOT_ALLOWED",
         "IMAGE_TOO_LARGE",
-        "LIMIT_IMAGES"
+        "LIMIT_IMAGES",
+        "LIMIT_DRAFT_IMAGES"
       ]
     },
     {
@@ -1272,7 +1279,7 @@
       },
       {
         "code": "BIND_DENIED",
-        "description": "The caller neither created nor saved the record nor may change it."
+        "description": "The caller may not change the record, and this is not the first binding by its creator or last modifier."
       },
       {
         "code": "MENTIONS_DISABLED",
@@ -1313,6 +1320,10 @@
       {
         "code": "LIMIT_IMAGES",
         "description": "The field has too many images."
+      },
+      {
+        "code": "LIMIT_DRAFT_IMAGES",
+        "description": "The caller has too many images for records that are not saved yet."
       },
       {
         "code": "IMAGE_NOT_FOUND",
@@ -1424,6 +1435,12 @@
       "value": 20,
       "unit": "rows",
       "description": "Most drafts one user may have for records that are not saved yet."
+    },
+    {
+      "name": "unboundImagesPerUser",
+      "value": 40,
+      "unit": "rows",
+      "description": "Most images one user may have for records that are not saved yet."
     },
     {
       "name": "requestTtlMinutes",

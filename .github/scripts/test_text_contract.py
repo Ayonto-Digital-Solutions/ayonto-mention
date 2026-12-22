@@ -731,6 +731,11 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.request("draft.save")["checks"][0]["all"].remove("S")
         self.assertReported(document_problems(self.broken, self.document), "contract:requests", "draft.save")
 
+    def test_a_binding_that_no_longer_needs_the_first_version(self) -> None:
+        self.request("draft.bind")["checks"][0]["anyOf"] = [["S", "SF"], ["C"], ["M"]]
+        self.assertReported(internal_problems(self.broken), "check N is used by no request kind")
+        self.assertReported(document_problems(self.broken, self.document), "contract:requests", "draft.bind")
+
     def test_a_request_with_another_result(self) -> None:
         self.request("field.read")["result"].remove("storedHash")
         self.assertReported(document_problems(self.broken, self.document), "contract:request field.read", "storedHash")
@@ -750,7 +755,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.assertReported(document_problems(self.broken, self.document), "contract:roles")
 
     def test_a_limit_with_another_value(self) -> None:
-        self.broken["limits"][6]["value"] = 5000
+        next(limit for limit in self.broken["limits"] if limit["name"] == "openRequestsPerUser")["value"] = 5000
         self.assertReported(document_problems(self.broken, self.document), "contract:limits", "openRequestsPerUser")
 
     def test_an_image_limit_the_column_cannot_hold(self) -> None:

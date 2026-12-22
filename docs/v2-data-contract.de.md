@@ -369,6 +369,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | `A` | Datensatz anlegen | Der Aufrufer hat das Create-Privileg auf der Host-Tabelle und darf eine geschützte Host-Spalte beim Anlegen setzen. |
 | `M` | Zuletzt gespeichert | `modifiedby` des Host-Datensatzes ist der Aufrufer. |
 | `C` | Angelegt | `createdby` des Host-Datensatzes ist der Aufrufer. |
+| `N` | Noch keine Fassung | Für Datensatz und Spalte gibt es noch keinen Feldzustand. |
 | `O` | Eigenes Bild | `ayonto_actoruserid` der Bildzeile ist der Aufrufer. |
 | `V` | Verwaltung | Der Aufrufer hat das Write-Privileg auf `ayonto_text` (§7). |
 
@@ -386,7 +387,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | `field.read` | 141440002 | Feld lesen | `E` `L` `LF` |
 | `draft.save` | 141440003 | Entwurf speichern | mit `ayonto_recordid`: `E` `L` `LF` `S` `SF`; mit `ayonto_draftid`: `E` `A` |
 | `draft.commit` | 141440004 | Übernehmen | `E` `L` `LF` und (`M` oder `S`+`SF`) |
-| `draft.bind` | 141440005 | Entwurf binden | `E` `L` `LF` und (`C` oder `M` oder `S`+`SF`) |
+| `draft.bind` | 141440005 | Entwurf binden | `E` `L` `LF` und (`S`+`SF` oder `C`+`N` oder `M`+`N`) |
 | `mention.register` | 141440006 | Erwähnung anmelden | `E` `L` `LF` `S` `SF` |
 | `mention.list` | 141440007 | Erwähnungen des Felds lesen | `E` `L` `LF` |
 | `image.upload` | 141440008 | Bild hochladen | mit `ayonto_recordid`: `E` `L` `LF` `S` `SF`; mit `ayonto_draftid`: `E` `A` |
@@ -433,22 +434,24 @@ Das Control holt die formatierte Fassung zum Klartext, den es in der gebundenen 
 | Eingabe | `ayonto_recordtable` | ja | Host-Tabelle. |
 | Eingabe | `ayonto_recordid` | ja | Host-Datensatz. |
 | Eingabe | `ayonto_sourcefield` | ja | Host-Spalte. |
-| Ausgabespalte | `ayonto_markdown` | – | Markdown der gültigen Fassung. Leer bei `state` = `none`. |
+| Ausgabespalte | `ayonto_markdown` | – | Markdown der gültigen Fassung. Leer bei `state` = `none` und wenn `withheld` wahr ist. |
 | Ergebnis | `state` | – | `current`: Der gespeicherte Klartext passt zur gültigen Fassung. `stale`: Es gibt eine gültige Fassung, aber der Klartext wurde seither außerhalb geändert. `none`: Es gibt keine Fassung. |
 | Ergebnis | `version` | – | Nummer der gelieferten Fassung. Bei `none` `0`. |
 | Ergebnis | `plainHash` | – | Hash des Klartexts, zu dem das gelieferte Markdown gehört. |
 | Ergebnis | `storedHash` | – | Hash des Klartexts, der jetzt in der Host-Spalte steht. |
 | Ergebnis | `actorUserId` | – | Wer die gelieferte Fassung geschrieben hat. |
 | Ergebnis | `modifiedOn` | – | Zeitpunkt der letzten Übernahme. |
-| Ergebnis | `directory` | – | Erwähnungsverzeichnis der gelieferten Fassung. |
+| Ergebnis | `directory` | – | Erwähnungsverzeichnis der gelieferten Fassung. Leer, wenn `withheld` wahr ist. |
 | Ergebnis | `committed` | – | Ob dieses Lesen einen wartenden Entwurf übernommen hat (§6.7). |
+| Ergebnis | `withheld` | – | `true`, wenn bei `stale` Markdown und Verzeichnis zurückgehalten werden, weil der Aufrufer nicht schreiben darf. |
 
 <!-- contract:rejections field.read -->
 Ablehnungen: `COLUMN_NOT_ENABLED`, `HOST_NOT_READABLE`, `FIELD_NOT_READABLE`.
 
 - Liest den Klartext der Host-Spalte und bildet `storedHash`.
 - Holt eine ausstehende Übernahme nach (§6.7).
-- Bei `stale` überträgt das Control die Änderungen von außen per Textvergleich ins Markdown (Konzept §2). Darf der Benutzer schreiben, legt es das Ergebnis mit `draft.save` und `draft.commit` ab.
+- Bei `stale` gehört das gespeicherte Markdown zu einem früheren Klartext. Es kann Text enthalten, der inzwischen aus dem Feld entfernt wurde. Das Plug-in liefert es deshalb nur, wenn der Aufrufer auch `S` und `SF` erfüllt. Allen anderen liefert es `withheld` = `true` und kein Markdown; ihr Control zeigt den Klartext.
+- Wer das Markdown erhält, überträgt die Änderungen von außen per Textvergleich hinein (Konzept §2) und legt das Ergebnis mit `draft.save` und `draft.commit` ab. Danach sehen wieder alle die formatierte Fassung.
 - Das Control zeigt das Markdown erst formatiert an, wenn der daraus erzeugte Klartext zum Wert der gebundenen Spalte passt (§11).
 
 #### 6.6.3 `draft.save` – Entwurf speichern
@@ -518,7 +521,8 @@ Nach dem ersten Speichern eines neuen Datensatzes hängt das Control Entwurf und
 Ablehnungen: `COLUMN_NOT_ENABLED`, `HOST_NOT_READABLE`, `FIELD_NOT_READABLE`, `DRAFT_NOT_FOUND`, `BIND_DENIED`.
 
 - Der Entwurf des Aufrufers mit dieser `draftId` wird zum Entwurf des Datensatzes. Ein dort vorhandener Entwurf des Aufrufers wird ersetzt.
-- Die Bilder des Aufrufers mit dieser `draftId` gehören danach zum Datensatz.
+- Die Bilder des Aufrufers mit dieser `draftId` gehören danach zum Datensatz, soweit `images.maxPerField` es zulässt. Die übrigen bleiben zurück und laufen ab.
+- Ohne Schreibrecht geht das nur als erste Zuordnung (`N`): durch den, der den Datensatz angelegt oder zuletzt gespeichert hat, und solange es noch keine Fassung gibt.
 - Passt der Hash, folgt die Übernahme wie bei `draft.commit`.
 
 #### 6.6.6 `mention.register` – Erwähnung anmelden
@@ -578,9 +582,10 @@ Das Control legt ein eingefügtes Bild ab und verweist im Markdown mit `ayonto-i
 | Ergebnis | `outcome` | – | `created`, oder `existing`, wenn dieselbe Datei für das Feld schon vorliegt. |
 
 <!-- contract:rejections image.upload -->
-Ablehnungen: `COLUMN_NOT_ENABLED`, `HOST_NOT_READABLE`, `FIELD_NOT_READABLE`, `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED`, `IMAGES_DISABLED`, `IMAGE_INVALID`, `IMAGE_TYPE_NOT_ALLOWED`, `IMAGE_TOO_LARGE`, `LIMIT_IMAGES`.
+Ablehnungen: `COLUMN_NOT_ENABLED`, `HOST_NOT_READABLE`, `FIELD_NOT_READABLE`, `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED`, `IMAGES_DISABLED`, `IMAGE_INVALID`, `IMAGE_TYPE_NOT_ALLOWED`, `IMAGE_TOO_LARGE`, `LIMIT_IMAGES`, `LIMIT_DRAFT_IMAGES`.
 
 - Legt eine Bildzeile mit Ablauf in 24 h an. Der Ablauf entfällt, sobald eine gültige Fassung auf das Bild verweist (§8).
+- Mit `ayonto_recordid` zählt `LIMIT_IMAGES` die Bilder des Felds. Mit `ayonto_draftid` zählt es die Bilder dieser `draftId` und Spalte, und `LIMIT_DRAFT_IMAGES` begrenzt zusätzlich alle Bilder des Aufrufers für noch nicht gespeicherte Datensätze.
 - Leert `ayonto_content` in der Anfragezeile.
 - SVG und alle anderen Formate sind ausgeschlossen.
 
@@ -632,8 +637,9 @@ Ablehnungen: `ADMIN_REQUIRED`, `COLUMN_NOT_SUPPORTED`, `SETTINGS_INVALID`.
 `field.read` holt nach, was das Control des Speichernden nicht mehr geschafft hat, etwa nach „Speichern und Schließen“:
 
 1. Passt der Hash des Feldzustands zu `storedHash`, ist nichts zu tun.
-2. Sonst sucht das Plug-in Entwürfe zu diesem Datensatz und dieser Spalte, deren Hash zu `storedHash` passt und deren Bearbeiter `M` oder `S`+`SF` erfüllt. Den zuletzt gespeicherten übernimmt es wie bei `draft.commit`.
-3. Gibt es dann weder Feldzustand noch Treffer, sucht es Entwürfe mit `draftId` für diese Tabelle und Spalte, deren Hash passt und deren Bearbeiter `C` oder `M` erfüllt. Bei **genau einem** Treffer bindet es ihn samt seinen Bildern an den Datensatz und übernimmt ihn. Bei mehreren Treffern oder leerem Klartext geschieht nichts.
+2. Ist der Klartext leer und der Feldzustand nicht, ersetzt das Plug-in ihn durch die leere Fassung: kein Markdown, leeres Verzeichnis, Version + 1. Was aus dem Feld gelöscht wurde, bleibt so nicht als Kopie liegen.
+3. Sonst sucht das Plug-in Entwürfe zu diesem Datensatz und dieser Spalte, deren Hash zu `storedHash` passt und deren Bearbeiter `M` oder `S`+`SF` erfüllt. Den zuletzt gespeicherten übernimmt es wie bei `draft.commit`.
+4. Gibt es dann weder Feldzustand (`N`) noch Treffer, sucht es Entwürfe mit `draftId` für diese Tabelle und Spalte, deren Hash passt und deren Bearbeiter `C` oder `M` erfüllt. Bei **genau einem** Treffer bindet es ihn samt seinen Bildern an den Datensatz und übernimmt ihn. Bei mehreren Treffern oder leerem Klartext geschieht nichts.
 
 `M`, `C`, `S` und `SF` gelten hier für den Bearbeiter des Entwurfs, nicht für den Lesenden.
 
@@ -680,7 +686,7 @@ Es gibt zwei Wege:
 | `DRAFT_NOT_FOUND` | Der Aufrufer hat für dieses Feld keinen Entwurf. |
 | `HASH_MISMATCH` | Der gespeicherte Klartext gehört nicht zum Entwurf. |
 | `COMMIT_DENIED` | Der Aufrufer hat den Datensatz weder zuletzt gespeichert noch darf er ihn ändern. |
-| `BIND_DENIED` | Der Aufrufer hat den Datensatz weder angelegt noch zuletzt gespeichert noch darf er ihn ändern. |
+| `BIND_DENIED` | Der Aufrufer darf den Datensatz nicht ändern, und es ist nicht die erste Zuordnung durch den, der ihn angelegt oder zuletzt gespeichert hat. |
 | `MENTIONS_DISABLED` | Erwähnungen sind für die Host-Spalte ausgeschaltet. |
 | `RECIPIENT_INVALID` | Den Empfänger gibt es nicht, er ist deaktiviert, für den Aufrufer nicht lesbar oder der Aufrufer selbst. |
 | `LIMIT_INITIATOR_HOUR` | Der Aufrufer hat in der letzten Stunde zu viele Erwähnungen ausgelöst. |
@@ -691,6 +697,7 @@ Es gibt zwei Wege:
 | `IMAGE_TYPE_NOT_ALLOWED` | Die Datei ist kein PNG, JPEG, GIF oder WebP. |
 | `IMAGE_TOO_LARGE` | Die Datei ist größer als erlaubt. |
 | `LIMIT_IMAGES` | Das Feld hat zu viele Bilder. |
+| `LIMIT_DRAFT_IMAGES` | Der Aufrufer hat zu viele Bilder für noch nicht gespeicherte Datensätze (§9.1). |
 | `IMAGE_NOT_FOUND` | Dieses Bild gibt es für das Feld nicht, oder es gehört nicht dem Aufrufer (`O`). |
 | `ADMIN_REQUIRED` | Die Anfrage braucht das Verwaltungsrecht (`V`). |
 | `COLUMN_NOT_SUPPORTED` | Die Host-Spalte gibt es nicht, oder sie ist keine reine Textspalte. |
@@ -763,6 +770,7 @@ Es gibt zwei Wege:
 | `mentionListMaxEntries` | 200 | Einträge | Höchstzahl der Erwähnungen, die `mention.list` liefert. |
 | `openRequestsPerUser` | 50 | Zeilen | Höchstzahl gleichzeitig vorhandener Anfragezeilen je Benutzer. |
 | `unboundDraftsPerUser` | 20 | Zeilen | Höchstzahl der Entwürfe je Benutzer für noch nicht gespeicherte Datensätze. |
+| `unboundImagesPerUser` | 40 | Zeilen | Höchstzahl der Bilder je Benutzer für noch nicht gespeicherte Datensätze. |
 | `requestTtlMinutes` | 60 | Minuten | Lebensdauer einer Anfragezeile. |
 | `draftTtlHours` | 24 | Stunden | Lebensdauer eines Entwurfs nach dem letzten Speichern. |
 | `unboundImageTtlHours` | 24 | Stunden | Lebensdauer eines Bilds, auf das keine gültige Fassung verweist. |
@@ -812,6 +820,7 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 
 - **Anfragen:** höchstens 50 Anfragezeilen je Benutzer gleichzeitig (`LIMIT_REQUESTS`).
 - **Entwürfe für neue Datensätze:** höchstens 20 je Benutzer (`LIMIT_DRAFTS`).
+- **Bilder für neue Datensätze:** höchstens 40 je Benutzer (`LIMIT_DRAFT_IMAGES`). Ohne diese Grenze könnte jeder, der in einer Host-Tabelle anlegen darf, unter immer neuen `draftId`s beliebig viel ablegen.
 - **Erwähnungen:** Höchstzahl je Auslöser und Stunde, Sperrfrist je Datensatz und Empfänger, Höchstzahl offener Erwähnungen je Feld. Der Empfänger muss aktiv und für den Auslöser lesbar sein. Sich selbst kann niemand erwähnen. Gezählt wird an den Erwähnungszeilen, nicht im Control.
 - **Bilder:** Größe und Anzahl je Feld sind begrenzt. Erlaubt sind PNG, JPEG, GIF und WebP. Den Typ erkennt das Plug-in an den Bytes, nicht an einer Angabe des Controls.
 - **Nachrichten** enthalten keinen Auszug aus dem Text.
@@ -919,6 +928,9 @@ Ein leerer oder fehlender Wert ist der leere Text.
 | F18 | Ergänzung | **Normalisierung für den Hash:** NFC, Zeilenenden zu `LF`, Leerraum am Textende entfällt. | Konzept §6 verlangt einen Hash über normalisierten Text, nennt aber die Regeln nicht. Control und Plug-in müssen dieselben anwenden. |
 | F19 | Ergänzung | **Neue Datensätze: Ohne `draft.bind` wird ein Entwurf nur zugeordnet, wenn genau einer passt.** | Das ist „eindeutig zugeordnet“ aus Konzept §2. Bei mehreren Treffern bleibt es beim Klartext. |
 | F20 | Ergänzung | **Verweise auf Tabelle, Datensatz, Spalte und Benutzer sind Text, keine Beziehungen.** | In den Host-Tabellen entsteht nichts, und die Deinstallation hängt an keiner Beziehung. |
+| F21 | Lücke | **Eine veraltete Fassung (`stale`) erhält nur, wer schreiben darf. Ein geleerter Klartext leert auch die Fassung.** Konzept §2 überträgt Änderungen von außen für jeden Betrachter ins Markdown. | Die veraltete Fassung kann Text enthalten, der inzwischen aus dem Feld entfernt wurde. Wer heute nur lesen darf, hat kein Recht auf frühere Inhalte. Der Preis: Nur-Leser sehen nach einer Änderung von außen den Klartext ohne Formatierung, bis jemand mit Schreibrecht den Datensatz öffnet. |
+| F22 | Ergänzung | **`draft.bind` ohne Schreibrecht gilt nur für die erste Zuordnung (`N`).** | Sonst könnte jemand, der einen Datensatz vor langer Zeit angelegt hat und ihn nicht mehr ändern darf, dessen Formatierung ersetzen und ihm Bilder anhängen. |
+| F23 | Ergänzung | **Grenzen je Benutzer für Entwürfe und Bilder zu neuen Datensätzen.** | Für sie genügt das Recht, in der Host-Tabelle anzulegen. Ohne Grenze ließe sich damit die Datenbank füllen. |
 
 ## 14. Offene Punkte
 
