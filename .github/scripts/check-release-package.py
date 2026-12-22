@@ -8,8 +8,9 @@ missing something. So the artifact itself is opened and read, and every claim
 made about it on the release page is checked here first.
 
 What this release is allowed to contain is deliberately narrow: the Ayonto
-Mention code component and the two tables, and nothing else. No flows, no
-connection references, no environment variables.
+Mention code component, the three tables and the two security roles of the tool
+table, and nothing else. No flows, no connection references, no environment
+variables.
 
 The **plug-in assembly is the one component with a gate rather than a verdict.**
 The ingest exists in this repository, as a net48 assembly under `server/`, and the
@@ -75,6 +76,8 @@ LEGACY_GROUP_CONTROL_SCHEMA_NAME = "ayonto_Ayonto.GroupDetailListControl"
 #: plug-in assembly. See the solution component type table.
 CUSTOM_CONTROL_COMPONENT_TYPE = "66"
 ENTITY_COMPONENT_TYPE = "1"
+#: A security role. Declared by identifier rather than by schema name.
+ROLE_COMPONENT_TYPE = "20"
 PLUGIN_TYPE_COMPONENT_TYPE = "90"
 PLUGIN_ASSEMBLY_COMPONENT_TYPE = "91"
 
@@ -131,6 +134,13 @@ class PackagedTable(NamedTuple):
     #: Whether the package has to carry it yet.
     required: bool
     forbidden_substrings: tuple[str, ...]
+    #: True where the table may carry no lookup column of its own.
+    no_lookups: bool = False
+    #: True where neither the table nor any of its columns may be audited.
+    never_audited: bool = False
+    #: The relationships the packaged table must carry, exactly. Empty means only
+    #: the generic rules are asked of it.
+    relationships: frozenset[str] = frozenset()
 
 
 LEGACY_TABLE = PackagedTable(
@@ -233,15 +243,126 @@ LEDGER_TABLE = PackagedTable(
         "occurrences",
         "channel",
     ),
+    no_lookups=True,
 )
 
-EXPECTED_TABLES = (LEGACY_TABLE, LEDGER_TABLE)
+#: The tool table of version 2.0: formatted text, mentions, settings, images and
+#: the short-lived request rows the control talks to the plug-in through.
+#:
+#: Its columns are written out here as names, as for the other tables, and a test
+#: holds this list against `powerplatform/contract/ayonto_text.contract.json`. The
+#: shapes — types, lengths, choice values — are checked where the source is
+#: checked. This file needs no file but the package to do its job.
+TEXT_TABLE = PackagedTable(
+    schema="ayonto_Text",
+    logical="ayonto_text",
+    entity_set="ayonto_texts",
+    # User-owned, and that is the security model: both roles reach the holder's
+    # own rows only, so ownership is what decides who sees a row. A package that
+    # arrived organization-owned would show every row to everybody who may read.
+    ownership_mask="UserOwned",
+    ownership="UserOwned",
+    columns=frozenset(
+        {
+            "ayonto_TextId",
+            "ayonto_Name",
+            "ayonto_Kind",
+            "ayonto_Key",
+            "ayonto_SchemaVersion",
+            "ayonto_RecordTable",
+            "ayonto_RecordId",
+            "ayonto_SourceField",
+            "ayonto_DraftId",
+            "ayonto_ActorUserId",
+            "ayonto_RecipientUserId",
+            "ayonto_EventId",
+            "ayonto_Episode",
+            "ayonto_EpisodeOpen",
+            "ayonto_Markdown",
+            "ayonto_PlainHash",
+            "ayonto_Version",
+            "ayonto_Data",
+            "ayonto_Content",
+            "ayonto_ContentHash",
+            "ayonto_Size",
+            "ayonto_ExpiresOn",
+            "ayonto_RequestKind",
+            "ayonto_RequestStatus",
+            "ayonto_ErrorCode",
+            "ayonto_Result",
+            "ayonto_InAppStatus",
+            "ayonto_EmailStatus",
+            "ayonto_TeamsStatus",
+            "ayonto_ShareStatus",
+        }
+    ),
+    views=frozenset({"Active Text Rows"}),
+    # The row key's uniqueness. Without it two requests for the same thing both
+    # write, and the plug-in can no longer address a row by its key.
+    alternate_keys={"ayonto_text_ak_key": ("ayonto_key",)},
+    required=True,
+    forbidden_substrings=(),
+    no_lookups=True,
+    never_audited=True,
+    relationships=frozenset(
+        {
+            "business_unit_ayonto_text",
+            "lk_ayonto_text_createdby",
+            "lk_ayonto_text_modifiedby",
+            "owner_ayonto_text",
+            "team_ayonto_text",
+            "user_ayonto_text",
+        }
+    ),
+)
 
-#: The ownership relationships Dataverse gives the user-owned legacy table. The
-#: event ledger adds its own platform relationships, whose names and number are
-#: the platform's to decide — so the count is a floor, and every relationship is
-#: held to pointing at a platform table rather than at a host application's.
-MINIMUM_RELATIONSHIPS = 6
+EXPECTED_TABLES = (LEGACY_TABLE, LEDGER_TABLE, TEXT_TABLE)
+
+
+class PackagedRole(NamedTuple):
+    #: Lowercase, without braces.
+    id: str
+    name: str
+    #: Privilege name to access level.
+    privileges: dict[str, str]
+
+
+#: The only access level a role of this solution may grant: the holder's own
+#: rows. Anything deeper would let the holder read other people's rows, and the
+#: rows hold copies of business text and other people's requests.
+OWN_ROWS = "Basic"
+
+#: The two roles the package installs, down to each privilege. Stated here and in
+#: the source checker, and held against the data contract by a test: a privilege
+#: is the one thing in a package that decides who may read what.
+EXPECTED_ROLES = (
+    PackagedRole(
+        id="bb22315f-fe5a-4ee5-90f6-d91aeea0f538",
+        name="Ayonto Text – Benutzer",
+        privileges={
+            "prvCreateayonto_Text": OWN_ROWS,
+            "prvReadayonto_Text": OWN_ROWS,
+            "prvDeleteayonto_Text": OWN_ROWS,
+        },
+    ),
+    PackagedRole(
+        id="64eda698-44d8-4824-a3c6-385537511d81",
+        name="Ayonto Text – Verwaltung",
+        privileges={
+            "prvCreateayonto_Text": OWN_ROWS,
+            "prvReadayonto_Text": OWN_ROWS,
+            "prvWriteayonto_Text": OWN_ROWS,
+            "prvDeleteayonto_Text": OWN_ROWS,
+        },
+    ),
+)
+
+#: The ownership relationships Dataverse gives a user-owned table: six for the
+#: legacy table and six for the tool table. The event ledger adds its own platform
+#: relationships, whose names and number are the platform's to decide — so the
+#: count is a floor, and every relationship is held to pointing at a platform
+#: table rather than at a host application's.
+MINIMUM_RELATIONSHIPS = 12
 #: The only tables ours may point at. A relationship to anything else would tie
 #: this reusable solution to one customer's schema.
 SYSTEM_RELATIONSHIP_TARGETS = frozenset({"businessunit", "systemuser", "team", "organization", "owner"})
@@ -290,9 +411,10 @@ FORBIDDEN_PATH_PARTS = (
 #: it. Both are checked by content further down instead.
 #: `SolutionPluginAssemblies` left this list when the ingest was written: whether it
 #: may carry something is `check_plugin`'s question, not a constant's.
+#: `Roles` left it with the tool table: it carries exactly the two roles
+#: `check_roles` names.
 MUST_BE_EMPTY = (
     "Workflows",
-    "Roles",
     "Templates",
     "EntityMaps",
     "EntityDataProviders",
@@ -370,9 +492,16 @@ def check_solution_manifest(
     # The tables this release installs, plus the code component. Named rather
     # than counted loosely, because "some number of things" is not the check —
     # which things is.
+    # A role is declared by its identifier, everything else by its schema name.
     components = manifest.findall("RootComponents/RootComponent")
     declared = {
-        (component.get("type"), component.get("schemaName")) for component in components
+        (
+            component.get("type"),
+            component.get("id", "").strip("{}").lower()
+            if component.get("type") == ROLE_COMPONENT_TYPE
+            else component.get("schemaName"),
+        )
+        for component in components
     }
     for schema_name in (LEGACY_CONTROL_SCHEMA_NAME, LEGACY_GROUP_CONTROL_SCHEMA_NAME):
         if (CUSTOM_CONTROL_COMPONENT_TYPE, schema_name) in declared:
@@ -385,6 +514,7 @@ def check_solution_manifest(
     expected |= {
         (ENTITY_COMPONENT_TYPE, table.logical) for table in EXPECTED_TABLES if table.required
     }
+    expected |= {(ROLE_COMPONENT_TYPE, role.id) for role in EXPECTED_ROLES}
     expected |= set(plugin_components)
     # A table that is not required yet may still be declared — the release that
     # first ships it declares it before the flag above is flipped.
@@ -428,8 +558,24 @@ def check_tables(root: ElementTree.Element) -> None:
     if len(relationships) < MINIMUM_RELATIONSHIPS:
         raise PackageError(
             f"the package carries {len(relationships)} relationship(s), expected at least "
-            f"{MINIMUM_RELATIONSHIPS} — the ownership relationships of the user-owned table"
+            f"{MINIMUM_RELATIONSHIPS} — the ownership relationships of the two user-owned tables"
         )
+
+    for table in EXPECTED_TABLES:
+        if not table.relationships or table.schema not in packaged:
+            continue
+        carried = {
+            relationship.get("Name", "")
+            for relationship in relationships
+            if (relationship.findtext("ReferencingEntityName") or "").lower() == table.logical
+        }
+        if carried != table.relationships:
+            raise PackageError(
+                f"{table.logical}: the packaged relationships are wrong — missing "
+                f"{sorted(table.relationships - carried)}, unexpected "
+                f"{sorted(carried - table.relationships)}. The table has its ownership "
+                "relationships and no others; what it refers to, it names as text"
+            )
 
     ours = {table.logical for table in EXPECTED_TABLES}
     for relationship in relationships:
@@ -462,6 +608,24 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
             f"and solution XML serializes the {table.ownership} model as {table.ownership_mask}"
         )
 
+    if table.never_audited:
+        if described.findtext("IsAuditEnabled") != "0":
+            raise PackageError(
+                f"{table.logical}: the packaged table is audited. Its rows hold copies of "
+                "business text, and the audit log would keep every version of them"
+            )
+        audited = sorted(
+            attribute.get("PhysicalName", "")
+            for attribute in entity.iter("attribute")
+            if attribute.findtext("IsCustomField") == "1"
+            and attribute.findtext("IsAuditEnabled") != "0"
+        )
+        if audited:
+            raise PackageError(
+                f"{table.logical}: the column(s) {audited} are audited; no column of this "
+                "table may be"
+            )
+
     columns = {
         attribute.get("PhysicalName", "")
         for attribute in entity.iter("attribute")
@@ -492,7 +656,7 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
         if attribute.findtext("IsCustomField") == "1"
         and attribute.findtext("Type") in ("lookup", "customer", "owner")
     )
-    if lookups and table is LEDGER_TABLE:
+    if lookups and table.no_lookups:
         raise PackageError(
             f"{table.logical}: carries the lookup column(s) {lookups}. The recipient, the actor and "
             "the source row are scalar identifiers precisely so that this solution needs no link to "
@@ -511,8 +675,8 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
         raise PackageError(
             f"{table.logical}: the packaged alternate keys are wrong — found "
             f"{sorted(keys.items())}, expected {sorted(table.alternate_keys.items())}. "
-            "The event identifier's key is what makes two asynchronous jobs unable to "
-            "write the same event twice; a package without it looks identical and is not"
+            "A key is what makes two writers unable to store the same event or the same "
+            "row twice; a package without it looks identical and is not"
         )
 
     views = set()
@@ -532,6 +696,59 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
             f"{table.logical}: the table carries no view at all — a view configured outside "
             "Entity.xml is packed silently into nothing"
         )
+
+
+def check_roles(root: ElementTree.Element) -> None:
+    """The roles the package installs, down to each privilege and its depth.
+
+    Exact in both directions. A role that lost a privilege breaks the control for
+    everybody who holds it. A role that gained one, or reaches further than the
+    holder's own rows, shows people text they were never meant to see — and it
+    imports without a word.
+    """
+    section = root.find("Roles")
+    if section is None:
+        raise PackageError("customizations.xml has no Roles element")
+
+    found: dict[str, PackagedRole] = {}
+    for role in section.findall("Role"):
+        identifier = role.get("id", "").strip("{}").lower()
+        if identifier in found:
+            raise PackageError(f"the package carries the role {identifier} twice")
+        privileges: dict[str, str] = {}
+        for privilege in role.findall("RolePrivileges/RolePrivilege"):
+            name = privilege.get("name", "")
+            if name in privileges:
+                raise PackageError(f"the role {role.get('name')!r} grants {name!r} twice")
+            privileges[name] = privilege.get("level", "")
+        found[identifier] = PackagedRole(identifier, role.get("name", ""), privileges)
+
+    if len(section) != len(found):
+        raise PackageError("the Roles section of the package carries something that is not a role")
+
+    expected = {role.id: role for role in EXPECTED_ROLES}
+    if set(found) != set(expected):
+        missing = sorted(expected[key].name for key in set(expected) - set(found))
+        unexpected = sorted(found[key].name or key for key in set(found) - set(expected))
+        raise PackageError(f"the packaged roles are wrong — missing {missing}, unexpected {unexpected}")
+
+    for key, wanted in expected.items():
+        role = found[key]
+        if role.name != wanted.name:
+            raise PackageError(f"the role {key} is named {role.name!r}, expected {wanted.name!r}")
+        for privilege, level in sorted(role.privileges.items()):
+            if level != OWN_ROWS:
+                raise PackageError(
+                    f"the role {role.name!r} grants {privilege!r} at {level!r}. A role of this "
+                    f"solution reaches the holder's own rows ({OWN_ROWS}) and no further: the "
+                    "rows hold copies of business text and other people's requests"
+                )
+        if role.privileges != wanted.privileges:
+            raise PackageError(
+                f"the role {role.name!r} is wrong — missing "
+                f"{sorted(set(wanted.privileges) - set(role.privileges))}, unexpected "
+                f"{sorted(set(role.privileges) - set(wanted.privileges))}"
+            )
 
 
 def check_plugin(
@@ -656,10 +873,11 @@ def check_plugin(
 
 
 def check_customizations(customizations_xml: bytes) -> None:
-    """One code component, the tables this release installs, and none of the things a server side would add."""
+    """One code component, the tables and roles this release installs, and none of the things a server side would add."""
     root = ElementTree.fromstring(customizations_xml)
 
     check_tables(root)
+    check_roles(root)
 
     for name in MUST_BE_EMPTY:
         element = root.find(name)
@@ -668,7 +886,7 @@ def check_customizations(customizations_xml: bytes) -> None:
         if len(element) != 0:
             raise PackageError(
                 f"customizations.xml carries {len(element)} {name} — this release is "
-                "the code component and the table, and nothing else"
+                "the code component, the tables and their roles, and nothing else"
             )
 
     controls = root.findall("CustomControls/CustomControl")

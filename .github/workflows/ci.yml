@@ -64,6 +64,24 @@ jobs:
           python3 tools/powerplatform/generate-mentionevent-entity.py
           git diff --exit-code -- powerplatform/src/Entities/ayonto_MentionEvent/Entity.xml
 
+      # The tool table of version 2.0, its ownership relationships and its two
+      # security roles are generated from the data contract in
+      # powerplatform/contract. Running the generator must reproduce exactly
+      # what is committed: a contract nobody regenerated from, or generated XML
+      # edited by hand, shows up here. `git status` is asked as well, because
+      # `git diff` does not see a file the generator wrote and nobody committed.
+      - name: Check the tool table source is what the data contract produces
+        run: |
+          python3 tools/powerplatform/generate-text-entity.py
+          generated="powerplatform/src/Entities/ayonto_Text powerplatform/src/Roles powerplatform/src/Other/Relationships.xml"
+          git diff --exit-code -- ${generated}
+          untracked=$(git status --porcelain -- ${generated})
+          if [ -n "${untracked}" ]; then
+            echo "::error::the generator wrote files that are not committed:"
+            echo "${untracked}"
+            exit 1
+          fi
+
       # The version contract: a four-part solution version, a three-part control
       # version, and nothing deriving one from the other. These run here rather
       # than only in the release workflow, because the release workflow is the

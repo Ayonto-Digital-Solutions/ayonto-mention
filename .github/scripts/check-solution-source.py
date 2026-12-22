@@ -18,7 +18,7 @@ The contracts below are stated rather than derived from the files they check: a
 checker that reads its expectations out of the thing it is checking agrees with
 every drift.
 
-There are two tables, and they are not the same kind of thing.
+There are three tables, and they are not the same kind of thing.
 
 `ayonto_mention` is the legacy-derived table this release repackages. Its
 contract is what the legacy solution exported, and nothing here is allowed to
@@ -31,10 +31,21 @@ environment to be exported from — see `powerplatform/README.md` for why, and
 the export that does exist. That makes this contract worth more than usual: it is
 stated independently of the generator, so the two have to agree about what the
 table is before anything ships.
+
+`ayonto_text` is the tool table of version 2.0, and it has not existed in an
+environment either. What it is, is written down once, outside the solution source:
+`powerplatform/contract/ayonto_text.contract.json`, which a test holds against
+`docs/v2-data-contract.de.md`. That file is the statement here. It is read by this
+checker and by `tools/powerplatform/generate-text-entity.py`, each in its own code,
+so a generator that maps a column to the wrong shape and a table source edited by
+hand are both caught. What the contract cannot say about itself is stated below
+in so many words: the ownership model, the view, the relationships, that nothing
+of the table is audited, and the two security roles down to each privilege.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -44,6 +55,16 @@ from typing import NamedTuple
 ROOT = Path(os.environ.get("SOLUTION_SOURCE") or Path(__file__).resolve().parents[2] / "powerplatform")
 SRC = ROOT / "src"
 ENTITY_COMPONENT_TYPE = "1"
+
+ROLE_COMPONENT_TYPE = "20"
+
+#: The data contract of `ayonto_text`. Not under SOLUTION_SOURCE on purpose: it is
+#: the expectation, not the thing being checked, so a source tree handed in for
+#: checking is still held against the contract this repository carries.
+TEXT_CONTRACT = Path(
+    os.environ.get("TEXT_CONTRACT")
+    or Path(__file__).resolve().parents[2] / "powerplatform" / "contract" / "ayonto_text.contract.json"
+)
 
 SOLUTION_UNIQUE_NAME = "AyontoMention"
 PUBLISHER_UNIQUE_NAME = "Ayonto"
@@ -91,6 +112,13 @@ class Column(NamedTuple):
     max_length: int | None
     #: <RequiredLevel>: none | required | systemrequired.
     required: str
+    #: <MinValue> and <MaxValue> of a whole number, or None where none is asserted.
+    minimum: int | None = None
+    maximum: int | None = None
+    #: The values of a choice with their labels, in order, or None for any other
+    #: column. A value is what the plug-in and the control compare against, so a
+    #: value that moved is a different protocol wearing the same label.
+    options: tuple[tuple[int, str], ...] | None = None
 
 
 #: The product's own event ledger. One row is one mention episode for one
@@ -169,6 +197,66 @@ class Table(NamedTuple):
     #: Whether the table has to be in the source yet.
     required: bool
     forbidden_substrings: tuple[str, ...]
+    #: True where neither the table nor any of its columns may be audited.
+    never_audited: bool = False
+    #: The relationships the table must carry, exactly. Empty means the generic
+    #: rules in `check_relationships` are all that is asked of it.
+    relationships: frozenset[str] = frozenset()
+
+
+#: How a column type of the contract reads in <Format>. Types that are not here
+#: carry no format that is asserted.
+TEXT_FORMATS = {"nvarchar": "text", "ntext": "text", "datetime": "datetime"}
+
+
+def read_text_contract() -> dict:
+    try:
+        return json.loads(TEXT_CONTRACT.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"::error::solution source: the data contract {TEXT_CONTRACT} cannot be read: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+def text_columns(contract: dict) -> dict[str, Column]:
+    """The columns of `ayonto_text`, in this file's vocabulary."""
+    columns: dict[str, Column] = {}
+    for column in contract["columns"]:
+        kind = column["type"]
+        if kind == "primarykey":
+            required = "systemrequired"
+        else:
+            required = "required" if column["required"] else "none"
+        options = None
+        if kind == "picklist":
+            options = tuple((option["value"], option["label"]) for option in contract["choices"][column["choice"]])
+        columns[column["schemaName"]] = Column(
+            kind,
+            TEXT_FORMATS.get(kind),
+            column.get("maxLength"),
+            required,
+            column.get("minValue"),
+            column.get("maxValue"),
+            options,
+        )
+    return columns
+
+
+_TEXT = read_text_contract()
+
+#: The ownership relationships of the user-owned tool table. The same six the
+#: legacy table has, and no others: every reference this table makes to a host
+#: record, a column or a user is text, so that nothing in a host table changes
+#: and the uninstall hangs on no relationship.
+TEXT_RELATIONSHIPS = frozenset(
+    {
+        "business_unit_ayonto_text",
+        "lk_ayonto_text_createdby",
+        "lk_ayonto_text_modifiedby",
+        "owner_ayonto_text",
+        "team_ayonto_text",
+        "user_ayonto_text",
+    }
+)
 
 
 EXPECTED_TABLES = (
@@ -227,6 +315,30 @@ EXPECTED_TABLES = (
         required=True,
         forbidden_substrings=FORBIDDEN_LEDGER_SUBSTRINGS,
     ),
+    Table(
+        folder="ayonto_Text",
+        logical="ayonto_text",
+        entity_set="ayonto_texts",
+        # User-owned, and that is the security model rather than a default. Both
+        # roles reach only as far as the user's own rows, so a request row is
+        # visible to the one who wrote it and to nobody else, and the rows the
+        # plug-in writes for everybody belong to SYSTEM and are visible to no
+        # role at all. An organization-owned table has no "own rows": whoever may
+        # read it reads every row, and these rows hold copies of business text.
+        ownership_mask="UserOwned",
+        ownership="UserOwned",
+        columns=None,
+        typed_columns=text_columns(_TEXT),
+        views=frozenset({"Active Text Rows"}),
+        # One key on the row key. It is what lets the plug-in address a row
+        # without a query, and what makes two requests for the same thing meet
+        # in the database instead of both writing.
+        alternate_keys={key["logicalName"]: tuple(key["columns"]) for key in _TEXT["keys"]},
+        required=True,
+        forbidden_substrings=(),
+        never_audited=True,
+        relationships=TEXT_RELATIONSHIPS,
+    ),
 )
 
 #: The relationships the legacy table exported with. Exact, and not this
@@ -248,9 +360,55 @@ LEGACY_RELATIONSHIPS = frozenset(
 #: this reusable solution to one customer's schema.
 SYSTEM_RELATIONSHIP_TARGETS = frozenset({"businessunit", "systemuser", "team", "organization", "owner"})
 
-#: Sections this release carries nothing in. Listed so that the day one of them
-#: gains a child, somebody reads this line before it ships.
+#: Sections of Customizations.xml that stay childless in the source. Listed so
+#: that the day one of them gains a child, somebody reads this line before it
+#: ships. `Roles` is here although the solution has roles: like the tables, they
+#: are files of their own, under src/Roles, and the packer merges them in.
 MUST_BE_EMPTY = ("Entities", "Roles", "Workflows", "SolutionPluginAssemblies")
+
+
+class Role(NamedTuple):
+    #: Lowercase, without braces.
+    id: str
+    name: str
+    #: Privilege name to access level.
+    privileges: dict[str, str]
+
+
+#: The only access level a role of this solution may grant: the user's own rows.
+#: `Local`, `Deep` and `Global` would each let the holder read rows of other
+#: people, and the rows hold copies of business text and other people's requests.
+OWN_ROWS = "Basic"
+
+#: The two roles, stated here rather than read from the contract, because a
+#: privilege is the one thing in this tree that decides who may read what. A
+#: test holds this statement against the contract; the source is held against it
+#: below. Changing a role therefore means saying so in three places, on purpose.
+#:
+#: Neither role reads anything but the holder's own rows. `Write` is on the
+#: administrative role only and is a marker: the plug-in asks for it before it
+#: saves settings. A guard on Update keeps it from being used to change a row.
+EXPECTED_ROLES = (
+    Role(
+        id="bb22315f-fe5a-4ee5-90f6-d91aeea0f538",
+        name="Ayonto Text – Benutzer",
+        privileges={
+            "prvCreateayonto_Text": OWN_ROWS,
+            "prvReadayonto_Text": OWN_ROWS,
+            "prvDeleteayonto_Text": OWN_ROWS,
+        },
+    ),
+    Role(
+        id="64eda698-44d8-4824-a3c6-385537511d81",
+        name="Ayonto Text – Verwaltung",
+        privileges={
+            "prvCreateayonto_Text": OWN_ROWS,
+            "prvReadayonto_Text": OWN_ROWS,
+            "prvWriteayonto_Text": OWN_ROWS,
+            "prvDeleteayonto_Text": OWN_ROWS,
+        },
+    ),
+)
 
 
 def fail(message: str) -> None:
@@ -270,7 +428,7 @@ def check_xml_well_formed() -> int:
     return len(files)
 
 
-def check_manifest() -> set[str]:
+def check_manifest() -> tuple[set[str], set[str]]:
     manifest = SRC / "Other" / "Solution.xml"
     if not manifest.is_file():
         fail("src/Other/Solution.xml is missing")
@@ -310,7 +468,13 @@ def check_manifest() -> set[str]:
                 f"Solution.xml declares no <RootComponent type=\"1\"> for {table.logical!r} — "
                 "the table would pack without ever being part of the solution, and nothing would say so"
             )
-    return declared
+
+    roles = {
+        component.get("id", "").strip("{}").lower()
+        for component in section.iter("RootComponent")
+        if component.get("type") == ROLE_COMPONENT_TYPE
+    }
+    return declared, roles
 
 
 def check_tables(declared: set[str]) -> None:
@@ -412,6 +576,13 @@ def check_table(table: Table, declared: set[str]) -> None:
             f"and solution XML serializes the {table.ownership} model as {table.ownership_mask}"
         )
 
+    if table.never_audited and described.findtext("IsAuditEnabled") != "0":
+        fail(
+            f"{logical}: the table is audited (IsAuditEnabled is "
+            f"{described.findtext('IsAuditEnabled')!r}). Its rows hold copies of business text, "
+            "and the audit log would keep every version of them"
+        )
+
     attributes = [
         attribute
         for attribute in root.iter("attribute")
@@ -458,7 +629,7 @@ def check_table(table: Table, declared: set[str]) -> None:
 
 
 def check_column_shapes(logical: str, table: Table, attributes: list[ET.Element]) -> None:
-    """The ledger's columns, down to the shapes the server was written against."""
+    """A table's columns, down to the shapes the server was written against."""
     expected = table.typed_columns or {}
     problems: list[str] = []
 
@@ -495,6 +666,16 @@ def check_column_shapes(logical: str, table: Table, attributes: list[ET.Element]
         if found_required != wanted.required:
             problems.append(f"{name}: required level {found_required!r}, expected {wanted.required!r}")
 
+        for label, tag, limit in (("minimum", "MinValue", wanted.minimum), ("maximum", "MaxValue", wanted.maximum)):
+            if limit is not None and attribute.findtext(tag) != str(limit):
+                problems.append(f"{name}: {label} {attribute.findtext(tag)!r}, expected {limit}")
+
+        if wanted.options is not None:
+            problems.extend(option_problems(logical, name, attribute, wanted.options))
+
+        if table.never_audited and found_type != "primarykey" and attribute.findtext("IsAuditEnabled") != "0":
+            problems.append(f"{name}: is audited; no column of this table may be")
+
     lookups = [
         attribute.get("PhysicalName", "")
         for attribute in attributes
@@ -508,17 +689,69 @@ def check_column_shapes(logical: str, table: Table, attributes: list[ET.Element]
         fail(f"{logical}: the exported schema is not the schema this product asked for — {detail}")
 
 
+def option_problems(
+    logical: str, name: str, attribute: ET.Element, wanted: tuple[tuple[int, str], ...]
+) -> list[str]:
+    """A choice column's values and labels, against the ones asked for."""
+    option_set = attribute.find("optionset")
+    if option_set is None:
+        # A choice without its own option set points at a global one, which
+        # would be a component of its own that this solution does not carry.
+        return [f"{name}: carries no option set of its own"]
+
+    problems: list[str] = []
+    expected_name = f"{logical}_{name.lower()}"
+    if option_set.get("Name") != expected_name:
+        problems.append(f"{name}: option set is named {option_set.get('Name')!r}, expected {expected_name!r}")
+
+    found = []
+    for option in option_set.findall("./options/option"):
+        label = option.find("./labels/label")
+        found.append((option.get("value", ""), label.get("description", "") if label is not None else ""))
+    asked = [(str(value), label) for value, label in wanted]
+    if found != asked:
+        missing = [pair for pair in asked if pair not in found]
+        extra = [pair for pair in found if pair not in asked]
+        detail = f"missing {missing}, unexpected {extra}" if missing or extra else "the order differs"
+        problems.append(f"{name}: the choice values drifted — {detail}")
+    return problems
+
+
 def check_relationships() -> None:
     path = SRC / "Other" / "Relationships.xml"
     if not path.is_file():
         fail("src/Other/Relationships.xml is missing")
 
     nodes = list(ET.parse(path).getroot().iter("EntityRelationship"))
-    found = {node.get("Name", "") for node in nodes}
+    names = [node.get("Name", "") for node in nodes]
+    found = set(names)
 
-    missing = sorted(LEGACY_RELATIONSHIPS - found)
+    # A generator that is not repeatable shows up here first.
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        fail(f"relationships are declared twice: {twice}")
+
+    required = set(LEGACY_RELATIONSHIPS)
+    for table in EXPECTED_TABLES:
+        required |= table.relationships
+    missing = sorted(required - found)
     if missing:
         fail(f"relationships drifted — missing {missing}")
+
+    for table in EXPECTED_TABLES:
+        if not table.relationships:
+            continue
+        declared = {
+            node.get("Name", "")
+            for node in nodes
+            if (node.findtext("ReferencingEntityName") or "").lower() == table.logical
+        }
+        unexpected = sorted(declared - table.relationships)
+        if unexpected:
+            fail(
+                f"{table.logical}: carries the relationship(s) {unexpected}. The table has its "
+                "ownership relationships and no others — what it refers to, it names as text"
+            )
 
     ours = {table.logical for table in EXPECTED_TABLES}
     for node in nodes:
@@ -542,6 +775,76 @@ def check_relationships() -> None:
     print(f"  relationships: {len(found)}")
 
 
+def read_role(path: Path) -> Role:
+    root = ET.parse(path).getroot()
+    if root.tag != "Role":
+        fail(f"{path.relative_to(ROOT)} is not a role: its root element is <{root.tag}>")
+
+    privileges: dict[str, str] = {}
+    for privilege in root.findall("./RolePrivileges/RolePrivilege"):
+        name = privilege.get("name", "")
+        if name in privileges:
+            fail(f"{path.relative_to(ROOT)} grants {name!r} twice")
+        privileges[name] = privilege.get("level", "")
+    return Role(root.get("id", "").strip("{}").lower(), root.get("name", ""), privileges)
+
+
+def check_roles(declared: set[str]) -> None:
+    """The roles this solution installs, down to each privilege and its depth.
+
+    Exact in both directions. A privilege that went missing breaks the control
+    for everybody who holds the role; a privilege nobody asked for, or one that
+    reaches further than the holder's own rows, shows people text they were
+    never meant to see — and both pack and import without a word.
+    """
+    folder = SRC / "Roles"
+    files = sorted(folder.glob("*")) if folder.is_dir() else []
+    stray = [path.name for path in files if path.suffix != ".xml" or not path.is_file()]
+    if stray:
+        fail(f"src/Roles holds {stray}, which is not a role file")
+
+    found = {}
+    for path in files:
+        role = read_role(path)
+        if role.id in found:
+            fail(f"src/Roles declares the role {role.id} twice")
+        found[role.id] = role
+
+    expected = {role.id: role for role in EXPECTED_ROLES}
+    missing = sorted(expected[key].name for key in set(expected) - set(found))
+    unexpected = sorted(found[key].name or key for key in set(found) - set(expected))
+    if missing or unexpected:
+        fail(f"the roles drifted — missing {missing}, unexpected {unexpected}")
+
+    for key, wanted in expected.items():
+        role = found[key]
+        if role.name != wanted.name:
+            fail(f"the role {key} is named {role.name!r}, expected {wanted.name!r}")
+
+        for privilege, level in sorted(role.privileges.items()):
+            if level != OWN_ROWS:
+                fail(
+                    f"the role {role.name!r} grants {privilege!r} at {level!r}. A role of this "
+                    f"solution reaches the holder's own rows ({OWN_ROWS}) and no further: the "
+                    "rows hold copies of business text and other people's requests"
+                )
+        if role.privileges != wanted.privileges:
+            lacking = sorted(set(wanted.privileges) - set(role.privileges))
+            added = sorted(set(role.privileges) - set(wanted.privileges))
+            fail(f"the role {role.name!r} drifted — missing {lacking}, unexpected {added}")
+
+    # A role nobody declared may pack or may not; a declared role with no file
+    # does not. Either way the package would not be the one described here.
+    if declared != set(expected):
+        fail(
+            "Solution.xml and src/Roles disagree — no <RootComponent type=\"20\"> for "
+            f"{sorted(set(expected) - declared)}, and a component without a role for "
+            f"{sorted(declared - set(expected))}"
+        )
+
+    print(f"  roles: {len(found)}, each at {OWN_ROWS} depth only")
+
+
 def check_customizations() -> None:
     path = SRC / "Other" / "Customizations.xml"
     if not path.is_file():
@@ -558,22 +861,28 @@ def check_customizations() -> None:
                     "src/Other/Customizations.xml must keep <Entities /> childless — "
                     "the packer drops the Entities folder otherwise and ships no table"
                 )
+            if name == "Roles":
+                fail(
+                    "src/Other/Customizations.xml must keep <Roles /> childless — the roles are "
+                    "files under src/Roles, and a role written here is checked by nothing"
+                )
             fail(f"src/Other/Customizations.xml declares {len(node)} <{name}> child(ren); this release carries none")
 
     for unexpected in ("connectionreferences", "environmentvariabledefinitions"):
         node = root.find(unexpected)
         if node is not None and len(node) > 0:
             fail(f"src/Other/Customizations.xml declares <{unexpected}>; this release carries none")
-    print("  customizations: Entities childless, no roles, workflows, plug-in assemblies, connections or variables")
+    print("  customizations: Entities and Roles childless, no workflows, plug-in assemblies, connections or variables")
 
 
 def main() -> None:
     if not SRC.is_dir():
         fail(f"{SRC} does not exist")
     files = check_xml_well_formed()
-    declared = check_manifest()
+    declared, declared_roles = check_manifest()
     check_tables(declared)
     check_relationships()
+    check_roles(declared_roles)
     check_customizations()
     print(f"solution source: {files} XML file(s) checked, {SOLUTION_UNIQUE_NAME} contract holds")
 

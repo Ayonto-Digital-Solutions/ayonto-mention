@@ -20,18 +20,24 @@ reservation.
 ```
 powerplatform/
 ├── AyontoMentionSolution.cdsproj   # the solution project; builds both packages
+├── contract/
+│   └── ayonto_text.contract.json   # the data contract of the tool table (2.0)
 └── src/
-    ├── Entities/ayonto_Mention/Entity.xml   # the table, verbatim from the legacy export
+    ├── Entities/
+    │   ├── ayonto_Mention/Entity.xml        # the table, verbatim from the legacy export
+    │   ├── ayonto_MentionEvent/Entity.xml   # the event ledger, derived by a generator
+    │   └── ayonto_Text/Entity.xml           # the tool table, generated from the contract
+    ├── Roles/                      # the two roles of the tool table, generated
     └── Other/
         ├── Solution.xml            # AyontoMention identity, publisher, root components
-        ├── Customizations.xml      # <Entities /> stays childless — see below
-        └── Relationships.xml       # the six ownership relationships
+        ├── Customizations.xml      # <Entities /> and <Roles /> stay childless — see below
+        └── Relationships.xml       # the ownership relationships of the three tables
 ```
 
-`Entity.xml`, `Relationships.xml` and `Customizations.xml` are byte-for-byte the
-files the legacy solution exports. Only `Solution.xml` differs, and only in three
-places: the unique name, the display name and the version. No table metadata was
-touched.
+`ayonto_Mention/Entity.xml` and `Customizations.xml` are byte-for-byte the files
+the legacy solution exports, and so are the six `ayonto_mention` relationships in
+`Relationships.xml`. `Solution.xml` differs in the unique name, the display name,
+the version and the root components. No metadata of the legacy table was touched.
 
 ## The table is UserOwned, and that is a decision rather than an omission
 
@@ -73,6 +79,42 @@ grant exactly the direct access the target design removes. Removing it here woul
 break that control before anything replaces it. The privilege change belongs to
 the server cutover.
 
+## The tool table `ayonto_text` (version 2.0)
+
+`ayonto_text` holds what version 2.0 keeps beside the host field: the Markdown
+version of a field, mentions, settings, images, and the short-lived request rows
+the control talks to the plug-in through. What it is, is decided in one place:
+
+- [`../docs/v2-data-contract.de.md`](../docs/v2-data-contract.de.md) — the contract,
+  with the reasons;
+- [`contract/ayonto_text.contract.json`](contract/ayonto_text.contract.json) — the
+  same contract for machines. A test holds the two against each other.
+
+Nothing under `src/` that belongs to this table is written by hand.
+`tools/powerplatform/generate-text-entity.py` writes `Entities/ayonto_Text/Entity.xml`,
+the table's six ownership relationships and both files under `Roles/` from the
+contract. To change the table, change the document and the contract, run the
+generator and commit all of it; CI fails when the committed source is not what the
+generator produces.
+
+Three properties are deliberate and checked, in the source and in the built package:
+
+- **UserOwned.** Both roles reach the holder's own rows only (`Basic`). A request
+  row is visible to whoever wrote it; the rows the plug-in writes for everybody
+  belong to SYSTEM and are visible through neither role.
+- **Not audited**, table and columns. The rows hold copies of business text.
+- **No relationships but ownership.** What a row refers to — table, record, column,
+  user — is text, so nothing in a host table changes and the uninstall hangs on
+  nothing.
+
+The two roles grant privileges on `ayonto_text` and on nothing else. They do not
+touch `ayonto_mention` or `ayonto_mentionevent`.
+
+**None of this has been imported anywhere yet.** A local build proves that the
+table, the roles and the key pack; it does not prove that Dataverse accepts them.
+What only an import can show is listed in
+[`../docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md).
+
 ## Three things the packer will not tell you
 
 Each of these packs cleanly, imports cleanly, and leaves something out. They are
@@ -102,6 +144,9 @@ A hand-written `RibbonDiff.xml` is a fourth: the packer answers it with a
 | Table (current)               | `ayonto_mention`, **UserOwned**, from v1.1.0 |
 | Table (product)               | `ayonto_mentionevent`, **Organization-owned**, derived from the legacy export — **imported and accepted** by the real environment as part of `v1.1.0.2` managed |
 | Alternate key                 | `ayonto_mentionevent_ak_eventid` on `ayonto_EventId` — the uniqueness the ingest's idempotency rests on, **newer than that import and not yet import-proven** |
+| Table (tool, 2.0)             | `ayonto_text`, **UserOwned**, generated from its data contract — **not yet imported anywhere** |
+| Alternate key                 | `ayonto_text_ak_key` on `ayonto_Key` — the row key |
+| Security roles                | `Ayonto Text – Benutzer` and `Ayonto Text – Verwaltung`, privileges on `ayonto_text` only, `Basic` depth only |
 | Ownership, as solution XML spells it | `<OwnershipTypeMask>OrgOwned</OwnershipTypeMask>` — the serialization of the `OrganizationOwned` model; v1.1.0.1 wrote the model's name instead and the real import rejected the table with `0x80044150` ([why](../docs/server-architecture.md#the-product-event-table)) |
 
 **The choice value prefix is taken from the publisher that already exists.**
@@ -203,6 +248,15 @@ rather than a flow per table, is in
   generated XML by hand, or the next regeneration silently undoes the fix.
   Solution-level packaging metadata — unique name, display name, version, root
   components — is a different thing and may be edited deliberately.
+
+  **`ayonto_Text` and the two roles are the second exception, for the same
+  reason and by the same means.** They have never existed in an environment, and
+  `tools/powerplatform/generate-text-entity.py` derives them from this
+  repository's own export and from Microsoft's published solution exports, named
+  in that script: the choice, date-and-time and role shapes are copied from
+  there. The table is user-owned like the export it is derived from, so nothing
+  about ownership had to be reasoned. What decides whether the derivation is
+  right is, again, the import.
 - The control is contributed by the PCF project in [`../pcf`](../pcf) and is
   referenced from the solution project rather than copied here.
 - Keep this tree customer-neutral: no tenant or environment IDs, no connection
@@ -260,8 +314,16 @@ changed to avoid taking that test.
 ## What this solution does not carry
 
 No flows, no plug-in assemblies, no SDK message processing steps, no connection
-references, no environment variables, no security roles. The import asks for no
-connection, because nothing in it needs one.
+references, no environment variables. The import asks for no connection, because
+nothing in it needs one.
+
+It carries two security roles, and they are about `ayonto_text` only. No role for
+`ayonto_mention` or `ayonto_mentionevent` ships, and what is said above about the
+privileges on those tables is unchanged.
+
+The plug-in that reads and writes `ayonto_text` is not here either, and neither
+is the recurring bulk-delete job that removes expired rows: a bulk-delete job is
+not a solution component and is set up in the environment.
 
 **The missing plug-in assembly is a packaging gate rather than missing code.** The
 server-side ingest is implemented and unit-tested in [`../server`](../server/README.md),
