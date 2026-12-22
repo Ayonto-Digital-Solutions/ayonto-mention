@@ -111,3 +111,30 @@ jobs:
 
       - name: Test
         run: dotnet test server/Ayonto.Mention.Ingest.Tests/Ayonto.Mention.Ingest.Tests.csproj -c Release --no-build
+
+  # The half of the ingest that needs no Dataverse SDK, on a current runtime.
+  #
+  # Ayonto.Mention.Core compiles the SDK-free sources of the ingest without the
+  # SDK, and Ayonto.Mention.Core.Tests runs their tests. This job is what proves
+  # they run somewhere other than Windows — which is the whole point of the two
+  # projects: a server test run on a developer's own machine before a push, and in
+  # the release workflow on Ubuntu. It also fails when a file of the ingest starts
+  # to use the SDK without being declared SDK-bound, because the library then stops
+  # compiling.
+  #
+  # The job above remains the proof for what ships. This one is not a replacement.
+  server-portable:
+    name: Test the SDK-free server logic
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Test
+        run: dotnet test server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj -c Release

@@ -1,0 +1,78 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The ingest's tests that need no Dataverse SDK, run on a current runtime so that
+    they run on any machine.
+
+    This project owns no source either. It compiles the test files of
+    Ayonto.Mention.Ingest.Tests that exercise only what Ayonto.Mention.Core
+    compiles, against that library. The same test files stay part of the net48
+    project, which runs all of them on Windows against the assembly that ships —
+    that run remains the proof. This one answers the same questions for the
+    SDK-free half in seconds, on a Mac or on the Ubuntu runner.
+
+    A test that passes here and fails on net48, or the other way round, is a
+    finding and not a nuisance: it means the code depends on the runtime it happens
+    to be on.
+
+    Included by exclusion, like the library. A new test file runs everywhere unless
+    it is named in SdkBound below, so "this test needs the SDK" is something
+    somebody writes down.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <!-- The language version the test sources are written in for the net48 project. -->
+    <LangVersion>7.3</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Ayonto.Mention.Ingest.Tests</RootNamespace>
+    <AssemblyName>Ayonto.Mention.Core.Tests</AssemblyName>
+    <NeutralLanguage>en</NeutralLanguage>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The versions the net48 test project uses, so both run the same xunit. -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ayonto.Mention.Core\Ayonto.Mention.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Tests of the SDK-bound classes and the fakes of the SDK's own interfaces.
+      AssemblyIdentityTests is here for a different reason: it pins the identity of
+      the plug-in assembly itself, which this project never loads.
+    -->
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\AssemblyIdentityTests.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\DataverseQueryTests.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionEventLedgerTests.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionIngestPluginTests.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionIngestTests.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakeOrganizationService.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakePluginExecutionContext.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakeServiceProvider.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakeTracingService.cs" />
+
+    <Compile Include="..\Ayonto.Mention.Ingest.Tests\**\*.cs"
+             Exclude="..\Ayonto.Mention.Ingest.Tests\bin\**;..\Ayonto.Mention.Ingest.Tests\obj\**;@(SdkBound)"
+             LinkBase="Tests" />
+  </ItemGroup>
+
+  <!--
+    The ingest's sources as text, for LedgerTargetTests, exactly as the net48 test
+    project embeds them — all of them, the SDK-bound files included, because that
+    test reads source and does not compile it.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Ayonto.Mention.Ingest\**\*.cs"
+                      Exclude="..\Ayonto.Mention.Ingest\obj\**;..\Ayonto.Mention.Ingest\bin\**"
+                      LogicalName="IngestSource.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

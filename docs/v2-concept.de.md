@@ -153,7 +153,7 @@ Gebaut und geprüft wird vollständig lokal und in der CI.
 | Teil | Lokal geprüft durch |
 |---|---|
 | Control | `npm test` und den PCF-Test-Harness. Dataverse-Zugriffe laufen über Schnittstellen, für Harness und Tests gibt es In-Memory-Fakes. |
-| Server-Logik | Bibliothek `Ayonto.Mention.Core` (netstandard2.0), Tests mit `dotnet test` auf dem Mac. Das Plug-in (net48) ist nur eine dünne Hülle. |
+| Server-Logik | `Ayonto.Mention.Core` (netstandard2.0) kompiliert die Quellen ohne Dataverse-SDK ein zweites Mal, `Ayonto.Mention.Core.Tests` testet sie mit `dotnet test` auf jedem Rechner. Das Plug-in (net48) bleibt eine einzige Assembly. Neue Server-Logik für 2.0 entsteht ohne SDK-Abhängigkeit, das Plug-in wird damit zur dünnen Hülle. |
 | Solution | Paket aus der CI über `pac`, ohne Umgebung und ohne Secrets |
 
 **Prüfliste für die Zielumgebung:** Sie wird einmal beim Import abgearbeitet und blockiert weder Entwicklung noch Release.
@@ -169,5 +169,7 @@ Gebaut und geprüft wird vollständig lokal und in der CI.
 Abgenommen am 22.12.2026.
 
 **M0, Stand 22.12.2026:**
-- Erledigt: SDK-Fix (#58) und die offenen PRs #52, #54, #55 und #57 sind gemergt.
-- Offen: lokale Werkzeugkette (§10), Entscheidung zu PR #47.
+- Erledigt:
+  - SDK-Fix (#58), die offenen PRs #52, #54, #55 und #57 sowie das Sicherheits-Update der Entwicklungswerkzeuge (#60) sind gemergt.
+  - Server-Tests ohne Windows: `Ayonto.Mention.Core` und `Ayonto.Mention.Core.Tests`, auch in der CI und in den Release-Prüfungen.
+- Offen: Entscheidung zu PR #47. Die Attrappen für das Control (§10) entstehen mit dem Editor-Kern in M1.

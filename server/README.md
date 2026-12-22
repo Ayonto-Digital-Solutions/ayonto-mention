@@ -5,7 +5,9 @@ The plug-in that turns a saved record into `ayonto_mentionevent` rows.
 ```
 server/
 ├── Ayonto.Mention.Ingest/        # the plug-in assembly, net48
-└── Ayonto.Mention.Ingest.Tests/  # its unit tests, net48, no Dataverse
+├── Ayonto.Mention.Ingest.Tests/  # its unit tests, net48, no Dataverse
+├── Ayonto.Mention.Core/          # the SDK-free sources of the ingest, compiled again without the SDK
+└── Ayonto.Mention.Core.Tests/    # the tests of those sources, on a current runtime, anywhere
 ```
 
 The reasoning behind the design — why the ingest is an asynchronous plug-in step
@@ -169,7 +171,33 @@ ships, on the framework it runs on, is worth one runner.
 ```
 dotnet build server/Ayonto.Mention.Ingest/Ayonto.Mention.Ingest.csproj -c Release   # anywhere
 dotnet test  server/Ayonto.Mention.Ingest.Tests/Ayonto.Mention.Ingest.Tests.csproj  # Windows
+dotnet test  server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj      # anywhere
 ```
+
+### What can be tested anywhere
+
+That rejection stands for the code that talks to Dataverse. It does not cover the
+rest, and the rest is most of the logic: the text rules, the payload parser, the
+JSON reader, the step and notification configuration. None of it references the
+SDK, so none of it needs the package the paragraph above turns down.
+
+`Ayonto.Mention.Core` compiles exactly those files a second time, as a
+`netstandard2.0` library with no SDK reference, and `Ayonto.Mention.Core.Tests`
+runs their tests on a current runtime. Neither project owns a source file: both
+link the files of the two net48 projects, so there is one copy of every rule and
+every test. The plug-in assembly is not touched — it still compiles all of its own
+sources into the one assembly Dataverse registers.
+
+What this buys is a server test run before a push on a machine that is not Windows,
+and a server test run in the release workflow, which is on Ubuntu and until now
+tested nothing of the server on a tag. The Windows run of the full suite remains
+the proof for what ships.
+
+Both projects include by exclusion. Every source file and every test file is part
+of them unless it is named under `SdkBound` in the project file, so a new file is
+tested everywhere from the start, and giving it an SDK dependency is a line
+somebody has to write. A file that takes that dependency without the line breaks
+the `Ayonto.Mention.Core` build.
 
 **The SDK is pinned in [`global.json`](../global.json)**, to the version the packages
 were proved with, and it does not roll forward. Inside the repository `dotnet` uses
