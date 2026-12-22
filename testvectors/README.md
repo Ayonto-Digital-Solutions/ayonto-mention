@@ -8,6 +8,7 @@ the server has to decide the same way.
 | File | What it pins down | Read by |
 | --- | --- | --- |
 | `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`; meant for the server's URL check as well |
+| `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` |
 
 The vector files of the plain text core (`plain-text-*.json`,
 `outside-changes.json`) follow the same rules; their formats are described in
@@ -65,3 +66,26 @@ The reasons: `empty`, `too-long`, `control-characters`, `obfuscated`,
 `credentials`, `invalid-host`, `external-images-off`, `host-not-allowed`,
 `invalid-image-reference`. They are codes for the interface to translate, not
 texts to show.
+
+## `paste-html.json`
+
+One case is a piece of clipboard HTML and the Markdown it has to become,
+character for character.
+
+| Field | Meaning |
+| --- | --- |
+| `html` | The markup as the clipboard holds it |
+| `allowedImageHosts` | As above. Left out where the caller passes no policy |
+| `markdown` | The result |
+| `note` | Optional: where the markup comes from, or why the result is what it is |
+
+The cases named `Word: …`, `Outlook: …`, `browser: …` and the like are
+synthetic. They are written in the shape those programs put on the clipboard —
+their class names, their conditional comments, their style attributes — and
+hold no text from a real document.
+
+The last group holds markup that must not get through: scripts, event
+attributes, frames, styles, addresses that run something, broken and nested
+tags. Their expectation is the text that remains. That nothing runs and
+nothing is loaded while they are converted is not something a vector can
+state; `pcf/tests/pasteSecurity.test.ts` shows it.

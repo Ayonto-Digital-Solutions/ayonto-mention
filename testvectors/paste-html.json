@@ -1,0 +1,1617 @@
+{
+  "cases": [
+    {
+      "name": "paragraph",
+      "html": "<p>Hello world.</p>",
+      "markdown": "Hello world."
+    },
+    {
+      "name": "two paragraphs",
+      "html": "<p>One</p><p>Two</p>",
+      "markdown": "One\n\nTwo"
+    },
+    {
+      "name": "text without any element",
+      "html": "Just text",
+      "markdown": "Just text"
+    },
+    {
+      "name": "whitespace collapses like in a browser",
+      "html": "<p>  a \n\t b  </p>",
+      "markdown": "a b"
+    },
+    {
+      "name": "divs are paragraphs",
+      "html": "<div>a</div><div>b</div>",
+      "markdown": "a\n\nb"
+    },
+    {
+      "name": "text around a block",
+      "html": "before<p>inside</p>after",
+      "markdown": "before\n\ninside\n\nafter"
+    },
+    {
+      "name": "line break",
+      "html": "<p>a<br>b</p>",
+      "markdown": "a\\\nb"
+    },
+    {
+      "name": "two line breaks end the paragraph",
+      "html": "<p>a<br><br>b</p>",
+      "markdown": "a\n\nb"
+    },
+    {
+      "name": "line breaks at the edges are dropped",
+      "html": "<p><br>a<br></p>",
+      "markdown": "a"
+    },
+    {
+      "name": "space around a line break is dropped",
+      "html": "<p>a <br> b</p>",
+      "markdown": "a\\\nb"
+    },
+    {
+      "name": "nothing",
+      "html": "",
+      "markdown": ""
+    },
+    {
+      "name": "empty paragraph",
+      "html": "<p></p>",
+      "markdown": ""
+    },
+    {
+      "name": "paragraph of no-break spaces",
+      "html": "<p>&nbsp;&nbsp;</p>",
+      "markdown": ""
+    },
+    {
+      "name": "no-break space becomes a space",
+      "html": "<p>10&nbsp;kg and&nbsp;&nbsp;more</p>",
+      "markdown": "10 kg and more"
+    },
+    {
+      "name": "soft hyphen and zero-width space are removed",
+      "html": "<p>Donau&shy;dampf&#8203;schiff&#xFEFF;</p>",
+      "markdown": "Donaudampfschiff"
+    },
+    {
+      "name": "letters outside ASCII stay as they are",
+      "html": "<p>Gr\u00fc\u00dfe \ud83d\ude00 \u2013 \u201eZitat\u201c</p>",
+      "markdown": "Gr\u00fc\u00dfe \ud83d\ude00 \u2013 \u201eZitat\u201c"
+    },
+    {
+      "name": "mention sign stays as it is",
+      "html": "<p>@Dana and info@example.com</p>",
+      "markdown": "@Dana and info@example.com"
+    },
+    {
+      "name": "definition list is read as paragraphs",
+      "html": "<dl><dt>Term</dt><dd>Meaning</dd></dl>",
+      "markdown": "Term\n\nMeaning"
+    },
+    {
+      "name": "list item without a list is a paragraph",
+      "html": "<li>alone</li>",
+      "markdown": "alone"
+    },
+    {
+      "name": "heading levels",
+      "html": "<h1>A</h1><h2>B</h2><h3>C</h3><h4>D</h4><h5>E</h5><h6>F</h6>",
+      "markdown": "# A\n\n## B\n\n### C\n\n#### D\n\n##### E\n\n###### F"
+    },
+    {
+      "name": "heading with formatting",
+      "html": "<h2>A <em>b</em> <code>c</code></h2>",
+      "markdown": "## A *b* `c`"
+    },
+    {
+      "name": "heading is not made bold twice",
+      "html": "<h1><b>Title</b> <strong>again</strong></h1>",
+      "markdown": "# Title again"
+    },
+    {
+      "name": "line break in a heading is a space",
+      "html": "<h2>a<br>b</h2>",
+      "markdown": "## a b"
+    },
+    {
+      "name": "paragraph in a heading is a space",
+      "html": "<h2><p>a</p><p>b</p></h2>",
+      "markdown": "## a b"
+    },
+    {
+      "name": "heading that ends in a hash sign",
+      "html": "<h3>Topic #</h3>",
+      "markdown": "### Topic \\#"
+    },
+    {
+      "name": "heading that ends in a hash sign inside a word",
+      "html": "<h3>C#</h3>",
+      "markdown": "### C#"
+    },
+    {
+      "name": "heading that starts like markup",
+      "html": "<h2>- 1. # x</h2>",
+      "markdown": "## - 1. # x"
+    },
+    {
+      "name": "empty heading is dropped",
+      "html": "<h2> </h2><p>x</p>",
+      "markdown": "x"
+    },
+    {
+      "name": "heading with a link",
+      "html": "<h2><a href=\"https://example.com/\">Home</a></h2>",
+      "markdown": "## [Home](https://example.com/)"
+    },
+    {
+      "name": "h7 is no heading",
+      "html": "<h7>seven</h7>",
+      "markdown": "seven"
+    },
+    {
+      "name": "bold",
+      "html": "<p><b>a</b>, <strong>b</strong></p>",
+      "markdown": "**a**, **b**"
+    },
+    {
+      "name": "italic",
+      "html": "<p><i>a</i>, <em>b</em></p>",
+      "markdown": "*a*, *b*"
+    },
+    {
+      "name": "strike-through",
+      "html": "<p><s>a</s>, <strike>b</strike>, <del>c</del></p>",
+      "markdown": "~~a~~, ~~b~~, ~~c~~"
+    },
+    {
+      "name": "inline code",
+      "html": "<p><code>a</code> <kbd>b</kbd> <samp>c</samp> <tt>d</tt></p>",
+      "markdown": "`a` `b` `c` `d`"
+    },
+    {
+      "name": "bold and italic",
+      "html": "<p><b><i>x</i></b></p>",
+      "markdown": "***x***"
+    },
+    {
+      "name": "italic word in bold text",
+      "html": "<p><b>a <i>b</i> c</b></p>",
+      "markdown": "**a *b* c**"
+    },
+    {
+      "name": "everything at once",
+      "html": "<p><s><b><i>x</i></b></s></p>",
+      "markdown": "~~***x***~~"
+    },
+    {
+      "name": "space inside the end of bold moves out",
+      "html": "<p><b>bold </b>text</p>",
+      "markdown": "**bold** text"
+    },
+    {
+      "name": "space inside the start of bold moves out",
+      "html": "<p>text<b> bold</b></p>",
+      "markdown": "text **bold**"
+    },
+    {
+      "name": "space between two formats belongs to neither",
+      "html": "<p><b>a </b><i>b</i></p>",
+      "markdown": "**a** *b*"
+    },
+    {
+      "name": "space between two bold words stays bold",
+      "html": "<p><b>a</b> <b>b</b></p>",
+      "markdown": "**a b**"
+    },
+    {
+      "name": "bold part of a word",
+      "html": "<p>un<b>believ</b>able</p>",
+      "markdown": "un**believ**able"
+    },
+    {
+      "name": "bold before punctuation",
+      "html": "<p><b>Note:</b> text, <b>done</b>.</p>",
+      "markdown": "**Note:** text, **done**."
+    },
+    {
+      "name": "bold in brackets",
+      "html": "<p>(<b>a</b>) and <b>(b)</b>.</p>",
+      "markdown": "(**a**) and **(b)**."
+    },
+    {
+      "name": "italic straight after bold",
+      "html": "<p><i>a</i><b>b</b></p>",
+      "markdown": "*a***b**"
+    },
+    {
+      "name": "bold that cannot be written is dropped",
+      "note": "An asterisk between a letter and a hyphen opens nothing.",
+      "html": "<p>re<b>-use</b></p>",
+      "markdown": "re-use"
+    },
+    {
+      "name": "bold symbol in front of a digit is dropped",
+      "note": "Parsers disagree on whether a currency sign is punctuation; the delimiter has to work either way.",
+      "html": "<p><b>\u20ac</b>5 and <b>5 \u20ac</b></p>",
+      "markdown": "\u20ac5 and **5 \u20ac**"
+    },
+    {
+      "name": "formatting without text is dropped",
+      "html": "<p><b></b>a<i> </i>b</p>",
+      "markdown": "a b"
+    },
+    {
+      "name": "underline, highlight, subscript and superscript are not carried over",
+      "html": "<p><u>a</u> <mark>b</mark> H<sub>2</sub>O x<sup>2</sup></p>",
+      "markdown": "a b H2O x2"
+    },
+    {
+      "name": "code keeps its characters",
+      "html": "<p><code>*a* &lt;b&gt; [c] \\ _d_</code></p>",
+      "markdown": "`*a* <b> [c] \\ _d_`"
+    },
+    {
+      "name": "code with a backtick",
+      "html": "<p><code>a`b</code></p>",
+      "markdown": "``a`b``"
+    },
+    {
+      "name": "code that starts with a backtick",
+      "html": "<p><code>`a</code></p>",
+      "markdown": "`` `a ``"
+    },
+    {
+      "name": "code that ends with backticks",
+      "html": "<p><code>a``</code></p>",
+      "markdown": "``` a`` ```"
+    },
+    {
+      "name": "bold code",
+      "html": "<p><b><code>x</code></b></p>",
+      "markdown": "**`x`**"
+    },
+    {
+      "name": "code with spaces inside",
+      "html": "<p><code>a  b</code></p>",
+      "markdown": "`a b`"
+    },
+    {
+      "name": "code behind a backtick is text",
+      "note": "A code span cannot begin right behind a backtick.",
+      "html": "<p>`<code>a</code></p>",
+      "markdown": "\\`a"
+    },
+    {
+      "name": "bold and italic part of a word",
+      "html": "<p>a<b><i>b</i></b>c</p>",
+      "markdown": "a***b***c"
+    },
+    {
+      "name": "bold emoji",
+      "note": "As with the currency sign: behind an emoji and in front of a letter the delimiter does not close for every parser.",
+      "html": "<p><b>\ud83d\ude00</b> and <i>a\ud83d\ude00</i> and <b>\ud83d\ude00</b>x</p>",
+      "markdown": "**\ud83d\ude00** and *a\ud83d\ude00* and \ud83d\ude00x"
+    },
+    {
+      "name": "italic around two bold parts",
+      "note": "Italic is written anew for each part. ***a**b**c*** would be shorter and pairs differently from how it is meant.",
+      "html": "<p><i><b>a</b>b<b>c</b></i></p>",
+      "markdown": "***a****b****c***"
+    },
+    {
+      "name": "bold across a line break",
+      "html": "<p><b>a<br>b</b></p>",
+      "markdown": "**a\\\nb**"
+    },
+    {
+      "name": "bold by style",
+      "html": "<p><span style=\"font-weight:bold\">a</span> <span style=\"font-weight: 700\">b</span> <span style=\"font-weight:600\">c</span> <span style=\"font-weight:bolder\">d</span></p>",
+      "markdown": "**a b c d**"
+    },
+    {
+      "name": "weights that are not bold",
+      "html": "<p><span style=\"font-weight:400\">a</span> <span style=\"font-weight:500\">b</span> <span style=\"font-weight:lighter\">c</span> <span style=\"font-weight:inherit\">d</span></p>",
+      "markdown": "a b c d"
+    },
+    {
+      "name": "italic by style",
+      "html": "<p><span style=\"font-style:italic\">a</span> <span style=\"font-style:oblique\">b</span></p>",
+      "markdown": "*a b*"
+    },
+    {
+      "name": "strike-through by style",
+      "html": "<p><span style=\"text-decoration:line-through\">a</span> <span style=\"text-decoration-line: line-through\">b</span> <span style=\"text-decoration: underline line-through\">c</span></p>",
+      "markdown": "~~a b c~~"
+    },
+    {
+      "name": "underline by style is not carried over",
+      "html": "<p><span style=\"text-decoration:underline\">a</span></p>",
+      "markdown": "a"
+    },
+    {
+      "name": "style takes bold back",
+      "html": "<p><b style=\"font-weight:normal\">a</b> <b>b <span style=\"font-weight:400\">c</span> d</b></p>",
+      "markdown": "a **b** c **d**"
+    },
+    {
+      "name": "style takes italic back",
+      "html": "<p><i style=\"font-style:normal\">a</i> <em>b <span style=\"font-style:normal\">c</span></em></p>",
+      "markdown": "a *b* c"
+    },
+    {
+      "name": "nested spans add up",
+      "html": "<p><span style=\"font-weight:bold\"><span style=\"font-style:italic\"><span style=\"color:red\">x</span></span></span></p>",
+      "markdown": "***x***"
+    },
+    {
+      "name": "style in capitals with important",
+      "html": "<p><span style=\"FONT-WEIGHT: BOLD !important; COLOR: RED\">x</span></p>",
+      "markdown": "**x**"
+    },
+    {
+      "name": "a property with a similar name is not bold",
+      "html": "<p><span style='mso-bidi-font-weight:bold'>plain</span></p>",
+      "markdown": "plain"
+    },
+    {
+      "name": "link",
+      "html": "<p><a href=\"https://example.com/page\">site</a></p>",
+      "markdown": "[site](https://example.com/page)"
+    },
+    {
+      "name": "link to a host gets its root path",
+      "html": "<p><a href=\"https://example.com\">site</a></p>",
+      "markdown": "[site](https://example.com/)"
+    },
+    {
+      "name": "http link",
+      "html": "<p><a href=\"http://example.com/a?b=1#c\">site</a></p>",
+      "markdown": "[site](http://example.com/a?b=1#c)"
+    },
+    {
+      "name": "mail link",
+      "html": "<p><a href=\"mailto:info@example.com\">write</a></p>",
+      "markdown": "[write](mailto:info@example.com)"
+    },
+    {
+      "name": "phone link",
+      "html": "<p><a href=\"tel:+49 30 23125 000\">call</a></p>",
+      "markdown": "[call](tel:+493023125000)"
+    },
+    {
+      "name": "link address in capitals",
+      "html": "<p><a href=\"HTTPS://EXAMPLE.COM/Path\">site</a></p>",
+      "markdown": "[site](https://example.com/Path)"
+    },
+    {
+      "name": "link with formatted text",
+      "html": "<p><a href=\"https://example.com/\"><b>bold</b> text</a></p>",
+      "markdown": "[**bold** text](https://example.com/)"
+    },
+    {
+      "name": "formatting around a link goes inside it",
+      "html": "<p><b><a href=\"https://example.com/\">x</a></b></p>",
+      "markdown": "[**x**](https://example.com/)"
+    },
+    {
+      "name": "link with brackets in the address",
+      "html": "<p><a href=\"https://example.com/a_(b)\">x</a></p>",
+      "markdown": "[x](https://example.com/a_\\(b\\))"
+    },
+    {
+      "name": "link with square brackets in the text",
+      "html": "<p><a href=\"https://example.com/\">[1]</a></p>",
+      "markdown": "[\\[1\\]](https://example.com/)"
+    },
+    {
+      "name": "link whose text is its address",
+      "html": "<p><a href=\"https://example.com/x\">https://example.com/x</a></p>",
+      "markdown": "[https://example.com/x](https://example.com/x)"
+    },
+    {
+      "name": "link without text is dropped",
+      "html": "<p>a<a href=\"https://example.com/\"></a>b</p>",
+      "markdown": "ab"
+    },
+    {
+      "name": "anchor without an address is text",
+      "html": "<p><a name=\"top\">Top</a></p>",
+      "markdown": "Top"
+    },
+    {
+      "name": "exclamation mark in front of a link",
+      "html": "<p>Look!<a href=\"https://example.com/\">here</a></p>",
+      "markdown": "Look\\![here](https://example.com/)"
+    },
+    {
+      "name": "link text that starts with a caret",
+      "note": "[^1] would be a footnote.",
+      "html": "<p><a href=\"https://example.com/\">^1</a></p>",
+      "markdown": "[\\^1](https://example.com/)"
+    },
+    {
+      "name": "ampersand in a link address",
+      "html": "<p><a href=\"https://example.com/?a=1&amp;b=2\">x</a></p>",
+      "markdown": "[x](https://example.com/?a=1&b=2)"
+    },
+    {
+      "name": "entity in a link address",
+      "html": "<p><a href=\"https://example.com/?a=1&amp;lt;=2\">x</a></p>",
+      "markdown": "[x](https://example.com/?a=1\\&lt;=2)"
+    },
+    {
+      "name": "characters in a link address that are not safe are encoded",
+      "html": "<p><a href=\"https://example.com/a b&lt;c&gt;&quot;d\">x</a></p>",
+      "markdown": "[x](https://example.com/a%20b%3Cc%3E%22d)"
+    },
+    {
+      "name": "two links in a row",
+      "html": "<p><a href=\"https://example.com/\">a</a><a href=\"https://example.org/\">b</a></p>",
+      "markdown": "[a](https://example.com/)[b](https://example.org/)"
+    },
+    {
+      "name": "link across a line break",
+      "html": "<p><a href=\"https://example.com/\">a<br>b</a></p>",
+      "markdown": "[a\\\nb](https://example.com/)"
+    },
+    {
+      "name": "link title is not carried over",
+      "html": "<p><a href=\"https://example.com/\" title=\"More\">x</a></p>",
+      "markdown": "[x](https://example.com/)"
+    },
+    {
+      "name": "relative link keeps its text only",
+      "html": "<p><a href=\"/docs/page\">docs</a> <a href=\"#top\">top</a> <a href=\"page.html\">p</a></p>",
+      "markdown": "docs top p"
+    },
+    {
+      "name": "protocol-relative link keeps its text only",
+      "html": "<p><a href=\"//example.com/x\">x</a></p>",
+      "markdown": "x"
+    },
+    {
+      "name": "link with a user name keeps its text only",
+      "html": "<p><a href=\"https://user:secret@example.com/\">x</a></p>",
+      "markdown": "x"
+    },
+    {
+      "name": "link with another scheme keeps its text only",
+      "html": "<p><a href=\"ftp://example.com/f\">a</a> <a href=\"file:///C:/x\">b</a> <a href=\"ms-word:ofe|u|https://example.com/x.docx\">c</a></p>",
+      "markdown": "a b c"
+    },
+    {
+      "name": "code in a link at the start of a paragraph",
+      "note": "With the code span this would be a link reference definition and show nothing.",
+      "html": "<p><a href=\"https://example.com/\"><code>a]:b</code></a> and <code>c</code></p>",
+      "markdown": "[a\\]:b](https://example.com/) and `c`"
+    },
+    {
+      "name": "code in a link",
+      "html": "<p>See <a href=\"https://example.com/\"><code>a]:b</code></a></p>",
+      "markdown": "See [`a]:b`](https://example.com/)"
+    },
+    {
+      "name": "image from a released host",
+      "html": "<p><img src=\"https://cdn.example.com/a.png\" alt=\"Logo\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "![Logo](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "image from another host is its alternative text",
+      "html": "<p><img src=\"https://other.example/a.png\" alt=\"Logo\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "Logo"
+    },
+    {
+      "name": "image without a policy is its alternative text",
+      "html": "<p><img src=\"https://cdn.example.com/a.png\" alt=\"Logo\"></p>",
+      "markdown": "Logo"
+    },
+    {
+      "name": "image without alternative text is dropped",
+      "html": "<p>a<img src=\"https://other.example/a.png\">b</p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "ab"
+    },
+    {
+      "name": "released image without alternative text",
+      "html": "<p><img src=\"https://cdn.example.com/a.png\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "![](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "image over http is its alternative text",
+      "html": "<p><img src=\"http://cdn.example.com/a.png\" alt=\"Logo\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "Logo"
+    },
+    {
+      "name": "embedded image is its alternative text",
+      "html": "<p><img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"Chart\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "Chart"
+    },
+    {
+      "name": "internal image reference",
+      "html": "<p><img src=\"image:0F8FAD5B-D9CB-469F-A165-70867728950E\" alt=\"Chart\"></p>",
+      "markdown": "![Chart](image:0f8fad5b-d9cb-469f-a165-70867728950e)"
+    },
+    {
+      "name": "image in a link",
+      "html": "<p><a href=\"https://example.com/\"><img src=\"https://cdn.example.com/a.png\" alt=\"Logo\"></a></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "[![Logo](https://cdn.example.com/a.png)](https://example.com/)"
+    },
+    {
+      "name": "alternative text with markup characters",
+      "html": "<p><img src=\"https://cdn.example.com/a.png\" alt=\"a [b] *c* ^d\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "![a \\[b\\] \\*c\\* ^d](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "alternative text that starts with a caret",
+      "html": "<p><img src=\"https://cdn.example.com/a.png\" alt=\"^1\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "![\\^1](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "bold alternative text of a refused image",
+      "html": "<p><b><img src=\"x.png\" alt=\"Logo\"></b></p>",
+      "markdown": "**Logo**"
+    },
+    {
+      "name": "image with a source set only",
+      "html": "<p><img srcset=\"https://cdn.example.com/a.png 2x\" alt=\"Logo\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "Logo"
+    },
+    {
+      "name": "picture element",
+      "html": "<picture><source srcset=\"https://other.example/a.webp\"><img src=\"https://cdn.example.com/a.png\" alt=\"Pic\"></picture>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "![Pic](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "host that only starts like a released one",
+      "html": "<p><img src=\"https://cdn.example.com.other.example/a.png\" alt=\"x\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "x"
+    },
+    {
+      "name": "bullet list",
+      "html": "<ul><li>a</li><li>b</li></ul>",
+      "markdown": "- a\n- b"
+    },
+    {
+      "name": "numbered list",
+      "html": "<ol><li>a</li><li>b</li></ol>",
+      "markdown": "1. a\n2. b"
+    },
+    {
+      "name": "numbered list with a start value",
+      "html": "<ol start=\"5\"><li>a</li><li>b</li></ol>",
+      "markdown": "5. a\n6. b"
+    },
+    {
+      "name": "numbered list that starts at zero",
+      "html": "<ol start=\"0\"><li>a</li></ol>",
+      "markdown": "0. a"
+    },
+    {
+      "name": "start value that is no number",
+      "html": "<ol start=\"x\"><li>a</li></ol>",
+      "markdown": "1. a"
+    },
+    {
+      "name": "negative start value",
+      "html": "<ol start=\"-3\"><li>a</li></ol>",
+      "markdown": "1. a"
+    },
+    {
+      "name": "nested bullet list",
+      "html": "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+      "markdown": "- a\n  - b\n  - c\n- d"
+    },
+    {
+      "name": "numbered list in a bullet list",
+      "html": "<ul><li>a<ol><li>b</li><li>c</li></ol></li></ul>",
+      "markdown": "- a\n  1. b\n  2. c"
+    },
+    {
+      "name": "bullet list in a numbered list",
+      "html": "<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>",
+      "markdown": "1. a\n   - b\n2. c"
+    },
+    {
+      "name": "three levels",
+      "html": "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li></ul>",
+      "markdown": "- a\n  - b\n    - c"
+    },
+    {
+      "name": "nesting under a two-digit number",
+      "html": "<ol start=\"10\"><li>a<ul><li>b</li></ul></li></ol>",
+      "markdown": "10. a\n    - b"
+    },
+    {
+      "name": "list written next to an item instead of inside it",
+      "html": "<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul>",
+      "markdown": "- a\n  - b\n- c"
+    },
+    {
+      "name": "items with one paragraph each stay close",
+      "html": "<ul><li><p>a</p></li><li><p>b</p></li></ul>",
+      "markdown": "- a\n- b"
+    },
+    {
+      "name": "item with two paragraphs",
+      "html": "<ul><li><p>a</p><p>b</p></li><li><p>c</p></li></ul>",
+      "markdown": "- a\n\n  b\n\n- c"
+    },
+    {
+      "name": "item with a line break",
+      "html": "<ul><li>a<br>b</li><li>c</li></ul>",
+      "markdown": "- a\\\n  b\n- c"
+    },
+    {
+      "name": "item with a code block",
+      "html": "<ul><li>a<pre>code</pre></li></ul>",
+      "markdown": "- a\n\n  ```\n  code\n  ```"
+    },
+    {
+      "name": "item with a quote",
+      "html": "<ol><li>a<blockquote>q</blockquote></li></ol>",
+      "markdown": "1. a\n\n   > q"
+    },
+    {
+      "name": "nested numbered list that does not start at one",
+      "html": "<ul><li>a<ol start=\"3\"><li>b</li></ol></li></ul>",
+      "markdown": "- a\n\n  3. b"
+    },
+    {
+      "name": "item that starts with a rule",
+      "html": "<ul><li><hr>a</li></ul>",
+      "markdown": "- ***\n\n  a"
+    },
+    {
+      "name": "empty item is dropped",
+      "html": "<ul><li></li><li>a</li><li> </li></ul>",
+      "markdown": "- a"
+    },
+    {
+      "name": "empty list is dropped",
+      "html": "<p>a</p><ul></ul><p>b</p>",
+      "markdown": "a\n\nb"
+    },
+    {
+      "name": "two bullet lists in a row",
+      "note": "The same marker twice would join them into one list.",
+      "html": "<ul><li>a</li></ul><ul><li>b</li></ul><ul><li>c</li></ul>",
+      "markdown": "- a\n\n* b\n\n- c"
+    },
+    {
+      "name": "two numbered lists in a row",
+      "html": "<ol><li>a</li></ol><ol><li>b</li></ol>",
+      "markdown": "1. a\n\n1) b"
+    },
+    {
+      "name": "bullet list and numbered list in a row",
+      "html": "<ul><li>a</li></ul><ol><li>b</li></ol>",
+      "markdown": "- a\n\n1. b"
+    },
+    {
+      "name": "menu is a bullet list",
+      "html": "<menu><li>a</li><li>b</li></menu>",
+      "markdown": "- a\n- b"
+    },
+    {
+      "name": "item with formatting and a link",
+      "html": "<ul><li><b>a</b>: <a href=\"https://example.com/\">b</a></li></ul>",
+      "markdown": "- **a**: [b](https://example.com/)"
+    },
+    {
+      "name": "item that looks like a list item itself",
+      "html": "<ul><li>- a</li><li>1. b</li><li># c</li></ul>",
+      "markdown": "- \\- a\n- 1\\. b\n- \\# c"
+    },
+    {
+      "name": "task list",
+      "html": "<ul><li><input type=\"checkbox\" checked>done</li><li><input type=\"checkbox\">open</li></ul>",
+      "markdown": "- [x] done\n- [ ] open"
+    },
+    {
+      "name": "task list as a code host renders it",
+      "html": "<ul class=\"contains-task-list\"><li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked> done</li><li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled> open</li></ul>",
+      "markdown": "- [x] done\n- [ ] open"
+    },
+    {
+      "name": "task list with the box inside a paragraph",
+      "html": "<ul><li><p><input type=\"CHECKBOX\" checked=\"checked\"> done</p></li></ul>",
+      "markdown": "- [x] done"
+    },
+    {
+      "name": "task list in indented markup",
+      "html": "<ul>\n  <li>\n    <input type=\"checkbox\" checked>\n    done\n  </li>\n  <li>\n    <label><input type=\"checkbox\"> open</label>\n  </li>\n</ul>",
+      "markdown": "- [x] done\n- [ ] open"
+    },
+    {
+      "name": "item that starts with a comment is no task",
+      "html": "<ul><li><!-- x --><input type=\"checkbox\">a</li></ul>",
+      "markdown": "- a"
+    },
+    {
+      "name": "numbered task list",
+      "html": "<ol><li><input type=\"checkbox\">a</li></ol>",
+      "markdown": "1. [ ] a"
+    },
+    {
+      "name": "box that is not at the start is no task",
+      "html": "<ul><li>a <input type=\"checkbox\"> b</li></ul>",
+      "markdown": "- a b"
+    },
+    {
+      "name": "other input is no task",
+      "html": "<ul><li><input type=\"radio\" checked>a</li><li><input checked>b</li></ul>",
+      "markdown": "- a\n- b"
+    },
+    {
+      "name": "box behind an empty element is no task",
+      "html": "<ul><li><span></span><input type=\"checkbox\">a</li></ul>",
+      "markdown": "- a"
+    },
+    {
+      "name": "text between the items of a list",
+      "note": "Not valid, and still content: each piece becomes an item of its own.",
+      "html": "<ul>stray<li>a</li><div>b</div></ul>",
+      "markdown": "- stray\n- a\n- b"
+    },
+    {
+      "name": "text that looks like a task box",
+      "html": "<ul><li>[ ] a</li><li>[x] b</li></ul>",
+      "markdown": "- \\[ \\] a\n- \\[x\\] b"
+    },
+    {
+      "name": "quote",
+      "html": "<blockquote>a</blockquote>",
+      "markdown": "> a"
+    },
+    {
+      "name": "quote with two paragraphs",
+      "html": "<blockquote><p>a</p><p>b</p></blockquote>",
+      "markdown": "> a\n>\n> b"
+    },
+    {
+      "name": "quote in a quote",
+      "html": "<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>",
+      "markdown": "> a\n>\n> > b"
+    },
+    {
+      "name": "quote with a list",
+      "html": "<blockquote><ul><li>a</li><li>b</li></ul></blockquote>",
+      "markdown": "> - a\n> - b"
+    },
+    {
+      "name": "quote with a line break",
+      "html": "<blockquote>a<br>b</blockquote>",
+      "markdown": "> a\\\n> b"
+    },
+    {
+      "name": "empty quote is dropped",
+      "html": "<blockquote> </blockquote><p>x</p>",
+      "markdown": "x"
+    },
+    {
+      "name": "list in a quote in a list",
+      "html": "<ul><li>a<blockquote><ul><li>b</li></ul></blockquote></li></ul>",
+      "markdown": "- a\n\n  > - b"
+    },
+    {
+      "name": "code block",
+      "html": "<pre>line 1\n  line 2</pre>",
+      "markdown": "```\nline 1\n  line 2\n```"
+    },
+    {
+      "name": "code block with a language",
+      "html": "<pre><code class=\"language-ts\">const a: number = 1;</code></pre>",
+      "markdown": "```ts\nconst a: number = 1;\n```"
+    },
+    {
+      "name": "code block with a language on the block",
+      "html": "<pre class=\"lang-py\">print(\"x\")</pre>",
+      "markdown": "```py\nprint(\"x\")\n```"
+    },
+    {
+      "name": "code block with backticks in it",
+      "html": "<pre>a ``` b</pre>",
+      "markdown": "````\na ``` b\n````"
+    },
+    {
+      "name": "code block with line break elements",
+      "html": "<pre>a<br>b</pre>",
+      "markdown": "```\na\nb\n```"
+    },
+    {
+      "name": "blank lines around code are dropped",
+      "html": "<pre>\n\n  a\n\n</pre>",
+      "markdown": "```\n  a\n```"
+    },
+    {
+      "name": "empty code block is dropped",
+      "html": "<pre>  \n </pre><p>x</p>",
+      "markdown": "x"
+    },
+    {
+      "name": "markup characters in a code block stay",
+      "html": "<pre>&lt;b&gt;*x*&lt;/b&gt; # - 1. [y](z)</pre>",
+      "markdown": "```\n<b>*x*</b> # - 1. [y](z)\n```"
+    },
+    {
+      "name": "highlighted code",
+      "html": "<pre><span style=\"color:#00f\">const</span> <b>a</b> = 1;</pre>",
+      "markdown": "```\nconst a = 1;\n```"
+    },
+    {
+      "name": "no-break spaces in code are spaces",
+      "html": "<pre>a&nbsp;&nbsp;b</pre>",
+      "markdown": "```\na  b\n```"
+    },
+    {
+      "name": "script in a code block is dropped",
+      "html": "<pre>a<script>alert(1)</script>b<style>x{}</style></pre>",
+      "markdown": "```\nab\n```"
+    },
+    {
+      "name": "xmp is a code block",
+      "html": "<xmp><b>not bold</b></xmp>",
+      "markdown": "```\n<b>not bold</b>\n```"
+    },
+    {
+      "name": "blank line inside code stays",
+      "html": "<pre>a\n\nb</pre>",
+      "markdown": "```\na\n\nb\n```"
+    },
+    {
+      "name": "table",
+      "html": "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>",
+      "markdown": "| A | B |\n| --- | --- |\n| 1 | 2 |"
+    },
+    {
+      "name": "table without header cells",
+      "note": "The first row becomes the header; a Markdown table cannot be without one.",
+      "html": "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>",
+      "markdown": "| a | b |\n| --- | --- |\n| c | d |"
+    },
+    {
+      "name": "table with one row",
+      "html": "<table><tr><td>a</td><td>b</td></tr></table>",
+      "markdown": "| a | b |\n| --- | --- |"
+    },
+    {
+      "name": "table with aligned columns",
+      "html": "<table><tr><th align=\"left\">L</th><th align=\"CENTER\">C</th><th style=\"text-align:right\">R</th><th>N</th></tr><tr><td>1</td><td>2</td><td>3</td><td>4</td></tr></table>",
+      "markdown": "| L | C | R | N |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |"
+    },
+    {
+      "name": "alignment taken from the body",
+      "html": "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td style=\"text-align: right\">2</td></tr></table>",
+      "markdown": "| A | B |\n| --- | ---: |\n| 1 | 2 |"
+    },
+    {
+      "name": "alignment set on the paragraph in the cell",
+      "html": "<table><tr><td><p align=\"center\">A</p></td><td><p style=\"text-align:justify\">B</p></td></tr></table>",
+      "markdown": "| A | B |\n| :---: | --- |"
+    },
+    {
+      "name": "table sections out of order",
+      "html": "<table><tfoot><tr><td>sum</td><td>3</td></tr></tfoot><tbody><tr><td>1</td><td>2</td></tr></tbody><thead><tr><th>A</th><th>B</th></tr></thead></table>",
+      "markdown": "| A | B |\n| --- | --- |\n| 1 | 2 |\n| sum | 3 |"
+    },
+    {
+      "name": "pipe in a cell",
+      "html": "<table><tr><th>A</th><th>B</th></tr><tr><td>a | b</td><td><code>x|y</code></td></tr></table>",
+      "markdown": "| A | B |\n| --- | --- |\n| a \\| b | `x\\|y` |"
+    },
+    {
+      "name": "blocks and line breaks in a cell",
+      "html": "<table><tr><th>A</th><th>B</th></tr><tr><td>a<br>b</td><td><p>c</p><p>d</p></td></tr></table>",
+      "markdown": "| A | B |\n| --- | --- |\n| a b | c d |"
+    },
+    {
+      "name": "formatting in cells",
+      "note": "The header row is not made bold twice.",
+      "html": "<table><tr><th><b>A</b></th><th><i>B</i></th></tr><tr><td><b>1</b></td><td><a href=\"https://example.com/\">2</a></td></tr></table>",
+      "markdown": "| A | *B* |\n| --- | --- |\n| **1** | [2](https://example.com/) |"
+    },
+    {
+      "name": "cell across two columns",
+      "html": "<table><tr><th>A</th><th>B</th></tr><tr><td colspan=\"2\">wide</td></tr></table>",
+      "markdown": "| A | B |\n| --- | --- |\n| wide |  |"
+    },
+    {
+      "name": "cell across two rows",
+      "html": "<table><tr><th>A</th><th>B</th></tr><tr><td rowspan=\"2\">x</td><td>1</td></tr><tr><td>2</td></tr></table>",
+      "markdown": "| A | B |\n| --- | --- |\n| x | 1 |\n|  | 2 |"
+    },
+    {
+      "name": "cell across two rows next to a short row",
+      "html": "<table><tr><td>a</td><td>b</td><td rowspan=\"2\">c</td></tr><tr><td>d</td></tr></table>",
+      "markdown": "| a | b | c |\n| --- | --- | --- |\n| d |  |  |"
+    },
+    {
+      "name": "spans that make no sense count as one",
+      "html": "<table><tr><td colspan=\"0\">a</td><td rowspan=\"1000\">b</td></tr><tr><td colspan=\"x\">c</td><td rowspan=\"-2\">d</td></tr></table>",
+      "markdown": "| a | b |\n| --- | --- |\n| c | d |"
+    },
+    {
+      "name": "rows of different length",
+      "html": "<table><tr><td>a</td><td>b</td><td>c</td></tr><tr><td>d</td></tr></table>",
+      "markdown": "| a | b | c |\n| --- | --- | --- |\n| d |  |  |"
+    },
+    {
+      "name": "empty cells",
+      "html": "<table><tr><th></th><th>B</th></tr><tr><td>1</td><td> </td></tr></table>",
+      "markdown": "|  | B |\n| --- | --- |\n| 1 |  |"
+    },
+    {
+      "name": "table with one column is read as paragraphs",
+      "html": "<table><tr><td>a</td></tr><tr><td>b</td></tr></table>",
+      "markdown": "a\n\nb"
+    },
+    {
+      "name": "table used for layout is read as its content",
+      "html": "<table><tr><td><table><tr><td>x</td><td>y</td></tr></table></td><td>z</td></tr></table>",
+      "markdown": "| x | y |\n| --- | --- |\n\nz"
+    },
+    {
+      "name": "empty table is dropped",
+      "html": "<p>a</p><table><tr><td></td><td> </td></tr></table><p>b</p>",
+      "markdown": "a\n\nb"
+    },
+    {
+      "name": "table caption",
+      "html": "<table><caption>Prices</caption><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>",
+      "markdown": "Prices\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"
+    },
+    {
+      "name": "markup characters at the start of a cell",
+      "html": "<table><tr><td># a</td><td>- b</td></tr><tr><td>1. c</td><td>&gt; d</td></tr></table>",
+      "markdown": "| # a | - b |\n| --- | --- |\n| 1. c | > d |"
+    },
+    {
+      "name": "backslash at the end of a cell",
+      "html": "<table><tr><td>a\\</td><td>b</td></tr></table>",
+      "markdown": "| a\\\\ | b |\n| --- | --- |"
+    },
+    {
+      "name": "refused image in a cell",
+      "html": "<table><tr><td><img src=\"x.png\" alt=\"Logo\"></td><td>b</td></tr></table>",
+      "markdown": "| Logo | b |\n| --- | --- |"
+    },
+    {
+      "name": "table in a list item",
+      "html": "<ul><li><table><tr><td>a</td><td>b</td></tr></table></li></ul>",
+      "markdown": "- | a | b |\n  | --- | --- |"
+    },
+    {
+      "name": "table rows without closing tags",
+      "html": "<table><tr><td>a<td>b<tr><td>c",
+      "markdown": "| a | b |\n| --- | --- |\n| c |  |"
+    },
+    {
+      "name": "rule between paragraphs",
+      "html": "<p>a</p><hr><p>b</p>",
+      "markdown": "a\n\n---\n\nb"
+    },
+    {
+      "name": "rule alone",
+      "html": "<hr>",
+      "markdown": "---"
+    },
+    {
+      "name": "asterisks and underscores",
+      "html": "<p>*star* _under_ snake_case __init__ a_</p>",
+      "markdown": "\\*star\\* \\_under\\_ snake_case \\_\\_init\\_\\_ a\\_"
+    },
+    {
+      "name": "heading sign at the start of a line",
+      "html": "<p># not a heading</p><p>#hashtag</p><p>####### seven</p><p>#</p>",
+      "markdown": "\\# not a heading\n\n#hashtag\n\n####### seven\n\n\\#"
+    },
+    {
+      "name": "hyphen at the start of a line",
+      "html": "<p>- item</p><p>-5 degrees</p><p>-</p><p>---</p><p>- - -</p><p>-- --</p>",
+      "markdown": "\\- item\n\n-5 degrees\n\n\\-\n\n\\---\n\n\\- - -\n\n\\-- --"
+    },
+    {
+      "name": "plus at the start of a line",
+      "html": "<p>+ plus</p><p>+1</p>",
+      "markdown": "\\+ plus\n\n+1"
+    },
+    {
+      "name": "number at the start of a line",
+      "html": "<p>1. item</p><p>2) item</p><p>1.5 litres</p><p>2026. Next</p><p>1234567890. x</p><p>3.</p>",
+      "markdown": "1\\. item\n\n2\\) item\n\n1.5 litres\n\n2026\\. Next\n\n1234567890. x\n\n3\\."
+    },
+    {
+      "name": "greater-than sign",
+      "html": "<p>&gt; quote</p><p>a &gt; b</p>",
+      "markdown": "\\> quote\n\na > b"
+    },
+    {
+      "name": "equals signs",
+      "html": "<p>=</p><p>a = b</p><p>a == b</p><p>===</p>",
+      "markdown": "\\=\n\na = b\n\na \\=\\= b\n\n\\=\\=\\="
+    },
+    {
+      "name": "backslash",
+      "html": "<p>C:\\temp\\new</p>",
+      "markdown": "C:\\\\temp\\\\new"
+    },
+    {
+      "name": "backticks",
+      "html": "<p>use `code` here</p>",
+      "markdown": "use \\`code\\` here"
+    },
+    {
+      "name": "square brackets",
+      "html": "<p>[link](url) ![img](x) [^1] [ ]</p>",
+      "markdown": "\\[link\\](url) !\\[img\\](x) \\[^1\\] \\[ \\]"
+    },
+    {
+      "name": "angle brackets",
+      "html": "<p>&lt;b&gt; a &lt; b &gt; c &lt;!-- d --&gt;</p>",
+      "markdown": "\\<b> a \\< b > c \\<!-- d -->"
+    },
+    {
+      "name": "character references written out",
+      "html": "<p>&amp;amp; AT&amp;T &amp;copy; &amp;#42; a &amp; b &amp;x;</p>",
+      "markdown": "\\&amp; AT&T \\&copy; \\&#42; a & b \\&x;"
+    },
+    {
+      "name": "pipes",
+      "html": "<p>a | b</p>",
+      "markdown": "a \\| b"
+    },
+    {
+      "name": "tildes",
+      "html": "<p>~~x~~ ~5</p>",
+      "markdown": "\\~\\~x\\~\\~ \\~5"
+    },
+    {
+      "name": "markup signs after a line break",
+      "html": "<p>one<br>- two<br>1. three<br># four<br>&gt; five<br>+ six</p>",
+      "markdown": "one\\\n\\- two\\\n1\\. three\\\n\\# four\\\n\\> five\\\n\\+ six"
+    },
+    {
+      "name": "line that would underline the one above",
+      "html": "<p>Title<br>===</p><p>Title<br>---</p><p>Title<br>=</p>",
+      "markdown": "Title\\\n\\=\\=\\=\n\nTitle\\\n\\---\n\nTitle\\\n\\="
+    },
+    {
+      "name": "text that looks like a table",
+      "html": "<p>| a | b |<br>| --- | --- |</p>",
+      "markdown": "\\| a \\| b \\|\\\n\\| --- \\| --- \\|"
+    },
+    {
+      "name": "text that looks like a footnote",
+      "html": "<p>[^1]: note</p>",
+      "markdown": "\\[^1\\]: note"
+    },
+    {
+      "name": "hyphen in front of formatted text",
+      "html": "<p>- <b>a</b></p><p>-<b>a</b></p>",
+      "markdown": "\\- **a**\n\n-**a**"
+    },
+    {
+      "name": "number in front of a link",
+      "html": "<p>1. <a href=\"https://example.com/\">a</a></p>",
+      "markdown": "1\\. [a](https://example.com/)"
+    },
+    {
+      "name": "plain address stays a plain address",
+      "html": "<p>see https://example.com/path?a=1&amp;b=2 and www.example.com now</p>",
+      "markdown": "see https://example.com/path?a=1&b=2 and www.example.com now"
+    },
+    {
+      "name": "plain address with a character that needs escaping",
+      "note": "A bare link takes its characters as they stand, so the escape would show. The link is given up instead.",
+      "html": "<p>https://example.com/_next/x and www.example.com/a*b</p>",
+      "markdown": "https\\://example.com/\\_next/x and www\\.example.com/a\\*b"
+    },
+    {
+      "name": "plain address in front of an angle bracket",
+      "note": "Otherwise the address would swallow the backslash and leave a tag.",
+      "html": "<p>https://example.com/a&lt;b&gt;</p>",
+      "markdown": "https\\://example.com/a\\<b>"
+    },
+    {
+      "name": "plain address in front of a line break",
+      "html": "<p>https://example.com/a<br>next</p>",
+      "markdown": "https\\://example.com/a\\\nnext"
+    },
+    {
+      "name": "bold plain address",
+      "html": "<p><b>https://example.com/a</b> and <b>https://example.com/a</b>b</p>",
+      "markdown": "**https://example.com/a** and **https\\://example.com/a**b"
+    },
+    {
+      "name": "plain address in front of code",
+      "html": "<p>https://example.com/a<code>b</code></p>",
+      "markdown": "https\\://example.com/a`b`"
+    },
+    {
+      "name": "address behind an escaped address",
+      "html": "<p>https://www.example.com/a*</p>",
+      "markdown": "https\\://www\\.example.com/a\\*"
+    },
+    {
+      "name": "Word: paragraphs with its head, styles and fragment marks",
+      "note": "Synthetic, in the shape Word puts on the clipboard.",
+      "html": "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:w=\"urn:schemas-microsoft-com:office:word\" xmlns=\"http://www.w3.org/TR/REC-html40\">\n<head>\n<meta http-equiv=Content-Type content=\"text/html; charset=utf-8\">\n<meta name=Generator content=\"Microsoft Word 15\">\n<title>Document title</title>\n<!--[if gte mso 9]><xml>\n <w:WordDocument>\n  <w:View>Normal</w:View>\n </w:WordDocument>\n</xml><![endif]-->\n<style>\n<!--\n /* Style Definitions */\n p.MsoNormal, li.MsoNormal, div.MsoNormal\n\t{margin:0cm;\n\tfont-size:11.0pt;\n\tfont-family:\"Calibri\",sans-serif;}\n-->\n</style>\n</head>\n<body lang=EN-GB style='tab-interval:35.4pt'>\n<!--StartFragment-->\n<h1>Project plan<o:p></o:p></h1>\n\n<p class=MsoNormal>The <b style='mso-bidi-font-weight:normal'>first</b> phase ends in <i style='mso-bidi-font-style:normal'>March</i>.<o:p></o:p></p>\n\n<p class=MsoNormal><o:p>&nbsp;</o:p></p>\n\n<p class=MsoNormal><span style='mso-spacerun:yes'>\u00a0 </span>Details follow.<o:p></o:p></p>\n<!--EndFragment-->\n</body>\n</html>",
+      "markdown": "# Project plan\n\nThe **first** phase ends in *March*.\n\nDetails follow."
+    },
+    {
+      "name": "Word: formatting that is only a style",
+      "html": "<p class=MsoNormal><span style='font-size:12.0pt;font-weight:bold'>Bold</span><span style='font-size:12.0pt'> and </span><span style='font-style:italic'>italic</span><span> and </span><span style='text-decoration:line-through'>struck</span><o:p></o:p></p>",
+      "markdown": "**Bold** and *italic* and ~~struck~~"
+    },
+    {
+      "name": "Word: nested spans and no-break spaces",
+      "html": "<p class=MsoNormal><span lang=DE><span style='color:black'>Price:</span></span><span lang=DE>&nbsp;</span><span lang=DE><span style='color:black;mso-fareast-language:EN-US'>10&nbsp;&euro;</span></span><o:p></o:p></p>",
+      "markdown": "Price: 10 \u20ac"
+    },
+    {
+      "name": "Word: empty paragraphs between text",
+      "html": "<p class=MsoNormal>One<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p><p class=MsoNormal><o:p></o:p></p><p class=MsoNormal><span style='font-size:10.0pt'><o:p>&nbsp;</o:p></span></p><p class=MsoNormal>Two<o:p></o:p></p>",
+      "markdown": "One\n\nTwo"
+    },
+    {
+      "name": "Word: bullet list with two levels",
+      "html": "<p class=MsoListParagraphCxSpFirst style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol;mso-fareast-font-family:Symbol'><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>First<o:p></o:p></p>\n<p class=MsoListParagraphCxSpMiddle style='margin-left:72.0pt;text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='font-family:\"Courier New\";mso-fareast-font-family:\"Courier New\"'><span style='mso-list:Ignore'>o<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>Nested<o:p></o:p></p>\n<p class=MsoListParagraphCxSpMiddle style='margin-left:108.0pt;text-indent:-18.0pt;mso-list:l0 level3 lfo1'><![if !supportLists]><span style='font-family:Wingdings;mso-fareast-font-family:Wingdings'><span style='mso-list:Ignore'>\u00a7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>Deeper<o:p></o:p></p>\n<p class=MsoListParagraphCxSpLast style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol;mso-fareast-font-family:Symbol'><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>Second<o:p></o:p></p>\n",
+      "markdown": "- First\n  - Nested\n    - Deeper\n- Second"
+    },
+    {
+      "name": "Word: numbered list",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>One<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>2.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Two<o:p></o:p></p>\n",
+      "markdown": "1. One\n2. Two"
+    },
+    {
+      "name": "Word: numbered list that continues",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>3.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Three<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>4.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Four<o:p></o:p></p>\n",
+      "markdown": "3. Three\n4. Four"
+    },
+    {
+      "name": "Word: numbers in brackets",
+      "note": "Two lists of Word's, so two lists here.",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1)<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>One<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l2 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>(2)<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Two<o:p></o:p></p>\n",
+      "markdown": "1. One\n\n2) Two"
+    },
+    {
+      "name": "Word: lettered list is numbered",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>a.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>One<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>b.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Two<o:p></o:p></p>\n",
+      "markdown": "1. One\n2. Two"
+    },
+    {
+      "name": "Word: numbered list with a lettered level",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Check the offer<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:72.0pt;text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>a.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Prices<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:72.0pt;text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>b.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Dates<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>2.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Send the reply<o:p></o:p></p>\n",
+      "markdown": "1. Check the offer\n   1. Prices\n   2. Dates\n2. Send the reply"
+    },
+    {
+      "name": "Word: outline numbers",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>One<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:72.0pt;text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.1.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Sub<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:72.0pt;text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.2.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Next<o:p></o:p></p>\n",
+      "markdown": "1. One\n   1. Sub\n   2. Next"
+    },
+    {
+      "name": "Word: bullets after numbers are a new list",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>a<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>b<o:p></o:p></p>\n",
+      "markdown": "1. a\n\n- b"
+    },
+    {
+      "name": "Word: two bullet lists in a row",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>a<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l1 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>b<o:p></o:p></p>\n",
+      "markdown": "- a\n\n* b"
+    },
+    {
+      "name": "Word: list followed by a paragraph",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>a<o:p></o:p></p>\n<p class=MsoNormal>After<o:p></o:p></p>",
+      "markdown": "- a\n\nAfter"
+    },
+    {
+      "name": "Word: list that starts on the second level",
+      "html": "<p class=MsoListParagraph style='margin-left:72.0pt;text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>o<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>deep<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>top<o:p></o:p></p>\n",
+      "markdown": "- deep\n- top"
+    },
+    {
+      "name": "Word: list paragraph that is only indented",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt'>Indented<o:p></o:p></p>",
+      "markdown": "Indented"
+    },
+    {
+      "name": "Word: list marker without the list's name",
+      "html": "<p class=MsoListParagraph><span style='mso-list:Ignore'>&middot;<span>&nbsp;&nbsp; </span></span>one</p><p class=MsoListParagraph><span style='mso-list:Ignore'>&middot;<span>&nbsp;&nbsp; </span></span>two</p>",
+      "markdown": "- one\n- two"
+    },
+    {
+      "name": "Word: formatted list item",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]><b style='mso-bidi-font-weight:normal'>Bold</b> and <span style='font-style:italic'>italic</span><o:p></o:p></p>\n",
+      "markdown": "- **Bold** and *italic*"
+    },
+    {
+      "name": "Word: empty list item is dropped",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>a<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]><span>&nbsp;</span><o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>\u00b7<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>b<o:p></o:p></p>\n",
+      "markdown": "- a\n- b"
+    },
+    {
+      "name": "Word: table",
+      "html": "<table class=MsoTableGrid border=1 cellspacing=0 cellpadding=0 style='border-collapse:collapse;border:none'>\n <tr>\n  <td width=200 valign=top style='width:150.0pt;border:solid windowtext 1.0pt;padding:0cm 5.4pt 0cm 5.4pt'>\n  <p class=MsoNormal><b>Item</b><o:p></o:p></p>\n  </td>\n  <td width=200 valign=top style='width:150.0pt;border:solid windowtext 1.0pt'>\n  <p class=MsoNormal align=right style='text-align:right'><b>Price</b><o:p></o:p></p>\n  </td>\n </tr>\n <tr>\n  <td width=200 valign=top><p class=MsoNormal>Licence<o:p></o:p></p></td>\n  <td width=200 valign=top><p class=MsoNormal align=right style='text-align:right'>10&nbsp;&euro;<o:p></o:p></p></td>\n </tr>\n</table>",
+      "markdown": "| Item | Price |\n| --- | ---: |\n| Licence | 10 \u20ac |"
+    },
+    {
+      "name": "Word: picture",
+      "note": "The picture is a file on the machine it was copied on; its alternative text is what can be kept.",
+      "html": "<p class=MsoNormal><!--[if gte vml 1]><v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\"><v:stroke joinstyle=\"miter\"/></v:shapetype><v:shape id=\"Picture_1\" type=\"#_x0000_t75\" style='width:100pt;height:50pt'><v:imagedata src=\"file:///C:/Temp/msohtmlclip1/01/clip_image001.png\" o:title=\"\"/></v:shape><![endif]--><![if !vml]><img width=133 height=67 src=\"file:///C:/Temp/msohtmlclip1/01/clip_image001.png\" alt=\"Process diagram\" v:shapes=\"Picture_1\"><![endif]><o:p></o:p></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "Process diagram"
+    },
+    {
+      "name": "Word: vector shapes outside a comment are dropped",
+      "html": "<p class=MsoNormal>a<v:shape id=\"x\"><v:textbox>box</v:textbox></v:shape><o:lock v:ext=\"edit\">l</o:lock><m:oMath>x</m:oMath>b<o:p></o:p></p>",
+      "markdown": "ab"
+    },
+    {
+      "name": "Word: hidden text is dropped",
+      "html": "<p class=MsoNormal>shown<span style='display:none;mso-hide:all'>hidden</span><span style='mso-hide:all'>too</span><o:p></o:p></p>",
+      "markdown": "shown"
+    },
+    {
+      "name": "Word: tab and page break",
+      "html": "<p class=MsoNormal>a<span style='mso-tab-count:1'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span>b<o:p></o:p></p><span style='font-size:11.0pt'><br clear=all style='page-break-before:always'></span><p class=MsoNormal>c<o:p></o:p></p>",
+      "markdown": "a b\n\nc"
+    },
+    {
+      "name": "Word: smart tags are read through",
+      "html": "<p class=MsoNormal><st1:City w:st=\"on\"><st1:place w:st=\"on\">Example City</st1:place></st1:City></p>",
+      "markdown": "Example City"
+    },
+    {
+      "name": "Word: link",
+      "html": "<p class=MsoNormal><span class=MsoHyperlink><a href=\"https://example.com/offer\"><span style='color:#0563C1'>the offer</span></a></span><o:p></o:p></p>",
+      "markdown": "[the offer](https://example.com/offer)"
+    },
+    {
+      "name": "Word: heading with a bookmark",
+      "html": "<h2><a name=\"_Toc100000001\"></a><a name=\"_Scope\"></a>Scope<o:p></o:p></h2>",
+      "markdown": "## Scope"
+    },
+    {
+      "name": "Outlook: message text",
+      "note": "Synthetic, in the shape Outlook's Word-based editor puts on the clipboard.",
+      "html": "<div class=WordSection1><p class=MsoNormal><span style='mso-fareast-language:EN-US'>Hello,<o:p></o:p></span></p><p class=MsoNormal><span style='mso-fareast-language:EN-US'><o:p>&nbsp;</o:p></span></p><p class=MsoNormal><span style='mso-fareast-language:EN-US'>please find the <b>figures</b> below.<o:p></o:p></span></p></div>",
+      "markdown": "Hello,\n\nplease find the **figures** below."
+    },
+    {
+      "name": "Outlook: signature",
+      "html": "<p class=MsoNormal><span style='font-size:10.0pt'>Kind regards<br><b>Alex Example</b><br>Example Ltd &middot; 1 Example Street &middot; 12345 Example City<br>Phone: <a href=\"tel:+493023125000\">+49 30 23125 000</a><br>Mail: <a href=\"mailto:alex@example.com\"><span style='color:#0563C1'>alex@example.com</span></a><br>Web: <a href=\"https://www.example.com/\">www.example.com</a><o:p></o:p></span></p>",
+      "markdown": "Kind regards\\\n**Alex Example**\\\nExample Ltd \u00b7 1 Example Street \u00b7 12345 Example City\\\nPhone: [+49 30 23125 000](tel:+493023125000)\\\nMail: [alex@example.com](mailto:alex@example.com)\\\nWeb: [www.example.com](https://www.example.com/)"
+    },
+    {
+      "name": "Outlook: header of a forwarded message",
+      "html": "<div style='border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0cm 0cm 0cm'><p class=MsoNormal><b>From:</b> Alex Example &lt;alex@example.com&gt; <br><b>Sent:</b> Monday, 5 January 2026 09:15<br><b>To:</b> Team Example &lt;team@example.com&gt;<br><b>Subject:</b> Re: Offer 2026-001<o:p></o:p></p></div>",
+      "markdown": "**From:** Alex Example \\<alex@example.com>\\\n**Sent:** Monday, 5 January 2026 09:15\\\n**To:** Team Example \\<team@example.com>\\\n**Subject:** Re: Offer 2026-001"
+    },
+    {
+      "name": "Outlook: numbered list",
+      "html": "<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Check the offer<o:p></o:p></p>\n<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>2.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>Send the reply<o:p></o:p></p>\n",
+      "markdown": "1. Check the offer\n2. Send the reply"
+    },
+    {
+      "name": "Outlook: quoted message",
+      "html": "<blockquote style='margin-top:5.0pt;margin-bottom:5.0pt'><div><p class=MsoNormal>Earlier text<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p><p class=MsoNormal>More<o:p></o:p></p></div></blockquote>",
+      "markdown": "> Earlier text\n>\n> More"
+    },
+    {
+      "name": "Outlook on the web: message text",
+      "html": "<div class=\"elementToProof\" style=\"font-family: Aptos, Arial, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);\">Hello,</div><div class=\"elementToProof\" style=\"font-family: Aptos, Arial, sans-serif; font-size: 12pt;\"><br></div><div class=\"elementToProof\" style=\"font-family: Aptos, Arial, sans-serif;\">see <span style=\"font-weight: 700;\">below</span>.</div>",
+      "markdown": "Hello,\n\nsee **below**."
+    },
+    {
+      "name": "Outlook on the web: list",
+      "html": "<ul style=\"margin-top: 0px; margin-bottom: 0px;\" data-editing-info=\"{}\"><li style=\"font-family: Aptos;\"><div role=\"presentation\">one</div></li><li><div role=\"presentation\">two</div></li></ul>",
+      "markdown": "- one\n- two"
+    },
+    {
+      "name": "browser: text copied from a page",
+      "html": "<meta charset='utf-8'><span style=\"color: rgb(32, 33, 34); font-family: sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-weight: 400; letter-spacing: normal; text-align: start; white-space: normal; background-color: rgb(255, 255, 255); display: inline !important; float: none;\">A plain sentence.</span>",
+      "markdown": "A plain sentence."
+    },
+    {
+      "name": "browser: article with a reference mark",
+      "html": "<p>A city<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"#cite_note-1\">[1]</a></sup> in <b>Europe</b>.</p>",
+      "markdown": "A city\\[1\\] in **Europe**."
+    },
+    {
+      "name": "browser: rendered Markdown of a code host",
+      "html": "<h2 dir=\"auto\">Setup</h2><ol dir=\"auto\"><li>Install <code>node</code></li><li>Run <code>npm ci</code></li></ol><div class=\"highlight highlight-source-shell\" dir=\"auto\"><pre>npm run build</pre></div><p dir=\"auto\">See the <a href=\"https://example.com/docs\" rel=\"nofollow\">docs</a>.</p>",
+      "markdown": "## Setup\n\n1. Install `node`\n2. Run `npm ci`\n\n```\nnpm run build\n```\n\nSee the [docs](https://example.com/docs)."
+    },
+    {
+      "name": "online editor: a wrapper that is bold in name only",
+      "html": "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-00000000-0000-0000-0000-000000000000\"><p dir=\"ltr\" style=\"line-height:1.38;margin-top:0pt;margin-bottom:0pt;\"><span style=\"font-size:11pt;font-weight:700;font-style:normal;white-space:pre-wrap;\">Bold</span><span style=\"font-size:11pt;font-weight:400;white-space:pre-wrap;\"> and </span><span style=\"font-size:11pt;font-weight:400;font-style:italic;white-space:pre-wrap;\">italic</span></p><ul style=\"margin-top:0;margin-bottom:0;\"><li dir=\"ltr\" style=\"list-style-type:disc;\"><p dir=\"ltr\" role=\"presentation\"><span style=\"font-weight:400;\">one</span></p></li></ul></b>",
+      "markdown": "**Bold** and *italic*\n\n- one"
+    },
+    {
+      "name": "spreadsheet: cells",
+      "html": "<table border=0 cellpadding=0 cellspacing=0 width=128 style='border-collapse:collapse;width:96pt'>\n <col width=64 span=2 style='width:48pt'>\n <tr height=20 style='height:15.0pt'>\n  <td height=20 width=64 style='height:15.0pt;width:48pt'>Month</td>\n  <td width=64 style='width:48pt'>Units</td>\n </tr>\n <tr height=20 style='height:15.0pt'>\n  <td height=20 style='height:15.0pt'>January</td>\n  <td align=right x:num>12</td>\n </tr>\n</table>",
+      "markdown": "| Month | Units |\n| --- | ---: |\n| January | 12 |"
+    },
+    {
+      "name": "chat: short message with a list",
+      "html": "<div><div><p>Short note</p><p>&nbsp;</p><ul><li>one</li></ul></div></div>",
+      "markdown": "Short note\n\n- one"
+    },
+    {
+      "name": "script is dropped",
+      "html": "<p>a</p><script>alert(1)</script><p>b</p>",
+      "markdown": "a\n\nb"
+    },
+    {
+      "name": "script inside text is dropped",
+      "html": "<p>a<script>document.title = 'x'</script>b</p>",
+      "markdown": "ab"
+    },
+    {
+      "name": "script loaded from elsewhere is dropped",
+      "html": "<p>x</p><script src=\"https://other.example/x.js\"></script>",
+      "markdown": "x"
+    },
+    {
+      "name": "image with an error handler",
+      "html": "<p><img src=\"x\" onerror=\"alert(1)\" alt=\"pic\"></p>",
+      "markdown": "pic"
+    },
+    {
+      "name": "image with an error handler and no text",
+      "html": "<p>a<img src=\"x\" onerror=\"alert(1)\">b</p>",
+      "markdown": "ab"
+    },
+    {
+      "name": "svg with a load handler is dropped",
+      "html": "<svg onload=\"alert(1)\"><text>t</text><script>alert(2)</script></svg>after",
+      "markdown": "after"
+    },
+    {
+      "name": "svg link is dropped",
+      "html": "<svg><a xlink:href=\"javascript:alert(1)\"><text>x</text></a></svg>after",
+      "markdown": "after"
+    },
+    {
+      "name": "style is dropped",
+      "html": "<style>p { color: red } </style><p>a<style>b { }</style>c</p>",
+      "markdown": "ac"
+    },
+    {
+      "name": "iframe is dropped",
+      "html": "<iframe src=\"https://other.example/\"></iframe><iframe srcdoc=\"&lt;script&gt;alert(1)&lt;/script&gt;\"></iframe>after",
+      "markdown": "after"
+    },
+    {
+      "name": "event attributes are not read",
+      "html": "<p onclick=\"alert(1)\" onmouseover=\"steal()\">a <b onfocus=\"alert(2)\" tabindex=\"0\">b</b></p>",
+      "markdown": "a **b**"
+    },
+    {
+      "name": "body with a load handler",
+      "html": "<body onload=\"alert(1)\"><p>text</p></body>",
+      "markdown": "text"
+    },
+    {
+      "name": "link with a script address keeps its text only",
+      "html": "<p><a href=\"javascript:alert(1)\">x</a></p>",
+      "markdown": "x"
+    },
+    {
+      "name": "script address in disguise",
+      "html": "<p><a href=\"JaVaScRiPt:alert(1)\">a</a> <a href=\"  javascript:alert(1)\">b</a> <a href=\"java&#10;script:alert(1)\">c</a> <a href=\"java&#9;script:alert(1)\">d</a> <a href=\"&#106;avascript:alert(1)\">e</a> <a href=\"&#1;javascript:alert(1)\">f</a> <a href=\"javascript&colon;alert(1)\">g</a> <a href=\"%6Aavascript:alert(1)\">h</a> <a href=\"vbscript:msgbox(1)\">i</a></p>",
+      "markdown": "a b c d e f g h i"
+    },
+    {
+      "name": "data address keeps its text only",
+      "html": "<p><a href=\"data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;\">a</a> <a href=\"data:text/html;base64,PHNjcmlwdD4=\">b</a></p>",
+      "markdown": "a b"
+    },
+    {
+      "name": "image with a script or data address",
+      "html": "<p><img src=\"javascript:alert(1)\" alt=\"a\"> <img src=\"data:image/svg+xml,&lt;svg onload=alert(1)&gt;\" alt=\"b\"> <img src=\"//cdn.example.com/a.png\" alt=\"c\"> <img src=\"https://cdn.example.com@other.example/a.png\" alt=\"d\"></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "a b c d"
+    },
+    {
+      "name": "link with a handler and a target",
+      "html": "<p><a href=\"https://example.com/\" onclick=\"alert(1)\" target=\"_blank\">ok</a></p>",
+      "markdown": "[ok](https://example.com/)"
+    },
+    {
+      "name": "link address that tries to leave its attribute",
+      "html": "<p><a href=\"https://example.com/&quot;onmouseover=&quot;alert(1)\">x</a></p>",
+      "markdown": "[x](https://example.com/%22onmouseover=%22alert\\(1\\))"
+    },
+    {
+      "name": "script in a link",
+      "html": "<p><a href=\"https://example.com/\"><script>alert(1)</script>safe</a></p>",
+      "markdown": "[safe](https://example.com/)"
+    },
+    {
+      "name": "script link around a released image",
+      "html": "<p><a href=\"javascript:alert(1)\"><img src=\"https://cdn.example.com/a.png\" alt=\"Logo\"></a></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "![Logo](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "base element does not turn a relative link into one",
+      "html": "<base href=\"https://other.example/\"><p><a href=\"/login\">Log in</a></p>",
+      "markdown": "Log in"
+    },
+    {
+      "name": "form controls are dropped",
+      "html": "<form action=\"https://other.example/\"><input name=\"q\" value=\"secret\"><select><option>o</option></select><textarea>raw &lt;b&gt;</textarea><button>Go</button></form>",
+      "markdown": "Go"
+    },
+    {
+      "name": "embedded content is dropped",
+      "html": "<object data=\"https://other.example/x\"><p>fallback</p></object><embed src=\"https://other.example/x.swf\"><video src=\"https://other.example/v.mp4\" poster=\"https://other.example/p.png\">no video</video><audio src=\"x\" onerror=\"alert(1)\">no audio</audio><canvas>c</canvas><math><mtext>m</mtext></math>shown",
+      "markdown": "shown"
+    },
+    {
+      "name": "head elements in the text are dropped",
+      "html": "<link rel=\"stylesheet\" href=\"https://other.example/s.css\"><meta http-equiv=\"refresh\" content=\"0;url=https://other.example/\"><title>t</title><p>x</p>",
+      "markdown": "x"
+    },
+    {
+      "name": "noscript and template are dropped",
+      "html": "<p>a</p><noscript><p>n</p><img src=x onerror=alert(1)></noscript><template><p>t</p></template>shown",
+      "markdown": "a\n\nshown"
+    },
+    {
+      "name": "attribute that holds markup",
+      "html": "<p title=\"&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;\">x</p>",
+      "markdown": "x"
+    },
+    {
+      "name": "comment that holds markup",
+      "html": "<p>a<!-- <img src=x onerror=alert(1)> --><!--[if IE]><script>alert(1)</script><![endif]-->b</p>",
+      "markdown": "ab"
+    },
+    {
+      "name": "style that loads something",
+      "html": "<p style=\"background-image:url('https://other.example/t.png')\">x</p>",
+      "markdown": "x"
+    },
+    {
+      "name": "details with a toggle handler",
+      "html": "<details open ontoggle=\"alert(1)\"><summary>More</summary>Body</details>",
+      "markdown": "More\n\nBody"
+    },
+    {
+      "name": "editable block with a focus handler",
+      "html": "<div contenteditable autofocus onfocus=\"alert(1)\">x</div><marquee onstart=\"alert(1)\">m</marquee>",
+      "markdown": "x\n\nm"
+    },
+    {
+      "name": "hidden content is dropped",
+      "html": "<p><span style=\"display:none\">a</span><span hidden>b</span><span style=\"DISPLAY: NONE !important\">c</span>shown</p>",
+      "markdown": "shown"
+    },
+    {
+      "name": "frames are dropped",
+      "html": "<frameset><frame src=\"https://other.example/\"></frameset>",
+      "markdown": ""
+    },
+    {
+      "name": "tags closed in the wrong order",
+      "html": "<p><b><i>x</b></i> y</p>",
+      "markdown": "***x*** y"
+    },
+    {
+      "name": "tags that are never closed",
+      "html": "<p>a <b>b <i>c",
+      "markdown": "a **b *c***"
+    },
+    {
+      "name": "bold across paragraphs",
+      "html": "<b><p>a</p><p>b</b></p>",
+      "markdown": "**a**\n\n**b**"
+    },
+    {
+      "name": "link in a link",
+      "html": "<p><a href=\"https://example.com/\">a<a href=\"https://example.org/\">b</a></a></p>",
+      "markdown": "[a](https://example.com/)[b](https://example.org/)"
+    },
+    {
+      "name": "tag inside a tag",
+      "html": "<p>x</p><<script>script>alert(1)<</script>/script>",
+      "markdown": "x\n\n\\</script>"
+    },
+    {
+      "name": "end tag that carries a tag",
+      "html": "<p>x</p <script>alert(1)</script>",
+      "markdown": "x\n\nalert(1)"
+    },
+    {
+      "name": "list items that are never closed",
+      "html": "<ul><li>a<li>b</ul>",
+      "markdown": "- a\n- b"
+    },
+    {
+      "name": "element with the name of a property",
+      "html": "<constructor>a</constructor> <tostring>b</tostring> <hasownproperty>c</hasownproperty> <valueof>d</valueof>",
+      "markdown": "a b c d"
+    },
+    {
+      "name": "tag name that is none",
+      "html": "<p><__proto__>c</__proto__> <1>d</1></p>",
+      "markdown": "\\<\\_\\_proto\\_\\_>c \\<1>d"
+    },
+    {
+      "name": "markup written as text stays text",
+      "html": "<p>&lt;script&gt;alert(1)&lt;/script&gt; &lt;img src=x onerror=alert(1)&gt;</p>",
+      "markdown": "\\<script>alert(1)\\</script> \\<img src=x onerror=alert(1)>"
+    },
+    {
+      "name": "alternative text that is markup",
+      "html": "<p><img alt=\"&lt;script&gt;alert(1)&lt;/script&gt;\" src=\"x\"></p>",
+      "markdown": "\\<script>alert(1)\\</script>"
+    },
+    {
+      "name": "Markdown image written as text stays text",
+      "html": "<p>![x](https://other.example/t.png)</p>",
+      "markdown": "!\\[x\\](https://other.example/t.png)"
+    },
+    {
+      "name": "Markdown link written as text stays text",
+      "html": "<p>[click](javascript:alert(1)) &lt;https://other.example/&gt;</p>",
+      "markdown": "\\[click\\](javascript:alert(1)) \\<https://other.example/>"
+    },
+    {
+      "name": "character reference of a character reference",
+      "html": "<p>&amp;lt;b&amp;gt; &amp;#60;b&amp;#62;</p>",
+      "markdown": "\\&lt;b\\&gt; \\&#60;b\\&#62;"
+    },
+    {
+      "name": "code block that holds a script",
+      "note": "Inside a code block the characters are text; nothing in it is markup.",
+      "html": "<pre>&lt;script&gt;alert(1)&lt;/script&gt;</pre>",
+      "markdown": "```\n<script>alert(1)</script>\n```"
+    }
+  ]
+}
