@@ -34,9 +34,14 @@ Three values differ from the exports on purpose, each in an element the export
 already has:
 
   * `IntroducedVersion` is 1.0.0.0 throughout, as everywhere else in this source;
-  * `IsAuditEnabled` is 0 on every column of this table. The rows hold copies of
-    business text, and the contract promises they never reach the audit log;
+  * `IsAuditEnabled` is 0 on the table and on every column of it, the system
+    columns the export audits included. The rows hold copies of business text,
+    and the contract promises that nothing of this table reaches the audit log,
+    also not on the day somebody switches the table's auditing on;
   * `IsSearchable` is 0 on every column but the primary name.
+
+The primary name keeps what the export gives a primary name: its display mask,
+and `IsSearchable` and `IsRetrievable` at 1.
 
 What only an import can show is listed in `docs/ZIELUMGEBUNG-PRUEFLISTE.md`.
 
@@ -55,7 +60,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "powerplatform" / "contract" / "ayonto_text.contract.json"
@@ -305,7 +310,10 @@ def build_string(template: ET.Element, column: dict, primary_name: str) -> ET.El
         # element for it.
         mask = "PrimaryName|" + mask + "|RequiredForForm"
     text(new, "DisplayMask", mask)
+    # The other two things the export's primary name differs in from every other
+    # string column it has. The template is one of the others, so both are set.
     text(new, "IsSearchable", "1" if is_primary_name else "0")
+    text(new, "IsRetrievable", "1" if is_primary_name else "0")
     return finish(new, column)
 
 
@@ -354,11 +362,18 @@ def build_date_time(column: dict) -> ET.Element:
 def build_entity_key(template: str, key: dict) -> ET.Element:
     if len(key["columns"]) != 1:
         raise SystemExit("the alternate-key export shape this copies covers one column")
+
+    # The template is text, and one of its placeholders sits in an attribute. A
+    # display name with an ampersand or a quote in it is a display name, not
+    # markup, so every value is escaped for both places before it goes in.
+    def literal(value: str) -> str:
+        return escape(value, {'"': "&quot;"})
+
     filled = (
-        template.replace("KEYSCHEMA", key["schemaName"])
-        .replace("keylogical", key["logicalName"])
-        .replace("KEYCOLUMN", key["columns"][0])
-        .replace("KEYDISPLAY", key["displayName"])
+        template.replace("KEYSCHEMA", literal(key["schemaName"]))
+        .replace("keylogical", literal(key["logicalName"]))
+        .replace("KEYCOLUMN", literal(key["columns"][0]))
+        .replace("KEYDISPLAY", literal(key["displayName"]))
     )
     return ET.fromstring(filled)
 
@@ -398,7 +413,11 @@ def write_entity(contract: dict) -> tuple[Path, int, int]:
     # what lets a user-level privilege mean "my own rows".
     if entity.findtext("OwnershipTypeMask") != table["ownership"]:
         raise SystemExit("the legacy export is no longer user-owned; this derivation relies on it")
-    text(entity, "IsAuditEnabled", "1" if table["auditEnabled"] else "0")
+    if table["auditEnabled"]:
+        raise SystemExit("the contract asks for an audited table; this derivation switches auditing off throughout")
+    # The table, and the two switches that would log every read of a row.
+    for switch in ("IsAuditEnabled", "IsRetrieveAuditEnabled", "IsRetrieveMultipleAuditEnabled"):
+        text(entity, switch, "0")
 
     attributes = entity.find("attributes")
     templates: dict[str, ET.Element] = {}
@@ -455,6 +474,12 @@ def write_entity(contract: dict) -> tuple[Path, int, int]:
                 if worded.endswith(f" of the {legacy_display}"):
                     node.set("description", worded[: -len(legacy_display)] + table["displayName"])
         attributes.append(attribute)
+
+    # Every column, not only the contract's. The export audits the owner, the
+    # state and four more system columns; with the table's auditing off that
+    # logs nothing, and it is not left to stay that way by luck.
+    for attribute in attributes:
+        text(attribute, "IsAuditEnabled", "0")
 
     # Between </attributes> and <EntitySetName>, which is where the export the key
     # shape is copied from puts it.

@@ -102,7 +102,8 @@ Three properties are deliberate and checked, in the source and in the built pack
 - **UserOwned.** Both roles reach the holder's own rows only (`Basic`). A request
   row is visible to whoever wrote it; the rows the plug-in writes for everybody
   belong to SYSTEM and are visible through neither role.
-- **Not audited**, table and columns. The rows hold copies of business text.
+- **Not audited**: the table, every column of it, the platform's own included, and
+  reads. The rows hold copies of business text.
 - **No relationships but ownership.** What a row refers to — table, record, column,
   user — is text, so nothing in a host table changes and the uninstall hangs on
   nothing.

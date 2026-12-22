@@ -215,6 +215,26 @@ class TheSourceFollowsTheContract(unittest.TestCase):
         self.assertNotEqual(finished.returncode, 0)
         self.assertIn("user-owned", finished.stderr)
 
+    def test_a_key_name_is_text_and_not_markup(self) -> None:
+        # The key's shape is a text template with one placeholder in an
+        # attribute. A name with markup characters in it has to arrive as that
+        # name, neither break the file nor be read as an entity.
+        name = 'Row "Key" & <more> &lt;kept&gt;'
+        self.contract["keys"][0]["displayName"] = name
+        root = self.generate()
+        key = root.find(".//EntityKey")
+        self.assertEqual(name, key.find("./displaynames/displayname").get("description"))
+        self.assertEqual("ayonto_key", key.findtext("./EntityKeyAttributes/AttributeName"))
+
+    def test_an_audited_table_is_refused(self) -> None:
+        # Every column is written unaudited whatever the contract says, so a
+        # contract that asks for auditing is asking for another generator.
+        self.contract["table"]["auditEnabled"] = True
+        self.workspace.write_contract(self.contract)
+        finished = self.workspace.run()
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertIn("audited table", finished.stderr)
+
     def test_a_key_on_a_column_the_table_has_not_got_is_refused(self) -> None:
         self.contract["keys"][0]["columns"] = ["ayonto_nosuchcolumn"]
         self.workspace.write_contract(self.contract)
@@ -241,11 +261,64 @@ class WhatTheTableSourcePromises(unittest.TestCase):
         self.assertNotIn("OrganizationId", names)
 
     def test_nothing_is_audited(self) -> None:
-        self.assertEqual("0", self.entity.findtext("IsAuditEnabled"))
+        # The table, the two switches that would log who read a row, and every
+        # column: the contract's, the primary key and the platform's. The export
+        # this is derived from audits the owner and the state, among others.
+        for switch in ("IsAuditEnabled", "IsRetrieveAuditEnabled", "IsRetrieveMultipleAuditEnabled"):
+            self.assertEqual("0", self.entity.findtext(switch), switch)
+        every = list(self.entity.iter("attribute"))
+        self.assertEqual(46, len(every))
         audited = [
-            node.get("PhysicalName") for node in self.custom if node.findtext("IsAuditEnabled") != "0"
+            node.get("PhysicalName") for node in every if node.findtext("IsAuditEnabled") != "0"
         ]
         self.assertEqual([], audited)
+
+    def test_the_export_this_is_derived_from_audits_what_this_does_not(self) -> None:
+        # What makes the test above worth having: the generator has something
+        # to switch off. If the export ever stops auditing these, this says so.
+        legacy = ET.fromstring(committed(LEGACY)).find("./EntityInfo/entity")
+        audited = {
+            node.get("PhysicalName")
+            for node in legacy.iter("attribute")
+            if node.findtext("IsCustomField") != "1" and node.findtext("IsAuditEnabled") == "1"
+        }
+        self.assertEqual(
+            {
+                "ImportSequenceNumber",
+                "OverriddenCreatedOn",
+                "OwnerId",
+                "OwningBusinessUnit",
+                "statecode",
+                "statuscode",
+            },
+            audited,
+        )
+
+    def test_the_primary_name_is_what_the_export_s_primary_name_is(self) -> None:
+        # Apart from its length and from auditing, which this table switches off.
+        def shape(entity: ET.Element) -> dict:
+            node = next(
+                attribute
+                for attribute in entity.iter("attribute")
+                if (attribute.findtext("DisplayMask") or "").startswith("PrimaryName|")
+            )
+            return {
+                child.tag: (child.text or "").strip()
+                for child in node
+                if len(child) == 0 and child.tag not in ("MaxLength", "Length", "IsAuditEnabled")
+            }
+
+        legacy = ET.fromstring(committed(LEGACY)).find("./EntityInfo/entity")
+        expected = shape(legacy)
+        self.assertEqual("1", expected["IsRetrievable"])
+        self.assertEqual("1", expected["IsSearchable"])
+        self.assertEqual(expected, shape(self.entity))
+
+    def test_only_the_primary_name_is_searchable(self) -> None:
+        searchable = [
+            node.get("PhysicalName") for node in self.custom if node.findtext("IsSearchable") != "0"
+        ]
+        self.assertEqual(["ayonto_Name"], searchable)
 
     def test_no_column_is_a_lookup_of_its_own(self) -> None:
         lookups = [
@@ -269,12 +342,25 @@ class WhatTheTableSourcePromises(unittest.TestCase):
         self.assertEqual(in_app, values("ayonto_TeamsStatus"))
 
     def test_every_choice_value_carries_the_publisher_s_prefix(self) -> None:
-        values = [option.get("value") for node in self.custom for option in node.iter("option")]
-        # Two-option columns carry 0 and 1; everything else is the publisher's.
-        choices = [value for value in values if value not in ("0", "1")]
-        self.assertTrue(choices)
-        for value in choices:
-            self.assertRegex(value, r"^14144\d{4}$")
+        # By the column's type, not by the value: a choice that carried 0 or 1
+        # would otherwise pass for a two-option column and never be looked at.
+        choices = [node for node in self.custom if node.findtext("Type") == "picklist"]
+        self.assertEqual(7, len(choices))
+        for node in choices:
+            values = [option.get("value") for option in node.iter("option")]
+            self.assertTrue(values, node.get("PhysicalName"))
+            for value in values:
+                self.assertRegex(value, r"^14144\d{4}$", node.get("PhysicalName"))
+
+    def test_a_two_option_column_carries_no_and_yes(self) -> None:
+        columns = [node for node in self.custom if node.findtext("Type") == "bit"]
+        self.assertEqual(["ayonto_EpisodeOpen"], [node.get("PhysicalName") for node in columns])
+        options = [
+            (option.get("value"), option.find("./labels/label").get("description"))
+            for option in columns[0].iter("option")
+        ]
+        self.assertEqual([("1", "Yes"), ("0", "No")], options)
+        self.assertEqual("0", columns[0].findtext("AppDefaultValue"))
 
     def test_every_option_set_is_named_after_this_table(self) -> None:
         for node in self.entity.iter("optionset"):

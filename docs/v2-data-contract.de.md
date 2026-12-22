@@ -40,7 +40,7 @@ Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Con
 | Alternativschlüssel | `ayonto_text_ak_key` über `ayonto_key` |
 
 - Die Tabelle gehört Benutzern. Nur so greifen Rechte auf Benutzerebene.
-- Überwachung (Audit) ist für die Tabelle und jede ihrer Spalten aus. Inhalte gelangen nicht ins Audit-Protokoll.
+- Überwachung (Audit) ist für die Tabelle und jede ihrer Spalten aus, auch für die Systemspalten wie Besitzer und Status. Lesezugriffe werden ebenfalls nicht protokolliert. Inhalte gelangen nicht ins Audit-Protokoll, auch dann nicht, wenn jemand die Überwachung der Tabelle einschaltet.
 - Es gibt keine Notizen, keine Aktivitäten und keine Beziehungen zu Host-Tabellen.
 - Die vorhandenen Tabellen `ayonto_mention` und `ayonto_mentionevent` bleiben unverändert daneben bestehen.
 

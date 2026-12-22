@@ -47,7 +47,7 @@ Schlüssel, die Ansicht, sechs Besitz-Beziehungen und beide Rollen.
 | 1.6 | P2 | Die sieben Auswahlspalten öffnen. | Lokale Auswahl je Spalte, Werte ab `141440001`, Beschriftungen wie im Vertrag §4. Die drei Kanalstatus-Spalten tragen dieselben Werte. | |
 | 1.7 | P2 | `ayonto_expireson` öffnen. | Datum und Uhrzeit, Verhalten „Benutzer lokal“. | |
 | 1.8 | P2 | Die vier mehrzeiligen Spalten öffnen. | Höchstlänge 1.048.576 Zeichen angenommen. | |
-| 1.9 | P2 | Überwachung der Tabelle und der Spalten ansehen. | Aus, für die Tabelle und für jede eigene Spalte. | |
+| 1.9 | P2 | Überwachung der Tabelle und der Spalten ansehen. | Aus, für die Tabelle und für jede Spalte. Das gilt auch für die Systemspalten Besitzer, Besitzende Unternehmenseinheit, Status, Statusgrund, Importsequenznummer und „Datensatz erstellt am“, die Dataverse sonst überwacht. Bleibt eine davon nach dem Import eingeschaltet, festhalten welche. | |
 | 1.10 | P2 | Ansichten der Tabelle ansehen. | „Active Text Rows“ vorhanden, zeigt keine Inhaltsspalte. | |
 | 1.11 | P2 | Beschreibungen der Spalten `statecode` und `statuscode` ansehen. | Nennen „Ayonto Text Row“, nicht „Mention“. | |
 
