@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The part of the ingest that needs no Dataverse, compiled a second time so that
+    it can be tested on any machine.
+
+    This project owns no source and ships nothing. It compiles the files of
+    Ayonto.Mention.Ingest that do not touch the Dataverse SDK, as a library with no
+    SDK reference at all. The plug-in assembly is not affected: it still compiles
+    every one of its own files into the single assembly Dataverse registers, and a
+    classic plug-in assembly could not load a second one beside it anyway. That is
+    why the sources are shared rather than moved into a library the plug-in
+    references.
+
+    The reason it exists is where the net48 tests can run. They are the proof for
+    what ships and they need the .NET Framework runtime, which is Windows only — so
+    on a Mac or a Linux machine nothing of the server could be tested before a push.
+    Ayonto.Mention.Core.Tests runs the tests of these files on a current runtime,
+    everywhere. The Windows run stays the authority; this one is the fast local
+    answer, and it is also what a release is held to on the Ubuntu runner.
+
+    Included by exclusion, on purpose. Every source file of the ingest is compiled
+    here unless it is named in SdkBound below. A new file is therefore part of this
+    project from the start and has to compile without the SDK; giving it an SDK
+    dependency means adding it to that list, which is a decision somebody makes
+    rather than something that happens.
+  -->
+
+  <PropertyGroup>
+    <!--
+      netstandard2.0, which .NET Framework 4.8 implements: what compiles here uses
+      nothing the plug-in's own framework lacks.
+    -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <!-- The same language version as the plug-in, so this build accepts nothing that one rejects. -->
+    <LangVersion>7.3</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Ayonto.Mention.Ingest</RootNamespace>
+    <AssemblyName>Ayonto.Mention.Core</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <NeutralLanguage>en</NeutralLanguage>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      The files that talk to Dataverse: the plug-in entry point, the request built
+      from its execution context, the orchestrator that takes the organization and
+      tracing services, and the three classes that query or write through the SDK.
+    -->
+    <SdkBound Include="..\Ayonto.Mention.Ingest\MentionIngestPlugin.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest\MentionIngest.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest\IngestRequest.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest\Dataverse\**\*.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest\Ledger\MentionEventLedger.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest\Recipients\SystemUserDirectory.cs" />
+
+    <Compile Include="..\Ayonto.Mention.Ingest\**\*.cs"
+             Exclude="..\Ayonto.Mention.Ingest\bin\**;..\Ayonto.Mention.Ingest\obj\**;@(SdkBound)"
+             LinkBase="Ingest" />
+  </ItemGroup>
+
+</Project>

@@ -296,6 +296,12 @@ jobs:
           # the tests then ran in parallel while the log said otherwise.
           npm --prefix pcf run test -- --runInBand
           npm --prefix pcf run test:coverage -- --runInBand
+          # The server ingest, as far as this runner can test it. The full suite
+          # needs the .NET Framework and so runs on Windows in ci.yml, which a tag
+          # does not start. The SDK-free half runs on a current runtime, so a tag
+          # is held at least to that; the SDK-bound half is still only proved by
+          # the pull request the commit came in through.
+          dotnet test server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj -c Release
 
       # What actually ships is React, Fluent and this control. A release stops if
       # an advisory reaches that, at high or worse.
