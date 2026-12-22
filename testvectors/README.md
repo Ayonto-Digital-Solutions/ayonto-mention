@@ -1,0 +1,67 @@
+# Test vectors
+
+Inputs and the results they must give, as JSON. The files live at the top of
+the repository and not inside one of its projects because more than one
+implementation has to agree on them: what the control decides in the browser,
+the server has to decide the same way.
+
+| File | What it pins down | Read by |
+| --- | --- | --- |
+| `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`; meant for the server's URL check as well |
+
+The vector files of the plain text core (`plain-text-*.json`,
+`outside-changes.json`) follow the same rules; their formats are described in
+`plain-text.md` next to this file.
+
+## Rules
+
+- Every file is one object with a `cases` array. Every case has a `name` that
+  is unique in its file; a test names the case it fails on by it.
+- Every case is read by a test. A case that no test reads proves nothing and
+  does not belong here.
+- A vector is an expectation somebody read and agreed with, not a snapshot. If
+  an implementation and a vector disagree, find out which of them is wrong.
+  Never regenerate a file from the implementation.
+- The files are pure ASCII. Everything else is written as a `\u` escape, so
+  that characters which look alike, or do not show at all, can be told apart
+  in a diff.
+- Example values only: `example.com` and its relatives, made-up names, no real
+  addresses, people or organisations.
+
+## `url-policy.json`
+
+One case is one address, the use it is meant for, and the decision.
+
+| Field | Meaning |
+| --- | --- |
+| `input` | The address as it was found, untrimmed |
+| `context` | `link` or `image` |
+| `allowedImageHosts` | The hosts images may come from. Left out where the caller passes no policy at all |
+| `expected.allowed` | `true` or `false` |
+| `expected.url` | For an allowed address: the form it is to be used in |
+| `expected.imageId` | For an internal image reference (`image:<guid>`): the identifier, in lower case |
+| `expected.reason` | For a refused address: why |
+
+What the cases say, in short:
+
+- Links may use `https`, `http`, `mailto` and `tel`. Nothing else, and nothing
+  relative: an address without a scheme has no fixed meaning in a field that is
+  shown in more than one place.
+- Images may use `https`, and only from a host on the list, or the internal
+  reference `image:<guid>`. Hosts match exactly, as `host` or `host:port`; an
+  absent or empty list allows no external image.
+- The address is not trusted to be written plainly. Upper case, whitespace and
+  control characters before or inside the scheme, character references,
+  percent-encoded schemes, backslashes, user names, hosts written as numbers
+  and international host names are all in the file, each with its decision.
+- An allowed address comes back in one form: scheme and host in lower case,
+  international hosts as Punycode, the default port dropped, `.` and `..`
+  resolved, and every character that could end an attribute or a Markdown link
+  percent-encoded. Checking that form again returns it unchanged.
+- An address longer than 4096 characters is refused, whatever it is.
+
+The reasons: `empty`, `too-long`, `control-characters`, `obfuscated`,
+`relative`, `protocol-relative`, `scheme-not-allowed`, `malformed`,
+`credentials`, `invalid-host`, `external-images-off`, `host-not-allowed`,
+`invalid-image-reference`. They are codes for the interface to translate, not
+texts to show.

@@ -1,0 +1,2463 @@
+{
+  "cases": [
+    {
+      "name": "https with a path",
+      "input": "https://example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/"
+      }
+    },
+    {
+      "name": "https without a path gets the root path",
+      "input": "https://example.com",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/"
+      }
+    },
+    {
+      "name": "http with path, query and fragment",
+      "input": "http://example.com/a/b?x=1#top",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "http://example.com/a/b?x=1#top"
+      }
+    },
+    {
+      "name": "scheme and host are lower-cased, the path is not",
+      "input": "HTTPS://EXAMPLE.COM/Path",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/Path"
+      }
+    },
+    {
+      "name": "mixed-case scheme",
+      "input": "hTtPs://example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/"
+      }
+    },
+    {
+      "name": "whitespace around the address is dropped",
+      "input": "  https://example.com/a \n",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a"
+      }
+    },
+    {
+      "name": "default https port is dropped",
+      "input": "https://example.com:443/a",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a"
+      }
+    },
+    {
+      "name": "default http port is dropped",
+      "input": "http://example.com:80/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "http://example.com/"
+      }
+    },
+    {
+      "name": "another port is kept",
+      "input": "https://example.com:8443/a",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com:8443/a"
+      }
+    },
+    {
+      "name": "leading zeros of a port are dropped",
+      "input": "https://example.com:08443/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com:8443/"
+      }
+    },
+    {
+      "name": "http port 80 written with a leading zero",
+      "input": "http://example.com:080/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "http://example.com/"
+      }
+    },
+    {
+      "name": "query directly behind the host",
+      "input": "https://example.com?x=1",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/?x=1"
+      }
+    },
+    {
+      "name": "fragment directly behind the host",
+      "input": "https://example.com#top",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/#top"
+      }
+    },
+    {
+      "name": "space in the path is encoded",
+      "input": "https://example.com/a b",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a%20b"
+      }
+    },
+    {
+      "name": "letters outside ASCII are encoded as UTF-8",
+      "input": "https://example.com/stra\u00dfe?q=gr\u00fcn",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/stra%C3%9Fe?q=gr%C3%BCn"
+      }
+    },
+    {
+      "name": "a character outside the basic plane",
+      "input": "https://example.com/\ud83d\ude00",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/%F0%9F%98%80"
+      }
+    },
+    {
+      "name": "existing percent-escapes are left alone",
+      "input": "https://example.com/a%20b%2Fc",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a%20b%2Fc"
+      }
+    },
+    {
+      "name": "a stray percent sign is left alone",
+      "input": "https://example.com/100%zz",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/100%zz"
+      }
+    },
+    {
+      "name": "quotes and angle brackets are encoded",
+      "input": "https://example.com/a\"b'c<d>e",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a%22b%27c%3Cd%3Ee"
+      }
+    },
+    {
+      "name": "backtick, pipe, braces and caret are encoded",
+      "input": "https://example.com/a`b|c{d}e^f",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a%60b%7Cc%7Bd%7De%5Ef"
+      }
+    },
+    {
+      "name": "parentheses are kept",
+      "input": "https://example.com/wiki/Page_(topic)",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/wiki/Page_(topic)"
+      }
+    },
+    {
+      "name": "dot segments are resolved",
+      "input": "https://example.com/a/b/../c/./d",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a/c/d"
+      }
+    },
+    {
+      "name": "trailing double dot leaves a trailing slash",
+      "input": "https://example.com/a/b/..",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a/"
+      }
+    },
+    {
+      "name": "trailing single dot leaves a trailing slash",
+      "input": "https://example.com/a/.",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a/"
+      }
+    },
+    {
+      "name": "double dots cannot climb above the root",
+      "input": "https://example.com/../../x",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/x"
+      }
+    },
+    {
+      "name": "percent-encoded dot segments are resolved too",
+      "input": "https://example.com/a/%2E%2e/b",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/b"
+      }
+    },
+    {
+      "name": "backslash in the query is encoded",
+      "input": "https://example.com/find?path=C:\\temp",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/find?path=C:%5Ctemp"
+      }
+    },
+    {
+      "name": "at sign in the path is not a user name",
+      "input": "https://example.com/@team/page",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/@team/page"
+      }
+    },
+    {
+      "name": "second question mark and second hash are kept",
+      "input": "https://example.com/a?b?c#d#e",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/a?b?c#d#e"
+      }
+    },
+    {
+      "name": "dotted IPv4 address with a port",
+      "input": "http://192.168.1.10:8080/status",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "http://192.168.1.10:8080/status"
+      }
+    },
+    {
+      "name": "single-label intranet host",
+      "input": "http://intranet/start",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "http://intranet/start"
+      }
+    },
+    {
+      "name": "underscore in a host label",
+      "input": "https://my_host.example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://my_host.example.com/"
+      }
+    },
+    {
+      "name": "international host is written as punycode",
+      "input": "https://b\u00fccher.example/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--bcher-kva.example/"
+      }
+    },
+    {
+      "name": "international host in upper case",
+      "input": "https://B\u00dcCHER.example/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--bcher-kva.example/"
+      }
+    },
+    {
+      "name": "international host with a combining mark",
+      "input": "https://bu\u0308cher.example/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--bcher-kva.example/"
+      }
+    },
+    {
+      "name": "punycode host in upper case",
+      "input": "https://XN--BCHER-KVA.example/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--bcher-kva.example/"
+      }
+    },
+    {
+      "name": "sharp s keeps its own punycode form",
+      "input": "https://stra\u00dfe.example/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--strae-oqa.example/"
+      }
+    },
+    {
+      "name": "host without any ASCII letter",
+      "input": "https://\u4f8b\u3048.\u30c6\u30b9\u30c8/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--r8jz45g.xn--zckzah/"
+      }
+    },
+    {
+      "name": "full-width letters in the host are folded",
+      "input": "https://\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45.com/",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/"
+      }
+    },
+    {
+      "name": "address exactly at the length limit",
+      "input": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "mailto with one address",
+      "input": "mailto:info@example.com",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:info@example.com"
+      }
+    },
+    {
+      "name": "mailto keeps the case of the local part",
+      "input": "MAILTO:Info@Example.COM",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:Info@example.com"
+      }
+    },
+    {
+      "name": "mailto with two addresses, subject and body",
+      "input": "mailto:a@example.com, b@example.org?subject=Hello World&body=Line",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:a@example.com,b@example.org?subject=Hello%20World&body=Line"
+      }
+    },
+    {
+      "name": "mailto without an address but with a subject",
+      "input": "mailto:?subject=Feedback",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:?subject=Feedback"
+      }
+    },
+    {
+      "name": "mailto to an international domain",
+      "input": "mailto:post@b\u00fccher.example",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:post@xn--bcher-kva.example"
+      }
+    },
+    {
+      "name": "mailto field names in any case",
+      "input": "mailto:a@example.com?Subject=Hi&CC=b@example.com",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:a@example.com?Subject=Hi&CC=b@example.com"
+      }
+    },
+    {
+      "name": "mailto field without a value",
+      "input": "mailto:a@example.com?subject",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:a@example.com?subject"
+      }
+    },
+    {
+      "name": "mailto with an empty query",
+      "input": "mailto:a@example.com?",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:a@example.com"
+      }
+    },
+    {
+      "name": "mailto with plus addressing",
+      "input": "mailto:first.last+tag@example.com",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:first.last+tag@example.com"
+      }
+    },
+    {
+      "name": "mailto with an apostrophe in the local part",
+      "input": "mailto:o'neil@example.com",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "mailto:o%27neil@example.com"
+      }
+    },
+    {
+      "name": "phone number with spaces",
+      "input": "tel:+49 30 23125 000",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "tel:+493023125000"
+      }
+    },
+    {
+      "name": "phone number with brackets, hyphen and dots",
+      "input": "tel:(030) 231-25.000",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "tel:03023125000"
+      }
+    },
+    {
+      "name": "phone number with a slash",
+      "input": "tel:030/23125000",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "tel:03023125000"
+      }
+    },
+    {
+      "name": "phone number with encoded spaces",
+      "input": "tel:+49%2030%2023125000",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "tel:+493023125000"
+      }
+    },
+    {
+      "name": "short emergency number, scheme in upper case",
+      "input": "TEL:112",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "tel:112"
+      }
+    },
+    {
+      "name": "empty string",
+      "input": "",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "empty"
+      }
+    },
+    {
+      "name": "only whitespace",
+      "input": " \t\r\n ",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "empty"
+      }
+    },
+    {
+      "name": "exactly as long as the limit",
+      "input": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context": "link",
+      "expected": {
+        "allowed": true,
+        "url": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "longer than the limit",
+      "input": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "too-long"
+      }
+    },
+    {
+      "name": "javascript",
+      "input": "javascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "javascript in mixed case",
+      "input": "JaVaScRiPt:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "javascript behind a leading space",
+      "input": " javascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "javascript behind a leading tab",
+      "input": "\t javascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "javascript behind a leading no-break space",
+      "input": "\u00a0javascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "javascript dressed up with slashes",
+      "input": "javascript://example.com/%0Aalert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "data with HTML",
+      "input": "data:text/html,<script>alert(1)</script>",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "data with base64",
+      "input": "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "vbscript",
+      "input": "vbscript:msgbox(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "file",
+      "input": "file:///C:/Windows/win.ini",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "blob",
+      "input": "blob:https://example.com/3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "about",
+      "input": "about:blank",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "ftp",
+      "input": "ftp://example.com/file.txt",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "websocket",
+      "input": "ws://example.com/socket",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "view-source wrapper",
+      "input": "view-source:https://example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "office protocol handler",
+      "input": "ms-word:ofe|u|https://example.com/x.docx",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "browser-internal page",
+      "input": "chrome://settings",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "android intent",
+      "input": "intent://scan/#Intent;scheme=zxing;end",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "sms",
+      "input": "sms:+493023125000",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "windows path with a drive letter",
+      "input": "C:\\Users\\Public\\file.txt",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "internal image reference used as a link",
+      "input": "image:3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "tab inside the scheme",
+      "input": "java\tscript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "line feed inside the scheme",
+      "input": "java\nscript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "carriage return and line feed inside the scheme",
+      "input": "java\r\nscript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "leading control character",
+      "input": "\u0001javascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "null byte before the colon",
+      "input": "javascript\u0000:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "tab inside an allowed scheme",
+      "input": "ht\ttps://example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "tab inside the host",
+      "input": "https://exa\tmple.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "bell character in the path",
+      "input": "https://example.com/\u0007",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "delete character in the path",
+      "input": "https://example.com/\u007f",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "C1 control character in the path",
+      "input": "https://example.com/\u0085x",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "colon as a named entity",
+      "input": "javascript&colon;alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "first letter as a decimal entity",
+      "input": "&#106;avascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "letter and colon as hex entities",
+      "input": "&#x6A;avascript&#x3A;alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "decimal entity with leading zeros and no semicolon",
+      "input": "&#0000106avascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "tab as a hex entity inside the scheme",
+      "input": "jav&#x09;ascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "tab as a named entity inside the scheme",
+      "input": "jav&Tab;ascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "line break as a named entity inside the scheme",
+      "input": "java&NewLine;script:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "percent-encoded colon",
+      "input": "javascript%3Aalert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "percent-encoded first letter",
+      "input": "%6Aavascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "whole scheme percent-encoded",
+      "input": "%6a%61%76%61%73%63%72%69%70%74%3aalert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "colon percent-encoded twice",
+      "input": "javascript%253Aalert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "percent sign as an entity in front of the encoded colon",
+      "input": "javascript&#37;3Aalert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "ampersand as an entity in front of an entity",
+      "input": "javascript&amp;colon;alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "allowed scheme with its colon as an entity",
+      "input": "https&colon;//example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "allowed scheme fully percent-encoded",
+      "input": "https%3A%2F%2Fexample.com%2F",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "zero-width space inside the scheme",
+      "input": "java\u200bscript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "soft hyphen inside the scheme",
+      "input": "java\u00adscript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "right-to-left override in front of the scheme",
+      "input": "\u202ejavascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "word joiner inside the scheme",
+      "input": "java\u2060script:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "byte order mark inside the scheme",
+      "input": "java\ufeffscript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "space in front of the colon",
+      "input": "javascript :alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "space in front of the colon of an allowed scheme",
+      "input": "https ://example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "two slashes as named entities",
+      "input": "&sol;&sol;evil.example/x",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "two slashes percent-encoded",
+      "input": "%2F%2Fevil.example/x",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "two backslashes as named entities",
+      "input": "&bsol;&bsol;evil.example/x",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "number sign as an entity inside a character reference",
+      "input": "&&num;106;avascript:alert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "percent sign as a named entity",
+      "input": "javascript&percnt;3Aalert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "absolute path",
+      "input": "/main.aspx?pagetype=entityrecord",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "file name",
+      "input": "page.html",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "parent directory",
+      "input": "../up",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "fragment only",
+      "input": "#section",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "query only",
+      "input": "?query=1",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "host without a scheme",
+      "input": "www.example.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "host and path without a scheme",
+      "input": "example.com/path",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "scheme name without a colon",
+      "input": "javascript",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "colon without a scheme name",
+      "input": "://example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "an entity that stands for no address character",
+      "input": "&copy;",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "a character reference outside Unicode",
+      "input": "&#9999999;x",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "percent-escapes above ASCII are not decoded",
+      "input": "%C3%A4bc",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "colon hidden under more layers than are looked through",
+      "input": "javascript%25252525253Aalert(1)",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "two slashes",
+      "input": "//evil.example/x.png",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "protocol-relative"
+      }
+    },
+    {
+      "name": "two backslashes",
+      "input": "\\\\evil.example\\share",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "protocol-relative"
+      }
+    },
+    {
+      "name": "slash and backslash",
+      "input": "/\\evil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "protocol-relative"
+      }
+    },
+    {
+      "name": "https without slashes",
+      "input": "https:example.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "https with one slash",
+      "input": "https:/example.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "https with backslashes",
+      "input": "https:\\\\example.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "port that is not a number",
+      "input": "https://example.com:abc/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "empty port",
+      "input": "https://example.com:/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "port zero",
+      "input": "https://example.com:0/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "port above 65535",
+      "input": "https://example.com:65536/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "port with six digits",
+      "input": "https://example.com:000443/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "backslash in the path",
+      "input": "https://example.com/a\\b",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "user name and password",
+      "input": "https://user:pass@example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "user name only",
+      "input": "https://user@example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "empty user name",
+      "input": "https://@example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "trusted host as the user name",
+      "input": "https://example.com@evil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "trusted host and port as user name and password",
+      "input": "http://example.com:80@evil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "backslash in front of the at sign",
+      "input": "https://good.example\\@evil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "empty host",
+      "input": "https://",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "three slashes",
+      "input": "https:///example.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "port without a host",
+      "input": "https://:8080/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "space in the host",
+      "input": "https://exa mple.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "percent-encoded letter in the host",
+      "input": "https://%65vil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "percent-encoded at sign in the host",
+      "input": "https://good.example%40evil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "percent-encoded dot in the host",
+      "input": "https://good.example%2Eevil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv6 literal",
+      "input": "https://[::1]/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv6 literal with a port",
+      "input": "https://[2001:db8::1]:8443/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "trailing dot",
+      "input": "https://example.com./",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "two dots in a row",
+      "input": "https://example..com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "leading dot",
+      "input": "https://.example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "label starting with a hyphen",
+      "input": "https://-example.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "label ending with a hyphen",
+      "input": "https://example-.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "asterisk in the host",
+      "input": "https://exam*ple.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "two colons in the host",
+      "input": "https://example.com:443:443/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "backslash in the host",
+      "input": "https://evil.example\\.good.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv4 as one decimal number",
+      "input": "http://2130706433/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv4 with a hex part",
+      "input": "http://0x7f.0.0.1/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv4 shortened to two hex parts",
+      "input": "http://0x7f.1/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv4 shortened to two parts",
+      "input": "http://127.1/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv4 with an octal part",
+      "input": "http://010.0.0.1/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "IPv4 part above 255",
+      "input": "http://1.2.3.256/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "five numeric parts",
+      "input": "http://1.2.3.4.5/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "numeric top-level label",
+      "input": "http://example.123/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "ideographic full stop as a label separator",
+      "input": "https://evil\u3002example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "full-width slash in the host",
+      "input": "https://example.com\uff0fevil.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "zero-width space in the host",
+      "input": "https://ex\u200bample.com/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "a letter-like sign that unfolds into a slash",
+      "input": "https://evil.example\u2100.good.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "international label starting with a hyphen",
+      "input": "https://-b\u00fccher.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "label longer than 63 characters",
+      "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "international label longer than 63 characters once encoded",
+      "input": "https://\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc\u00fc.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "host longer than 253 characters",
+      "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example/",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "mailto without anything",
+      "input": "mailto:",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto without an at sign",
+      "input": "mailto:not-an-address",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto without a local part",
+      "input": "mailto:@example.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto without a domain",
+      "input": "mailto:a@",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto with a space in the local part",
+      "input": "mailto:a b@example.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto with a space in the domain",
+      "input": "mailto:a@exa mple.com",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto with a display name",
+      "input": "mailto:Name <a@example.com>",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto with a fragment",
+      "input": "mailto:a@example.com#frag",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto that attaches a file",
+      "input": "mailto:a@example.com?attach=C:/secret.txt",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto with an attachment behind an allowed field",
+      "input": "mailto:a@example.com?subject=x&attachment=/etc/passwd",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "mailto with an empty field",
+      "input": "mailto:a@example.com?subject=x&&body=y",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "phone link without a number",
+      "input": "tel:",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "phone link with a service code",
+      "input": "tel:*100#",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "phone link with pauses and tones",
+      "input": "tel:+493023125000,,123",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "phone link with an extension parameter",
+      "input": "tel:+493023125000;ext=12",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "phone link with letters",
+      "input": "tel:call-me",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "phone link with two plus signs",
+      "input": "tel:++493023125000",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "phone number with more than twenty digits",
+      "input": "tel:123456789012345678901",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "malformed"
+      }
+    },
+    {
+      "name": "external image without any released host",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "external-images-off"
+      }
+    },
+    {
+      "name": "external image with an empty host list",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [],
+      "expected": {
+        "allowed": false,
+        "reason": "external-images-off"
+      }
+    },
+    {
+      "name": "image from a released host",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://cdn.example.com/a.png"
+      }
+    },
+    {
+      "name": "image host in upper case",
+      "input": "https://CDN.Example.COM/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://cdn.example.com/a.png"
+      }
+    },
+    {
+      "name": "list entry in upper case with spaces around it",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        " CDN.EXAMPLE.COM "
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://cdn.example.com/a.png"
+      }
+    },
+    {
+      "name": "second entry of the list matches",
+      "input": "https://img.example.org/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com",
+        "img.example.org"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://img.example.org/a.png"
+      }
+    },
+    {
+      "name": "image over http from a released host",
+      "input": "http://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "image from another host",
+      "input": "https://evil.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "image from a subdomain of a released host",
+      "input": "https://evil.cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "released host as a prefix of another host",
+      "input": "https://cdn.example.com.evil.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "released host as a suffix of another label",
+      "input": "https://notcdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "released host in the path",
+      "input": "https://evil.example/cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "released host in the query",
+      "input": "https://evil.example?cdn.example.com",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "released host in the fragment behind an at sign",
+      "input": "https://evil.example#@cdn.example.com/",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "released host as the user name",
+      "input": "https://cdn.example.com@evil.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "released host, backslash, at sign",
+      "input": "https://cdn.example.com\\@evil.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "credentials"
+      }
+    },
+    {
+      "name": "other host, backslash, released host",
+      "input": "https://evil.example\\cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "released host with a percent-encoded dot behind it",
+      "input": "https://cdn.example.com%2Eevil.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "released host with a trailing dot",
+      "input": "https://cdn.example.com./a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-host"
+      }
+    },
+    {
+      "name": "another port on a released host",
+      "input": "https://cdn.example.com:8443/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "a port that was released with the host",
+      "input": "https://cdn.example.com:8443/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com:8443"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://cdn.example.com:8443/a.png"
+      }
+    },
+    {
+      "name": "default port when only another port was released",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com:8443"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "default port written out against a plain entry",
+      "input": "https://cdn.example.com:443/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://cdn.example.com/a.png"
+      }
+    },
+    {
+      "name": "default port written out in the entry",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com:443"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://cdn.example.com/a.png"
+      }
+    },
+    {
+      "name": "punycode address against a list entry in letters",
+      "input": "https://xn--bcher-kva.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "b\u00fccher.example"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--bcher-kva.example/a.png"
+      }
+    },
+    {
+      "name": "address in letters against a punycode list entry",
+      "input": "https://b\u00fccher.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "xn--bcher-kva.example"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--bcher-kva.example/a.png"
+      }
+    },
+    {
+      "name": "address and list entry in letters, different case",
+      "input": "https://B\u00dcCHER.EXAMPLE/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "B\u00fccher.Example"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "https://xn--bcher-kva.example/a.png"
+      }
+    },
+    {
+      "name": "the same name without its umlaut",
+      "input": "https://bucher.example/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "b\u00fccher.example"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "a Cyrillic letter that looks like a released host",
+      "input": "https://\u0441dn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "list entry with a wildcard matches nothing",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "*.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "list entry with a scheme matches nothing",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "https://cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "list entry with a path matches nothing",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com/"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "empty list entry matches nothing",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        ""
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "list entry with an invalid port matches nothing",
+      "input": "https://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com:https"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "host-not-allowed"
+      }
+    },
+    {
+      "name": "data image",
+      "input": "data:image/png;base64,iVBORw0KGgo=",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "data image carrying SVG with a handler",
+      "input": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "local file image, as Word writes it",
+      "input": "file:///C:/Users/Public/clip_image001.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "embedded mail image, as Outlook writes it",
+      "input": "cid:image001.png@01DB0000.00000000",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "blob image",
+      "input": "blob:https://cdn.example.com/3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "javascript as an image source",
+      "input": "javascript:alert(1)",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "mailto as an image source",
+      "input": "mailto:a@example.com",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "protocol-relative image",
+      "input": "//cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "protocol-relative"
+      }
+    },
+    {
+      "name": "image with an absolute path",
+      "input": "/images/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "image with a file name",
+      "input": "a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "relative"
+      }
+    },
+    {
+      "name": "image address with an entity-encoded scheme",
+      "input": "javascript&colon;alert(1)",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "obfuscated"
+      }
+    },
+    {
+      "name": "image address with a tab in the scheme",
+      "input": "ht\ttps://cdn.example.com/a.png",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "empty image address",
+      "input": "",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "empty"
+      }
+    },
+    {
+      "name": "image address longer than the limit",
+      "input": "https://cdn.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": false,
+        "reason": "too-long"
+      }
+    },
+    {
+      "name": "internal image reference",
+      "input": "image:3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "context": "image",
+      "expected": {
+        "allowed": true,
+        "url": "image:3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+        "imageId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+      }
+    },
+    {
+      "name": "internal image reference in upper case",
+      "input": "IMAGE:3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "context": "image",
+      "expected": {
+        "allowed": true,
+        "url": "image:3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+        "imageId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+      }
+    },
+    {
+      "name": "internal image reference next to released hosts",
+      "input": "image:3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "image:3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+        "imageId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+      }
+    },
+    {
+      "name": "internal image reference without an identifier",
+      "input": "image:",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with a short identifier",
+      "input": "image:123",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference in braces",
+      "input": "image:{3f2504e0-4f89-11d3-9a0c-0305e82c3301}",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference without hyphens",
+      "input": "image:3f2504e04f8911d39a0c0305e82c3301",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with a query",
+      "input": "image:3f2504e0-4f89-11d3-9a0c-0305e82c3301?size=big",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with slashes",
+      "input": "image://3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with a path",
+      "input": "image:../../secret",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    }
+  ]
+}
