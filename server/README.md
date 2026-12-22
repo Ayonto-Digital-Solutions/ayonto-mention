@@ -171,6 +171,14 @@ dotnet build server/Ayonto.Mention.Ingest/Ayonto.Mention.Ingest.csproj -c Releas
 dotnet test  server/Ayonto.Mention.Ingest.Tests/Ayonto.Mention.Ingest.Tests.csproj  # Windows
 ```
 
+**The SDK is pinned in [`global.json`](../global.json)**, to the version the packages
+were proved with, and it does not roll forward. Inside the repository `dotnet` uses
+exactly that SDK or refuses to run, so install it side by side with any newer one.
+That is deliberate: a newer SDK on the machine is exactly what broke the release
+runs from December on, when the runner image's SDK 11 won over the 10.0.401 the
+workflow had installed. Both workflows install from `global.json`, and
+`.github/scripts/test_dotnet_sdk_pin.py` fails if any of them names another version.
+
 ## Packaging: a confirmed tooling defect, twice attempted
 
 **The assembly is not in the solution package.** The documented mechanism was
