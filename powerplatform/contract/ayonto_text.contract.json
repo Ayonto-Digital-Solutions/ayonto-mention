@@ -1,0 +1,1744 @@
+{
+  "contract": "ayonto_text",
+  "schemaVersion": 1,
+  "document": "docs/v2-data-contract.de.md",
+  "publisher": {
+    "prefix": "ayonto",
+    "optionValuePrefix": 14144
+  },
+  "table": {
+    "schemaName": "ayonto_Text",
+    "logicalName": "ayonto_text",
+    "entitySetName": "ayonto_texts",
+    "displayName": "Ayonto Text Row",
+    "displayCollectionName": "Ayonto Text Rows",
+    "description": "Tool table of Ayonto Mention 2.0. Holds formatted text, mentions, settings, images and short-lived requests. Only the plug-in of the solution writes it.",
+    "ownership": "UserOwned",
+    "primaryIdAttribute": "ayonto_textid",
+    "primaryNameAttribute": "ayonto_name",
+    "auditEnabled": false,
+    "viewId": "ed784772-7507-4f0c-b29e-8cf95929247f",
+    "viewName": "Active Text Rows"
+  },
+  "columns": [
+    {
+      "schemaName": "ayonto_TextId",
+      "logicalName": "ayonto_textid",
+      "type": "primarykey",
+      "required": true,
+      "displayName": "Text Row",
+      "description": "Unique identifier of the row."
+    },
+    {
+      "schemaName": "ayonto_Name",
+      "logicalName": "ayonto_name",
+      "type": "nvarchar",
+      "required": true,
+      "displayName": "Name",
+      "description": "Primary name. Always the same value as the key.",
+      "maxLength": 400
+    },
+    {
+      "schemaName": "ayonto_Kind",
+      "logicalName": "ayonto_kind",
+      "type": "picklist",
+      "required": true,
+      "displayName": "Row Kind",
+      "description": "What the row holds. Decides which other columns are used.",
+      "choice": "ayonto_kind"
+    },
+    {
+      "schemaName": "ayonto_Key",
+      "logicalName": "ayonto_key",
+      "type": "nvarchar",
+      "required": true,
+      "displayName": "Key",
+      "description": "Unique key of the row. Its format depends on the row kind.",
+      "maxLength": 400
+    },
+    {
+      "schemaName": "ayonto_SchemaVersion",
+      "logicalName": "ayonto_schemaversion",
+      "type": "int",
+      "required": true,
+      "displayName": "Schema Version",
+      "description": "Version of the data contract the row was written with.",
+      "minValue": 1,
+      "maxValue": 1000
+    },
+    {
+      "schemaName": "ayonto_RecordTable",
+      "logicalName": "ayonto_recordtable",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Record Table",
+      "description": "Logical name of the host table.",
+      "maxLength": 128
+    },
+    {
+      "schemaName": "ayonto_RecordId",
+      "logicalName": "ayonto_recordid",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Record Id",
+      "description": "Id of the host record, lowercase without braces.",
+      "maxLength": 36
+    },
+    {
+      "schemaName": "ayonto_SourceField",
+      "logicalName": "ayonto_sourcefield",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Source Field",
+      "description": "Logical name of the host column that holds the plain text.",
+      "maxLength": 128
+    },
+    {
+      "schemaName": "ayonto_DraftId",
+      "logicalName": "ayonto_draftid",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Draft Id",
+      "description": "Client-generated id that stands in for a host record that is not saved yet.",
+      "maxLength": 36
+    },
+    {
+      "schemaName": "ayonto_ActorUserId",
+      "logicalName": "ayonto_actoruserid",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Actor User Id",
+      "description": "User who wrote the content or triggered the mention.",
+      "maxLength": 36
+    },
+    {
+      "schemaName": "ayonto_RecipientUserId",
+      "logicalName": "ayonto_recipientuserid",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Recipient User Id",
+      "description": "User who is mentioned.",
+      "maxLength": 36
+    },
+    {
+      "schemaName": "ayonto_EventId",
+      "logicalName": "ayonto_eventid",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Event Id",
+      "description": "Deterministic id of one mention episode.",
+      "maxLength": 36
+    },
+    {
+      "schemaName": "ayonto_Episode",
+      "logicalName": "ayonto_episode",
+      "type": "int",
+      "required": false,
+      "displayName": "Episode",
+      "description": "Running number of the mention episode for this recipient and field.",
+      "minValue": 1,
+      "maxValue": 2147483647
+    },
+    {
+      "schemaName": "ayonto_EpisodeOpen",
+      "logicalName": "ayonto_episodeopen",
+      "type": "bit",
+      "required": false,
+      "displayName": "Episode Open",
+      "description": "Whether the recipient is still mentioned in the valid version of the field.",
+      "default": false
+    },
+    {
+      "schemaName": "ayonto_Markdown",
+      "logicalName": "ayonto_markdown",
+      "type": "ntext",
+      "required": false,
+      "displayName": "Markdown",
+      "description": "Formatted text as Markdown.",
+      "maxLength": 1048576
+    },
+    {
+      "schemaName": "ayonto_PlainHash",
+      "logicalName": "ayonto_plainhash",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Plain Text Hash",
+      "description": "SHA-256 of the normalised plain text the Markdown belongs to, 64 lowercase hex characters.",
+      "maxLength": 64
+    },
+    {
+      "schemaName": "ayonto_Version",
+      "logicalName": "ayonto_version",
+      "type": "int",
+      "required": false,
+      "displayName": "Version",
+      "description": "Counter that grows by one with every accepted change of the row's content.",
+      "minValue": 1,
+      "maxValue": 2147483647
+    },
+    {
+      "schemaName": "ayonto_Data",
+      "logicalName": "ayonto_data",
+      "type": "ntext",
+      "required": false,
+      "displayName": "Data",
+      "description": "Structured data of the row as JSON.",
+      "maxLength": 1048576
+    },
+    {
+      "schemaName": "ayonto_Content",
+      "logicalName": "ayonto_content",
+      "type": "ntext",
+      "required": false,
+      "displayName": "Content",
+      "description": "Image file as base64.",
+      "maxLength": 1048576
+    },
+    {
+      "schemaName": "ayonto_ContentHash",
+      "logicalName": "ayonto_contenthash",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Content Hash",
+      "description": "SHA-256 of the image file, 64 lowercase hex characters. This is the image id.",
+      "maxLength": 64
+    },
+    {
+      "schemaName": "ayonto_Size",
+      "logicalName": "ayonto_size",
+      "type": "int",
+      "required": false,
+      "displayName": "Size",
+      "description": "Size of the image file in bytes.",
+      "minValue": 0,
+      "maxValue": 2147483647
+    },
+    {
+      "schemaName": "ayonto_ExpiresOn",
+      "logicalName": "ayonto_expireson",
+      "type": "datetime",
+      "required": false,
+      "displayName": "Expires On",
+      "description": "From this moment on the row is dead and may be deleted."
+    },
+    {
+      "schemaName": "ayonto_RequestKind",
+      "logicalName": "ayonto_requestkind",
+      "type": "picklist",
+      "required": false,
+      "displayName": "Request Kind",
+      "description": "What a request row asks for.",
+      "choice": "ayonto_requestkind"
+    },
+    {
+      "schemaName": "ayonto_RequestStatus",
+      "logicalName": "ayonto_requeststatus",
+      "type": "picklist",
+      "required": false,
+      "displayName": "Request Status",
+      "description": "Outcome of a request row. Written by the plug-in.",
+      "choice": "ayonto_requeststatus"
+    },
+    {
+      "schemaName": "ayonto_ErrorCode",
+      "logicalName": "ayonto_errorcode",
+      "type": "nvarchar",
+      "required": false,
+      "displayName": "Error Code",
+      "description": "Why a request was rejected.",
+      "maxLength": 64
+    },
+    {
+      "schemaName": "ayonto_Result",
+      "logicalName": "ayonto_result",
+      "type": "ntext",
+      "required": false,
+      "displayName": "Result",
+      "description": "Result of a request as JSON. Written by the plug-in.",
+      "maxLength": 1048576
+    },
+    {
+      "schemaName": "ayonto_InAppStatus",
+      "logicalName": "ayonto_inappstatus",
+      "type": "picklist",
+      "required": false,
+      "displayName": "In-App Status",
+      "description": "Delivery status of the in-app notification.",
+      "choice": "ayonto_channelstatus"
+    },
+    {
+      "schemaName": "ayonto_EmailStatus",
+      "logicalName": "ayonto_emailstatus",
+      "type": "picklist",
+      "required": false,
+      "displayName": "E-Mail Status",
+      "description": "Delivery status of the e-mail notification.",
+      "choice": "ayonto_channelstatus"
+    },
+    {
+      "schemaName": "ayonto_TeamsStatus",
+      "logicalName": "ayonto_teamsstatus",
+      "type": "picklist",
+      "required": false,
+      "displayName": "Teams Status",
+      "description": "Delivery status of the Teams notification.",
+      "choice": "ayonto_channelstatus"
+    },
+    {
+      "schemaName": "ayonto_ShareStatus",
+      "logicalName": "ayonto_sharestatus",
+      "type": "picklist",
+      "required": false,
+      "displayName": "Share Status",
+      "description": "Whether the mention granted read access to the host record.",
+      "choice": "ayonto_sharestatus"
+    }
+  ],
+  "choices": {
+    "ayonto_kind": [
+      {
+        "value": 141440001,
+        "name": "settings",
+        "label": "Settings",
+        "description": "Settings of one host table and column."
+      },
+      {
+        "value": 141440002,
+        "name": "fieldstate",
+        "label": "Field State",
+        "description": "Valid Markdown version of one field of one host record."
+      },
+      {
+        "value": 141440003,
+        "name": "draft",
+        "label": "Draft",
+        "description": "Unconfirmed Markdown of one editor."
+      },
+      {
+        "value": 141440004,
+        "name": "mention",
+        "label": "Mention",
+        "description": "One mention episode of one recipient."
+      },
+      {
+        "value": 141440005,
+        "name": "image",
+        "label": "Image",
+        "description": "One image file of one field."
+      },
+      {
+        "value": 141440006,
+        "name": "request",
+        "label": "Request",
+        "description": "Short-lived request of a control. Belongs to the caller."
+      }
+    ],
+    "ayonto_requestkind": [
+      {
+        "value": 141440001,
+        "name": "settings.read",
+        "label": "Read Settings",
+        "description": "Read the settings of a host column."
+      },
+      {
+        "value": 141440002,
+        "name": "field.read",
+        "label": "Read Field",
+        "description": "Read the valid Markdown version of a field."
+      },
+      {
+        "value": 141440003,
+        "name": "draft.save",
+        "label": "Save Draft",
+        "description": "Store the caller's Markdown as a draft."
+      },
+      {
+        "value": 141440004,
+        "name": "draft.commit",
+        "label": "Commit Draft",
+        "description": "Turn the caller's draft into the valid version."
+      },
+      {
+        "value": 141440005,
+        "name": "draft.bind",
+        "label": "Bind Draft",
+        "description": "Attach drafts and images of a new record to the saved record."
+      },
+      {
+        "value": 141440006,
+        "name": "mention.register",
+        "label": "Register Mention",
+        "description": "Register a mention of one recipient."
+      },
+      {
+        "value": 141440007,
+        "name": "mention.list",
+        "label": "List Mentions",
+        "description": "Read the open mentions of a field."
+      },
+      {
+        "value": 141440008,
+        "name": "image.upload",
+        "label": "Upload Image",
+        "description": "Store an image file for a field."
+      },
+      {
+        "value": 141440009,
+        "name": "image.read",
+        "label": "Read Image",
+        "description": "Read an image file of a field."
+      },
+      {
+        "value": 141440010,
+        "name": "settings.save",
+        "label": "Save Settings",
+        "description": "Create or change the settings of a host column."
+      }
+    ],
+    "ayonto_requeststatus": [
+      {
+        "value": 141440001,
+        "name": "pending",
+        "label": "Pending",
+        "description": "Not processed. A row that keeps this status was not seen by the plug-in."
+      },
+      {
+        "value": 141440002,
+        "name": "done",
+        "label": "Done",
+        "description": "Processed. The result columns are filled."
+      },
+      {
+        "value": 141440003,
+        "name": "rejected",
+        "label": "Rejected",
+        "description": "Refused. The error code says why."
+      }
+    ],
+    "ayonto_channelstatus": [
+      {
+        "value": 141440001,
+        "name": "notrequested",
+        "label": "Not Requested",
+        "description": "The channel is switched off for this column."
+      },
+      {
+        "value": 141440002,
+        "name": "pending",
+        "label": "Pending",
+        "description": "Delivery is still to come."
+      },
+      {
+        "value": 141440003,
+        "name": "delivered",
+        "label": "Delivered",
+        "description": "The notification was handed over."
+      },
+      {
+        "value": 141440004,
+        "name": "failed",
+        "label": "Failed",
+        "description": "Delivery failed for good."
+      },
+      {
+        "value": 141440005,
+        "name": "skipped",
+        "label": "Skipped",
+        "description": "Not delivered on purpose, for example because the mention was withdrawn."
+      }
+    ],
+    "ayonto_sharestatus": [
+      {
+        "value": 141440001,
+        "name": "none",
+        "label": "None",
+        "description": "Sharing is switched off for this column."
+      },
+      {
+        "value": 141440002,
+        "name": "pending",
+        "label": "Pending",
+        "description": "Still to be decided at delivery."
+      },
+      {
+        "value": 141440003,
+        "name": "existing",
+        "label": "Existing",
+        "description": "The recipient could read the record already. Nothing was granted."
+      },
+      {
+        "value": 141440004,
+        "name": "granted",
+        "label": "Granted",
+        "description": "Read access was granted by this mention and is still in place."
+      },
+      {
+        "value": 141440005,
+        "name": "revoked",
+        "label": "Revoked",
+        "description": "Read access granted by this mention was taken back."
+      },
+      {
+        "value": 141440006,
+        "name": "denied",
+        "label": "Denied",
+        "description": "The author may not share the record. Nothing was granted."
+      },
+      {
+        "value": 141440007,
+        "name": "failed",
+        "label": "Failed",
+        "description": "Granting read access failed."
+      }
+    ]
+  },
+  "keys": [
+    {
+      "schemaName": "ayonto_text_ak_key",
+      "logicalName": "ayonto_text_ak_key",
+      "displayName": "Text Row Key",
+      "columns": [
+        "ayonto_key"
+      ]
+    }
+  ],
+  "keyAlphabet": "abcdefghijklmnopqrstuvwxyz0123456789_-|",
+  "rowKinds": [
+    {
+      "name": "settings",
+      "owner": "system",
+      "keyFormats": [
+        "s|{table}|{field}"
+      ],
+      "required": [
+        "ayonto_recordtable",
+        "ayonto_sourcefield",
+        "ayonto_data",
+        "ayonto_version"
+      ],
+      "optional": [],
+      "expiry": "never"
+    },
+    {
+      "name": "fieldstate",
+      "owner": "system",
+      "keyFormats": [
+        "f|{table}|{recordId}|{field}"
+      ],
+      "required": [
+        "ayonto_recordtable",
+        "ayonto_recordid",
+        "ayonto_sourcefield",
+        "ayonto_plainhash",
+        "ayonto_version",
+        "ayonto_actoruserid",
+        "ayonto_data"
+      ],
+      "optional": [
+        "ayonto_markdown"
+      ],
+      "expiry": "never"
+    },
+    {
+      "name": "draft",
+      "owner": "system",
+      "keyFormats": [
+        "d|{table}|{recordId}|{field}|{userId}",
+        "dn|{table}|{draftId}|{field}|{userId}"
+      ],
+      "required": [
+        "ayonto_recordtable",
+        "ayonto_sourcefield",
+        "ayonto_actoruserid",
+        "ayonto_plainhash",
+        "ayonto_data",
+        "ayonto_expireson"
+      ],
+      "optional": [
+        "ayonto_recordid",
+        "ayonto_draftid",
+        "ayonto_markdown"
+      ],
+      "expiry": "draftTtlHours"
+    },
+    {
+      "name": "mention",
+      "owner": "system",
+      "keyFormats": [
+        "m|{eventId}"
+      ],
+      "required": [
+        "ayonto_recordtable",
+        "ayonto_recordid",
+        "ayonto_sourcefield",
+        "ayonto_actoruserid",
+        "ayonto_recipientuserid",
+        "ayonto_eventid",
+        "ayonto_episode",
+        "ayonto_episodeopen",
+        "ayonto_inappstatus",
+        "ayonto_emailstatus",
+        "ayonto_teamsstatus",
+        "ayonto_sharestatus",
+        "ayonto_data"
+      ],
+      "optional": [
+        "ayonto_expireson"
+      ],
+      "expiry": "retentionDays"
+    },
+    {
+      "name": "image",
+      "owner": "system",
+      "keyFormats": [
+        "i|{table}|{recordId}|{field}|{sha256}",
+        "in|{table}|{draftId}|{field}|{sha256}"
+      ],
+      "required": [
+        "ayonto_recordtable",
+        "ayonto_sourcefield",
+        "ayonto_actoruserid",
+        "ayonto_content",
+        "ayonto_contenthash",
+        "ayonto_size",
+        "ayonto_data"
+      ],
+      "optional": [
+        "ayonto_recordid",
+        "ayonto_draftid",
+        "ayonto_expireson"
+      ],
+      "expiry": "unboundImageTtlHours"
+    },
+    {
+      "name": "request",
+      "owner": "caller",
+      "keyFormats": [
+        "r|{requestId}"
+      ],
+      "required": [
+        "ayonto_requestkind",
+        "ayonto_requeststatus",
+        "ayonto_expireson"
+      ],
+      "optional": [
+        "ayonto_recordtable",
+        "ayonto_recordid",
+        "ayonto_sourcefield",
+        "ayonto_draftid",
+        "ayonto_recipientuserid",
+        "ayonto_markdown",
+        "ayonto_plainhash",
+        "ayonto_data",
+        "ayonto_content",
+        "ayonto_contenthash",
+        "ayonto_errorcode",
+        "ayonto_result"
+      ],
+      "expiry": "requestTtlMinutes"
+    }
+  ],
+  "checks": [
+    {
+      "code": "E",
+      "name": "enabled",
+      "description": "A settings row for the host table and column exists and has enabled set to true."
+    },
+    {
+      "code": "L",
+      "name": "read row",
+      "description": "The caller can read the host record."
+    },
+    {
+      "code": "LF",
+      "name": "read field",
+      "description": "Column security lets the caller read the host column."
+    },
+    {
+      "code": "S",
+      "name": "write row",
+      "description": "The caller has write access to the host record."
+    },
+    {
+      "code": "SF",
+      "name": "write field",
+      "description": "Column security lets the caller update the host column."
+    },
+    {
+      "code": "A",
+      "name": "create row",
+      "description": "The caller may create rows in the host table and set the host column on create."
+    },
+    {
+      "code": "M",
+      "name": "last modifier",
+      "description": "The caller is the user who saved the host record last (modifiedby)."
+    },
+    {
+      "code": "C",
+      "name": "creator",
+      "description": "The caller is the user who created the host record (createdby)."
+    },
+    {
+      "code": "O",
+      "name": "own upload",
+      "description": "The caller uploaded the image (ayonto_actoruserid)."
+    },
+    {
+      "code": "V",
+      "name": "administration",
+      "description": "The caller holds the Write privilege on ayonto_text."
+    }
+  ],
+  "requestKinds": [
+    {
+      "name": "settings.read",
+      "value": 141440001,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        }
+      ],
+      "checks": [],
+      "outputColumns": [],
+      "result": [
+        "enabled",
+        "version",
+        "mentions",
+        "images",
+        "templates",
+        "limits",
+        "admin",
+        "settings"
+      ],
+      "rejections": []
+    },
+    {
+      "name": "field.read",
+      "value": 141440002,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "always",
+          "all": [
+            "E",
+            "L",
+            "LF"
+          ]
+        }
+      ],
+      "outputColumns": [
+        "ayonto_markdown"
+      ],
+      "result": [
+        "state",
+        "version",
+        "plainHash",
+        "storedHash",
+        "actorUserId",
+        "modifiedOn",
+        "directory",
+        "committed"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE"
+      ]
+    },
+    {
+      "name": "draft.save",
+      "value": 141440003,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "oneOf"
+        },
+        {
+          "column": "ayonto_draftid",
+          "need": "oneOf"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_plainhash",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_markdown",
+          "need": "optional"
+        },
+        {
+          "column": "ayonto_data",
+          "need": "optional"
+        }
+      ],
+      "checks": [
+        {
+          "when": "recordId",
+          "all": [
+            "E",
+            "L",
+            "LF",
+            "S",
+            "SF"
+          ]
+        },
+        {
+          "when": "draftId",
+          "all": [
+            "E",
+            "A"
+          ]
+        }
+      ],
+      "outputColumns": [],
+      "result": [
+        "saved",
+        "matchesStored",
+        "expiresOn"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE",
+        "HOST_NOT_WRITABLE",
+        "HOST_CREATE_DENIED",
+        "LIMIT_DRAFTS",
+        "NAME_CONFLICT"
+      ]
+    },
+    {
+      "name": "draft.commit",
+      "value": 141440004,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "always",
+          "all": [
+            "E",
+            "L",
+            "LF"
+          ],
+          "anyOf": [
+            [
+              "M"
+            ],
+            [
+              "S",
+              "SF"
+            ]
+          ]
+        }
+      ],
+      "outputColumns": [],
+      "result": [
+        "version",
+        "plainHash"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE",
+        "DRAFT_NOT_FOUND",
+        "HASH_MISMATCH",
+        "COMMIT_DENIED"
+      ]
+    },
+    {
+      "name": "draft.bind",
+      "value": 141440005,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_draftid",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "always",
+          "all": [
+            "E",
+            "L",
+            "LF"
+          ],
+          "anyOf": [
+            [
+              "C"
+            ],
+            [
+              "M"
+            ],
+            [
+              "S",
+              "SF"
+            ]
+          ]
+        }
+      ],
+      "outputColumns": [],
+      "result": [
+        "bound",
+        "committed",
+        "version",
+        "images"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE",
+        "DRAFT_NOT_FOUND",
+        "BIND_DENIED"
+      ]
+    },
+    {
+      "name": "mention.register",
+      "value": 141440006,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recipientuserid",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "always",
+          "all": [
+            "E",
+            "L",
+            "LF",
+            "S",
+            "SF"
+          ]
+        }
+      ],
+      "outputColumns": [],
+      "result": [
+        "eventId",
+        "episode",
+        "outcome"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE",
+        "HOST_NOT_WRITABLE",
+        "MENTIONS_DISABLED",
+        "RECIPIENT_INVALID",
+        "LIMIT_INITIATOR_HOUR",
+        "LIMIT_COOLDOWN",
+        "LIMIT_RECIPIENTS_FIELD"
+      ]
+    },
+    {
+      "name": "mention.list",
+      "value": 141440007,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "always",
+          "all": [
+            "E",
+            "L",
+            "LF"
+          ]
+        }
+      ],
+      "outputColumns": [],
+      "result": [
+        "mentions",
+        "truncated"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE"
+      ]
+    },
+    {
+      "name": "image.upload",
+      "value": 141440008,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "oneOf"
+        },
+        {
+          "column": "ayonto_draftid",
+          "need": "oneOf"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_content",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "recordId",
+          "all": [
+            "E",
+            "L",
+            "LF",
+            "S",
+            "SF"
+          ]
+        },
+        {
+          "when": "draftId",
+          "all": [
+            "E",
+            "A"
+          ]
+        }
+      ],
+      "outputColumns": [],
+      "result": [
+        "imageId",
+        "size",
+        "mimeType",
+        "outcome"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE",
+        "HOST_NOT_WRITABLE",
+        "HOST_CREATE_DENIED",
+        "IMAGES_DISABLED",
+        "IMAGE_INVALID",
+        "IMAGE_TYPE_NOT_ALLOWED",
+        "IMAGE_TOO_LARGE",
+        "LIMIT_IMAGES"
+      ]
+    },
+    {
+      "name": "image.read",
+      "value": 141440009,
+      "admin": false,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_recordid",
+          "need": "oneOf"
+        },
+        {
+          "column": "ayonto_draftid",
+          "need": "oneOf"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_contenthash",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "recordId",
+          "all": [
+            "E",
+            "L",
+            "LF"
+          ]
+        },
+        {
+          "when": "draftId",
+          "all": [
+            "E",
+            "O"
+          ]
+        }
+      ],
+      "outputColumns": [
+        "ayonto_content"
+      ],
+      "result": [
+        "imageId",
+        "size",
+        "mimeType"
+      ],
+      "rejections": [
+        "COLUMN_NOT_ENABLED",
+        "HOST_NOT_READABLE",
+        "FIELD_NOT_READABLE",
+        "IMAGE_NOT_FOUND"
+      ]
+    },
+    {
+      "name": "settings.save",
+      "value": 141440010,
+      "admin": true,
+      "input": [
+        {
+          "column": "ayonto_recordtable",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_sourcefield",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_data",
+          "need": "required"
+        }
+      ],
+      "checks": [
+        {
+          "when": "always",
+          "all": [
+            "V"
+          ]
+        }
+      ],
+      "outputColumns": [],
+      "result": [
+        "version",
+        "settings"
+      ],
+      "rejections": [
+        "ADMIN_REQUIRED",
+        "COLUMN_NOT_SUPPORTED",
+        "SETTINGS_INVALID"
+      ]
+    }
+  ],
+  "errors": {
+    "exceptionFormat": "AYONTO_TEXT|{code}|{detail}",
+    "guard": [
+      {
+        "code": "PROTOCOL_VERSION",
+        "description": "The schema version of the row is not supported."
+      },
+      {
+        "code": "PROTOCOL_KIND",
+        "description": "A client tried to create a row that is not a request, or the request kind is unknown."
+      },
+      {
+        "code": "PROTOCOL_FIELDS",
+        "description": "A required column is missing, a column that is not allowed is set, or a value has the wrong form."
+      },
+      {
+        "code": "PROTOCOL_OWNER",
+        "description": "The request row is meant for another owner than the caller."
+      },
+      {
+        "code": "PROTOCOL_WRITE",
+        "description": "A client tried to change a row."
+      },
+      {
+        "code": "LIMIT_REQUESTS",
+        "description": "The caller has too many open request rows."
+      },
+      {
+        "code": "INTERNAL",
+        "description": "Unexpected error. Everything the request did is rolled back."
+      }
+    ],
+    "rejection": [
+      {
+        "code": "COLUMN_NOT_ENABLED",
+        "description": "The host column is not enabled for the tool."
+      },
+      {
+        "code": "HOST_NOT_READABLE",
+        "description": "The host record does not exist or the caller cannot read it."
+      },
+      {
+        "code": "FIELD_NOT_READABLE",
+        "description": "Column security keeps the caller from reading the host column."
+      },
+      {
+        "code": "HOST_NOT_WRITABLE",
+        "description": "The caller cannot change the host record or the host column."
+      },
+      {
+        "code": "HOST_CREATE_DENIED",
+        "description": "The caller may not create rows in the host table or not set the host column."
+      },
+      {
+        "code": "LIMIT_DRAFTS",
+        "description": "The caller has too many drafts for records that are not saved yet."
+      },
+      {
+        "code": "NAME_CONFLICT",
+        "description": "The directory names two different people with the same name."
+      },
+      {
+        "code": "DRAFT_NOT_FOUND",
+        "description": "The caller has no draft for this field."
+      },
+      {
+        "code": "HASH_MISMATCH",
+        "description": "The saved plain text does not belong to the draft."
+      },
+      {
+        "code": "COMMIT_DENIED",
+        "description": "The caller neither saved the record last nor may change it."
+      },
+      {
+        "code": "BIND_DENIED",
+        "description": "The caller neither created nor saved the record nor may change it."
+      },
+      {
+        "code": "MENTIONS_DISABLED",
+        "description": "Mentions are switched off for the host column."
+      },
+      {
+        "code": "RECIPIENT_INVALID",
+        "description": "The recipient does not exist, is disabled, is not readable for the caller or is the caller."
+      },
+      {
+        "code": "LIMIT_INITIATOR_HOUR",
+        "description": "The caller triggered too many mentions within one hour."
+      },
+      {
+        "code": "LIMIT_COOLDOWN",
+        "description": "The recipient was mentioned on this record too recently."
+      },
+      {
+        "code": "LIMIT_RECIPIENTS_FIELD",
+        "description": "The field has too many open mentions."
+      },
+      {
+        "code": "IMAGES_DISABLED",
+        "description": "Images are switched off for the host column."
+      },
+      {
+        "code": "IMAGE_INVALID",
+        "description": "The content is empty or not valid base64."
+      },
+      {
+        "code": "IMAGE_TYPE_NOT_ALLOWED",
+        "description": "The file is not a PNG, JPEG, GIF or WebP image."
+      },
+      {
+        "code": "IMAGE_TOO_LARGE",
+        "description": "The file is larger than allowed."
+      },
+      {
+        "code": "LIMIT_IMAGES",
+        "description": "The field has too many images."
+      },
+      {
+        "code": "IMAGE_NOT_FOUND",
+        "description": "There is no such image for this field, or it is not the caller's."
+      },
+      {
+        "code": "ADMIN_REQUIRED",
+        "description": "The request needs the administration role."
+      },
+      {
+        "code": "COLUMN_NOT_SUPPORTED",
+        "description": "The host column does not exist or is not a plain text column."
+      },
+      {
+        "code": "SETTINGS_INVALID",
+        "description": "The settings do not match the contract."
+      }
+    ]
+  },
+  "roles": [
+    {
+      "name": "Ayonto Text – Benutzer",
+      "id": "bb22315f-fe5a-4ee5-90f6-d91aeea0f538",
+      "file": "AyontoTextBenutzer.xml",
+      "privileges": [
+        {
+          "privilege": "Create",
+          "depth": "Basic"
+        },
+        {
+          "privilege": "Read",
+          "depth": "Basic"
+        },
+        {
+          "privilege": "Delete",
+          "depth": "Basic"
+        }
+      ]
+    },
+    {
+      "name": "Ayonto Text – Verwaltung",
+      "id": "64eda698-44d8-4824-a3c6-385537511d81",
+      "file": "AyontoTextVerwaltung.xml",
+      "privileges": [
+        {
+          "privilege": "Create",
+          "depth": "Basic"
+        },
+        {
+          "privilege": "Read",
+          "depth": "Basic"
+        },
+        {
+          "privilege": "Write",
+          "depth": "Basic"
+        },
+        {
+          "privilege": "Delete",
+          "depth": "Basic"
+        }
+      ]
+    }
+  ],
+  "limits": [
+    {
+      "name": "markdownMaxLength",
+      "value": 1048576,
+      "unit": "characters",
+      "description": "Longest Markdown of one field, counted in UTF-16 code units."
+    },
+    {
+      "name": "jsonMaxLength",
+      "value": 1048576,
+      "unit": "characters",
+      "description": "Longest JSON in ayonto_data or ayonto_result."
+    },
+    {
+      "name": "imageMaxBytes",
+      "value": 786432,
+      "unit": "bytes",
+      "description": "Largest image file. Its base64 form fills the content column completely."
+    },
+    {
+      "name": "keyMaxLength",
+      "value": 400,
+      "unit": "characters",
+      "description": "Longest key."
+    },
+    {
+      "name": "directoryMaxEntries",
+      "value": 200,
+      "unit": "entries",
+      "description": "Most people one directory may name."
+    },
+    {
+      "name": "mentionListMaxEntries",
+      "value": 200,
+      "unit": "entries",
+      "description": "Most mentions one mention.list returns."
+    },
+    {
+      "name": "openRequestsPerUser",
+      "value": 50,
+      "unit": "rows",
+      "description": "Most request rows one user may have at a time."
+    },
+    {
+      "name": "unboundDraftsPerUser",
+      "value": 20,
+      "unit": "rows",
+      "description": "Most drafts one user may have for records that are not saved yet."
+    },
+    {
+      "name": "requestTtlMinutes",
+      "value": 60,
+      "unit": "minutes",
+      "description": "Lifetime of a request row."
+    },
+    {
+      "name": "draftTtlHours",
+      "value": 24,
+      "unit": "hours",
+      "description": "Lifetime of a draft after its last save."
+    },
+    {
+      "name": "unboundImageTtlHours",
+      "value": 24,
+      "unit": "hours",
+      "description": "Lifetime of an image no valid version refers to."
+    },
+    {
+      "name": "templatesMaxEntries",
+      "value": 50,
+      "unit": "entries",
+      "description": "Most templates in one settings row."
+    },
+    {
+      "name": "allowedHostsMaxEntries",
+      "value": 50,
+      "unit": "entries",
+      "description": "Most image hosts in one settings row."
+    }
+  ],
+  "settings": [
+    {
+      "path": "enabled",
+      "type": "boolean",
+      "default": false,
+      "min": null,
+      "max": null,
+      "description": "The column uses the tool."
+    },
+    {
+      "path": "mentions.enabled",
+      "type": "boolean",
+      "default": false,
+      "min": null,
+      "max": null,
+      "description": "Mentions are registered and delivered."
+    },
+    {
+      "path": "mentions.graceSeconds",
+      "type": "integer",
+      "default": 5,
+      "min": 0,
+      "max": 60,
+      "description": "Time the control waits before it registers a mention."
+    },
+    {
+      "path": "mentions.appId",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 36,
+      "description": "Id of the app the notification link opens. Empty: default app."
+    },
+    {
+      "path": "mentions.inApp.enabled",
+      "type": "boolean",
+      "default": true,
+      "min": null,
+      "max": null,
+      "description": "Deliver in-app notifications."
+    },
+    {
+      "path": "mentions.inApp.title",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 200,
+      "description": "Title of the in-app notification."
+    },
+    {
+      "path": "mentions.inApp.body",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 1000,
+      "description": "Body of the in-app notification."
+    },
+    {
+      "path": "mentions.inApp.expiryDays",
+      "type": "integer",
+      "default": 14,
+      "min": 1,
+      "max": 90,
+      "description": "Days until the in-app notification disappears."
+    },
+    {
+      "path": "mentions.email.enabled",
+      "type": "boolean",
+      "default": false,
+      "min": null,
+      "max": null,
+      "description": "Deliver e-mail notifications."
+    },
+    {
+      "path": "mentions.email.subject",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 200,
+      "description": "Subject of the e-mail."
+    },
+    {
+      "path": "mentions.email.body",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 4000,
+      "description": "Body of the e-mail."
+    },
+    {
+      "path": "mentions.email.linkText",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 200,
+      "description": "Text of the link in the e-mail."
+    },
+    {
+      "path": "mentions.teams.enabled",
+      "type": "boolean",
+      "default": false,
+      "min": null,
+      "max": null,
+      "description": "Hand mentions over to the optional Teams solution."
+    },
+    {
+      "path": "mentions.teams.title",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 200,
+      "description": "Title of the Teams message."
+    },
+    {
+      "path": "mentions.teams.body",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 1000,
+      "description": "Body of the Teams message."
+    },
+    {
+      "path": "mentions.teams.linkText",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": 200,
+      "description": "Text of the link in the Teams message."
+    },
+    {
+      "path": "mentions.share.enabled",
+      "type": "boolean",
+      "default": false,
+      "min": null,
+      "max": null,
+      "description": "Grant the recipient read access to the host record."
+    },
+    {
+      "path": "mentions.maxPerInitiatorPerHour",
+      "type": "integer",
+      "default": 30,
+      "min": 1,
+      "max": 500,
+      "description": "Most mentions one user may trigger within one hour."
+    },
+    {
+      "path": "mentions.cooldownMinutes",
+      "type": "integer",
+      "default": 60,
+      "min": 0,
+      "max": 10080,
+      "description": "Time before the same recipient can be notified again on the same record."
+    },
+    {
+      "path": "mentions.maxRecipientsPerField",
+      "type": "integer",
+      "default": 20,
+      "min": 1,
+      "max": 200,
+      "description": "Most open mentions of one field."
+    },
+    {
+      "path": "mentions.retentionDays",
+      "type": "integer",
+      "default": 90,
+      "min": 1,
+      "max": 3650,
+      "description": "Days a finished mention is kept."
+    },
+    {
+      "path": "images.enabled",
+      "type": "boolean",
+      "default": false,
+      "min": null,
+      "max": null,
+      "description": "Images may be uploaded."
+    },
+    {
+      "path": "images.maxBytes",
+      "type": "integer",
+      "default": 786432,
+      "min": 1024,
+      "max": 786432,
+      "description": "Largest image file in bytes."
+    },
+    {
+      "path": "images.maxPerField",
+      "type": "integer",
+      "default": 20,
+      "min": 1,
+      "max": 100,
+      "description": "Most images of one field."
+    },
+    {
+      "path": "images.allowedHosts",
+      "type": "array",
+      "default": [],
+      "min": null,
+      "max": 50,
+      "description": "Hosts external images may be loaded from. Entries are host names without scheme and path."
+    },
+    {
+      "path": "templates",
+      "type": "array",
+      "default": [],
+      "min": null,
+      "max": 50,
+      "description": "Text templates. Each entry has id, name and markdown."
+    }
+  ],
+  "eventId": {
+    "algorithm": "uuid5",
+    "namespace": "9fe1f7c1-91b1-45d9-b167-85fe3e333fa4",
+    "nameFormat": "ayonto_text|1|{table}|{recordId}|{field}|{recipientUserId}|{episode}",
+    "vectors": [
+      {
+        "table": "account",
+        "recordId": "11111111-1111-4111-8111-111111111111",
+        "field": "description",
+        "recipientUserId": "22222222-2222-4222-8222-222222222222",
+        "episode": 1,
+        "name": "ayonto_text|1|account|11111111-1111-4111-8111-111111111111|description|22222222-2222-4222-8222-222222222222|1",
+        "eventId": "9124f38c-46e3-5a21-95fe-170d36b91a3d"
+      },
+      {
+        "table": "account",
+        "recordId": "11111111-1111-4111-8111-111111111111",
+        "field": "description",
+        "recipientUserId": "22222222-2222-4222-8222-222222222222",
+        "episode": 2,
+        "name": "ayonto_text|1|account|11111111-1111-4111-8111-111111111111|description|22222222-2222-4222-8222-222222222222|2",
+        "eventId": "6dc61d73-2ed1-5688-90cd-8833b01f048f"
+      },
+      {
+        "table": "ayonto_example",
+        "recordId": "33333333-3333-4333-8333-333333333333",
+        "field": "ayonto_notes",
+        "recipientUserId": "44444444-4444-4444-8444-444444444444",
+        "episode": 1,
+        "name": "ayonto_text|1|ayonto_example|33333333-3333-4333-8333-333333333333|ayonto_notes|44444444-4444-4444-8444-444444444444|1",
+        "eventId": "a1670403-5db4-5e06-aa82-720796f7e1b3"
+      }
+    ]
+  },
+  "plainHash": {
+    "algorithm": "sha256",
+    "encoding": "utf-8",
+    "normalisation": [
+      "unicode-nfc",
+      "line-endings-to-lf",
+      "strip-trailing-space-tab-lf"
+    ],
+    "vectors": [
+      {
+        "text": "",
+        "note": "empty text",
+        "normalised": "",
+        "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "text": "Hallo\r\nWelt\r\n",
+        "note": "Windows line endings and a trailing line break",
+        "normalised": "Hallo\nWelt",
+        "hash": "9e500d5283e6ecc4cc1c2eb778235c54b7899392ca6c6c49f6d073010ec9c9c9"
+      },
+      {
+        "text": "Hallo\nWelt",
+        "note": "same text with Unix line endings",
+        "normalised": "Hallo\nWelt",
+        "hash": "9e500d5283e6ecc4cc1c2eb778235c54b7899392ca6c6c49f6d073010ec9c9c9"
+      },
+      {
+        "text": "Grüße  ",
+        "note": "decomposed umlaut and trailing spaces",
+        "normalised": "Grüße",
+        "hash": "f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074"
+      },
+      {
+        "text": "Grüße",
+        "note": "same text, composed",
+        "normalised": "Grüße",
+        "hash": "f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074"
+      }
+    ]
+  }
+}
