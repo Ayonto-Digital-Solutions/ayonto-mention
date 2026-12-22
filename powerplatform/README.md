@@ -110,6 +110,15 @@ Three properties are deliberate and checked, in the source and in the built pack
 The two roles grant privileges on `ayonto_text` and on nothing else. They do not
 touch `ayonto_mention` or `ayonto_mentionevent`.
 
+**The roles are not released without the plug-in that guards the table.** Both
+grant Create, because the control asks the plug-in for something by creating a
+request row. That a holder can create nothing *but* a request is the guard's doing,
+and the plug-in is not written yet. `check-release-package.py` therefore refuses a
+published build that carries the roles while `TEXT_GUARD_PACKAGED` is `False`; a
+pull request, a candidate and a local build pass with a warning, so the package
+can be tried in a development environment. Do not assign the roles to ordinary
+users there.
+
 **None of this has been imported anywhere yet.** A local build proves that the
 table, the roles and the key pack; it does not prove that Dataverse accepts them.
 What only an import can show is listed in

@@ -531,6 +531,65 @@ class PackagedRoles(unittest.TestCase):
         self.refused("is named 'Ayonto Text User'")
 
 
+class RolesNeedTheirGuard(unittest.TestCase):
+    """Create on the tool table is only safe behind the plug-in that guards it."""
+
+    def test_a_published_build_with_the_roles_and_no_guard_is_refused(self):
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.check_text_guard(package_xml(), published=True, guarded=False)
+
+        self.assertIn("TEXT_GUARD_PACKAGED", str(refused.exception))
+        self.assertIn("Ayonto Text – Benutzer", str(refused.exception))
+        self.assertIn("Ayonto Text – Verwaltung", str(refused.exception))
+
+    def test_any_other_build_is_let_through_with_a_warning(self):
+        # A candidate has to be importable into a development environment: that
+        # is how the table and the roles get proven at all.
+        warning = checker.check_text_guard(package_xml(), published=False, guarded=False)
+
+        self.assertIn("is not released", warning)
+
+    def test_a_guarded_package_is_released_without_a_word(self):
+        self.assertIsNone(checker.check_text_guard(package_xml(), published=True, guarded=True))
+
+    def test_a_package_without_the_roles_needs_no_guard(self):
+        self.assertIsNone(
+            checker.check_text_guard(package_xml(roles=[]), published=True, guarded=False)
+        )
+
+    def test_a_single_role_that_may_create_is_enough(self):
+        roles = [role for role in stated_roles() if role["id"] == USER_ROLE]
+        with self.assertRaises(checker.PackageError):
+            checker.check_text_guard(package_xml(roles=roles), published=True, guarded=False)
+
+    def test_a_role_that_may_only_read_needs_no_guard(self):
+        roles = stated_roles()
+        for role in roles:
+            del role["privileges"]["prvCreateayonto_Text"]
+        self.assertIsNone(
+            checker.check_text_guard(package_xml(roles=roles), published=True, guarded=False)
+        )
+
+    def test_a_published_build_is_a_pushed_tag_and_nothing_else(self):
+        # The condition the publish job of release.yml carries.
+        self.assertTrue(
+            checker.is_published_build({"GITHUB_EVENT_NAME": "push", "GITHUB_REF_TYPE": "tag"})
+        )
+        for environment in (
+            {},
+            {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF_TYPE": "branch"},
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_TYPE": "branch"},
+            {"GITHUB_EVENT_NAME": "push", "GITHUB_REF_TYPE": "branch"},
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_TYPE": "tag"},
+        ):
+            self.assertFalse(checker.is_published_build(environment), environment)
+
+    def test_the_gate_is_closed_in_the_committed_checker(self):
+        # The guard plug-in does not exist yet. Opening this is a deliberate
+        # change that arrives with it.
+        self.assertFalse(checker.TEXT_GUARD_PACKAGED)
+
+
 class RoleComponents(unittest.TestCase):
     """The manifest has to declare the roles it carries, and no others."""
 

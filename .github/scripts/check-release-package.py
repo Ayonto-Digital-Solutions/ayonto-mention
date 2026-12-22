@@ -48,6 +48,7 @@ Two notes for a reader who greps this file:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import zipfile
 from typing import NamedTuple
@@ -356,6 +357,33 @@ EXPECTED_ROLES = (
         },
     ),
 )
+
+#: Whether the package carries the plug-in that guards `ayonto_text`.
+#:
+#: **Off, because that plug-in is not written yet — and while it is off, a
+#: package with the roles above is not released.**
+#:
+#: Both roles grant Create on the tool table, because a control asks the plug-in
+#: for something by creating a request row. What keeps the holder of a role from
+#: creating any *other* row — a settings row, a field state for a record they
+#: cannot read, a megabyte of anything — is the guard the plug-in registers on
+#: Create and Update. Without it the roles are an open write door into the table,
+#: and a row planted through it would still be lying there when the plug-in
+#: arrives.
+#:
+#: So the gate distinguishes the two things `release.yml` does with a package.
+#: A build that is published is refused. A pull request, a candidate started by
+#: hand and a local build are let through with a warning, because importing such
+#: a package into a development environment is exactly how the table and the
+#: roles get proven (`docs/ZIELUMGEBUNG-PRUEFLISTE.md`).
+#:
+#: Flip this to True in the same change that makes `check_plugin` insist on the
+#: guard's assembly. Until then, taking the roles out of `Solution.xml` and the
+#: contract is the other deliberate way to cut a release.
+TEXT_GUARD_PACKAGED = False
+
+#: The privilege that makes the guard necessary.
+TEXT_CREATE_PRIVILEGE = "prvCreateayonto_Text"
 
 #: The ownership relationships Dataverse gives a user-owned table: six for the
 #: legacy table and six for the tool table. The event ledger adds its own platform
@@ -751,6 +779,51 @@ def check_roles(root: ElementTree.Element) -> None:
             )
 
 
+def is_published_build(environment=None) -> bool:
+    """Whether this run is one `release.yml` publishes from.
+
+    The same condition its publish job carries: a pushed tag. Read from the
+    variables GitHub sets for every run, so that the workflow does not have to
+    remember to say so.
+    """
+    environment = os.environ if environment is None else environment
+    return (
+        environment.get("GITHUB_EVENT_NAME") == "push"
+        and environment.get("GITHUB_REF_TYPE") == "tag"
+    )
+
+
+def check_text_guard(
+    customizations_xml: bytes, published: bool, guarded: bool = TEXT_GUARD_PACKAGED
+) -> str | None:
+    """Roles that grant Create on the tool table, without the plug-in that guards it.
+
+    Refuses a published build outright. For every other build it answers with the
+    warning to print, or with None when there is nothing to say.
+    """
+    root = ElementTree.fromstring(customizations_xml)
+    granting = sorted(
+        role.get("name", "")
+        for role in root.findall("Roles/Role")
+        if any(
+            privilege.get("name") == TEXT_CREATE_PRIVILEGE
+            for privilege in role.iter("RolePrivilege")
+        )
+    )
+    if guarded or not granting:
+        return None
+
+    message = (
+        f"the package carries the role(s) {granting}, which grant {TEXT_CREATE_PRIVILEGE!r}, "
+        "and not the plug-in that guards the table. Without the guard a holder of the role "
+        "can write any row into ayonto_text, not only a request. Such a package is for a "
+        "development environment and is not released: TEXT_GUARD_PACKAGED is still False"
+    )
+    if published:
+        raise PackageError(message)
+    return message
+
+
 def check_plugin(
     names: list[str],
     solution_xml: bytes,
@@ -948,7 +1021,12 @@ def check_bundle(bundle: bytes) -> None:
         raise PackageError("bundle.js still points at a source map")
 
 
-def check_package(path: str, version: str, control_version: str, managed: bool) -> None:
+def check_package(
+    path: str, version: str, control_version: str, managed: bool, published: bool | None = None
+) -> str | None:
+    """Checks one package. Answers with a warning to print, if there is one."""
+    if published is None:
+        published = is_published_build()
     try:
         with zipfile.ZipFile(path) as package:
             names = package.namelist()
@@ -1016,6 +1094,10 @@ def check_package(path: str, version: str, control_version: str, managed: bool) 
                 package.read(control_root + "ControlManifest.xml"), control_version
             )
             check_bundle(package.read(control_root + "bundle.js"))
+            # Last, so that a package that is wrong in itself is refused for that
+            # reason, and this gate speaks only about a package that is otherwise
+            # the one described here.
+            return check_text_guard(customizations_xml, published)
     except zipfile.BadZipFile as error:
         raise PackageError(f"not a readable zip archive: {error}") from error
 
@@ -1035,7 +1117,7 @@ def main() -> int:
     arguments = parser.parse_args()
 
     try:
-        check_package(
+        warning = check_package(
             arguments.package,
             arguments.version,
             arguments.control_version,
@@ -1044,6 +1126,9 @@ def main() -> int:
     except (PackageError, OSError) as error:
         print(f"::error::{arguments.package}: {error}")
         return 1
+
+    if warning:
+        print(f"::warning::{arguments.package}: {warning}")
 
     state_word = "managed" if arguments.managed else "unmanaged"
     print(

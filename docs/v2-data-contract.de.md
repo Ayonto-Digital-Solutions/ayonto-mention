@@ -730,6 +730,11 @@ Es gibt zwei Wege:
 
 **Wer trotzdem alles sieht:** Systemadministratoren und jede fremde Rolle mit organisationsweitem Leserecht auf `ayonto_text`. Das lässt sich in Dataverse nicht verhindern und steht in der Anleitung.
 
+**Die Rollen brauchen den Wächter.** Beide Rollen geben Create, weil das Control seine Anfragen als Zeilen anlegt. Dass ein Rolleninhaber nichts anderes als eine Anfrage anlegen kann, leistet allein der Wächter. Ohne das Plug-in könnte er beliebige Zeilen schreiben, auch unter dem Schlüssel einer Einstellung oder eines Feldzustands. Dagegen gelten zwei Regeln:
+
+- **Rollen nie ohne Wächter ausliefern.** Der Paketprüfer lehnt ein Release ab, das die Rollen enthält, aber das Plug-in nicht (`TEXT_GUARD_PACKAGED` in `.github/scripts/check-release-package.py`). Probe-Pakete für eine Entwicklungsumgebung bleiben möglich und tragen eine Warnung.
+- **Das Plug-in traut dem Eigentümer, nicht dem Schlüssel.** Eine Zeile gilt nur dann als Dienstzeile, wenn sie SYSTEM gehört. Findet das Plug-in unter einem Dienstschlüssel eine Zeile mit anderem Eigentümer, löscht es sie, bevor es dort liest oder schreibt. Eine vorab untergeschobene Zeile kann so weder gelesen werden noch einen Schlüssel blockieren.
+
 ## 8. Lebenszyklus und Aufräumen
 
 | Zeilenart | entsteht durch | ändert sich durch | endet |
@@ -931,6 +936,7 @@ Ein leerer oder fehlender Wert ist der leere Text.
 | F21 | Lücke | **Eine veraltete Fassung (`stale`) erhält nur, wer schreiben darf. Ein geleerter Klartext leert auch die Fassung.** Konzept §2 überträgt Änderungen von außen für jeden Betrachter ins Markdown. | Die veraltete Fassung kann Text enthalten, der inzwischen aus dem Feld entfernt wurde. Wer heute nur lesen darf, hat kein Recht auf frühere Inhalte. Der Preis: Nur-Leser sehen nach einer Änderung von außen den Klartext ohne Formatierung, bis jemand mit Schreibrecht den Datensatz öffnet. |
 | F22 | Ergänzung | **`draft.bind` ohne Schreibrecht gilt nur für die erste Zuordnung (`N`).** | Sonst könnte jemand, der einen Datensatz vor langer Zeit angelegt hat und ihn nicht mehr ändern darf, dessen Formatierung ersetzen und ihm Bilder anhängen. |
 | F23 | Ergänzung | **Grenzen je Benutzer für Entwürfe und Bilder zu neuen Datensätzen.** | Für sie genügt das Recht, in der Host-Tabelle anzulegen. Ohne Grenze ließe sich damit die Datenbank füllen. |
+| F24 | Ergänzung | **Rollen werden nie ohne das Wächter-Plug-in ausgeliefert, und eine Dienstzeile gilt nur mit Eigentümer SYSTEM.** | Die Rollen geben Create. Ohne Wächter wäre das ein offener Schreibzugang zur Tabelle, und eine untergeschobene Zeile bliebe liegen, bis das Plug-in kommt (§7). |
 
 ## 14. Offene Punkte
 
