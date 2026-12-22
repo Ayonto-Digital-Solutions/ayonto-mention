@@ -1,0 +1,519 @@
+{
+  "cases": [
+    {
+      "name": "unchanged",
+      "note": "The column holds the Markdown's own plain text.",
+      "markdown": "Das ist **fett**.",
+      "plainText": "Das ist fett.",
+      "result": {
+        "markdown": "Das ist **fett**.",
+        "plainText": "Das ist fett.",
+        "outcome": "unchanged",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "unchanged-crlf",
+      "note": "Dataverse returns CR LF; that is no change.",
+      "markdown": "Zeile eins\nZeile **zwei**",
+      "plainText": "Zeile eins\r\nZeile zwei",
+      "result": {
+        "markdown": "Zeile eins\nZeile **zwei**",
+        "plainText": "Zeile eins\nZeile zwei",
+        "outcome": "unchanged",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "word-corrected-in-bold",
+      "note": "A corrected word keeps its formatting.",
+      "markdown": "Das ist **fett** und *kursiv*.",
+      "plainText": "Das ist fetter und kursiv.",
+      "result": {
+        "markdown": "Das ist **fetter** und *kursiv*.",
+        "plainText": "Das ist fetter und kursiv.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "word-replaced-in-bold",
+      "note": "So does a replaced one.",
+      "markdown": "Der **alte** Preis",
+      "plainText": "Der neue Preis",
+      "result": {
+        "markdown": "Der **neue** Preis",
+        "plainText": "Der neue Preis",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "word-deleted-with-its-marks",
+      "note": "Deleting all of a bold word takes the asterisks along.",
+      "markdown": "Das ist **fett** und gut.",
+      "plainText": "Das ist und gut.",
+      "result": {
+        "markdown": "Das ist und gut.",
+        "plainText": "Das ist und gut.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "word-inserted-before-bold",
+      "note": "Text in front of a bold word is not bold.",
+      "markdown": "Das ist **fett**.",
+      "plainText": "Das ist sehr fett.",
+      "result": {
+        "markdown": "Das ist sehr **fett**.",
+        "plainText": "Das ist sehr fett.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "text-appended-to-bold",
+      "note": "Text typed behind a bold word continues it, as in an editor.",
+      "markdown": "Hallo **Welt**",
+      "plainText": "Hallo Welten",
+      "result": {
+        "markdown": "Hallo **Welten**",
+        "plainText": "Hallo Welten",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "sentence-appended",
+      "note": "A sentence added at the end.",
+      "markdown": "Das ist **fett** und *kursiv*.",
+      "plainText": "Das ist fett und kursiv. Mehr nicht.",
+      "result": {
+        "markdown": "Das ist **fett** und *kursiv*. Mehr nicht.",
+        "plainText": "Das ist fett und kursiv. Mehr nicht.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "line-appended",
+      "note": "The standard case: a flow appends a line.",
+      "markdown": "# Titel\n\nText mit **Format**.",
+      "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
+      "result": {
+        "markdown": "# Titel\n\nText mit **Format**.\nVom Flow ergänzt",
+        "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "line-appended-crlf",
+      "note": "The same, as Dataverse returns it.",
+      "markdown": "# Titel\n\nText mit **Format**.",
+      "plainText": "TITEL\r\n\r\nText mit Format.\r\nVom Flow ergänzt",
+      "result": {
+        "markdown": "# Titel\n\nText mit **Format**.\nVom Flow ergänzt",
+        "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "paragraph-appended",
+      "note": "A paragraph added at the end.",
+      "markdown": "Erster *Absatz*.",
+      "plainText": "Erster Absatz.\n\nZweiter Absatz.",
+      "result": {
+        "markdown": "Erster *Absatz*.\n\nZweiter Absatz.",
+        "plainText": "Erster Absatz.\n\nZweiter Absatz.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "line-prepended",
+      "note": "A line added at the start.",
+      "markdown": "Text mit **Format**.",
+      "plainText": "Neu davor\nText mit Format.",
+      "result": {
+        "markdown": "Neu davor\nText mit **Format**.",
+        "plainText": "Neu davor\nText mit Format.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "paragraph-inserted",
+      "note": "A paragraph added in the middle.",
+      "markdown": "Absatz eins.\n\nAbsatz **zwei**.",
+      "plainText": "Absatz eins.\n\nDazwischen.\n\nAbsatz zwei.",
+      "result": {
+        "markdown": "Absatz eins.\n\nDazwischen.\n\nAbsatz **zwei**.",
+        "plainText": "Absatz eins.\n\nDazwischen.\n\nAbsatz zwei.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "paragraph-deleted",
+      "note": "A paragraph removed.",
+      "markdown": "Absatz eins.\n\nAbsatz **zwei**.\n\nAbsatz drei.",
+      "plainText": "Absatz eins.\n\nAbsatz drei.",
+      "result": {
+        "markdown": "Absatz eins.\n\nAbsatz drei.",
+        "plainText": "Absatz eins.\n\nAbsatz drei.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "everything-deleted",
+      "note": "The column was emptied.",
+      "markdown": "# Titel\n\nText",
+      "plainText": "",
+      "result": {
+        "markdown": "",
+        "plainText": "",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "heading-1-edited",
+      "note": "Text typed into a level 1 heading; its capitals are the heading's.",
+      "markdown": "# Angebot\n\nText",
+      "plainText": "ANGEBOT NEU\n\nText",
+      "result": {
+        "markdown": "# Angebot NEU\n\nText",
+        "plainText": "ANGEBOT NEU\n\nText",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "heading-1-lower-case",
+      "note": "A level 1 heading that is no longer in capitals is no heading.",
+      "markdown": "# Angebot\n\nText mit **Format**.",
+      "plainText": "Angebot\n\nText mit Format.",
+      "result": {
+        "markdown": "Angebot\n\nText mit **Format**.",
+        "plainText": "Angebot\n\nText mit Format.",
+        "outcome": "partly",
+        "unformatted": [
+          [0, 7]
+        ]
+      }
+    },
+    {
+      "name": "heading-3-edited",
+      "note": "A word changed behind the heading sign.",
+      "markdown": "### Zahlung\n\nText",
+      "plainText": "▸ Zahlungen\n\nText",
+      "result": {
+        "markdown": "### Zahlungen\n\nText",
+        "plainText": "▸ Zahlungen\n\nText",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "list-item-edited",
+      "note": "A word changed in a list item.",
+      "markdown": "- eins\n- zwei\n- drei",
+      "plainText": "• eins\n• zwo\n• drei",
+      "result": {
+        "markdown": "- eins\n- zwo\n- drei",
+        "plainText": "• eins\n• zwo\n• drei",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "list-item-deleted",
+      "note": "A list item removed with its bullet.",
+      "markdown": "- eins\n- zwei\n- drei",
+      "plainText": "• eins\n• drei",
+      "result": {
+        "markdown": "- eins\n- drei",
+        "plainText": "• eins\n• drei",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "list-line-appended",
+      "note": "A line added behind a list is text, also when it starts with a bullet.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n• zwei\n• drei",
+      "result": {
+        "markdown": "- eins\n- zwei\n• drei",
+        "plainText": "• eins\n• zwei\n• drei",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "list-bullet-removed",
+      "note": "A bullet removed: the item becomes ordinary text.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "eins\n• zwei",
+      "result": {
+        "markdown": "eins\n- zwei",
+        "plainText": "eins\n• zwei",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "list-bullet-typed-over",
+      "note": "A bullet typed over: the sign is gone and its formatting with it.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n* zwei",
+      "result": {
+        "markdown": "- eins\n\\* zwei",
+        "plainText": "• eins\n* zwei",
+        "outcome": "partly",
+        "unformatted": [
+          [7, 8]
+        ]
+      }
+    },
+    {
+      "name": "numbered-item-appended",
+      "note": "A numbered line added behind a numbered list is text.",
+      "markdown": "1. eins\n2. zwei",
+      "plainText": "1. eins\n2. zwei\n3. drei",
+      "result": {
+        "markdown": "1. eins\n2. zwei\n3\\. drei",
+        "plainText": "1. eins\n2. zwei\n3. drei",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "task-ticked",
+      "note": "A task ticked in the plain text is ticked in the Markdown.",
+      "markdown": "- [ ] Angebot senden\n- [ ] Nachfassen",
+      "plainText": "☑ Angebot senden\n☐ Nachfassen",
+      "result": {
+        "markdown": "- [x] Angebot senden\n- [ ] Nachfassen",
+        "plainText": "☑ Angebot senden\n☐ Nachfassen",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "task-unticked",
+      "note": "And unticked.",
+      "markdown": "- [x] Angebot senden",
+      "plainText": "☐ Angebot senden",
+      "result": {
+        "markdown": "- [ ] Angebot senden",
+        "plainText": "☐ Angebot senden",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "quote-line-edited",
+      "note": "A word changed in a quote.",
+      "markdown": "> Erste Zeile\n> Zweite Zeile",
+      "plainText": "│ Erste Zeile\n│ Zweite Zeile geändert",
+      "result": {
+        "markdown": "> Erste Zeile\n> Zweite Zeile geändert",
+        "plainText": "│ Erste Zeile\n│ Zweite Zeile geändert",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "code-edited",
+      "note": "Code changed: nothing is escaped inside a code block.",
+      "markdown": "```\nconst a = 1;\n```",
+      "plainText": "    const a = 2 * b;",
+      "result": {
+        "markdown": "```\nconst a = 2 * b;\n```",
+        "plainText": "    const a = 2 * b;",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "table-cell-edited",
+      "note": "A table cell changed.",
+      "markdown": "| Name | Wert |\n|---|---|\n| a | 1 |",
+      "plainText": "Name\tWert\na\t100",
+      "result": {
+        "markdown": "| Name | Wert |\n|---|---|\n| a | 100 |",
+        "plainText": "Name\tWert\na\t100",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "link-text-edited",
+      "note": "The text of a link changed.",
+      "markdown": "Siehe [Handbuch](https://example.com).",
+      "plainText": "Siehe Leitfaden (https://example.com).",
+      "result": {
+        "markdown": "Siehe [Leitfaden](https://example.com).",
+        "plainText": "Siehe Leitfaden (https://example.com).",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "link-address-edited",
+      "note": "The address of a link changed.",
+      "markdown": "Siehe [Handbuch](https://example.com).",
+      "plainText": "Siehe Handbuch (https://example.org).",
+      "result": {
+        "markdown": "Siehe [Handbuch](https://example.org).",
+        "plainText": "Siehe Handbuch (https://example.org).",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "link-address-removed",
+      "note": "The address removed: the link cannot be kept, its paragraph takes the text.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [Handbuch](https://example.com).",
+      "plainText": "Vorab wichtig.\n\nSiehe Handbuch.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe Handbuch.",
+        "plainText": "Vorab wichtig.\n\nSiehe Handbuch.",
+        "outcome": "partly",
+        "unformatted": [
+          [16, 31]
+        ]
+      }
+    },
+    {
+      "name": "markup-characters-inserted",
+      "note": "Inserted characters that would be markup are escaped.",
+      "markdown": "Ein Satz.",
+      "plainText": "Ein *Satz* mit # und [Klammern].",
+      "result": {
+        "markdown": "Ein \\*Satz\\* mit # und \\[Klammern\\].",
+        "plainText": "Ein *Satz* mit # und [Klammern].",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "heading-sign-at-line-start",
+      "note": "A new line starting with a heading sign stays a line of text.",
+      "markdown": "Text",
+      "plainText": "Text\n# kein Titel",
+      "result": {
+        "markdown": "Text\n\\# kein Titel",
+        "plainText": "Text\n# kein Titel",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "angle-brackets-typed",
+      "note": "Angle brackets typed outside arrive as the signs the plain text uses.",
+      "markdown": "a und b",
+      "plainText": "a < b und b > a",
+      "result": {
+        "markdown": "a ‹ b und b › a",
+        "plainText": "a ‹ b und b › a",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "entity-edited",
+      "note": "A character written as an entity is replaced like any other.",
+      "markdown": "AT&amp;T ist **groß**.",
+      "plainText": "AT+T ist groß.",
+      "result": {
+        "markdown": "AT+T ist **groß**.",
+        "plainText": "AT+T ist groß.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "two-changes",
+      "note": "Two changes in different places.",
+      "markdown": "# Titel\n\nDas ist **fett**.\n\n- eins\n- zwei",
+      "plainText": "TITEL\n\nDas ist sehr fett.\n\n• eins\n• zwei und mehr",
+      "result": {
+        "markdown": "# Titel\n\nDas ist sehr **fett**.\n\n- eins\n- zwei und mehr",
+        "plainText": "TITEL\n\nDas ist sehr fett.\n\n• eins\n• zwei und mehr",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "word-replaced-throughout",
+      "note": "A word replaced in many places is carried in one go.",
+      "markdown": "**Müller** ruft an.\n\n- Müller fragt\n- *Müller* wartet\n\n> Müller",
+      "plainText": "Meier ruft an.\n\n• Meier fragt\n• Meier wartet\n\n│ Meier",
+      "result": {
+        "markdown": "**Meier** ruft an.\n\n- Meier fragt\n- *Meier* wartet\n\n> Meier",
+        "plainText": "Meier ruft an.\n\n• Meier fragt\n• Meier wartet\n\n│ Meier",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "footnote-line-appended",
+      "note": "A line behind the list of footnotes has no place in the Markdown: the footnotes become text, the rest keeps its formatting.",
+      "markdown": "Ein **Satz**[^1].\n\n[^1]: Die Anmerkung.",
+      "plainText": "Ein Satz[1].\n\n[1] Die Anmerkung.\nVom Flow ergänzt",
+      "result": {
+        "markdown": "Ein **Satz**\\[1\\].\n\n\\[1\\] Die Anmerkung.\nVom Flow ergänzt",
+        "plainText": "Ein Satz[1].\n\n[1] Die Anmerkung.\nVom Flow ergänzt",
+        "outcome": "partly",
+        "unformatted": [
+          [8, 11],
+          [14, 32]
+        ]
+      }
+    },
+    {
+      "name": "footnote-text-edited",
+      "note": "The text of a footnote changed.",
+      "markdown": "Ein Satz[^1].\n\n[^1]: Die Anmerkung.",
+      "plainText": "Ein Satz[1].\n\n[1] Die neue Anmerkung.",
+      "result": {
+        "markdown": "Ein Satz[^1].\n\n[^1]: Die neue Anmerkung.",
+        "plainText": "Ein Satz[1].\n\n[1] Die neue Anmerkung.",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "first-text",
+      "note": "Plain text for a field that has no Markdown yet.",
+      "markdown": "",
+      "plainText": "Erste Zeile\n# keine Überschrift\n- kein Punkt",
+      "result": {
+        "markdown": "Erste Zeile\n\\# keine Überschrift\n\\- kein Punkt",
+        "plainText": "Erste Zeile\n# keine Überschrift\n- kein Punkt",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
+      "name": "rewritten",
+      "note": "A text rewritten from top to bottom.",
+      "markdown": "# Alt\n\n- eins\n- zwei",
+      "plainText": "Ganz neuer Text\nohne jede Ähnlichkeit",
+      "result": {
+        "markdown": "Ganz neuer Text\nohne jede Ähnlichkeit",
+        "plainText": "Ganz neuer Text\nohne jede Ähnlichkeit",
+        "outcome": "replaced",
+        "unformatted": [
+          [0, 37]
+        ]
+      }
+    }
+  ]
+}
