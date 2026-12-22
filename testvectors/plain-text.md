@@ -70,6 +70,16 @@ a document cover its plain text and its Markdown completely, each character
 exactly once. `text` is a character-for-character copy; `mark` is plain text
 that stands for a piece of Markdown as a whole, and either side may be empty.
 
+Two limits belong to the rules, so that no Markdown, however it was built, can
+keep a record from opening. Beyond either one, Markdown stays as typed:
+
+- the syntax tree is followed 200 levels deep
+- the addresses of reference links add no more than 100,000 characters to the
+  plain text, or as many as the Markdown is long if that is more
+
+Neither has a case here, because the documents that reach them are too large to
+read. The control's own tests cover them.
+
 ## `plain-text-escape.json`
 
 | Field | Meaning |

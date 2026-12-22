@@ -1,5 +1,12 @@
-import { canonicalPlainText, plainOffsetAt, projectMarkdown, sourceOffsetAt, toPlainText } from "../src/domain/plainText";
-import type { PlainTextProjection } from "../src/domain/plainText";
+import {
+    canonicalPlainText,
+    plainOffsetAt,
+    projectMarkdown,
+    segmentIndexAt,
+    sourceOffsetAt,
+    toPlainText,
+} from "../src/domain/plainText";
+import type { OffsetBias, PlainTextProjection } from "../src/domain/plainText";
 import { randomEdit, randomMarkdown, seededRandom } from "./support/randomText";
 import { projectionVectors } from "./support/testVectors";
 
@@ -206,6 +213,46 @@ describe("projectMarkdown", () => {
             expectSoundMapping(markdown, projectMarkdown(markdown));
         }
     });
+
+    it("leaves a character reference alone whose name every object answers to", () => {
+        // "constructor" is no character, though a table kept as a plain object
+        // would have something to say about it.
+        const markdown = "A &constructor; &toString; &__proto__; &hasOwnProperty; B";
+
+        expect(toPlainText(markdown)).toBe(markdown);
+        expect(toPlainText("> [!toString]\n> Text")).toBe("Hinweis: Text");
+    });
+
+    it("follows nesting only so deep, and leaves what lies deeper as typed", () => {
+        // Five thousand quotes inside one another: nobody writes that, and
+        // following it all the way down would use up the call stack.
+        const markdown = `${"> ".repeat(5000)}x`;
+        const projection = projectMarkdown(markdown);
+
+        expect(projection.text).toBe(`${"│ ".repeat(199)}${"› ".repeat(4801)}x`);
+        expectSoundMapping(markdown, projection);
+
+        const lists = `${"- ".repeat(3000)}x`;
+        expectSoundMapping(lists, projectMarkdown(lists));
+    });
+
+    it("lets reference links add only so much to the plain text", () => {
+        // One definition can be referred to any number of times. Without a
+        // limit, a short document could have a plain text of any size.
+        const address = `https://example.com/${"a".repeat(60_000)}`;
+        const markdown = `[eins][r] [zwei][r] [drei][r]\n\n[r]: ${address}`;
+        const projection = projectMarkdown(markdown);
+
+        expect(projection.text).toBe(`eins (${address}) [zwei][r] [drei][r]\n\n[r]: ${address}`);
+        expectSoundMapping(markdown, projection);
+    });
+
+    it("gives a longer document more room for the addresses of its reference links", () => {
+        const address = `https://example.com/${"a".repeat(60_000)}`;
+        const markdown = `[eins][r] [zwei][r] [drei][r]\n\n[r]: ${address}\n\n${"Text. ".repeat(20_000)}`;
+
+        expect(toPlainText(markdown).startsWith(`eins (${address}) zwei (${address}) [drei][r]\n\n`)).toBe(true);
+    });
 });
 
 describe("canonicalPlainText", () => {
@@ -274,6 +321,69 @@ describe("sourceOffsetAt", () => {
         const empty = projectMarkdown("");
         expect(sourceOffsetAt(empty, 0, "before")).toBe(0);
         expect(sourceOffsetAt(empty, 0, "after")).toBe(0);
+    });
+
+    it("gives what going through all segments gives, on random documents", () => {
+        // The position is found by bisection. This is the same question,
+        // answered the slow way.
+        const scan = (projection: PlainTextProjection, plainOffset: number, bias: OffsetBias): number => {
+            const { segments, text } = projection;
+            const offset = Math.min(Math.max(plainOffset, 0), text.length);
+            let left: number | undefined;
+            let right: number | undefined;
+            for (const segment of segments) {
+                if (segment.plainFrom < offset && offset < segment.plainTo) {
+                    if (segment.kind === "text") {
+                        return segment.sourceFrom + (offset - segment.plainFrom);
+                    }
+                    return bias === "before" ? segment.sourceFrom : segment.sourceTo;
+                }
+                if (segment.plainFrom < offset && segment.plainTo === offset) {
+                    left = segment.sourceTo;
+                }
+                if (right === undefined && segment.plainFrom === offset && segment.plainTo > offset) {
+                    right = segment.sourceFrom;
+                }
+            }
+            return bias === "before"
+                ? (left ?? segments[0]?.sourceFrom ?? 0)
+                : (right ?? segments[segments.length - 1]?.sourceTo ?? 0);
+        };
+
+        const next = seededRandom(6);
+        for (let run = 0; run < 400; run++) {
+            const markdown = randomEdit(next, randomMarkdown(next));
+            const projection = projectMarkdown(markdown);
+            for (let offset = -1; offset <= projection.text.length + 1; offset++) {
+                for (const bias of ["before", "after"] as const) {
+                    if (sourceOffsetAt(projection, offset, bias) !== scan(projection, offset, bias)) {
+                        throw new Error(`differs at ${offset}, ${bias}: ${JSON.stringify(markdown)}`);
+                    }
+                }
+            }
+        }
+    });
+});
+
+describe("segmentIndexAt", () => {
+    // Five segments: "Das ist " | ** | "fett" | ** | "."
+    const bold = projectMarkdown("Das ist **fett**.");
+
+    it("names the segment a position lies in", () => {
+        expect(segmentIndexAt(bold, 3)).toBe(0);
+        expect(segmentIndexAt(bold, 10)).toBe(2);
+    });
+
+    it("names the segment that starts at a seam, passing over marks that show nothing", () => {
+        expect(segmentIndexAt(bold, 0)).toBe(0);
+        expect(segmentIndexAt(bold, 8)).toBe(2);
+        expect(segmentIndexAt(bold, 12)).toBe(4);
+    });
+
+    it("answers the end of the text with the number of segments", () => {
+        expect(bold.segments).toHaveLength(5);
+        expect(segmentIndexAt(bold, 13)).toBe(5);
+        expect(segmentIndexAt(projectMarkdown(""), 0)).toBe(0);
     });
 });
 

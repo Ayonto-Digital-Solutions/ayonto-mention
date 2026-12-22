@@ -1,5 +1,6 @@
 import { applyOutsideChange } from "../src/domain/outsideChanges";
 import type { OutsideChangeResult } from "../src/domain/outsideChanges";
+import * as plainTextModule from "../src/domain/plainText";
 import { canonicalPlainText, toPlainText } from "../src/domain/plainText";
 import { randomEdit, randomMarkdown, seededRandom } from "./support/randomText";
 import { outsideChangeVectors } from "./support/testVectors";
@@ -69,6 +70,10 @@ describe("the shared outside change vectors", () => {
 });
 
 describe("applyOutsideChange", () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
     // The cases the concept names, written out by hand.
     it("changes nothing when the column holds the Markdown's own plain text", () => {
         const markdown = "# Titel\n\n- **a**\n- b";
@@ -284,7 +289,9 @@ describe("applyOutsideChange", () => {
 
     it("stops trying on a large document that resists, and still lands on the text", () => {
         // A link whose address was removed cannot be placed, and every attempt
-        // on a document of this size means reading all of it again.
+        // on a document of this size means reading all of it again. The clock
+        // stands still: this is about the allowance of work, not of time.
+        jest.spyOn(Date, "now").mockReturnValue(0);
         const paragraphs = Array.from({ length: 1500 }, () => "Siehe [Handbuch](https://example.com) und **mehr** davon.");
         const markdown = paragraphs.join("\n\n");
         const withoutAddress = (wanted: (index: number) => boolean): string =>
@@ -302,6 +309,86 @@ describe("applyOutsideChange", () => {
         const result = applyOutsideChange(markdown, many);
         expect(result.outcome).toBe("replaced");
         expectSoundResult(markdown, many, result);
+    });
+
+    it("stops placing changes one by one when that takes too long", () => {
+        // The two changes of the test above, which are placed one by one and
+        // end as "partly". Here every look at the clock finds two seconds gone.
+        const markdown = Array.from({ length: 10 }, (_value, index) => `**${index}** [a](https://example.com)`).join(
+            "\n\n",
+        );
+        const plainText = toPlainText(markdown)
+            .split("\n\n")
+            .map((line, index) => (index === 3 || index === 7 ? line.replace(" (https://example.com)", "") : line))
+            .join("\n\n");
+        let now = 0;
+        jest.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+
+        const result = applyOutsideChange(markdown, plainText);
+        jest.restoreAllMocks();
+
+        expect(result.outcome).toBe("replaced");
+        expectSoundResult(markdown, plainText, result);
+    });
+
+    it("carries a change to every line of a very long text in one pass", () => {
+        // Thirty thousand changed lines in over a million characters.
+        const markdown = Array.from(
+            { length: 30_000 },
+            (_value, index) => `Zeile ${index} mit **fett** und *kursiv*`,
+        ).join("\n");
+        const plainText = toPlainText(markdown).replace(/Zeile/g, "Reihe");
+
+        const started = Date.now();
+        const result = applyOutsideChange(markdown, plainText);
+        const milliseconds = Date.now() - started;
+
+        expect(result.outcome).toBe("carried");
+        expect(result.markdown).toBe(markdown.replace(/Zeile/g, "Reihe"));
+        // About a second. Finding the place of each change by going through
+        // all the segments took close to a minute; the limit is far from both.
+        // Measured here, because a test that never waits is not timed out.
+        expect(milliseconds).toBeLessThan(20_000);
+    });
+
+    it("takes the plain text when the Markdown cannot be read at all", () => {
+        jest.spyOn(plainTextModule, "projectMarkdown").mockImplementationOnce(() => {
+            throw new RangeError("Maximum call stack size exceeded");
+        });
+
+        expect(applyOutsideChange("**unlesbar**", "Der Text der Spalte")).toEqual({
+            markdown: "Der Text der Spalte",
+            plainText: "Der Text der Spalte",
+            outcome: "replaced",
+            unformatted: [{ from: 0, to: 19 }],
+        });
+    });
+
+    it("passes over an attempt whose Markdown cannot be read, and still lands on the text", () => {
+        const read = plainTextModule.projectMarkdown;
+        // The first call reads the stored Markdown; every one after it is an attempt.
+        const failingAt = (failing: readonly number[]): OutsideChangeResult => {
+            let calls = 0;
+            jest.spyOn(plainTextModule, "projectMarkdown").mockImplementation((markdown) => {
+                calls++;
+                if (failing.includes(calls)) {
+                    throw new RangeError("Maximum call stack size exceeded");
+                }
+                return read(markdown);
+            });
+            const result = applyOutsideChange("Das **alte** Wort", "Das neue Wort");
+            jest.restoreAllMocks();
+            return result;
+        };
+
+        // The attempt to place everything in one go fails: the change is placed on its own.
+        const once = failingAt([2]);
+        expect(once.markdown).toBe("Das **neue** Wort");
+        expect(once.outcome).toBe("carried");
+
+        // So does that one: the attempts after it still count.
+        const twice = failingAt([2, 3]);
+        expectSoundResult("Das **alte** Wort", "Das neue Wort", twice);
     });
 
     it("lands on the plain text whatever was done to it, on random documents", () => {

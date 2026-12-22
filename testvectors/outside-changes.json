@@ -502,6 +502,18 @@
       }
     },
     {
+      "name": "entity-like-name-typed",
+      "note": "Text typed from outside that looks like a character reference but names none. It stays text.",
+      "markdown": "A & **B**",
+      "plainText": "A &constructor; B",
+      "result": {
+        "markdown": "A &constructor; **B**",
+        "plainText": "A &constructor; B",
+        "outcome": "carried",
+        "unformatted": []
+      }
+    },
+    {
       "name": "rewritten",
       "note": "A text rewritten from top to bottom.",
       "markdown": "# Alt\n\n- eins\n- zwei",

@@ -48,9 +48,13 @@ Jedes Paket ist ein eigener Branch von `origin/main`, für sich lokal prüfbar u
 | Fußnote über mehrere Zeilen | Nicht unterstützt. Eine Definition ist eine Zeile. |
 | Adresse eines Links im Klartext gelöscht | Der Absatz verliert seine Formatierung, mit Hinweis. |
 | Zeile hinter der Fußnotenliste angehängt | Die Fußnoten werden zu Text, mit Hinweis. |
-| Mehr als 64 Änderungen, die sich nicht zuordnen lassen, oder sehr großer Text | Der ganze Text verliert die Formatierung, mit Hinweis. Die Prüfarbeit ist begrenzt, damit das Formular nicht hängt. |
+| Mehr als 64 Änderungen, die sich nicht zuordnen lassen, oder sehr großer Text | Der ganze Text verliert die Formatierung, mit Hinweis. Die Prüfarbeit ist begrenzt (Zeichen und 3 Sekunden), damit das Formular nicht hängt. Änderungen, die sich zuordnen lassen, kosten auch zu Zehntausenden nur einen Durchlauf. |
 | `<` und `>` von außen eingegeben | Der Klartext führt `‹` und `›`. P6 schreibt diese Form in die Spalte zurück. |
 | Markdown mit `\r\n` | Nicht vorgesehen. Der Editor hält `\n`. |
+| Verschachtelung tiefer als 200 Ebenen | Bleibt wie getippt. So etwas schreibt niemand; ohne die Grenze bräche das Lesen ab. |
+| Verweis-Links mit sehr langer Adresse, sehr oft verwendet | Die Adressen fügen dem Klartext höchstens 100.000 Zeichen hinzu, bei längeren Texten so viel wie der Text lang ist. Weitere Verweise bleiben wie getippt. |
+| Markdown, das nicht lesbar ist | Beim Laden gilt der Klartext der Spalte, die Formatierung entfällt, mit Hinweis. Der Datensatz bleibt zu öffnen. |
+| Markdown, das auf Langsamkeit gebaut ist | Der Parser selbst wird langsam, und derselbe Parser liest im Editor. Gemessen: 40.000 Zeichen verschachtelter Listen 1,7 s, 80.000 Zeichen ineinander geschachtelter Auszeichnungen 6,5 s, 200.000 Zeichen verschachtelter Listen 44 s. Dagegen hilft nur die Längengrenze (§5). |
 
 ## 4. Abnahme je Paket
 
@@ -66,4 +70,5 @@ Jedes Paket ist ein eigener Branch von `origin/main`, für sich lokal prüfbar u
 |---|---|---|
 | **Aufräumen:** Das Konzept (§4) nennt wiederkehrende Bulk-Delete-Jobs der Lösung. Solche Jobs sind nach heutigem Kenntnisstand keine Lösungskomponenten. Sie müssten zur Laufzeit angelegt werden und blieben bei der Deinstallation zurück. | In P3 gegen die Microsoft-Dokumentation prüfen. Bestätigt es sich: Das Anfrage-Plug-in räumt selbst und löscht bei jeder Anfrage die abgelaufenen Anfragen und Entwürfe des Aufrufers. Kein Job, kein Rückstand. | Marc, weil es vom Konzept abweicht |
 | **`main` und 1.x:** P1 ändert das ausgelieferte Control nicht, es lädt nichts vom neuen Code. Sobald es den neuen Editor lädt (frühestens P5), ist `main` ein Vorabstand von 2.0. | Korrekturen an 1.x danach von einem Branch `release/1.x` ab dem letzten 1.x-Tag. Releases entstehen nur per Tag. | Dirigent |
+| **Längengrenze für das Markdown:** Sie ist der einzige Schutz gegen Markdown, das den Parser bremst (§3). Schreiben kann so etwas nur, wer das Feld bearbeiten darf; es trifft jeden, der den Datensatz öffnet. | P5 legt die Grenze fest und misst die Ladezeit im Editor mit den Fällen aus §3. Aus den Messungen: Bis etwa 30.000 Zeichen bleibt auch der ungünstigste Fall unter einer Sekunde, bei 100.000 sind es rund zehn. | Dirigent mit P5 |
 | **NFC in JavaScript und .NET:** Für vergebene Zeichen garantiert Unicode dasselbe Ergebnis. | Die Hash-Vektoren laufen auf beiden Seiten. Weicht eine ab, schlägt P3 an. | — |

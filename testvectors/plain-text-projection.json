@@ -693,6 +693,12 @@
       "plainText": "AT&T, \"Zitat\", € und €, \u00a0, &copy;"
     },
     {
+      "name": "entity-names-every-object-has",
+      "rule": "text",
+      "markdown": "A &constructor; &toString; &__proto__; &hasOwnProperty; B",
+      "plainText": "A &constructor; &toString; &__proto__; &hasOwnProperty; B"
+    },
+    {
       "name": "rule",
       "rule": "text",
       "markdown": "Davor\n\n---\n\nDanach",

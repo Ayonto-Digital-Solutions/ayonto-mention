@@ -109,24 +109,46 @@ const CODE_INDENT = "    ";
 const IMAGE_WORD = "Bild";
 const DEFAULT_HINT = "Hinweis";
 
-/** The hint block kinds GitHub defines. Any other kind is a plain hint. */
-const HINT_WORDS: Readonly<Record<string, string>> = {
-    NOTE: "Hinweis",
-    TIP: "Tipp",
-    IMPORTANT: "Wichtig",
-    WARNING: "Warnung",
-    CAUTION: "Achtung",
-};
+/**
+ * The hint block kinds GitHub defines. Any other kind is a plain hint.
+ *
+ * A map, as is the next one: the key comes out of the document, and a plain
+ * object would also answer for "constructor" and every other name all objects
+ * have.
+ */
+const HINT_WORDS: ReadonlyMap<string, string> = new Map([
+    ["NOTE", "Hinweis"],
+    ["TIP", "Tipp"],
+    ["IMPORTANT", "Wichtig"],
+    ["WARNING", "Warnung"],
+    ["CAUTION", "Achtung"],
+]);
 
 /** The named character references that are decoded. All others stay as typed. */
-const NAMED_ENTITIES: Readonly<Record<string, string>> = {
-    amp: "&",
-    lt: "<",
-    gt: ">",
-    quot: '"',
-    apos: "'",
-    nbsp: "\u00a0",
-};
+const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
+    ["amp", "&"],
+    ["lt", "<"],
+    ["gt", ">"],
+    ["quot", '"'],
+    ["apos", "'"],
+    ["nbsp", "\u00a0"],
+]);
+
+/**
+ * How deep the syntax tree is followed. Markdown nested deeper than this — a
+ * few thousand ">" on one line will do — is no document anybody wrote, and
+ * following it would use up the call stack. What lies deeper stays as typed.
+ */
+const MAX_DEPTH = 200;
+
+/**
+ * How many characters the addresses of reference links may add to the plain
+ * text, at least. One definition can be referred to any number of times, so a
+ * short document could otherwise have a plain text of any size. The allowance is
+ * this or the length of the document, whichever is more; a reference beyond it
+ * stays as typed.
+ */
+const MIN_REFERENCE_ALLOWANCE = 100_000;
 
 const HINT_MARKER = /^\[!([A-Za-z]+)\]$/;
 const LINE_PREFIX = /^[ \t>]*$/;
@@ -192,7 +214,7 @@ function normalizeLabel(label: string): string {
 function decodeEntity(entity: string): string | null {
     const body = entity.slice(1, -1);
     if (!body.startsWith("#")) {
-        return NAMED_ENTITIES[body] ?? null;
+        return NAMED_ENTITIES.get(body) ?? null;
     }
     const hexadecimal = body[1] === "x" || body[1] === "X";
     const digits = body.slice(hexadecimal ? 2 : 1);
@@ -243,8 +265,23 @@ class Plan {
     public readonly references: FootnoteReference[] = [];
     public readonly definitions: FootnoteDefinition[] = [];
     public readonly linkTargets = new Map<string, string>();
+    /** How many levels of the tree the walk is in. */
+    public depth = 0;
+    /** How many characters the addresses of reference links may still add. */
+    private referenceAllowance: number;
 
-    public constructor(public readonly source: string) {}
+    public constructor(public readonly source: string) {
+        this.referenceAllowance = Math.max(MIN_REFERENCE_ALLOWANCE, source.length);
+    }
+
+    /** Takes characters off the allowance for reference links. False when it does not hold that many. */
+    public spendOnReference(characters: number): boolean {
+        if (characters > this.referenceAllowance) {
+            return false;
+        }
+        this.referenceAllowance -= characters;
+        return true;
+    }
 
     public replace(from: number, to: number, text: string): void {
         if (from < to || text !== "") {
@@ -379,12 +416,13 @@ function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
         // A reference. Markdown reads any bracketed words as one; it is a link
         // only where the document defines the label, and plain text otherwise.
         const target = referencedTarget(plan, node, content);
-        if (target === null) {
+        const address = target === null || content === target ? "" : ` (${target})`;
+        if (target === null || !plan.spendOnReference(address.length)) {
             visitChildren(plan, node, listDepth);
             return;
         }
         plan.hide(open);
-        plan.replace(close.from, node.to, content === target ? "" : ` (${target})`);
+        plan.replace(close.from, node.to, address);
     }
     visitBetween(plan, node, open.to, close.from, listDepth);
 }
@@ -475,7 +513,7 @@ function visitHint(plan: Plan, quote: SyntaxNode): void {
         return;
     }
 
-    plan.replace(mark.from, marker.to, `${HINT_WORDS[kind[1].toUpperCase()] ?? DEFAULT_HINT}:`);
+    plan.replace(mark.from, marker.to, `${HINT_WORDS.get(kind[1].toUpperCase()) ?? DEFAULT_HINT}:`);
 
     const lineEnd = Math.min(lineEndAt(source, marker.to), paragraph.to);
     if (source.slice(marker.to, lineEnd).trim() !== "" || lineEnd >= paragraph.to) {
@@ -588,6 +626,15 @@ function visitFootnoteDefinition(plan: Plan, node: SyntaxNode, listDepth: number
 }
 
 function visit(plan: Plan, node: SyntaxNode, listDepth: number): void {
+    if (plan.depth >= MAX_DEPTH) {
+        return;
+    }
+    plan.depth++;
+    visitNode(plan, node, listDepth);
+    plan.depth--;
+}
+
+function visitNode(plan: Plan, node: SyntaxNode, listDepth: number): void {
     const { name } = node;
 
     if (name.endsWith("Heading", name.length - 1)) {
@@ -864,6 +911,9 @@ class Writer {
  *
  * Every input has a plain text; nothing is rejected. Markdown the rules above do
  * not name — raw HTML, a link reference definition — is carried over as typed.
+ * So is what no person writes and a careless or hostile source might: markup
+ * nested deeper than MAX_DEPTH, and reference links once their addresses have
+ * added more than their allowance.
  */
 export function projectMarkdown(markdown: string): PlainTextProjection {
     const document = markdownParser.parse(markdown).topNode;
@@ -922,6 +972,37 @@ function clamp(value: number, low: number, high: number): number {
 }
 
 /**
+ * The index of the first segment that ends at or behind a plain text position.
+ *
+ * Found by bisection: the segments cover the plain text in order, and a long
+ * text has a great many of them.
+ */
+function firstSegmentEnding(segments: readonly PlainTextSegment[], plainOffset: number, behind: boolean): number {
+    let low = 0;
+    let high = segments.length;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        const end = segments[middle]?.plainTo ?? 0;
+        if (behind ? end > plainOffset : end >= plainOffset) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    return low;
+}
+
+/**
+ * The index of the segment a plain text position belongs to: the one it lies
+ * in, or the one that starts there when it lies on the seam between two. Marks
+ * that show nothing are passed over. At the end of the text it is the number of
+ * segments.
+ */
+export function segmentIndexAt(projection: PlainTextProjection, plainOffset: number): number {
+    return firstSegmentEnding(projection.segments, plainOffset, true);
+}
+
+/**
  * The Markdown position that belongs to a position in the plain text.
  *
  * Inside copied text the answer is exact. Inside a mark — halfway through a
@@ -931,28 +1012,22 @@ function clamp(value: number, low: number, high: number): number {
 export function sourceOffsetAt(projection: PlainTextProjection, plainOffset: number, bias: OffsetBias): number {
     const { segments } = projection;
     const offset = clamp(plainOffset, 0, projection.text.length);
-    let left: PlainTextSegment | undefined;
-    let right: PlainTextSegment | undefined;
 
-    for (const segment of segments) {
-        if (segment.plainFrom < offset && offset < segment.plainTo) {
-            if (segment.kind === "text") {
-                return segment.sourceFrom + (offset - segment.plainFrom);
-            }
-            return bias === "before" ? segment.sourceFrom : segment.sourceTo;
+    const right = segments[firstSegmentEnding(segments, offset, true)];
+    if (right !== undefined && right.plainFrom < offset) {
+        if (right.kind === "text") {
+            return right.sourceFrom + (offset - right.plainFrom);
         }
-        if (segment.plainFrom < offset && segment.plainTo === offset) {
-            left = segment;
-        }
-        if (right === undefined && segment.plainFrom === offset && segment.plainTo > offset) {
-            right = segment;
-        }
+        return bias === "before" ? right.sourceFrom : right.sourceTo;
     }
 
-    if (bias === "before") {
-        return left?.sourceTo ?? segments[0]?.sourceFrom ?? 0;
+    // On a seam. Marks that show nothing may sit on it: "before" is in front of
+    // them, behind the text that ends here, and "after" is behind them.
+    if (bias === "after") {
+        return right?.sourceFrom ?? segments[segments.length - 1]?.sourceTo ?? 0;
     }
-    return right?.sourceFrom ?? segments[segments.length - 1]?.sourceTo ?? 0;
+    const left = segments[firstSegmentEnding(segments, offset, false)];
+    return left !== undefined && left.plainFrom < offset ? left.sourceTo : (segments[0]?.sourceFrom ?? 0);
 }
 
 /**

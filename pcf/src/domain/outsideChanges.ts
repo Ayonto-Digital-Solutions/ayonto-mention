@@ -30,13 +30,19 @@
  * The result says which of these happened and where, so the editor can tell the
  * person that formatting was lost and not only that the text changed.
  *
+ * This runs when a record opens, on whatever the two columns hold, so it must
+ * come to an end on anything: step 1 costs little more than reading the Markdown
+ * once however many places changed, the steps after it have a fixed allowance
+ * of work and of time, and Markdown that cannot be read at all gives way to the
+ * plain text.
+ *
  * New text is taken as text. A line somebody adds that starts with "•" is a line
  * starting with that character, not a new list item: the plain text does not
  * say which of the two was meant, and reading markup into text nobody formatted
  * would be guessing. The one sign that is read back is the box of a task, where
  * ticking it has only one meaning.
  */
-import { canonicalPlainText, plainOffsetAt, projectMarkdown, sourceOffsetAt } from "./plainText";
+import { canonicalPlainText, plainOffsetAt, projectMarkdown, segmentIndexAt, sourceOffsetAt } from "./plainText";
 import type { PlainTextProjection, PlainTextSegment } from "./plainText";
 import { escapePlainText, plainTextToMarkdown } from "./plainTextEscape";
 import { diffText } from "./textDiff";
@@ -81,6 +87,13 @@ const MAX_CHANGES = 64;
  */
 const MAX_WORK = 1_500_000;
 
+/**
+ * How long, in milliseconds, changes may be placed one by one. The allowance
+ * above assumes that reading Markdown takes time in proportion to its length.
+ * Markdown built to be slow to read breaks that assumption; this holds anyway.
+ */
+const MAX_MILLISECONDS = 3_000;
+
 const TASK_OPEN = "☐";
 const TASK_DONE = "☑";
 const TASK_BOX = /\[[ xX]\]/;
@@ -108,13 +121,29 @@ interface Step {
     readonly unformatted: readonly PlainTextRange[];
 }
 
-/** Derives plain text for the attempts, and stops doing so when the work allowed is used up. */
+/**
+ * The plain text of a Markdown text, or null if it cannot be derived.
+ *
+ * Every text is meant to have one. Should one not — the parser giving up on
+ * something nobody foresaw — then that is an attempt that failed, or Markdown
+ * not worth keeping, and never a record that cannot be opened.
+ */
+function tryProject(markdown: string): PlainTextProjection | null {
+    try {
+        return projectMarkdown(markdown);
+    } catch {
+        return null;
+    }
+}
+
+/** Derives plain text for the attempts, and stops doing so when the work or the time allowed is used up. */
 class Work {
     private left = MAX_WORK;
+    private readonly until = Date.now() + MAX_MILLISECONDS;
 
     public project(markdown: string): PlainTextProjection | null {
         this.left -= markdown.length + 1;
-        return this.left < 0 ? null : projectMarkdown(markdown);
+        return this.left < 0 || Date.now() > this.until ? null : tryProject(markdown);
     }
 
     /** The state a Markdown text gives, if its plain text is the expected one. */
@@ -149,19 +178,18 @@ function applyEdits(markdown: string, edits: readonly Edit[]): string | null {
  * change that touches half of one is a change to all of it.
  */
 function coveringWholeMarks(projection: PlainTextProjection, change: TextChange): TextChange {
+    const { segments, text } = projection;
     let { from, to, insert } = change;
-    for (const segment of projection.segments) {
-        if (segment.kind !== "mark") {
-            continue;
-        }
-        if (segment.plainFrom < from && from < segment.plainTo) {
-            insert = projection.text.slice(segment.plainFrom, from) + insert;
-            from = segment.plainFrom;
-        }
-        if (segment.plainFrom < to && to < segment.plainTo) {
-            insert += projection.text.slice(to, segment.plainTo);
-            to = segment.plainTo;
-        }
+
+    const first = segments[segmentIndexAt(projection, change.from)];
+    if (first?.kind === "mark" && first.plainFrom < change.from) {
+        insert = text.slice(first.plainFrom, change.from) + insert;
+        from = first.plainFrom;
+    }
+    const last = segments[segmentIndexAt(projection, change.to)];
+    if (last?.kind === "mark" && last.plainFrom < change.to) {
+        insert += text.slice(change.to, last.plainTo);
+        to = last.plainTo;
     }
     return { from, to, insert };
 }
@@ -190,13 +218,20 @@ function isSign(markdown: string, segment: PlainTextSegment): boolean {
  * whoever deletes a bullet means to.
  */
 function lostTo(state: State, change: TextChange): PlainTextRange[] {
-    const replacesSign =
-        change.insert !== "" &&
-        state.projection.segments.some(
-            (segment) =>
-                segment.plainFrom >= change.from && segment.plainTo <= change.to && isSign(state.markdown, segment),
-        );
-    return replacesSign ? [{ from: change.from, to: change.from + change.insert.length }] : [];
+    if (change.insert === "") {
+        return [];
+    }
+    const { segments } = state.projection;
+    for (let index = segmentIndexAt(state.projection, change.from); index < segments.length; index++) {
+        const segment = segments[index];
+        if (segment === undefined || segment.plainFrom >= change.to) {
+            break;
+        }
+        if (segment.plainFrom >= change.from && segment.plainTo <= change.to && isSign(state.markdown, segment)) {
+            return [{ from: change.from, to: change.from + change.insert.length }];
+        }
+    }
+    return [];
 }
 
 /**
@@ -212,10 +247,8 @@ function tickTask(state: State, change: TextChange): Edit | null {
     if (!ticks) {
         return null;
     }
-    const box = projection.segments.find(
-        (segment) => segment.kind === "mark" && segment.plainFrom === change.from && segment.plainTo === change.to,
-    );
-    if (box === undefined) {
+    const box = projection.segments[segmentIndexAt(projection, change.from)];
+    if (box?.kind !== "mark" || box.plainFrom !== change.from || box.plainTo !== change.to) {
         return null;
     }
     const source = markdown.slice(box.sourceFrom, box.sourceTo);
@@ -336,8 +369,8 @@ function placeAll(state: State, changes: readonly TextChange[], expected: string
     if (markdown === null) {
         return null;
     }
-    const projection = projectMarkdown(markdown);
-    return projection.text === expected ? { state: { markdown, projection }, unformatted } : null;
+    const projection = tryProject(markdown);
+    return projection?.text === expected ? { state: { markdown, projection }, unformatted } : null;
 }
 
 /** Tries to make one change in the Markdown so that the plain text becomes `expected`. */
@@ -564,22 +597,26 @@ function carry(state: State, change: TextChange, expected: string, work: Work): 
  */
 export function applyOutsideChange(markdown: string, plainText: string): OutsideChangeResult {
     const target = canonicalPlainText(plainText);
-    const projection = projectMarkdown(markdown);
-    if (projection.text === target) {
-        return { markdown, plainText: target, outcome: "unchanged", unformatted: [] };
-    }
-
-    const replaced: OutsideChangeResult = {
+    const replaced = (): OutsideChangeResult => ({
         markdown: plainTextToMarkdown(target),
         plainText: target,
         outcome: "replaced",
         unformatted: target === "" ? [] : [{ from: 0, to: target.length }],
-    };
+    });
+
+    const projection = tryProject(markdown);
+    if (projection === null) {
+        return replaced();
+    }
+    if (projection.text === target) {
+        return { markdown, plainText: target, outcome: "unchanged", unformatted: [] };
+    }
+
     const done = (step: Step): OutsideChangeResult => {
         const unformatted = merged(step.unformatted);
         if (unformatted[0]?.from === 0 && unformatted[0].to === target.length) {
             // Every block gave up its formatting, one after the other.
-            return replaced;
+            return replaced();
         }
         return {
             markdown: step.state.markdown,
@@ -595,7 +632,7 @@ export function applyOutsideChange(markdown: string, plainText: string): Outside
         return done(atOnce);
     }
     if (changes.length > MAX_CHANGES) {
-        return replaced;
+        return replaced();
     }
 
     // From the last change to the first, so the positions of the changes still
@@ -609,7 +646,7 @@ export function applyOutsideChange(markdown: string, plainText: string): Outside
 
         const step = carry(state, change, expected, work);
         if (step === null) {
-            return replaced;
+            return replaced();
         }
         state = step.state;
         unformatted = [...shifted(unformatted, change), ...step.unformatted];
