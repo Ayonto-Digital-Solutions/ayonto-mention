@@ -20,9 +20,21 @@ Jedes Paket ist ein eigener Branch von `origin/main`, für sich lokal prüfbar u
 
 **Reihenfolge:** P1, P2 und P4 zuerst und nebeneinander, dann P3, P5 und P6, zuletzt P7.
 
+**Stand:** P1 ist umgesetzt. P2 und P4 sind vergeben und in Arbeit; dieser Plan führt sie nur auf und plant sie nicht ein zweites Mal. P3, P5, P6 und P7 sind offen.
+
 **Lieferung:** Das Repo liefert über `main` nichts aus, also gibt es kein `tst`. Die Pakete werden lokal zusammengeführt und gehen als ein PR auf `main`. Abgenommen wird trotzdem jedes Paket einzeln.
 
 **Gemeinsame Dateien:** `pcf/package.json` und das Lockfile ändert nur P1 (Parser) und danach P5 (CodeMirror). Alle anderen Pakete lassen sie unberührt.
+
+**Dateigrenzen:** Nie schreiben zwei Pakete in dieselbe Datei.
+
+| Paket | Besitzt |
+|---|---|
+| P1 | Die Module des Klartext-Kerns unter `pcf/src/domain` mit ihren Tests, `testvectors/plain-text-*.json`, `testvectors/outside-changes.json`, `testvectors/plain-text.md`, diesen Plan |
+| P2 | `powerplatform/**`, `tools/powerplatform/**`, `.github/scripts/**`, `.github/workflows/ci.yml`, `docs/v2-data-contract.de.md`, `docs/ZIELUMGEBUNG-PRUEFLISTE.md` |
+| P4 | `pcf/src/domain/urlPolicy.ts`, `pcf/src/domain/pasteToMarkdown.ts`, `pcf/src/domain/paste/` mit ihren Tests, `testvectors/url-policy.json`, `testvectors/paste-html.json`, `testvectors/README.md` |
+
+**Testvektoren:** Sie liegen als JSON unter `testvectors/`, eine Datei je Thema. Die `README.md` dort gehört P4; P1 beschreibt seine Dateien in `testvectors/plain-text.md`.
 
 ## 2. Was P1 festlegt
 
