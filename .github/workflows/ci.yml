@@ -93,11 +93,12 @@ jobs:
 
       # Pinned to the same SDK the release workflow builds the solution with, so
       # that a compiler that moved cannot make the pull request and the release
-      # two different builds.
+      # two different builds. Both read it from global.json: the runner image
+      # carries a newer SDK too, and only global.json stops that one from winning.
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.401'
+          global-json-file: global.json
 
       # The test project references the plug-in project, so both are restored and
       # both are built. Nothing here contacts a Dataverse: everything the ingest

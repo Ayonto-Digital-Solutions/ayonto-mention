@@ -55,6 +55,9 @@ env:
   # The npm that ships inside that Node distribution. Named so a changed Node
   # build cannot bring a different npm along unnoticed; nothing installs it.
   NPM_VERSION: "11.19.0"
+  # Must equal sdk.version in global.json, which is what selects the SDK; this
+  # copy is what the toolchain check compares against. The two are held together
+  # by .github/scripts/test_dotnet_sdk_pin.py.
   DOTNET_VERSION: "10.0.401"
   PAC_VERSION: "2.12.1"
 
@@ -81,9 +84,16 @@ jobs:
 
       # The pac CLI ships as a .NET tool, and the solution project is built with
       # dotnet.
+      #
+      # The SDK comes from global.json, not from a version typed here. Installing
+      # 10.0.401 is not enough on its own: the runner image already carries a newer
+      # SDK, and without a global.json the newest installed SDK wins — which is how
+      # every run from December on stopped at the toolchain check with "dotnet is
+      # 11.0.100, expected 10.0.401". global.json both selects the SDK and tells
+      # this action which one to install, so the two cannot drift apart.
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.401"
+          global-json-file: global.json
 
       # Read through the environment and checked against a shape before it is
       # used anywhere else: it arrives from a tag name or from something typed
