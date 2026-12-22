@@ -97,12 +97,15 @@ Passt die Schreibweise nicht, kommt die Rolle leer an oder der Import schlägt f
 | 4.8 | M1 | Das Plug-in prüft das Verwaltungsrecht eines Aufrufers am Write-Privileg. | Die Prüfung unterscheidet beide Rollen zuverlässig, auch bei Zuweisung über ein Team. | |
 | 4.9 | M1 | Vor der Installation des Plug-ins als Benutzer eine Zeile unter einem Dienstschlüssel anlegen (etwa `s\|account\|description`), dann das Plug-in installieren und die Einstellung speichern. | Das Plug-in verwendet die fremde Zeile nicht, löscht sie und legt die eigene an. | |
 | 4.10 | M1 | Mit dem Plug-in als Benutzer eine Zeile anlegen, die keine Anfrage ist. | Der Wächter lehnt ab (`PROTOCOL_KIND`). | |
+| 4.11 | M1 | In einer mehrzeiligen Textspalte einen Text speichern, der auf Leerzeichen und auf Zeilenenden endet, einmal im Formular und einmal über die Web-API. Danach den Wert lesen. | Der Wert kommt Zeichen für Zeichen zurück. Der Hash rechnet das Textende mit (Vertrag §11). Schneidet Dataverse oder das Formular etwas ab, festhalten was: Dann passt der Hash nach dem Speichern nicht mehr. | |
+| 4.12 | M1 | Denselben Text mit `CRLF` speichern und lesen, im Formular und über die Web-API. | Festhalten, welche Zeilenenden zurückkommen. Der Hash ist für `CRLF`, `CR` und `LF` derselbe. | |
+| 4.13 | M1 | Als Benutzer einen Entwurf und eine Anfrage liegen lassen, bis sie abgelaufen sind. Dann eine beliebige Anfrage stellen. | Das Plug-in hat die abgelaufenen Zeilen dieses Benutzers gelöscht, höchstens 50 je Anfrage. Zeilen anderer Benutzer bleiben. | |
 
 ### 5. Betrieb
 
 | Nr. | Ab | Prüfung | Erwartung | Ergebnis |
 |---|---|---|---|---|
-| 5.1 | M1 | Wiederkehrenden Bulk-Delete-Job auf „`ayonto_expireson` liegt in der Vergangenheit“ anlegen und laufen lassen. | Der Job lässt sich mit diesem einen Kriterium anlegen und löscht genau die abgelaufenen Zeilen. | |
+| 5.1 | M1 | Nur wenn es den Job geben soll (Vertrag §14): Wiederkehrenden Bulk-Delete-Job auf „`ayonto_expireson` liegt in der Vergangenheit“ anlegen und laufen lassen. | Der Job lässt sich mit diesem einen Kriterium anlegen und löscht genau die abgelaufenen Zeilen. | |
 | 5.2 | M1 | Bei eingeschalteter Überwachung der Umgebung Zeilen anlegen, ändern und löschen. | Kein Eintrag im Audit-Protokoll. | |
 | 5.3 | M1 | In der Suche der Umgebung nach einem Wort suchen, das nur in `ayonto_markdown` steht. | Kein Treffer. | |
 | 5.4 | M1 | Speicherverbrauch nach 100 Bildern an der Größengrenze ansehen. | Zuwachs notieren. Bilder zählen zur Datenbankkapazität. | |

@@ -752,9 +752,10 @@ Es gibt zwei Wege:
 
 **Aufräumen:**
 1. Das Control löscht seine Anfragezeile, sobald es das Ergebnis hat.
-2. Ein wiederkehrender Bulk-Delete-Job löscht täglich alle Zeilen mit abgelaufenem `ayonto_expireson`. Dieser eine Job ersetzt die drei aus dem Konzept.
-3. Zeilen zu gelöschten Host-Datensätzen entfernt die Aktion „Aufräumen“ der Verwaltungsseite (M3).
-4. Vor der Deinstallation: Freigaben zurücknehmen (M3) und den Bulk-Delete-Job löschen (§13, F10).
+2. Das Plug-in räumt bei jeder Anfrage hinter dem Aufrufer her: Es löscht dessen abgelaufene Anfragen und Entwürfe, höchstens 50 Zeilen je Anfrage. Was ein Benutzer liegen lässt, verschwindet so bei seinem nächsten Aufruf, auch ohne Job.
+3. Ein wiederkehrender Bulk-Delete-Job löscht täglich alle Zeilen mit abgelaufenem `ayonto_expireson`. Dieser eine Job ersetzt die drei aus dem Konzept. Ob es ihn gibt, ist noch zu entscheiden (§14).
+4. Zeilen zu gelöschten Host-Datensätzen entfernt die Aktion „Aufräumen“ der Verwaltungsseite (M3).
+5. Vor der Deinstallation: Freigaben zurücknehmen (M3) und den Bulk-Delete-Job löschen (§13, F10).
 
 **Was jede Übernahme zusätzlich tut:**
 - **Erwähnungen:** Offene Episoden des Felds, deren Empfänger nicht mehr im Verzeichnis steht, werden geschlossen. `ayonto_episodeopen` wird Nein, Kanäle mit `pending` werden `skipped`, der Ablauf wird auf jetzt + Aufbewahrungsfrist gesetzt. Bei `ayonto_sharestatus` = `granted` bleibt der Ablauf leer, bis die Freigabe zurückgenommen ist.
@@ -776,6 +777,7 @@ Es gibt zwei Wege:
 | `openRequestsPerUser` | 50 | Zeilen | Höchstzahl gleichzeitig vorhandener Anfragezeilen je Benutzer. |
 | `unboundDraftsPerUser` | 20 | Zeilen | Höchstzahl der Entwürfe je Benutzer für noch nicht gespeicherte Datensätze. |
 | `unboundImagesPerUser` | 40 | Zeilen | Höchstzahl der Bilder je Benutzer für noch nicht gespeicherte Datensätze. |
+| `cleanupRowsPerRequest` | 50 | Zeilen | So viele abgelaufene Zeilen des Aufrufers räumt das Plug-in je Anfrage höchstens weg. |
 | `requestTtlMinutes` | 60 | Minuten | Lebensdauer einer Anfragezeile. |
 | `draftTtlHours` | 24 | Stunden | Lebensdauer eines Entwurfs nach dem letzten Speichern. |
 | `unboundImageTtlHours` | 24 | Stunden | Lebensdauer eines Bilds, auf das keine gültige Fassung verweist. |
@@ -872,11 +874,13 @@ Der Hash verbindet die beiden Fassungen: Ein Markdown gilt genau für den Klarte
 **Berechnung:** Klartext normalisieren, als UTF-8 kodieren, SHA-256 bilden, als 64 Hex-Zeichen klein schreiben.
 
 **Normalisierung, in dieser Reihenfolge:**
-1. Unicode-Normalform NFC.
-2. Zeilenenden `CRLF` und `CR` werden zu `LF`.
-3. Leerzeichen, Tabs und Zeilenenden am Ende des Texts entfallen.
+1. Zeilenenden `CRLF` und `CR` werden zu `LF`.
+2. Ein Surrogat ohne Partner wird zu U+FFFD.
+3. Unicode-Normalform NFC.
 
-Ein leerer oder fehlender Wert ist der leere Text.
+Leerzeichen und Zeilenenden am Ende des Texts gehören zum Text und bleiben. Ein leerer oder fehlender Wert ist der leere Text.
+
+**Diese Regeln legt der Klartext-Kern fest, nicht dieser Vertrag.** Maßgeblich sind `testvectors/plain-text-hash.json` und die Beschreibung in `testvectors/plain-text.md`. Control und Plug-in lesen dieselbe Datei in ihren Tests. Der Vertrag übernimmt die Regeln, damit es sie genau einmal gibt.
 
 **Wer rechnet worüber:**
 - Das Control rechnet über den Klartext, den es an die gebundene Spalte gibt.
@@ -884,16 +888,19 @@ Ein leerer oder fehlender Wert ist der leere Text.
 
 **Der Hash ist eine Abkürzung, kein Beweis.** Das Plug-in kann Markdown nicht in Klartext umrechnen. Deshalb prüft das lesende Control vor dem Anzeigen, dass der Klartext aus dem gelieferten Markdown zum Wert der gebundenen Spalte passt. Passt er nicht, gilt der Klartext.
 
-**Prüfwerte:**
+**Prüfwerte.** Ein Auszug aus `testvectors/plain-text-hash.json` mit denselben Namen. Ein Test hält beide gegeneinander, sobald die Datei im Repository liegt.
 
 <!-- contract:plainhash -->
-| Klartext als JSON-Zeichenkette | Hash |
-|---|---|
-| `""` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
-| `"Hallo\r\nWelt\r\n"` | `9e500d5283e6ecc4cc1c2eb778235c54b7899392ca6c6c49f6d073010ec9c9c9` |
-| `"Hallo\nWelt"` | `9e500d5283e6ecc4cc1c2eb778235c54b7899392ca6c6c49f6d073010ec9c9c9` |
-| `"Gru\u0308\u00dfe  "` | `f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074` |
-| `"Gr\u00fc\u00dfe"` | `f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074` |
+| Name | Klartext als JSON-Zeichenkette | Hash |
+|---|---|---|
+| `empty` | `""` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `line-ends-lf` | `"Erste Zeile\nZweite Zeile\n"` | `e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554` |
+| `line-ends-crlf` | `"Erste Zeile\r\nZweite Zeile\r\n"` | `e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554` |
+| `line-ends-cr` | `"Erste Zeile\rZweite Zeile\r"` | `e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554` |
+| `umlauts-composed` | `"Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel"` | `32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5` |
+| `umlauts-decomposed` | `"Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel"` | `32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5` |
+| `trailing-blanks` | `"a  \nb \n"` | `910fae13908320507297b2f20c8b2fc08e36d692e198daa66f59c136d5382815` |
+| `lone-high-surrogate` | UTF-16-Einheiten `[97, 55357, 122]` | `e8fff752ac049add9f1a7b5b5265741e2b8272d42eca393d65097e5bff0b64e4` |
 
 ## 12. Größen und Spaltentypen
 
@@ -930,19 +937,20 @@ Ein leerer oder fehlender Wert ist der leere Text.
 | F15 | Ergänzung | **Wird eine Erwähnung vor der Zustellung zurückgenommen, entfällt die Zustellung (`skipped`).** | Das ist das „Löschen der Erwähnung“ aus Konzept §6, auf die Tabelle übertragen. |
 | F16 | Ergänzung | **Ob geteilt werden darf, entscheidet sich beim Anmelden mit den Rechten des Auslösers (`denied`).** | Die Zustellung läuft später als SYSTEM und darf alles. |
 | F17 | Ergänzung | **Namensvettern weist auch das Plug-in ab (`NAME_CONFLICT`).** | Die Regel aus Konzept §6 soll nicht nur im Control gelten. |
-| F18 | Ergänzung | **Normalisierung für den Hash:** NFC, Zeilenenden zu `LF`, Leerraum am Textende entfällt. | Konzept §6 verlangt einen Hash über normalisierten Text, nennt aber die Regeln nicht. Control und Plug-in müssen dieselben anwenden. |
+| F18 | Ergänzung | **Normalisierung für den Hash wie im Klartext-Kern:** Zeilenenden zu `LF`, einzelne Surrogate zu U+FFFD, dann NFC. Leerraum am Textende bleibt. | Konzept §6 verlangt einen Hash über normalisierten Text, nennt aber die Regeln nicht. Der Klartext-Kern legt sie samt Prüfwerten fest (`testvectors/plain-text-hash.json`). Der Vertrag übernimmt sie, damit Control und Plug-in dieselbe Quelle haben. |
 | F19 | Ergänzung | **Neue Datensätze: Ohne `draft.bind` wird ein Entwurf nur zugeordnet, wenn genau einer passt.** | Das ist „eindeutig zugeordnet“ aus Konzept §2. Bei mehreren Treffern bleibt es beim Klartext. |
 | F20 | Ergänzung | **Verweise auf Tabelle, Datensatz, Spalte und Benutzer sind Text, keine Beziehungen.** | In den Host-Tabellen entsteht nichts, und die Deinstallation hängt an keiner Beziehung. |
 | F21 | Lücke | **Eine veraltete Fassung (`stale`) erhält nur, wer schreiben darf. Ein geleerter Klartext leert auch die Fassung.** Konzept §2 überträgt Änderungen von außen für jeden Betrachter ins Markdown. | Die veraltete Fassung kann Text enthalten, der inzwischen aus dem Feld entfernt wurde. Wer heute nur lesen darf, hat kein Recht auf frühere Inhalte. Der Preis: Nur-Leser sehen nach einer Änderung von außen den Klartext ohne Formatierung, bis jemand mit Schreibrecht den Datensatz öffnet. |
 | F22 | Ergänzung | **`draft.bind` ohne Schreibrecht gilt nur für die erste Zuordnung (`N`).** | Sonst könnte jemand, der einen Datensatz vor langer Zeit angelegt hat und ihn nicht mehr ändern darf, dessen Formatierung ersetzen und ihm Bilder anhängen. |
 | F23 | Ergänzung | **Grenzen je Benutzer für Entwürfe und Bilder zu neuen Datensätzen.** | Für sie genügt das Recht, in der Host-Tabelle anzulegen. Ohne Grenze ließe sich damit die Datenbank füllen. |
 | F24 | Ergänzung | **Rollen werden nie ohne das Wächter-Plug-in ausgeliefert, und eine Dienstzeile gilt nur mit Eigentümer SYSTEM.** | Die Rollen geben Create. Ohne Wächter wäre das ein offener Schreibzugang zur Tabelle, und eine untergeschobene Zeile bliebe liegen, bis das Plug-in kommt (§7). |
+| F25 | Ergänzung | **Das Plug-in räumt bei jeder Anfrage die abgelaufenen Anfragen und Entwürfe des Aufrufers weg.** | Der Bulk-Delete-Job ist kein Teil der Lösung (F10) und noch nicht entschieden. So hängt das Aufräumen im Alltag nicht an ihm. |
 
 ## 14. Offene Punkte
 
 1. **E-Mail mit Bezug auf die Erwähnungszeile (M2).** Dafür muss `ayonto_text` Aktivitäten zulassen. Das erzeugt Beziehungen, die in die Lösungsquelle gehören und aus einem echten Export stammen sollten. Fassung 1 enthält sie nicht.
 2. **Auslöser der Zustellung (M2).** Ein asynchroner Schritt auf Create würde für jede Anfragezeile einen Systemauftrag erzeugen. Empfehlung: Schritt auf Update, gefiltert auf die Kanalstatus-Spalten.
-3. **Abstimmung mit dem Klartext-Kern (P1).** Er muss die Normalisierung aus §11 samt Prüfwerten übernehmen und das Schema `ayonto-image:` in seiner URL-Prüfung zulassen.
+3. **Abstimmung mit dem Klartext-Kern.** Die Hash-Regeln sind übernommen (§11). Offen sind zwei Punkte. Verändert Dataverse oder das Formular beim Speichern Leerraum am Textende, passt der Hash danach nicht mehr; das zeigt nur eine Umgebung (Prüfliste). Und das Schema `ayonto-image:` müssen die URL-Prüfung und der Editor zulassen.
 4. **Verwaltungsseite (M3).** Vorgesehene weitere Anfragearten: `settings.list`, `settings.remove`, `mention.history`, `cleanup.run`, `shares.revoke`. Sie sind noch nicht Teil des Vertrags.
-5. **Bulk-Delete-Job.** Anlegen und Löschen braucht einen festen Platz: in der Verwaltungsseite oder in der Anleitung.
+5. **Bulk-Delete-Job.** Ob es ihn gibt, entscheidet Marc; der M1-Plan schlägt vor, ohne Job auszukommen. Mit Job braucht Anlegen und Löschen einen festen Platz: in der Verwaltungsseite oder in der Anleitung. Ohne Job bleiben liegen: abgelaufene Zeilen von Benutzern, die nicht wiederkommen, sowie abgelaufene Bilder und Erwähnungen. Dann muss die Aktion „Aufräumen“ (M3) auch sie entfernen.
 6. **Nur in einer Zielumgebung prüfbar:** siehe [`ZIELUMGEBUNG-PRUEFLISTE.md`](ZIELUMGEBUNG-PRUEFLISTE.md).

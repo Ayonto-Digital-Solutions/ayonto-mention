@@ -332,7 +332,9 @@ privileges on those tables is unchanged.
 
 The plug-in that reads and writes `ayonto_text` is not here either, and neither
 is the recurring bulk-delete job that removes expired rows: a bulk-delete job is
-not a solution component and is set up in the environment.
+not a solution component and would be set up in the environment. Whether there
+is to be one is still open; the plug-in is to remove a caller's own expired rows
+either way.
 
 **The missing plug-in assembly is a packaging gate rather than missing code.** The
 server-side ingest is implemented and unit-tested in [`../server`](../server/README.md),

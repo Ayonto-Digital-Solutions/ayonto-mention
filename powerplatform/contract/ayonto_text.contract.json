@@ -1443,6 +1443,12 @@
       "description": "Most images one user may have for records that are not saved yet."
     },
     {
+      "name": "cleanupRowsPerRequest",
+      "value": 50,
+      "unit": "rows",
+      "description": "Most expired rows of the caller the plug-in removes while it handles one request."
+    },
+    {
       "name": "requestTtlMinutes",
       "value": 60,
       "unit": "minutes",
@@ -1721,40 +1727,71 @@
     "algorithm": "sha256",
     "encoding": "utf-8",
     "normalisation": [
-      "unicode-nfc",
       "line-endings-to-lf",
-      "strip-trailing-space-tab-lf"
+      "lone-surrogate-to-replacement-character",
+      "unicode-nfc"
     ],
+    "source": "testvectors/plain-text-hash.json",
     "vectors": [
       {
+        "name": "empty",
+        "note": "The empty text.",
         "text": "",
-        "note": "empty text",
         "normalised": "",
         "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       {
-        "text": "Hallo\r\nWelt\r\n",
-        "note": "Windows line endings and a trailing line break",
-        "normalised": "Hallo\nWelt",
-        "hash": "9e500d5283e6ecc4cc1c2eb778235c54b7899392ca6c6c49f6d073010ec9c9c9"
+        "name": "line-ends-lf",
+        "note": "Line ends as the editor holds them.",
+        "text": "Erste Zeile\nZweite Zeile\n",
+        "normalised": "Erste Zeile\nZweite Zeile\n",
+        "hash": "e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554"
       },
       {
-        "text": "Hallo\nWelt",
-        "note": "same text with Unix line endings",
-        "normalised": "Hallo\nWelt",
-        "hash": "9e500d5283e6ecc4cc1c2eb778235c54b7899392ca6c6c49f6d073010ec9c9c9"
+        "name": "line-ends-crlf",
+        "note": "Windows line ends give the same hash.",
+        "text": "Erste Zeile\r\nZweite Zeile\r\n",
+        "normalised": "Erste Zeile\nZweite Zeile\n",
+        "hash": "e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554"
       },
       {
-        "text": "Grüße  ",
-        "note": "decomposed umlaut and trailing spaces",
-        "normalised": "Grüße",
-        "hash": "f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074"
+        "name": "line-ends-cr",
+        "note": "Lone carriage returns give the same hash.",
+        "text": "Erste Zeile\rZweite Zeile\r",
+        "normalised": "Erste Zeile\nZweite Zeile\n",
+        "hash": "e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554"
       },
       {
-        "text": "Grüße",
-        "note": "same text, composed",
-        "normalised": "Grüße",
-        "hash": "f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074"
+        "name": "umlauts-composed",
+        "note": "Composed umlauts.",
+        "text": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
+        "normalised": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
+        "hash": "32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5"
+      },
+      {
+        "name": "umlauts-decomposed",
+        "note": "Decomposed umlauts give the same hash.",
+        "text": "Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel",
+        "normalised": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
+        "hash": "32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5"
+      },
+      {
+        "name": "trailing-blanks",
+        "note": "Blanks and line ends at the end are part of the text.",
+        "text": "a  \nb \n",
+        "normalised": "a  \nb \n",
+        "hash": "910fae13908320507297b2f20c8b2fc08e36d692e198daa66f59c136d5382815"
+      },
+      {
+        "name": "lone-high-surrogate",
+        "note": "A surrogate without its partner becomes U+FFFD.",
+        "codeUnits": [
+          97,
+          55357,
+          122
+        ],
+        "normalised": "a\ufffdz",
+        "hash": "e8fff752ac049add9f1a7b5b5265741e2b8272d42eca393d65097e5bff0b64e4"
       }
     ]
   }

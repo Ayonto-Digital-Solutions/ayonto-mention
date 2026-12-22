@@ -37,6 +37,16 @@ CONTRACT_PATH = Path(
     os.environ.get("TEXT_CONTRACT", ROOT / "powerplatform" / "contract" / "ayonto_text.contract.json")
 )
 DOCUMENT_PATH = Path(os.environ.get("TEXT_CONTRACT_DOCUMENT", ROOT / "docs" / "v2-data-contract.de.md"))
+#: The hash vectors of the plain text core, which control and server read in
+#: their own tests. The contract carries an excerpt of them under the same names.
+SHARED_HASH_VECTORS = Path(
+    os.environ.get("PLAIN_TEXT_HASH_VECTORS", ROOT / "testvectors" / "plain-text-hash.json")
+)
+
+#: The three steps before hashing, in their order. Stated here as well as in the
+#: contract: they are the plain text core's to decide, and a contract that
+#: listed other steps would be describing a hash nobody computes.
+HASH_NORMALISATION = ["line-endings-to-lf", "lone-surrogate-to-replacement-character", "unicode-nfc"]
 
 OPTION_BASE = 141440000
 #: What Dataverse allows, not what the contract happens to use.
@@ -90,13 +100,29 @@ def load_document() -> str:
 
 
 def normalise_plain_text(text: str) -> str:
-    text = unicodedata.normalize("NFC", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    return text.rstrip(" \t\n")
+    # A surrogate without its partner becomes U+FFFD. Written through UTF-16,
+    # which is where a surrogate means something.
+    text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    return unicodedata.normalize("NFC", text)
 
 
 def plain_hash(text: str) -> str:
     return hashlib.sha256(normalise_plain_text(text).encode("utf-8")).hexdigest()
+
+
+def vector_input(vector: dict) -> str:
+    """The text a hash vector starts from, given as text or as UTF-16 code units."""
+    if "codeUnits" in vector:
+        return "".join(chr(unit) for unit in vector["codeUnits"])
+    return vector["text"]
+
+
+def vector_input_as_written(vector: dict) -> str:
+    """How the document shows a vector's input."""
+    if "codeUnits" in vector:
+        return json.dumps(vector["codeUnits"])
+    return json.dumps(vector["text"], ensure_ascii=True)
 
 
 def event_id(namespace: str, name: str) -> str:
@@ -393,11 +419,19 @@ def internal_problems(contract: dict) -> list[str]:
             say(f"event id vector: {vector['name']} does not give {vector['eventId']}")
     if not identity["vectors"]:
         say("the event id has no check values")
+    if contract["plainHash"]["normalisation"] != HASH_NORMALISATION:
+        say("the plain hash is normalised in other steps than the plain text core's")
+    names = [vector["name"] for vector in contract["plainHash"]["vectors"]]
+    for name in sorted({name for name in names if names.count(name) > 1}):
+        say(f"plain hash vector {name!r} is there twice")
     for vector in contract["plainHash"]["vectors"]:
-        if vector["normalised"] != normalise_plain_text(vector["text"]):
-            say(f"plain hash vector {vector['note']!r}: the normalised text is wrong")
-        if vector["hash"] != plain_hash(vector["text"]):
-            say(f"plain hash vector {vector['note']!r}: the hash is wrong")
+        if ("text" in vector) == ("codeUnits" in vector):
+            say(f"plain hash vector {vector['name']!r}: needs either a text or code units")
+            continue
+        if vector["normalised"] != normalise_plain_text(vector_input(vector)):
+            say(f"plain hash vector {vector['name']!r}: the normalised text is wrong")
+        if vector["hash"] != plain_hash(vector_input(vector)):
+            say(f"plain hash vector {vector['name']!r}: the hash is wrong")
     if not contract["plainHash"]["vectors"]:
         say("the plain hash has no check values")
 
@@ -589,8 +623,11 @@ def document_problems(contract: dict, text: str) -> list[str]:
     )
     compare(
         "plainhash",
-        [[json.dumps(vector["text"], ensure_ascii=True), vector["hash"]] for vector in contract["plainHash"]["vectors"]],
-        lambda row: [first_code(row[0]), first_code(row[1])],
+        [
+            [vector["name"], vector_input_as_written(vector), vector["hash"]]
+            for vector in contract["plainHash"]["vectors"]
+        ],
+        lambda row: [first_code(row[0]), first_code(row[1]), first_code(row[2])],
     )
 
     for marker in blocks:
@@ -635,6 +672,66 @@ class TheContractIsConsistent(unittest.TestCase):
     def test_no_key_can_be_mistaken_for_one_of_another_row_kind(self) -> None:
         prefixes = [f.split("|", 1)[0] for kind in load_contract()["rowKinds"] for f in kind["keyFormats"]]
         self.assertEqual(len(prefixes), len(set(prefixes)))
+
+
+class TheHashIsThePlainTextCores(unittest.TestCase):
+    """The contract repeats the hash rules; the plain text core decides them."""
+
+    def setUp(self) -> None:
+        self.contract = load_contract()
+
+    def test_the_check_values_are_written_in_ascii(self) -> None:
+        # A combining character or a line end an editor changed unseen would
+        # still hash, just to something that no longer tests what its name says.
+        raw = CONTRACT_PATH.read_text(encoding="utf-8")
+        # The top-level entry, which is the last thing in the file. Request
+        # kinds name a result field the same way further up.
+        block = raw[raw.rindex('"plainHash": {') :]
+        self.assertIn('"vectors"', block)
+        self.assertTrue(block.isascii(), "the plainHash block holds characters that are not ASCII")
+
+    def test_the_check_values_cover_what_the_rules_are_about(self) -> None:
+        names = {vector["name"] for vector in self.contract["plainHash"]["vectors"]}
+        for needed in (
+            "empty",
+            "line-ends-crlf",
+            "line-ends-cr",
+            "umlauts-decomposed",
+            "trailing-blanks",
+            "lone-high-surrogate",
+        ):
+            self.assertIn(needed, names)
+
+    def test_blanks_at_the_end_are_part_of_the_text(self) -> None:
+        self.assertNotEqual(plain_hash("a"), plain_hash("a "))
+        self.assertNotEqual(plain_hash("a"), plain_hash("a\n"))
+
+    def test_the_check_values_are_the_shared_ones(self) -> None:
+        """Every vector here is a case of the shared file, and every case there hashes the same.
+
+        The shared file arrives with the plain text core. Until it is in the
+        tree there is nothing to compare with, and the test says so instead of
+        passing quietly.
+        """
+        if not SHARED_HASH_VECTORS.is_file():
+            self.skipTest(f"{SHARED_HASH_VECTORS.name} is not in this tree yet")
+
+        cases = json.loads(SHARED_HASH_VECTORS.read_text(encoding="utf-8"))["cases"]
+        shared = {case["name"]: case for case in cases}
+
+        for vector in self.contract["plainHash"]["vectors"]:
+            case = shared.get(vector["name"])
+            self.assertIsNotNone(case, f"{vector['name']} is no case of the shared file")
+            self.assertEqual(case.get("text"), vector.get("text"), vector["name"])
+            self.assertEqual(case.get("codeUnits"), vector.get("codeUnits"), vector["name"])
+            self.assertEqual(case["normalized"], vector["normalised"], vector["name"])
+            self.assertEqual(case["sha256"], vector["hash"], vector["name"])
+
+        # And the other way round: the rules as this file writes them give the
+        # shared file's answer for every case it has, not only for the excerpt.
+        for case in cases:
+            self.assertEqual(case["normalized"], normalise_plain_text(vector_input(case)), case["name"])
+            self.assertEqual(case["sha256"], plain_hash(vector_input(case)), case["name"])
 
 
 class EveryKindOfMistakeIsReported(unittest.TestCase):
@@ -775,6 +872,19 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.broken["plainHash"]["vectors"][1]["hash"] = "0" * 64
         self.assertReported(internal_problems(self.broken), "the hash is wrong")
         self.assertReported(document_problems(self.broken, self.document), "contract:plainhash")
+
+    def test_a_hash_that_drops_the_end_of_the_text_again(self) -> None:
+        self.broken["plainHash"]["normalisation"].append("strip-trailing-space-tab-lf")
+        self.assertReported(internal_problems(self.broken), "other steps than the plain text core's")
+
+    def test_a_check_value_whose_normalised_text_is_wrong(self) -> None:
+        vector = next(v for v in self.broken["plainHash"]["vectors"] if v["name"] == "trailing-blanks")
+        vector["normalised"] = vector["normalised"].rstrip()
+        self.assertReported(internal_problems(self.broken), "'trailing-blanks': the normalised text is wrong")
+
+    def test_a_check_value_with_two_inputs(self) -> None:
+        self.broken["plainHash"]["vectors"][0]["codeUnits"] = [97]
+        self.assertReported(internal_problems(self.broken), "needs either a text or code units")
 
     def test_a_document_that_lost_a_column(self) -> None:
         lines = [line for line in self.document.splitlines() if not line.startswith("| `ayonto_expireson` | Datum")]
