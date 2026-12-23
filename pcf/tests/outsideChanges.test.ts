@@ -537,6 +537,82 @@ describe("applyOutsideChange", () => {
         expect(result).toMatchObject({ markdown: "| a | b |\n| --- | --- |\n| **3** | *4* |", outcome: "carried" });
     });
 
+    it("says so whenever markup goes with the text that was typed over, on random lines", () => {
+        const marks = ["StrongEmphasis", "Emphasis", "Strikethrough", "Highlight", "InlineCode", "Link", "Autolink"];
+        const count = (markdown: string): number => {
+            let found = 0;
+            markdownParser.parse(markdown).iterate({
+                enter: ({ name }) => {
+                    found += marks.includes(name) ? 1 : 0;
+                },
+            });
+            return found;
+        };
+        const words = [
+            "eins", "zwei", "**drei**", "*vier*", "`fünf`", "~~sechs~~", "==sieben==", "**acht *neun* zehn**", "<name@example.com>",
+            "[www.example.com](https://www.example.com/)", "[Wort](https://example.com/a)", "[](https://example.com/b)", "a\\_b", "AT&amp;T",
+        ];
+        const next = seededRandom(47);
+        const some = (from: readonly string[]): string => from[Math.floor(next() * from.length)] ?? "";
+        const reached = { lost: 0, kept: 0 };
+
+        for (let run = 0; run < 3000; run++) {
+            const markdown = Array.from({ length: 3 + Math.floor(next() * 4) }, () => some(words)).join(" ");
+            const text = toPlainText(markdown);
+            const from = Math.floor(next() * text.length);
+            const to = from + Math.floor(next() * (text.length - from + 1));
+            const plainText = `${text.slice(0, from)}${some(["neu", "x y", "Ende", "7"])}${text.slice(to)}`;
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expectSoundResult(markdown, plainText, result);
+            // Text that was only removed leaves nothing to point at.
+            const removed = diffText(text, plainText).every((change) => change.insert === "");
+            const lost = count(result.markdown) < count(markdown) && !removed;
+            expect({ markdown, plainText, result: result.markdown, silent: lost && result.unformatted.length === 0 }).toEqual({
+                markdown,
+                plainText,
+                result: result.markdown,
+                silent: false,
+            });
+            reached[lost ? "lost" : "kept"]++;
+        }
+        expect(Math.min(reached.lost, reached.kept)).toBeGreaterThan(200);
+    }, LOOP_TIMEOUT_MS);
+
+    it("looks for addresses with steps in proportion to the length, however many links there are", () => {
+        // Counted, not timed: every sign looked at is put to a pattern.
+        const stepsFor = (markdown: string, plainText: string): number => {
+            let steps = 0;
+            const spy = jest.spyOn(RegExp.prototype, "test").mockImplementation(function (this: RegExp, text: string) {
+                steps++;
+                return this.exec(text) !== null;
+            });
+            try {
+                applyOutsideChange(markdown, plainText, STILL);
+            } finally {
+                spy.mockRestore();
+            }
+            return steps;
+        };
+
+        for (const [name, markdown, plainText] of [
+            // One address in the new line, and many links that look for theirs in it.
+            ["signs in front", (size: number) => "<ab:c> ".repeat(size), (size: number) => `x${".".repeat(8 * size)}ab:c`],
+            ["colons in front", (size: number) => "<a@b> ".repeat(size), (size: number) => `://${":".repeat(94)}a@b`.repeat(size / 10)],
+            // Many links typed over at once, next to signs that stay.
+            [
+                "signs that stay",
+                (size: number) => `x${".".repeat(4 * size)}${"<ab:c>".repeat(size / 2)}${".".repeat(4 * size)}x`,
+                (size: number) => `x${".".repeat(4 * size)}q${".".repeat(4 * size)}x`,
+            ],
+        ] as const) {
+            const once = stepsFor(markdown(200), plainText(200));
+            const twice = stepsFor(markdown(400), plainText(400));
+
+            expect({ name, growsInProportion: twice < 2.5 * once }).toEqual({ name, growsInProportion: true });
+        }
+    }, LOOP_TIMEOUT_MS);
+
     it("reports new text that took the place of a whole link", () => {
         const result = applyOutsideChange("Siehe <https://example.com/a>, **fett**.", "Siehe Neu, fett.", STILL);
 
@@ -1378,6 +1454,7 @@ describe("applyOutsideChange", () => {
             ["Siehe www.example.com.", "Siehe www.example.com–hier."],
             ["Siehe www.example.com.", "Siehe Web—www.example.com."],
             ["Siehe name@example.com.", "Siehe E-Mail:name@example.com."],
+            ["Siehe www.example.com.", "Siehe Web:www.example.com."],
             ["Siehe name@example.com.", "Siehe nome@example.com, name@example.com."],
             ["Siehe name@example.com.", "Siehe name@example.com—hier."],
         ] as const) {
@@ -1429,8 +1506,8 @@ describe("applyOutsideChange", () => {
         ];
         // What a reader takes for the address at a place of the text: all up to
         // the next blank or dash, without the signs that end a sentence. In
-        // running text a mail address holds no comma and no bracket, and a word
-        // with a colon in front of it is no part of it.
+        // running text a mail address holds no comma and no bracket. A word with
+        // a colon in front of an address is no part of it.
         const withoutSigns = (text: string): string => text.replace(/^[.,;:!?()]+|[.,;:!?()]+$/g, "");
         const read = (text: string, from: number, to: number, opens: string): string => {
             // "<nE-Mail:ame@example.com>" is no mail address: it opens all it shows.
@@ -1443,11 +1520,11 @@ describe("applyOutsideChange", () => {
             while (end < text.length && !stop.test(text.charAt(end))) {
                 end++;
             }
-            const whole = withoutSigns(text.slice(start, end));
-            const colon = whole.lastIndexOf(":");
-            const word = whole.slice(0, colon);
-            const isWord = isMail && colon !== -1 && !word.includes("://") && !/(?:mailto|https?)$/.test(word);
-            return isWord ? withoutSigns(whole.slice(colon + 1)) : whole;
+            const front = text.slice(start, from);
+            const colon = front.lastIndexOf(":");
+            const word = front.slice(0, colon);
+            const isWord = colon !== -1 && !word.includes("://") && !/(?:mailto|https?)$/i.test(word);
+            return withoutSigns(text.slice(isWord ? start + colon + 1 : start, end));
         };
         const next = seededRandom(33);
         const reached = { kept: 0, givenUp: 0 };

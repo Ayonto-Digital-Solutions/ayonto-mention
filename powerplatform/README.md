@@ -212,8 +212,10 @@ to know before the table is used.
   Switching off alone empties nothing. A run sent before the column is
   protected does not help either: it finds nothing to empty, and the next run
   starts 60 minutes after it at the earliest. Left alone, the control asks for
-  a run only when the last one began more than 24 hours ago, and only when
-  somebody opens a form with it. That a run has gone through shows in
+  a run only when the last one began at least 24 hours ago, and only when
+  somebody opens a form with it. These times are distances, measured in either
+  direction: a start that lies in the future, because a clock was wrong, counts
+  like one in the past (contract §8.1). That a run has gone through shows in
   `settings.read`: a `lastRunOn` later than the change, and `due` as false
   (contract §8.1).
 
@@ -223,10 +225,11 @@ to know before the table is used.
   after that: one more run, by hand or by the control. That is accepted. A
   draft holds what its owner wrote themselves, and it is theirs: no role of
   the solution reads another person's draft (contract §8.1, checklist 7.7).
-- **Clean-up that does not get through.** If the last finished run is older than
-  seven days, `settings.read` tells the administration so (`overdue`). The same
-  holds when no run has ever finished and the settings row of the column asked
-  about is older than seven days: a clean-up whose every call fails never
+- **Clean-up that does not get through.** If the last finished run ended
+  at least seven days ago, `settings.read` tells the administration so
+  (`overdue`). The same holds when no run has ever finished and the settings row
+  of the column asked about was created at least seven days ago, both again
+  measured in either direction: a clean-up whose every call fails never
   starts a run. In M1 nothing shows `overdue` on a page; read it by hand
   (recipe below). Then nothing clears away what has run out: expired requests
   and expired drafts stay as dead rows, and versions that went stale keep
@@ -361,8 +364,8 @@ await ayontoRequest(141440011, {});
 
 `running` means the run is not through: wait ten seconds and send again.
 `skipped` means no run was due because the last one began less than 60 minutes
-ago, or another call has just worked. `finished` means this call ended the run.
-A call that fails changed nothing.
+away, in either direction, or another call has just worked. `finished` means
+this call ended the run. A call that fails changed nothing.
 
 What else can come back:
 

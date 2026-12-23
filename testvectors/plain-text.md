@@ -125,6 +125,11 @@ reads as a mail address, and only `mailto:` may be missing from it:
 `[name@example.com](https://name@example.com/)` opens a page, and is
 `name@example.com (https://name@example.com/)`.
 
+The address itself is compared, and shown, as the Markdown writes it: with
+`&amp;` in the address and `&` in the text the address stands behind the text.
+Where an address stands in the text without any markup, the parser decides how
+far it reaches: in `https://example.com/a_` it ends before the `_`.
+
 The rule is the same for a link by reference. A text that is its address is not
 capitalized in a level 1 heading, like any address.
 
@@ -239,6 +244,13 @@ above.
 `result.joined` are positions in `result.plainText`, which has `\n` line ends
 as well — not in the value of the column, where that has `\r\n`.
 
+Formatting that is lost is always named. New text that took the place of markup
+is in `result.unformatted`, also when that markup shows nothing of itself, like
+the `**` of a bold word that was typed over together with the words around it.
+Where text was only removed, there is nothing left to point at. When all of the
+text is named and no markup is left in it, the outcome is `replaced`, with the
+reason `rewritten`.
+
 `rewritten` is only given for a result that was read back. A text that was
 written without being read back, because a limit ended the work on the way, has
 the reason `limit`.
@@ -259,9 +271,10 @@ An address goes on with letters, digits, the marks on them, and
 `/ _ - = % & # + ~ @`, read by code points. The signs that end a sentence, as
 `.`, `,`, `:`, `?` and `)`, belong to it only when one of those follows them. A
 blank, a quotation mark, an angle bracket, a `|` or a dash (`–`, `—`) ends it,
-and a mail address also a comma, a semicolon, a bracket or a word with a colon
-in front of it: `E-Mail:name@example.com` still shows `name@example.com`. What
-stood that way before the change stays.
+and so does a word with a colon in front of it: `E-Mail:name@example.com` still
+shows `name@example.com`, and `Web:www.example.com` shows `www.example.com`. A
+mail address also ends at a comma, a semicolon or a bracket. What stood that way
+before the change stays.
 
 A link that cannot stay one — its address was removed or changed into another,
 or half of the signs around it is gone — is the first to give up its

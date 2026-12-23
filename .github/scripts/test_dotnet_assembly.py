@@ -45,8 +45,16 @@ def assembly_bytes(
     culture: str = "",
     wide: bool = False,
     without_assembly: bool = False,
+    signature: bytes | None = None,
+    says_signed: bool | None = None,
 ) -> bytes:
-    """A PE file with the metadata of an assembly and nothing else. `key` is what `public_key` answers."""
+    """A PE file with the metadata of an assembly and nothing else. `key` is what `public_key` answers.
+
+    With a key it is signed, in so far as anything here looks at that: the flag is
+    set and there are bytes. `signature` and `says_signed` change the one or the other.
+    """
+    signature = (b"\x5a" * 128 if key else b"") if signature is None else signature
+    says_signed = bool(key) if says_signed is None else says_signed
     strings, blobs = bytearray(b"\0"), bytearray(b"\0")
 
     def text(value: str) -> int:
@@ -88,8 +96,11 @@ def assembly_bytes(
     metadata = root + heads + bodies
 
     base, raw = 0x2000, 0x200
-    cli = struct.pack("<IHHII", 72, 2, 5, base + 72, len(metadata)).ljust(72, b"\0")
-    section = cli + metadata
+    metadata += bytes(-len(metadata) % 4)
+    cli = struct.pack("<IHHII", 72, 2, 5, base + 72, len(metadata))
+    cli += struct.pack("<IIQ", 1 | (8 if says_signed else 0), 0, 0)
+    cli += struct.pack("<II", base + 72 + len(metadata) if signature else 0, len(signature))
+    section = cli.ljust(72, b"\0") + metadata + signature
     optional = struct.pack("<H", 0x10B).ljust(96 + 14 * 8, b"\0") + struct.pack("<II", base, 72) + bytes(8)
     header = b"MZ".ljust(0x3C, b"\0") + struct.pack("<I", 0x40)
     header += b"PE\0\0" + struct.pack("<HHIIIHH", 0x14C, 1, 0, 0, 0, len(optional), 0x2022) + optional
@@ -105,6 +116,22 @@ class WhatAnAssemblySaysAboutItself(unittest.TestCase):
 
     def test_an_assembly_nobody_signed(self) -> None:
         self.assertTrue(read_assembly(assembly_bytes()).full_name.endswith("PublicKeyToken=null"))
+
+    def test_whether_it_is_signed(self) -> None:
+        # The name is the same in every case: the token comes from the key alone.
+        key = public_key(KEY_PAIR.read_bytes())
+        for signed, content in (
+            (True, assembly_bytes(key=key)),
+            (True, assembly_bytes(key=key, signature=bytes(255) + b"\x01")),
+            (False, assembly_bytes(key=key, says_signed=False)),
+            (False, assembly_bytes(key=key, signature=bytes(256))),
+            (False, assembly_bytes(key=key, signature=b"")),
+            (False, assembly_bytes(key=key, signature=bytes(256), says_signed=False)),
+        ):
+            read = read_assembly(content)
+            self.assertIs(signed, read.signed)
+            self.assertIn(TOKEN, read.full_name)
+        self.assertFalse(read_assembly(assembly_bytes()).signed)
 
     def test_every_part_of_the_name(self) -> None:
         read = read_assembly(assembly_bytes(name="Somebody.Else", version=(2, 13, 4, 65535), culture="de"))
@@ -143,6 +170,9 @@ class WhatIsNoAssembly(unittest.TestCase):
 
     def test_a_module_without_an_assembly(self) -> None:
         self.refused(assembly_bytes(without_assembly=True), "it is a module without an assembly")
+
+    def test_a_signature_that_was_cut_off(self) -> None:
+        self.refused(assembly_bytes(key=public_key(KEY_PAIR.read_bytes()))[:-1], "it ends inside its signature")
 
     def test_a_file_that_was_cut_off_is_never_another_error(self) -> None:
         whole = assembly_bytes(key=public_key(KEY_PAIR.read_bytes()))

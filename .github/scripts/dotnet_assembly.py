@@ -6,8 +6,8 @@ the file beside that registration *is* that assembly, only the file can say. Any
 and nothing here executes or loads what it reads.
 
 Read is the metadata as ECMA-335 lays it out (partition II, chapters 22, 24 and
-25): the CLI header of the PE file, the streams, and of the tables the two that
-matter, TypeDef and Assembly. A table can only be found by the size of every one
+25): the CLI header of the PE file with what it says of the signature, the
+streams, and of the tables the two that matter, TypeDef and Assembly. A table can only be found by the size of every one
 before it, which is why all of them up to Assembly are described below.
 """
 
@@ -22,11 +22,21 @@ class NotAnAssembly(ValueError):
     """The bytes are no .NET assembly this file can read."""
 
 
+#: The bit of the CLI header that says the file is signed with a strong name.
+STRONG_NAME_SIGNED = 0x8
+
+
 class Assembly(NamedTuple):
     #: As Dataverse and the packer write it: name, version, culture, token.
     full_name: str
     #: Namespace and name of every type that is not nested.
     types: frozenset[str]
+    #: Whether it carries a strong-name signature. The token in the name does not
+    #: say so: it comes from the public key alone, and an assembly whose signing
+    #: was put off has the key, the token and room for a signature nobody wrote.
+    #: The signature is not verified. That would take the hash over the file and
+    #: the key, and what is looked for here is a build that did not sign.
+    signed: bool
 
 
 #: A column of a table is a number of bytes, an index into a heap ("S" strings,
@@ -82,8 +92,8 @@ def number(content: bytes, offset: int, size: int) -> int:
     return int.from_bytes(content[offset : offset + size], "little")
 
 
-def metadata_of(content: bytes) -> bytes:
-    """The metadata of a PE file with a CLI header."""
+def metadata_of(content: bytes) -> tuple[bytes, bool]:
+    """The metadata of a PE file with a CLI header, and whether it carries a signature."""
     header = number(content, 0x3C, 4) if content[:2] == b"MZ" else -1
     if header < 0 or content[header : header + 4] != b"PE\0\0":
         raise NotAnAssembly("it is no PE file")
@@ -105,7 +115,15 @@ def metadata_of(content: bytes) -> bytes:
         raise NotAnAssembly("it has no CLI header")
     cli = place(cli)
     start, size = place(number(content, cli + 8, 4)), number(content, cli + 12, 4)
-    return content[start : start + size]
+    # The flag alone is not enough: a compiler asked to sign with the public half
+    # of a key sets it and leaves the bytes of the signature at zero.
+    signed, length = bool(number(content, cli + 16, 4) & STRONG_NAME_SIGNED), number(content, cli + 36, 4)
+    if signed and length:
+        signature = place(number(content, cli + 32, 4))
+        if signature + length > len(content):
+            raise NotAnAssembly("it ends inside its signature")
+        signed = any(content[signature : signature + length])
+    return content[start : start + size], signed and length > 0
 
 
 def streams_of(metadata: bytes) -> dict[str, bytes]:
@@ -162,7 +180,8 @@ def blob(heap: bytes, at: int) -> bytes:
 def read_assembly(content: bytes) -> Assembly:
     """The full name and the types of an assembly, or `NotAnAssembly`."""
     try:
-        streams = streams_of(metadata_of(content))
+        metadata, signed = metadata_of(content)
+        streams = streams_of(metadata)
         rows, strings = rows_of(streams["#~"]), streams["#Strings"]
 
         def text(at: int) -> str:
@@ -183,6 +202,7 @@ def read_assembly(content: bytes) -> Assembly:
             f"{text(name)}, Version={'.'.join(map(str, version))}, "
             f"Culture={text(culture) or 'neutral'}, PublicKeyToken={token}",
             types,
+            signed,
         )
     except NotAnAssembly:
         raise

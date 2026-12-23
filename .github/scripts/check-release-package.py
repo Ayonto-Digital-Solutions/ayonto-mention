@@ -532,6 +532,14 @@ SDK_MESSAGE_IDS = {
     "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
 }
 
+#: What the registration of the assembly holds besides names and identifiers, as
+#: `check-solution-source.py` has it for the source; a test holds the two
+#: together. Isolation mode 2 is the sandbox, source type 0 the database.
+ASSEMBLY_ATTRIBUTES = frozenset({"FullName", "PluginAssemblyId", "CustomizationLevel"})
+ASSEMBLY_VALUES = {"IsolationMode": "2", "SourceType": "0", "IntroducedVersion": "1.0"}
+TYPE_ATTRIBUTES = frozenset({"AssemblyQualifiedName", "PluginTypeId", "Name"})
+IDENTIFIER = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
 #: What a packaged step consists of. A step is read like a role: what is not
 #: listed here is refused, because nobody has looked at what it does to the guard.
 #:
@@ -1300,6 +1308,29 @@ def held_back_on_purpose(contract: dict | None = None) -> str | None:
     )
 
 
+def unread_in_assembly(assembly: ElementTree.Element) -> str | None:
+    """What the registration of the assembly carries that is not what this solution registers.
+
+    A list of what may be there, like the one for a step. The isolation mode is
+    the reason for it: with another one the code would ask to run outside the
+    sandbox, and nothing else in the package would look any different.
+    """
+    if set(assembly.attrib) != ASSEMBLY_ATTRIBUTES:
+        return f"the assembly carries the attributes {sorted(assembly.attrib)}, expected {sorted(ASSEMBLY_ATTRIBUTES)}"
+    if assembly.get("CustomizationLevel") != "1":
+        return f"the assembly has {assembly.get('CustomizationLevel')!r} as its CustomizationLevel, expected '1'"
+    tags, expected = sorted(child.tag for child in assembly), sorted({*ASSEMBLY_VALUES, "FileName", "PluginTypes"})
+    if tags != expected:
+        return f"the assembly carries the elements {tags}, expected each of {expected} once"
+    for child in assembly:
+        if child.attrib or (len(child) > 0 and child.tag != "PluginTypes"):
+            return f"the assembly carries something inside <{child.tag}>, where only a value is read"
+        value = (child.text or "").strip()
+        if child.tag in ASSEMBLY_VALUES and value != ASSEMBLY_VALUES[child.tag]:
+            return f"the assembly has {value!r} as its {child.tag}, expected {ASSEMBLY_VALUES[child.tag]!r}"
+    return None
+
+
 def unread_in_step(step: ElementTree.Element) -> str | None:
     """What a packaged step carries, or lacks, that the reader below would pass over."""
     if set(step.attrib) != STEP_ATTRIBUTES:
@@ -1424,6 +1455,9 @@ def read_text_plugin(
             f"the assembly is registered as {full_name!r}, expected {registered!r} — under another "
             "version or token it is another assembly, and an update leaves the old one beside it"
         )
+    unread = unread_in_assembly(assembly)
+    if unread:
+        raise wrong(unread)
     file_name = (assembly.findtext("FileName") or "").strip().lstrip("/")
     lowered = file_name.lower()
     if not lowered.startswith("pluginassemblies/") or not lowered.endswith(".dll") or file_name not in names:
@@ -1435,7 +1469,31 @@ def read_text_plugin(
             "one type handles every step, and a type nobody named is a handler nobody reviewed"
         )
 
-    type_id = next(assembly.iter("PluginType")).get("PluginTypeId", "").strip("{}").lower()
+    declared_type = next(assembly.iter("PluginType"))
+    if set(declared_type.attrib) != TYPE_ATTRIBUTES or [child.tag for child in declared_type] != ["FriendlyName"]:
+        raise wrong(
+            f"the plug-in type carries {sorted(declared_type.attrib)} and {[child.tag for child in declared_type]}, "
+            f"expected {sorted(TYPE_ATTRIBUTES)} and ['FriendlyName']"
+        )
+    qualified_type = declared_type.get("AssemblyQualifiedName", "")
+    if qualified_type != f"{type_name}, {registered}":
+        raise wrong(f"the plug-in type is {qualified_type!r}, expected {f'{type_name}, {registered}'!r}")
+
+    # Whatever has an identifier here has its own: an import tells components
+    # apart by nothing else.
+    identified: dict[str, str] = {}
+
+    def identifier_of(element: ElementTree.Element, attribute: str, what: str) -> str:
+        identifier = element.get(attribute, "").strip("{}").lower()
+        if IDENTIFIER.fullmatch(identifier) is None:
+            raise wrong(f"{what} has no identifier: {attribute} is {element.get(attribute, '')!r}")
+        if identifier in identified:
+            raise wrong(f"{what} has the identifier {identifier}, and so has {identified[identifier]}")
+        identified[identifier] = what
+        return identifier
+
+    identifier_of(assembly, "PluginAssemblyId", "the assembly")
+    type_id = identifier_of(declared_type, "PluginTypeId", "the plug-in type")
 
     by_identifier = {identifier.lower(): message for message, identifier in SDK_MESSAGE_IDS.items()}
     components = {(PLUGIN_ASSEMBLY_COMPONENT_TYPE, full_name)}
@@ -1461,9 +1519,7 @@ def read_text_plugin(
                 f"the step {called!r} names {type_name!r} and points to the type {handler_id!r}, "
                 f"which is not the one the assembly declares ({type_id!r})"
             )
-        identifier = step.get("SdkMessageProcessingStepId", "").strip("{}").lower()
-        if not identifier:
-            raise wrong(f"the step {called!r} has no identifier")
+        identifier = identifier_of(step, "SdkMessageProcessingStepId", f"the step {called!r}")
         entity = (step.findtext("PrimaryEntity") or "").strip().lower()
         if entity != table:
             raise wrong(f"the step {called!r} is registered on {entity!r}, expected {table!r}")
@@ -1519,8 +1575,8 @@ def check_text_assembly(content: bytes, contract: dict | None = None) -> None:
 
     The registration is generated from the contract, the assembly comes out of a
     build, and an import takes both as they are. An assembly under another name is
-    refused by Dataverse. One without the type is not a guard but an error on
-    every write.
+    refused by Dataverse, and so is one that has the key in its name and was never
+    signed. One without the type is not a guard but an error on every write.
     """
     contract = read_text_contract() if contract is None else contract
     registered, type_name = registered_name(contract), contract["plugin"]["type"]
@@ -1531,6 +1587,11 @@ def check_text_assembly(content: bytes, contract: dict | None = None) -> None:
     if assembly.full_name != registered:
         raise PackageError(
             f"the assembly file of the plug-in is {assembly.full_name!r}, and the package registers {registered!r}"
+        )
+    if not assembly.signed:
+        raise PackageError(
+            f"the assembly file of the plug-in is {assembly.full_name!r} by its key and carries no signature — "
+            "it was built with delayed or public signing, and Dataverse takes a signed assembly only"
         )
     if type_name not in assembly.types:
         raise PackageError(
