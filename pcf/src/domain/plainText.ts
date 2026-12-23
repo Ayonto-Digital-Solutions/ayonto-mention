@@ -456,7 +456,17 @@ class Plan {
         return true;
     }
 
+    /**
+     * Notes that a piece of Markdown is replaced.
+     *
+     * One that ends in front of its start is an error in the rules, and thrown
+     * as one: it would take a wrong stretch of text out of the column, or be
+     * dropped in silence.
+     */
     public replace(from: number, to: number, text: string, spelling = false): void {
+        if (from > to) {
+            throw new Error(`A replacement runs backwards, from ${from} to ${to}.`);
+        }
         if (from < to || text !== "") {
             this.replacements.push({ from, to, text, spelling });
         }
@@ -564,7 +574,10 @@ function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
     }
 
     const content = plan.source.slice(open.to, close.from);
-    const url = node.getChild("URL");
+    // The destination stands behind the text. The parser makes a node of the
+    // same name for an address inside the text, and that one is text:
+    // "[www.example.org](https://example.com/)" points to example.com.
+    const url = node.getChildren("URL").find((child) => child.from >= close.to) ?? null;
     const inline = marks.length > 2;
 
     if (inline && url !== null) {

@@ -14,7 +14,7 @@ import {
 import type { MarkdownReading, PlainTextProjection } from "../src/domain/plainText";
 import { diffText } from "../src/domain/textDiff";
 import type { TextChange } from "../src/domain/textDiff";
-import { LOOP_TIMEOUT_MS, randomEdit, randomMarkdown, seededRandom } from "./support/randomText";
+import { LINK_DEFINITION, LOOP_TIMEOUT_MS, randomEdit, randomLink, randomMarkdown, seededRandom } from "./support/randomText";
 import { outsideChangeVectors } from "./support/testVectors";
 
 /**
@@ -1182,6 +1182,63 @@ describe("applyOutsideChange", () => {
         const result = applyOutsideChange("- Einkauf\n\n  [ ] Milch\n\n  [x] Brot", "• Einkauf\n\n  ☑ Milch\n\n  ☐ Brot");
 
         expect(result).toMatchObject({ markdown: "- Einkauf\n\n  [x] Milch\n\n  [ ] Brot", outcome: "carried" });
+    });
+
+    it("keeps a link when the text around it or its address changes, whatever stands in its text", () => {
+        const next = seededRandom(32);
+        const kinds = [0, 0, 0];
+
+        for (let run = 0; run < 2000; run++) {
+            const link = randomLink(next);
+            const definition = `\n\n${LINK_DEFINITION}`;
+            const markdown = `Vor ${link.markdown} nach.${definition}`;
+            const plainText = `Vor ${link.shown} nach.${definition}`;
+            const kind = Math.floor(next() * 3);
+            let changed = [markdown, plainText];
+
+            if (kind === 0) {
+                changed = [markdown, plainText].map((text) => `Neu: ${text}`);
+            } else if (kind === 1) {
+                changed = [markdown, plainText].map((text) => text.replace(` nach.${definition}`, ` nach. Danke.${definition}`));
+            } else if (link.addressFrom !== -1 && !link.shownOnce) {
+                // One more sign at the end of the address the link points to.
+                const inMarkdown = "Vor ".length + link.addressFrom + link.address.length;
+                const inPlainText = "Vor ".length + link.shown.length - 1;
+                changed = [
+                    `${markdown.slice(0, inMarkdown)}7${markdown.slice(inMarkdown)}`,
+                    `${plainText.slice(0, inPlainText)}7${plainText.slice(inPlainText)}`,
+                ];
+            } else {
+                continue;
+            }
+            const result = applyOutsideChange(markdown, changed[1] ?? "", STILL);
+
+            expect({ from: markdown, to: result.markdown, outcome: result.outcome }).toEqual({
+                from: markdown,
+                to: changed[0],
+                outcome: "carried",
+            });
+            kinds[kind] = (kinds[kind] ?? 0) + 1;
+        }
+        expect(Math.min(...kinds)).toBeGreaterThan(300);
+    }, LOOP_TIMEOUT_MS);
+
+    it("never lets a link show another address than the one it points to", () => {
+        // Shown once because the text is the address: typed over in the column,
+        // the new address must not end up as the text of a link to the old one.
+        for (const [address, other] of [
+            ["https://example.com/a", "https://example.com/b"],
+            ["www.example.org", "www.example.net"],
+            ["mailto:name@example.com", "mailto:nome@example.com"],
+        ] as const) {
+            const markdown = `Siehe [${address}](${address}).`;
+            const plainText = `Siehe ${other}.`;
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expect(toPlainText(markdown)).toBe(`Siehe ${address}.`);
+            expect(result.markdown).toBe(plainText);
+            expect(result.outcome).toBe("replaced");
+        }
     });
 
     it("lands on the plain text whatever was done to it, on random documents", () => {

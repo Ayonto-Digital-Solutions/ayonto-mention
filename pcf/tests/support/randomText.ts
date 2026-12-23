@@ -77,6 +77,12 @@ const BLOCKS: readonly string[] = [
     "R&D; Tom & Jerry &unbekannt; `&nbsp;` \\&amp;",
     "Zeile\r\nmit Wagenrücklauf\rund ohne",
     "Steuer\u0001zeichen\u000b und \ufffe und \uffff",
+    // Addresses in the text of a link, where the parser makes the same node of
+    // them as of the address the link points to.
+    '[Info auf www.example.org lesen](https://example.com/) und [name@example.com](https://example.com/ "www.example.net")',
+    "> [www.example.org\n> und mehr](https://example.com/)",
+    "![www.example.org](a.png) [![www.example.net](b.png) www.example.org](https://example.com/)",
+    "[https://example.com/a](https://example.com/a), [Info www.example.org][ref] und [Info www.example.org]()",
 ];
 
 /** Pieces an edit puts in: words, and everything that could be read as markup. */
@@ -134,6 +140,86 @@ export function randomMarkdown(next: () => number): string {
         blocks.push(pick(next, BLOCKS));
     }
     return blocks.join(next() < 0.8 ? "\n\n" : "\n");
+}
+
+/** What may stand in the text of a link: as Markdown, and as the plain text shows it. */
+const LINK_TEXT_PIECES: readonly (readonly [markdown: string, shown: string])[] = [
+    ["Wort", "Wort"],
+    ["Straße", "Straße"],
+    ["😀", "😀"],
+    ["www.example.org", "www.example.org"],
+    ["(www.example.org)", "(www.example.org)"],
+    ["https://example.net/a", "https://example.net/a"],
+    ["https://example.org/a_b_c?d=1&e=2", "https://example.org/a_b_c?d=1&e=2"],
+    ["<https://example.org/x>", "https://example.org/x"],
+    ["name@example.com", "name@example.com"],
+    ["mailto:name@example.com", "mailto:name@example.com"],
+    ["(Klammer)", "(Klammer)"],
+    ["\\[eckig\\]", "[eckig]"],
+    ["**fett**", "fett"],
+    ["**www.example.org**", "www.example.org"],
+    ["*kursiv*", "kursiv"],
+    ["~~weg~~", "weg"],
+    ["==markiert==", "markiert"],
+    ["`code]`", "code]"],
+    ["![Logo www.example.net](www.example.org)", "[Bild: Logo www.example.net]"],
+    ["AT&amp;T", "AT&T"],
+    ["&lt;tag&gt;", "‹tag›"],
+    ["&#65;", "A"],
+    ["&copy;", "＆copy;"],
+    ["a < b", "a ‹ b"],
+];
+
+/** What may stand behind the text of a link, and the address in it. */
+const LINK_DESTINATIONS: readonly (readonly [markdown: string, address: string])[] = [
+    ["(https://example.com/)", "https://example.com/"],
+    ["(https://example.net/a)", "https://example.net/a"],
+    ["(https://example.com/a(b))", "https://example.com/a(b)"],
+    ["(<https://example.com/a b>)", "https://example.com/a b"],
+    ["(mailto:name@example.com)", "mailto:name@example.com"],
+    ["(www.example.org)", "www.example.org"],
+    ['(https://example.com/ "www.example.net")', "https://example.com/"],
+    ["(\nhttps://example.com/\n'Titel')", "https://example.com/"],
+    ["[r]", "https://example.com/r"],
+    ["()", ""],
+];
+
+/** The definition the links by reference need, wherever in the document it stands. */
+export const LINK_DEFINITION = "[r]: https://example.com/r";
+
+export interface RandomLink {
+    readonly markdown: string;
+    /** Where its address starts in the Markdown, or -1 for a link by reference and one without an address. */
+    readonly addressFrom: number;
+    readonly address: string;
+    /** What the plain text shows for it, written down piece by piece and not derived from the Markdown. */
+    readonly shown: string;
+    /** True when the link's text is its address, which is shown once then. */
+    readonly shownOnce: boolean;
+}
+
+/** A link with one to four pieces of text, addresses and markup among them. */
+export function randomLink(next: () => number): RandomLink {
+    const count = 1 + Math.floor(next() * 4);
+    let text = "";
+    let shownText = "";
+    for (let index = 0; index < count; index++) {
+        const [markdown, shown] = LINK_TEXT_PIECES[Math.floor(next() * LINK_TEXT_PIECES.length)] ?? ["", ""];
+        const between = index === 0 ? "" : next() < 0.1 ? "\n" : " ";
+        text += between + markdown;
+        shownText += between + shown;
+    }
+    const [destination, address] = LINK_DESTINATIONS[Math.floor(next() * LINK_DESTINATIONS.length)] ?? ["", ""];
+    const behindText = `[${text}]`.length;
+    const shownOnce = text === address;
+    const shownAddress = address === "" || shownOnce ? "" : ` (${address})`;
+    return {
+        markdown: `[${text}]${destination}`,
+        addressFrom: destination.startsWith("(") && address !== "" ? behindText + destination.indexOf(address) : -1,
+        address,
+        shown: shownText + shownAddress,
+        shownOnce,
+    };
 }
 
 /** The text with one to three insertions, deletions or replacements at random places. */

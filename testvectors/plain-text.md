@@ -259,11 +259,10 @@ made the same way, and a reader should know which is which:
   references, characters XML does not allow, carriage returns, footnotes in
   lists and quotes, tables and code inside quotes and lists, lines that join a
   block or go from a block of one kind into one of another, line ends inside
-  tables and code, an address on the line below its link, the capital of a
-  character reference in a level 1 heading, and the `reason` and `joined` of
-  every older case — were written from
-  the rules, positions counted by hand, and then compared with the
-  implementation. A few nested cases were looked at in the implementation's
+  tables and code, an address on the line below its link, links with an address
+  in their text, the capital of a character reference in a level 1 heading, and
+  the `reason` and `joined` of every older case — were written from the rules,
+  positions counted by hand, and then compared with the implementation. A few nested cases were looked at in the implementation's
   output first and then worked through by hand.
 - **`segments`** are recorded output throughout. Nobody works out thirty
   offsets by hand; they are read for plausibility and pinned so that a change

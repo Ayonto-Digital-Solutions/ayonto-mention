@@ -1028,6 +1028,78 @@
         "unformatted": [],
         "joined": []
       }
+    },
+    {
+      "name": "link-with-an-address-in-its-text-stays",
+      "note": "Text added behind a link that has an address in its text. The link stays as it is.",
+      "markdown": "Siehe [Info auf www.example.org lesen](https://example.com/).",
+      "plainText": "Siehe Info auf www.example.org lesen (https://example.com/). Danke.",
+      "result": {
+        "markdown": "Siehe [Info auf www.example.org lesen](https://example.com/). Danke.",
+        "plainText": "Siehe Info auf www.example.org lesen (https://example.com/). Danke.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "words-next-to-an-address-in-a-link-edited",
+      "note": "A word between two addresses in the text of a link changed.",
+      "markdown": "[name@example.com und www.example.org](https://example.com/)",
+      "plainText": "name@example.com oder www.example.org (https://example.com/)",
+      "result": {
+        "markdown": "[name@example.com oder www.example.org](https://example.com/)",
+        "plainText": "name@example.com oder www.example.org (https://example.com/)",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-the-text-of-a-link-edited",
+      "note": "The address in the text of a link changed. The one it points to does not.",
+      "markdown": "Siehe [www.example.org](https://example.com/ziel).",
+      "plainText": "Siehe www.example.net (https://example.com/ziel).",
+      "result": {
+        "markdown": "Siehe [www.example.net](https://example.com/ziel).",
+        "plainText": "Siehe www.example.net (https://example.com/ziel).",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-behind-an-address-edited",
+      "note": "The address a link points to changed. The one in its text does not.",
+      "markdown": "Siehe [www.example.org](https://example.com/ziel).",
+      "plainText": "Siehe www.example.org (https://example.com/neu).",
+      "result": {
+        "markdown": "Siehe [www.example.org](https://example.com/neu).",
+        "plainText": "Siehe www.example.org (https://example.com/neu).",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-that-is-its-own-text-edited",
+      "note": "A link whose text is its address shows it once. Another address in its place must not become the text of a link that still points to the old one: the paragraph takes the text.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [https://example.com/a](https://example.com/a).",
+      "plainText": "Vorab wichtig.\n\nSiehe https://example.com/b.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe https://example.com/b.",
+        "plainText": "Vorab wichtig.\n\nSiehe https://example.com/b.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [16, 44]
+        ],
+        "joined": []
+      }
     }
   ]
 }

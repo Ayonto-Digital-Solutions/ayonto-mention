@@ -978,6 +978,97 @@
       "rule": "link",
       "markdown": "[a](\nhttps://example.com) b",
       "plainText": "a (https://example.com) b"
+    },
+    {
+      "name": "link-with-an-address-in-its-text",
+      "rule": "link",
+      "markdown": "[Info auf www.example.org lesen](https://example.com/)",
+      "plainText": "Info auf www.example.org lesen (https://example.com/)",
+      "segments": [
+        ["mark", 0, 0, 0, 1],
+        ["text", 0, 30, 1, 31],
+        ["mark", 30, 32, 31, 33],
+        ["text", 32, 52, 33, 53],
+        ["mark", 52, 53, 53, 54]
+      ]
+    },
+    {
+      "name": "link-with-two-addresses-in-its-text",
+      "rule": "link",
+      "markdown": "[name@example.com und www.example.org](https://example.com/)",
+      "plainText": "name@example.com und www.example.org (https://example.com/)"
+    },
+    {
+      "name": "link-text-is-another-address",
+      "rule": "link",
+      "markdown": "[www.example.org](https://example.com/ziel)",
+      "plainText": "www.example.org (https://example.com/ziel)"
+    },
+    {
+      "name": "link-text-is-nearly-its-address",
+      "rule": "link",
+      "markdown": "[www.example.com](https://www.example.com/)",
+      "plainText": "www.example.com (https://www.example.com/)"
+    },
+    {
+      "name": "link-text-is-the-mail-address-it-writes-to",
+      "rule": "link",
+      "markdown": "[name@example.com](mailto:name@example.com)",
+      "plainText": "name@example.com (mailto:name@example.com)"
+    },
+    {
+      "name": "link-with-an-address-in-its-text-and-none-behind-it",
+      "rule": "link",
+      "markdown": "[Info www.example.org]()",
+      "plainText": "Info www.example.org"
+    },
+    {
+      "name": "link-with-an-address-in-its-text-and-its-title",
+      "rule": "link",
+      "markdown": "[www.example.org](https://example.com/ \"www.example.net\")",
+      "plainText": "www.example.org (https://example.com/)"
+    },
+    {
+      "name": "link-with-an-address-in-its-text-over-two-lines",
+      "rule": "link",
+      "markdown": "> [a www.example.org\n> b](https://example.com/)",
+      "plainText": "│ a www.example.org\n│ b (https://example.com/)"
+    },
+    {
+      "name": "link-with-an-image-and-an-address-in-its-text",
+      "rule": "link",
+      "markdown": "[![www.example.org](a.png) www.example.net](https://example.com/)",
+      "plainText": "[Bild: www.example.org] www.example.net (https://example.com/)"
+    },
+    {
+      "name": "link-reference-with-an-address-in-its-text",
+      "rule": "link",
+      "markdown": "[Info www.example.org][r]\n\n[r]: https://example.com/",
+      "plainText": "Info www.example.org (https://example.com/)\n\n[r]: https://example.com/"
+    },
+    {
+      "name": "heading-1-link-with-an-address-in-its-text",
+      "rule": "heading",
+      "markdown": "# [Info www.example.org](https://example.com/x)",
+      "plainText": "INFO www.example.org (https://example.com/x)"
+    },
+    {
+      "name": "table-link-with-an-address-in-its-text",
+      "rule": "table",
+      "markdown": "| [www.example.org](https://example.com/) | b |\n|---|---|",
+      "plainText": "www.example.org (https://example.com/)\tb"
+    },
+    {
+      "name": "image-with-an-address-in-its-alternative-text",
+      "rule": "image",
+      "markdown": "![www.example.org](https://example.com/a.png)",
+      "plainText": "[Bild: www.example.org]"
+    },
+    {
+      "name": "footnote-link-with-an-address-in-its-text",
+      "rule": "footnote",
+      "markdown": "Satz[^1].\n\n[^1]: Siehe [www.example.org](https://example.com/).",
+      "plainText": "Satz[1].\n\n[1] Siehe www.example.org (https://example.com/)."
     }
   ]
 }
