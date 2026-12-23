@@ -608,7 +608,9 @@ for all 130 scenarios, not only for the ones that run here.
   write, in each way a row can have changed since it was read: written or deleted
   before a write that names a row version, created before a create under the key
   the request found free. The code has to be the same every time, and nothing of
-  the request may be left behind.
+  the request may be left behind. The one scenario with this fault that runs here
+  changes and deletes rows but creates none; the race for a free key is shown in
+  `TextConcurrencyTests`.
 - `after` is complete for rows. Of a row it names, the named columns are compared;
   every row it does not name must be untouched, not removed, and no row may have
   come. For a rejection the runner additionally holds what was written against
