@@ -27,6 +27,7 @@ import {
     exception,
     input,
     loadedField,
+    makeField,
     rejected,
     useBench,
 } from "./support/harness";
@@ -919,7 +920,7 @@ describe("a commit that took effect although nobody heard of it", () => {
     it.each([
         ["the form reads the field again and finds the newer version", (field: FieldUnderTest) => field.controller.opened(input())],
         ["the form is loaded anew", (field: FieldUnderTest) => field.controller.load(input())],
-    ] as const)("is not remembered any longer once %s", async (_when, again) => {
+    ] as const)("is what the field goes on from once %s: what it was based on before is not its own any more", async (_when, again) => {
         const on = bench();
         const field = await fieldWithDraft(on);
         await commitUnheardOf(on, field);
@@ -927,11 +928,11 @@ describe("a commit that took effect although nobody heard of it", () => {
         await again(field);
         expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: FIRST, hints: [] });
 
-        // The same Markdown as a still newer version is somebody's who formatted the field so, not the session's.
-        const kinds = await formatOn(on, field, versionRead(FIRST, { version: 7, actorUserId: OTHER_USER }));
+        // The Markdown of the version 5 as a still newer version: somebody else went back to it.
+        const kinds = await formatOn(on, field, versionRead(STORED_MARKDOWN, { version: 7, actorUserId: OTHER_USER }));
 
         expect(kinds).toEqual(["draft.save", "draft.commit", "field.read"]);
-        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: FIRST });
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN });
         expect(tableHints(field)).toEqual([{ kind: "otherVersion" }]);
         // The answers that were not asked for are not left over for the checks at the end.
         await changeAndWait(on, field, SECOND);
@@ -1019,7 +1020,7 @@ describe("a commit that took effect although nobody heard of it", () => {
         expect(tableHints(field)).toEqual([{ kind: "otherVersion" }]);
     });
 
-    it("is not remembered when the commit was refused: a code says that it did nothing", async () => {
+    it("is the session's own also when its commit was refused: somebody else's reading can have caught it up", async () => {
         const on = bench();
         const field = await fieldWithDraft(on);
         on.api.answer("draft.commit", rejected("COMMIT_DENIED"));
@@ -1029,9 +1030,134 @@ describe("a commit that took effect although nobody heard of it", () => {
 
         const kinds = await formatOn(on, field, versionRead(FIRST, { version: 6, actorUserId: OTHER_USER }));
 
-        expect(kinds).toEqual(["draft.save", "draft.commit", "field.read"]);
-        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: FIRST });
-        expect(tableHints(field)).toEqual([{ kind: "otherVersion" }]);
-        await changeAndWait(on, field, SECOND);
+        expect(kinds).toEqual(["draft.save", "draft.commit", "field.read", "draft.save", "draft.commit"]);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: SECOND, hints: [] });
+    });
+});
+
+describe("a newer version in which nobody changed anything", () => {
+    const bench = useBench();
+    const FORMATTED = "*Hallo* **Welt**";
+    const CONFLICT = ["draft.save", "draft.commit", "field.read"];
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    /** The user formats the text, and the commit finds a version above the one the draft is based on. */
+    async function formatOver(on: Bench, field: FieldUnderTest, reading: FakeAnswer, markdown = FORMATTED): Promise<string[]> {
+        on.api
+            .answerAlways("draft.save", draftSaved(true))
+            .answer("draft.commit", rejected("VERSION_CONFLICT"))
+            .answer("field.read", reading)
+            .answer("draft.commit", committed(7));
+        return changeAndWait(on, field, markdown);
+    }
+
+    function expectKept(on: Bench, field: FieldUnderTest, kinds: readonly string[]): void {
+        expect(kinds).toEqual([...CONFLICT, "draft.save", "draft.commit"]);
+        expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.version]: 6 });
+        expect(field.controller.snapshot).toMatchObject({ markdown: FORMATTED, hints: [], commitPending: false });
+        expect(field.snapshots.flatMap((snapshot) => snapshot.hints).filter((hint) => hint.kind === "otherVersion")).toEqual([]);
+    }
+
+    it("leaves the formatting: another window stored again what this one goes on from", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+
+        const kinds = await formatOver(on, field, versionRead(STORED_MARKDOWN, { version: 6 }));
+
+        expectKept(on, field, kinds);
+    });
+
+    it("leaves the formatting: the version is what this session made with its last commit", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api.answer("draft.save", draftSaved(true)).answer("draft.commit", committed(5));
+        await changeAndWait(on, field, OWN);
+
+        const kinds = await formatOver(on, field, versionRead(OWN, { version: 6 }));
+
+        expectKept(on, field, kinds);
+    });
+
+    it("leaves the formatting: two windows stored the same when they were loaded", async () => {
+        const on = bench();
+        const stale = withResult(FIELD_STALE, { storedHash: plainTextHash("Hallo neue Welt") });
+        const carried = "**Hallo** neue Welt";
+        const typed = "**Hallo** neue *Welt*";
+        on.api
+            .answerAlways("draft.save", draftSaved(true))
+            .answer("field.read", stale)
+            .answer("draft.commit", rejected("VERSION_CONFLICT"))
+            .answer("field.read", versionRead(carried, { version: 6 }))
+            .answer("draft.commit", committed(7))
+            .fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 1000 }, 1, "draft.commit");
+        const field = makeField(on);
+        const loading = field.controller.load(input({ columnText: "Hallo neue Welt" }));
+        await on.clock.settle();
+        // What loading stored is on its way to become the version. The user formats meanwhile.
+        field.controller.change({ markdown: typed });
+        await on.clock.advance(2000);
+        await loading;
+
+        expect(field.controller.snapshot).toMatchObject({ markdown: typed, commitPending: false });
+        expect(field.snapshots.flatMap((snapshot) => snapshot.hints).filter((hint) => hint.kind === "otherVersion")).toEqual([]);
+        expect(on.api.sent("draft.save").map((row) => [row[COLUMN.version], row[COLUMN.markdown]])).toEqual([
+            [5, carried],
+            [6, typed],
+        ]);
+        expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.version]: 6 });
+    });
+
+    it("leaves the formatting: the reading of somebody else made an earlier draft the version", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        // Stored and heard of, and never sent to be committed.
+        await changeAndWait(on, field, OWN);
+
+        const kinds = await formatOver(on, field, versionRead(OWN, { version: 6, actorUserId: OTHER_USER }));
+
+        expectKept(on, field, kinds);
+    });
+
+    it.each([
+        ["what the field goes on from", STORED_MARKDOWN],
+        ["an earlier draft", OWN],
+    ])("leaves the formatting when the form reads the field again and finds %s", async (_what, markdown) => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, OWN);
+        await changeAndWait(on, field, FORMATTED);
+        on.api.answer("field.read", versionRead(markdown, { version: 6, draftSequence: 0, actorUserId: OTHER_USER }));
+
+        await field.controller.opened(input());
+        await on.clock.advance(300);
+
+        expect(field.controller.snapshot).toMatchObject({ markdown: FORMATTED, hints: [], commitPending: true });
+        expect(last(on.api.sent("draft.save"))).toMatchObject({ [COLUMN.version]: 6, [COLUMN.markdown]: FORMATTED });
+    });
+
+    it("is stored on top of it once, and not again when it goes on like this", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api
+            .answer("draft.save", draftSaved(true))
+            .answer("draft.commit", rejected("VERSION_CONFLICT"))
+            .answer("field.read", versionRead(STORED_MARKDOWN, { version: 6 }))
+            .answer("draft.save", draftSaved(true))
+            .answer("draft.commit", rejected("VERSION_CONFLICT"))
+            .answer("field.read", versionRead(STORED_MARKDOWN, { version: 7 }));
+
+        const kinds = await changeAndWait(on, field, FORMATTED);
+
+        expect(kinds).toEqual([...CONFLICT, ...CONFLICT]);
+        expect(field.controller.snapshot).toMatchObject({ markdown: FORMATTED, commitPending: false });
+        expect(tableHints(field)).toEqual([
+            { kind: "notStored", reaction: "keepAndSendWithNextChange", code: "VERSION_CONFLICT" },
+        ]);
+        // The next change goes on from the version that was read last.
+        await changeAndWait(on, field, OWN);
+        expect(last(on.api.sent("draft.save"))).toMatchObject({ [COLUMN.version]: 7, [COLUMN.markdown]: OWN });
     });
 });

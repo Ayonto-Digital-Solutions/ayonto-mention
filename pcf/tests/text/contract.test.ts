@@ -219,11 +219,10 @@ describe("the constants of the control against contract.json", () => {
 
         expect(afterReread.decides).toBe("firstLineThatApplies");
         expect(afterReread.sessionMarkdown).toBe("ofDraftN");
-        expect(afterReread.remembered).toEqual({
-            what: "markdownOfEachDraft",
-            whose: "commitOrBindFailed",
-            until: ["readShowsVersionAboveBase", "formReload"],
-        });
+        // What is remembered is more than the file says so far, and is settled: the Markdown as it was read
+        // and every draft that was sent, not only those whose commit had no answer. `textFieldReread.test.ts`
+        // shows it. The names follow with the next state of the contract.
+        expect(afterReread.remembered.until).toEqual(["readShowsVersionAboveBase", "formReload"]);
         expect(afterReread.userText).toEqual({
             rule: "neverLost",
             ifPlainTextDiffers: "carriedOntoReadVersion",

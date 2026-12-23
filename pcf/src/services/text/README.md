@@ -210,8 +210,8 @@ holds depends on the version that is read:
   replaced: that is settled when the form saves.
 - It is the Markdown of the session: the draft did become the version. Nothing
   is outstanding.
-- It is newer, and the Markdown of an earlier draft of this session: the
-  Markdown stays on top of it. A stored draft is stored once more, because it
+- It is newer, and the Markdown of an earlier draft of this session or of the
+  version it is based on: the Markdown stays on top of it. A stored draft is stored once more, because it
   names a version that is not the last one any more.
 - It is newer and none of these: it takes the place of the Markdown, with the
   hint `otherVersion`. Where the form still holds the text of the change, that
@@ -360,7 +360,7 @@ fits decides:
 | Row | The reading shows | What the control does |
 | --- | --- | --- |
 | `ownAdopted` | A current version above B with the Markdown, whoever stored it. | It is the valid version. No hint. |
-| `ownEarlierAdopted` | A current version above B with the Markdown of an earlier draft of this session whose commit or bind had no answer. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule; the draft before it is not committed any more. No hint. |
+| `ownEarlierAdopted` | A current version above B with a Markdown the control remembers, see below. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule; the draft before it is not committed any more. No hint. |
 | `foreignVersion` | Any other current version above B. | It takes the place of the formatting, with the hint `otherVersion`. The text stays the user's: when it differs, `applyOutsideChange` carries it into the version that was read, and the result goes on as a change of the user. |
 | `notAdopted` (commit) | The version B, current, and the draft n. | The same request once more, as a new one, for the draft n — only when the first one had no answer. After a code: `notStored`. |
 | `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change stores. Until then nothing is outstanding. |
@@ -370,9 +370,14 @@ fits decides:
 | `otherState` | Anything else, a withheld version too. | The Markdown stays, `notStored`; the next change stores. |
 
 Whatever the row, a version the reading names is what the next draft is based
-on, and the sequence number counts on. The control remembers the Markdown of
-every draft whose commit or bind had no answer, until a version above its base
-was seen or the form is loaded anew.
+on, and the sequence number counts on. The control remembers everything that
+comes from the session, or that it goes on from, since the version it is based
+on: the Markdown of that version, and every draft that was sent, whatever became
+of it. A newer version that is one of them is nobody else's work. Two windows can
+store the same when they are loaded, and the reading of somebody else can make a
+draft the version early. It is held until a version above its base was seen or
+the form is loaded anew. The Markdown of the session is stored on top of such a
+version once; when it happens again right away, the next change tries again.
 
 Nothing is read after the second request. For the reading and for that request
 only "field off" and "page off" go on applying, and a row that comes back

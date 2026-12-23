@@ -117,7 +117,10 @@ export interface RereadFacts {
     readonly sequence: number;
     /** The Markdown that was stored with the draft n. */
     readonly markdown: string;
-    /** The Markdown of earlier drafts whose commit or bind ended without an answer. */
+    /**
+     * What comes from the session, or what it goes on from, since B: the
+     * Markdown of that version as it was read, and that of every draft sent.
+     */
     readonly remembered: readonly string[];
 }
 
