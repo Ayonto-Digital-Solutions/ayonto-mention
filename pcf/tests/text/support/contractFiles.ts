@@ -30,6 +30,16 @@ export interface ContractRequestKind {
 }
 
 /** A row of the table that says what holds after the field was read again. */
+export interface ContractColumn {
+    readonly logicalName: string;
+    readonly type: string;
+    readonly maxLength?: number;
+    readonly minValue?: number;
+    readonly maxValue?: number;
+    /** The name of the choice a column of the type `picklist` takes its values from. */
+    readonly choice?: string;
+}
+
 export interface ContractRereadRow {
     readonly name: string;
     readonly when: readonly string[];
@@ -83,7 +93,7 @@ export interface Contract {
     readonly contract: string;
     readonly schemaVersion: number;
     readonly table: { readonly logicalName: string };
-    readonly columns: readonly { readonly logicalName: string }[];
+    readonly columns: readonly ContractColumn[];
     readonly choices: Readonly<Record<string, readonly { readonly value: number; readonly name: string }[]>>;
     readonly rowKinds: readonly { readonly name: string; readonly keyFormats: readonly string[] }[];
     readonly requestRow: {
@@ -181,6 +191,13 @@ export interface ScenarioSession {
     readonly remembered: readonly string[];
 }
 
+/** A row of the tool table in a scenario; without columns where there is none. */
+export interface ScenarioRow {
+    readonly kind: string;
+    readonly key: string;
+    readonly columns: Readonly<Record<string, unknown>> | null;
+}
+
 export interface Scenario {
     readonly id: string;
     readonly note?: string;
@@ -194,6 +211,12 @@ export interface Scenario {
     /** With it the request is the reading after a commit or a bind that was not done. */
     readonly session?: ScenarioSession;
     readonly caller: { readonly userId: string };
+    /** What there is before the request, and what of it is another afterwards. */
+    readonly before: {
+        readonly hostRecord: { readonly plainText: string; readonly createdBy: string; readonly createdOn: string } | null;
+        readonly rows: readonly ScenarioRow[];
+    };
+    readonly after?: readonly ScenarioRow[];
     readonly request: { readonly kind: string; readonly columns: Readonly<Record<string, unknown>> };
     readonly expect: {
         readonly outcome: "done" | "rejected" | "exception" | "failed" | "notSent";

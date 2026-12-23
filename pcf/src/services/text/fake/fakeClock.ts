@@ -13,10 +13,17 @@ interface Timer {
     readonly callback: () => void;
 }
 
+/** Node's way to wait for one turn of the event loop. A browser has none, and jsdom neither. */
+const { setImmediate: nextTurn } = globalThis as { readonly setImmediate?: (callback: () => void) => unknown };
+
 /** Lets everything that is ready to run do so: promises first, then one turn of the event loop. */
 function settle(): Promise<void> {
     return new Promise((resolve) => {
-        globalThis.setTimeout(resolve, 0);
+        if (nextTurn === undefined) {
+            globalThis.setTimeout(resolve, 0);
+        } else {
+            nextTurn(resolve);
+        }
     });
 }
 
