@@ -1167,11 +1167,12 @@ so two of them cannot wait for each other.
 **The Markdown is nobody's to touch.** It is stored and delivered character for
 character: no line end is made alike, no blank trimmed, no Unicode form changed —
 on the way into a draft, from a draft into a version, from the draft of an unsaved
-record to that of the saved one, and out again. Only the length is counted on a
-copy with like line ends. The control compares what it reads with what it sent, and
-decides by that, the version number and the editor's id whether its own adoption
-took effect; so every answer that delivers Markdown names all of them, and the
-number of the reader's own draft.
+record to that of the saved one, and out again. The length is counted as if line
+ends were alike, without changing the text. Only the empty Markdown does not stay a
+text: a column holds a text or nothing. The control compares what it reads with
+what it sent, and decides by that, the version number and the editor's id whether
+its own adoption took effect; so every answer that delivers Markdown names all of
+them, and the number of the reader's own draft that is not expired.
 
 **Nothing it traces or reports is content.** An error is a code and the contract's
 sentence for it. A trace line is the step, the kind and id of the request, the code

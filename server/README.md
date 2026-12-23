@@ -528,13 +528,20 @@ A few rules decide more than their size suggests:
 - **The Markdown is stored and delivered character for character.** No line end is
   made alike, no blank trimmed and no Unicode form changed: not when a draft is
   saved, not when it becomes a version by `draft.commit`, `draft.bind` or the late
-  adoption, and not when `field.read` delivers it. The length is counted on a copy.
-  The control compares what it reads with what it sent.
+  adoption, and not when `field.read` delivers it. The length is counted without
+  changing the text. The one text that does not stay a text is the empty one: a
+  column holds a text or nothing, so an empty Markdown is stored and delivered as
+  no value. A Markdown of blanks alone stays what it is. The control compares what
+  it reads with what it sent.
 - **`field.read` says whose version it delivers.** Every answer that carries the
-  Markdown names the version, the user who adopted it (`actorUserId`) and the number
-  of the reader's own draft that is not expired (`draftSequence`, `0` for none). By
-  these three and the Markdown the control tells its own adoption from somebody
-  else's and from one that did not take effect (contract §6.1).
+  Markdown names the version, the editor whose draft became that version
+  (`actorUserId`: not the reader whose request happened to trigger a late adoption,
+  and SYSTEM for the version of an emptied field) and the number of the reader's
+  own draft that is not expired (`draftSequence`, `0` for none, also for a draft
+  that is expired or that SYSTEM did not create). A read that adopts nothing leaves
+  every draft as it is. By these three and the Markdown the control tells its own
+  adoption from somebody else's and from one that did not take effect (contract
+  §6.1).
 - **A code of an exception leaves only at the messages the contract lists for it**
   (`errors.guard[].raisedOn`): the codes of the guard and of the request limit at
   `Create`, `PROTOCOL_WRITE`, `PROTOCOL_DELETE` and `PROTOCOL_RESTORE` at their own
@@ -585,8 +592,11 @@ second create under the same key fails, and one read finds the row.
 `testvectors/text-protocol.json` that names the organization service, 101 of the 130
 at the fourth state of the contract, and knows none of them by name. A scenario with
 `transport`, `follows` or `session` belongs to the model of the Web API alone; a
-test fails if any other passes this runner by, if a scenario carries a field the
-contract does not list, or if it ends in a way this model cannot show.
+test fails if any other passes this runner by, if it ends in a way this model
+cannot show, or if the file, a scenario or a part of one (`caller`, `request`,
+`before`, `hostRecord`, a row, `expect`, `session`, an entry of `leftOut`) carries
+a field the contract does not list for it or lacks one it lists. The latter holds
+for all 130 scenarios, not only for the ones that run here.
 
 - The runner sets the six fixed columns and chooses the request id. A column under
   `requestMayOverride` that the scenario names itself replaces the runner's value;
@@ -594,13 +604,24 @@ contract does not list, or if it ends in a way this model cannot show.
   for the id the model gives that user.
 - A `fault` is something on the server that the state before does not show. For
   `serviceCallFails` the runner lets **each** service call of the request fail in
-  turn, for `rowChangedSinceRead` it changes the row before **each** write that
-  names a row version; the code has to be the same every time, and nothing may be
-  left behind.
+  turn. For `rowChangedSinceRead` it lets another request get in before **each**
+  write, in each way a row can have changed since it was read: written or deleted
+  before a write that names a row version, created before a create under the key
+  the request found free. The code has to be the same every time, and nothing of
+  the request may be left behind.
 - `after` is complete for rows. Of a row it names, the named columns are compared;
   every row it does not name must be untouched, not removed, and no row may have
   come. For a rejection the runner additionally holds what was written against
-  `requestRow.rejectionWrites`, column by column.
+  `requestRow.rejectionWrites`, column by column: at most one row, of the kind the
+  contract names, the caller's own (for the usage row: of the day of the request),
+  and a time written there is the time of the request.
+- What the format has no word for, the runner cannot arrange: a request row of
+  somebody else (every request row of `before` belongs to the caller), a user who
+  is not active, and a second row of the same kind that a rejection must leave
+  alone. These have tests of their own in `TextGuardTests`, `TextAdoptionTests` and
+  `TextLimitTests`. A row that `after` names is compared in the named columns only,
+  as the contract says; that a read that adopts nothing leaves the reader's draft
+  untouched in every column is shown in `TextOwnAdoptionTests`.
 
 One violation the file cannot express, because the runner chooses the request id:
 id, `ayonto_key` and `ayonto_name` that do not name the same request. It has a test
@@ -613,7 +634,7 @@ of its own in `TextGuardTests`.
 | `PlainTextTests` | Every vector of `testvectors/plain-text-hash.json` including the lone surrogates, the length rule, and the source checks: no normalisation, no file access, no depth |
 | `TextGuardTests`, `TextRejectionTests` | The guard in its order, the protection steps, own writes, id, key and name that must name one request, the codes of an exception per message, and every rejection of every request kind with the order of the checks |
 | `TextAdoptionTests`, `TextResultStepTests`, `TextSettingsTests`, `TextLimitTests` | The adoption rule with its time limits, the result step, settings, the limits against misuse |
-| `TextOwnAdoptionTests` | What `field.read` tells of an adoption: version, editor and the own draft's number in every case that delivers Markdown, and the Markdown character for character through save, commit, bind and the late adoption |
+| `TextOwnAdoptionTests` | What `field.read` tells of an adoption: version, editor and the own draft's number in every case that delivers Markdown; that an expired or planted draft is none and that a read that adopts nothing changes no draft; and the Markdown character for character through save, overwrite, commit, both kinds of bind and both late adoptions, with blanks alone, half a character, and the empty text as the one exception |
 | `TextPlantedRowTests` | Rows somebody else put under a service key |
 | `TextConcurrencyTests` | Two requests at one row: who waits, who loses, and with which code |
 | `TextCleanupTests` | The clean-up run: lock, quotas, cursors, stale versions, failures in the middle |
