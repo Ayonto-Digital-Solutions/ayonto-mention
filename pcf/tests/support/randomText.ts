@@ -150,6 +150,7 @@ const LINK_TEXT_PIECES: readonly (readonly [markdown: string, shown: string])[] 
     ["www.example.org", "www.example.org"],
     ["(www.example.org)", "(www.example.org)"],
     ["https://example.net/a", "https://example.net/a"],
+    ["example.net/a", "example.net/a"],
     ["https://example.org/a_b_c?d=1&e=2", "https://example.org/a_b_c?d=1&e=2"],
     ["<https://example.org/x>", "https://example.org/x"],
     ["name@example.com", "name@example.com"],
@@ -178,6 +179,7 @@ const LINK_DESTINATIONS: readonly (readonly [markdown: string, address: string])
     ["(<https://example.com/a b>)", "https://example.com/a b"],
     ["(mailto:name@example.com)", "mailto:name@example.com"],
     ["(www.example.org)", "www.example.org"],
+    ["(http://www.example.org/)", "http://www.example.org/"],
     ['(https://example.com/ "www.example.net")', "https://example.com/"],
     ["(\nhttps://example.com/\n'Titel')", "https://example.com/"],
     ["[r]", "https://example.com/r"],
@@ -187,6 +189,16 @@ const LINK_DESTINATIONS: readonly (readonly [markdown: string, address: string])
 /** The definition the links by reference need, wherever in the document it stands. */
 export const LINK_DEFINITION = "[r]: https://example.com/r";
 
+/**
+ * The texts that name an address so that it need not stand behind them: as it
+ * is, without its start, and either without the slash at its end. Worked out
+ * from the address, where the code goes from the text.
+ */
+export function namesOf(address: string): string[] {
+    const names = [address, address.replace(/^(?:mailto:|https?:\/\/)/, "")];
+    return address === "" ? [] : [...names, ...names.map((name) => name.replace(/\/$/, ""))];
+}
+
 export interface RandomLink {
     readonly markdown: string;
     /** Where its address starts in the Markdown, or -1 for a link by reference and one without an address. */
@@ -194,7 +206,7 @@ export interface RandomLink {
     readonly address: string;
     /** What the plain text shows for it, written down piece by piece and not derived from the Markdown. */
     readonly shown: string;
-    /** True when the link's text is its address, which is shown once then. */
+    /** True when the link's text names its address, which is shown once then. */
     readonly shownOnce: boolean;
 }
 
@@ -210,8 +222,12 @@ export function randomLink(next: () => number): RandomLink {
         shownText += between + shown;
     }
     const [destination, address] = LINK_DESTINATIONS[Math.floor(next() * LINK_DESTINATIONS.length)] ?? ["", ""];
+    const names = namesOf(address);
+    if (names.length > 0 && next() < 0.15) {
+        text = shownText = pick(next, names);
+    }
     const behindText = `[${text}]`.length;
-    const shownOnce = text === address;
+    const shownOnce = names.includes(text);
     const shownAddress = address === "" || shownOnce ? "" : ` (${address})`;
     return {
         markdown: `[${text}]${destination}`,

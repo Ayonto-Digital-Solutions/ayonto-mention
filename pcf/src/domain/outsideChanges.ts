@@ -16,9 +16,10 @@
  *      in the Markdown. A corrected word stays bold, an appended line is added
  *      as a line. New text is plain text and is escaped accordingly.
  *   2. Where a change cannot be placed — it removed half of a link, or the
- *      capitals of a heading — the blocks it touches give up their formatting
- *      and take the new text as it is. If that is not enough, so do the blocks
- *      around them.
+ *      capitals of a heading, or made another address of one that is the text
+ *      of its link — the blocks it touches give up their formatting and take
+ *      the new text as it is. If that is not enough, so do the blocks around
+ *      them.
  *   3. Where even that does not give the right text, the whole document does.
  *
  * Footnotes get a step of their own between 1 and 2. Their list is the one part
@@ -165,6 +166,15 @@ const DEFAULT_LIMITS: Required<OutsideChangeLimits> = {
 };
 
 const TASK_BOX = /\[[ xX]\]/;
+
+/** What ends an address in running text: a sign that no address holds. */
+const ENDS_ADDRESS = /[\s{}<>‹›«»"„“”‚‘’|│]/;
+
+/** The same for a mail address. A comma or a bracket is part of "https://example.com/a,b(c)", but not of one. */
+const ENDS_MAIL_ADDRESS = /[\s{}<>‹›«»"„“”‚‘’|│,;()[\]]/;
+
+/** A mail address, with or without "mailto:". What has a "/" is the address of a page. */
+const MAIL_ADDRESS = /^[^/]*@[^/]*$/;
 const WORD_CHARACTER = new RegExp("[\\p{L}\\p{N}]", "u");
 
 /** The kinds of block that take in a line added under them. */
@@ -458,6 +468,88 @@ function writings(markdown: string, position: number, insert: string): string[] 
 }
 
 /**
+ * The links that show their address once, because it is their text, as
+ * stretches of the plain text. Links without any address are among them; they
+ * do no harm there.
+ *
+ * Such a link is hidden markup on both sides of its text. Any other shows a
+ * " (" behind it.
+ */
+function linksShownOnce({ markdown, projection }: State): PlainTextRange[] {
+    const links: PlainTextRange[] = [];
+    let start: number | null = null;
+    for (const segment of projection.segments) {
+        if (segment.kind !== "mark") {
+            continue;
+        }
+        const source = markdown.slice(segment.sourceFrom, segment.sourceTo);
+        if (segment.plainTo > segment.plainFrom) {
+            start = source.startsWith("]") ? null : start;
+        } else if (source === "[" || source === "<") {
+            start = segment.plainFrom;
+        } else if (start !== null && segment.plainFrom > start && /^\]|[>)]$/.test(source)) {
+            links.push({ from: start, to: segment.plainFrom });
+            start = null;
+        }
+    }
+    return links;
+}
+
+/** True when an address that starts or ends at a position reads on beyond it, in the direction of `step`. */
+function readsOn(text: string, position: number, step: 1 | -1, ends: RegExp): boolean {
+    for (let index = step === 1 ? position : position - 1; index >= 0 && index < text.length; index += step) {
+        const char = text.charAt(index);
+        if (ends.test(char)) {
+            return false;
+        }
+        if (isWordCharacter(char)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Where a position in the changed text was before the changes. Null when it lies in or next to new text. */
+function formerPosition(changes: readonly TextChange[], position: number): number | null {
+    let grown = 0;
+    for (const change of changes) {
+        const from = change.from + grown;
+        if (position < from) {
+            break;
+        }
+        if (position <= from + change.insert.length) {
+            return null;
+        }
+        grown += change.insert.length - (change.to - change.from);
+    }
+    return position - grown;
+}
+
+/**
+ * True when changes made an address longer than the link that shows it.
+ *
+ * "name@example.com" with "vor" in front of it is another address. Left as a
+ * link with three letters before it, it would read as the new address and open
+ * the old one. The text is right either way, so this has to be looked for.
+ *
+ * What stood that way before the changes is what somebody wrote, and stays.
+ */
+function outgrowsLink(before: State, after: State, changes: readonly TextChange[]): boolean {
+    const { text } = after.projection;
+    const isNew = (position: number, step: 1 | -1, ends: RegExp): boolean => {
+        if (!readsOn(text, position, step, ends)) {
+            return false;
+        }
+        const former = formerPosition(changes, position);
+        return former === null || !readsOn(before.projection.text, former, step, ends);
+    };
+    return linksShownOnce(after).some((link) => {
+        const ends = MAIL_ADDRESS.test(text.slice(link.from, link.to)) ? ENDS_MAIL_ADDRESS : ENDS_ADDRESS;
+        return isNew(link.from, -1, ends) || isNew(link.to, 1, ends);
+    });
+}
+
+/**
  * Makes all changes at once, each at its most likely place, and checks the
  * outcome a single time.
  *
@@ -500,7 +592,7 @@ function placeAll(state: State, changes: readonly TextChange[], expected: string
         return null;
     }
     const next = work.check(markdown, expected);
-    return next === null ? null : { state: next, unformatted };
+    return next === null || outgrowsLink(state, next, changes) ? null : { state: next, unformatted };
 }
 
 /** Tries to make one change in the Markdown so that the plain text becomes `expected`. */
@@ -520,7 +612,7 @@ function place(state: State, change: TextChange, expected: string, work: Work): 
                 return null;
             }
             const next = work.check(state.markdown.slice(0, from) + insert + state.markdown.slice(to), expected);
-            if (next !== null) {
+            if (next !== null && !outgrowsLink(state, next, [change])) {
                 return { state: next, unformatted: lostTo(state, widened) };
             }
         }

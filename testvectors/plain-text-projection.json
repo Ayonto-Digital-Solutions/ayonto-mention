@@ -1008,13 +1008,13 @@
       "name": "link-text-is-nearly-its-address",
       "rule": "link",
       "markdown": "[www.example.com](https://www.example.com/)",
-      "plainText": "www.example.com (https://www.example.com/)"
+      "plainText": "www.example.com"
     },
     {
       "name": "link-text-is-the-mail-address-it-writes-to",
       "rule": "link",
       "markdown": "[name@example.com](mailto:name@example.com)",
-      "plainText": "name@example.com (mailto:name@example.com)"
+      "plainText": "name@example.com"
     },
     {
       "name": "link-with-an-address-in-its-text-and-none-behind-it",
@@ -1069,6 +1069,96 @@
       "rule": "footnote",
       "markdown": "Satz[^1].\n\n[^1]: Siehe [www.example.org](https://example.com/).",
       "plainText": "Satz[1].\n\n[1] Siehe www.example.org (https://example.com/)."
+    },
+    {
+      "name": "link-text-is-its-address-without-http-and-slash",
+      "rule": "link",
+      "markdown": "Siehe [www.example.com](http://www.example.com/ \"Titel\").",
+      "plainText": "Siehe www.example.com."
+    },
+    {
+      "name": "link-text-is-its-address-without-the-slash",
+      "rule": "link",
+      "markdown": "[https://example.com](https://example.com/)",
+      "plainText": "https://example.com"
+    },
+    {
+      "name": "link-reference-text-is-nearly-its-address",
+      "rule": "link",
+      "markdown": "[www.example.com][r]\n\n[r]: <https://www.example.com/>",
+      "plainText": "www.example.com\n\n[r]: ‹https://www.example.com/›"
+    },
+    {
+      "name": "link-text-is-the-host-of-its-address",
+      "rule": "link",
+      "markdown": "[example.com](https://example.com/pfad)",
+      "plainText": "example.com (https://example.com/pfad)"
+    },
+    {
+      "name": "link-text-is-another-host",
+      "rule": "link",
+      "markdown": "[www.a.example](https://www.b.example)",
+      "plainText": "www.a.example (https://www.b.example)"
+    },
+    {
+      "name": "link-text-is-another-mail-address",
+      "rule": "link",
+      "markdown": "[a@example.com](mailto:b@example.com)",
+      "plainText": "a@example.com (mailto:b@example.com)"
+    },
+    {
+      "name": "link-text-is-a-mail-address-without-its-subject",
+      "rule": "link",
+      "markdown": "[a@example.com](mailto:a@example.com?subject=x)",
+      "plainText": "a@example.com (mailto:a@example.com?subject=x)"
+    },
+    {
+      "name": "link-text-is-its-address-in-bold",
+      "rule": "link",
+      "markdown": "[**www.a.example**](https://www.a.example)",
+      "plainText": "www.a.example (https://www.a.example)"
+    },
+    {
+      "name": "link-text-is-its-address-in-another-case",
+      "rule": "link",
+      "markdown": "[WWW.example.com](https://www.example.com)",
+      "plainText": "WWW.example.com (https://www.example.com)"
+    },
+    {
+      "name": "link-text-has-another-start-than-its-address",
+      "rule": "link",
+      "markdown": "[http://example.com](https://example.com)",
+      "plainText": "http://example.com (https://example.com)"
+    },
+    {
+      "name": "link-text-has-a-slash-its-address-has-not",
+      "rule": "link",
+      "markdown": "[https://example.com/](https://example.com)",
+      "plainText": "https://example.com/ (https://example.com)"
+    },
+    {
+      "name": "link-text-lacks-two-slashes-of-its-address",
+      "rule": "link",
+      "markdown": "[www.example.com](https://www.example.com//)",
+      "plainText": "www.example.com (https://www.example.com//)"
+    },
+    {
+      "name": "link-empty-address-in-angle-brackets",
+      "rule": "link",
+      "markdown": "[Text](<>)",
+      "plainText": "Text"
+    },
+    {
+      "name": "link-reference-to-an-empty-address",
+      "rule": "link",
+      "markdown": "[Text][r]\n\n[r]: <>",
+      "plainText": "Text\n\n[r]: ‹›"
+    },
+    {
+      "name": "heading-1-link-text-is-its-address",
+      "rule": "heading",
+      "markdown": "# Siehe [example.com/Pfad](https://example.com/Pfad)",
+      "plainText": "SIEHE example.com/Pfad"
     }
   ]
 }

@@ -100,6 +100,25 @@ differently, a person would see formatted and a view, a flow or the PDF export
 would get as typed. So no subscript (`H~2~O`), no superscript (`x^2^`) and no
 emoji names (`:smile:`), although the parser offers all three.
 
+### The address of a link
+
+A link is its text and its address: `text (address)`. The address does not
+stand there
+
+- when there is none, as in `[text]()` and `[text](<>)`;
+- when the text is the address already. That is the same characters, or the
+  address without the `mailto:`, `http://` or `https://` it starts with, without
+  one `/` at its end, or without both. `[name@example.com](mailto:name@example.com)`
+  is `name@example.com`, and `[www.example.com](http://www.example.com/)` is
+  `www.example.com`.
+
+Everything else is another text, and the address stands behind it: another case,
+other escapes, markup inside the text, a start or a `/` that the text has and
+the address has not. The text is compared as it is typed in the Markdown.
+
+The rule is the same for a link by reference. A text that is its address is not
+capitalized in a level 1 heading, like any address.
+
 ### What the plain text never holds
 
 The plain text is in one canonical form, and a text from anywhere else — a
@@ -221,6 +240,12 @@ when the text cannot be written as Markdown within the limit. Where the
 Markdown of such a result is over the limit it is not to be kept: the field is
 plain text from then on.
 
+No change makes a link read as another address than the one it opens. Where the
+text of a link is its address, a change that makes another address of it is not
+made in the link, nor right in front of it or behind it: `vorname@example.com`
+does not become a link to `name@example.com` with three letters in front. What
+the change touched takes the text instead.
+
 A line is in `result.joined` when it belongs to a table, a quote, a hint block
 or a list now and did not belong to a block of that kind before. A list with
 bullets and a list with numbers are two kinds, and so are a quote and a hint
@@ -260,9 +285,10 @@ made the same way, and a reader should know which is which:
   lists and quotes, tables and code inside quotes and lists, lines that join a
   block or go from a block of one kind into one of another, line ends inside
   tables and code, an address on the line below its link, links with an address
-  in their text, the capital of a character reference in a level 1 heading, and
-  the `reason` and `joined` of every older case — were written from the rules,
-  positions counted by hand, and then compared with the implementation. A few nested cases were looked at in the implementation's
+  in their text or as their text, the capital of a character reference in a
+  level 1 heading, and the `reason` and `joined` of every older case — were
+  written from the rules, positions counted by hand, and then compared with the
+  implementation. A few nested cases were looked at in the implementation's
   output first and then worked through by hand.
 - **`segments`** are recorded output throughout. Nobody works out thirty
   offsets by hand; they are read for plausibility and pinned so that a change

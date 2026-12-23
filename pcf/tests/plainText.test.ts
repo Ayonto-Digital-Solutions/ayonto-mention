@@ -564,7 +564,7 @@ describe("projectMarkdown", () => {
         }
         // The run is only worth something if it comes by every kind of link.
         expect(reached.address).toBeGreaterThan(1000);
-        expect(Math.min(reached.once, reached.nowhere, reached.reference, reached.twoLines)).toBeGreaterThan(0);
+        expect(Math.min(reached.once, reached.nowhere, reached.reference, reached.twoLines)).toBeGreaterThan(50);
     }, LOOP_TIMEOUT_MS);
 
     it("accounts for every character on random documents, and hides no text in a mark", () => {
