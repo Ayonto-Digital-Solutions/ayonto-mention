@@ -4,9 +4,9 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { DEFAULT_FIELD_ROWS } from "../domain/fieldRows";
-import { changeOf, lengthShare } from "../editor/content";
+import { changeOf, isTold, lengthShare } from "../editor/content";
 import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../editor/content";
-import { columnRemaining, editorNotice, fieldReading, plainField } from "../editor/fieldState";
+import { columnRemaining, editorNotice, fieldReading, plainField, setFocused } from "../editor/fieldState";
 import type { EditorNotice, LinkOpener } from "../editor/fieldState";
 import { LENGTH_WARNING_SHARE } from "../editor/limits";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
@@ -14,6 +14,7 @@ import { createEditorState, reconfigure } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
+import { isSameContent, isSameText, selectionIn } from "../editor/takeOver";
 
 /** What the editor says about its field, beyond the text. */
 export interface FieldStatus {
@@ -143,10 +144,14 @@ let editorCount = 0;
  * content was replaced; from then on the document is its own, and every change
  * to it is reported with the plain text derived from it.
  *
- * Content that arrives while the person is typing is not taken at once: it
- * would move the text out from under their hands. It waits until the caret
- * leaves the field, and is dropped if they typed in the meantime — they acted
- * after it arrived. A locked field takes it at once.
+ * Content that arrives while the person is typing is not taken at once when
+ * its text is another one: it would move the text out from under their hands.
+ * It waits until the caret leaves the field, and is dropped if they typed in the
+ * meantime — they acted after it arrived. A locked field takes it at once.
+ *
+ * Content with the very text the field shows is taken at once, too, with the
+ * caret where it was: only the formatting comes or changes. Content that is
+ * what the field holds already changes nothing, and the history stays.
  */
 export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const styles = useStyles();
@@ -175,8 +180,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const view = React.useRef<EditorView | null>(null);
     /** What the view was last built from or brought in line with. */
     const shown = React.useRef<{ setup: EditorSetup; revision: number } | null>(null);
-    /** Builds a state for the newest content; set while a view exists. */
-    const adopt = React.useRef<(() => void) | null>(null);
+    /**
+     * Builds a state for the newest content and shows it; set while a view
+     * exists. Asked to leave a text that is being edited alone, it does nothing
+     * when the new one is another, and says so.
+     */
+    const adopt = React.useRef<((leaveText: boolean) => boolean) | null>(null);
     const latest = React.useRef({ props, setup });
     latest.current = { props, setup };
 
@@ -238,12 +247,29 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         });
         view.current = editor;
         shown.current = { setup: latest.current.setup, revision: latest.current.props.revision };
-        adopt.current = () => {
+        adopt.current = (leaveText) => {
             const current = latest.current;
-            editor.setState(createEditorState(current.setup, listeners));
+            const before = editor.state;
+            const next = createEditorState(current.setup, listeners);
+            if (isSameContent(before, next)) {
+                shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
+                return false;
+            }
+            const sameText = isSameText(before, next);
+            if (leaveText && (!sameText || editor.composing)) {
+                return false;
+            }
+            editor.setState(
+                next.update({
+                    ...(sameText ? { selection: selectionIn(next, before) } : {}),
+                    // The focus stays where it is, and the new state has to know of it.
+                    effects: setFocused.of(editor.hasFocus),
+                }).state,
+            );
             shown.current = { setup: current.setup, revision: current.props.revision };
             setNotice(null);
             report(editor.state);
+            return true;
         };
         report(editor.state);
 
@@ -267,7 +293,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             return;
         }
         if (shown.current.revision !== latest.current.props.revision) {
-            adopt.current?.();
+            adopt.current?.(false);
         }
         latest.current.props.onBlur?.();
     }, []);
@@ -276,18 +302,20 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     // what there is to compare is a handful of values.
     React.useEffect(() => {
         const editor = view.current;
+        if (editor === null || shown.current === null) {
+            return;
+        }
+        if (props.revision !== shown.current.revision) {
+            // In a locked field nobody types, and nothing is moved out from
+            // under their hands: what it shows is what the caller holds. The
+            // lock may come with the content, in one and the same render.
+            const locks = setup.readOnly || setup.mode === "read";
+            const isEdited = editor.hasFocus && !locks && !isLocked(editor.state);
+            if (adopt.current?.(isEdited) === true) {
+                return;
+            }
+        }
         const current = shown.current;
-        if (editor === null || current === null) {
-            return;
-        }
-        // In a locked field nobody types, and nothing is moved out from under
-        // their hands: what it shows is what the caller holds. The lock may come
-        // with the content, in one and the same render.
-        const locks = setup.readOnly || setup.mode === "read";
-        if (props.revision !== current.revision && (!editor.hasFocus || locks || isLocked(editor.state))) {
-            adopt.current?.();
-            return;
-        }
         // The content is not compared: it is taken up by its count alone.
         const next: EditorSetup = { ...setup, content: current.setup.content };
         const effects = reconfigure(current.setup, next);
@@ -323,7 +351,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             </span>
             <div className={styles.footer}>
                 <div aria-live="polite" className={styles.messages} role="status">
-                    {reason === null ? null : (
+                    {reason === null || !isTold(reason) ? null : (
                         <Text className={styles.message} size={200}>
                             {plainNotices[reason]}
                         </Text>

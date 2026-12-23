@@ -3,9 +3,10 @@
  * The defaults are English and are what a test or a host without resources
  * gets.
  */
-import type { EditorMode, PlainReason } from "./content";
+import type { EditorMode, ToldPlainReason } from "./content";
 import { DEFAULT_PREVIEW_STRINGS } from "./fieldState";
 import type { EditorNotice, PreviewStrings } from "./fieldState";
+import type { FieldNotice } from "./fieldView";
 
 export interface MarkdownFieldStrings {
     readonly placeholder: string;
@@ -15,12 +16,14 @@ export interface MarkdownFieldStrings {
     readonly modes: string;
     readonly modeNames: Readonly<Record<EditorMode, string>>;
     /** Says why the field is edited without formatting, by reason. */
-    readonly plainNotices: Readonly<Record<PlainReason, string>>;
+    readonly plainNotices: Readonly<Record<ToldPlainReason, string>>;
     /** Says that a change just made cost the field its formatting, and how to get it back, by reason. */
-    readonly droppedNotices: Readonly<Record<PlainReason, string>>;
+    readonly droppedNotices: Readonly<Record<ToldPlainReason, string>>;
     /** Says that the field is close to the length limit. */
     readonly nearLimit: string;
     readonly charactersLeft: (remaining: number) => string;
+    /** Says what there is to say about the field as a whole. */
+    readonly fieldNotices: Readonly<Record<FieldNotice, string>>;
     /** Says what the editor did instead of what was asked. */
     readonly notices: Readonly<Record<EditorNotice, string>>;
     /** Describes the keys that do what a click does. */
@@ -50,6 +53,11 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     },
     nearLimit: "This text is close to the length up to which it is formatted.",
     charactersLeft: (remaining) => `${remaining.toString()} characters left`,
+    fieldNotices: {
+        offline: "No connection. You can keep editing the text.",
+        incomplete: "This field is not set up completely. The text is saved as usual, without formatting.",
+        unavailable: "Formatting is not available at the moment. The text is saved as usual.",
+    },
     notices: {
         "paste-too-large": "The copied content is too large to keep its formatting. It was pasted as plain text.",
         "paste-over-limit": "With its formatting the text would be too long. It was pasted as plain text.",

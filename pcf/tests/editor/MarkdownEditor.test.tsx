@@ -7,9 +7,10 @@ import { EditorView } from "@codemirror/view";
 
 import { MarkdownEditor } from "../../src/components/MarkdownEditor";
 import type { FieldStatus, MarkdownEditorProps } from "../../src/components/MarkdownEditor";
-import { MAX_TEXT_LENGTH, readMarkdown } from "../../src/domain/plainText";
+import { MAX_TEXT_LENGTH, plainOffsetAt, readMarkdown } from "../../src/domain/plainText";
 import { contentAfter } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
+import { focused } from "../../src/editor/fieldState";
 import { MAX_PASTE_HTML_LENGTH } from "../../src/editor/limits";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
 import { transfer } from "./support";
@@ -395,6 +396,88 @@ describe("content replaced from outside", () => {
         render({ content: markdown("drei"), revision: 3 });
 
         expect(text()).toBe("drei");
+    });
+
+    describe("with the text the field shows", () => {
+        const plain = (value: string): EditorContent => ({ kind: "plain", text: value, reason: "loading" });
+
+        it("is taken at once with the caret in it, and the caret stays at its place in the text", async () => {
+            render({ content: plain("eins fett zwei") });
+            await focusEditor();
+            act(() => {
+                editor().dispatch({ selection: { anchor: 5, head: 9 } });
+            });
+
+            render({ content: markdown("eins **fett** zwei"), revision: 2 });
+
+            expect(text()).toBe("eins **fett** zwei");
+            const { from, to } = editor().state.selection.main;
+            const { projection } = readMarkdown(text());
+            expect([from, to].map((at) => (projection === null ? null : plainOffsetAt(projection, at, "before")))).toEqual([5, 9]);
+            expect(editor().hasFocus).toBe(true);
+            // The new state knows of the focus: the line at the caret shows its marks.
+            expect(editor().state.field(focused)).toBe(true);
+            expect(changes).toEqual([]);
+        });
+
+        it("is taken at once as plain text, too, and the caret stays", async () => {
+            render({ content: markdown("eins **fett** zwei") });
+            await focusEditor();
+            act(() => {
+                editor().dispatch({ selection: { anchor: 14 } });
+            });
+
+            render({ content: plain("eins fett zwei"), revision: 2 });
+
+            expect(text()).toBe("eins fett zwei");
+            expect(editor().state.selection.main.head).toBe(10);
+        });
+
+        it("can go on being typed into, and is dropped by nothing", async () => {
+            render({ content: plain("eins") });
+            await focusEditor();
+            type(" zwei");
+
+            render({ content: markdown("**eins** zwei"), revision: 2 });
+            type("!", editor().state.selection.main.head);
+
+            expect(changes.map((change) => change.markdown)).toEqual([null, `${text()}`]);
+            expect(readMarkdown(text()).projection?.text).toHaveLength(10);
+        });
+
+        it("waits while a character is being composed", async () => {
+            render({ content: plain("eins") });
+            await focusEditor();
+            const composing = jest.spyOn(editor(), "composing", "get").mockReturnValue(true);
+
+            render({ content: markdown("**eins**"), revision: 2 });
+            expect(text()).toBe("eins");
+
+            composing.mockRestore();
+            await blurEditor();
+            expect(text()).toBe("**eins**");
+        });
+    });
+
+    it("keeps the history where it is the very content the field holds", () => {
+        render({ content: markdown("eins") });
+        type(" getippt");
+
+        render({ content: markdown("eins getippt"), revision: 2 });
+        act(() => {
+            undo(editor());
+        });
+
+        expect(text()).toBe("eins");
+    });
+
+    it("follows the lock and the mode, too, where it changes nothing", () => {
+        render({ content: markdown("eins") });
+
+        render({ content: markdown("eins"), revision: 2, readOnly: true, mode: "source" });
+
+        expect(editor().state.readOnly).toBe(true);
+        expect(container.querySelector(".cm-ay-mode-source")).not.toBeNull();
     });
 
     it("can be plain text, and Markdown again after that", () => {

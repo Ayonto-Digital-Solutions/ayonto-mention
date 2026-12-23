@@ -9,12 +9,12 @@ import { EditorView } from "@codemirror/view";
 import * as plainText from "../../src/domain/plainText";
 import { MAX_TEXT_LENGTH, canonicalPlainText, plainOffsetAt, readMarkdown, sourceOffsetAt } from "../../src/domain/plainText";
 import type { PlainTextProjection } from "../../src/domain/plainText";
-import { changeOf, contentAfter, contentFromColumn } from "../../src/editor/content";
+import { changeOf, contentAfter } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
 import { columnRemaining, editorNotice, fieldReading, plainField } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
 import { LOOP_TIMEOUT_MS, randomMarkdown, seededRandom } from "../support/randomText";
-import { docOf, drawn, mount, paste, press, stateFor, treeOf, unmountAll } from "./support";
+import { contentOfColumn, docOf, drawn, mount, paste, press, stateFor, treeOf, unmountAll } from "./support";
 import type { SetupOverrides } from "./support";
 
 afterEach(() => {
@@ -85,7 +85,7 @@ describe("a column's text that grows past the limit", () => {
     const canonical = canonicalPlainText(text);
 
     function open(overrides: SetupOverrides = {}): Recorded {
-        const recorded = record(contentFromColumn(text), overrides);
+        const recorded = record(contentOfColumn(text), overrides);
         expect(recorded.view.state.field(fieldReading)).toMatchObject({ kind: "formatted", plainText: canonical });
         expect(docOf(recorded.view)).not.toBe(canonical);
         return recorded;
@@ -135,7 +135,7 @@ describe("a column's text that grows past the limit", () => {
     });
 
     it("is that text with a line break typed into it", () => {
-        const { view, changes } = record(contentFromColumn(`${column(9_900)}${"*".repeat(20)}`));
+        const { view, changes } = record(contentOfColumn(`${column(9_900)}${"*".repeat(20)}`));
         const plain = projectionOf(view).text;
         const room = MAX_TEXT_LENGTH - docOf(view).length;
         view.dispatch({ changes: { from: view.state.doc.length, insert: "x".repeat(room) } });
@@ -225,7 +225,7 @@ describe("a column's text that grows past the limit", () => {
     it("counts against the column as that text, not with its backslashes", () => {
         // Six thousand and some characters of text, near ten thousand of Markdown.
         const starred = column(6_300, "*".repeat(3_600));
-        const { view, changes, notices } = record(contentFromColumn(starred), { columnLimit: 6_400 });
+        const { view, changes, notices } = record(contentOfColumn(starred), { columnLimit: 6_400 });
         expect(docOf(view).length).toBeGreaterThan(9_800);
 
         change(view, starred.length, starred.length, "*".repeat(100));
@@ -239,7 +239,7 @@ describe("a column's text that grows past the limit", () => {
 
     it("keeps its formatting where the column refuses the text", () => {
         const starred = column(6_300, "*".repeat(3_600));
-        const { view, changes, notices } = record(contentFromColumn(starred), { columnLimit: 6_400 });
+        const { view, changes, notices } = record(contentOfColumn(starred), { columnLimit: 6_400 });
         const before = docOf(view);
 
         change(view, 0, 0, "a".repeat(200));
@@ -518,11 +518,11 @@ describe("random texts at the limit", () => {
                 while (text.length < 500) {
                     text += signs[Math.floor(next() * signs.length)] ?? "";
                 }
-                const content = contentFromColumn(text);
+                const content = contentOfColumn(text);
                 const room = MAX_TEXT_LENGTH - (content.kind === "markdown" ? content.markdown.length : 0);
                 text += `\r\n${"Wort ".repeat((room - 20) / 5)}`;
                 const canonical = canonicalPlainText(text);
-                const state = stateFor("", { content: contentFromColumn(text) });
+                const state = stateFor("", { content: contentOfColumn(text) });
                 const reading = state.field(fieldReading);
                 if (reading.kind !== "formatted") {
                     throw new Error(`round ${round.toString()} does not start with formatting: ${reading.reason}`);

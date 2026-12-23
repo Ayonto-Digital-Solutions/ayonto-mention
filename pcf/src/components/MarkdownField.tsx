@@ -3,8 +3,10 @@ import { FluentProvider, Tab, TabList, Text, makeStyles, tokens, webDarkTheme, w
 import type { SelectTabData, SelectTabEvent, Theme } from "@fluentui/react-components";
 
 import { EDITOR_MODES } from "../editor/content";
-import type { EditorChange, EditorContent, EditorMode } from "../editor/content";
+import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../editor/content";
 import type { LinkOpener } from "../editor/fieldState";
+import { FIELD_NOTICES } from "../editor/fieldView";
+import type { FieldNotice } from "../editor/fieldView";
 import { effectiveMode } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
@@ -25,8 +27,8 @@ export interface MarkdownFieldProps {
     readonly readOnly?: boolean | undefined;
     /** True for a field whose value the user may not read. */
     readonly masked?: boolean | undefined;
-    /** Shown above the text: whatever the caller has to say about the field. */
-    readonly notice?: React.ReactNode;
+    /** Shown above the text: what there is to say about the field. Each kind once, in a fixed order. */
+    readonly notices?: readonly FieldNotice[] | undefined;
     /** The accessible name of the field. */
     readonly label: string;
     readonly minRows?: number | undefined;
@@ -61,8 +63,17 @@ const useStyles = makeStyles({
         rowGap: tokens.spacingVerticalXS,
         width: "100%",
     },
+    /** No gap of its own: while there is nothing to say it takes no room. */
+    body: {
+        display: "flex",
+        flexDirection: "column",
+        minWidth: 0,
+        width: "100%",
+    },
     notice: {
         color: tokens.colorNeutralForeground2,
+        display: "block",
+        paddingBottom: tokens.spacingVerticalXS,
     },
 });
 
@@ -92,11 +103,16 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
         }
     }, [requested]);
 
-    /** False for a field that is edited as plain text: it has one way of being shown. */
-    const [formatted, setFormatted] = React.useState(true);
+    /** Why the field is edited as plain text, or null for one with formatting. */
+    const [plain, setPlain] = React.useState<PlainReason | null>(null);
     const handleStatus = React.useCallback((status: FieldStatus) => {
-        setFormatted(status.plain === null);
+        setPlain(status.plain);
     }, []);
+    // Plain text has one way of being shown, and nothing to switch. While the
+    // field is still being read the switch keeps its place, out of use: most
+    // fields have formatting, and nothing is to jump when it arrives.
+    const isLoading = plain === "loading";
+    const formatted = plain === null;
 
     const root = React.useRef<HTMLDivElement | null>(null);
     const { onBlur } = props;
@@ -128,8 +144,14 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
     return (
         <FluentProvider className={styles.provider} theme={theme}>
             <div className={styles.root} onBlur={handleBlur} ref={root}>
-                {masked || !formatted ? null : (
-                    <TabList aria-label={strings.modes} onTabSelect={handleSelect} selectedValue={mode} size="small">
+                {masked || !(formatted || isLoading) ? null : (
+                    <TabList
+                        aria-label={strings.modes}
+                        disabled={isLoading}
+                        onTabSelect={handleSelect}
+                        selectedValue={mode}
+                        size="small"
+                    >
                         {offered.map((candidate) => (
                             <Tab key={candidate} value={candidate}>
                                 {strings.modeNames[candidate]}
@@ -137,25 +159,30 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                         ))}
                     </TabList>
                 )}
-                {props.notice === undefined || props.notice === null ? null : (
-                    <Text className={styles.notice} role="status" size={200}>
-                        {props.notice}
-                    </Text>
-                )}
-                <MarkdownEditor
-                    columnLimit={props.columnLimit}
-                    content={props.content}
-                    label={props.label}
-                    masked={masked}
-                    minRows={props.minRows}
-                    mode={mode}
-                    onChange={props.onChange}
-                    onStatus={handleStatus}
-                    openLink={props.openLink}
-                    readOnly={readOnly}
-                    revision={props.revision}
-                    strings={strings}
-                />
+                <div className={styles.body}>
+                    {/* Always there, so that what is added to it is read out — and only that. */}
+                    <div aria-atomic="false" aria-live="polite" role="status">
+                        {FIELD_NOTICES.filter((notice) => props.notices?.includes(notice)).map((notice) => (
+                            <Text className={styles.notice} key={notice} size={200}>
+                                {strings.fieldNotices[notice]}
+                            </Text>
+                        ))}
+                    </div>
+                    <MarkdownEditor
+                        columnLimit={props.columnLimit}
+                        content={props.content}
+                        label={props.label}
+                        masked={masked}
+                        minRows={props.minRows}
+                        mode={mode}
+                        onChange={props.onChange}
+                        onStatus={handleStatus}
+                        openLink={props.openLink}
+                        readOnly={readOnly}
+                        revision={props.revision}
+                        strings={strings}
+                    />
+                </div>
             </div>
         </FluentProvider>
     );

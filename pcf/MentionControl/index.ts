@@ -2,19 +2,19 @@ import * as React from "react";
 import type { Theme } from "@fluentui/react-components";
 
 import { IInputs, IOutputs } from "./generated/ManifestTypes";
-import { MarkdownField } from "../src/components/MarkdownField";
+import { ConnectedField } from "../src/components/ConnectedField";
 import { clampFieldRows } from "../src/domain/fieldRows";
 import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
-import { resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
+import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
 import type { MentionRecordContext } from "../src/domain/recordContext";
-import { contentAfter, contentFromColumn } from "../src/editor/content";
-import type { EditorChange, EditorContent } from "../src/editor/content";
+import type { EditorChange } from "../src/editor/content";
 import type { MarkdownFieldStrings } from "../src/editor/strings";
+import type { TextFieldInput } from "../src/textfield";
+import { FieldConnection } from "./fieldConnection";
+import type { ConnectionOptions } from "./fieldConnection";
 
 /** Accessible name used when the host supplies no column label. */
 const FALLBACK_LABEL = "Ayonto Mention";
-
-const NO_CONTENT: EditorContent = { kind: "markdown", markdown: "" };
 
 /**
  * What one `updateView` turned out to be, from the control's point of view.
@@ -59,8 +59,8 @@ function sameLineEnds(text: string): string {
  * edits — and delegates everything else to the editor under `src/`.
  *
  * It writes one thing: the plain text of the field, into the bound column. The
- * Markdown the editor holds lives in the editor for as long as the form is
- * open.
+ * Markdown is kept beside it, in the tool table, by the `FieldConnection`; the
+ * column does not wait for that, and is written whatever becomes of it.
  */
 export class AyontoMentionControl implements ComponentFramework.ReactControl<IInputs, IOutputs> {
     private notifyOutputChanged: () => void;
@@ -105,14 +105,25 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * was made for.
      */
     private editorGeneration = 0;
-    /** What the editor is given, and how often that was replaced from outside. */
-    private content: EditorContent = NO_CONTENT;
-    private revision = 0;
+    /** Holds what the editor shows, and keeps it in the tool table. */
+    private connection: FieldConnection;
+    /**
+     * What the connection is still to be asked for: to load a field it was not
+     * told of yet, or to read the one it has again. Null when it is up to date.
+     * It waits while the column may not be read: nothing is asked for a value
+     * the user may not see.
+     */
+    private due: "load" | "opened" | null = "load";
+    /** Whether the form let the user edit the field when it was last drawn. */
+    private readOnly = false;
     /**
      * The localized strings the editor shows. Resource lookups do not change
      * over the life of a control instance, so they are read once.
      */
     private strings: MarkdownFieldStrings | undefined;
+
+    /** @param runsOn What the connection runs on in a test. The framework hands nothing in. */
+    constructor(private readonly runsOn: ConnectionOptions = {}) {}
 
     /**
      * Initializes the control instance.
@@ -122,30 +133,47 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     public init(context: ComponentFramework.Context<IInputs>, notifyOutputChanged: () => void): void {
         this.notifyOutputChanged = notifyOutputChanged;
 
-        const opened = context.parameters.field.raw ?? "";
-        this.accept(opened);
-        this.loadField(opened);
+        this.accept(context.parameters.field.raw ?? "");
+        // Not every host has every part of the context.
+        const { webAPI, userSettings }: Partial<ComponentFramework.Context<IInputs>> = context;
+        this.connection = new FieldConnection({ api: webAPI, userId: userSettings?.userId ?? null, ...this.runsOn });
     }
 
     /**
-     * Where the content of the field comes from.
+     * Has the connection load the field, or read it again, when that is due.
      *
-     * This is the seam for the tool table. Today the column is all there is: a
-     * field opens as the text of its column, written as Markdown that reads
-     * back as exactly that text. What will keep the Markdown beside the column
-     * takes over here, in `fieldChanged` and in `fieldLeft` — and nothing else
-     * in this class knows where the Markdown lives.
+     * Which record it is only shows once the control is drawn, so the first
+     * loading is asked for by the first `updateView` and not by `init`. A new
+     * record has no id yet, and is loaded without one.
      */
-    private loadField(columnText: string): void {
-        this.content = contentFromColumn(columnText);
-        this.revision += 1;
+    private openField(context: ComponentFramework.Context<IInputs>): void {
+        const { field, recordId, recordTable } = context.parameters;
+        const id = normalizeDataverseId(recordId.raw ?? "");
+        const table = (recordTable.raw ?? "").trim();
+        const column = (field.attributes?.LogicalName ?? "").trim();
+        if (table === "" || column === "" || (id !== "" && !isDataverseId(id))) {
+            // It stays due: a host may say the rest later.
+            this.due = "load";
+            this.connection.openWithoutTarget(this.current);
+            return;
+        }
+        const input: TextFieldInput = {
+            recordTable: table,
+            recordId: id === "" ? null : id,
+            sourceField: column,
+            columnText: this.current,
+            readOnly: this.readOnly,
+        };
+        if (this.due === "load") {
+            this.connection.load(input);
+        } else if (this.due === "opened") {
+            this.connection.opened(input);
+        }
+        this.due = null;
     }
 
-    /** One change made in the editor. Its plain text goes to the bound column. */
+    /** One change made in the editor. Its plain text goes to the bound column, first of all. */
     private readonly fieldChanged = (change: EditorChange): void => {
-        // The editor is handed this again should the host ever build it anew.
-        // The count stays: the editor that reported it holds it already.
-        this.content = contentAfter(change);
         // Told when the column does not hold this text, character for
         // character. A change to the formatting alone is then no news — but
         // for the first change after opening: a column that is not yet in the
@@ -155,10 +183,13 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         if (change.plainText !== sameLineEnds(this.current)) {
             this.emit(change.plainText);
         }
+        this.connection.change(change);
     };
 
-    /** The focus left the field. Nothing follows from that while the column is all there is. */
-    private readonly fieldLeft = (): void => undefined;
+    /** The focus left the field, and content that waited for that is in place. */
+    private readonly fieldLeft = (): void => {
+        this.connection.leave();
+    };
 
     /**
      * Takes a text as the truth and closes any cycle that was open: it becomes
@@ -313,22 +344,29 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // outright: pending output, emitted lineage and baseline all belong
             // to a record that is no longer open.
             this.accept(host);
-            this.loadField(host);
+            this.due = "load";
         } else if (this.reconcile(host) === "external") {
             // Somebody else decided this record's text. An acknowledgement, a
             // late echo and a text already accepted change nothing, so none of
             // them disturbs what the editor is holding.
-            this.loadField(host);
+            this.due ??= "opened";
         }
 
         // A column the user may not write to is read-only even when the form as
         // a whole is editable.
         const disabled = context.mode.isControlDisabled || field.security?.editable === false;
+        if (disabled !== this.readOnly) {
+            this.readOnly = disabled;
+            this.due ??= "opened";
+        }
         // A column the user may not read shows nothing at all. The value stays
         // in this control's own state and is still reported back unchanged by
         // `getOutputs`; it is not handed to the editor, and therefore never
         // reaches the page.
         const masked = field.security?.readable === false;
+        if (!masked && this.due !== null) {
+            this.openField(context);
+        }
         const strings = this.getStrings(context);
         // Without a connection the field says so. Typing is untouched: an
         // offline field is still a field. The platform is asked, never the
@@ -344,15 +382,14 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const design = context.fluentDesignLanguage;
         const tokenTheme: unknown = design?.tokenTheme;
 
-        return React.createElement(MarkdownField, {
+        return React.createElement(ConnectedField, {
             // Changing on a record boundary, so React remounts the editor and
             // nothing of the record just left stays in it.
             key: `markdown-field-${this.editorGeneration.toString()}`,
-            content: masked ? NO_CONTENT : this.content,
-            revision: this.revision,
+            source: masked ? null : this.connection,
             readOnly: disabled,
             masked,
-            notice: offline ? this.offlineNotice(context) : undefined,
+            notices: offline ? ["offline"] : [],
             columnLimit: field.attributes?.MaxLength,
             minRows: this.configuredRows(context),
             label: hostLabel.trim().length > 0 ? hostLabel : FALLBACK_LABEL,
@@ -397,10 +434,6 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         return client.isOffline?.() === true || client.isNetworkAvailable?.() === false;
     }
 
-    private offlineNotice(context: ComponentFramework.Context<IInputs>): string {
-        return context.resources.getString("Editor_OfflineNotice");
-    }
-
     /** The localized strings for the editor, read from the control's resources. */
     private getStrings(context: ComponentFramework.Context<IInputs>): MarkdownFieldStrings {
         const resources = context.resources;
@@ -431,6 +464,11 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             nearLimit: interpolate(text("Editor_NearLimit"), limit),
             charactersLeft: (remaining: number) =>
                 interpolate(text("Editor_CharactersLeft"), formatting.formatInteger(remaining)),
+            fieldNotices: {
+                offline: text("Editor_OfflineNotice"),
+                incomplete: text("Editor_IncompleteNotice"),
+                unavailable: text("Editor_UnavailableNotice"),
+            },
             notices: {
                 "paste-too-large": text("Editor_PasteTooLarge"),
                 "paste-over-limit": text("Editor_PasteOverLimit"),
@@ -463,9 +501,10 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         return { field: this.current };
     }
 
-    /** Called when the control is removed from the DOM tree. Nothing to tear down. */
+    /** Called when the control is removed from the DOM tree. */
     public destroy(): void {
         this.pending = null;
         this.emittedInCycle.clear();
+        this.connection.dispose();
     }
 }
