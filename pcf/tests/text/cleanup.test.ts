@@ -280,6 +280,26 @@ describe("a sequence that is ended while the answer to a call is on its way to i
     });
 });
 
+describe("a sequence on a page that is turned off while it pauses", () => {
+    const bench = useBench();
+
+    it("sends nothing more, also when no control is there to end it", async () => {
+        const on = bench();
+        on.api.answerAlways("cleanup.run", CLEANUP_RUNNING);
+        const transport = new RequestTransport({ api: on.api, scheduler: on.clock, newId: on.newId });
+        const sequence = new CleanupSequence(transport, on.clock, on.page);
+
+        sequence.startIfDue();
+        await on.clock.advance(GAP / 2);
+        expect(cleanups(on)).toBe(1);
+        on.page.turnOff({ pluginInactive: true, code: null });
+        await on.clock.advance(GAP * LIMITS.cleanupCallsInARow);
+
+        expect(cleanups(on)).toBe(1);
+        expect(on.clock.waiting).toBe(0);
+    });
+});
+
 describe("the memory the controls of a page share by default", () => {
     it("is the one of the module: a page that is off is off for every control that names no other", async () => {
         const clock = new FakeClock(START);
