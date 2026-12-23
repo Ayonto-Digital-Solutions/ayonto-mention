@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { drawCourse, play, shortened } from "./support/course";
-import type { Course } from "./support/course";
+import type { Course, Growth } from "./support/course";
 
 /**
  * The controller as a whole, in courses nobody thought of: drawn by chance from
@@ -18,6 +18,8 @@ import type { Course } from "./support/course";
  */
 const PART = 60;
 const PARTS = [1, 61, 121, 181, 241, 301, 361, 601];
+/** The parts in which the text, or only its Markdown, becomes too long: the same courses, with that in between. */
+const GROWING = [1, 61, 121, 181];
 const NEVER_ENDS = 240_000;
 
 const LATE = (delayMilliseconds: number) => ({ takesEffect: true, answer: "late", delayMilliseconds }) as const;
@@ -142,6 +144,46 @@ const WENT_WRONG: readonly (readonly [string, Course])[] = [
             ends: "open",
         },
     ],
+    [
+        "the text typed over the limit was set back when the field was read again",
+        {
+            isNew: false,
+            controls: 1,
+            steps: [
+                { do: "wait", milliseconds: 1 },
+                { do: "grow", at: 0.3 },
+                { do: "save" },
+                { do: "report" },
+                { do: "opened" },
+                { do: "type", at: 0.26 },
+            ],
+            ends: "open",
+        },
+    ],
+    [
+        "a text whose Markdown alone had become too long was set back when the field was read again",
+        {
+            isNew: false,
+            controls: 1,
+            steps: [
+                { do: "wait", milliseconds: 1 },
+                { do: "save" },
+                { do: "report" },
+                { do: "opened" },
+                { do: "overflow", at: 0.3 },
+            ],
+            ends: "open",
+        },
+    ],
+    [
+        "a text that was shortened while the field was read ended without its formatting",
+        {
+            isNew: false,
+            controls: 1,
+            steps: [{ do: "grow", at: 0.27 }, { do: "save" }, { do: "report" }, { do: "opened" }, { do: "shrink" }],
+            ends: "open",
+        },
+    ],
 ];
 
 /** What went wrong with a course, and the shortest one that shows it. */
@@ -161,12 +203,16 @@ describe("courses that went wrong once", () => {
 });
 
 describe("courses drawn by chance", () => {
-    it.each(PARTS)(
-        "keep the user's text and their newest state, from number %i on",
-        async (first) => {
+    it.each([
+        ...PARTS.map((first) => [first, "as they are", "nothing"] as const),
+        ...GROWING.map((first) => [first, "with a text that becomes too long", "text"] as const),
+        ...GROWING.map((first) => [first, "with Markdown that becomes too long, and a text that does not", "markdown"] as const),
+    ])(
+        "keep the user's text and their newest state, from number %i on, %s",
+        async (first, _how, grows) => {
             const failed: string[] = [];
             for (let seed = first; seed < first + PART; seed += 1) {
-                const course = drawCourse(seed);
+                const course = drawCourse(seed, grows);
                 if ((await play(course)).length > 0) {
                     failed.push(`${String(seed)}: ${await described(course)}`);
                 }
@@ -182,10 +228,13 @@ describe("courses drawn by chance", () => {
     });
 
     it("hold every step there is, both kinds of record, both ends, and a second control", () => {
-        const courses = PARTS.flatMap((first) => Array.from({ length: PART }, (_, index) => drawCourse(first + index)));
-        const steps = new Set(courses.flatMap((course) => course.steps.map((step) => step.do)));
+        const drawn = (parts: readonly number[], grows: Growth): Course[] =>
+            parts.flatMap((first) => Array.from({ length: PART }, (_, index) => drawCourse(first + index, grows)));
+        const courses = drawn(PARTS, "nothing");
+        const stepsOf = (some: readonly Course[]): string[] =>
+            [...new Set(some.flatMap((course) => course.steps.map((step) => step.do)))].sort();
 
-        expect([...steps].sort()).toEqual([
+        const usual = [
             "away",
             "erase",
             "fault",
@@ -199,7 +248,10 @@ describe("courses drawn by chance", () => {
             "switch",
             "type",
             "wait",
-        ]);
+        ];
+        expect(stepsOf(courses)).toEqual(usual);
+        expect(stepsOf(drawn(GROWING, "text"))).toEqual([...usual, "grow", "shrink"].sort());
+        expect(stepsOf(drawn(GROWING, "markdown"))).toEqual([...usual, "overflow"].sort());
         expect(new Set(courses.map((course) => [course.isNew, course.controls, course.ends].join()))).toHaveProperty("size", 8);
     });
 });

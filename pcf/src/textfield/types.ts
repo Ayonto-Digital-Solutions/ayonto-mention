@@ -153,11 +153,16 @@ export interface TextFieldInput {
 /**
  * A change the user made. An editor with formatting reports its Markdown, one
  * that edits plain text reports the text. So does an editor with formatting
- * that cannot read its own Markdown any more, because it is too long, say: it
- * reports what it holds, as it is written. While the state is `formatted` such
- * a text is the user's newest one and is never set back. Nothing is stored for
- * it; the last Markdown is brought in line with it when the field is read
- * again, and gives way to the next Markdown that is reported.
+ * from the change on that made its Markdown too long: it reports the plain text
+ * with that change in it, not the Markdown as it is written. Such a text is
+ * often within the limit itself, as it is mostly the Markdown alone that is
+ * over it.
+ *
+ * While the state is `formatted` such a text is the user's newest one and is
+ * never set back. Nothing is stored for it. The formatting comes back in one of
+ * two ways: the editor brings the text into the last Markdown it knows as soon
+ * as the two fit, and reports Markdown again; or the field is read again, and
+ * the last Markdown is brought in line with the text here.
  */
 export type TextFieldEdit = { readonly markdown: string } | { readonly plainText: string };
 

@@ -413,6 +413,27 @@ describe("a text the editor reports as plain text because it cannot read its Mar
         expect(on.api.sent("draft.save").map((row) => row[COLUMN.markdown])).toEqual(["**Hallo** liebe Welt"]);
     });
 
+    it("is the user's no more once it has its formatting: another text after that is a change from outside", async () => {
+        const on = bench();
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        const field = makeField(on);
+        void field.controller.load(input());
+        await on.clock.settle();
+        field.controller.change({ plainText: "Hallo liebe Welt" });
+        await on.clock.advance(5000);
+        expect(field.controller.snapshot).toMatchObject({ markdown: "**Hallo** liebe Welt", hints: [] });
+        await field.controller.saved({ recordId: RECORD, columnText: "Hallo liebe Welt" });
+
+        // Somebody else's version, whose text the form does not hold yet.
+        on.api.answer("field.read", {
+            ...withResult(FIELD_CURRENT, { version: 9 }),
+            outputColumns: { [COLUMN.markdown]: "*Hallo* Erde" },
+        });
+        await field.controller.opened(input({ columnText: "Hallo liebe Welt" }));
+
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange" }]);
+    });
+
     it("gives way to the Markdown the editor reports next", async () => {
         const on = bench();
         const field = await loadedField(on);

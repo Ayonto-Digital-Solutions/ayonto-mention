@@ -7,12 +7,13 @@
  * so one that fails can be cut down to the steps it needs (`shortened`).
  *
  * What is looked at is what a user would complain about. The text they typed
- * is never set back, and their formatting not without a word. What they made of the formatting is stored, or a hint says
- * that it is not. No older state of theirs replaces a newer one. And nothing
- * hangs.
+ * is never set back, and their formatting not without a word. What they made of
+ * the formatting is stored, or a hint says that it is not. No older state of
+ * theirs replaces a newer one. And nothing hangs.
  */
 import { applyOutsideChange } from "../../../src/domain/outsideChanges";
-import { canonicalMarkdown, toPlainText } from "../../../src/domain/plainText";
+import { canonicalMarkdown, canonicalPlainText, readMarkdown } from "../../../src/domain/plainText";
+import { LIMITS } from "../../../src/services/text/contract";
 import { FakeTextFields } from "../../../src/services/text/fake/fakeTextFields";
 import type { FakeField, FakeVersion } from "../../../src/services/text/fake/fakeTextFields";
 import type { FakeFault } from "../../../src/services/text/fake/fakeTextWebApi";
@@ -40,6 +41,18 @@ export type Step =
     /** The user adds a word, or takes one away. `at` is where, from 0 to 1. */
     | { readonly do: "type"; readonly at: number }
     | { readonly do: "erase"; readonly at: number }
+    /**
+     * The user pastes a word that makes the text longer than a field with formatting may be, and removes it. The
+     * editor of these two goes on with its Markdown, and reports it as it is written while it is too long.
+     */
+    | { readonly do: "grow"; readonly at: number }
+    | { readonly do: "shrink" }
+    /**
+     * The user adds a word whose formatting makes the Markdown too long, but not the text: a long link, say. The
+     * editor goes on without formatting and reports the text it has then. The next change is brought into the
+     * Markdown it had last.
+     */
+    | { readonly do: "overflow"; readonly at: number }
     /** The user gives a word a formatting, or takes it. */
     | { readonly do: "format"; readonly at: number }
     /** Time passes. */
@@ -103,8 +116,33 @@ const FAULTS: readonly NetFault[] = [
 
 const WAITS = [0, 1, 100, 299, 300, 301, 700, 1500, 6000, 31_000] as const;
 
-/** Draws a course. */
-export function drawCourse(seed: number): Course {
+/** One word that is too long on its own. */
+const LONG_WORD = "x".repeat(LIMITS.markdownMaxLength + 1);
+
+/** The Markdown as the editor reads it; null when it is too long to be read. */
+function readText(markdown: string): string | null {
+    return readMarkdown(canonicalMarkdown(markdown)).projection?.text ?? null;
+}
+
+/** The Markdown an editor had, with a text that was edited without it; null when the two do not come together. */
+function formattingFor(text: string, markdown: string): string | null {
+    if (text.length > LIMITS.markdownMaxLength) {
+        return null;
+    }
+    const { projection, markdown: made } = applyOutsideChange(markdown, text);
+    return projection === null ? null : made;
+}
+
+/** The text of what an editor shows: Markdown it cannot read is shown, and reported, as it is written. */
+function textIn(markdown: string): string {
+    return readText(markdown) ?? canonicalPlainText(canonicalMarkdown(markdown));
+}
+
+/** What becomes too long on the way, and mostly short enough again: the text, or only its Markdown. */
+export type Growth = "nothing" | "text" | "markdown";
+
+/** Draws a course. One in which something grows is the course without it, with that in between. */
+export function drawCourse(seed: number, grows: Growth = "nothing"): Course {
     const next = randomNumbers(seed);
     const oneOf = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T;
     const steps: Step[] = [];
@@ -147,11 +185,26 @@ export function drawCourse(seed: number): Course {
     while (steps.length < length) {
         steps.push(...oneOf(drawn)());
     }
-    return { isNew, controls, steps, ends: next() < 0.5 ? "left" : "open" };
+    const ends = next() < 0.5 ? "left" : "open";
+    if (grows === "markdown") {
+        const { length } = steps;
+        steps.splice(Math.floor(next() * (length + 1)), 0, { do: "overflow", at: next() });
+    }
+    if (grows === "text") {
+        const grown = Math.floor(next() * (steps.length + 1));
+        steps.splice(grown, 0, { do: "grow", at: next() });
+        if (next() < 0.7) {
+            steps.splice(grown + 1 + Math.floor(next() * (steps.length - grown)), 0, { do: "shrink" });
+        }
+    }
+    return { isNew, controls, steps, ends };
 }
 
 /** The Web API with a net in between that fails when a course says so. */
 class Net implements TextWebApi {
+    /** Whether a request was refused because the text is too long: the field is plain text then until it is loaded again. */
+    refusedAsTooLong = false;
+
     private readonly waiting: { readonly call: string; readonly fault: NetFault }[] = [];
 
     constructor(private readonly on: Bench) {}
@@ -169,8 +222,10 @@ class Net implements TextWebApi {
         return this.through("createRecord", () => this.on.api.createRecord(entityType, data));
     }
 
-    retrieveRecord(entityType: string, id: string, options?: string): Promise<TextRow> {
-        return this.through("retrieveRecord", () => this.on.api.retrieveRecord(entityType, id, options));
+    async retrieveRecord(entityType: string, id: string, options?: string): Promise<TextRow> {
+        const row = await this.through("retrieveRecord", () => this.on.api.retrieveRecord(entityType, id, options));
+        this.refusedAsTooLong ||= Object.values(row).includes("MARKDOWN_TOO_LONG");
+        return row;
     }
 
     deleteRecord(entityType: string, id: string): Promise<unknown> {
@@ -203,6 +258,8 @@ class Control {
     readonly controller: TextFieldController;
     /** What the editor shows; null while it edits plain text. */
     markdown: string | null = null;
+    /** The Markdown the editor had last, while it goes on without formatting because of an `overflow`. */
+    last: string | null = null;
     revision = 0;
 
     constructor(on: Bench, net: Net, show: (control: Control, snapshot: TextFieldSnapshot) => void) {
@@ -224,6 +281,8 @@ class Stage {
     private edited: Control;
     /** The record as the form knows it. */
     private recordId: string | null;
+    /** The id as the controls know it: that of a new record comes with `saved`, before anything else names it. */
+    private toldId: string | null;
     /** What the bound column holds in the form. The editor writes it with every change. */
     private text: string;
     /** What the user made, the oldest first. */
@@ -241,6 +300,7 @@ class Stage {
     constructor(course: Course) {
         const { isNew } = course;
         this.recordId = isNew ? null : RECORD;
+        this.toldId = this.recordId;
         this.text = isNew ? "" : STORED_TEXT;
         this.on.api.answerAlways("settings.read", SETTINGS_ENABLED);
         this.fields.save(OTHER_RECORD, STORED_TEXT, OTHER_USER);
@@ -267,7 +327,7 @@ class Stage {
     }
 
     private input(): TextFieldInput {
-        return { ...FIELD, recordId: this.recordId, columnText: this.text };
+        return { ...FIELD, recordId: this.toldId, columnText: this.text };
     }
 
     /** What the editor does with a snapshot. */
@@ -277,12 +337,27 @@ class Stage {
             return;
         }
         if (snapshot.markdown === null) {
+            // The editor goes on with the plain text it is given.
             control.markdown = null;
+            if (snapshot.state === "tooLong") {
+                // Over the limit there is no formatting to keep.
+                this.touchedFormatted = false;
+            } else {
+                control.last = null;
+            }
+            if (snapshot.plainText !== this.text && this.isTyped && control === this.edited) {
+                this.complain(`the text "${this.text}" was set back to "${snapshot.plainText}"`);
+            }
         } else if (snapshot.revision !== control.revision) {
             const before = control.markdown;
             control.markdown = snapshot.markdown;
-            const shown = toPlainText(snapshot.markdown);
-            const isReplaced = before !== null && canonicalMarkdown(before) !== canonicalMarkdown(snapshot.markdown);
+            control.last = null;
+            const shown = textIn(snapshot.markdown);
+            // What was the version once is nobody's to keep: whoever stored the next one saw it.
+            const isReplaced =
+                before !== null &&
+                canonicalMarkdown(before) !== canonicalMarkdown(snapshot.markdown) &&
+                !this.fields.versionsOf(FIELD).some((entry) => entry.markdown === canonicalMarkdown(before));
             const isSaid = snapshot.hints.some((hint) => hint.kind === "otherVersion" || hint.kind === "outsideChange");
             if (isReplaced && !isSaid && shown === this.text && this.isTyped && control === this.edited) {
                 this.complain(`the formatting "${before}" was set back to "${snapshot.markdown}", and nothing says so`);
@@ -291,7 +366,8 @@ class Stage {
             if (shown !== this.text && this.isTyped && control === this.edited) {
                 this.complain(`the text "${this.text}" was set back to "${shown}"`);
             }
-            if (this.touched) {
+            // One that shows a text the user has left behind meanwhile is no newer state of theirs.
+            if (this.touched && shown === this.text) {
                 this.states.push(canonicalMarkdown(snapshot.markdown));
             }
         }
@@ -299,7 +375,7 @@ class Stage {
     }
 
     private complain(what: string): void {
-        this.complaints.push(what);
+        this.complaints.push(what.split(LONG_WORD).join("[long]"));
     }
 
     async take(step: Step): Promise<void> {
@@ -307,7 +383,12 @@ class Stage {
             case "type":
             case "erase":
             case "format":
+            case "grow":
+            case "overflow":
                 this.edit(step.do, step.at);
+                return;
+            case "shrink":
+                this.edit(step.do, 0);
                 return;
             case "wait":
                 await this.on.clock.advance(step.milliseconds);
@@ -320,6 +401,7 @@ class Stage {
             case "report": {
                 const saved = this.unreported.shift();
                 if (saved !== undefined) {
+                    this.toldId = saved.recordId;
                     this.eachControl((controller) => controller.saved(saved));
                 }
                 return;
@@ -339,7 +421,7 @@ class Stage {
                 return;
             case "other": {
                 const stored = this.fields.columnOf(RECORD);
-                if (stored !== null && stored !== "") {
+                if (stored !== null && stored !== "" && readText(stored) !== null) {
                     this.fields.putVersion(FIELD, `*${stored}*`, stored, OTHER_USER);
                 }
                 return;
@@ -358,14 +440,17 @@ class Stage {
                 // The form asks first when something is not saved.
                 if (this.recordId !== null && this.fields.columnOf(RECORD) === this.text) {
                     this.unreported.length = 0;
+                    this.toldId = this.recordId;
                     this.eachControl((controller) =>
                         controller.load({ ...FIELD, recordId: OTHER_RECORD, columnText: STORED_TEXT })
                     );
                     this.controls.forEach((control) => {
                         control.markdown = null;
+                        control.last = null;
                     });
                     this.touched = false;
                     this.touchedFormatted = false;
+                    this.net.refusedAsTooLong = false;
                     this.eachControl((controller) => controller.load(this.input()));
                 }
                 return;
@@ -375,13 +460,26 @@ class Stage {
         }
     }
 
-    private edit(how: "type" | "erase" | "format", at: number): void {
-        const { controller, markdown } = this.active;
+    private edit(how: "type" | "erase" | "format" | "grow" | "shrink" | "overflow", at: number): void {
+        const { controller } = this.active;
+        if (how === "overflow" && this.active.markdown !== null && readText(this.active.markdown) !== null) {
+            this.active.last = this.active.markdown;
+            this.active.markdown = null;
+        }
+        const { markdown, last } = this.active;
         const words = (markdown ?? this.text).split(" ").filter((word) => word !== "");
         const index = Math.floor(at * words.length);
         const word = words[index] ?? "";
         const isPlain = /^\w+$/.test(word);
-        if (how === "format" && markdown !== null && isPlain) {
+        const long = words.findIndex((entry) => entry.includes(LONG_WORD));
+        if (how === "shrink" && long < 0) {
+            return;
+        }
+        if (how === "shrink") {
+            words.splice(long, 1);
+        } else if (how === "grow") {
+            words.splice(index, 0, LONG_WORD);
+        } else if (how === "format" && markdown !== null && isPlain) {
             words[index] = `*${word}*`;
         } else if (how === "format" && markdown !== null && /^\*+\w+\*+$/.test(word)) {
             words[index] = word.replace(/\*/g, "");
@@ -396,15 +494,26 @@ class Stage {
         this.touched = true;
         this.isTyped = true;
         this.edited = this.active;
-        if (markdown === null) {
+        const back = markdown === null && last !== null && how !== "overflow" ? formattingFor(made, last) : null;
+        if (back !== null) {
+            this.active.markdown = back;
+            this.active.last = null;
+            this.text = made;
+            this.states.push(canonicalMarkdown(back));
+            controller.change({ markdown: back });
+        } else if (markdown === null) {
             this.text = made;
             controller.change({ plainText: made });
         } else {
             this.active.markdown = made;
             this.touchedFormatted = true;
-            this.text = toPlainText(made);
-            this.states.push(canonicalMarkdown(made));
-            controller.change({ markdown: made });
+            this.text = textIn(made);
+            if (readText(made) === null) {
+                controller.change({ plainText: this.text });
+            } else {
+                this.states.push(canonicalMarkdown(made));
+                controller.change({ markdown: made });
+            }
         }
         if (this.text !== before) {
             // The form hands the column to every control. For the other one it is a text it did not write.
@@ -450,7 +559,12 @@ class Stage {
     /** The newest state of the user is a draft or the version, or a hint says that it is not. */
     private expectStored(when: string): void {
         const { controller, markdown } = this.edited;
-        if (!this.touched || markdown === null) {
+        // A text that is too long is stored nowhere but in the column. The editor says so.
+        if (!this.touched || markdown === null || readText(markdown) === null) {
+            return;
+        }
+        if (this.net.refusedAsTooLong) {
+            // Nothing more is stored before the field is loaded again.
             return;
         }
         const newest = canonicalMarkdown(markdown);
@@ -494,12 +608,22 @@ class Stage {
         await this.expectIdle();
         for (const { controller, markdown } of this.controls) {
             const { plainText } = controller.snapshot;
-            if (plainText !== this.text || (markdown !== null && toPlainText(markdown) !== this.text)) {
+            if (plainText !== this.text || (markdown !== null && textIn(markdown) !== this.text)) {
                 this.complain(`the field shows "${plainText}" instead of "${this.text}"`);
             }
         }
-        const { controller, markdown } = this.edited;
+        if (readText(this.text) === null) {
+            return;
+        }
+        const { controller, markdown, last } = this.edited;
         const { snapshot } = controller;
+        if (snapshot.hints.some((hint) => hint.kind === "notStored" && hint.reaction === "plainText")) {
+            return;
+        }
+        if (snapshot.state === "formatted" && markdown === null && last !== null) {
+            // The editor has not got its formatting back. The next change does that, or the next reading.
+            return;
+        }
         if (snapshot.state !== "formatted" || markdown === null) {
             // Only a field that could not be read when it was loaded ends as plain text, and that is said.
             if (this.touchedFormatted || !snapshot.hints.some((hint) => hint.kind === "unavailable")) {
