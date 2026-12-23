@@ -1,6 +1,6 @@
 # M1-Plan: Ayonto Mention 2.0
 
-Stand: 22.12.2026 · Grundlage: [Konzept](v2-concept.de.md) §9, Meilenstein M1
+Stand: 23.12.2026 · Grundlage: [Konzept](v2-concept.de.md) §9, Meilenstein M1
 
 M1 liefert: `ayonto_text`, Anfrage-Plug-in, Editor-Kern, Klartext mit Positionszuordnung, Entwurf und Übernahme, Änderungen von außen, Schreibschutz.
 
@@ -20,7 +20,7 @@ Jedes Paket ist ein eigener Branch von `origin/main`, für sich lokal prüfbar u
 
 **Reihenfolge:** P1, P2 und P4 zuerst und nebeneinander, dann P3, P5 und P6, zuletzt P7.
 
-**Stand:** P1 und P2 sind umgesetzt und nach der Abnahme in Nacharbeit. P4 ist vergeben; dieser Plan führt die vergebenen Pakete nur auf und plant sie nicht ein zweites Mal. Die zweite Welle (P3, P5, P6) beginnt, wenn die Nacharbeit abgenommen ist, zuletzt P7.
+**Stand:** P1 bis P6 sind umgesetzt und zusammengeführt. P7 schließt M1 ab: Paketbau, unabhängige Prüfung des Gesamtstands, ein PR auf `main`. Was nur eine echte Umgebung zeigen kann, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
 
 **Lieferung:** Das Repo liefert über `main` nichts aus, also gibt es kein `tst`. Die Pakete werden lokal zusammengeführt und gehen als ein PR auf `main`. Abgenommen wird trotzdem jedes Paket einzeln.
 
@@ -151,6 +151,6 @@ Ein langsameres Gerät braucht entsprechend länger; P5 misst im Editor nach und
 | Punkt | Lösung | Entscheidet |
 |---|---|---|
 | **Aufräumen:** Das Konzept (§4) nennt wiederkehrende Bulk-Delete-Jobs der Lösung. Solche Jobs lassen sich inzwischen in eine Lösung aufnehmen. Nicht dokumentiert ist aber, was bei der Deinstallation mit ihnen geschieht und wie sie in handgeschriebener Lösungsquelle aussehen; außerdem startet ein importierter Job sofort. | Arbeitsannahme: Aufräumen ohne Bulk-Delete-Job. Das Anfrage-Plug-in räumt selbst und löscht bei jeder Anfrage die abgelaufenen Anfragen und Entwürfe des Aufrufers. Kein Job, kein Rückstand. | Auftraggeber, weil es vom Konzept abweicht |
-| **`main` und 1.x:** P1 ändert das ausgelieferte Control nicht, es lädt nichts vom neuen Code. Sobald es den neuen Editor lädt (frühestens P5), ist `main` ein Vorabstand von 2.0. | Korrekturen an 1.x danach von einem Branch `release/1.x` ab dem letzten 1.x-Tag. Releases entstehen nur per Tag. | Dirigent |
+| **`main` und 1.x:** Das Control auf `main` lädt den neuen Editor. Damit ist `main` ein Vorabstand von 2.0, und Erwähnungen fehlen dort bis M2. | Entschieden: Korrekturen an 1.x kommen von einem Branch `release/1.x`, der bei der ersten Korrektur vom letzten 1.x-Tag abzweigt. Releases entstehen nur per Tag; ein Merge auf `main` liefert nichts aus. | — |
 | **Längengrenze:** Sie ist der einzige Schutz gegen Text, der den Parser bremst (§3), und gilt für Markdown und Klartext. Schreiben kann so etwas, wer das Feld oder die Spalte ändern darf; es trifft jeden, der den Datensatz öffnet. | Entschieden: Vorgabe 10.000 Zeichen aus der Messung in §3. Das Plug-in setzt sie durch (Vertrag, P2), das Control ebenfalls (P5). P5 misst die Ladezeit im Editor auf einem langsameren Gerät nach. | Dirigent |
 | **Hash ohne NFC:** Entschieden (§2). | Die Hash-Vektoren laufen auf beiden Seiten, darunter derselbe Text in NFC und NFD mit zwei Hashes. Weicht eine Seite ab, schlägt P3 an. | — |
