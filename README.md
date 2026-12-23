@@ -232,4 +232,5 @@ every contribution, including issues and screenshots.
 
 ## License
 
-MIT
+MIT. The control contains code of the CodeMirror project, see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

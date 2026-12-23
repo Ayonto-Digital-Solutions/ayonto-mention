@@ -570,6 +570,9 @@ jobs:
             that are not where this control is developed.
           * \`${SOLUTION_NAME}_${SOLUTION_VERSION}.zip\` — unmanaged, for a
             development environment or to inspect the package.
+
+          The control contains code of the CodeMirror project, under the MIT
+          License: see \`THIRD-PARTY-NOTICES.md\`.
           NOTES
           gh release create "${TAG}" dist/*.zip \
             --verify-tag \

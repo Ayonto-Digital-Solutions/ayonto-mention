@@ -21,6 +21,7 @@ No test depends on the clock.
 | `MentionControlNotices.test.ts` | What the field says about its formatting, and when it stops saying so. |
 | `paste*.test.ts`             | What pasted HTML becomes, how the pasted document is read, what is kept from the parser, and the rules the source of the conversion keeps. |
 | `controlIdentity.test.ts`    | The name in the manifest, and the properties of 1.1.0.3: all there, unchanged, nothing new required. |
+| `thirdPartyNotices.test.ts`  | `THIRD-PARTY-NOTICES.md` names every package that can be in the bundle, with its copyright. |
 | `editor/`                    | The Markdown editor.                                                  |
 | `support/`                   | Helpers shared by tests. Nothing here is a test.                      |
 | `setup/`                     | What jsdom lacks, added before the tests run.                         |
