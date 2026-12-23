@@ -4,13 +4,15 @@ import {
     SETTINGS_CLEANUP_DUE,
     STORED_MARKDOWN,
     STORED_TEXT,
+    UNANSWERED,
     answerAsUsual,
     input,
     loadedField,
+    makeField,
     rejected,
     useBench,
 } from "./support/harness";
-import { EDITED, EDITED_TEXT, changeAndWait, kindsSince } from "./support/stage";
+import { EDITED, EDITED_TEXT, LONGEST_REQUEST, changeAndWait, kindsSince } from "./support/stage";
 
 const PAGE_OFF_HINT = { kind: "unavailable", scope: "page", code: null };
 
@@ -67,6 +69,73 @@ describe("what a field does when the tool does not do what was asked", () => {
             expect(second.controller.snapshot).toMatchObject({ state: "pluginInactive", markdown: null, plainText: STORED_TEXT });
             expect(first.snapshots[first.snapshots.length - 1]?.hints).toEqual([PAGE_OFF_HINT]);
             expect(second.snapshots[second.snapshots.length - 1]?.hints).toEqual([PAGE_OFF_HINT]);
+        });
+    });
+
+    describe("the page is turned off while another field has a request under way", () => {
+        it("ends that request where it stands: no second create, no read, and no time limit left running", async () => {
+            const on = bench();
+            const first = await loadedField(on);
+            on.api.fault("createRecord", UNANSWERED, 1, "draft.save");
+            first.controller.change({ markdown: EDITED });
+            await on.clock.advance(300);
+            expect(on.api.callsOf("createRecord", "draft.save")).toHaveLength(1);
+            expect(on.clock.waiting).toBe(1);
+
+            // A second field of the form finds that the plug-in is not active.
+            on.api.pluginActive = false;
+            const second = await loadedField(on, { sourceField: "name" });
+            expect(on.page.off).toEqual({ pluginInactive: true, code: null });
+            expect(on.clock.waiting).toBe(0);
+            const calls = on.api.calls.length;
+            await on.clock.advance(LONGEST_REQUEST + 1000);
+
+            expect(on.api.callsOf("createRecord", "draft.save")).toHaveLength(1);
+            expect(on.api.calls).toHaveLength(calls);
+            for (const field of [first, second]) {
+                expect(field.controller.snapshot).toMatchObject({ state: "pluginInactive", markdown: null });
+            }
+            expect(first.controller.snapshot.plainText).toBe(EDITED_TEXT);
+        });
+    });
+
+    describe("the platform has no id to give", () => {
+        const noId = (): string => {
+            throw new Error("no generator");
+        };
+
+        it("shows a new record as plain text with a hint, sends nothing, and lets no error out", async () => {
+            const on = bench();
+            const field = makeField(on, { newId: noId });
+
+            await expect(field.controller.load(input({ recordId: null }))).resolves.toBeUndefined();
+
+            expect(field.controller.snapshot).toMatchObject({
+                state: "plainText",
+                markdown: null,
+                plainText: STORED_TEXT,
+                rewriteColumn: false,
+                hints: [{ kind: "error" }],
+            });
+            // The field stays the user's: the text follows, and what the form reports is taken without a word.
+            field.controller.change({ plainText: "x" });
+            field.controller.change({ markdown: "*x*" });
+            field.controller.leave();
+            await field.controller.saved({ recordId: RECORD, columnText: "x" });
+            await on.clock.advance(1000);
+            expect(field.controller.snapshot).toMatchObject({ state: "plainText", plainText: "x" });
+            expect(on.api.calls).toEqual([]);
+        });
+
+        it("ends the loading of a saved record without formatting, and lets no error out", async () => {
+            const on = bench();
+            const field = makeField(on, { newId: noId });
+
+            await expect(field.controller.load(input())).resolves.toBeUndefined();
+
+            expect(field.controller.snapshot).toMatchObject({ markdown: null, plainText: STORED_TEXT });
+            expect(field.controller.snapshot.state).not.toBe("loading");
+            expect(on.api.calls).toEqual([]);
         });
     });
 

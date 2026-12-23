@@ -23,6 +23,7 @@ import {
     input,
     loadedField,
     makeField,
+    rejected,
     useBench,
 } from "./support/harness";
 import { changeAndWait, kindsSince } from "./support/stage";
@@ -113,11 +114,23 @@ describe("loading a field", () => {
         await on.clock.advance(1);
     });
 
-    it("writes nothing while loading, whatever the reconciliation found", async () => {
+    it("sends the two readings and nothing else when the valid version belongs to the text", async () => {
+        const on = bench();
+
+        const field = await loadedField(on);
+        field.controller.leave();
+        await on.clock.advance(3_600_000);
+
+        expect(field.controller.snapshot.state).toBe("formatted");
+        expect(on.api.sentKinds).toEqual(["settings.read", "field.read"]);
+    });
+
+    it("stores nothing unasked when the text of a stale version was replaced, whatever the reason", async () => {
+        // What is stored without a change of the user, and when, is the subject of textFieldOutsideStore.test.ts.
         const on = bench();
         on.api.answer("field.read", FIELD_STALE);
 
-        const field = await loadedField(on, { columnText: "Hallo Erde" }, { core: coreAnswering({ reason: "limit" }) });
+        const field = await loadedField(on, { columnText: "Hallo Erde" }, { core: coreAnswering({ outcome: "replaced", reason: "limit" }) });
         field.controller.leave();
         await on.clock.advance(3_600_000);
 
@@ -138,6 +151,20 @@ describe("loading a field", () => {
             await field.controller.saved({ recordId: RECORD, columnText: "x" });
             expect(on.api.sentKinds).toEqual(["settings.read"]);
         });
+
+        it.each(["HOST_NOT_WRITABLE", "VERSION_CONFLICT", "DRAFT_OUTDATED"])(
+            "does not stay in 'loading' when the reading is refused with %s, a code that is about drafts",
+            async (code) => {
+                const on = bench();
+                on.api.answer("field.read", rejected(code));
+
+                const field = await loadedField(on);
+
+                expect(field.controller.snapshot).toMatchObject({ state: "plainText", markdown: null, plainText: STORED_TEXT });
+                expect(field.controller.snapshot.hints).toContainEqual({ kind: "unavailable", scope: "field", code: null });
+                expect(on.api.sentKinds).toEqual(["settings.read", "field.read"]);
+            }
+        );
 
         it("brings a version that does not belong to the plain text in line with it, and says so", async () => {
             const on = bench();
@@ -204,6 +231,7 @@ describe("loading a field", () => {
             const field = await loadedField(on, { readOnly: true });
             field.controller.change({ markdown: "*x*" });
             field.controller.change({ plainText: "x" });
+            expect(field.controller.snapshot).toMatchObject({ markdown: STORED_MARKDOWN, plainText: STORED_TEXT });
             field.controller.leave();
             await field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
             await on.clock.advance(1000);
@@ -270,7 +298,9 @@ describe("loading a field", () => {
             const field = await loadedField(on, {}, { core: coreAnswering({ outcome, reason, unformatted, joined }) });
 
             expect(field.controller.snapshot.state).toBe("formatted");
-            expect(field.controller.snapshot.hints).toEqual([{ kind: "outsideChange", outcome, reason, unformatted, joined }]);
+            expect(field.controller.snapshot.hints).toEqual([
+                { kind: "outsideChange", outcome, reason, unformatted, joined, stored: false },
+            ]);
         });
 
         it("says nothing when nothing changed", async () => {
@@ -288,7 +318,7 @@ describe("loading a field", () => {
 
                 expect(field.controller.snapshot).toMatchObject({ state: "plainText", markdown: null, plainText: STORED_TEXT });
                 expect(field.controller.snapshot.hints).toEqual([
-                    { kind: "outsideChange", outcome: "replaced", reason, unformatted: [], joined: [] },
+                    { kind: "outsideChange", outcome: "replaced", reason, unformatted: [], joined: [], stored: false },
                 ]);
                 expect(await changeAndWait(on, field, "*x*")).toEqual([]);
                 // The next loading tries again.
@@ -552,11 +582,12 @@ describe("loading a field", () => {
             const on = bench();
             const field = await loadedField(on);
             field.controller.change({ markdown: "*x*" });
+            expect(on.clock.waiting).toBe(1);
 
             field.controller.dispose();
+            expect(on.clock.waiting).toBe(0);
             await on.clock.advance(1000);
 
-            expect(on.clock.waiting).toBe(0);
             expect(on.api.sentKinds).toEqual(["settings.read", "field.read"]);
         });
 

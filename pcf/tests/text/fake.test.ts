@@ -13,7 +13,18 @@ import type { FakeAnswer } from "../../src/services/text/fake/fakeTextWebApi";
 import { draftSaveColumns, fieldReadColumns, settingsReadColumns } from "../../src/services/text/requests";
 import { pluginCodeOf, requestRow, retrieveOptions } from "../../src/services/text/transport";
 import { contract } from "./support/contractFiles";
-import { FIELD_CURRENT, OTHER_USER, RECORD, SETTINGS_ENABLED, START, STORED_MARKDOWN, USER, draftSaved, rejected } from "./support/harness";
+import {
+    FIELD_CURRENT,
+    OTHER_USER,
+    RECORD,
+    SETTINGS_ENABLED,
+    START,
+    STORED_MARKDOWN,
+    USER,
+    draftSaved,
+    exception,
+    rejected,
+} from "./support/harness";
 
 const HOST = { recordTable: "account", sourceField: "description" };
 const ID = "00000000-0000-4000-9000-000000000001";
@@ -127,6 +138,27 @@ describe("the fake of the Web API (contract, section 6.13)", () => {
             // Nothing of it is stored in the row.
             expect(api.rowOf(ID)?.columns[COLUMN.result]).toBeUndefined();
             expect(api.rowOf(ID)?.columns[COLUMN.markdown]).toBeUndefined();
+        });
+
+        it("can refuse a reading request, or let it fail, when the row is read and not before", async () => {
+            let asked = 0;
+            api.answer("field.read", () => {
+                asked += 1;
+                return asked === 1 ? FIELD_CURRENT : asked === 2 ? exception("INTERNAL") : rejected("HOST_NOT_READABLE");
+            });
+            await api.createRecord(TEXT_TABLE, fieldRow());
+
+            const failed = await errorOf(api.retrieveRecord(TEXT_TABLE, ID, retrieveOptions("field.read")));
+            const refused = await api.retrieveRecord(TEXT_TABLE, ID, retrieveOptions("field.read"));
+
+            expect(pluginCodeOf(failed)).toBe("INTERNAL");
+            expect(refused).toMatchObject({
+                [COLUMN.requestStatus]: REQUEST_STATUS.rejected,
+                [COLUMN.errorCode]: "HOST_NOT_READABLE",
+            });
+            expect(refused[COLUMN.result]).toBeNull();
+            // The row itself still says what the create left in it.
+            expect(api.rowOf(ID)?.columns[COLUMN.requestStatus]).toBe(REQUEST_STATUS.done);
         });
 
         it("answers only the one who created the row", async () => {
@@ -351,6 +383,18 @@ describe("the fake of the Web API (contract, section 6.13)", () => {
         });
     });
 
+    it("has a group of tests here for every point the matrix gives to this fake, and for no other", () => {
+        const given = contract.fakes.points.filter((point) => point.webApi !== "no").map((point) => point.point);
+        const tested = new Set<number>();
+        for (const title of fs.readFileSync(__filename, "utf8").matchAll(/describe\("points? ([0-9]+(?: and [0-9]+)*):/g)) {
+            for (const point of (title[1] ?? "").split(" and ")) {
+                tested.add(Number(point));
+            }
+        }
+
+        expect([...tested].sort((one, other) => one - other)).toEqual(given);
+    });
+
     it("says so when a test gave it no answer for a request", async () => {
         const error = await errorOf(api.createRecord(TEXT_TABLE, settingsRow()));
 
@@ -408,7 +452,12 @@ describe("what belongs into the bundle and what does not", () => {
     });
 
     it("no file outside the fake's folder imports the fake", () => {
-        const importing = shipped.filter((file) => /from\s+["'][^"']*\/fake(\/[^"']*)?["']|\bFakeTextWebApi\b|\bFakeClock\b/.test(codeOf(file)));
+        // Whichever way a module is taken in: `from "…"`, a bare `import "…"`, `import("…")` or `require("…")`.
+        const importing = shipped.filter((file) =>
+            /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'][^"']*\/fake(\/[^"']*)?["']|\bFakeTextWebApi\b|\bFakeClock\b/.test(
+                codeOf(file)
+            )
+        );
 
         expect(importing.map((file) => path.relative(root, file))).toEqual([]);
     });

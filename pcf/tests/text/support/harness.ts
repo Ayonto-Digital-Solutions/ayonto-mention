@@ -212,21 +212,6 @@ export function expectRowsToFollowContract(api: FakeTextWebApi): void {
     }
 }
 
-/** Collects promise rejections nobody handled. */
-export function watchUnhandledRejections(): { readonly seen: unknown[]; stop(): void } {
-    const seen: unknown[] = [];
-    const listener = (reason: unknown): void => {
-        seen.push(reason);
-    };
-    process.on("unhandledRejection", listener);
-    return {
-        seen,
-        stop: () => {
-            process.off("unhandledRejection", listener);
-        },
-    };
-}
-
 /**
  * Watches the two stores of the browser. Reading the property counts already:
  * the control is not to touch them at all.
@@ -269,17 +254,21 @@ export function watchBrowserStorage(): { readonly touched: string[]; stop(): voi
 
 /**
  * The checks every test of the control ends with: the rows follow the
- * contract, the fake had an answer for every request, nothing was left
- * unhandled, and the browser's stores were not touched.
+ * contract, the fake had an answer for every request, and the browser's
+ * stores were not touched.
+ *
+ * A rejection nobody handled needs no check of its own, and none written here
+ * could see one: the `process` of a test file is a copy that hears nothing.
+ * Jest itself fails the test that is running when Node reports one. The turns
+ * the clock is left to settle at the end are what lets a late one be reported
+ * while its test still runs.
  */
 export function useBench(): () => Bench {
     let current: Bench | null = null;
-    let rejections: ReturnType<typeof watchUnhandledRejections> | null = null;
     let storage: ReturnType<typeof watchBrowserStorage> | null = null;
 
     beforeEach(() => {
         current = bench();
-        rejections = watchUnhandledRejections();
         storage = watchBrowserStorage();
     });
 
@@ -291,12 +280,9 @@ export function useBench(): () => Bench {
         on.controllers.forEach((controller) => controller.dispose());
         await on.clock.settle();
         await on.clock.settle();
-        const seenRejections = rejections?.seen ?? [];
         const touched = storage?.touched ?? [];
-        rejections?.stop();
         storage?.stop();
 
-        expect(seenRejections).toEqual([]);
         expect(touched).toEqual([]);
         expect(on.api.unanswered).toEqual([]);
         expectRowsToFollowContract(on.api);

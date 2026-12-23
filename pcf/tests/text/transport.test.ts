@@ -16,7 +16,6 @@ import {
     bench,
     exception,
     expectRowsToFollowContract,
-    watchUnhandledRejections,
 } from "./support/harness";
 import type { Bench } from "./support/harness";
 
@@ -28,19 +27,15 @@ const FIELD = fieldReadColumns({ ...COLUMN_OF_FIELD, recordId: RECORD });
 describe("one request to the tool table (contract, section 6.1)", () => {
     let on: Bench;
     let transport: RequestTransport;
-    let rejections: ReturnType<typeof watchUnhandledRejections>;
 
     beforeEach(() => {
         on = bench();
         transport = new RequestTransport({ api: on.api, scheduler: on.clock, newId: on.newId });
-        rejections = watchUnhandledRejections();
     });
 
     afterEach(async () => {
         transport.dispose();
         await on.clock.settle();
-        rejections.stop();
-        expect(rejections.seen).toEqual([]);
         expectRowsToFollowContract(on.api);
     });
 
@@ -238,6 +233,37 @@ describe("one request to the tool table (contract, section 6.1)", () => {
         });
     });
 
+    describe("step 2: the result step fails with a code of the plug-in", () => {
+        /** Answers the create, and then each read with what the test names, in order. */
+        function answerReads(...reads: Parameters<typeof on.api.answer>[1][]): void {
+            let asked = 0;
+            on.api.answer("settings.read", (request) => {
+                asked += 1;
+                const source = asked === 1 ? SETTINGS_ENABLED : (reads[asked - 2] ?? SETTINGS_ENABLED);
+                return typeof source === "function" ? source(request) : source;
+            });
+        }
+
+        it("reads exactly once more, and takes what that read says", async () => {
+            answerReads(exception("INTERNAL"));
+
+            const outcome = await transport.send("settings.read", SETTINGS);
+
+            expect(outcome.kind).toBe("done");
+            expect(counts()).toMatchObject({ creates: 1, retrieves: 2 });
+        });
+
+        it("has no result when it fails twice, whatever code it names, and never creates again", async () => {
+            answerReads(exception("HOST_NOT_READABLE"), exception("HOST_NOT_READABLE"));
+
+            const outcome = await transport.send("settings.read", SETTINGS);
+            await on.clock.settle();
+
+            expect(outcome).toEqual({ kind: "failed", cause: "transport" });
+            expect(counts()).toEqual({ creates: 1, retrieves: LIMITS.retrieveAttempts, deletes: 1 });
+        });
+    });
+
     describe("the time limit of a call", () => {
         it("waits 30 seconds for the create and not a moment less", async () => {
             on.api.answerAlways("settings.read", SETTINGS_ENABLED).fault("createRecord", UNANSWERED);
@@ -381,6 +407,21 @@ describe("one request to the tool table (contract, section 6.1)", () => {
             await expect(transport.send("settings.read", SETTINGS)).resolves.toEqual({ kind: "cancelled" });
             expect(on.api.calls).toEqual([]);
         });
+    });
+
+    it("ends without a result, not with an error, when the platform has no id to give", async () => {
+        const broken = new RequestTransport({
+            api: on.api,
+            scheduler: on.clock,
+            newId: () => {
+                throw new Error("no generator");
+            },
+        });
+
+        await expect(broken.send("settings.read", SETTINGS)).resolves.toEqual({ kind: "failed", cause: "transport" });
+        expect(on.api.calls).toEqual([]);
+        expect(broken.openRequestIds).toEqual([]);
+        expect(on.clock.waiting).toBe(0);
     });
 
     it("ends without a result, not with an error, when the Web API throws instead of answering", async () => {

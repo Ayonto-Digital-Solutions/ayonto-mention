@@ -5,7 +5,7 @@ import { RequestTransport } from "../../src/services/text/transport";
 import type { RequestOutcome } from "../../src/services/text/transport";
 import { answerOf, requestColumns, scenarioFile, scenarios, webApiScenarios } from "./support/contractFiles";
 import type { Scenario } from "./support/contractFiles";
-import { ANSWER_LOST, UNANSWERED, bench, useBench, watchUnhandledRejections } from "./support/harness";
+import { ANSWER_LOST, UNANSWERED, bench, useBench } from "./support/harness";
 import type { Bench } from "./support/harness";
 import { LONGEST_REQUEST, expectReaction, kindsSince, stage } from "./support/stage";
 
@@ -116,7 +116,6 @@ describe("every shared scenario, through the transport", () => {
     it.each(table)("%s ends as the file says, and the reaction is the one it names", async (_id, scenario) => {
         const kind = scenario.request.kind as RequestKind;
         const on = bench(scenario.now);
-        const rejections = watchUnhandledRejections();
         const transport = new RequestTransport({ api: on.api, scheduler: on.clock, newId: on.newId });
         if (scenario.expect.outcome === "exception" && isRetryCode(scenario.expect.code)) {
             on.api.answer(kind, answerOf(scenario));
@@ -130,10 +129,8 @@ describe("every shared scenario, through the transport", () => {
         });
         await on.clock.advance(LONGEST_REQUEST + 1000);
         const ended = outcome as RequestOutcome | null;
-        rejections.stop();
 
         expect(ended).toEqual(expectedOutcome(scenario));
-        expect(rejections.seen).toEqual([]);
         expect(on.api.unanswered).toEqual([]);
         // The row went out with the columns of the scenario, nothing added and nothing left out.
         expect(on.api.sent(kind)[0]).toMatchObject(requestColumns(scenario));

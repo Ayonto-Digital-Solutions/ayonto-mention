@@ -1,7 +1,9 @@
 import { LIMITS } from "../../src/services/text/contract";
 import { FakeClock } from "../../src/services/text/fake/fakeClock";
 import { FakeTextWebApi } from "../../src/services/text/fake/fakeTextWebApi";
+import { CleanupSequence } from "../../src/services/text/cleanup";
 import { sharedPageMemory } from "../../src/services/text/pageMemory";
+import { RequestTransport } from "../../src/services/text/transport";
 import { TextFieldController } from "../../src/textfield/textFieldController";
 import { withResult } from "./support/contractFiles";
 import {
@@ -24,6 +26,19 @@ import type { Bench } from "./support/harness";
 
 const GAP = LIMITS.cleanupCallGapSeconds * 1000;
 const INTERVAL = LIMITS.cleanupIntervalMinutes * 60_000;
+
+/** A transport whose answer to a clean-up call is followed at once by what the test wants, before anybody else hears of it. */
+function transportThatThen(on: Bench, then: () => void): RequestTransport {
+    const transport = new RequestTransport({ api: on.api, scheduler: on.clock, newId: on.newId });
+    const wrapped: Pick<RequestTransport, "send"> = {
+        send: (kind, columns) => {
+            const sent = transport.send(kind, columns);
+            void sent.then(then);
+            return sent;
+        },
+    };
+    return wrapped as RequestTransport;
+}
 
 function cleanups(on: Bench): number {
     return new Set(on.api.callsOf("createRecord", "cleanup.run").map((call) => call.id)).size;
@@ -87,8 +102,12 @@ describe("the sequence of clean-up calls of a page (contract, section 8.1)", () 
         expect(cleanups(on)).toBe(1);
         await on.clock.advance(1);
         expect(cleanups(on)).toBe(2);
-        await on.clock.advance(GAP * 10);
+        await on.clock.advance(GAP * (LIMITS.cleanupCallsInARow - 2));
 
+        // The fifth call is the last one: nothing waits for a sixth.
+        expect(cleanups(on)).toBe(LIMITS.cleanupCallsInARow);
+        expect(on.clock.waiting).toBe(0);
+        await on.clock.advance(GAP * 10);
         expect(cleanups(on)).toBe(LIMITS.cleanupCallsInARow);
         expect(on.api.callsOf("createRecord", "cleanup.run").map((call) => call.at - Date.parse(START))).toEqual([
             0,
@@ -233,6 +252,30 @@ describe("the sequence of clean-up calls of a page (contract, section 8.1)", () 
         expect(on.clock.waiting).toBe(0);
         await on.clock.advance(GAP * 10);
 
+        expect(cleanups(on)).toBe(1);
+    });
+});
+
+describe("a sequence that is ended while the answer to a call is on its way to it", () => {
+    const bench = useBench();
+
+    it("sets no pause nobody would cut short, and sends nothing more", async () => {
+        const on = bench();
+        on.api.answerAlways("cleanup.run", CLEANUP_RUNNING);
+        let sequence: CleanupSequence | null = null;
+        // The sequence is ended in the very turn its call is answered, before it goes on.
+        sequence = new CleanupSequence(
+            transportThatThen(on, () => sequence?.dispose()),
+            on.clock,
+            on.page
+        );
+
+        sequence.startIfDue();
+        await on.clock.settle();
+
+        expect(cleanups(on)).toBe(1);
+        expect(on.clock.waiting).toBe(0);
+        await on.clock.advance(GAP * LIMITS.cleanupCallsInARow);
         expect(cleanups(on)).toBe(1);
     });
 });

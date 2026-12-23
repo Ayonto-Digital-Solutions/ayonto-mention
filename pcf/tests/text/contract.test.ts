@@ -252,7 +252,7 @@ describe("the constants of the fake against contract.json", () => {
         ]);
     });
 
-    it("fulfils exactly the points the matrix gives to the fake of the Web API", () => {
+    it("knows the points the matrix gives to the fake of the Web API; fake.test.ts has a group of tests for each", () => {
         const mine = contract.fakes.points.filter((point) => point.webApi !== "no").map((point) => point.name);
 
         expect(mine).toEqual([

@@ -5,7 +5,6 @@ import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import type { TextRow } from "../../src/services/text/webApi";
 import type { TextCore } from "../../src/textfield/textFieldController";
-import { DRAFT_DELAY_MILLISECONDS } from "../../src/textfield/textFieldController";
 import type { TextFieldSaved } from "../../src/textfield/types";
 import { doneAnswer, withResult } from "./support/contractFiles";
 import {
@@ -18,7 +17,6 @@ import {
     STORED_TEXT,
     UNANSWERED,
     answerAsUsual,
-    committed,
     draftSaved,
     input,
     loadedField,
@@ -59,11 +57,6 @@ describe("storing the draft of a field", () => {
 
     beforeEach(() => {
         answerAsUsual(bench());
-    });
-
-    it("waits the time the contract names", () => {
-        // The contract states the time in its text only (section 6.8.3), not in contract.json.
-        expect(DRAFT_DELAY_MILLISECONDS).toBe(300);
     });
 
     it("sends the draft 300 ms after the change and not a moment before", async () => {
@@ -464,6 +457,18 @@ describe("making the draft the valid version", () => {
         ]);
     });
 
+    it("names no version in the commit of a field that has no field state yet", async () => {
+        const on = bench();
+        on.api.answer("field.read", FIELD_NONE).answerAlways("draft.save", draftSaved(true));
+        const field = await loadedField(on);
+
+        expect(await changeAndWait(on, field, "*Hallo* Welt")).toEqual(["draft.save", "draft.commit"]);
+
+        // A version of 0 cannot be sent: leaving the column out says that no field state is known.
+        expect(Object.keys(on.api.sent("draft.commit")[0] ?? {})).not.toContain(COLUMN.version);
+        expect(on.api.sent("draft.commit")[0]).toMatchObject({ [COLUMN.sequence]: 1 });
+    });
+
     it("stores a change that is still waiting first, and then commits it", async () => {
         const on = bench();
         const field = await loadedField(on);
@@ -626,6 +631,20 @@ describe("a record that is new", () => {
         expect(Object.keys(drafts(on)[0] ?? {})).not.toContain(COLUMN.recordId);
     });
 
+    it("does nothing when the form reports a save without the id of the record", async () => {
+        const on = bench();
+        const field = await newRecord(on);
+        await changeAndWait(on, field, EDITED);
+        on.api.answer("draft.bind", BOUND);
+
+        expect(await savedAndSettled(on, field, { recordId: "", columnText: "x" })).toEqual([]);
+        expect(field.controller.snapshot.plainText).toBe(EDITED_TEXT);
+
+        // The save that names the record still binds the draft.
+        expect(await savedAndSettled(on, field)).toEqual(["draft.bind"]);
+        expect(on.api.sent("draft.bind")[0]).toMatchObject({ [COLUMN.recordId]: RECORD });
+    });
+
     it("binds nothing when there is no draft", async () => {
         const on = bench();
         const field = await newRecord(on);
@@ -719,6 +738,5 @@ describe("more than one control on a page", () => {
 
         expect(first.controller.snapshot.markdown).toBe(STORED_MARKDOWN);
         expect(second.controller.snapshot.markdown).toBe(STORED_MARKDOWN);
-        expect(committed(6).result).toMatchObject({ version: 6 });
     });
 });

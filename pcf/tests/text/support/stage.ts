@@ -11,8 +11,11 @@ import {
 } from "./harness";
 import type { Bench, FieldUnderTest } from "./harness";
 
-/** The longest a request can take: two creates and two reads, each to its time limit. */
-export const LONGEST_REQUEST = LIMITS.callTimeoutSeconds * 1000 * (LIMITS.createAttempts + LIMITS.retrieveAttempts);
+/**
+ * The longest a request can take, each call to its time limit: the create, the
+ * one look for its row, the second create, and the reads after it.
+ */
+export const LONGEST_REQUEST = LIMITS.callTimeoutSeconds * 1000 * (LIMITS.createAttempts + 1 + LIMITS.retrieveAttempts);
 
 /** What the user makes of the stored version in these tests, and the plain text of it. */
 export const EDITED = "**Hallo** neue Welt";
@@ -177,6 +180,10 @@ export async function expectReaction(staged: Staged, reaction: string | null, de
             expect(on.page.off).toBeNull();
             expect(["unavailable", "pluginInactive", "loading"]).not.toContain(snapshot.state);
             expect(hintsOf(field).filter((hint) => hint.kind === "unavailable" || hint.kind === "error")).toEqual([]);
+            // A draft that was stored or committed is not shown as "not stored": the result was read.
+            if (kind === "draft.save" || kind === "draft.commit") {
+                expect(hintsOf(field).filter((hint) => hint.kind === "notStored")).toEqual([]);
+            }
             return;
         }
         case "nothing": {
