@@ -24,10 +24,11 @@ import { LINE_PREFIX, MAX_TEXT_LENGTH } from "../domain/plainText";
 import { markdownLanguage } from "./language";
 import { isList, keepsSurroundings, maskedStart, startsText } from "./surroundings";
 
-/** Where pasted Markdown goes: the change that puts it there, and the end of it. */
+/** Where pasted Markdown goes: the change that puts it there, the end of it, and what the parser makes of the result. */
 export interface Placed {
     readonly changes: ChangeSet;
     readonly caret: number;
+    readonly tree: Tree;
 }
 
 /** One entry of the pasted list: its lines without the marker and without the indent that belongs to it. */
@@ -390,7 +391,7 @@ function put(doc: Text, tree: Tree, kind: string, pasted: Pasted, insertion: Ins
     }
     const siblings = itemsOf(there.parent).filter((sibling) => markerOf(sibling) >= first);
     const same = outlines(siblings.slice(0, entries.length), result, prefixOf(result, there).length) === outlines(itemsOf(original), alone, 0);
-    return same ? { changes: changes.compose(numbers), caret: numbers.mapPos(from + list.length, -1) } : null;
+    return same ? { changes: changes.compose(numbers), caret: numbers.mapPos(from + list.length, -1), tree: counted.tree } : null;
 }
 
 /**
@@ -428,5 +429,5 @@ export function placedInList(state: EditorState, pasted: Pasted, original: Tree)
     const place =
         put(doc, tree, pastedList.name, source, insertion, false) ??
         (insertion.rest === undefined ? null : put(doc, tree, pastedList.name, source, insertion, true));
-    return place === null || place === "too-long" ? place : { changes: cut.compose(place.changes), caret: place.caret };
+    return place === null || place === "too-long" ? place : { ...place, changes: cut.compose(place.changes) };
 }

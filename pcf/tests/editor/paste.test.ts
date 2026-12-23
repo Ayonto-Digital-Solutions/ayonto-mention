@@ -7,6 +7,7 @@ import { MAX_TEXT_LENGTH } from "../../src/domain/plainText";
 import type { EditorContent } from "../../src/editor/content";
 import { editorNotice, fieldReading } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
+import { markdownLanguage } from "../../src/editor/language";
 import { MAX_PASTE_HTML_LENGTH } from "../../src/editor/limits";
 import * as listPaste from "../../src/editor/listPaste";
 import { docOf, mount, paste, unmountAll } from "./support";
@@ -449,6 +450,7 @@ describe("content whose placing fails", () => {
                 { from: 4, insert: " neu" },
             ]),
             caret: 7,
+            tree: markdownLanguage.parser.parse("ext neu"),
         }));
         const { view, notices } = mountNoting("Text");
         view.dispatch({ selection: { anchor: 4 } });

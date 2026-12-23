@@ -24,16 +24,19 @@
  * with it, its plain text goes in. That type can come from anywhere, so nothing
  * is taken on its word: length, depth and addresses are looked at as with text
  * that is typed.
+ *
+ * Whichever way formatting goes in, the result is looked at once more, and by
+ * the same rule: the text around it is all there, and is what it was.
  */
 import { syntaxTree } from "@codemirror/language";
 import { Text } from "@codemirror/state";
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 
 import { pasteToMarkdown } from "../domain/pasteToMarkdown";
 import { MAX_TEXT_LENGTH } from "../domain/plainText";
-import { MARKDOWN_TYPE, draggedStretch, isLineCopy } from "./clipboard";
+import { MARKDOWN_TYPE, isLineCopy, takeDragged } from "./clipboard";
 import { readField } from "./content";
 import { editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
@@ -42,8 +45,8 @@ import { MAX_PASTE_HTML_LENGTH } from "./limits";
 import { countOn, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
 import { isLocked } from "./lock";
-import { insideText, isList, keepsSurroundings, keepsText, maskedStart, startsText } from "./surroundings";
-import type { Masked } from "./surroundings";
+import { insideText, isList, joinsNothing, keepsSurroundings, keepsText, maskedStart, startsText } from "./surroundings";
+import type { Masked, Stretch } from "./surroundings";
 import { insideCode } from "./treeReading";
 
 /**
@@ -95,17 +98,21 @@ function ownLines(state: EditorState, from: number, to: number): readonly [strin
     return [before, after];
 }
 
+function parse(text: string | Text): Tree {
+    return markdownLanguage.parser.parse(text.toString());
+}
+
+const NOTHING: Masked = { length: 0, text: "" };
+
 /**
  * The change that puts Markdown made from a clipboard in place of the
  * selection; null when no placing keeps it, and what is around it, what they
  * are, and "too-long" when the field would be longer with it than a formatted
- * field may be.
+ * field may be. `original` is the tree of the document as it is.
  */
-function placed(state: EditorState, markdown: string): Placed | "too-long" | null {
-    const { parser } = markdownLanguage;
+function placed(state: EditorState, markdown: string, original: Tree): Placed | "too-long" | null {
     const { doc } = state;
-    const alone = parser.parse(markdown);
-    const original = parser.parse(doc.toString());
+    const alone = parse(markdown);
     const inList = placedInList(state, { markdown, tree: alone }, original);
     if (inList !== "elsewhere") {
         return inList;
@@ -120,15 +127,14 @@ function placed(state: EditorState, markdown: string): Placed | "too-long" | nul
     const [above, below] = ownLines(state, from, to);
     // Text behind the selection that comes to stand at the start of a line has to stay text.
     const rest = below === "\n\n" && insideText(original, to) ? maskedStart(doc.sliceString(to, doc.lineAt(to).to)) : null;
-    const nothing: Masked = { length: 0, text: "" };
     const placings: (readonly [string, string, Masked])[] = [
         ...(inline
             ? ([
-                  ["", "", nothing],
-                  [spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1)), nothing],
+                  ["", "", NOTHING],
+                  [spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1)), NOTHING],
               ] as const)
             : []),
-        [above, below, nothing],
+        [above, below, NOTHING],
         ...(rest === null ? [] : [[above, below, rest] as const]),
     ];
 
@@ -144,7 +150,7 @@ function placed(state: EditorState, markdown: string): Placed | "too-long" | nul
             continue;
         }
         const text = changes.apply(doc);
-        const tree = parser.parse(text.toString());
+        const tree = parse(text);
         const behind = end + after.length;
         if (
             shape(tree, start, end, inline) !== wanted ||
@@ -155,33 +161,65 @@ function placed(state: EditorState, markdown: string): Placed | "too-long" | nul
         }
         // A numbered list at either end may have joined one that was there.
         const ends = new Set([alone.topNode.firstChild, alone.topNode.lastChild].map((block) => start + (block?.from ?? 0)));
-        const { numbers } = countOn(text, tree, [...ends]);
-        return { changes: changes.compose(numbers), caret: numbers.mapPos(end, -1) };
+        const counted = countOn(text, tree, [...ends]);
+        return { changes: changes.compose(counted.numbers), caret: counted.numbers.mapPos(end, -1), tree: counted.tree };
     }
     return tooLong ? "too-long" : null;
 }
 
+/** A change that may be made, and the plain text of the field with it. */
+interface Checked extends Placed {
+    readonly plainText: string;
+}
+
+/**
+ * Looks at what a change makes of the field, whichever way it was found. With
+ * it the field has to keep its formatting: the Markdown just pasted would stand
+ * there as text otherwise. And whatever was done to make room for it, no word
+ * that was there may be gone, or be something it was not.
+ */
+function checked(state: EditorState, original: Tree, place: Placed): Checked | EditorNotice {
+    const text = place.changes.apply(state.doc).toString();
+    const before = state.field(fieldReading);
+    const after = state.facet(fieldReader)(text, null);
+    if (after.kind === "plain") {
+        return after.reason === "too-long" ? "paste-over-limit" : "paste-failed";
+    }
+    const kept =
+        before.kind === "formatted" &&
+        keepsText(before.projection, state.selection.main, after.plainText) &&
+        joinsNothing({ text: state.doc.toString(), tree: original }, { text, tree: place.tree }, place.changes);
+    return kept ? { ...place, plainText: after.plainText } : "paste-failed";
+}
+
 /** The change that pastes Markdown in place of the selection, or the notice that says why there is none. */
-function placement(state: EditorState, markdown: string): Placed | EditorNotice {
+function placement(state: EditorState, markdown: string, known: Tree | null = null): Checked | EditorNotice {
     // Markdown can be many times the size of the HTML it was made from. What
     // is longer than a field may be on its own is not looked at any further.
     if (markdown.length > MAX_TEXT_LENGTH) {
         return "paste-over-limit";
     }
-    const place = placed(state, markdown);
+    const original = known ?? parse(state.doc);
+    const place = placed(state, markdown, original);
     if (place === null || place === "too-long") {
         // Nowhere here does it stay what it is, or the field has no room for it.
         return place === null ? "paste-failed" : "paste-over-limit";
     }
-    const before = state.field(fieldReading);
-    const after = state.facet(fieldReader)(place.changes.apply(state.doc).toString(), null);
-    if (after.kind === "plain") {
-        // With it the field would lose its formatting, and the Markdown just made would stand there as text.
-        return after.reason === "too-long" ? "paste-over-limit" : "paste-failed";
+    return checked(state, original, place);
+}
+
+/** The change that puts Markdown in place of a stretch as it is written, or the notice that says why it may not be made. */
+function asWritten(state: EditorState, markdown: string, original: Tree, { from, to }: Stretch, rest: Masked): Checked | EditorNotice {
+    const replaced = { from, to: to + rest.length };
+    const insert = markdown + rest.text;
+    const changes = state.changes({ ...replaced, insert: Text.of(insert.split("\n")) });
+    if (changes.newLength > MAX_TEXT_LENGTH) {
+        return "paste-over-limit";
     }
-    // Whatever was done to make room for it, no word that was there may be gone.
-    const kept = before.kind === "formatted" && keepsText(before.projection, state.selection.main, after.plainText);
-    return kept ? place : "paste-failed";
+    const tree = parse(changes.apply(state.doc));
+    return keepsSurroundings(original, replaced, tree, { from, to: from + insert.length }, true)
+        ? checked(state, original, { changes, caret: from + markdown.length, tree })
+        : "paste-failed";
 }
 
 /** The same, for whatever comes from a clipboard: what fails on it is no reason to paste nothing. */
@@ -269,10 +307,10 @@ function carriedBy(data: DataTransfer): Carried | null {
         return null;
     }
     // A foreign page can write this type too. It counts for no more than any other text.
-    const fits = markdown.length <= MAX_TEXT_LENGTH;
-    const reading = fits ? readField(markdown.replace(/\r\n?/g, "\n"), null) : null;
-    const text = data.getData("text/plain").replace(/\r\n?/g, "\n") || (reading?.plainText ?? "");
-    return { markdown: markdown.replace(/\r\n?/g, "\n"), text, line: isLineCopy(markdown) };
+    const written = markdown.replace(/\r\n?/g, "\n");
+    const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
+    const read = (): string => (written.length > MAX_TEXT_LENGTH ? "" : readField(written, null).plainText);
+    return { markdown: written, text: text === "" ? read() : text, line: isLineCopy(markdown) };
 }
 
 /**
@@ -280,35 +318,60 @@ function carriedBy(data: DataTransfer): Carried | null {
  * selection: as it is written, or on lines of its own, whichever keeps it the
  * formatting it was. Otherwise the notice that says why it is pasted as text.
  */
-function placedCopy(state: EditorState, { markdown, text, line }: Carried): Placed | EditorNotice {
+function placedCopy(state: EditorState, { markdown, text, line }: Carried): Checked | EditorNotice {
     if (markdown.length > MAX_TEXT_LENGTH) {
         return "paste-over-limit";
     }
-    const before = state.field(fieldReading);
     const { from, to, empty } = state.selection.main;
-    const asWritten = (): Placed => {
-        if (line && empty) {
-            const changes = state.changes({ from: state.doc.lineAt(from).from, insert: Text.of(`${markdown}\n`.split("\n")) });
-            return { changes, caret: changes.mapPos(from, 1) };
-        }
-        return {
-            changes: state.changes({ from, to, insert: Text.of(markdown.split("\n")) }),
-            caret: from + markdown.length,
-        };
-    };
+    const { doc } = state;
+    const original = parse(doc);
+    const block = withoutOuterBreaks(markdown);
+    if (line && empty) {
+        // Above the line the caret is in, which takes the caret along.
+        const start = doc.lineAt(from).from;
+        const above = state.update({ selection: { anchor: start }, filter: false }).state;
+        const place = shown(state, text, [
+            () => asWritten(above, `${markdown}\n`, original, { from: start, to: start }, NOTHING),
+            () => placement(above, block, original),
+        ]);
+        return typeof place === "string" ? place : { ...place, caret: place.changes.mapPos(from, 1) };
+    }
+    // Behind a line break the rest of the line starts one. What was text in the middle of a line stays text there.
+    const rest = doc.sliceString(to, doc.lineAt(to).to);
+    const starts = /\n[ \t]*$/.test(markdown) && rest.trim() !== "" && insideText(original, to);
+    return shown(state, text, [
+        () => asWritten(state, markdown, original, { from, to }, NOTHING),
+        ...(starts ? [() => asWritten(state, markdown, original, { from, to }, maskedStart(rest))] : []),
+        () => placement(state, block, original),
+    ]);
+}
+
+/** A text without the line breaks at both ends of it. What is given lines of its own needs none. */
+function withoutOuterBreaks(text: string): string {
+    let [from, to] = [0, text.length];
+    while (from < to && text.charAt(from) === "\n") {
+        from++;
+    }
+    while (to > from && text.charAt(to - 1) === "\n") {
+        to--;
+    }
+    return text.slice(from, to);
+}
+
+/** The first of several ways to paste a copy that shows no more markup than it did where it came from. */
+function shown(state: EditorState, text: string, ways: readonly (() => Checked | EditorNotice)[]): Checked | EditorNotice {
     let notice: EditorNotice = "paste-failed";
-    for (const attempt of [asWritten, () => placement(state, markdown)]) {
-        const place = attempt();
-        if (typeof place === "string") {
-            notice = place;
-            continue;
-        }
-        const after = state.facet(fieldReader)(place.changes.apply(state.doc).toString(), null);
-        if (after.kind === "plain") {
-            return after.reason === "too-long" ? "paste-over-limit" : "paste-failed";
-        }
-        if (showsNoMarkup(before.plainText, text, after.plainText)) {
+    for (const way of ways) {
+        const place = way();
+        if (typeof place !== "string") {
+            if (showsNoMarkup(state.field(fieldReading).plainText, text, place.plainText)) {
+                return place;
+            }
+        } else if (place === "paste-over-limit") {
+            // It gets no shorter in any other way.
             return place;
+        } else {
+            notice = place;
         }
     }
     return notice;
@@ -319,9 +382,28 @@ function moves(event: DragEvent): boolean {
     return window.navigator.platform.includes("Mac") ? !event.altKey : !event.ctrlKey;
 }
 
+/** Drops what came from an editor at a position. What is moved goes first, and is put into what is left. */
+function dropped(state: EditorState, carried: Carried, at: number, moved: Stretch | null): TransactionSpec {
+    const lifted = state.changes(moved ?? []);
+    const start = lifted.mapPos(at);
+    const rest = state.update({ changes: lifted, selection: { anchor: start }, filter: false }).state;
+    const place = safely(() => placedCopy(rest, { ...carried, line: false }));
+    const put = typeof place === "string" ? rest.changes({ from: start, insert: Text.of(carried.text.split("\n")) }) : place.changes;
+    return {
+        changes: lifted.compose(put),
+        selection: { anchor: put.mapPos(start, -1), head: put.mapPos(start, 1) },
+        effects: typeof place === "string" ? [editorNotice.of(place)] : [],
+        userEvent: moved === null ? "input.drop" : "move.drop",
+    };
+}
+
 /** Takes a drop that carries Markdown from an editor. Any other is the editor's own to take in, as text. */
 function drop(event: DragEvent, view: EditorView): boolean {
-    const carried = event.dataTransfer === null ? null : carriedBy(event.dataTransfer);
+    if (event.dataTransfer === null) {
+        return false;
+    }
+    const dragged = takeDragged(view, event.dataTransfer);
+    const carried = carriedBy(event.dataTransfer);
     const { state } = view;
     if (carried === null || isLocked(state) || state.field(fieldReading).kind !== "formatted") {
         return false;
@@ -331,24 +413,22 @@ function drop(event: DragEvent, view: EditorView): boolean {
         return false;
     }
     event.preventDefault();
-    const dragged = moves(event) ? draggedStretch(view) : null;
-    if (dragged !== null && dragged.from <= at && at <= dragged.to) {
+    const moved = moves(event) ? dragged : null;
+    if (moved !== null && moved.from <= at && at <= moved.to) {
         // Back where it came from.
         return true;
     }
-    // What is moved goes first, and is put into what is left.
-    const lifted = state.changes(dragged ?? []);
-    const start = lifted.mapPos(at);
-    const rest = state.update({ changes: lifted, selection: { anchor: start }, filter: false }).state;
-    const place = safely(() => placedCopy(rest, { ...carried, line: false }));
-    const put = typeof place === "string" ? rest.changes({ from: start, insert: Text.of(carried.text.split("\n")) }) : place.changes;
+    const drops = safely(() => dropped(state, carried, at, moved));
     view.focus();
-    view.dispatch({
-        changes: lifted.compose(put),
-        selection: { anchor: put.mapPos(start, -1), head: put.mapPos(start, 1) },
-        effects: typeof place === "string" ? [editorNotice.of(place)] : [],
-        userEvent: dragged === null ? "input.drop" : "move.drop",
-    });
+    view.dispatch(
+        drops === "paste-failed"
+            ? {
+                  changes: { from: at, insert: Text.of(carried.text.split("\n")) },
+                  effects: editorNotice.of(drops),
+                  userEvent: "input.drop",
+              }
+            : drops,
+    );
     return true;
 }
 

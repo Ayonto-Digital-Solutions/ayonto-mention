@@ -75,7 +75,8 @@ Rules that hold throughout, each with a test that fails when it is broken:
   the selection. The Markdown travels next to it as
   `application/x-ayonto-markdown` and goes only into a field with formatting.
   Any page can write that type, so it is held to the same limits and checks as
-  other text. The source view copies Markdown as text.
+  other text. The source view copies Markdown as text. A drag carries a mark of
+  its own, and only the drop that brings it back takes anything away.
 - **Nothing loaded, nothing run.** No `innerHTML`, no element but a `span` and
   a checkbox, no image element, no browser storage. A link is an anchor only
   when `checkUrl` allows the address, and then only in its canonical form; it is
@@ -86,8 +87,9 @@ Rules that hold throughout, each with a test that fails when it is broken:
   checked against the parser before anything is changed. Where it cannot be
   had, the clipboard's text is pasted, and a notice says so. A list goes into a
   list of its kind next to it, without a blank line, and numbers count on. No
-  word that was there may be gone after it, and an error on the way ends in the
-  clipboard's text.
+  word that was there may be gone after it or stand in something it did not, a
+  heading, a list, a quote or code. That holds for HTML and for what was copied
+  here alike. An error on the way ends in the clipboard's text.
 - **Read-only is in the state.** A locked field is read-only in CodeMirror
   itself, not greyed out on top of it. A masked field has no editor at all.
 - **The editor holds `\n`.** Line ends are those of `canonicalMarkdown`.

@@ -3,12 +3,14 @@
  * what becomes of it where it arrives.
  */
 import { syntaxTree } from "@codemirror/language";
+import type { ChangeSet } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { MAX_TEXT_LENGTH, readMarkdown } from "../../src/domain/plainText";
 import { MARKDOWN_TYPE } from "../../src/editor/clipboard";
 import { editorNotice, fieldReading } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
+import { markdownLanguage } from "../../src/editor/language";
 import { insideCode } from "../../src/editor/treeReading";
 import { LOOP_TIMEOUT_MS, randomMarkdown, seededRandom } from "../support/randomText";
 import { anchors, carrier, docOf, mount, paste, press, settle, take, transfer, unmountAll } from "./support";
@@ -22,18 +24,24 @@ afterEach(() => {
 interface Field {
     readonly view: EditorView;
     readonly notices: EditorNotice[];
+    /** What was changed, one after the other. */
+    readonly changes: ChangeSet[];
 }
 
 function field(markdown: string, overrides: SetupOverrides = {}): Field {
     const notices: EditorNotice[] = [];
+    const changes: ChangeSet[] = [];
     const listener = EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+            changes.push(update.changes);
+        }
         for (const effect of update.transactions.flatMap((transaction) => transaction.effects)) {
             if (effect.is(editorNotice)) {
                 notices.push(effect.value);
             }
         }
     });
-    return { view: mount(markdown, overrides, listener), notices };
+    return { view: mount(markdown, overrides, listener), notices, changes };
 }
 
 function plainField(text: string): Field {
@@ -50,20 +58,39 @@ function column(view: EditorView): string {
     return view.state.field(fieldReading).plainText;
 }
 
-/** Drags what is selected in one editor to a position in another, or in the same one. */
-function drag(source: EditorView, target: EditorView, at: number, held: MouseEventInit = {}): void {
+/** Sends an event of a drag, and says whether the editor took it. */
+function sendDrag(view: EditorView, type: string, dataTransfer: DataTransfer, held: MouseEventInit = {}): boolean {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0, ...held });
+    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+    view.contentDOM.dispatchEvent(event);
+    settle(view);
+    return event.defaultPrevented;
+}
+
+/** Drops something at a position. Nothing is laid out here, so the place under the pointer has to be told. */
+function dropAt(view: EditorView, at: number, dataTransfer: DataTransfer, held: MouseEventInit = {}): boolean {
+    jest.spyOn(view, "posAtCoords").mockReturnValue(at);
+    return sendDrag(view, "drop", dataTransfer, held);
+}
+
+/** Starts to drag what is selected, and says what is on its way. */
+function pickUp(view: EditorView): DataTransfer {
     const { transfer: dataTransfer } = carrier();
-    const send = (view: EditorView, type: string): void => {
-        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0, ...held });
-        Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
-        view.contentDOM.dispatchEvent(event);
-        settle(view);
-    };
-    // Nothing is laid out here, so the place under the pointer has to be told.
-    jest.spyOn(target, "posAtCoords").mockReturnValue(at);
-    send(source, "dragstart");
-    send(target, "drop");
-    send(source, "dragend");
+    sendDrag(view, "dragstart", dataTransfer);
+    return dataTransfer;
+}
+
+/**
+ * Drags what is selected in one editor to a position in another, or in the same
+ * one. A browser tells the end of it to the element that was dragged. Where
+ * that is gone by then, nobody hears of it.
+ */
+function drag(source: EditorView, target: EditorView, at: number, held: MouseEventInit = {}, end: "heard" | "unheard" = "heard"): void {
+    const dataTransfer = pickUp(source);
+    dropAt(target, at, dataTransfer, held);
+    if (end === "heard") {
+        sendDrag(source, "dragend", dataTransfer);
+    }
 }
 
 const FETT = "**fett** und \\[x\\] ";
@@ -90,7 +117,8 @@ describe("what is copied", () => {
         ["the end of a bold word and no letter of it", "**fett|** b|", " b", " b"],
         ["words within a bold stretch", "**eins |zwei| drei**", "zwei", "zwei"],
         ["the address within a link", "[Text](|https://example.com/|)", "https://example.com/", "https://example.com/"],
-        ["nothing but marks", "a |**|fett**", "**", "**"],
+        ["nothing but marks", "a |**|fett**", "**", undefined],
+        ["nothing but a fence", "|```js|\neins\n```", "```js", undefined],
         ["code", "```\n|ab\n  c*d|\n```", "ab\n  c*d", undefined],
         ["a stretch of code in a line", "x `|a*b|` y", "a*b", undefined],
         ["the line, when nothing is selected", "eins\n**zw||ei**\ndrei", "zwei", "**zwei**"],
@@ -219,6 +247,78 @@ describe("what was copied, pasted into a field with formatting", () => {
     });
 });
 
+describe("what is around a place where a copy goes in", () => {
+    /** Pastes what a stretch of one text gives, "|" at both ends of it, into another text at its "|". */
+    async function between(from: string, into: string): Promise<Field & { readonly was: string }> {
+        const [before = "", middle = "", after = ""] = from.split("|");
+        const source = field(before + middle + after);
+        select(source.view, before.length, before.length + middle.length);
+        const data = await take(source.view);
+        const [front = "", back = ""] = into.split("|");
+        const target = field(front + back);
+        const was = column(target.view);
+        select(target.view, front.length);
+        paste(target.view, data);
+        return { ...target, was };
+    }
+
+    it.each([
+        ["a heading", "|eins\n|zwei", "Text |# Wort", "Text eins\n\\# Wort", "Text eins\n# Wort"],
+        ["an entry", "|eins\n|zwei", "Text |- Wort", "Text eins\n\\- Wort", "Text eins\n- Wort"],
+        ["a heading of the line above", "eins\n\n|---\n|", "Wort\n|", "Wort\n\n---", "Wort\n\n───"],
+        ["a part of a list", "|- eins\n|- zwei", "|Wort", "- eins\n\nWort", "• eins\n\nWort"],
+        ["a part of a quote", "|> eins\n|\nzwei", "|Wort", "> eins\n\nWort", "│ eins\n\nWort"],
+        ["a part of a heading", "|# eins|", "|Wort", "# eins\n\nWort", "EINS\n\nWort"],
+        ["a part of a copied line", "ze||ile\n\nx", "Wort", "zeile\nWort", "zeile\nWort"],
+        ["a part of a list by a copied line", "- ei||ns\n\nx", "Wo|rt", "- eins\n\nWort", "• eins\n\nWort"],
+        ["another text when a heading is split", "|eins\n\nzwei|", "# Ti|tel", "# Tieins\n\nzweitel", "TIEINS\n\nzweitel"],
+    ])("does not become %s", async (_what, from, into, doc, text) => {
+        const { view, notices } = await between(from, into);
+
+        expect({ doc: docOf(view), text: column(view), notices }).toEqual({ doc, text, notices: [] });
+    });
+
+    it.each([
+        ["from the fence on", "|```js\neins\nz|wei\n```", "    eins\n    z", "```js\neins\nz\n```"],
+        ["up to the end of a line", "|```\neins\n|zwei\n```", "    eins\n", "```\neins\n```"],
+        ["to words behind it", "```js\nei|ns\n```\n\nWort|", "ns\n\nWort", "```js\nns\n```\n\nWort"],
+        ["in a quote", "|> ```\n> eins\n> z|wei\n> ```", "│     eins\n│     z", "> ```\n> eins\n> z\n> ```"],
+    ])("does not become code by a copy of a part of some: %s", async (_what, from, text, markdown) => {
+        const [before = "", middle = "", after = ""] = from.split("|");
+        const source = field(before + middle + after);
+        select(source.view, before.length, before.length + middle.length);
+        const data = await take(source.view);
+        expect(data[MARKDOWN_TYPE]).toBe(markdown);
+        expect(data["text/plain"]).toBe(text);
+
+        const { view } = await between(from, "vorher\n\n|\n\nnachher");
+
+        expect(insideCode(syntaxTree(view.state), docOf(view).length - 1, docOf(view).length - 1)).toBe(false);
+        expect(column(view).endsWith("nachher")).toBe(true);
+    });
+
+    it("does not become code when a foreign page leaves a fence open", () => {
+        const { view } = field("vorher\n\n\n\nnachher");
+        select(view, 8);
+
+        paste(view, { "text/plain": "eins", [MARKDOWN_TYPE]: "```\neins" });
+
+        expect(docOf(view)).toBe("vorher\n\neins\n\nnachher");
+    });
+
+    it("goes on as it did when words are put back into it", async () => {
+        const doc = "siehe https://example.com/pfad";
+        const { view, notices } = field(doc);
+        select(view, 25, 30);
+        const data = await take(view, "cut");
+
+        paste(view, data);
+
+        expect(docOf(view)).toBe(doc);
+        expect(notices).toEqual([]);
+    });
+});
+
 describe("a column without formatting never gets Markdown", () => {
     it.each(["copy", "cut"] as const)("from a paste at the limit after a %s", async (how) => {
         const { view, notices } = fullField(FETT);
@@ -329,6 +429,71 @@ describe("what is dragged", () => {
         expect(docOf(view)).toBe("a **fett** b");
     });
 
+    it("takes nothing along that was dragged before, when nobody heard the end of that", () => {
+        const { view } = field("**fett** eins zwei");
+        const other = field("**neu** da");
+        select(view, 0, 9);
+        drag(view, other.view, 10, {}, "unheard");
+        select(other.view, 0, 7);
+
+        drag(other.view, view, docOf(view).length);
+
+        expect(docOf(view)).toBe("**fett** eins zwei**neu**");
+    });
+
+    it("takes nothing along when the same words come from another field", () => {
+        const { view } = field("**fett** eins");
+        const other = field("**fett** da");
+        const third = field("");
+        select(view, 0, 8);
+        drag(view, third.view, 0, {}, "unheard");
+        select(other.view, 0, 8);
+
+        drag(other.view, view, docOf(view).length);
+
+        expect(docOf(view)).toBe("**fett** eins**fett**");
+    });
+
+    it("takes nothing along when plain text comes from somewhere else", () => {
+        const { view } = field("**fett** eins");
+        const other = field("");
+        select(view, 0, 8);
+        drag(view, other.view, 0, {}, "unheard");
+
+        dropAt(view, docOf(view).length, transfer({ "text/plain": "neu", Text: "neu" }));
+
+        expect(docOf(view)).toBe("**fett** einsneu");
+    });
+
+    it("is moved once, however often it is dropped", () => {
+        const { view } = field("**fett** eins zwei");
+        select(view, 0, 9);
+        const dataTransfer = pickUp(view);
+
+        dropAt(view, 14, dataTransfer);
+        dropAt(view, 0, dataTransfer);
+
+        expect(docOf(view)).toBe("**fett** eins **fett** zwei");
+    });
+
+    it("arrives when the text it was dragged from is gone, or has become another", () => {
+        const { view, notices } = field("**fett** eins");
+        select(view, 0, 8);
+        const gone = pickUp(view);
+        view.dispatch({ changes: { from: 0, to: docOf(view).length, insert: "ganz neu" } });
+        dropAt(view, 8, gone);
+        const first = docOf(view);
+        select(view, 8, 16);
+        const changed = pickUp(view);
+        view.dispatch({ changes: { from: 12, insert: "XY" } });
+
+        dropAt(view, 0, changed);
+
+        expect(first).toBe("ganz neu**fett**");
+        expect(docOf(view)).toBe("**fett**ganz neu**feXYtt**");
+        expect(notices).toEqual([]);
+    });
+
     it("changes nothing in a locked field", () => {
         const { view } = field("**fett** eins");
         const other = field("da ", { readOnly: true });
@@ -400,17 +565,48 @@ describe("the Markdown type from a foreign page", () => {
     });
 });
 
+/** What every character of a text stands in, of all that has a name in the tree but is no more than a paragraph. */
+function standing(text: string): readonly (readonly string[])[] {
+    const found = Array.from(text, (): string[] => []);
+    markdownLanguage.parser.parse(text).iterate({
+        enter({ name, from, to }) {
+            if (/^(ATX|Setext)Heading|^(Blockquote|ListItem|FencedCode|CodeBlock|Table|HorizontalRule|HTMLBlock)$/.test(name)) {
+                found.slice(from, to).forEach((kinds) => kinds.push(name));
+            }
+        },
+    });
+    return found;
+}
+
+/** The characters outside of a change that stand in something they did not stand in before. */
+function joined(before: string, after: string, change: ChangeSet): string[] {
+    const [was, is] = [standing(before), standing(after)];
+    return [...before].flatMap((character, index) => {
+        if (/[\s>]/.test(character) || change.touchesRange(index, index + 1) === "cover") {
+            return [];
+        }
+        const there = change.mapPos(index, 1);
+        const added = [...(is[there] ?? [])];
+        for (const kind of was[index] ?? []) {
+            const at = added.indexOf(kind);
+            added.splice(at < 0 ? added.length : at, 1);
+        }
+        return after.charAt(there) === character && added.length > 0 ? [`${character} ${index.toString()}: ${added.join(" ")}`] : [];
+    });
+}
+
 describe("random stretches of random texts", () => {
     it(
-        "bring no mark into the column where they are pasted without a word about it",
+        "bring no mark into the column where they are pasted without a word about it, and change nothing around",
         async () => {
             const next = seededRandom(231228);
             const count = (text: string, sign: string): number => text.split(sign).length - 1;
             let formatted = 0;
             for (let round = 0; round < 300; round++) {
                 const doc = randomMarkdown(next);
-                const { view, notices } = field(doc);
-                const length = docOf(view).length;
+                const { view, notices, changes } = field(doc);
+                const text = docOf(view);
+                const { length } = text;
                 const from = Math.floor(next() * length);
                 select(view, from, Math.min(length, from + 1 + Math.floor(next() * 40)));
                 const data = await take(view);
@@ -428,7 +624,9 @@ describe("random stretches of random texts", () => {
                     const signs = [..."*_~=`[]\\#"].filter(
                         (sign) => count(column(view), sign) > count(before, sign) + count(data["text/plain"] ?? "", sign),
                     );
-                    expect({ ...context, signs }).toEqual({ ...context, signs: [] });
+                    const [change] = changes;
+                    const around = change === undefined ? [] : joined(text, docOf(view), change);
+                    expect({ ...context, signs, around }).toEqual({ ...context, signs: [], around: [] });
                 }
                 expect(column(view)).toBe(readMarkdown(docOf(view)).projection?.text);
                 unmountAll();

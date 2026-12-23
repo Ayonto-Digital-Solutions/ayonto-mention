@@ -11,17 +11,21 @@
  * The source view shows Markdown as text, and what is copied there is that.
  */
 import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Extension } from "@codemirror/state";
+import type { EditorState, Extension, Line } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import type { PluginValue, ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
 import { editorMode, fieldReading } from "./fieldState";
 import { plainTextOf } from "./plainStretches";
+import type { Stretch } from "./surroundings";
 import { insideCode } from "./treeReading";
 
 /** The type the Markdown of a copied stretch travels under. */
 export const MARKDOWN_TYPE = "application/x-ayonto-markdown";
+
+/** The type that tells one drag from every other. */
+const DRAG_TYPE = "application/x-ayonto-drag";
 
 /** What is copied. */
 interface Copied {
@@ -61,13 +65,85 @@ function pairsAcross(tree: Tree, position: number): Pair[] {
     return pairs;
 }
 
+/** The fenced code around a position, or null. `side` is where to look from it. */
+function fencedCodeAt(tree: Tree, position: number, side: 1 | -1): SyntaxNode | null {
+    let node: SyntaxNode | null = tree.resolveInner(position, side);
+    while (node !== null && node.name !== "FencedCode") {
+        node = node.parent;
+    }
+    return node;
+}
+
+/** A stretch, and the lines it takes in front of it and behind it to hold whole blocks of code. */
+interface Fenced extends Stretch {
+    readonly opening: string;
+    readonly closing: string;
+}
+
+/**
+ * What it takes for a stretch that ends or starts within fenced code to have
+ * both its fences. An open one makes code of whatever it is pasted in front of.
+ * The fence alone, without any of the code, is left out.
+ */
+function withFences({ doc }: EditorState, tree: Tree, from: number, to: number): Fenced {
+    let [start, end] = [from, to];
+    let [opening, closing] = ["", ""];
+    /** The two lines of the fences, and what stands in front of the code on every line of it. */
+    const read = (code: SyntaxNode): { first: Line; last: Line | null; prefix: string; mark: string } => {
+        const marks = code.getChildren("CodeMark");
+        const [open] = marks;
+        const close = marks.length > 1 ? marks[marks.length - 1] : undefined;
+        const first = doc.lineAt(code.from);
+        const last = close === undefined ? null : doc.lineAt(close.from);
+        return {
+            first,
+            last,
+            prefix:
+                close === undefined || last === null
+                    ? doc.sliceString(first.from, code.from).replace(/[^\s>]/g, " ")
+                    : doc.sliceString(last.from, close.from),
+            mark: open === undefined ? "" : doc.sliceString(open.from, open.to),
+        };
+    };
+
+    const front = fencedCodeAt(tree, from, 1);
+    if (front !== null && from < front.to) {
+        const { first, last, prefix } = read(front);
+        if (from <= first.to) {
+            start = first.from;
+        } else if (last !== null && from >= last.from) {
+            start = front.to;
+        } else {
+            const line = doc.lineAt(from);
+            opening = `${first.text}\n${doc.sliceString(line.from, Math.min(from, line.from + prefix.length))}`;
+        }
+    }
+    const back = fencedCodeAt(tree, to, -1);
+    if (back !== null && back.from < to) {
+        const { first, last, prefix, mark } = read(back);
+        if (to <= first.to) {
+            end = back.from;
+        } else if (last !== null && to >= last.from) {
+            end = back.to;
+        } else {
+            const line = doc.lineAt(to);
+            const begun = to > line.from + prefix.length;
+            end = begun ? to : line.from;
+            closing = `${begun ? "\n" : ""}${prefix}${mark}`;
+        }
+    }
+    return { from: start, to: end, opening, closing };
+}
+
 /**
  * The Markdown of a stretch. Where one end of it cuts through markup, the part
- * inside gets the marks it lost: half of a bold word is a bold half. A stretch
- * that lies within the markup with both ends is the words alone.
+ * inside gets the marks it lost: half of a bold word is a bold half, and half
+ * of a block of code is a block of code. A stretch that lies within the markup
+ * with both ends is the words alone.
  */
 function wholeMarkdown(state: EditorState, tree: Tree, from: number, to: number): string {
-    let [start, end] = [from, to];
+    const fenced = withFences(state, tree, from, to);
+    let { from: start, to: end } = fenced;
     let [before, after] = ["", ""];
     for (const pair of pairsAcross(tree, from)) {
         if (pair.to > to) {
@@ -96,7 +172,7 @@ function wholeMarkdown(state: EditorState, tree: Tree, from: number, to: number)
     }
     // Marks hold on to words, not to blanks.
     const [, lead = "", words = "", trail = ""] = /^(\s*)([^]*?)(\s*)$/.exec(state.sliceDoc(start, end)) ?? [];
-    return words === "" ? lead : lead + before + words + after + trail;
+    return fenced.opening + (words === "" ? lead : lead + before + words + after + trail) + fenced.closing;
 }
 
 /** What copying takes from a state, or null where the document is copied as it is written. */
@@ -114,8 +190,11 @@ function copied(state: EditorState): Copied | null {
         return { source, markdown: null, text: source, line: main.empty };
     }
     const text = plainTextOf(reading.projection, from, to, state.doc.length);
-    // Markup alone reads as nothing. Whoever selects it, an address within a link say, wants that.
-    return { source, markdown: wholeMarkdown(state, tree, from, to), text: text.trim() === "" ? source : text, line: main.empty };
+    if (text.trim() === "") {
+        // Markup alone reads as nothing. Whoever selects it, an address within a link say, wants that.
+        return { source, markdown: null, text: source, line: main.empty };
+    }
+    return { source, markdown: wholeMarkdown(state, tree, from, to), text, line: main.empty };
 }
 
 /** The Markdown of the last copy that was a line nobody had selected. It is pasted as a line again. */
@@ -126,10 +205,10 @@ export function isLineCopy(markdown: string): boolean {
     return markdown === lastLine;
 }
 
-/** A stretch of the document. */
-interface Stretch {
-    readonly from: number;
-    readonly to: number;
+/** What is being dragged: where it stands by now, what it was, and the drag it belongs to. */
+interface Dragged extends Stretch {
+    readonly source: string;
+    readonly drag: string;
 }
 
 /**
@@ -140,8 +219,7 @@ interface Stretch {
  * after it, on the element around.
  */
 class MarkdownCopies implements PluginValue {
-    /** What is being dragged out of this editor, for the drop that moves it. */
-    dragged: Stretch | null = null;
+    private dragged: Dragged | null = null;
     private taken: Copied | null = null;
 
     constructor(private readonly view: EditorView) {
@@ -152,7 +230,7 @@ class MarkdownCopies implements PluginValue {
     update(update: ViewUpdate): void {
         if (this.dragged !== null && update.docChanged) {
             const { from, to } = this.dragged;
-            this.dragged = { from: update.changes.mapPos(from, 1), to: update.changes.mapPos(to, -1) };
+            this.dragged = { ...this.dragged, from: update.changes.mapPos(from, 1), to: update.changes.mapPos(to, -1) };
         }
     }
 
@@ -165,13 +243,39 @@ class MarkdownCopies implements PluginValue {
         this.taken = copied(this.view.state);
     }
 
-    drag(event: DragEvent): void {
-        const { main } = this.view.state.selection;
-        this.dragged = main.empty ? null : { from: main.from, to: main.to };
-        const markdown = main.empty ? null : (copied(this.view.state)?.markdown ?? null);
-        if (markdown !== null) {
-            event.dataTransfer?.setData(MARKDOWN_TYPE, markdown);
+    drag({ dataTransfer }: DragEvent): void {
+        const { state } = this.view;
+        const { from, to, empty } = state.selection.main;
+        this.dragged = null;
+        if (empty || dataTransfer === null) {
+            return;
         }
+        const drag = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        this.dragged = { from, to, source: state.sliceDoc(from, to), drag };
+        dataTransfer.setData(DRAG_TYPE, drag);
+        const markdown = copied(state)?.markdown ?? null;
+        if (markdown !== null) {
+            dataTransfer.setData(MARKDOWN_TYPE, markdown);
+        }
+    }
+
+    /**
+     * Where that stands which a drag has taken from here, once. Null for any
+     * other drag, and when it is gone by now or has become something else: what
+     * a drop takes away is what it puts back.
+     */
+    take(drag: string): Stretch | null {
+        const { dragged } = this;
+        this.dragged = null;
+        if (dragged?.drag !== drag || dragged.from >= dragged.to) {
+            return null;
+        }
+        const { from, to, source } = dragged;
+        return this.view.state.sliceDoc(from, to) === source ? { from, to } : null;
+    }
+
+    forget(): void {
+        this.dragged = null;
     }
 
     private readonly write = (event: ClipboardEvent): void => {
@@ -200,14 +304,25 @@ const markdownCopies = ViewPlugin.fromClass(MarkdownCopies, {
             this.drag(event);
         },
         dragend() {
-            this.dragged = null;
+            this.forget();
         },
     },
 });
 
-/** What is being dragged out of this editor, or null. */
-export function draggedStretch(view: EditorView): Stretch | null {
-    return view.plugin(markdownCopies)?.dragged ?? null;
+/**
+ * What a drop has to take away from this editor to move it, or null.
+ *
+ * Asked for with every drop. A browser tells the end of a drag to the element
+ * that was dragged, and nobody hears of it when that is gone. So the stretch of
+ * a drag that is over may still be known here, and to the editor, which drops
+ * plain text by itself: where it is not the one of this drop, both forget it.
+ */
+export function takeDragged(view: EditorView, data: DataTransfer): Stretch | null {
+    const dragged = view.plugin(markdownCopies)?.take(data.getData(DRAG_TYPE)) ?? null;
+    if (dragged === null) {
+        view.contentDOM.dispatchEvent(new Event("dragend"));
+    }
+    return dragged;
 }
 
 export const copying: Extension = [
