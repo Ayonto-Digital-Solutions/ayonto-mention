@@ -81,7 +81,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public static RequestOutcome Compute(RequestContext request)
         {
             var checks = new FieldChecks(request);
-            string refused = checks.EnabledSupportedReadable(false);
+
+            // Without the cache here as well. A column that was secured a moment ago comes
+            // back empty for a user without the right to it, and an answer worked out on
+            // that would hand over the Markdown of a text the user no longer sees.
+            string refused = checks.EnabledSupportedReadable(true);
             if (refused != null)
             {
                 return RequestOutcome.Rejected(refused);

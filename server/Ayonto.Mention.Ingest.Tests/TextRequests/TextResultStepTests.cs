@@ -297,21 +297,58 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
-        public void the_result_step_asks_the_support_of_the_column_with_the_cache()
+        public void a_retrieve_after_the_column_was_secured_delivers_no_markdown()
         {
+            // The request was sent while the column was open to everybody. Then it was
+            // secured, and the answer is fetched while the metadata are still remembered.
             var world = new TextWorld();
-            world.FieldState("Fassung", TextWorld.Plain, 3);
+            world.FieldState(TextWorld.Markdown, TextWorld.Plain, 3);
             TextAnswer answer = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
-            Assert.DoesNotContain("metadata.query account|description", world.Platform.LastCalls);
+            Assert.Equal(TextWorld.Markdown, answer.Row.Text(TextColumns.Markdown));
 
-            // Within five minutes a column that lost its support still answers: nothing is
-            // changed by a retrieve, and the next create asks anew.
+            world.Account.Columns[TextWorld.Field].Secured = true;
+            world.Platform.Advance(TimeSpan.FromSeconds(1));
+            Assert.True(TimeSpan.FromSeconds(1) < HostMetadataCache.Lifetime);
+            string before = world.Platform.Fingerprint();
+            foreach (bool mayReadTheColumn in new[] { false, true })
+            {
+                // Without the right the host column comes back empty, and the version would
+                // look like one of an older text. With write access that one is delivered.
+                if (mayReadTheColumn)
+                {
+                    world.Account.Columns[TextWorld.Field].Readers.Add(TextWorld.Caller);
+                }
+
+                TextAnswer after = Again(world, TextWorld.Caller, answer.Id);
+                after.AssertRejected(TextErrors.ColumnNotSupported);
+                Assert.False(after.Row.Has(TextColumns.Markdown));
+                Assert.False(after.Row.Has(TextColumns.Data));
+                Assert.Contains("metadata.query account|description", world.Platform.LastCalls);
+                Assert.DoesNotContain(world.Platform.LastCalls, call => call.StartsWith("hosts.query", StringComparison.Ordinal));
+            }
+
+            Assert.Equal(before, world.Platform.Fingerprint());
+
+            // The column is open again: the same row answers again.
+            world.Account.Columns[TextWorld.Field].Secured = false;
+            Assert.Equal(TextWorld.Markdown, Again(world, TextWorld.Caller, answer.Id).Row.Text(TextColumns.Markdown));
+        }
+
+        [Fact]
+        public void the_settings_are_delivered_with_the_support_as_it_is_remembered()
+        {
+            // They hold nothing of the field, so five minutes do no harm.
+            var world = new TextWorld();
+            TextAnswer answer = world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead));
+            Assert.True(answer.Result["enabled"].AsBool());
+
             world.Account.Columns[TextWorld.Field].Secured = true;
             world.Platform.Advance(HostMetadataCache.Lifetime - TimeSpan.FromSeconds(1));
-            Assert.Equal("current", Again(world, TextWorld.Caller, answer.Id).Result["state"].AsString());
+            Assert.True(Again(world, TextWorld.Caller, answer.Id).Result["enabled"].AsBool());
+            Assert.DoesNotContain("metadata.query account|description", world.Platform.LastCalls);
 
             world.Platform.Advance(TimeSpan.FromSeconds(1));
-            Again(world, TextWorld.Caller, answer.Id).AssertRejected(TextErrors.ColumnNotSupported);
+            Assert.False(Again(world, TextWorld.Caller, answer.Id).Result["enabled"].AsBool());
             Assert.Contains("metadata.query account|description", world.Platform.LastCalls);
         }
 

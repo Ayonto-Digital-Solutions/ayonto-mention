@@ -789,7 +789,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public static readonly IReadOnlyList<AdoptionAlternative> AdoptionAlternatives = new[]
         {
             new AdoptionAlternative("a", new[] { "S" }, null),
-            new AdoptionAlternative("b", new[] { "M" }, "modifiedon"),
+            new AdoptionAlternative("b", new[] { "M", "K" }, "modifiedon"),
             new AdoptionAlternative("c", new[] { "N", "C" }, "createdon"),
         };
 
@@ -799,11 +799,18 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public static readonly IReadOnlyList<string> RequestContentColumns = new[] { "ayonto_markdown", "ayonto_plainhash", "ayonto_data", "ayonto_content" };
 
+        public static readonly IReadOnlyList<KeyValuePair<string, bool>> RequestToleratedDefaults = new[]
+        {
+            new KeyValuePair<string, bool>("ayonto_episodeopen", false),
+        };
+
         public static readonly IReadOnlyList<string> WriteOrder = new[] { "maintenance", "usage", "settings", "fieldstate", "draft", "image", "mention", "request" };
 
         public static readonly IReadOnlyList<string> WrittenLocking = new[] { "maintenance", "usage" };
 
         public static readonly IReadOnlyList<string> ResultStepAnswersIf = new[] { "request", "done", "computed", "createdByCaller", "sameUser", "notExpired" };
+
+        public static readonly IReadOnlyList<string> ResultStepUncachedSupportCheck = new[] { "field.read" };
 
         public static readonly IReadOnlyList<string> UncachedSupportCheck = new[] { "field.read", "draft.commit", "draft.bind", "settings.save", "cleanup.run" };
 

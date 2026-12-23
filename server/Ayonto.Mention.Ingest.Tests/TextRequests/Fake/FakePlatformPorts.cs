@@ -119,6 +119,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
 
                 RowValues target = values.Copy();
+                _platform.EnterDefaults(target);
                 var context = new OperationContext();
                 Guid initiator = _platform.InitiatorOf(transaction);
                 _platform.RunStep(transaction, context, CreateMessage, 10, SystemUserId, initiator, true, call =>
@@ -397,6 +398,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
                 string text;
                 record.Text.TryGetValue(column.Column, out text);
+                FakeHostColumn asked = table.Columns[column.Column];
+                if (asUser.HasValue && asked.SecuredFact == true && !asked.Readers.Contains(asUser.Value))
+                {
+                    // The row comes all the same. Only the column without the right is empty.
+                    text = null;
+                }
+
                 return new HostRecord(text, record.CreatedBy, record.CreatedOn, record.ModifiedBy, record.ModifiedOn);
             }
         }

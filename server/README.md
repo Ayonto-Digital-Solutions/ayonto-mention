@@ -532,6 +532,22 @@ A few rules decide more than their size suggests:
 - **A time in the future holds no clean-up back.** If the clock was set back, `began
   less than 60 minutes ago` and `less than 10 seconds ago` do not hold for a time that
   is yet to come, and the call works.
+- **Who saved the record last has a right to the text, not to its formatting.**
+  Possibility (b) of the adoption rule holds only while no version belongs to the plain
+  text (building block `K`). Where one does, the draft changes the formatting alone,
+  perhaps somebody else's, and only write access at that moment counts. Without it the
+  creator of a record, who is also the last to have saved it, could replace the version
+  of somebody who may write. A draft for a text that was changed is adopted by (b) as
+  before, also if the save itself took the write access away.
+- **The guard tolerates one default.** `ayonto_episodeopen` with the value `false`
+  counts as not sent. A yes/no column cannot be without a default, and whether the
+  platform enters it before stage 10 or later, Microsoft does not say. `true` there is a
+  violation like any other column off the list, and so is `false` in any other column.
+- **The retrieve of a `field.read` asks the metadata past the cache**, like its create.
+  A column that was secured a moment ago comes back empty for a user without the right
+  to it; with the remembered answer the version would look like one of an older text and
+  be delivered to anybody with write access. The retrieve of a `settings.read` holds
+  nothing of the field and uses the cache.
 - **A hit of the late adoption is a draft that was adopted** (§6.9 no. 4). A draft at
   the record that fits the text and that the rule does not let through is none: with no
   field state there, the draft of the record's creator is looked for all the same.
@@ -602,12 +618,17 @@ fails if a point loses its test. The model runs the real steps for every write,
 including the plug-in's own, so the own-write rule runs in every test that writes.
 
 What the model cannot know it has a switch for. Where the platform promises nothing,
-the plug-in has to work with either answer, and every kind of request that writes runs
-in both worlds:
+the plug-in has to work with either answer, and every kind of request runs in every
+combination of them:
 
 - `SharedVariablesAreCopied`: the contexts below a running step see its shared
   variables as they were when it began, or as they are;
-- `DeliversRowVersions`: a query leaves the row version property empty, or fills it.
+- `DeliversRowVersions`: a query leaves the row version property empty, or fills it;
+- `EntersDefaultsBeforeTheGuard`: the guard finds the default of `ayonto_episodeopen` in
+  every row, or in none.
+
+A host column that is secured is empty in the model for every user who is not among its
+`Readers`, and full for SYSTEM.
 
 For the other switches a test shows what depends on the answer. With
 `ProcessesAllRowsBeforeStoring` (a call with several rows stores none before all are
@@ -677,7 +698,7 @@ of its own in `TextGuardTests`.
 | `TextClockTests` | The one clock: whole seconds, read by the shell alone, that nothing but the shell, the steps and the row adapter catches an exception, and that the adapters decide nothing the contract decides |
 | `TextHostColumnTests` | Building block `U` as it is read from the metadata: table type, data provider, the four system columns, column type, rich text, column security, ownership, and a privilege the metadata do not name |
 | `TextJsonObjectSyntaxTests` | The grammar check the guard uses for settings, also for texts nested far deeper than any stack |
-| `TextPlatformAssumptionTests` | Which fault is the expected conflict for which write, that every kind of request that writes works in both worlds of the model, and what the plug-in does behind each other switch |
+| `TextPlatformAssumptionTests` | Which fault is the expected conflict for which write, that every kind of request works in every combination of what the platform leaves open, that one default of one column is tolerated and nothing else, and what the plug-in does behind each other switch |
 | `FakePlatformTests` | The model itself, point by point |
 
 No test reads the clock. Time is a parameter of the steps, and the model's clock
@@ -754,10 +775,11 @@ platform correctly, and each line below is an assumption about Dataverse that th
 tests model and cannot confirm.
 
 - **What `Target` contains at stage 10 of a `Create`.** The guard treats every
-  attribute it finds as sent by the caller. If the platform adds attributes of its
-  own before PreValidation — an owner, a state, a default — the positive list
-  refuses every request, or has to name them. This is the first thing to look at in
-  an environment, because everything else waits behind it.
+  attribute it finds as sent by the caller, but for an owner that is the caller and the
+  one tolerated default. If the platform adds other attributes of its own before
+  PreValidation — a state, a currency — the positive list refuses every request, or has
+  to name them. This is the first thing to look at in an environment, because everything
+  else waits behind it.
 - **Creating a row under the key of a deleted one while the recycle bin is on.**
   Service rows and drafts are deleted and created again under the same alternate
   key. If a deleted row still holds its key, the second create fails. This is the
@@ -818,4 +840,5 @@ tests model and cannot confirm.
   in `ColumnSet`, and that an attribute set there reaches the caller although the
   column has no stored value.
 - That a query as the calling user on a host table returns nothing, rather than a
-  fault, for a record that user may not read.
+  fault, for a record that user may not read, and delivers a secured column without a
+  value to a user without the right to it.

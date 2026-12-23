@@ -219,13 +219,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             int sequence = 1,
             DateTime? savedOn = null,
             DateTime? expiresOn = null,
-            Guid? owner = null)
+            Guid? owner = null,
+            int? baseVersion = null)
         {
             return Platform.AddRow(
                 RowKinds.Draft,
                 TextKeys.UnboundDraft(Id(user), Table, draftId, Field),
                 owner ?? FakePlatform.SystemUserId,
-                DraftColumns(user, markdown, plain, sequence, null, savedOn, expiresOn)
+                DraftColumns(user, markdown, plain, sequence, baseVersion, savedOn, expiresOn)
                     .Set(TextColumns.DraftId, draftId));
         }
 
@@ -296,13 +297,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 .Set(TextColumns.Markdown, markdown);
         }
 
-        public RowValues SaveUnboundDraft(string markdown, string plain, string draftId = DraftId, int sequence = 1)
+        public RowValues SaveUnboundDraft(
+            string markdown,
+            string plain,
+            string draftId = DraftId,
+            int sequence = 1,
+            int? baseVersion = null)
         {
             return ColumnRequest(RequestKinds.DraftSave)
                 .Set(TextColumns.DraftId, draftId)
                 .Set(TextColumns.PlainHash, PlainText.Hash(plain))
                 .Set(TextColumns.Sequence, sequence)
                 .Set(TextColumns.RulesVersion, TextRules.RulesVersion)
+                .Set(TextColumns.Version, baseVersion.HasValue ? (object)baseVersion.Value : null)
                 .Set(TextColumns.Markdown, markdown);
         }
 

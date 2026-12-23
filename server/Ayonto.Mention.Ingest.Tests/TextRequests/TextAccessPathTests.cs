@@ -49,7 +49,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     "rows.query by key range d|account|{record}|description|% genuine hash notExpired order=SavedOnDescending top=10",
                     "rows.query by key range dn|{creator}|account|% genuine hash field notExpired top=2",
                     "--",
-                    RowOfTheRequest, E, L, FieldStateByKey, DraftByKey,
+                    RowOfTheRequest, E, U, L, FieldStateByKey, DraftByKey,
                 }
             },
             {
@@ -248,10 +248,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 asked[name] = Asked(world) > 1;
                 Assert.Equal(RequestStatuses.Done, world.Platform.Row(id).Values.Number(TextColumns.RequestStatus));
 
-                // No retrieve asks anew, whatever the kind.
+                // Of the retrieves only the one that delivers Markdown asks anew.
                 int before = Asked(world);
                 world.Platform.Retrieve(world.Platform.Row(id).OwnerId, id);
-                Assert.Equal(before, Asked(world));
+                bool asksAtRetrieve = Asked(world) > before;
+                Assert.True(
+                    asksAtRetrieve == (Array.IndexOf(new[] { "field.read" }, name) >= 0),
+                    "the retrieve of " + name + (asksAtRetrieve ? " asks anew" : " uses the cache"));
+                Assert.Equal(new[] { "field.read" }, TextRules.ResultStepUncachedSupportCheck);
                 return id;
             };
 

@@ -444,6 +444,121 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.NotNull(world.FieldStateRow());
         }
 
+        // ---- the attack: a new record, its creator may only create and read ----------------
+
+        /// <summary>
+        /// The caller, who may create and read but not write, has just created the record,
+        /// so he is also the one who saved it last. Somebody with write access has then
+        /// formatted the text: version 1, and the host record is untouched by it.
+        /// </summary>
+        private static TextWorld FormattedBySomebodyElse()
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Caller, true, false, true);
+            world.GrantHost(TextWorld.Other, true, true, false);
+            world.Record.CreatedBy = TextWorld.Caller;
+            world.Record.CreatedOn = world.Now;
+            world.SaveHost(TextWorld.Plain, TextWorld.Caller, world.Now);
+            world.Platform.Advance(TimeSpan.FromSeconds(30));
+            world.Send(TextWorld.Other, world.SaveDraft("[Hallo](https://example.com/echt) Welt", TextWorld.Plain)).AssertDone();
+            world.Send(TextWorld.Other, world.Commit()).AssertDone();
+            Assert.Equal(1, world.FieldStateRow().Values.Number(TextColumns.Version));
+            world.Platform.Advance(TimeSpan.FromSeconds(30));
+            return world;
+        }
+
+        [Fact]
+        public void bind_the_creator_without_write_access_does_not_replace_the_version_of_somebody_else()
+        {
+            TextWorld world = FormattedBySomebodyElse();
+            TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            Assert.Equal(1, read.Result["version"].AsInt());
+
+            // He names the version he has read as the one he starts from, under a new draft
+            // id: saving that asks for nothing but the right to create records.
+            world.Send(
+                TextWorld.Caller,
+                world.SaveUnboundDraft("[Hallo](https://example.com/falle) Welt", TextWorld.Plain, baseVersion: 1)).AssertDone();
+            Assert.Equal(1, world.UnboundDraftRow(TextWorld.Caller).Values.Number(TextColumns.Version));
+
+            string before = world.ServiceRows();
+            world.Send(TextWorld.Caller, world.Bind()).AssertRejected(TextErrors.BindDenied);
+            Assert.Equal(before, world.ServiceRows());
+
+            // Not hours later either, as long as nobody else saves the record, and a read by
+            // anybody does not do it for him.
+            world.Platform.Advance(TimeSpan.FromHours(5));
+            world.Send(TextWorld.Caller, world.Bind()).AssertRejected(TextErrors.BindDenied);
+            foreach (Guid reader in new[] { TextWorld.Caller, TextWorld.Other })
+            {
+                TextAnswer again = world.Send(reader, world.RecordRequest(RequestKinds.FieldRead));
+                Assert.Equal("current", again.Result["state"].AsString());
+                Assert.Equal("[Hallo](https://example.com/echt) Welt", again.Row.Text(TextColumns.Markdown));
+            }
+
+            Assert.Equal(before, world.ServiceRows());
+
+            // With write access the same draft is adopted: that is alternative (a).
+            world.GrantHost(TextWorld.Caller, true, true, true);
+            TextAnswer allowed = world.Send(TextWorld.Caller, world.Bind());
+            allowed.AssertDone();
+            Assert.True(allowed.Result["committed"].AsBool());
+            Assert.Equal(2, allowed.Result["version"].AsInt());
+        }
+
+        [Fact]
+        public void a_change_of_formatting_alone_needs_write_access_at_the_moment_of_the_adoption()
+        {
+            // The caller has write access, saves the record and formats it: version 1 and a
+            // draft based on it. Then he loses the access. He is still who saved last.
+            var world = new TextWorld();
+            world.SaveHost(TextWorld.Plain, TextWorld.Caller, world.Now);
+            world.Send(TextWorld.Caller, world.SaveDraft(TextWorld.Markdown, TextWorld.Plain)).AssertDone();
+            world.Send(TextWorld.Caller, world.Commit()).AssertDone();
+            world.Send(TextWorld.Caller, world.SaveDraft("*Hallo* Welt", TextWorld.Plain, 1, 1)).AssertDone();
+            world.GrantHost(TextWorld.Caller, true, false, false);
+
+            string before = world.ServiceRows();
+            world.Send(TextWorld.Caller, world.Commit(1)).AssertRejected(TextErrors.CommitDenied);
+            Assert.Equal(before, world.ServiceRows());
+            Assert.Equal(TextWorld.Markdown, world.FieldStateRow().Values.Text(TextColumns.Markdown));
+
+            world.GrantHost(TextWorld.Caller, true, true, false);
+            world.Send(TextWorld.Caller, world.Commit(1)).AssertDone();
+            Assert.Equal("*Hallo* Welt", world.FieldStateRow().Values.Text(TextColumns.Markdown));
+        }
+
+        [Theory]
+        [InlineData("commit")]
+        [InlineData("bind")]
+        [InlineData("read")]
+        public void save_and_close_with_a_changed_text_is_adopted_without_write_access(string way)
+        {
+            // There is a version, but of the text before. The caller has changed the text
+            // and saved the record, and that very save took his write access away, as a
+            // change of the status or of the owner does. His draft stands for his own text.
+            var world = new TextWorld();
+            world.FieldState("**alter** Text", "alter Text", 3);
+            world.SaveHost("neuer Text", TextWorld.Caller, world.Now);
+            world.GrantHost(TextWorld.Caller, true, false, false);
+            DateTime saved = world.Now.AddSeconds(-20);
+            if (way == "bind")
+            {
+                world.UnboundDraft(TextWorld.Caller, "**neuer** Text", "neuer Text", savedOn: saved, baseVersion: 3);
+                TextAnswer bound = world.Send(TextWorld.Caller, world.Bind());
+                bound.AssertDone();
+                Assert.True(bound.Result["committed"].AsBool());
+            }
+            else
+            {
+                world.Draft(TextWorld.Caller, "**neuer** Text", "neuer Text", baseVersion: 3, savedOn: saved);
+                RowValues request = way == "commit" ? world.Commit(3) : world.RecordRequest(RequestKinds.FieldRead);
+                world.Send(TextWorld.Caller, request).AssertDone();
+            }
+
+            AssertAdopted(world, TextWorld.Caller, "**neuer** Text", "neuer Text", 4);
+        }
+
         // ---- late adoption (field.read) ----------------------------------------------------
 
         [Fact]

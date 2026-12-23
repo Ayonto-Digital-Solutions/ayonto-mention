@@ -141,7 +141,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>
         /// The positive list: the six columns every request sets, the input columns of its
-        /// kind and the owner. An attribute with the value null counts as not set.
+        /// kind and the owner. An attribute with the value null counts as not set, and so
+        /// does a default the contract tolerates.
         /// </summary>
         private static string FirstColumnOffList(RowValues target, RequestKindSpec kind)
         {
@@ -156,13 +157,33 @@ namespace Ayonto.Mention.Ingest.TextRequests
             names.Sort(StringComparer.Ordinal);
             foreach (string name in names)
             {
-                if (target.Has(name) && !allowed.Contains(name))
+                if (target.Has(name) && !allowed.Contains(name) && !IsToleratedDefault(name, target[name]))
                 {
                     return name;
                 }
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Whether this is what the platform enters by itself in a column nobody sent. When
+        /// it does so, before this stage or after it, is documented nowhere; the guard lets
+        /// exactly that value pass, and any other one in the column is a violation.
+        /// </summary>
+        private static bool IsToleratedDefault(string column, object value)
+        {
+            foreach (KeyValuePair<string, bool> tolerated in TextRules.RequestToleratedDefaults)
+            {
+                if (string.Equals(column, tolerated.Key, StringComparison.Ordinal)
+                    && value is bool
+                    && (bool)value == tolerated.Value)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

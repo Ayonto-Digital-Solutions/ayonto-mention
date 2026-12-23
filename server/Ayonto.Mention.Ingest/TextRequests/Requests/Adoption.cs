@@ -57,10 +57,15 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>
-        /// Condition 2: the editor of the draft may. Either he last saved the record and the
-        /// draft is not much younger than that save (b), or there is no version yet, he
-        /// created the record and the draft is not much younger than that (c), or he has
-        /// write access right now (a). The two that cost no call are asked first.
+        /// Condition 2: the editor of the draft may. Either he last saved the record, the
+        /// draft is not much younger than that save and there is no version of this text
+        /// yet (b), or there is no version at all, he created the record and the draft is
+        /// not much younger than that (c), or he has write access right now (a). The two
+        /// that cost no call are asked first.
+        ///
+        /// (b) stands for the text he saved himself. Where a version already belongs to the
+        /// text, the draft changes nothing but the formatting of it, perhaps somebody
+        /// else's, and for that only write access counts.
         /// </summary>
         public static bool EditorMay(FieldChecks checks, TextRow draft, TextRow fieldState)
         {
@@ -72,7 +77,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             HostRecord record = checks.Record;
-            if (record.ModifiedBy == editor && savedOn.Value <= record.ModifiedOn + Grace)
+            if (record.ModifiedBy == editor
+                && savedOn.Value <= record.ModifiedOn + Grace
+                && NoVersionOfThisText(fieldState, record))
             {
                 return true;
             }
@@ -97,6 +104,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 && savedOn.Value <= record.CreatedOn + Grace;
         }
 
+        /// <summary>`K`: there is no field state, or it does not belong to the plain text.</summary>
+        public static bool NoVersionOfThisText(TextRow fieldState, HostRecord record)
+        {
+            return fieldState == null
+                || !PlainText.HashFits(fieldState.Values.Text(TextColumns.PlainHash), record.PlainText);
+        }
+
         /// <summary>
         /// Condition 3: the field state does not belong to the plain text, or it has the
         /// version the draft is based on. Without a field state this always holds. A draft
@@ -104,8 +118,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// </summary>
         public static bool VersionCurrent(TextRow draft, TextRow fieldState, HostRecord record)
         {
-            if (fieldState == null
-                || !PlainText.HashFits(fieldState.Values.Text(TextColumns.PlainHash), record.PlainText))
+            if (NoVersionOfThisText(fieldState, record))
             {
                 return true;
             }

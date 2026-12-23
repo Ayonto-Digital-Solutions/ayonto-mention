@@ -115,6 +115,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public bool SharedVariablesAreCopied { get; set; }
 
         /// <summary>
+        /// True: the platform enters the default of a column nobody sent before the first
+        /// step runs, so that the guard finds it in the row. Whether it does, or only later,
+        /// is documented nowhere, and every request has to work with both.
+        /// </summary>
+        public bool EntersDefaultsBeforeTheGuard { get; set; }
+
+        /// <summary>
         /// True: a call with several rows processes all of them before it stores the
         /// first. The contract assumes each row is stored before the next is processed
         /// (checklist 7.15); the switch shows what the limit is worth otherwise.
@@ -309,6 +316,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 foreach (RowValues row in rows)
                 {
                     RowValues target = row.Copy();
+                    EnterDefaults(target);
                     var context = new OperationContext();
                     targets.Add(target);
                     contexts.Add(context);
@@ -839,6 +847,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             return stored;
+        }
+
+        /// <summary>The one column of the table with a default of its own: a yes/no column cannot be without one.</summary>
+        private void EnterDefaults(RowValues target)
+        {
+            if (EntersDefaultsBeforeTheGuard && !target.Contains(TextColumns.EpisodeOpen))
+            {
+                target[TextColumns.EpisodeOpen] = false;
+            }
         }
 
         private static void AddSystemAttributes(RowValues target, Guid userId)

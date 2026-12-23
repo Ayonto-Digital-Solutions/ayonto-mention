@@ -159,13 +159,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         // ---- the marker of the plug-in's own writes (§6.4, checklist 7.3) ------------------
 
         /// <summary>
-        /// One request of every available kind that writes, each in a world where it has
-        /// something to write, and what its answer has to say.
+        /// One request of every available kind, each in a world where it has something to
+        /// do, and what comes of it.
         /// </summary>
-        private static Dictionary<int, Action<TextWorld>> WritingRequests()
+        private static Dictionary<int, Action<TextWorld>> Requests()
         {
             return new Dictionary<int, Action<TextWorld>>
             {
+                [RequestKinds.SettingsRead] = world =>
+                {
+                    TextAnswer answer = world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead));
+                    answer.AssertDone();
+                    Assert.True(answer.Result["enabled"].AsBool());
+                },
                 [RequestKinds.SettingsSave] = world =>
                 {
                     world.Send(TextWorld.Admin, world.SaveSettings("{\"enabled\":true,\"mentions\":{\"graceSeconds\":9}}")).AssertDone();
@@ -216,21 +222,27 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Theory]
-        [InlineData(false, true)]
-        [InlineData(true, true)]
-        [InlineData(false, false)]
-        [InlineData(true, false)]
-        public void every_request_that_writes_works_whatever_the_platform_shows_of_variables_and_versions(
+        [InlineData(false, true, false)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, false)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, true)]
+        [InlineData(true, true, true)]
+        [InlineData(false, false, true)]
+        [InlineData(true, false, true)]
+        public void every_request_works_whatever_the_platform_shows_of_variables_versions_and_defaults(
             bool variablesAreCopied,
-            bool rowVersionsAreFilled)
+            bool rowVersionsAreFilled,
+            bool defaultsComeBeforeTheGuard)
         {
-            // Two things the platform documents nowhere: whether the contexts below a step
-            // see a shared variable the step has just set, and whether a query of several
-            // rows fills the row version property. Neither may decide whether a request works.
-            Dictionary<int, Action<TextWorld>> requests = WritingRequests();
+            // Three things the platform documents nowhere: whether the contexts below a step
+            // see a shared variable the step has just set, whether a query of several rows
+            // fills the row version property, and whether the default of a column is in the
+            // row before the first step runs. None may decide whether a request works.
+            Dictionary<int, Action<TextWorld>> requests = Requests();
             foreach (RequestKindSpec kind in RequestKindSpecs.All)
             {
-                if (!kind.IsAvailable || kind.Value == RequestKinds.SettingsRead)
+                if (!kind.IsAvailable)
                 {
                     continue;
                 }
@@ -239,10 +251,79 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 var world = new TextWorld();
                 world.Platform.SharedVariablesAreCopied = variablesAreCopied;
                 world.Platform.DeliversRowVersions = rowVersionsAreFilled;
+                world.Platform.EntersDefaultsBeforeTheGuard = defaultsComeBeforeTheGuard;
                 requests[kind.Value](world);
             }
 
-            Assert.Equal(6, requests.Count);
+            Assert.Equal(7, requests.Count);
+        }
+
+        [Fact]
+        public void the_guard_lets_the_default_of_one_column_pass_and_nothing_else()
+        {
+            // As the platform would enter it, and as a client could send it: the same.
+            var world = new TextWorld();
+            world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead).Set(TextColumns.EpisodeOpen, false)).AssertDone();
+            world.Send(TextWorld.Caller, world.SaveDraft("a", "a").Set(TextColumns.EpisodeOpen, false)).AssertDone();
+
+            // Any other value in that column is one somebody sent.
+            string before = world.Platform.Fingerprint();
+            foreach (object value in new object[] { true, 0, 1, "false", ForeignValue.Instance })
+            {
+                FakeRequestError error = world.Refused(
+                    TextWorld.Caller,
+                    world.ColumnRequest(RequestKinds.SettingsRead).Set(TextColumns.EpisodeOpen, value));
+                Assert.Equal(TextErrors.ProtocolFields, error.PluginCode);
+                Assert.EndsWith(" (" + TextColumns.EpisodeOpen + ")", error.PluginDetail, StringComparison.Ordinal);
+            }
+
+            // And `false` is tolerated in no other column, of the table or of the platform.
+            var allowed = new HashSet<string>(TextRules.RequestClientColumns, StringComparer.Ordinal)
+            {
+                TextColumns.RecordTable,
+                TextColumns.SourceField,
+                TextColumns.EpisodeOpen,
+            };
+            var others = new List<string> { "statecode", "statuscode", "overriddencreatedon", "importsequencenumber" };
+            foreach (ColumnSpec column in TextColumns.All)
+            {
+                if (!allowed.Contains(column.LogicalName))
+                {
+                    others.Add(column.LogicalName);
+                }
+            }
+
+            Assert.True(others.Count > 20);
+            foreach (string column in others)
+            {
+                FakeRequestError error = world.Refused(
+                    TextWorld.Caller,
+                    world.ColumnRequest(RequestKinds.SettingsRead).Set(column, false));
+                Assert.Equal(TextErrors.ProtocolFields, error.PluginCode);
+                Assert.EndsWith(" (" + column + ")", error.PluginDetail, StringComparison.Ordinal);
+            }
+
+            Assert.Equal(before, world.Platform.Fingerprint());
+        }
+
+        [Fact]
+        public void the_model_enters_the_default_before_the_guard_or_not_at_all()
+        {
+            foreach (bool before in new[] { false, true })
+            {
+                var world = new TextWorld();
+                world.Platform.EntersDefaultsBeforeTheGuard = before;
+                Guid id = world.Send(TextWorld.Caller, world.SaveDraft("a", "a")).Id;
+                object expected = before ? (object)false : null;
+                Assert.Equal(expected, world.Platform.Row(id).Values[TextColumns.EpisodeOpen]);
+                Assert.Equal(expected, world.DraftRow(TextWorld.Caller).Values[TextColumns.EpisodeOpen]);
+
+                // What the caller names himself stays what he named.
+                FakeRequestError refused = world.Refused(
+                    TextWorld.Caller,
+                    world.ColumnRequest(RequestKinds.SettingsRead).Set(TextColumns.EpisodeOpen, true));
+                Assert.Equal(TextErrors.ProtocolFields, refused.PluginCode);
+            }
         }
 
         [Fact]

@@ -74,6 +74,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
     /// </summary>
     public sealed class FakeHostColumn
     {
+        private readonly HashSet<Guid> _readers = new HashSet<Guid>();
+
         public FakeHostColumn()
         {
             Type = "Memo";
@@ -100,6 +102,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         /// <summary>`IsSecured`.</summary>
         public bool? SecuredFact { get; set; }
+
+        /// <summary>Who may read the column while it is secured. For anybody else it is empty.</summary>
+        public HashSet<Guid> Readers
+        {
+            get { return _readers; }
+        }
 
         public HostColumnKind Kind
         {

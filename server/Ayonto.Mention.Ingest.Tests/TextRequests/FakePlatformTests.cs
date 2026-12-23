@@ -488,6 +488,27 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void a_secured_column_comes_back_empty_for_a_user_without_the_right_to_it()
+        {
+            var world = new TextWorld();
+            HostColumn column = world.Platform.AsPlugin(
+                TextWorld.Caller,
+                services => services.Metadata.Find(TextWorld.Table, TextWorld.Field, world.Now, true));
+            Func<Guid?, string> read = user => world.Platform.AsPlugin(
+                TextWorld.Caller,
+                services => services.Hosts.Find(column, TextWorld.RecordId, user)).PlainText;
+            Assert.Equal(TextWorld.Plain, read(TextWorld.Caller));
+
+            // The row comes, the text does not, and nothing says why. SYSTEM sees everything.
+            world.Account.Columns[TextWorld.Field].Secured = true;
+            Assert.Equal(string.Empty, read(TextWorld.Caller));
+            Assert.Equal(TextWorld.Plain, read(null));
+
+            world.Account.Columns[TextWorld.Field].Readers.Add(TextWorld.Caller);
+            Assert.Equal(TextWorld.Plain, read(TextWorld.Caller));
+        }
+
+        [Fact]
         public void the_metadata_say_what_the_model_holds()
         {
             var world = new TextWorld();

@@ -195,6 +195,59 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(File["uncachedSupportCheck"].Strings(), TextRules.UncachedSupportCheck);
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void every_way_to_the_adoption_right_asks_the_building_blocks_of_the_contract(int index)
+        {
+            Assert.Equal(
+                File["adoption"]["alternatives"].Items[index]["checks"].Strings(),
+                TextRules.AdoptionAlternatives[index].Checks);
+        }
+
+        [Fact]
+        public void the_building_block_for_a_text_without_a_version_is_the_one_of_the_contract()
+        {
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (TestJson check in File["checks"].Items)
+            {
+                names.Add(check["code"].AsString(), check["name"].AsString());
+            }
+
+            foreach (AdoptionAlternative way in TextRules.AdoptionAlternatives)
+            {
+                foreach (string code in way.Checks)
+                {
+                    Assert.True(names.ContainsKey(code), "the contract has no building block " + code);
+                }
+            }
+
+            Assert.Equal("no version of this text", names["K"]);
+        }
+
+        [Fact]
+        public void the_defaults_the_guard_tolerates_are_those_of_the_contract()
+        {
+            TestJson named = File["requestRow"]["toleratedDefaults"];
+            Assert.True(named != null, "the contract does not name requestRow.toleratedDefaults");
+            IReadOnlyList<TestJson> tolerated = named.Items;
+            Assert.Equal(TextRules.RequestToleratedDefaults.Count, tolerated.Count);
+            for (int index = 0; index < tolerated.Count; index++)
+            {
+                Assert.Equal(TextRules.RequestToleratedDefaults[index].Key, tolerated[index]["column"].AsString());
+                Assert.Equal(TextRules.RequestToleratedDefaults[index].Value, tolerated[index]["value"].AsBool());
+            }
+        }
+
+        [Fact]
+        public void the_requests_whose_result_step_asks_past_the_cache_are_those_of_the_contract()
+        {
+            TestJson named = File["resultStep"]["uncachedSupportCheck"];
+            Assert.True(named != null, "the contract does not name resultStep.uncachedSupportCheck");
+            Assert.Equal(named.Strings(), TextRules.ResultStepUncachedSupportCheck);
+        }
+
         [Fact]
         public void every_setting_has_the_type_default_and_range_of_the_contract()
         {
@@ -315,7 +368,6 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 TestJson alternative = adoption["alternatives"].Items[index];
                 AdoptionAlternative spec = TextRules.AdoptionAlternatives[index];
                 Assert.Equal(alternative["name"].AsString(), spec.Name);
-                Assert.Equal(alternative["checks"].Strings(), spec.Checks);
                 Assert.Equal(
                     alternative["savedWithinGraceOf"].IsNull ? null : alternative["savedWithinGraceOf"].AsString(),
                     spec.SavedWithinGraceOf);
@@ -328,6 +380,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(File["serviceRows"]["writeOrder"].Strings(), TextRules.WriteOrder);
             Assert.Equal(File["serviceRows"]["writtenLocking"].Strings(), TextRules.WrittenLocking);
             Assert.Equal(File["resultStep"]["answersIf"].Strings(), TextRules.ResultStepAnswersIf);
+            Assert.Equal(new[] { "a", "b", "c" }, new List<AdoptionAlternative>(TextRules.AdoptionAlternatives).ConvertAll(spec => spec.Name));
 
             Assert.Equal(File["rowKinds"].Items.Count, TextRules.RowKindSpecs.Count);
             for (int index = 0; index < TextRules.RowKindSpecs.Count; index++)
