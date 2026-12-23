@@ -7,6 +7,7 @@ import type { ChangeSet } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { MAX_TEXT_LENGTH, readMarkdown } from "../../src/domain/plainText";
+import * as clipboard from "../../src/editor/clipboard";
 import { MARKDOWN_TYPE } from "../../src/editor/clipboard";
 import { editorNotice, fieldReading } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
@@ -306,6 +307,26 @@ describe("what is around a place where a copy goes in", () => {
         expect(docOf(view)).toBe("vorher\n\neins\n\nnachher");
     });
 
+    it("does not lose its code to a fence that is left open in front of it", () => {
+        const { view, notices } = field("vorher\n\n\n```\na\n```");
+        select(view, 8);
+
+        paste(view, { "text/plain": "eins", [MARKDOWN_TYPE]: "```\neins" });
+
+        expect(docOf(view)).toBe("vorher\n\neins\n```\na\n```");
+        expect(notices).toEqual(["paste-failed"]);
+    });
+
+    it("comes together where what was between is replaced", () => {
+        const { view, notices } = field("# Titel\n\nText danach");
+        select(view, 5, 13);
+
+        paste(view, { "text/plain": "x", [MARKDOWN_TYPE]: "**x**" });
+
+        expect(docOf(view)).toBe("# Tit**x** danach");
+        expect(notices).toEqual([]);
+    });
+
     it("goes on as it did when words are put back into it", async () => {
         const doc = "siehe https://example.com/pfad";
         const { view, notices } = field(doc);
@@ -465,15 +486,28 @@ describe("what is dragged", () => {
         expect(docOf(view)).toBe("**fett** einsneu");
     });
 
-    it("is moved once, however often it is dropped", () => {
-        const { view } = field("**fett** eins zwei");
-        select(view, 0, 9);
+    it("is known for one drop, whatever became of that", () => {
+        const { view } = field("**fett** eins");
+        select(view, 0, 8);
         const dataTransfer = pickUp(view);
 
-        dropAt(view, 14, dataTransfer);
-        dropAt(view, 0, dataTransfer);
+        dropAt(view, 13, dataTransfer, { ctrlKey: true });
+        dropAt(view, 21, dataTransfer);
 
-        expect(docOf(view)).toBe("**fett** eins **fett** zwei");
+        expect(docOf(view)).toBe("**fett** eins**fett** **fett**");
+    });
+
+    it("goes in as text, and that is said, when it cannot be moved", () => {
+        const { view, notices } = field("**fett** eins");
+        select(view, 0, 8);
+        const dataTransfer = pickUp(view);
+        jest.spyOn(clipboard, "takeDragged").mockReturnValue({ from: 9, to: 3 });
+
+        const taken = dropAt(view, 13, dataTransfer);
+
+        expect(taken).toBe(true);
+        expect(docOf(view)).toBe("**fett** einsfett");
+        expect(notices).toEqual(["paste-failed"]);
     });
 
     it("arrives when the text it was dragged from is gone, or has become another", () => {

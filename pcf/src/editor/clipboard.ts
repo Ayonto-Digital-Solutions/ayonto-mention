@@ -262,12 +262,13 @@ class MarkdownCopies implements PluginValue {
     /**
      * Where that stands which a drag has taken from here, once. Null for any
      * other drag, and when it is gone by now or has become something else: what
-     * a drop takes away is what it puts back.
+     * a drop takes away is what it puts back. No drag starts without a text, so
+     * a stretch that is empty, or the wrong way round, is not it either.
      */
     take(drag: string): Stretch | null {
         const { dragged } = this;
         this.dragged = null;
-        if (dragged?.drag !== drag || dragged.from >= dragged.to) {
+        if (dragged?.drag !== drag) {
             return null;
         }
         const { from, to, source } = dragged;
