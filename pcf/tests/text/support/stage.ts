@@ -1,5 +1,6 @@
 import { COLUMN, LIMITS } from "../../../src/services/text/contract";
 import type { RequestKind } from "../../../src/services/text/contract";
+import type { TextRow } from "../../../src/services/text/webApi";
 import type { TextFieldHint } from "../../../src/textfield/types";
 import {
     RECORD,
@@ -50,6 +51,20 @@ export function kindsSince(on: Bench, mark: number): string[] {
         }
     }
     return kinds;
+}
+
+/** Drafts and what makes them the version: kind, number, base version and Markdown, in the order they went out. */
+export function draftRequests(on: Bench, mark: number): readonly (readonly unknown[])[] {
+    const seen = new Set<string>();
+    const requests: (readonly unknown[])[] = [];
+    for (const call of on.api.calls.slice(mark)) {
+        if (call.call === "createRecord" && call.kind?.startsWith("draft.") === true && !seen.has(call.id)) {
+            seen.add(call.id);
+            const row: TextRow = call.row ?? {};
+            requests.push([call.kind, row[COLUMN.sequence], row[COLUMN.version], row[COLUMN.markdown]]);
+        }
+    }
+    return requests;
 }
 
 /**

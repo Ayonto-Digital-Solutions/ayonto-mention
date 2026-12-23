@@ -247,19 +247,28 @@ formatting changed (`matchesStored`), and otherwise when the form has saved the
 record. It names the version and the sequence number of the draft. After it the
 next draft is based on the new version.
 
-What is committed after a save of the form is what belongs to the text it saved:
+Each save of the form is taken in when `saved` is called: the text it saved and
+the change that was waiting at that moment. What is committed for it is what
+belongs to that text:
 
-- The change that was waiting when the form saved is stored and committed. When
-  the user types on before it is its turn, it goes first all the same, and the
-  newer state is stored after it, as an ordinary draft.
+- The change that was waiting is stored and committed, unless it was stored
+  already; then it is only committed. When the user types on before it is its
+  turn, it goes first all the same.
 - When that change does not belong to the saved text and the draft that is stored
-  does, the draft is committed first and the change stored after it.
+  does, the draft is committed.
 - When neither does — something else changed the text while the form saved — the
-  change is stored and nothing is committed: the plug-in would refuse it.
+  newest state is stored and nothing is committed: the plug-in would refuse it.
+
+The newest state is stored after it, as an ordinary draft. While a save has not
+had its turn, no other draft goes out. So the last draft is always the newest
+state, and nothing is committed twice.
+
+When the form saves again before it was the turn of the save before, the column
+holds the later text. Only the later save is followed then, unless both name the
+same text and the change that belongs to it was waiting at the first one.
 
 When the text the form saved is not known (`columnText: null`), it is taken to
-be that of the change that was waiting, or else that of the draft that holds the
-Markdown as it stands.
+be the one the user had made when `saved` was called.
 
 When the form saves a record that was new, a change that is still waiting goes
 out under the preliminary id, and `draft.bind` moves the draft to the record
@@ -277,9 +286,12 @@ field that has become plain text commits nothing.
 `load` and `dispose` leave a field for good. What is outstanding for it goes out
 all the same, under its own key, base version and sequence number:
 
-- a change that is waiting for its moment or for its turn, as one `draft.save`;
-- the `draft.commit` or `draft.bind` that `saved` began, and before it the
-  `draft.save` of the change the form saved;
+- what the saves of the form that had no turn yet are followed by, as if the field
+  had stayed: the `draft.save` of the change the form saved, unless it is stored,
+  and the `draft.commit` or `draft.bind`. For a text the form did not save nothing
+  is committed;
+- after that the newest state, as one `draft.save`, when it is not stored. A draft
+  under the preliminary id is bound before the next one is stored for the record;
 - the `draft.commit` of the last draft when only the formatting had changed
   (`matchesStored`), also of one that was under way already. When the text had
   changed no commit is sent: the plug-in catches it up when the field is read

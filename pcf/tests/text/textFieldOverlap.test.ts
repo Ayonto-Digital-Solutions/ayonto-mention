@@ -2,7 +2,6 @@ import { PLAIN_TEXT_RULES_VERSION } from "../../src/domain/plainText";
 import { plainTextHash } from "../../src/domain/plainTextHash";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeAnswer, FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
-import type { TextRow } from "../../src/services/text/webApi";
 import { doneAnswer, withResult } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
@@ -20,7 +19,7 @@ import {
 } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
 import { plainTextOf } from "./support/reread";
-import { EDITED, EDITED_TEXT, changeAndWait, kindsSince } from "./support/stage";
+import { EDITED, EDITED_TEXT, changeAndWait, draftRequests, kindsSince } from "./support/stage";
 
 /**
  * What the editor reports overlaps with what is under way: the field is read
@@ -57,20 +56,6 @@ function lose(on: Bench, kind: string): void {
 
 function hintKinds(field: FieldUnderTest): readonly string[] {
     return field.controller.snapshot.hints.map((hint) => hint.kind);
-}
-
-/** Drafts and what makes them the version: kind, number, base version and Markdown, in the order they went out. */
-function draftRequests(on: Bench, mark: number): readonly (readonly unknown[])[] {
-    const seen = new Set<string>();
-    const requests: (readonly unknown[])[] = [];
-    for (const call of on.api.calls.slice(mark)) {
-        if (call.call === "createRecord" && call.kind?.startsWith("draft.") === true && !seen.has(call.id)) {
-            seen.add(call.id);
-            const row: TextRow = call.row ?? {};
-            requests.push([call.kind, row[COLUMN.sequence], row[COLUMN.version], row[COLUMN.markdown]]);
-        }
-    }
-    return requests;
 }
 
 describe("a reading that is overtaken by the next one", () => {
