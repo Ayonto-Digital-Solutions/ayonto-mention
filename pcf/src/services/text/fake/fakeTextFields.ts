@@ -180,6 +180,11 @@ export class FakeTextFields {
             return rejected("DRAFT_OUTDATED", { sequence: stored.sequence });
         }
         const plainHash = textOf(row, COLUMN.plainHash);
+        const matchesStored = record !== undefined && plainHash === plainTextHash(record.text);
+        if (record !== undefined && !matchesStored && stored !== undefined && this.isAdoptable(field, stored, record)) {
+            // The draft of the saved text is about to be overwritten: it becomes the version first.
+            this.write(field, { ...stored, actorUserId: stored.user });
+        }
         this.drafts.set(key, {
             markdown,
             plainHash,
@@ -191,7 +196,7 @@ export class FakeTextFields {
             savedOn: this.clock.now(),
         });
         return done({
-            matchesStored: record !== undefined && plainHash === plainTextHash(record.text),
+            matchesStored,
             expiresOn: timeText(this.clock.now()),
             sequence,
         });
@@ -241,10 +246,7 @@ export class FakeTextFields {
             return rejected("DRAFT_NOT_FOUND");
         }
         const key = draftKey(field, this.api.caller);
-        const commits =
-            withinLengthLimit(record.text) &&
-            draft.plainHash === plainTextHash(record.text) &&
-            this.isVersionCurrent(field, draft, record);
+        const commits = this.isAdoptable(field, draft, record);
         this.drafts.delete(from);
         if (commits) {
             // A draft of the user that lies at the record is deleted, whatever its number.
@@ -295,6 +297,15 @@ export class FakeTextFields {
     }
 
     // --- the rules ---------------------------------------------------------------
+
+    /** The adoption rule of section 6.6, but for the rights: everybody may write here. */
+    private isAdoptable(field: FakeField, draft: FakeDraft, record: HostRecord): boolean {
+        return (
+            withinLengthLimit(record.text) &&
+            draft.plainHash === plainTextHash(record.text) &&
+            this.isVersionCurrent(field, draft, record)
+        );
+    }
 
     /** Condition 3 of the adoption: no version belongs to the text, or it is the one the draft is based on. */
     private isVersionCurrent(field: FakeField, draft: FakeDraft, record: HostRecord): boolean {

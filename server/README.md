@@ -502,6 +502,14 @@ A few rules decide more than their size suggests:
   creator of a record, who is also the last to have saved it, could replace the version
   of somebody who may write. A draft for a text that was changed is adopted by (b) as
   before, also if the save itself took the write access away.
+- **A `draft.save` adopts the draft it replaces, if that one belongs to the saved text
+  and the new one does not** (§6.8.3). The form was saved and the user types on before
+  `draft.commit` was sent: overwritten, the draft could no longer be caught up on by
+  anybody, and the saved text would lose its formatting. The rule is the one of every
+  other adoption. It is decided before the first write and written after the last
+  rejection, and neither the request nor the answer tells of it. While somebody types
+  and nothing is saved, it costs no call. Before the version is written the metadata
+  are asked past the cache; if they say no, the draft is saved and nothing adopted.
 - **The guard tolerates one default.** `ayonto_episodeopen` with the value `false`
   counts as not sent. A yes/no column cannot be without a default, and whether the
   platform enters it before stage 10 or later, Microsoft does not say. `true` there is a
@@ -605,14 +613,14 @@ honours it — is not modelled here. The server-side half of a lost answer is: t
 second create under the same key fails, and one read finds the row.
 
 **The shared scenarios.** `TextProtocolScenarioTests` runs every scenario of
-`testvectors/text-protocol.json` that names the organization service, 101 of the 130
-at the fourth state of the contract, and knows none of them by name. A scenario with
-`transport`, `follows` or `session` belongs to the model of the Web API alone; a
-test fails if any other passes this runner by, if it ends in a way this model
-cannot show, or if the file, a scenario or a part of one (`caller`, `request`,
-`before`, `hostRecord`, a row, `expect`, `session`, an entry of `leftOut`) carries
-a field the contract does not list for it or lacks one it lists. The latter holds
-for all 130 scenarios, not only for the ones that run here.
+`testvectors/text-protocol.json` that names the organization service, and knows
+none of them by name. A scenario with `transport`, `follows` or `session` belongs
+to the model of the Web API alone; a test fails if any other passes this runner by,
+if it ends in a way this model cannot show, or if the file, a scenario or a part of
+one (`caller`, `request`, `before`, `hostRecord`, a row, `expect`, `session`, an
+entry of `leftOut`) carries a field the contract does not list for it or lacks one it
+lists. The latter holds for every scenario of the file, not only for the ones that
+run here.
 
 - The runner sets the six fixed columns and chooses the request id. A column under
   `requestMayOverride` that the scenario names itself replaces the runner's value;

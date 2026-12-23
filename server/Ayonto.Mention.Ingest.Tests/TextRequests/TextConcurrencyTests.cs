@@ -102,6 +102,61 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         // ---- row version: the loser of a race at a service row ------------------------------
 
         [Fact]
+        public void a_save_that_adopts_what_it_replaces_and_the_commit_of_another_editor_meet_and_one_repeats()
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Other, true, true, false);
+            world.FieldState("Fassung 5", TextWorld.Plain, 5);
+            world.Draft(TextWorld.Caller, "**A**", TextWorld.Plain, baseVersion: 5);
+            world.Draft(TextWorld.Other, "*B*", TextWorld.Plain, baseVersion: 5);
+
+            // A types on, and its save has decided to adopt. Before it writes, B commits.
+            TextAnswer winner = null;
+            Func<bool> ran = Meanwhile(world, "rows.update fieldstate", () => winner = world.Send(TextWorld.Other, world.Commit(5)));
+            FakeRequestError loser = world.Refused(TextWorld.Caller, world.SaveDraft("**A** weiter", "A weiter", 2, 5));
+            world.Platform.BeforeCall = null;
+            Assert.True(ran());
+            winner.AssertDone();
+            Assert.Equal(TextErrors.ConcurrentUpdate, loser.PluginCode);
+            Assert.Equal("**A**", world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+            Assert.Null(world.UsageRow(TextWorld.Caller));
+
+            // The control repeats once. Now the version is B's: the draft is saved and nothing adopted.
+            world.Send(TextWorld.Caller, world.SaveDraft("**A** weiter", "A weiter", 2, 5)).AssertDone();
+            Assert.Equal("**A** weiter", world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+            Assert.Equal("*B*", world.FieldStateRow().Values.Text(TextColumns.Markdown));
+            Assert.Equal(6, world.FieldStateRow().Values.Number(TextColumns.Version));
+        }
+
+        [Fact]
+        public void a_save_that_adopts_what_it_replaces_and_the_late_commit_of_the_same_draft_adopt_it_once()
+        {
+            // The commit of the draft is on its way when the user types on (another window,
+            // or an answer that did not come in time). Whichever is first, there is one version.
+            var world = new TextWorld();
+            world.Draft(TextWorld.Caller, "**A**", TextWorld.Plain);
+            TextAnswer commit = null;
+            Func<bool> ran = Meanwhile(world, "rows.create fieldstate", () => commit = world.Send(TextWorld.Caller, world.Commit(sequence: 1)));
+            Assert.Equal(
+                TextErrors.ConcurrentUpdate,
+                world.Refused(TextWorld.Caller, world.SaveDraft("**A** weiter", "A weiter", 2)).PluginCode);
+            world.Platform.BeforeCall = null;
+            Assert.True(ran());
+            commit.AssertDone();
+            world.Send(TextWorld.Caller, world.SaveDraft("**A** weiter", "A weiter", 2)).AssertDone();
+            Assert.Equal("**A**", world.FieldStateRow().Values.Text(TextColumns.Markdown));
+            Assert.Equal(1, world.FieldStateRow().Values.Number(TextColumns.Version));
+
+            // And the other way round: the commit comes after the save.
+            var after = new TextWorld();
+            after.Draft(TextWorld.Caller, "**A**", TextWorld.Plain);
+            after.Send(TextWorld.Caller, after.SaveDraft("**A** weiter", "A weiter", 2)).AssertDone();
+            after.Send(TextWorld.Caller, after.Commit(sequence: 1)).AssertRejected(TextErrors.DraftOutdated);
+            Assert.Equal("**A**", after.FieldStateRow().Values.Text(TextColumns.Markdown));
+            Assert.Equal(1, after.FieldStateRow().Values.Number(TextColumns.Version));
+        }
+
+        [Fact]
         public void two_editors_commit_at_once_one_loses_at_the_row_version_and_then_at_the_version()
         {
             var world = new TextWorld();

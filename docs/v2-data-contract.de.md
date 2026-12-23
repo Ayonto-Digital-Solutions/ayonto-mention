@@ -831,7 +831,7 @@ Was Attrappen davon nachbilden, steht in §6.13.
 - Die Nachfrage ist der Schritt `U` ihrer Prüfreihenfolge, keine zweite Prüfung. Ist `U` nicht erfüllt, lehnen sie mit `COLUMN_NOT_SUPPORTED` ab und ändern nichts.
 - `settings.save` fragt `U` nur, wenn die Spalte nach dem Speichern eingebunden ist (`enabled: true`). Abschalten geht immer, auch wenn die Spalte `U` nicht mehr erfüllt (§6.8).
 - `cleanup.run` hat keine Prüfreihenfolge. Es fragt je Tabelle und Spalte, bevor es einen Feldzustand anfasst (§8.1).
-- Alle anderen Anfragearten fragen mit Zwischenspeicher. `draft.save` gehört dazu: Es ändert nur den Entwurf des Aufrufers, und die Übernahme fragt neu.
+- Alle anderen Anfragearten fragen mit Zwischenspeicher. `draft.save` gehört dazu: Der Entwurf gehört dem Aufrufer allein. Nur bevor es den Entwurf übernimmt, den es ersetzt (§6.8), fragt es noch einmal ohne Zwischenspeicher. Ist `U` dann nicht erfüllt, übernimmt es nichts und speichert wie sonst.
 
 Auch der Ergebnis-Schritt fragt `U` für diese Anfrageart ohne Zwischenspeicher:
 
@@ -905,9 +905,9 @@ Auch der Ergebnis-Schritt fragt `U` für diese Anfrageart ohne Zwischenspeicher:
 
 ### 6.6 Übernahmeregel
 
-**Übernehmen** heißt: Ein Entwurf wird zur gültigen Fassung des Felds. Dafür gibt es genau eine Regel. `draft.commit`, `draft.bind` und die nachgeholte Übernahme (§6.9) wenden sie an. Keiner der drei Wege hat eine eigene Regel dafür, wann ein Entwurf gültig wird. `draft.commit` prüft vorher zusätzlich, ob die Anfrage den gespeicherten Entwurf meint (Folgenummer und Basisversion, §6.8). Das ist eine Prüfung der Anfrage, keine vierte Bedingung.
+**Übernehmen** heißt: Ein Entwurf wird zur gültigen Fassung des Felds. Dafür gibt es genau eine Regel. Vier Wege wenden sie an: `draft.commit`, `draft.bind`, `draft.save` auf den Entwurf, den es ersetzt (§6.8), und die nachgeholte Übernahme (§6.9). Keiner der vier Wege hat eine eigene Regel dafür, wann ein Entwurf gültig wird. `draft.commit` prüft vorher zusätzlich, ob die Anfrage den gespeicherten Entwurf meint (Folgenummer und Basisversion, §6.8). Das ist eine Prüfung der Anfrage, keine vierte Bedingung.
 
-**Vorbedingung: die Längengrenze.** Ist der Klartext in der Host-Spalte länger als die Längengrenze, wird nichts übernommen. Über der Grenze gibt es kein Markdown (§11). `draft.commit` lehnt dann mit `MARKDOWN_TOO_LONG` ab, `draft.bind` bindet, ohne zu übernehmen, und die nachgeholte Übernahme tut nichts.
+**Vorbedingung: die Längengrenze.** Ist der Klartext in der Host-Spalte länger als die Längengrenze, wird nichts übernommen. Über der Grenze gibt es kein Markdown (§11). `draft.commit` lehnt dann mit `MARKDOWN_TOO_LONG` ab, `draft.bind` bindet und `draft.save` speichert, ohne zu übernehmen, und die nachgeholte Übernahme tut nichts.
 
 Vorbedingung und Bedingungen stehen unter diesen Namen in `contract.json` (`adoption`), in der Reihenfolge, in der `draft.commit` sie prüft:
 
@@ -947,7 +947,7 @@ Ein Entwurf wird übernommen, wenn alle drei Bedingungen gelten:
 **Was die Übernahme tut:**
 
 - Sie ersetzt den Feldzustand: Markdown, Hash, Verzeichnis, Regelversion und Bearbeiter aus dem Entwurf, Version + 1 (die erste Fassung hat 1), `ayonto_savedon` = jetzt, `ayonto_stalesince` leer.
-- Sie löscht den Entwurf. Immer in dieser Reihenfolge: erst der Feldzustand, dann der Entwurf (§6.10).
+- Sie löscht den Entwurf. Bei `draft.save` wird er nicht gelöscht: Der neue Entwurf überschreibt ihn. Immer in dieser Reihenfolge: erst der Feldzustand, dann der Entwurf (§6.10).
 - Ab M2 schließt sie Episoden, ab M3 ordnet sie Bilder zu (§8). In M1 fasst sie beides nicht an.
 
 **Beispiele:**
@@ -956,7 +956,8 @@ Ein Entwurf wird übernommen, wenn alle drei Bedingungen gelten:
 |---|---|
 | Jemand mit Schreibrecht setzt ein Wort fett. Der Klartext ändert sich nicht, das Formular speichert nichts. | Übernommen nach (a). |
 | „Speichern und Schließen“: Das Formular speichert den neuen Text, das Control kommt nicht mehr zu `draft.commit`. Später öffnet jemand den Datensatz. | Nachgeholt nach (a) oder (b): Der Speichernde ist `modifiedby`, und sein Entwurf entstand vor dem Speichern. |
-| Wie zuvor, aber inzwischen hat jemand anderes eine andere Spalte gespeichert, und der Bearbeiter darf den Datensatz nicht mehr ändern. | Keine Fassung. (a) scheitert an `S`, (b) an `M`. Das Feld zeigt Klartext, bis jemand mit Schreibrecht es bearbeitet. |
+| Das Formular speichert den neuen Text. Der Benutzer tippt weiter, bevor das Control `draft.commit` senden konnte, und schließt, ohne noch einmal zu speichern. | `draft.save` übernimmt den Entwurf zum gespeicherten Text nach (a) oder (b), bevor es ihn ersetzt. Der gespeicherte Text behält seine Formatierung; der neue Entwurf läuft ab. |
+| „Speichern und Schließen“ wie oben, aber inzwischen hat jemand anderes eine andere Spalte gespeichert, und der Bearbeiter darf den Datensatz nicht mehr ändern. | Keine Fassung. (a) scheitert an `S`, (b) an `M`. Das Feld zeigt Klartext, bis jemand mit Schreibrecht es bearbeitet. |
 | Neuer Datensatz. Der Anleger darf anlegen, aber nicht ändern. Nach dem ersten Speichern folgt `draft.bind`. | Gebunden und übernommen nach (c). |
 | Wie zuvor, aber bevor `draft.bind` ankommt, legt jemand mit Schreibrecht zum selben Text eine Fassung ab. | `BIND_DENIED`. (a) scheitert an `S`, (b) an `K`, (c) an `N`. Die Fassung bleibt, der Entwurf läuft unter der `draftId` ab. |
 | Altdatensatz ohne Fassung. Der Anleger von damals darf nur noch lesen. Er speichert unter einer `draftId` einen Entwurf mit dem Hash des heutigen Klartexts und sendet `draft.bind` oder `field.read`. | Keine Fassung. (a) scheitert an `S`, (b) an `M` oder an der Frist, (c) an der Frist: Der Entwurf entstand lange nach `createdon`. `draft.bind` antwortet `BIND_DENIED`, `field.read` übernimmt nichts. |
@@ -1208,18 +1209,26 @@ Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, 
 <!-- contract:on create draft.save -->
 **Beim Anlegen:**
 - Legt den Entwurf des Aufrufers an oder ersetzt ihn vollständig. Es gibt einen Entwurf je Datensatz, Spalte und Bearbeiter.
+- **Übernimmt vorher den Entwurf, den es ersetzt, wenn der zum gespeicherten Text gehört und der neue nicht.** Das gilt nur mit `ayonto_recordid`. Passt der Hash des neuen Entwurfs nicht zum Klartext in der Host-Spalte, wendet es die Übernahmeregel (§6.6) auf den lebenden Entwurf an, der unter dem Schlüssel liegt, samt Vorbedingung. Erfüllt er sie, wird er zur neuen Fassung, und der neue Entwurf überschreibt ihn. Sonst ersetzt es ihn nur.
+  - Warum: Das Formular hat gespeichert, und der Benutzer tippt weiter, bevor `draft.commit` hinausging. Ohne diese Übernahme verlöre der gespeicherte Text seine Formatierung, wenn der Benutzer danach schließt, ohne noch einmal zu speichern.
+  - Passt auch der neue, übernimmt es nichts: Dann folgt `draft.commit` und nimmt den neueren.
+  - Es übernimmt erst, wenn alle Schritte der Prüfreihenfolge bestanden sind. Eine abgelehnte Anfrage übernimmt nichts.
+  - Den Feldzustand liest es nur, wenn der Hash des neuen Entwurfs nicht passt, der des alten passt und der Klartext nicht länger ist als die Längengrenze. Beim gewöhnlichen Tippen kommt kein Aufruf dazu.
+  - Der neue Entwurf behält die Basisversion, die die Anfrage nennt. Das Ergebnis nennt die Übernahme nicht.
 - Ein toter Entwurf unter demselben Schlüssel gilt als nicht vorhanden und wird überschrieben.
 - Trägt die Plug-in-Zeit (§6.13) in `ayonto_savedon` ein und setzt den Ablauf auf jetzt + 24 h.
-- `U` fragt es mit Zwischenspeicher (§6.5): Es ändert nur den Entwurf des Aufrufers, und die Übernahme fragt neu.
-- Trägt die Größe in `ayonto_size` ein und zählt, was der Entwurf zusätzlich belegt, in der Verbrauchszeile des Aufrufers. Wächst nichts, fasst es die Verbrauchszeile nicht an. Die Verbrauchszeile schreibt es vor dem Entwurf (§6.10, §9.3).
-- Die Länge des Klartexts in der Host-Spalte prüft es nicht: Der Entwurf kann zu einem Text gehören, den das Formular erst noch speichert. Das prüft die Übernahme.
+- `U` fragt es mit Zwischenspeicher (§6.5). Bevor es den ersetzten Entwurf übernimmt, fragt es noch einmal ohne; ist `U` dann nicht erfüllt, übernimmt es nichts.
+- Trägt die Größe in `ayonto_size` ein und zählt, was der Entwurf zusätzlich belegt, in der Verbrauchszeile des Aufrufers. Wächst nichts, fasst es die Verbrauchszeile nicht an. Eine Übernahme zählt nicht zur Tagesmenge, auch hier nicht.
+- Reihenfolge der Schreibzugriffe (§6.10): erst die Verbrauchszeile (§9.3), dann der Feldzustand, wenn übernommen wird, zuletzt der Entwurf.
+- Wegen der Länge des Klartexts in der Host-Spalte lehnt es nicht ab: Der neue Entwurf kann zu einem Text gehören, den das Formular erst noch speichert. Diese Länge prüft die Übernahme.
 - Bei `DRAFT_OUTDATED` bleibt der gespeicherte Entwurf, wie er ist. `ayonto_result` nennt dann die gespeicherte Folgenummer: `{"sequence": 7}`.
 - Entwürfe anderer Bearbeiter bleiben unberührt.
 
 **Für das Control:**
 - Erhält das Control `DRAFT_OUTDATED` für seinen jüngsten Stand, hat eine andere Sitzung desselben Benutzers gespeichert. Es sendet seinen Stand einmal erneut, mit der gemeldeten Folgenummer + 1. Wird auch das abgelehnt, gibt es diesen Stand auf und versucht es mit der nächsten Änderung wieder. Beim Ablegen beim Laden (siehe `field.read`) sendet es nach `DRAFT_OUTDATED` nicht erneut und gibt den Stand sofort auf.
 - Nach `MARKDOWN_TOO_LONG` bearbeitet das Control das Feld als Klartext (§11). Nach `LIMIT_DAILY_BYTES`, `LIMIT_DRAFTS` und `LIMIT_REQUESTS` behält es seinen Stand, zeigt einen Hinweis und sendet frühestens nach 60 s und nur mit einer neuen Änderung erneut (§6.1); der Klartext bleibt bearbeitbar.
-- **Ein Entwurf wird nie zurückgegeben.** Keine Anfrageart liefert das Markdown eines Entwurfs. Das ist gewollt: Ein Entwurf gehört zu einem Klartext, den bis zum Speichern nur das Formular kennt. Ohne gespeicherten Klartext ist er wertlos, und mit gespeichertem Klartext wird er übernommen (§6.9). `draftSequence` aus `field.read` zeigt nur, dass es einen gibt, damit das Control weiterzählen kann. Wer das Formular schließt, ohne zu speichern, verliert die Formatierung dieser Sitzung.
+- **Ein Entwurf wird nie zurückgegeben.** Keine Anfrageart liefert das Markdown eines Entwurfs. Das ist gewollt: Ein Entwurf gehört zu einem Klartext, den bis zum Speichern nur das Formular kennt. Ohne gespeicherten Klartext ist er wertlos, und mit gespeichertem Klartext wird er übernommen (§6.9). `draftSequence` aus `field.read` zeigt nur, dass es einen gibt, damit das Control weiterzählen kann. Wer das Formular schließt, ohne zu speichern, verliert die Formatierung seit dem letzten Speichern.
+- **Vom Übernehmen des ersetzten Entwurfs muss das Control nichts wissen.** Speichert das Formular den neuen Text, passt der Feldzustand nicht mehr zum Klartext, und `draft.commit` gelingt mit der alten Basisversion. Kehrt der Benutzer zum gespeicherten Text zurück, endet `draft.commit` mit `VERSION_CONFLICT`. Das erneute Lesen liefert dann das Markdown, das die Sitzung selbst gesendet hat: Es gilt `ownAdopted` oder `ownEarlierAdopted` (§6.1). Stammt der ersetzte Entwurf aus einem anderen Fenster desselben Benutzers, gilt `foreignVersion`, als hätte jenes Fenster selbst übernommen.
 - Scheitert das Speichern des Formulars, bleibt der Entwurf liegen und ist nach 24 h tot. Übernommen wird er nicht: Er passt nicht zum gespeicherten Klartext.
 
 #### 6.8.4 `draft.commit` – Übernehmen
@@ -1546,7 +1555,7 @@ Ablehnungen: keine.
 
 ### 6.9 Nachgeholte Übernahme
 
-`field.read` holt beim Anlegen nach, was das Control des Speichernden nicht mehr geschafft hat, etwa nach „Speichern und Schließen“. Es wendet dafür nur die Übernahmeregel (§6.6) an. Ist der Klartext länger als die Längengrenze, holt es nichts nach (Vorbedingung der Regel). Sonst gilt:
+`field.read` holt beim Anlegen nach, was das Control des Speichernden nicht mehr geschafft hat, etwa nach „Speichern und Schließen“. Es findet nur Entwürfe, die noch da sind; was ein `draft.save` ersetzt, übernimmt deshalb schon dieses (§6.8). Es wendet dafür nur die Übernahmeregel (§6.6) an. Ist der Klartext länger als die Längengrenze, holt es nichts nach (Vorbedingung der Regel). Sonst gilt:
 
 <!-- contract:says late adoption -->
 1. Passt der Feldzustand zum Klartext, ist nichts zu tun.
@@ -1572,11 +1581,12 @@ Ablehnungen: keine.
 - **Die Sperrzeile des Aufräumens ist ausgenommen, die Verbrauchszeile auch.** Beide schreibt das Plug-in ohne Versionsprüfung und vor dem Lesen: Das Schreiben ist die Sperre (§8.1, §9.3). Gleichzeitige Anfragen werden so eingereiht, nicht abgelehnt.
 - **Reihenfolge der Schreibzugriffe.** Jede Anfrage schreibt Zeilen verschiedener Art in derselben Reihenfolge (`serviceRows.writeOrder`, §6.4): Sperrzeile, Verbrauch, Einstellung, Feldzustand, Entwurf, Bild, Erwähnung, zuletzt Anfragezeilen anderer – die fasst nur das Aufräumen an. Mehrere Zeilen einer Art schreibt sie erst nach Schlüsselbereich in der Reihenfolge von §5 (bei Entwürfen `d` vor `dn`), im selben Bereich aufsteigend nach `ayonto_key`, wie der Index des Alternativschlüssels ordnet.
   - Erst liest und entscheidet die Anfrage, dann schreibt sie. Nur bei den beiden sperrend geschriebenen Zeilen kommt der Schreibzugriff vor dem Lesen der Zeile selbst. Das Aufräumen liest nach seiner Sperre abschnittsweise weiter; weil es in derselben Reihenfolge schreibt, bleibt die Regel gewahrt.
-  - So warten zwei Anfragen nie über Kreuz aufeinander: `field.read` mit nachgeholter Übernahme, `draft.commit` und `draft.bind` schreiben alle erst den Feldzustand und dann den Entwurf.
+  - So warten zwei Anfragen nie über Kreuz aufeinander: `field.read` mit nachgeholter Übernahme, `draft.commit`, `draft.bind` und ein `draft.save`, das den ersetzten Entwurf übernimmt, schreiben alle erst den Feldzustand und dann den Entwurf.
   - `cleanup.run` hält dieselbe Reihenfolge ein: Seine Abschnitte stehen in ihr (§8.1).
   - Die eigene Anfragezeile zählt nicht dazu. Sie ist die Zeile, die die Plattform gerade anlegt.
 - Dasselbe gilt, wenn zwei Anfragen dieselbe Dienstzeile anlegen wollen. Der Alternativschlüssel lässt nur eine zu; die andere endet mit `CONCURRENT_UPDATE`.
 - Das trifft auch Leseanfragen: `field.read` kann eine Übernahme nachholen, während der Bearbeiter `draft.commit` sendet. Eine der beiden wiederholt.
+- Und es trifft `draft.save`, wenn es den ersetzten Entwurf übernimmt: Legt jemand anderes zur selben Zeit eine Fassung ab, endet eine der beiden Anfragen mit `CONCURRENT_UPDATE`. Die Wiederholung trifft den neuen Stand.
 - **Mehrere Zeilen in einem Aufruf** (`$batch`, CreateMultiple, Upsert) laufen je Zeile durch dieselben Schritte (Prüfliste).
 
 ### 6.11 Status einer Anfrage
@@ -1784,7 +1794,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 - **Was bewusst fehlt,** steht in `leftOut`, je Eintrag mit Grund. Der Test der Datei verlangt für jede Klasse, die Vorgabe, jede Abweichung, jede Zeile nach „gescheitert“, jeden Fall von `pageOff`, jeden Ausgang des erneuten Lesens, jeden Ausgang der ersten Anfrage vor einer Zeile mit zweiter Anfrage, ein erneutes Lesen ohne aktives Plug-in, die drei Fälle von `follows` (nichts nach „Seite aus“, nichts nach „Feld aus“ im selben Feld, eine Anfrage in einem anderen) und jeden Code der Tabelle „Ausnahmen“ (§6.12) ein Szenario oder einen Eintrag in dieser Liste. Als Beleg für einen Code, eine Klasse, einen Prüfschritt oder einen Ergebnisfall zählt nur ein Szenario ohne `transport`. Fehlen darf nur, was keine Anfrage als Ausgang haben kann: ein Code, den der Wächter nicht beim Anlegen wirft (Spalte „Bei Nachricht“, §6.12), und die Zeile nach „gescheitert“ einer Anfrageart, die das Control in M1 nicht sendet. Jeden anderen Eintrag weist der Test zurück, auch einen, den der Vertrag nicht kennt. Die Liste ergibt sich damit ganz aus dem Vertrag.
 - **Eine Reaktion, die eine weitere Anfrage sendet** (`retryOnce`, `resendOnce`, `rereadOnce`), prüft, wer ein Szenario ausführt, daran, dass genau diese eine Anfrage folgt. Was sie ergibt, ist ein anderes Szenario: `retryFails` für die Wiederholung, die ebenfalls scheitert, `session` für das erneute Lesen.
 - **Die Kette von `stale` zu `current`** (`staleToCurrentChain`). Vier Szenarien, von denen jedes mit dem Zustand beginnt, den das vorige hinterlässt: Ein `field.read` meldet `stale`, liefert das Markdown und nennt `draftSequence` `0`, ein `draft.save` legt das übertragene Ergebnis mit der Folgenummer 1 ab, ein `draft.commit` übernimmt es, und ein `field.read` meldet `current` mit diesem Markdown (§6.8, „Ablegen beim Laden“). Der Test der Datei sucht die Kette und vergleicht die Zustände Zeile für Zeile. Dass das Control beim Ablegen beim Laden nach `DRAFT_OUTDATED` nicht erneut sendet, ist kein Szenario: Die Szenarien `draft-save-outdated` und `draft-commit-outdated` nennen die Reaktion der Klasse, die Ausnahme steht in `client.storeOnLoad`. Aus demselben Grund ist auch kein Szenario, was beim Ablegen beim Laden ohne Änderung des Benutzers anders ist (`withoutUserChange`, keine zweite Anfrage): `session` steht für eine Sitzung, in der der Benutzer etwas geändert hat.
-- **Der Test der Datei** (`.github/scripts/test_text_protocol_scenarios.py`) hält sie gegen `contract.json`: Anfragearten, Spalten, Auswahlwerte, Codes, Pflichtfelder je Ergebnisfall, Reaktionen, Hashes, Größen und die Abdeckung unter `covers`. Aus dem Vorzustand rechnet er nach: das Ergebnis von `settings.read`; Zustand, Version und Bearbeiter von `field.read`, auch nach einer nachgeholten Übernahme (§6.9); ob der Bearbeiter eines Entwurfs nach der Übernahmeregel darf (§6.6); die neue Version nach `draft.commit` und `settings.save`; den Code, mit dem das Anlegen endet; ob `cleanup.run` ruht, welche Zeilen es löscht und leert, wie weit es kommt und welchen Zustand es in der Sperrzeile hinterlässt; den Ausgang des erneuten Lesens, was darauf folgt und den Hinweis. Ob ein Abschnitt des Aufräumens durch ist, entscheidet er wie §8.1 („Wann ein Abschnitt durch ist“). An `after` prüft er, was eine Anfrage in anderen Zeilen hinterlässt: die Verbrauchszeile nach einem Entwurf, der wächst, den Vermerk `ayonto_stalesince` nach dem ersten Lesen einer veralteten Fassung, die Sperrzeile des Aufräumens, und dass eine Ablehnung außer in dem einen Fall aus §6.12 nichts geschrieben hat.
+- **Der Test der Datei** (`.github/scripts/test_text_protocol_scenarios.py`) hält sie gegen `contract.json`: Anfragearten, Spalten, Auswahlwerte, Codes, Pflichtfelder je Ergebnisfall, Reaktionen, Hashes, Größen und die Abdeckung unter `covers`. Aus dem Vorzustand rechnet er nach: das Ergebnis von `settings.read`; Zustand, Version und Bearbeiter von `field.read`, auch nach einer nachgeholten Übernahme (§6.9); ob der Bearbeiter eines Entwurfs nach der Übernahmeregel darf (§6.6); was aus dem Entwurf wird, den ein `draft.save` ersetzt (§6.8); die neue Version nach `draft.commit` und `settings.save`; den Code, mit dem das Anlegen endet; ob `cleanup.run` ruht, welche Zeilen es löscht und leert, wie weit es kommt und welchen Zustand es in der Sperrzeile hinterlässt; den Ausgang des erneuten Lesens, was darauf folgt und den Hinweis. Ob ein Abschnitt des Aufräumens durch ist, entscheidet er wie §8.1 („Wann ein Abschnitt durch ist“). An `after` prüft er, was eine Anfrage in anderen Zeilen hinterlässt: die Verbrauchszeile nach einem Entwurf, der wächst, den Vermerk `ayonto_stalesince` nach dem ersten Lesen einer veralteten Fassung, die Sperrzeile des Aufräumens, und dass eine Ablehnung außer in dem einen Fall aus §6.12 nichts geschrieben hat.
 
 ## 7. Rollen und Sichtbarkeit
 
@@ -1847,7 +1857,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 **Wer löscht was:**
 
 1. **Das Control** löscht seine Anfragezeile, sobald es das Ergebnis gelesen hat. Die Ids seiner offenen Anfragen hält es nur im Speicher der Instanz, nicht im Speicher des Browsers (§6.1). Was liegen bleibt, ist nach 10 Minuten tot und fällt dem Aufräumen zu.
-2. **Die Übernahme** löscht den übernommenen Entwurf (§6.6). Das ist Teil der Anfrage, kein Aufräumen.
+2. **Die Übernahme** löscht den übernommenen Entwurf (§6.6); bei `draft.save` überschreibt ihn der neue. Das ist Teil der Anfrage, kein Aufräumen.
 3. **`cleanup.run`** löscht alles Übrige.
 4. **Vor der Deinstallation:** siehe §8.3.
 
