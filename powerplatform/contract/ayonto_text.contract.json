@@ -170,9 +170,29 @@
       "type": "int",
       "required": false,
       "displayName": "Version",
-      "description": "Counter that grows by one with every accepted change of the row's content.",
+      "description": "Number of the valid version, growing by one with every accepted change. In a draft and in a request: the version the draft is based on.",
       "minValue": 1,
       "maxValue": 2147483647
+    },
+    {
+      "schemaName": "ayonto_Sequence",
+      "logicalName": "ayonto_sequence",
+      "type": "int",
+      "required": false,
+      "displayName": "Sequence",
+      "description": "Running number of a draft's saves. A save with a number that is not higher than the stored one is ignored.",
+      "minValue": 1,
+      "maxValue": 2147483647
+    },
+    {
+      "schemaName": "ayonto_RulesVersion",
+      "logicalName": "ayonto_rulesversion",
+      "type": "int",
+      "required": false,
+      "displayName": "Rules Version",
+      "description": "Version of the plain text rules the Markdown was written with.",
+      "minValue": 1,
+      "maxValue": 1000
     },
     {
       "schemaName": "ayonto_Data",
@@ -220,6 +240,22 @@
       "description": "From this moment on the row is dead and may be deleted."
     },
     {
+      "schemaName": "ayonto_SavedOn",
+      "logicalName": "ayonto_savedon",
+      "type": "datetime",
+      "required": false,
+      "displayName": "Saved On",
+      "description": "Server time at which the plug-in last wrote the content of the row."
+    },
+    {
+      "schemaName": "ayonto_StaleSince",
+      "logicalName": "ayonto_stalesince",
+      "type": "datetime",
+      "required": false,
+      "displayName": "Stale Since",
+      "description": "Server time since which the valid version no longer belongs to the plain text. Empty while it does."
+    },
+    {
       "schemaName": "ayonto_RequestKind",
       "logicalName": "ayonto_requestkind",
       "type": "picklist",
@@ -234,7 +270,7 @@
       "type": "picklist",
       "required": false,
       "displayName": "Request Status",
-      "description": "Outcome of a request row. Written by the plug-in.",
+      "description": "Outcome of a request row. Set by the plug-in.",
       "choice": "ayonto_requeststatus"
     },
     {
@@ -252,7 +288,7 @@
       "type": "ntext",
       "required": false,
       "displayName": "Result",
-      "description": "Result of a request as JSON. Written by the plug-in.",
+      "description": "Result of a request as JSON. Set by the plug-in; for reading requests only while the row is retrieved, never stored.",
       "maxLength": 1048576
     },
     {
@@ -329,6 +365,12 @@
         "name": "request",
         "label": "Request",
         "description": "Short-lived request of a control. Belongs to the caller."
+      },
+      {
+        "value": 141440007,
+        "name": "maintenance",
+        "label": "Maintenance",
+        "description": "State of the clean-up. There is one such row."
       }
     ],
     "ayonto_requestkind": [
@@ -391,6 +433,12 @@
         "name": "settings.save",
         "label": "Save Settings",
         "description": "Create or change the settings of a host column."
+      },
+      {
+        "value": 141440011,
+        "name": "cleanup.run",
+        "label": "Run Clean-up",
+        "description": "Remove a portion of the rows that are dead under the contract."
       }
     ],
     "ayonto_requeststatus": [
@@ -398,13 +446,13 @@
         "value": 141440001,
         "name": "pending",
         "label": "Pending",
-        "description": "Not processed. A row that keeps this status was not seen by the plug-in."
+        "description": "Reserved for requests that take longer. Version 1 never sets it; a row the plug-in did not see has no status at all."
       },
       {
         "value": 141440002,
         "name": "done",
         "label": "Done",
-        "description": "Processed. The result columns are filled."
+        "description": "Processed. What a reading request returns is worked out when the row is retrieved."
       },
       {
         "value": 141440003,
@@ -512,7 +560,9 @@
         "ayonto_recordtable",
         "ayonto_sourcefield",
         "ayonto_data",
-        "ayonto_version"
+        "ayonto_version",
+        "ayonto_actoruserid",
+        "ayonto_savedon"
       ],
       "optional": [],
       "expiry": "never"
@@ -529,11 +579,14 @@
         "ayonto_sourcefield",
         "ayonto_plainhash",
         "ayonto_version",
+        "ayonto_rulesversion",
         "ayonto_actoruserid",
-        "ayonto_data"
+        "ayonto_data",
+        "ayonto_savedon"
       ],
       "optional": [
-        "ayonto_markdown"
+        "ayonto_markdown",
+        "ayonto_stalesince"
       ],
       "expiry": "never"
     },
@@ -549,13 +602,17 @@
         "ayonto_sourcefield",
         "ayonto_actoruserid",
         "ayonto_plainhash",
+        "ayonto_sequence",
+        "ayonto_rulesversion",
         "ayonto_data",
+        "ayonto_savedon",
         "ayonto_expireson"
       ],
       "optional": [
         "ayonto_recordid",
         "ayonto_draftid",
-        "ayonto_markdown"
+        "ayonto_markdown",
+        "ayonto_version"
       ],
       "expiry": "draftTtlHours"
     },
@@ -627,6 +684,9 @@
         "ayonto_recipientuserid",
         "ayonto_markdown",
         "ayonto_plainhash",
+        "ayonto_version",
+        "ayonto_sequence",
+        "ayonto_rulesversion",
         "ayonto_data",
         "ayonto_content",
         "ayonto_contenthash",
@@ -634,70 +694,314 @@
         "ayonto_result"
       ],
       "expiry": "requestTtlMinutes"
+    },
+    {
+      "name": "maintenance",
+      "owner": "system",
+      "keyFormats": [
+        "x|cleanup"
+      ],
+      "required": [
+        "ayonto_data",
+        "ayonto_savedon"
+      ],
+      "optional": [],
+      "expiry": "never"
+    }
+  ],
+  "requestRow": {
+    "clientColumns": [
+      "ayonto_textid",
+      "ayonto_key",
+      "ayonto_name",
+      "ayonto_kind",
+      "ayonto_schemaversion",
+      "ayonto_requestkind"
+    ],
+    "ownerColumn": "ownerid",
+    "pluginColumns": [
+      "ayonto_requeststatus",
+      "ayonto_errorcode",
+      "ayonto_result",
+      "ayonto_expireson"
+    ],
+    "contentColumns": [
+      "ayonto_markdown",
+      "ayonto_plainhash",
+      "ayonto_data",
+      "ayonto_content"
+    ]
+  },
+  "steps": [
+    {
+      "name": "guard",
+      "message": "Create",
+      "stage": 10,
+      "mode": "synchronous",
+      "table": "ayonto_text",
+      "availableFrom": "M1"
+    },
+    {
+      "name": "processing",
+      "message": "Create",
+      "stage": 20,
+      "mode": "synchronous",
+      "table": "ayonto_text",
+      "availableFrom": "M1"
+    },
+    {
+      "name": "writeProtection",
+      "message": "Update",
+      "stage": 10,
+      "mode": "synchronous",
+      "table": "ayonto_text",
+      "availableFrom": "M1"
+    },
+    {
+      "name": "deleteProtection",
+      "message": "Delete",
+      "stage": 10,
+      "mode": "synchronous",
+      "table": "ayonto_text",
+      "availableFrom": "M1"
+    },
+    {
+      "name": "restoreBlock",
+      "message": "Restore",
+      "stage": 10,
+      "mode": "synchronous",
+      "table": "ayonto_text",
+      "availableFrom": "M1"
+    },
+    {
+      "name": "result",
+      "message": "Retrieve",
+      "stage": 40,
+      "mode": "synchronous",
+      "table": "ayonto_text",
+      "availableFrom": "M1"
     }
   ],
   "checks": [
     {
       "code": "E",
       "name": "enabled",
-      "description": "A settings row for the host table and column exists and has enabled set to true."
+      "description": "A settings row for the host table and column exists and has enabled set to true.",
+      "procedure": "Query for the settings row by its key, as SYSTEM. No row: not met."
+    },
+    {
+      "code": "U",
+      "name": "supported",
+      "description": "The host table is a standard table and the host column is a plain text column without column security.",
+      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met. Kept for at most metadataCacheMinutes; asked again without the cache before a service row is changed because of the host value."
     },
     {
       "code": "L",
       "name": "read row",
-      "description": "The caller can read the host record."
-    },
-    {
-      "code": "LF",
-      "name": "read field",
-      "description": "Column security lets the caller read the host column."
+      "description": "The caller can read the host record.",
+      "procedure": "Privilege query for the caller, as SYSTEM: Read on the host table. Without it: not met, and nothing is queried. Then a query on the primary key with the caller's identity, which also reads the host column. No row: not met. Never a retrieve."
     },
     {
       "code": "S",
       "name": "write row",
-      "description": "The caller has write access to the host record."
-    },
-    {
-      "code": "SF",
-      "name": "write field",
-      "description": "Column security lets the caller update the host column."
+      "description": "The caller has write access to the host record.",
+      "procedure": "Only after L. Access query for the caller and the record, as SYSTEM. For a table owned by the organization: privilege query for the caller, as SYSTEM: Write on the host table."
     },
     {
       "code": "A",
       "name": "create row",
-      "description": "The caller may create rows in the host table and set the host column on create."
+      "description": "The caller may create rows in the host table.",
+      "procedure": "Privilege query for the caller, as SYSTEM: Create on the host table."
     },
     {
       "code": "M",
       "name": "last modifier",
-      "description": "The caller is the user who saved the host record last (modifiedby)."
+      "description": "The editor is the user who saved the host record last (modifiedby).",
+      "procedure": "From the row the query of L returned."
     },
     {
       "code": "C",
       "name": "creator",
-      "description": "The caller is the user who created the host record (createdby)."
+      "description": "The editor is the user who created the host record (createdby).",
+      "procedure": "From the row the query of L returned."
     },
     {
       "code": "N",
       "name": "no version yet",
-      "description": "No field state row exists yet for the host record and column."
+      "description": "No field state row exists yet for the host record and column.",
+      "procedure": "Query for the field state row by its key, as SYSTEM."
     },
     {
       "code": "O",
       "name": "own upload",
-      "description": "The caller uploaded the image (ayonto_actoruserid)."
+      "description": "The caller uploaded the image (ayonto_actoruserid).",
+      "procedure": "From the image row."
     },
     {
       "code": "V",
       "name": "administration",
-      "description": "The caller holds the Write privilege on ayonto_text."
+      "description": "The caller holds the Write privilege on ayonto_text.",
+      "procedure": "Privilege query for the caller, as SYSTEM: Write on ayonto_text."
     }
   ],
+  "conditions": [
+    {
+      "name": "available",
+      "description": "The request kind is part of the installed version."
+    },
+    {
+      "name": "lengthAllowed",
+      "description": "The Markdown is not longer than markdownMaxLength."
+    },
+    {
+      "name": "directoryUnambiguous",
+      "description": "The directory does not name two different people with the same name."
+    },
+    {
+      "name": "sequenceNewer",
+      "description": "No draft is stored yet, or the sequence number is higher than the stored one."
+    },
+    {
+      "name": "draftsWithinLimit",
+      "description": "The draft exists already, or the caller has fewer than unboundDraftsPerUser drafts for unsaved records."
+    },
+    {
+      "name": "draftExists",
+      "description": "The caller has a draft for the field that is not expired."
+    },
+    {
+      "name": "hashMatches",
+      "description": "The hash of the draft is the hash of the plain text in the host column."
+    },
+    {
+      "name": "adoptionRight",
+      "description": "The editor meets one of the alternatives of the adoption rule."
+    },
+    {
+      "name": "versionCurrent",
+      "description": "The field state does not belong to the plain text, or it has the version the draft is based on."
+    },
+    {
+      "name": "settingsValid",
+      "description": "The settings follow the contract."
+    },
+    {
+      "name": "mentionsEnabled",
+      "description": "Mentions are switched on for the host column."
+    },
+    {
+      "name": "recipientValid",
+      "description": "The recipient exists, is enabled, is readable for the caller and is not the caller."
+    },
+    {
+      "name": "initiatorWithinLimit",
+      "description": "The caller triggered fewer mentions within one hour than allowed."
+    },
+    {
+      "name": "cooldownOver",
+      "description": "The recipient was not mentioned on this record within the cool-down."
+    },
+    {
+      "name": "recipientsWithinLimit",
+      "description": "The field has fewer open mentions than allowed."
+    },
+    {
+      "name": "imagesEnabled",
+      "description": "Images are switched on for the host column."
+    },
+    {
+      "name": "imageValid",
+      "description": "The content is valid base64 and not empty."
+    },
+    {
+      "name": "imageTypeAllowed",
+      "description": "The file is a PNG, JPEG, GIF or WebP image."
+    },
+    {
+      "name": "imageSizeAllowed",
+      "description": "The file is not larger than allowed."
+    },
+    {
+      "name": "imagesWithinLimit",
+      "description": "The field has fewer images than allowed."
+    },
+    {
+      "name": "draftImagesWithinLimit",
+      "description": "The caller has fewer than unboundImagesPerUser images for unsaved records."
+    },
+    {
+      "name": "imageExists",
+      "description": "The field has this image, and it is not expired."
+    }
+  ],
+  "adoption": {
+    "grace": "adoptionGraceSeconds",
+    "alternatives": [
+      {
+        "name": "a",
+        "checks": [
+          "S"
+        ],
+        "savedWithinGraceOf": null
+      },
+      {
+        "name": "b",
+        "checks": [
+          "M"
+        ],
+        "savedWithinGraceOf": "modifiedon"
+      },
+      {
+        "name": "c",
+        "checks": [
+          "N",
+          "C"
+        ],
+        "savedWithinGraceOf": "createdon"
+      }
+    ]
+  },
+  "ownWrites": {
+    "user": "SYSTEM",
+    "sharedVariable": "ayonto_text.own_write"
+  },
+  "cleanup": {
+    "lockKey": "x|cleanup",
+    "phases": [
+      {
+        "name": "request",
+        "keyPrefixes": [
+          "r"
+        ],
+        "action": "delete",
+        "availableFrom": "M1"
+      },
+      {
+        "name": "draft",
+        "keyPrefixes": [
+          "d",
+          "dn"
+        ],
+        "action": "delete",
+        "availableFrom": "M1"
+      },
+      {
+        "name": "stale",
+        "keyPrefixes": [
+          "f"
+        ],
+        "action": "empty",
+        "availableFrom": "M1"
+      }
+    ]
+  },
   "requestKinds": [
     {
       "name": "settings.read",
       "value": 141440001,
       "admin": false,
+      "availableFrom": "M1",
+      "delivery": "computed",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -708,7 +1012,7 @@
           "need": "required"
         }
       ],
-      "checks": [],
+      "order": [],
       "outputColumns": [],
       "result": [
         "enabled",
@@ -717,6 +1021,7 @@
         "images",
         "templates",
         "limits",
+        "cleanup",
         "admin",
         "settings"
       ],
@@ -726,6 +1031,8 @@
       "name": "field.read",
       "value": 141440002,
       "admin": false,
+      "availableFrom": "M1",
+      "delivery": "computed",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -740,14 +1047,21 @@
           "need": "required"
         }
       ],
-      "checks": [
+      "order": [
         {
           "when": "always",
-          "all": [
-            "E",
-            "L",
-            "LF"
-          ]
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
+        {
+          "when": "always",
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
         }
       ],
       "outputColumns": [
@@ -756,24 +1070,26 @@
       "result": [
         "state",
         "version",
-        "plainHash",
+        "rulesVersion",
         "storedHash",
         "actorUserId",
         "modifiedOn",
         "directory",
-        "committed",
-        "withheld"
+        "withheld",
+        "draftSequence"
       ],
       "rejections": [
         "COLUMN_NOT_ENABLED",
-        "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE"
+        "COLUMN_NOT_SUPPORTED",
+        "HOST_NOT_READABLE"
       ]
     },
     {
       "name": "draft.save",
       "value": 141440003,
       "admin": false,
+      "availableFrom": "M1",
+      "delivery": "stored",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -796,6 +1112,18 @@
           "need": "required"
         },
         {
+          "column": "ayonto_sequence",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_rulesversion",
+          "need": "required"
+        },
+        {
+          "column": "ayonto_version",
+          "need": "optional"
+        },
+        {
           "column": "ayonto_markdown",
           "need": "optional"
         },
@@ -804,45 +1132,77 @@
           "need": "optional"
         }
       ],
-      "checks": [
+      "order": [
+        {
+          "when": "always",
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
         {
           "when": "recordId",
-          "all": [
-            "E",
-            "L",
-            "LF",
-            "S",
-            "SF"
-          ]
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
+        },
+        {
+          "when": "recordId",
+          "test": "S",
+          "rejection": "HOST_NOT_WRITABLE"
         },
         {
           "when": "draftId",
-          "all": [
-            "E",
-            "A"
-          ]
+          "test": "A",
+          "rejection": "HOST_CREATE_DENIED"
+        },
+        {
+          "when": "always",
+          "test": "lengthAllowed",
+          "rejection": "MARKDOWN_TOO_LONG"
+        },
+        {
+          "when": "always",
+          "test": "directoryUnambiguous",
+          "rejection": "NAME_CONFLICT"
+        },
+        {
+          "when": "always",
+          "test": "sequenceNewer",
+          "rejection": "DRAFT_OUTDATED"
+        },
+        {
+          "when": "draftId",
+          "test": "draftsWithinLimit",
+          "rejection": "LIMIT_DRAFTS"
         }
       ],
       "outputColumns": [],
       "result": [
-        "saved",
         "matchesStored",
-        "expiresOn"
+        "expiresOn",
+        "sequence"
       ],
       "rejections": [
         "COLUMN_NOT_ENABLED",
+        "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE",
         "HOST_NOT_WRITABLE",
         "HOST_CREATE_DENIED",
-        "LIMIT_DRAFTS",
-        "NAME_CONFLICT"
+        "MARKDOWN_TOO_LONG",
+        "NAME_CONFLICT",
+        "DRAFT_OUTDATED",
+        "LIMIT_DRAFTS"
       ]
     },
     {
       "name": "draft.commit",
       "value": 141440004,
       "admin": false,
+      "availableFrom": "M1",
+      "delivery": "stored",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -855,45 +1215,69 @@
         {
           "column": "ayonto_sourcefield",
           "need": "required"
+        },
+        {
+          "column": "ayonto_version",
+          "need": "optional"
         }
       ],
-      "checks": [
+      "order": [
         {
           "when": "always",
-          "all": [
-            "E",
-            "L",
-            "LF"
-          ],
-          "anyOf": [
-            [
-              "M"
-            ],
-            [
-              "S",
-              "SF"
-            ]
-          ]
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
+        {
+          "when": "always",
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
+        },
+        {
+          "when": "always",
+          "test": "draftExists",
+          "rejection": "DRAFT_NOT_FOUND"
+        },
+        {
+          "when": "always",
+          "test": "hashMatches",
+          "rejection": "HASH_MISMATCH"
+        },
+        {
+          "when": "always",
+          "test": "adoptionRight",
+          "rejection": "COMMIT_DENIED"
+        },
+        {
+          "when": "always",
+          "test": "versionCurrent",
+          "rejection": "VERSION_CONFLICT"
         }
       ],
       "outputColumns": [],
       "result": [
-        "version",
-        "plainHash"
+        "version"
       ],
       "rejections": [
         "COLUMN_NOT_ENABLED",
+        "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE",
         "DRAFT_NOT_FOUND",
         "HASH_MISMATCH",
-        "COMMIT_DENIED"
+        "COMMIT_DENIED",
+        "VERSION_CONFLICT"
       ]
     },
     {
       "name": "draft.bind",
       "value": 141440005,
       "admin": false,
+      "availableFrom": "M1",
+      "delivery": "stored",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -912,28 +1296,31 @@
           "need": "required"
         }
       ],
-      "checks": [
+      "order": [
         {
           "when": "always",
-          "all": [
-            "E",
-            "L",
-            "LF"
-          ],
-          "anyOf": [
-            [
-              "S",
-              "SF"
-            ],
-            [
-              "C",
-              "N"
-            ],
-            [
-              "M",
-              "N"
-            ]
-          ]
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
+        {
+          "when": "always",
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
+        },
+        {
+          "when": "always",
+          "test": "draftExists",
+          "rejection": "DRAFT_NOT_FOUND"
+        },
+        {
+          "when": "always",
+          "test": "adoptionRight",
+          "rejection": "BIND_DENIED"
         }
       ],
       "outputColumns": [],
@@ -945,8 +1332,8 @@
       ],
       "rejections": [
         "COLUMN_NOT_ENABLED",
+        "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE",
         "DRAFT_NOT_FOUND",
         "BIND_DENIED"
       ]
@@ -955,6 +1342,8 @@
       "name": "mention.register",
       "value": 141440006,
       "admin": false,
+      "availableFrom": "M2",
+      "delivery": "stored",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -973,16 +1362,56 @@
           "need": "required"
         }
       ],
-      "checks": [
+      "order": [
         {
           "when": "always",
-          "all": [
-            "E",
-            "L",
-            "LF",
-            "S",
-            "SF"
-          ]
+          "test": "available",
+          "rejection": "NOT_AVAILABLE"
+        },
+        {
+          "when": "always",
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
+        {
+          "when": "always",
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
+        },
+        {
+          "when": "always",
+          "test": "S",
+          "rejection": "HOST_NOT_WRITABLE"
+        },
+        {
+          "when": "always",
+          "test": "mentionsEnabled",
+          "rejection": "MENTIONS_DISABLED"
+        },
+        {
+          "when": "always",
+          "test": "recipientValid",
+          "rejection": "RECIPIENT_INVALID"
+        },
+        {
+          "when": "always",
+          "test": "initiatorWithinLimit",
+          "rejection": "LIMIT_INITIATOR_HOUR"
+        },
+        {
+          "when": "always",
+          "test": "cooldownOver",
+          "rejection": "LIMIT_COOLDOWN"
+        },
+        {
+          "when": "always",
+          "test": "recipientsWithinLimit",
+          "rejection": "LIMIT_RECIPIENTS_FIELD"
         }
       ],
       "outputColumns": [],
@@ -992,9 +1421,10 @@
         "outcome"
       ],
       "rejections": [
+        "NOT_AVAILABLE",
         "COLUMN_NOT_ENABLED",
+        "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE",
         "HOST_NOT_WRITABLE",
         "MENTIONS_DISABLED",
         "RECIPIENT_INVALID",
@@ -1007,6 +1437,8 @@
       "name": "mention.list",
       "value": 141440007,
       "admin": false,
+      "availableFrom": "M2",
+      "delivery": "computed",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -1021,14 +1453,26 @@
           "need": "required"
         }
       ],
-      "checks": [
+      "order": [
         {
           "when": "always",
-          "all": [
-            "E",
-            "L",
-            "LF"
-          ]
+          "test": "available",
+          "rejection": "NOT_AVAILABLE"
+        },
+        {
+          "when": "always",
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
+        {
+          "when": "always",
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
         }
       ],
       "outputColumns": [],
@@ -1037,15 +1481,18 @@
         "truncated"
       ],
       "rejections": [
+        "NOT_AVAILABLE",
         "COLUMN_NOT_ENABLED",
-        "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE"
+        "COLUMN_NOT_SUPPORTED",
+        "HOST_NOT_READABLE"
       ]
     },
     {
       "name": "image.upload",
       "value": 141440008,
       "admin": false,
+      "availableFrom": "M3",
+      "delivery": "stored",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -1068,23 +1515,66 @@
           "need": "required"
         }
       ],
-      "checks": [
+      "order": [
+        {
+          "when": "always",
+          "test": "available",
+          "rejection": "NOT_AVAILABLE"
+        },
+        {
+          "when": "always",
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
         {
           "when": "recordId",
-          "all": [
-            "E",
-            "L",
-            "LF",
-            "S",
-            "SF"
-          ]
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
+        },
+        {
+          "when": "recordId",
+          "test": "S",
+          "rejection": "HOST_NOT_WRITABLE"
         },
         {
           "when": "draftId",
-          "all": [
-            "E",
-            "A"
-          ]
+          "test": "A",
+          "rejection": "HOST_CREATE_DENIED"
+        },
+        {
+          "when": "always",
+          "test": "imagesEnabled",
+          "rejection": "IMAGES_DISABLED"
+        },
+        {
+          "when": "always",
+          "test": "imageValid",
+          "rejection": "IMAGE_INVALID"
+        },
+        {
+          "when": "always",
+          "test": "imageTypeAllowed",
+          "rejection": "IMAGE_TYPE_NOT_ALLOWED"
+        },
+        {
+          "when": "always",
+          "test": "imageSizeAllowed",
+          "rejection": "IMAGE_TOO_LARGE"
+        },
+        {
+          "when": "always",
+          "test": "imagesWithinLimit",
+          "rejection": "LIMIT_IMAGES"
+        },
+        {
+          "when": "draftId",
+          "test": "draftImagesWithinLimit",
+          "rejection": "LIMIT_DRAFT_IMAGES"
         }
       ],
       "outputColumns": [],
@@ -1095,9 +1585,10 @@
         "outcome"
       ],
       "rejections": [
+        "NOT_AVAILABLE",
         "COLUMN_NOT_ENABLED",
+        "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE",
         "HOST_NOT_WRITABLE",
         "HOST_CREATE_DENIED",
         "IMAGES_DISABLED",
@@ -1112,6 +1603,8 @@
       "name": "image.read",
       "value": 141440009,
       "admin": false,
+      "availableFrom": "M3",
+      "delivery": "computed",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -1134,21 +1627,36 @@
           "need": "required"
         }
       ],
-      "checks": [
+      "order": [
+        {
+          "when": "always",
+          "test": "available",
+          "rejection": "NOT_AVAILABLE"
+        },
+        {
+          "when": "always",
+          "test": "E",
+          "rejection": "COLUMN_NOT_ENABLED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
         {
           "when": "recordId",
-          "all": [
-            "E",
-            "L",
-            "LF"
-          ]
+          "test": "L",
+          "rejection": "HOST_NOT_READABLE"
+        },
+        {
+          "when": "always",
+          "test": "imageExists",
+          "rejection": "IMAGE_NOT_FOUND"
         },
         {
           "when": "draftId",
-          "all": [
-            "E",
-            "O"
-          ]
+          "test": "O",
+          "rejection": "IMAGE_NOT_FOUND"
         }
       ],
       "outputColumns": [
@@ -1160,9 +1668,10 @@
         "mimeType"
       ],
       "rejections": [
+        "NOT_AVAILABLE",
         "COLUMN_NOT_ENABLED",
+        "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE",
-        "FIELD_NOT_READABLE",
         "IMAGE_NOT_FOUND"
       ]
     },
@@ -1170,6 +1679,8 @@
       "name": "settings.save",
       "value": 141440010,
       "admin": true,
+      "availableFrom": "M1",
+      "delivery": "stored",
       "input": [
         {
           "column": "ayonto_recordtable",
@@ -1184,29 +1695,61 @@
           "need": "required"
         }
       ],
-      "checks": [
+      "order": [
         {
           "when": "always",
-          "all": [
-            "V"
-          ]
+          "test": "V",
+          "rejection": "ADMIN_REQUIRED"
+        },
+        {
+          "when": "always",
+          "test": "U",
+          "rejection": "COLUMN_NOT_SUPPORTED"
+        },
+        {
+          "when": "always",
+          "test": "settingsValid",
+          "rejection": "SETTINGS_INVALID"
         }
       ],
       "outputColumns": [],
       "result": [
-        "version",
-        "settings"
+        "version"
       ],
       "rejections": [
         "ADMIN_REQUIRED",
         "COLUMN_NOT_SUPPORTED",
         "SETTINGS_INVALID"
       ]
+    },
+    {
+      "name": "cleanup.run",
+      "value": 141440011,
+      "admin": false,
+      "availableFrom": "M1",
+      "delivery": "stored",
+      "input": [],
+      "order": [],
+      "outputColumns": [],
+      "result": [
+        "state",
+        "deleted",
+        "emptied"
+      ],
+      "rejections": []
     }
   ],
   "errors": {
     "exceptionFormat": "AYONTO_TEXT|{code}|{detail}",
     "guard": [
+      {
+        "code": "KEY_INDEX_INACTIVE",
+        "description": "The index of the alternate key is not active. Nothing is accepted until it is."
+      },
+      {
+        "code": "PROTOCOL_CALLER",
+        "description": "The row is created on behalf of another user, or from within other logic."
+      },
       {
         "code": "PROTOCOL_VERSION",
         "description": "The schema version of the row is not supported."
@@ -1217,7 +1760,7 @@
       },
       {
         "code": "PROTOCOL_FIELDS",
-        "description": "A required column is missing, a column that is not allowed is set, or a value has the wrong form."
+        "description": "A required column is missing, a column a client may not set is set, or a value has the wrong form."
       },
       {
         "code": "PROTOCOL_OWNER",
@@ -1228,8 +1771,16 @@
         "description": "A client tried to change a row."
       },
       {
+        "code": "PROTOCOL_DELETE",
+        "description": "A client tried to delete a row that is neither its own request nor dead."
+      },
+      {
+        "code": "PROTOCOL_RESTORE",
+        "description": "Somebody tried to restore a deleted row."
+      },
+      {
         "code": "LIMIT_REQUESTS",
-        "description": "The caller has too many open request rows."
+        "description": "The caller has too many request rows that are not expired."
       },
       {
         "code": "INTERNAL",
@@ -1238,32 +1789,44 @@
     ],
     "rejection": [
       {
+        "code": "NOT_AVAILABLE",
+        "description": "The installed version does not answer this request kind yet."
+      },
+      {
         "code": "COLUMN_NOT_ENABLED",
         "description": "The host column is not enabled for the tool."
+      },
+      {
+        "code": "COLUMN_NOT_SUPPORTED",
+        "description": "The host table or column does not exist, is not a plain text column of a standard table, or is protected by column security."
       },
       {
         "code": "HOST_NOT_READABLE",
         "description": "The host record does not exist or the caller cannot read it."
       },
       {
-        "code": "FIELD_NOT_READABLE",
-        "description": "Column security keeps the caller from reading the host column."
-      },
-      {
         "code": "HOST_NOT_WRITABLE",
-        "description": "The caller cannot change the host record or the host column."
+        "description": "The caller cannot change the host record."
       },
       {
         "code": "HOST_CREATE_DENIED",
-        "description": "The caller may not create rows in the host table or not set the host column."
+        "description": "The caller may not create rows in the host table."
       },
       {
-        "code": "LIMIT_DRAFTS",
-        "description": "The caller has too many drafts for records that are not saved yet."
+        "code": "MARKDOWN_TOO_LONG",
+        "description": "The Markdown is longer than allowed."
       },
       {
         "code": "NAME_CONFLICT",
         "description": "The directory names two different people with the same name."
+      },
+      {
+        "code": "DRAFT_OUTDATED",
+        "description": "A save with the same or a higher sequence number is stored already."
+      },
+      {
+        "code": "LIMIT_DRAFTS",
+        "description": "The caller has too many drafts for records that are not saved yet."
       },
       {
         "code": "DRAFT_NOT_FOUND",
@@ -1275,11 +1838,15 @@
       },
       {
         "code": "COMMIT_DENIED",
-        "description": "The caller neither saved the record last nor may change it."
+        "description": "The adoption rule lets the caller's draft not become the valid version."
+      },
+      {
+        "code": "VERSION_CONFLICT",
+        "description": "Somebody else changed the formatting of the same text in the meantime."
       },
       {
         "code": "BIND_DENIED",
-        "description": "The caller may not change the record, and this is not the first binding by its creator or last modifier."
+        "description": "The adoption rule does not let the caller attach a draft to this record."
       },
       {
         "code": "MENTIONS_DISABLED",
@@ -1332,10 +1899,6 @@
       {
         "code": "ADMIN_REQUIRED",
         "description": "The request needs the administration role."
-      },
-      {
-        "code": "COLUMN_NOT_SUPPORTED",
-        "description": "The host column does not exist or is not a plain text column."
       },
       {
         "code": "SETTINGS_INVALID",
@@ -1428,7 +1991,7 @@
       "name": "openRequestsPerUser",
       "value": 50,
       "unit": "rows",
-      "description": "Most request rows one user may have at a time."
+      "description": "Most request rows that are not expired one user may have at a time."
     },
     {
       "name": "unboundDraftsPerUser",
@@ -1443,14 +2006,8 @@
       "description": "Most images one user may have for records that are not saved yet."
     },
     {
-      "name": "cleanupRowsPerRequest",
-      "value": 50,
-      "unit": "rows",
-      "description": "Most expired rows of the caller the plug-in removes while it handles one request."
-    },
-    {
       "name": "requestTtlMinutes",
-      "value": 60,
+      "value": 10,
       "unit": "minutes",
       "description": "Lifetime of a request row."
     },
@@ -1465,6 +2022,54 @@
       "value": 24,
       "unit": "hours",
       "description": "Lifetime of an image no valid version refers to."
+    },
+    {
+      "name": "adoptionGraceSeconds",
+      "value": 120,
+      "unit": "seconds",
+      "description": "How long after the host record was saved a draft may still have been saved to count for the one who saved the record."
+    },
+    {
+      "name": "staleVersionDays",
+      "value": 7,
+      "unit": "days",
+      "description": "How long a version that no longer belongs to the plain text is kept."
+    },
+    {
+      "name": "metadataCacheMinutes",
+      "value": 5,
+      "unit": "minutes",
+      "description": "Longest time the plug-in keeps column metadata and the state of the key index."
+    },
+    {
+      "name": "cleanupRowsPerCall",
+      "value": 200,
+      "unit": "rows",
+      "description": "Most rows one cleanup.run removes or empties."
+    },
+    {
+      "name": "cleanupScanRowsPerCall",
+      "value": 5000,
+      "unit": "rows",
+      "description": "Most rows one cleanup.run looks at."
+    },
+    {
+      "name": "cleanupIntervalMinutes",
+      "value": 60,
+      "unit": "minutes",
+      "description": "Shortest time between the starts of two clean-up runs."
+    },
+    {
+      "name": "cleanupDueHours",
+      "value": 24,
+      "unit": "hours",
+      "description": "Age of the last clean-up run from which the control asks for the next."
+    },
+    {
+      "name": "cleanupCallsInARow",
+      "value": 5,
+      "unit": "calls",
+      "description": "Most cleanup.run requests a control sends one after the other."
     },
     {
       "name": "templatesMaxEntries",

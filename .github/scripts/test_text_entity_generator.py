@@ -267,7 +267,7 @@ class WhatTheTableSourcePromises(unittest.TestCase):
         for switch in ("IsAuditEnabled", "IsRetrieveAuditEnabled", "IsRetrieveMultipleAuditEnabled"):
             self.assertEqual("0", self.entity.findtext(switch), switch)
         every = list(self.entity.iter("attribute"))
-        self.assertEqual(46, len(every))
+        self.assertEqual(50, len(every))
         audited = [
             node.get("PhysicalName") for node in every if node.findtext("IsAuditEnabled") != "0"
         ]

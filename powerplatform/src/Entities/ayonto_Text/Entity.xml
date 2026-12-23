@@ -144,6 +144,14 @@
                   <Description description="Short-lived request of a control. Belongs to the caller." languagecode="1033" />
                 </Descriptions>
               </option>
+              <option value="141440007" ExternalValue="">
+                <labels>
+                  <label description="Maintenance" languagecode="1033" />
+                </labels>
+                <Descriptions>
+                  <Description description="State of the clean-up. There is one such row." languagecode="1033" />
+                </Descriptions>
+              </option>
             </options>
           </optionset>
           <displaynames>
@@ -731,7 +739,87 @@
             <displayname description="Version" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Counter that grows by one with every accepted change of the row's content." languagecode="1033" />
+            <Description description="Number of the valid version, growing by one with every accepted change. In a draft and in a request: the version the draft is based on." languagecode="1033" />
+          </Descriptions>
+        </attribute>
+        <attribute PhysicalName="ayonto_Sequence">
+          <Type>int</Type>
+          <Name>ayonto_sequence</Name>
+          <LogicalName>ayonto_sequence</LogicalName>
+          <RequiredLevel>none</RequiredLevel>
+          <DisplayMask>ValidForAdvancedFind|ValidForForm|ValidForGrid</DisplayMask>
+          <ImeMode>disabled</ImeMode>
+          <ValidForUpdateApi>1</ValidForUpdateApi>
+          <ValidForReadApi>1</ValidForReadApi>
+          <ValidForCreateApi>1</ValidForCreateApi>
+          <IsCustomField>1</IsCustomField>
+          <IsAuditEnabled>0</IsAuditEnabled>
+          <IsSecured>0</IsSecured>
+          <IntroducedVersion>1.0.0.0</IntroducedVersion>
+          <IsCustomizable>1</IsCustomizable>
+          <IsRenameable>1</IsRenameable>
+          <CanModifySearchSettings>1</CanModifySearchSettings>
+          <CanModifyRequirementLevelSettings>1</CanModifyRequirementLevelSettings>
+          <CanModifyAdditionalSettings>1</CanModifyAdditionalSettings>
+          <SourceType>0</SourceType>
+          <IsGlobalFilterEnabled>0</IsGlobalFilterEnabled>
+          <IsSortableEnabled>0</IsSortableEnabled>
+          <CanModifyGlobalFilterSettings>1</CanModifyGlobalFilterSettings>
+          <CanModifyIsSortableSettings>1</CanModifyIsSortableSettings>
+          <IsDataSourceSecret>0</IsDataSourceSecret>
+          <AutoNumberFormat />
+          <IsSearchable>0</IsSearchable>
+          <IsFilterable>0</IsFilterable>
+          <IsRetrievable>1</IsRetrievable>
+          <IsLocalizable>0</IsLocalizable>
+          <Format>none</Format>
+          <MinValue>1</MinValue>
+          <MaxValue>2147483647</MaxValue>
+          <displaynames>
+            <displayname description="Sequence" languagecode="1033" />
+          </displaynames>
+          <Descriptions>
+            <Description description="Running number of a draft's saves. A save with a number that is not higher than the stored one is ignored." languagecode="1033" />
+          </Descriptions>
+        </attribute>
+        <attribute PhysicalName="ayonto_RulesVersion">
+          <Type>int</Type>
+          <Name>ayonto_rulesversion</Name>
+          <LogicalName>ayonto_rulesversion</LogicalName>
+          <RequiredLevel>none</RequiredLevel>
+          <DisplayMask>ValidForAdvancedFind|ValidForForm|ValidForGrid</DisplayMask>
+          <ImeMode>disabled</ImeMode>
+          <ValidForUpdateApi>1</ValidForUpdateApi>
+          <ValidForReadApi>1</ValidForReadApi>
+          <ValidForCreateApi>1</ValidForCreateApi>
+          <IsCustomField>1</IsCustomField>
+          <IsAuditEnabled>0</IsAuditEnabled>
+          <IsSecured>0</IsSecured>
+          <IntroducedVersion>1.0.0.0</IntroducedVersion>
+          <IsCustomizable>1</IsCustomizable>
+          <IsRenameable>1</IsRenameable>
+          <CanModifySearchSettings>1</CanModifySearchSettings>
+          <CanModifyRequirementLevelSettings>1</CanModifyRequirementLevelSettings>
+          <CanModifyAdditionalSettings>1</CanModifyAdditionalSettings>
+          <SourceType>0</SourceType>
+          <IsGlobalFilterEnabled>0</IsGlobalFilterEnabled>
+          <IsSortableEnabled>0</IsSortableEnabled>
+          <CanModifyGlobalFilterSettings>1</CanModifyGlobalFilterSettings>
+          <CanModifyIsSortableSettings>1</CanModifyIsSortableSettings>
+          <IsDataSourceSecret>0</IsDataSourceSecret>
+          <AutoNumberFormat />
+          <IsSearchable>0</IsSearchable>
+          <IsFilterable>0</IsFilterable>
+          <IsRetrievable>1</IsRetrievable>
+          <IsLocalizable>0</IsLocalizable>
+          <Format>none</Format>
+          <MinValue>1</MinValue>
+          <MaxValue>1000</MaxValue>
+          <displaynames>
+            <displayname description="Rules Version" languagecode="1033" />
+          </displaynames>
+          <Descriptions>
+            <Description description="Version of the plain text rules the Markdown was written with." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_Data">
@@ -932,6 +1020,86 @@
             <Description description="From this moment on the row is dead and may be deleted." languagecode="1033" />
           </Descriptions>
         </attribute>
+        <attribute PhysicalName="ayonto_SavedOn">
+          <Type>datetime</Type>
+          <Name>ayonto_savedon</Name>
+          <LogicalName>ayonto_savedon</LogicalName>
+          <RequiredLevel>none</RequiredLevel>
+          <DisplayMask>ValidForAdvancedFind|ValidForForm|ValidForGrid</DisplayMask>
+          <ImeMode>auto</ImeMode>
+          <ValidForUpdateApi>1</ValidForUpdateApi>
+          <ValidForReadApi>1</ValidForReadApi>
+          <ValidForCreateApi>1</ValidForCreateApi>
+          <IsCustomField>1</IsCustomField>
+          <IsAuditEnabled>0</IsAuditEnabled>
+          <IsSecured>0</IsSecured>
+          <IntroducedVersion>1.0.0.0</IntroducedVersion>
+          <IsCustomizable>1</IsCustomizable>
+          <IsRenameable>1</IsRenameable>
+          <CanModifySearchSettings>1</CanModifySearchSettings>
+          <CanModifyRequirementLevelSettings>1</CanModifyRequirementLevelSettings>
+          <CanModifyAdditionalSettings>1</CanModifyAdditionalSettings>
+          <SourceType>0</SourceType>
+          <IsGlobalFilterEnabled>0</IsGlobalFilterEnabled>
+          <IsSortableEnabled>0</IsSortableEnabled>
+          <CanModifyGlobalFilterSettings>1</CanModifyGlobalFilterSettings>
+          <CanModifyIsSortableSettings>1</CanModifyIsSortableSettings>
+          <IsDataSourceSecret>0</IsDataSourceSecret>
+          <AutoNumberFormat />
+          <IsSearchable>0</IsSearchable>
+          <IsFilterable>0</IsFilterable>
+          <IsRetrievable>1</IsRetrievable>
+          <IsLocalizable>0</IsLocalizable>
+          <Format>datetime</Format>
+          <CanChangeDateTimeBehavior>1</CanChangeDateTimeBehavior>
+          <Behavior>1</Behavior>
+          <displaynames>
+            <displayname description="Saved On" languagecode="1033" />
+          </displaynames>
+          <Descriptions>
+            <Description description="Server time at which the plug-in last wrote the content of the row." languagecode="1033" />
+          </Descriptions>
+        </attribute>
+        <attribute PhysicalName="ayonto_StaleSince">
+          <Type>datetime</Type>
+          <Name>ayonto_stalesince</Name>
+          <LogicalName>ayonto_stalesince</LogicalName>
+          <RequiredLevel>none</RequiredLevel>
+          <DisplayMask>ValidForAdvancedFind|ValidForForm|ValidForGrid</DisplayMask>
+          <ImeMode>auto</ImeMode>
+          <ValidForUpdateApi>1</ValidForUpdateApi>
+          <ValidForReadApi>1</ValidForReadApi>
+          <ValidForCreateApi>1</ValidForCreateApi>
+          <IsCustomField>1</IsCustomField>
+          <IsAuditEnabled>0</IsAuditEnabled>
+          <IsSecured>0</IsSecured>
+          <IntroducedVersion>1.0.0.0</IntroducedVersion>
+          <IsCustomizable>1</IsCustomizable>
+          <IsRenameable>1</IsRenameable>
+          <CanModifySearchSettings>1</CanModifySearchSettings>
+          <CanModifyRequirementLevelSettings>1</CanModifyRequirementLevelSettings>
+          <CanModifyAdditionalSettings>1</CanModifyAdditionalSettings>
+          <SourceType>0</SourceType>
+          <IsGlobalFilterEnabled>0</IsGlobalFilterEnabled>
+          <IsSortableEnabled>0</IsSortableEnabled>
+          <CanModifyGlobalFilterSettings>1</CanModifyGlobalFilterSettings>
+          <CanModifyIsSortableSettings>1</CanModifyIsSortableSettings>
+          <IsDataSourceSecret>0</IsDataSourceSecret>
+          <AutoNumberFormat />
+          <IsSearchable>0</IsSearchable>
+          <IsFilterable>0</IsFilterable>
+          <IsRetrievable>1</IsRetrievable>
+          <IsLocalizable>0</IsLocalizable>
+          <Format>datetime</Format>
+          <CanChangeDateTimeBehavior>1</CanChangeDateTimeBehavior>
+          <Behavior>1</Behavior>
+          <displaynames>
+            <displayname description="Stale Since" languagecode="1033" />
+          </displaynames>
+          <Descriptions>
+            <Description description="Server time since which the valid version no longer belongs to the plain text. Empty while it does." languagecode="1033" />
+          </Descriptions>
+        </attribute>
         <attribute PhysicalName="ayonto_RequestKind">
           <Type>picklist</Type>
           <Name>ayonto_requestkind</Name>
@@ -1055,6 +1223,14 @@
                   <Description description="Create or change the settings of a host column." languagecode="1033" />
                 </Descriptions>
               </option>
+              <option value="141440011" ExternalValue="">
+                <labels>
+                  <label description="Run Clean-up" languagecode="1033" />
+                </labels>
+                <Descriptions>
+                  <Description description="Remove a portion of the rows that are dead under the contract." languagecode="1033" />
+                </Descriptions>
+              </option>
             </options>
           </optionset>
           <displaynames>
@@ -1104,7 +1280,7 @@
               <displayname description="Request Status" languagecode="1033" />
             </displaynames>
             <Descriptions>
-              <Description description="Outcome of a request row. Written by the plug-in." languagecode="1033" />
+              <Description description="Outcome of a request row. Set by the plug-in." languagecode="1033" />
             </Descriptions>
             <options>
               <option value="141440001" ExternalValue="">
@@ -1112,7 +1288,7 @@
                   <label description="Pending" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Not processed. A row that keeps this status was not seen by the plug-in." languagecode="1033" />
+                  <Description description="Reserved for requests that take longer. Version 1 never sets it; a row the plug-in did not see has no status at all." languagecode="1033" />
                 </Descriptions>
               </option>
               <option value="141440002" ExternalValue="">
@@ -1120,7 +1296,7 @@
                   <label description="Done" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Processed. The result columns are filled." languagecode="1033" />
+                  <Description description="Processed. What a reading request returns is worked out when the row is retrieved." languagecode="1033" />
                 </Descriptions>
               </option>
               <option value="141440003" ExternalValue="">
@@ -1137,7 +1313,7 @@
             <displayname description="Request Status" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Outcome of a request row. Written by the plug-in." languagecode="1033" />
+            <Description description="Outcome of a request row. Set by the plug-in." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_ErrorCode">
@@ -1216,7 +1392,7 @@
             <displayname description="Result" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Result of a request as JSON. Written by the plug-in." languagecode="1033" />
+            <Description description="Result of a request as JSON. Set by the plug-in; for reading requests only while the row is retrieved, never stored." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_InAppStatus">

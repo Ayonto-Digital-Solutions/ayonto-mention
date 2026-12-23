@@ -83,7 +83,50 @@ TYPE_WORDS = {
 }
 NEED_WORDS = {"required": "ja", "optional": "nein", "oneOf": "eines von beiden"}
 OWNER_WORDS = {"system": "SYSTEM", "caller": "Aufrufer"}
-WHEN_WORDS = {"always": "", "recordId": "mit `ayonto_recordid`: ", "draftId": "mit `ayonto_draftid`: "}
+WHEN_WORDS = {"always": "immer", "recordId": "mit `ayonto_recordid`", "draftId": "mit `ayonto_draftid`"}
+DELIVERY_WORDS = {"stored": "gespeichert", "computed": "beim Abruf"}
+MODE_WORDS = {"synchronous": "synchron", "asynchronous": "asynchron"}
+ACTION_WORDS = {"delete": "löschen", "empty": "leeren"}
+STAGES = {10: "PreValidation (10)", 20: "PreOperation (20)", 40: "PostOperation (40)"}
+
+#: The messages a step may be registered on. RetrieveMultiple is missing on
+#: purpose: a step there would run for every view and every query of the table.
+MESSAGES = {"Create", "Update", "Delete", "Restore", "Retrieve"}
+MILESTONES = ("M1", "M2", "M3")
+#: What a draft's save may be measured against, besides nothing at all.
+ADOPTION_REFERENCES = (None, "modifiedon", "createdon")
+
+#: What the first milestone delivers. Stated, not derived: the plug-in package
+#: and the control are built against exactly this, and a kind or a step that
+#: silently moved to a later milestone would leave one of them without an answer.
+M1_REQUEST_KINDS = [
+    "settings.read",
+    "field.read",
+    "draft.save",
+    "draft.commit",
+    "draft.bind",
+    "settings.save",
+    "cleanup.run",
+]
+M1_STEPS = {("Create", 10), ("Create", 20), ("Update", 10), ("Delete", 10), ("Restore", 10), ("Retrieve", 40)}
+#: Limits the document repeats in its sentences, each with the words it uses
+#: there and what the sentence is about. A limit that changed in the JSON and in
+#: the table of limits would otherwise still be stated the old way in the prose.
+LIMITS_IN_PROSE = (
+    ("adoptionGraceSeconds", "{} s", "the grace of the adoption rule"),
+    ("requestTtlMinutes", "{} Minuten", "the lifetime of a request row"),
+    ("cleanupScanRowsPerCall", "höchstens {} Zeilen", "how many rows one clean-up call looks at"),
+    ("cleanupRowsPerCall", "höchstens {}.", "how many rows one clean-up call removes"),
+    ("cleanupIntervalMinutes", "mindestens {} Minuten", "the interval between two clean-up runs"),
+    ("cleanupDueHours", "mehr als {} h", "when a clean-up run is due"),
+    ("cleanupCallsInARow", "höchstens {} Aufrufe", "how many clean-up calls a control sends in a row"),
+    ("staleVersionDays", "älter als {} Tage", "how long a stale version is kept"),
+    ("metadataCacheMinutes", "höchstens {} Minuten", "how long metadata is cached"),
+)
+
+#: The requests whose result is worked out when the row is retrieved and never
+#: stored. Everything that returns content of a host record belongs here.
+COMPUTED_REQUEST_KINDS = ["settings.read", "field.read", "mention.list", "image.read"]
 
 
 def load_contract() -> dict:
@@ -140,20 +183,6 @@ def longest_key(contract: dict) -> int:
                 length += lengths.get(column, 0) if column else UUID_LENGTH
             longest = max(longest, length)
     return longest
-
-
-def rights_text(rules: list[dict]) -> str:
-    """The one way the document writes down which rights a request needs."""
-    if not rules:
-        return "keine"
-    parts = []
-    for rule in rules:
-        text = WHEN_WORDS.get(rule["when"], "?") + " ".join(f"`{code}`" for code in rule["all"])
-        if rule.get("anyOf"):
-            alternatives = " oder ".join("+".join(f"`{code}`" for code in option) for option in rule["anyOf"])
-            text += f" und ({alternatives})"
-        parts.append(text)
-    return "; ".join(parts)
 
 
 # --------------------------------------------------------------------------- #
@@ -289,9 +318,18 @@ def internal_problems(contract: dict) -> list[str]:
     check_codes = [check["code"] for check in contract["checks"]]
     for code in duplicates(check_codes):
         say(f"check {code} is defined twice")
+    for check in contract["checks"]:
+        if not check.get("procedure"):
+            say(f"check {check['code']} names no procedure, so nobody knows which call decides it")
+    condition_names = [condition["name"] for condition in contract["conditions"]]
+    for name in duplicates(condition_names):
+        say(f"condition {name} is defined twice")
+    for name in sorted(set(check_codes) & set(condition_names)):
+        say(f"{name} is both a check and a condition")
     rejection_codes = [error["code"] for error in contract["errors"]["rejection"]]
+    row = contract["requestRow"]
     used_rejections: set[str] = set()
-    used_checks: set[str] = set()
+    used_tests: set[str] = set()
     for request in contract["requestKinds"]:
         name = request["name"]
         inputs = [item["column"] for item in request["input"]]
@@ -303,40 +341,160 @@ def internal_problems(contract: dict) -> list[str]:
         for column in duplicates(inputs):
             say(f"request {name}: input column {column} is listed twice")
         for item in request["input"]:
+            column = item["column"]
             if item["need"] not in NEED_WORDS:
-                say(f"request {name}: unknown need {item['need']} for {item['column']}")
+                say(f"request {name}: unknown need {item['need']} for {column}")
+            if column in row["clientColumns"] or column in row["pluginColumns"]:
+                say(f"request {name}: {column} is no input, every request row has it")
+            if columns.get(column, {}).get("type") == "ntext" and column not in row["contentColumns"]:
+                say(f"request {name}: {column} can hold content and is not emptied before the row is written")
         alternatives = [item["column"] for item in request["input"] if item["need"] == "oneOf"]
         if alternatives and sorted(alternatives) != ["ayonto_draftid", "ayonto_recordid"]:
             say(f"request {name}: oneOf has to offer exactly ayonto_recordid and ayonto_draftid")
-        whens = [rule["when"] for rule in request["checks"]]
-        if alternatives and sorted(whens) != ["draftId", "recordId"]:
-            say(f"request {name}: a request for a saved or an unsaved record needs one rule for each")
-        if not alternatives and whens not in ([], ["always"]):
-            say(f"request {name}: rules by record or draft need both columns as oneOf input")
-        for rule in request["checks"]:
-            for code in rule["all"] + [code for option in rule.get("anyOf", []) for code in option]:
-                used_checks.add(code)
-                if code not in check_codes:
-                    say(f"request {name}: check {code} is not defined")
-        if request["admin"] != any("V" in rule["all"] for rule in request["checks"]):
+        if request["availableFrom"] not in MILESTONES:
+            say(f"request {name}: unknown milestone {request['availableFrom']}")
+        if request["delivery"] not in DELIVERY_WORDS:
+            say(f"request {name}: unknown delivery {request['delivery']}")
+        if request["delivery"] == "stored" and request["outputColumns"]:
+            say(f"request {name}: a stored result has no output columns, they would be content kept in the row")
+
+        # The checks, in the order they are made.
+        order = request["order"]
+        whens = {entry["when"] for entry in order}
+        for entry in order:
+            if entry["when"] not in WHEN_WORDS:
+                say(f"request {name}: unknown condition {entry['when']} for a check")
+            test = entry["test"]
+            used_tests.add(test)
+            if test not in check_codes and test not in condition_names:
+                say(f"request {name}: test {test} is neither a check nor a condition")
+            used_rejections.add(entry["rejection"])
+            if entry["rejection"] not in rejection_codes:
+                say(f"request {name}: rejection {entry['rejection']} is not defined")
+        for when, test in duplicates([(entry["when"], entry["test"]) for entry in order]):
+            say(f"request {name}: test {test} is made twice")
+        if alternatives and not {"recordId", "draftId"} <= whens:
+            say(f"request {name}: a request for a saved or an unsaved record needs a check for each")
+        if not alternatives and whens - {"always"}:
+            say(f"request {name}: checks by record or draft need both columns as oneOf input")
+        in_order = list(dict.fromkeys(entry["rejection"] for entry in order))
+        if request["rejections"] != in_order:
+            say(f"request {name}: the rejections are not those of its checks, in their order")
+        for code in request["rejections"]:
+            if code not in rejection_codes:
+                say(f"request {name}: rejection {code} is not defined")
+        starts_unavailable = bool(order) and (order[0]["test"], order[0]["rejection"]) == ("available", "NOT_AVAILABLE")
+        if starts_unavailable != (request["availableFrom"] != "M1"):
+            say(f"request {name}: a kind that comes later starts by answering NOT_AVAILABLE, and only such a kind does")
+        if request["admin"] != any(entry["test"] == "V" for entry in order):
             say(f"request {name}: the admin flag and the check V disagree")
+
         for field in request["result"]:
             if not re.fullmatch(r"[a-z][A-Za-z0-9]*", field):
                 say(f"request {name}: result field {field} is not camelCase")
         for field in duplicates(request["result"]):
             say(f"request {name}: result field {field} is listed twice")
-        for code in request["rejections"]:
-            used_rejections.add(code)
-            if code not in rejection_codes:
-                say(f"request {name}: rejection {code} is not defined")
-        for code in duplicates(request["rejections"]):
-            say(f"request {name}: rejection {code} is listed twice")
     for code in rejection_codes:
         if code not in used_rejections:
             say(f"rejection {code} is used by no request kind")
+
+    # The one rule by which a draft becomes the valid version.
+    adoption = contract["adoption"]
+    if adoption["grace"] not in {limit["name"] for limit in contract["limits"]}:
+        say(f"adoption: the grace {adoption['grace']} is no limit")
+    for name in duplicates([alternative["name"] for alternative in adoption["alternatives"]]):
+        say(f"adoption: alternative {name} is there twice")
+    for alternative in adoption["alternatives"]:
+        for code in alternative["checks"]:
+            used_tests.add(code)
+            if code not in check_codes:
+                say(f"adoption {alternative['name']}: check {code} is not defined")
+        reference = alternative["savedWithinGraceOf"]
+        if reference not in ADOPTION_REFERENCES:
+            say(f"adoption {alternative['name']}: unknown time reference {reference}")
+        if reference is None and "S" not in alternative["checks"]:
+            say(
+                f"adoption {alternative['name']}: counts for ever, because it asks neither for write access now "
+                "nor for a draft saved close to the record"
+            )
     for code in check_codes:
-        if code not in used_checks:
+        if code not in used_tests:
             say(f"check {code} is used by no request kind")
+    for name in condition_names:
+        if name not in used_tests:
+            say(f"condition {name} is used by no request kind")
+
+    # What a request row is made of.
+    for group in ("clientColumns", "pluginColumns", "contentColumns"):
+        for column in row[group]:
+            if column not in columns:
+                say(f"request row: {column} in {group} does not exist")
+            elif group != "clientColumns" and column not in request_columns:
+                say(f"request row: {column} in {group} is not a column of request rows")
+        for column in duplicates(row[group]):
+            say(f"request row: {column} is listed twice in {group}")
+    if table["primaryIdAttribute"] not in row["clientColumns"]:
+        say("request row: the control does not set the primary key, so it could not find its row again")
+    for column in sorted(set(row["clientColumns"]) & set(row["pluginColumns"])):
+        say(f"request row: {column} is set by the control and by the plug-in")
+    for column in row["contentColumns"]:
+        if column in row["clientColumns"] or column in row["pluginColumns"]:
+            say(f"request row: {column} is emptied, though every request row needs it")
+    if row["ownerColumn"] != "ownerid":
+        say("request row: the owner column of a user-owned table is ownerid")
+
+    # The steps of the plug-in.
+    for name in duplicates([step["name"] for step in contract["steps"]]):
+        say(f"step {name} is defined twice")
+    for step in contract["steps"]:
+        name = step["name"]
+        if step["message"] not in MESSAGES:
+            say(f"step {name}: unknown message {step['message']}")
+        if step["stage"] not in STAGES:
+            say(f"step {name}: unknown stage {step['stage']}")
+        if step["mode"] not in MODE_WORDS:
+            say(f"step {name}: unknown mode {step['mode']}")
+        if step["table"] != table["logicalName"]:
+            say(f"step {name}: is registered on {step['table']}, not on {table['logicalName']}")
+        if step["availableFrom"] not in MILESTONES:
+            say(f"step {name}: unknown milestone {step['availableFrom']}")
+        if step["message"] == "Retrieve" and step["stage"] != 40:
+            say(f"step {name}: a step on Retrieve can only change the answer after the operation")
+    for message, stage in duplicates([(step["message"], step["stage"]) for step in contract["steps"]]):
+        say(f"two steps are registered on {message} in stage {stage}")
+    first = {(step["message"], step["stage"]) for step in contract["steps"] if step["availableFrom"] == "M1"}
+    for message, stage in sorted(M1_STEPS - first):
+        say(f"the first milestone lacks the step on {message} in stage {stage}")
+
+    # How its own writes are told from anybody else's.
+    own = contract["ownWrites"]
+    if own.get("user") != "SYSTEM" or not re.fullmatch(r"[a-z][a-z0-9_.]*", own.get("sharedVariable", "")):
+        say("own writes: they need the SYSTEM user and a named shared variable")
+
+    # The clean-up.
+    cleanup = contract["cleanup"]
+    maintenance = next((kind for kind in contract["rowKinds"] if kind["name"] == "maintenance"), {})
+    if cleanup["lockKey"] not in maintenance.get("keyFormats", []):
+        say(f"clean-up: the lock key {cleanup['lockKey']} is no key of the maintenance row")
+    for name in duplicates([phase["name"] for phase in cleanup["phases"]]):
+        say(f"clean-up phase {name} is defined twice")
+    swept: list[str] = []
+    for phase in cleanup["phases"]:
+        if phase["action"] not in ACTION_WORDS:
+            say(f"clean-up phase {phase['name']}: unknown action {phase['action']}")
+        if phase["availableFrom"] not in MILESTONES:
+            say(f"clean-up phase {phase['name']}: unknown milestone {phase['availableFrom']}")
+        for prefix in phase["keyPrefixes"]:
+            if prefix not in prefixes:
+                say(f"clean-up phase {phase['name']}: no row kind has keys that start with {prefix}|")
+            swept.append(prefix)
+    for prefix in duplicates(swept):
+        say(f"clean-up: keys that start with {prefix}| are swept by two phases")
+    for kind in contract["rowKinds"]:
+        if kind["name"] in ("request", "draft"):
+            for key_format in kind["keyFormats"]:
+                if key_format.split("|", 1)[0] not in swept:
+                    say(f"clean-up: nothing sweeps the keys {key_format}, so dead rows of kind {kind['name']} stay for ever")
 
     # Errors.
     all_codes = [error["code"] for error in contract["errors"]["guard"]] + rejection_codes
@@ -568,11 +726,61 @@ def document_problems(contract: dict, text: str) -> list[str]:
         )
 
     compare("checks", [[check["code"]] for check in contract["checks"]], lambda row: [first_code(row[0])])
+    compare(
+        "conditions",
+        [[condition["name"]] for condition in contract["conditions"]],
+        lambda row: [first_code(row[0])],
+    )
+    compare(
+        "steps",
+        [
+            [step["name"], step["message"], STAGES.get(step["stage"], step["stage"]), MODE_WORDS.get(step["mode"], step["mode"]), step["availableFrom"]]
+            for step in contract["steps"]
+        ],
+        lambda row: [first_code(row[1]), row[2], row[3], row[4], row[5]],
+    )
+    for group, key in (("client", "clientColumns"), ("plugin", "pluginColumns")):
+        compare(
+            f"requestrow {group}",
+            [[column] for column in contract["requestRow"][key]],
+            lambda row: [first_code(row[0])],
+        )
+    compare(
+        "adoption",
+        [
+            [alternative["name"], alternative["checks"], [alternative["savedWithinGraceOf"]] if alternative["savedWithinGraceOf"] else []]
+            for alternative in contract["adoption"]["alternatives"]
+        ],
+        lambda row: [first_code(row[0]), code_spans(row[1]), code_spans(row[2])],
+    )
+    compare(
+        "cleanup phases",
+        [
+            [phase["name"], phase["keyPrefixes"], ACTION_WORDS.get(phase["action"], phase["action"]), phase["availableFrom"]]
+            for phase in contract["cleanup"]["phases"]
+        ],
+        lambda row: [first_code(row[1]), code_spans(row[2]), row[3], row[4]],
+    )
+
+    def listed(marker: str, expected: list[str]) -> None:
+        """A line of code spans instead of a table."""
+        compared.add(marker)
+        if marker not in blocks:
+            problems.append(f"document: the line marked contract:{marker} is missing")
+        elif code_spans(" ".join(blocks[marker])) != expected:
+            problems.append(
+                f"document, contract:{marker}: names {code_spans(' '.join(blocks[marker]))}, the contract {expected}"
+            )
+
+    listed("requestrow content", contract["requestRow"]["contentColumns"])
 
     compare(
         "requests",
-        [[r["name"], str(r["value"]), rights_text(r["checks"])] for r in contract["requestKinds"]],
-        lambda row: [first_code(row[0]), row[1], row[3]],
+        [
+            [r["name"], str(r["value"]), DELIVERY_WORDS.get(r["delivery"], r["delivery"]), r["availableFrom"]]
+            for r in contract["requestKinds"]
+        ],
+        lambda row: [first_code(row[0]), row[1], row[3], row[4]],
     )
     for request in contract["requestKinds"]:
         name = request["name"]
@@ -583,15 +791,12 @@ def document_problems(contract: dict, text: str) -> list[str]:
             + [["Ergebnis", field, "–"] for field in request["result"]],
             lambda row: [row[0], first_code(row[1]), row[2]],
         )
-        marker = f"rejections {name}"
-        compared.add(marker)
-        if marker not in blocks:
-            problems.append(f"document: the line marked contract:{marker} is missing")
-        elif code_spans(" ".join(blocks[marker])) != request["rejections"]:
-            problems.append(
-                f"document, contract:{marker}: names {code_spans(' '.join(blocks[marker]))}, "
-                f"the contract {request['rejections']}"
-            )
+        compare(
+            f"order {name}",
+            [[WHEN_WORDS.get(entry["when"], entry["when"]), entry["test"], entry["rejection"]] for entry in request["order"]],
+            lambda row: [row[1], first_code(row[2]), first_code(row[3])],
+        )
+        listed(f"rejections {name}", request["rejections"])
 
     for group in ("guard", "rejection"):
         compare(
@@ -635,7 +840,11 @@ def document_problems(contract: dict, text: str) -> list[str]:
             problems.append(f"document: contract:{marker} marks something the contract does not know")
 
     # Values the document states in its prose.
+    limits = {limit["name"]: limit["value"] for limit in contract["limits"]}
     for value, what in (
+        *((wording.format(limits.get(name)), what) for name, wording, what in LIMITS_IN_PROSE),
+        (f"`{contract['ownWrites']['sharedVariable']}`", "the marker of the plug-in's own writes"),
+        (f"`{contract['cleanup']['lockKey']}`", "the key of the lock row"),
         (contract["eventId"]["namespace"], "the namespace of the event id"),
         (contract["eventId"]["nameFormat"], "the name format of the event id"),
         (contract["errors"]["exceptionFormat"].split("{")[0], "the prefix of exception messages"),
@@ -672,6 +881,64 @@ class TheContractIsConsistent(unittest.TestCase):
     def test_no_key_can_be_mistaken_for_one_of_another_row_kind(self) -> None:
         prefixes = [f.split("|", 1)[0] for kind in load_contract()["rowKinds"] for f in kind["keyFormats"]]
         self.assertEqual(len(prefixes), len(set(prefixes)))
+
+    def test_the_first_milestone_delivers_what_was_decided(self) -> None:
+        contract = load_contract()
+        self.assertEqual(
+            M1_REQUEST_KINDS, [r["name"] for r in contract["requestKinds"] if r["availableFrom"] == "M1"]
+        )
+        self.assertEqual(
+            M1_STEPS, {(s["message"], s["stage"]) for s in contract["steps"] if s["availableFrom"] == "M1"}
+        )
+        self.assertTrue(all(step["mode"] == "synchronous" for step in contract["steps"]))
+
+    def test_what_a_reading_request_returns_is_never_stored(self) -> None:
+        contract = load_contract()
+        self.assertEqual(
+            COMPUTED_REQUEST_KINDS, [r["name"] for r in contract["requestKinds"] if r["delivery"] == "computed"]
+        )
+        for request in contract["requestKinds"]:
+            if request["delivery"] == "stored":
+                self.assertEqual([], request["outputColumns"], request["name"])
+        # The four columns that can carry content of a host record, or a hash
+        # that would confirm a guess of it.
+        self.assertEqual(
+            ["ayonto_markdown", "ayonto_plainhash", "ayonto_data", "ayonto_content"],
+            contract["requestRow"]["contentColumns"],
+        )
+
+    def test_every_way_to_a_valid_version_goes_through_the_one_rule(self) -> None:
+        contract = load_contract()
+        orders = {r["name"]: [entry["test"] for entry in r["order"]] for r in contract["requestKinds"]}
+        rule = ["hashMatches", "adoptionRight", "versionCurrent"]
+        self.assertEqual(rule, orders["draft.commit"][-3:])
+        self.assertIn("adoptionRight", orders["draft.bind"])
+        for name, tests in orders.items():
+            if name not in ("draft.commit", "draft.bind"):
+                self.assertFalse(set(rule) & set(tests), name)
+        alternatives = {a["name"]: a for a in contract["adoption"]["alternatives"]}
+        self.assertEqual(["S"], alternatives["a"]["checks"])
+        self.assertEqual((["M"], "modifiedon"), (alternatives["b"]["checks"], alternatives["b"]["savedWithinGraceOf"]))
+        self.assertEqual((["N", "C"], "createdon"), (alternatives["c"]["checks"], alternatives["c"]["savedWithinGraceOf"]))
+
+    def test_a_request_is_found_again_by_its_id(self) -> None:
+        contract = load_contract()
+        self.assertEqual(contract["table"]["primaryIdAttribute"], contract["requestRow"]["clientColumns"][0])
+        request = next(kind for kind in contract["rowKinds"] if kind["name"] == "request")
+        self.assertEqual(["r|{requestId}"], request["keyFormats"])
+
+    def test_rights_are_checked_before_anything_is_read_or_counted(self) -> None:
+        """A rejection must not tell what a caller without rights could not see."""
+        contract = load_contract()
+        rights = {check["code"] for check in contract["checks"]}
+        for request in contract["requestKinds"]:
+            tests = [entry["test"] for entry in request["order"] if entry["test"] != "available"]
+            seen_other = False
+            for test in tests:
+                if test in ("E", "U", "L", "S", "A", "V"):
+                    self.assertFalse(seen_other, f"{request['name']}: {test} is checked after a condition")
+                elif test not in rights:
+                    seen_other = True
 
 
 class TheHashIsThePlainTextCores(unittest.TestCase):
@@ -808,10 +1075,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
     def test_a_request_kind_the_document_does_not_have(self) -> None:
         extra = copy.deepcopy(self.request("mention.list"))
-        extra.update(name="mention.history", value=141440011)
+        extra.update(name="mention.history", value=141440012)
         self.broken["requestKinds"].append(extra)
         self.broken["choices"]["ayonto_requestkind"].append(
-            {"value": 141440011, "name": "mention.history", "label": "History", "description": ""}
+            {"value": 141440012, "name": "mention.history", "label": "History", "description": ""}
         )
         self.assertEqual(internal_problems(self.broken), [])
         self.assertReported(document_problems(self.broken, self.document), "contract:request mention.history")
@@ -825,13 +1092,143 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.assertReported(internal_problems(self.broken), "not a column of request rows")
 
     def test_a_request_with_weaker_rights(self) -> None:
-        self.request("draft.save")["checks"][0]["all"].remove("S")
-        self.assertReported(document_problems(self.broken, self.document), "contract:requests", "draft.save")
+        request = self.request("draft.save")
+        request["order"] = [entry for entry in request["order"] if entry["test"] != "S"]
+        self.assertReported(internal_problems(self.broken), "draft.save: the rejections are not those of its checks")
+        self.assertReported(document_problems(self.broken, self.document), "contract:order draft.save")
 
-    def test_a_binding_that_no_longer_needs_the_first_version(self) -> None:
-        self.request("draft.bind")["checks"][0]["anyOf"] = [["S", "SF"], ["C"], ["M"]]
+    def test_checks_in_another_order(self) -> None:
+        order = self.request("draft.commit")["order"]
+        order[-3], order[-2] = order[-2], order[-3]
+        self.assertReported(internal_problems(self.broken), "draft.commit: the rejections are not those of its checks")
+        self.assertReported(document_problems(self.broken, self.document), "contract:order draft.commit", "different order")
+
+    def test_a_check_nobody_defined(self) -> None:
+        self.request("field.read")["order"].append({"when": "always", "test": "X", "rejection": "HOST_NOT_READABLE"})
+        self.assertReported(internal_problems(self.broken), "test X is neither a check nor a condition")
+
+    def test_a_condition_nobody_uses(self) -> None:
+        self.broken["conditions"].append({"name": "neverAsked", "description": ""})
+        self.assertReported(internal_problems(self.broken), "condition neverAsked is used by no request kind")
+        self.assertReported(document_problems(self.broken, self.document), "contract:conditions")
+
+    def test_a_check_without_a_procedure(self) -> None:
+        self.broken["checks"][2]["procedure"] = ""
+        self.assertReported(internal_problems(self.broken), "check L names no procedure")
+
+    def test_an_adoption_that_counts_for_ever(self) -> None:
+        self.broken["adoption"]["alternatives"][2]["savedWithinGraceOf"] = None
+        self.assertReported(internal_problems(self.broken), "adoption c: counts for ever")
+        self.assertReported(document_problems(self.broken, self.document), "contract:adoption")
+
+    def test_an_adoption_that_no_longer_needs_the_first_version(self) -> None:
+        self.broken["adoption"]["alternatives"][2]["checks"] = ["C"]
         self.assertReported(internal_problems(self.broken), "check N is used by no request kind")
+        self.assertReported(document_problems(self.broken, self.document), "contract:adoption")
+
+    def test_a_limit_the_sentences_still_state_the_old_way(self) -> None:
+        # Named here once more: an entry dropped from the list would otherwise
+        # take its own test with it.
+        self.assertEqual(
+            [
+                "adoptionGraceSeconds",
+                "requestTtlMinutes",
+                "cleanupScanRowsPerCall",
+                "cleanupRowsPerCall",
+                "cleanupIntervalMinutes",
+                "cleanupDueHours",
+                "cleanupCallsInARow",
+                "staleVersionDays",
+                "metadataCacheMinutes",
+            ],
+            [name for name, _, _ in LIMITS_IN_PROSE],
+        )
+        for name, wording, what in LIMITS_IN_PROSE:
+            with self.subTest(name):
+                broken = copy.deepcopy(self.contract)
+                next(limit for limit in broken["limits"] if limit["name"] == name)["value"] = 987
+                self.assertReported(
+                    document_problems(broken, self.document), "contract:limits", f"{what} ({wording.format(987)})"
+                )
+
+    def test_another_marker_for_own_writes(self) -> None:
+        self.broken["ownWrites"]["sharedVariable"] = "ayonto_text.mine"
+        self.assertReported(document_problems(self.broken, self.document), "the marker of the plug-in's own writes")
+
+    def test_a_reading_request_that_keeps_its_result(self) -> None:
+        self.request("field.read")["delivery"] = "stored"
+        self.assertReported(internal_problems(self.broken), "field.read: a stored result has no output columns")
+        self.assertReported(document_problems(self.broken, self.document), "contract:requests", "field.read")
+
+    def test_an_input_that_stays_in_the_row(self) -> None:
+        self.broken["requestRow"]["contentColumns"].remove("ayonto_markdown")
+        self.assertReported(internal_problems(self.broken), "ayonto_markdown can hold content and is not emptied")
+        self.assertReported(document_problems(self.broken, self.document), "contract:requestrow content")
+
+    def test_a_request_row_the_control_cannot_find_again(self) -> None:
+        self.broken["requestRow"]["clientColumns"].remove("ayonto_textid")
+        self.assertReported(internal_problems(self.broken), "the control does not set the primary key")
+        self.assertReported(document_problems(self.broken, self.document), "contract:requestrow client")
+
+    def test_an_input_every_request_row_has_anyway(self) -> None:
+        self.request("draft.save")["input"].append({"column": "ayonto_expireson", "need": "optional"})
+        self.assertReported(internal_problems(self.broken), "ayonto_expireson is no input")
+
+    def test_a_kind_that_moved_to_a_later_milestone(self) -> None:
+        self.request("draft.bind")["availableFrom"] = "M2"
+        self.assertReported(internal_problems(self.broken), "draft.bind: a kind that comes later starts by answering")
         self.assertReported(document_problems(self.broken, self.document), "contract:requests", "draft.bind")
+
+    def test_a_later_kind_that_answers_already(self) -> None:
+        request = self.request("mention.list")
+        request["order"] = request["order"][1:]
+        self.assertReported(internal_problems(self.broken), "mention.list: a kind that comes later starts by answering")
+
+    def test_a_step_that_is_gone(self) -> None:
+        self.broken["steps"] = [step for step in self.broken["steps"] if step["message"] != "Restore"]
+        self.assertReported(internal_problems(self.broken), "the first milestone lacks the step on Restore in stage 10")
+        self.assertReported(document_problems(self.broken, self.document), "contract:steps", "restoreBlock")
+
+    def test_a_step_in_another_stage(self) -> None:
+        next(step for step in self.broken["steps"] if step["name"] == "guard")["stage"] = 20
+        self.assertReported(internal_problems(self.broken), "two steps are registered on Create in stage 20")
+        self.assertReported(document_problems(self.broken, self.document), "contract:steps")
+
+    def test_a_step_on_another_table(self) -> None:
+        self.broken["steps"][0]["table"] = "ayonto_mention"
+        self.assertReported(internal_problems(self.broken), "step guard: is registered on ayonto_mention")
+
+    def test_a_step_on_every_query(self) -> None:
+        self.broken["steps"].append(
+            {"name": "list", "message": "RetrieveMultiple", "stage": 40, "mode": "synchronous", "table": "ayonto_text", "availableFrom": "M1"}
+        )
+        self.assertReported(internal_problems(self.broken), "step list: unknown message RetrieveMultiple")
+
+    def test_a_result_step_before_the_operation(self) -> None:
+        next(step for step in self.broken["steps"] if step["name"] == "result")["stage"] = 20
+        self.assertReported(internal_problems(self.broken), "a step on Retrieve can only change the answer after")
+
+    def test_a_clean_up_that_misses_a_kind_of_draft(self) -> None:
+        self.broken["cleanup"]["phases"][1]["keyPrefixes"] = ["d"]
+        self.assertReported(internal_problems(self.broken), "nothing sweeps the keys dn|")
+        self.assertReported(document_problems(self.broken, self.document), "contract:cleanup phases")
+
+    def test_a_clean_up_of_keys_nobody_has(self) -> None:
+        self.broken["cleanup"]["phases"][0]["keyPrefixes"] = ["q"]
+        self.assertReported(internal_problems(self.broken), "no row kind has keys that start with q|")
+
+    def test_a_clean_up_that_deletes_valid_versions(self) -> None:
+        self.broken["cleanup"]["phases"][2]["action"] = "delete"
+        self.assertReported(document_problems(self.broken, self.document), "contract:cleanup phases")
+
+    def test_a_lock_row_that_is_no_row(self) -> None:
+        self.broken["cleanup"]["lockKey"] = "x|sweep"
+        self.assertReported(internal_problems(self.broken), "the lock key x|sweep is no key of the maintenance row")
+        self.assertReported(document_problems(self.broken, self.document), "the key of the lock row")
+
+    def test_own_writes_without_a_marker(self) -> None:
+        self.broken["ownWrites"]["sharedVariable"] = ""
+        self.assertReported(internal_problems(self.broken), "own writes")
 
     def test_a_request_with_another_result(self) -> None:
         self.request("field.read")["result"].remove("storedHash")
@@ -893,6 +1290,115 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
     def test_a_document_that_lost_a_table(self) -> None:
         text = self.document.replace("<!-- contract:roles -->", "")
         self.assertReported(document_problems(self.contract, text), "contract:roles is missing")
+
+    def test_every_slip_in_the_protocol_part(self) -> None:
+        """One broken contract per rule of the protocol part, each with the words it has to draw."""
+
+        def request(contract: dict, name: str) -> dict:
+            return next(r for r in contract["requestKinds"] if r["name"] == name)
+
+        def twice(items: list, index: int = 0, **changes) -> None:
+            items.append({**copy.deepcopy(items[index]), **changes})
+
+        def order(contract: dict, name: str) -> list:
+            return request(contract, name)["order"]
+
+        slips = {
+            "check E is defined twice": lambda c: twice(c["checks"]),
+            "condition available is defined twice": lambda c: twice(c["conditions"]),
+            "E is both a check and a condition": lambda c: c["conditions"].append({"name": "E", "description": ""}),
+            "field.read: column ayonto_nothing does not exist": lambda c: request(c, "field.read")["input"].append(
+                {"column": "ayonto_nothing", "need": "optional"}
+            ),
+            "field.read: input column ayonto_recordtable is listed twice": lambda c: twice(request(c, "field.read")["input"]),
+            "field.read: unknown need maybe for ayonto_recordtable": lambda c: request(c, "field.read")["input"][0].update(
+                need="maybe"
+            ),
+            "draft.save: oneOf has to offer exactly": lambda c: next(
+                item for item in request(c, "draft.save")["input"] if item["column"] == "ayonto_sourcefield"
+            ).update(need="oneOf"),
+            "field.read: unknown milestone M4": lambda c: request(c, "field.read").update(availableFrom="M4"),
+            "field.read: unknown delivery later": lambda c: request(c, "field.read").update(delivery="later"),
+            "field.read: unknown condition sometimes for a check": lambda c: order(c, "field.read")[0].update(when="sometimes"),
+            "field.read: rejection NOPE is not defined": lambda c: order(c, "field.read")[0].update(rejection="NOPE"),
+            "field.read: test E is made twice": lambda c: twice(order(c, "field.read")),
+            "draft.save: a request for a saved or an unsaved record needs a check for each": lambda c: request(
+                c, "draft.save"
+            ).update(order=[entry for entry in order(c, "draft.save") if entry["when"] != "draftId"]),
+            "field.read: checks by record or draft need both columns as oneOf input": lambda c: order(c, "field.read")[
+                2
+            ].update(when="recordId"),
+            "settings.save: the admin flag and the check V disagree": lambda c: request(c, "settings.save").update(admin=False),
+            "field.read: result field Plain_Hash is not camelCase": lambda c: request(c, "field.read")["result"].append(
+                "Plain_Hash"
+            ),
+            "field.read: result field state is listed twice": lambda c: request(c, "field.read")["result"].append("state"),
+            "adoption: the grace someSeconds is no limit": lambda c: c["adoption"].update(grace="someSeconds"),
+            "adoption: alternative a is there twice": lambda c: twice(c["adoption"]["alternatives"]),
+            "adoption b: check Q is not defined": lambda c: c["adoption"]["alternatives"][1].update(checks=["Q"]),
+            "adoption b: unknown time reference overriddencreatedon": lambda c: c["adoption"]["alternatives"][1].update(
+                savedWithinGraceOf="overriddencreatedon"
+            ),
+            "request row: ayonto_nothing in pluginColumns does not exist": lambda c: c["requestRow"]["pluginColumns"].append(
+                "ayonto_nothing"
+            ),
+            "request row: ayonto_sharestatus in pluginColumns is not a column of request rows": lambda c: c["requestRow"][
+                "pluginColumns"
+            ].append("ayonto_sharestatus"),
+            "request row: ayonto_markdown is listed twice in contentColumns": lambda c: c["requestRow"][
+                "contentColumns"
+            ].append("ayonto_markdown"),
+            "request row: ayonto_kind is set by the control and by the plug-in": lambda c: c["requestRow"][
+                "pluginColumns"
+            ].append("ayonto_kind"),
+            "request row: ayonto_result is emptied, though every request row needs it": lambda c: c["requestRow"][
+                "contentColumns"
+            ].append("ayonto_result"),
+            "request row: the owner column of a user-owned table is ownerid": lambda c: c["requestRow"].update(
+                ownerColumn="createdby"
+            ),
+            "step guard is defined twice": lambda c: twice(c["steps"], message="Update", stage=20),
+            "step guard: unknown stage 30": lambda c: c["steps"][0].update(stage=30),
+            "step guard: unknown mode batch": lambda c: c["steps"][0].update(mode="batch"),
+            "step guard: unknown milestone M0": lambda c: c["steps"][0].update(availableFrom="M0"),
+            "clean-up phase request is defined twice": lambda c: twice(c["cleanup"]["phases"]),
+            "clean-up phase request: unknown action archive": lambda c: c["cleanup"]["phases"][0].update(action="archive"),
+            "clean-up phase request: unknown milestone M9": lambda c: c["cleanup"]["phases"][0].update(availableFrom="M9"),
+            "clean-up: keys that start with d| are swept by two phases": lambda c: c["cleanup"]["phases"][2].update(
+                keyPrefixes=["f", "d"]
+            ),
+        }
+        self.assertEqual("state", self.request("field.read")["result"][0])
+        self.assertEqual(("guard", "a", "request"), (
+            self.contract["steps"][0]["name"],
+            self.contract["adoption"]["alternatives"][0]["name"],
+            self.contract["cleanup"]["phases"][0]["name"],
+        ))
+        for words, slip in slips.items():
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+
+    def test_values_the_sentences_repeat(self) -> None:
+        self.broken["eventId"]["nameFormat"] = "ayonto_text|2|{table}|{recordId}"
+        self.assertReported(document_problems(self.broken, self.document), "the name format of the event id")
+        self.broken = copy.deepcopy(self.contract)
+        self.broken["errors"]["exceptionFormat"] = "AYONTO_ERR|{code}|{detail}"
+        self.assertReported(document_problems(self.broken, self.document), "the prefix of exception messages")
+        longest = f"{longest_key(self.contract)} Zeichen"
+        self.assertIn(longest, self.document)
+        self.assertReported(
+            document_problems(self.contract, self.document.replace(longest, "9 Zeichen")), "the length of the longest key"
+        )
+        self.assertReported(
+            document_problems(self.contract, self.document.replace(str(OPTION_BASE), "100000000")),
+            "the base of the option values",
+        )
+
+    def test_a_document_that_lost_a_check_order(self) -> None:
+        text = self.document.replace("<!-- contract:order draft.commit -->", "")
+        self.assertReported(document_problems(self.contract, text), "contract:order draft.commit is missing")
 
     def test_a_document_with_a_table_the_contract_does_not_know(self) -> None:
         text = self.document + "\n<!-- contract:request draft.discard -->\n| a | b |\n|---|---|\n| c | d |\n"
