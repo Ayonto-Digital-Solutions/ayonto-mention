@@ -406,6 +406,49 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void fifty_hosts_and_fifty_templates_are_the_most()
+        {
+            Assert.Equal(50, TextLimits.AllowedHostsMaxEntries);
+            Assert.Equal(50, TextLimits.TemplatesMaxEntries);
+            Func<int, string> hosts = count =>
+            {
+                var text = new System.Text.StringBuilder("{\"images\":{\"allowedHosts\":[");
+                for (int index = 0; index < count; index++)
+                {
+                    text.Append(index == 0 ? string.Empty : ",").Append("\"h").Append(index).Append(".example.com\"");
+                }
+
+                return text.Append("]}}").ToString();
+            };
+            Func<int, string> templates = count =>
+            {
+                var text = new System.Text.StringBuilder("{\"templates\":[");
+                for (int index = 0; index < count; index++)
+                {
+                    text.Append(index == 0 ? string.Empty : ",")
+                        .Append("{\"id\":\"99999999-9999-4999-8999-")
+                        .Append(index.ToString("x12", System.Globalization.CultureInfo.InvariantCulture))
+                        .Append("\",\"name\":\"Vorlage ").Append(index).Append("\",\"markdown\":\"x\"}");
+                }
+
+                return text.Append("]}").ToString();
+            };
+
+            var world = new TextWorld();
+            world.Send(TextWorld.Admin, world.SaveSettings(hosts(TextLimits.AllowedHostsMaxEntries))).AssertDone();
+            Assert.Equal(50, Read(world, TextWorld.Admin)["settings"]["images"]["allowedHosts"].Items.Count);
+            string before = world.ServiceRows();
+            world.Send(TextWorld.Admin, world.SaveSettings(hosts(TextLimits.AllowedHostsMaxEntries + 1))).AssertRejected(TextErrors.SettingsInvalid);
+            Assert.Equal(before, world.ServiceRows());
+
+            world.Send(TextWorld.Admin, world.SaveSettings(templates(TextLimits.TemplatesMaxEntries))).AssertDone();
+            Assert.Equal(50, Read(world, TextWorld.Admin)["templates"].Items.Count);
+            before = world.ServiceRows();
+            world.Send(TextWorld.Admin, world.SaveSettings(templates(TextLimits.TemplatesMaxEntries + 1))).AssertRejected(TextErrors.SettingsInvalid);
+            Assert.Equal(before, world.ServiceRows());
+        }
+
+        [Fact]
         public void only_the_administration_saves_settings()
         {
             var world = new TextWorld();

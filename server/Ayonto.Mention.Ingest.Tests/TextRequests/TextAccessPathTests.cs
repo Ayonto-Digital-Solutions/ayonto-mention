@@ -222,6 +222,100 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void the_support_of_a_column_is_asked_anew_exactly_where_the_contract_says()
+        {
+            // §6.5: the answer of U is kept five minutes at most. The request kinds that
+            // change a service row because of the host value or of the settings ask anyway.
+            var anew = new HashSet<string>(TestData.Contract["uncachedSupportCheck"].Strings(), StringComparer.Ordinal);
+            Assert.Equal(
+                new[] { "field.read", "draft.commit", "draft.bind", "settings.save", "cleanup.run" },
+                TestData.Contract["uncachedSupportCheck"].Strings());
+
+            var asked = new Dictionary<string, bool>(StringComparer.Ordinal);
+            Func<string, Action<TextWorld>, Func<TextWorld, Guid>, Guid> run = (name, prepare, create) =>
+            {
+                var world = new TextWorld();
+                if (prepare != null)
+                {
+                    prepare(world);
+                }
+
+                // A read of the settings fills the cache.
+                world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead)).AssertDone();
+                Assert.Equal(1, Asked(world));
+
+                Guid id = create(world);
+                asked[name] = Asked(world) > 1;
+                Assert.Equal(RequestStatuses.Done, world.Platform.Row(id).Values.Number(TextColumns.RequestStatus));
+
+                // No retrieve asks anew, whatever the kind.
+                int before = Asked(world);
+                world.Platform.Retrieve(world.Platform.Row(id).OwnerId, id);
+                Assert.Equal(before, Asked(world));
+                return id;
+            };
+
+            run("settings.read", null, w => w.Platform.Create(TextWorld.Caller, w.ColumnRequest(RequestKinds.SettingsRead)));
+            run("field.read", null, w => w.Platform.Create(TextWorld.Caller, w.RecordRequest(RequestKinds.FieldRead)));
+            run("draft.save", null, w => w.Platform.Create(TextWorld.Caller, w.SaveDraft(TextWorld.Markdown, TextWorld.Plain)));
+            run(
+                "draft.commit",
+                w => w.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain),
+                w => w.Platform.Create(TextWorld.Caller, w.Commit()));
+            run(
+                "draft.bind",
+                w => w.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain),
+                w => w.Platform.Create(TextWorld.Caller, w.Bind()));
+            run("settings.save", null, w => w.Platform.Create(TextWorld.Admin, w.SaveSettings("{\"enabled\":true}")));
+            run(
+                "cleanup.run",
+                w => w.FieldState("Fassung", TextWorld.Plain, 3),
+                w => w.Platform.Create(TextWorld.Caller, w.Request(RequestKinds.CleanupRun)));
+
+            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            {
+                string name = kind["name"].AsString();
+                if (kind["availableFrom"].AsString() == "M1")
+                {
+                    Assert.True(asked.ContainsKey(name), "no case for " + name);
+                    Assert.True(anew.Contains(name) == asked[name], name + (asked[name] ? " asks anew" : " uses the cache"));
+                }
+            }
+        }
+
+        private static int Asked(TextWorld world)
+        {
+            int count = 0;
+            foreach (string call in world.Platform.AllCalls)
+            {
+                count += call == U ? 1 : 0;
+            }
+
+            return count;
+        }
+
+        [Fact]
+        public void on_a_table_of_the_organization_the_privilege_decides_whether_the_caller_may_write()
+        {
+            // §6.5, S: the rows of such a table have no owner, so there is no access to ask
+            // for. The Write privilege on the table is the answer.
+            var world = new TextWorld();
+            world.Account.OrganizationOwned = true;
+            world.Send(TextWorld.Caller, world.SaveDraft(TextWorld.Markdown, TextWorld.Plain)).AssertDone();
+            Assert.Contains("rights.privilege " + world.Account.WritePrivilege, world.Platform.AllCalls);
+            Assert.DoesNotContain("rights.access " + TextWorld.Table, world.Platform.AllCalls);
+            world.Send(TextWorld.Caller, world.Commit()).AssertDone();
+            Assert.DoesNotContain("rights.access " + TextWorld.Table, world.Platform.AllCalls);
+
+            // Without the privilege there is no write access, whatever the record says.
+            world.Platform.User(TextWorld.Caller).Privileges.Remove(world.Account.WritePrivilege);
+            string before = world.ServiceRows();
+            world.Send(TextWorld.Caller, world.SaveDraft("*neu*", TextWorld.Plain, 2)).AssertRejected(TextErrors.HostNotWritable);
+            Assert.Equal(before, world.ServiceRows());
+            Assert.DoesNotContain("rights.access " + TextWorld.Table, world.Platform.AllCalls);
+        }
+
+        [Fact]
         public void no_query_goes_without_an_index_or_without_an_upper_limit()
         {
             // Everything this suite of requests asks, taken together.

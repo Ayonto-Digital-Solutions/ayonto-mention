@@ -180,6 +180,57 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Null(later.Row[TextColumns.Markdown]);
         }
 
+        [Theory]
+        [InlineData("no expiry")]
+        [InlineData("another row kind")]
+        [InlineData("a record id that is none")]
+        [InlineData("a table name that is none")]
+        public void a_row_that_only_looks_like_an_answered_request_is_not_answered(string flaw)
+        {
+            // Without the plug-in a role holder stores a row as he sends it, status included.
+            // Each of these rows has everything an answered request has but one thing.
+            var world = new TextWorld();
+            world.FieldState("Fassung", TextWorld.Plain, 3);
+            world.Platform.PluginActive = false;
+            RowValues row = world.RecordRequest(RequestKinds.FieldRead)
+                .Set(TextColumns.RequestStatus, RequestStatuses.Done)
+                .Set(TextColumns.ExpiresOn, world.Now.AddMinutes(5));
+            switch (flaw)
+            {
+                case "no expiry":
+                    row.Set(TextColumns.ExpiresOn, null);
+                    break;
+                case "another row kind":
+                    row.Set(TextColumns.Kind, RowKinds.Draft);
+                    break;
+                case "a record id that is none":
+                    row.Set(TextColumns.RecordId, "KEINE-ID");
+                    break;
+                default:
+                    row.Set(TextColumns.RecordTable, "Account");
+                    break;
+            }
+
+            Guid id = world.Platform.Create(TextWorld.Caller, row);
+            world.Platform.PluginActive = true;
+
+            // The complete one of the same kind is answered, so the flaw is what decides.
+            RowValues complete = world.RecordRequest(RequestKinds.FieldRead)
+                .Set(TextColumns.RequestStatus, RequestStatuses.Done)
+                .Set(TextColumns.ExpiresOn, world.Now.AddMinutes(5));
+            world.Platform.PluginActive = false;
+            Guid completeId = world.Platform.Create(TextWorld.Caller, complete);
+            world.Platform.PluginActive = true;
+            Assert.Equal("current", Again(world, TextWorld.Caller, completeId).Result["state"].AsString());
+
+            TextAnswer answer = Again(world, TextWorld.Caller, id);
+            Assert.Equal(new[] { "rows.query by id top=1" }, world.Platform.LastCalls);
+            Assert.Equal(RequestStatuses.Done, answer.Row.Number(TextColumns.RequestStatus));
+            Assert.Null(answer.ResultText);
+            Assert.Null(answer.Row[TextColumns.Markdown]);
+            Assert.Null(answer.Row[TextColumns.ErrorCode]);
+        }
+
         [Fact]
         public void what_was_rejected_or_stored_at_create_is_not_worked_out_again()
         {

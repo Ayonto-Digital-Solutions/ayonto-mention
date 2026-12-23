@@ -137,6 +137,29 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void a_draft_saved_again_while_its_commit_runs_is_not_deleted_unseen()
+        {
+            // Session one commits: it has read the draft and written the version. Before it
+            // deletes the draft, session two of the same user saves the draft again.
+            var world = new TextWorld();
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, sequence: 1);
+            TextAnswer later = null;
+            Func<bool> ran = Meanwhile(world, "rows.delete draft", () => later = world.Send(TextWorld.Caller, world.SaveDraft("*neuer*", TextWorld.Plain, 2)));
+            FakeRequestError loser = world.Refused(TextWorld.Caller, world.Commit());
+            world.Platform.BeforeCall = null;
+
+            Assert.True(ran());
+            later.AssertDone();
+
+            // The delete checks the row version like every change of a service row (§6.4).
+            Assert.Equal(TextErrors.ConcurrentUpdate, loser.PluginCode);
+            Assert.Null(world.FieldStateRow());
+            FakeRow draft = world.DraftRow(TextWorld.Caller);
+            Assert.Equal("*neuer*", draft.Values.Text(TextColumns.Markdown));
+            Assert.Equal(2, draft.Values.Number(TextColumns.Sequence));
+        }
+
+        [Fact]
         public void a_read_that_catches_up_and_the_commit_of_the_editor_meet_and_one_repeats()
         {
             var world = new TextWorld();

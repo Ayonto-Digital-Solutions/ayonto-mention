@@ -110,6 +110,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Throws<FakeRequestError>(() => world.Platform.Delete(TextWorld.Admin, fieldState.Id));
             Assert.Throws<FakeRequestError>(() => world.Platform.Restore(TextWorld.Admin, fieldState.Id));
 
+            // A retrieve of a row that is no request, by the one who owns it: the result
+            // step runs for it too, and its line names no id.
+            FakeRow planted = world.Platform.AddRow(
+                RowKinds.Draft,
+                TextKeys.Draft(TextWorld.Table, TextWorld.RecordId, TextWorld.Field, TextWorld.Id(TextWorld.Stranger)),
+                TextWorld.Stranger,
+                new RowValues().Set(TextColumns.Markdown, "GEHEIM"));
+            int before = world.Platform.Trace.Count;
+            Assert.Equal("GEHEIM", world.Platform.Retrieve(TextWorld.Stranger, planted.Id).Text(TextColumns.Markdown));
+            Assert.Equal(before + 1, world.Platform.Trace.Count);
+            Assert.DoesNotContain("request=", world.Platform.Trace[before]);
+            Assert.DoesNotContain(TextKeys.IdText(planted.Id), world.Platform.Trace[before]);
+
             Assert.True(world.Platform.Trace.Count > 60, "only " + world.Platform.Trace.Count + " trace lines");
             Assert.True(errors.Count >= 12, "only " + errors.Count + " error texts");
             AssertNoContent(world, errors);

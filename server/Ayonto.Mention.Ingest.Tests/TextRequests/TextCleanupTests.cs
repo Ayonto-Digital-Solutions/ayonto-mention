@@ -394,6 +394,43 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 asked);
         }
 
+        [Fact]
+        public void a_full_page_in_the_last_key_range_of_a_phase_does_not_end_the_phase()
+        {
+            // Exactly as many living usage rows as the phase may look at in a call with four
+            // phases open, and a dead one behind them. A page that is full says nothing
+            // about what lies behind it, also where no further key range follows.
+            var world = new TextWorld();
+            int share = TextLimits.CleanupScanRowsPerCall / 4;
+            for (int index = 0; index < share; index++)
+            {
+                world.Platform.AddRow(
+                    RowKinds.Usage,
+                    "u|" + NumberedId("c0000000", index) + "|20261222",
+                    FakePlatform.SystemUserId,
+                    new RowValues().Set(TextColumns.Size, 10).Set(TextColumns.ExpiresOn, world.Now.AddDays(1)));
+            }
+
+            FakeRow dead = world.Platform.AddRow(
+                RowKinds.Usage,
+                "u|" + NumberedId("c0000001", 0) + "|20261218",
+                FakePlatform.SystemUserId,
+                new RowValues().Set(TextColumns.Size, 10).Set(TextColumns.ExpiresOn, world.Now.AddDays(-2)));
+
+            TestJson first = Run(world);
+            Assert.Equal("running", first["state"].AsString());
+            Assert.Equal(0, first["deleted"].AsInt());
+            Assert.Equal(new[] { "usage" }, Names(State(world)["cursors"]));
+            Assert.Equal("u|" + NumberedId("c0000000", share - 1) + "|20261222", State(world)["cursors"]["usage"].AsString());
+            Assert.NotNull(world.Platform.Row(dead.Id));
+
+            world.Platform.Advance(TimeSpan.FromSeconds(10));
+            TestJson second = Run(world);
+            Assert.Equal("finished", second["state"].AsString());
+            Assert.Equal(1, second["deleted"].AsInt());
+            Assert.Null(world.Platform.Row(dead.Id));
+        }
+
         // ---- versions --------------------------------------------------------------------------
 
         [Fact]
@@ -483,6 +520,41 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(0, again["emptied"].AsInt());
             Assert.DoesNotContain("metadata.query oldtable|body", world.Platform.LastCalls);
             Assert.Equal(4, world.Platform.Row(gone[0].Id).Values.Number(TextColumns.Version));
+        }
+
+        [Fact]
+        public void versions_are_emptied_within_the_share_of_changes_of_their_phase()
+        {
+            // More versions of a table that is gone than one phase of four may change in a
+            // call. They cost no look at a host table, and still not one more is emptied.
+            var world = new TextWorld();
+            int share = TextLimits.CleanupRowsPerCall / 4;
+            for (int index = 0; index < share + 10; index++)
+            {
+                string record = NumberedId("c5000000", index);
+                world.Platform.AddRow(
+                    RowKinds.Fieldstate,
+                    TextKeys.FieldState("oldtable", record, "body"),
+                    FakePlatform.SystemUserId,
+                    new RowValues()
+                        .Set(TextColumns.RecordTable, "oldtable")
+                        .Set(TextColumns.RecordId, record)
+                        .Set(TextColumns.SourceField, "body")
+                        .Set(TextColumns.Markdown, "**bleibt** nicht")
+                        .Set(TextColumns.PlainHash, PlainText.Hash("bleibt nicht"))
+                        .Set(TextColumns.Version, 1));
+            }
+
+            TestJson first = Run(world);
+            Assert.Equal("running", first["state"].AsString());
+            Assert.Equal(share, first["emptied"].AsInt());
+            Assert.Equal(0, first["deleted"].AsInt());
+            Assert.Equal(new[] { "stale" }, Names(State(world)["cursors"]));
+
+            world.Platform.Advance(TimeSpan.FromSeconds(10));
+            TestJson second = Run(world);
+            Assert.Equal("finished", second["state"].AsString());
+            Assert.Equal(10, second["emptied"].AsInt());
         }
 
         [Fact]

@@ -306,6 +306,49 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void a_planted_field_state_of_the_same_text_does_not_keep_a_read_from_catching_up()
+        {
+            // The planted row claims to be a version of exactly the text in the field. For
+            // the read at create it is absent like for everything else: the draft of the
+            // editor is adopted, and the planted row is replaced by the genuine one.
+            var world = new TextWorld();
+            FakeRow planted = world.FieldState("untergeschoben", TextWorld.Plain, 9, owner: TextWorld.Stranger);
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            answer.AssertDone();
+            Assert.Equal("current", answer.Result["state"].AsString());
+            Assert.Equal(1, answer.Result["version"].AsInt());
+            Assert.Equal(TextWorld.Markdown, answer.Row[TextColumns.Markdown]);
+            Assert.Null(world.Platform.Row(planted.Id));
+            FakeRow state = world.FieldStateRow();
+            Assert.Equal(FakePlatform.SystemUserId, state.OwnerId);
+            Assert.Equal(FakePlatform.SystemUserId, state.CreatedBy);
+            Assert.Null(world.DraftRow(TextWorld.Caller));
+        }
+
+        [Fact]
+        public void a_planted_draft_at_the_record_is_left_alone_when_a_bind_adopts()
+        {
+            // An adopting bind writes nothing under the key of the draft at the record, so a
+            // planted row there is neither read nor removed by it: a request deletes nothing
+            // on the side (§8). The clean-up removes it.
+            var world = new TextWorld();
+            FakeRow planted = world.Draft(TextWorld.Caller, "untergeschoben", TextWorld.Plain, owner: TextWorld.Caller);
+            world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Bind());
+            answer.AssertDone();
+            Assert.True(answer.Result["committed"].AsBool());
+            Assert.Equal(TextWorld.Markdown, world.FieldStateRow().Values.Text(TextColumns.Markdown));
+            Assert.Null(world.UnboundDraftRow(TextWorld.Caller));
+            FakeRow still = world.Platform.Row(planted.Id);
+            Assert.NotNull(still);
+            Assert.Equal("untergeschoben", still.Values.Text(TextColumns.Markdown));
+            Assert.Equal(TextWorld.Caller, still.OwnerId);
+        }
+
+        [Fact]
         public void a_row_changed_to_look_like_the_plug_ins_own_stays_planted()
         {
             // Owner SYSTEM alone is not enough: the creator has to be SYSTEM as well. A row

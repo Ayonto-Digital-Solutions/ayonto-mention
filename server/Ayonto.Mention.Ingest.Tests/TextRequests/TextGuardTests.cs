@@ -358,6 +358,37 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return all;
         }
 
+        [Theory]
+        [InlineData("a", true)]
+        [InlineData("account", true)]
+        [InlineData("new_table9", true)]
+        [InlineData("z9_", true)]
+        [InlineData("9table", false)]
+        [InlineData("_table", false)]
+        [InlineData("Account", false)]
+        [InlineData("acc ount", false)]
+        [InlineData("acc-ount", false)]
+        [InlineData("acc|ount", false)]
+        [InlineData("konto\u00e4", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void a_logical_name_is_lower_case_and_begins_with_a_letter(string name, bool valid)
+        {
+            // The form of the contract (§3): ^[a-z][a-z0-9_]{0,127}$
+            Assert.Equal(valid, TextKeys.IsName(name));
+            Assert.Equal(valid, name != null && System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z][a-z0-9_]{0,127}$"));
+        }
+
+        [Fact]
+        public void a_logical_name_has_128_characters_at_most()
+        {
+            Assert.Equal(128, TextKeys.NameMaxLength);
+            Assert.Equal(TextKeys.NameMaxLength, Contract.Column(TextColumns.RecordTable).MaxLength.Value);
+            Assert.Equal(TextKeys.NameMaxLength, Contract.Column(TextColumns.SourceField).MaxLength.Value);
+            Assert.True(TextKeys.IsName("a" + new string('b', TextKeys.NameMaxLength - 1)));
+            Assert.False(TextKeys.IsName("a" + new string('b', TextKeys.NameMaxLength)));
+        }
+
         [Fact]
         public void the_largest_directory_the_contract_allows_passes_the_guard()
         {

@@ -151,6 +151,24 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void alternative_c_does_not_hold_for_somebody_who_did_not_create_the_record()
+        {
+            // Everything of (c) but one thing: no version yet, a draft from the first two
+            // minutes of the record, and an editor who did not create it.
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Caller, true, false, true);
+            DateTime created = world.Now.AddMinutes(-30);
+            world.Record.CreatedBy = TextWorld.Other;
+            world.Record.CreatedOn = created;
+            world.SaveHost(TextWorld.Plain, TextWorld.Other, created.AddMinutes(5));
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: created.AddSeconds(10), expiresOn: world.Now.AddHours(1));
+
+            world.Send(TextWorld.Caller, world.Commit()).AssertRejected(TextErrors.CommitDenied);
+            Assert.Null(world.FieldStateRow());
+            Assert.NotNull(world.DraftRow(TextWorld.Caller));
+        }
+
+        [Fact]
         public void condition_three_the_later_of_two_editors_of_one_text_loses_and_learns_it()
         {
             var world = new TextWorld();
@@ -334,6 +352,27 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(saved, bound.Values.Time(TextColumns.SavedOn));
             Assert.Equal(expires, bound.Values.Time(TextColumns.ExpiresOn));
             Assert.Equal(FakePlatform.SystemUserId, bound.OwnerId);
+        }
+
+        [Fact]
+        public void bind_a_draft_based_on_no_version_is_not_adopted_over_a_version_of_the_same_text()
+        {
+            // Somebody already made a version of exactly this text. The draft of the new
+            // record is based on none, so condition three fails: bound, and not adopted.
+            var world = new TextWorld();
+            world.FieldState("Fassung 2", TextWorld.Plain, 2);
+            world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Bind());
+            answer.AssertDone();
+            Assert.True(answer.Result["bound"].AsBool());
+            Assert.False(answer.Result["committed"].AsBool());
+            Assert.Equal(0, answer.Result["version"].AsInt());
+            FakeRow state = world.FieldStateRow();
+            Assert.Equal("Fassung 2", state.Values.Text(TextColumns.Markdown));
+            Assert.Equal(2, state.Values.Number(TextColumns.Version));
+            Assert.Null(world.UnboundDraftRow(TextWorld.Caller));
+            Assert.Equal(TextWorld.Markdown, world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
         }
 
         [Fact]
