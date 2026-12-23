@@ -172,6 +172,29 @@ to know before the table is used.
   later it is dead and the next clean-up empties it. If nobody reads the field,
   the copy stays. A deletion run that has to be sure sends `field.read` for every
   record it changed and `cleanup.run` at the end (contract §8.1).
+- **Protecting a column later.** A column that gets column security after it
+  was taken in no longer qualifies. Every request for it is refused from then
+  on, and nobody sees Markdown. The Markdown copies of its text still lie in
+  `ayonto_text` until the next clean-up run empties them, and until then
+  everybody who reads the whole table reads them. The control asks for a run
+  only when the last one began more than 24 hours ago, and only when somebody
+  opens a form with it. Sent by hand, `cleanup.run` starts a run as soon as the
+  last one began at least 60 minutes ago. After protecting a column, send
+  `cleanup.run` until the answer is `finished`, or check that a run has gone
+  through since: `settings.read` then reports a `lastRunOn` later than the
+  change and `due` as false (contract §8.1).
+- **Clean-up that does not get through.** If the last finished run is older than
+  seven days, the administration is told so (`overdue`). Dead rows then pile up:
+  expired requests, expired drafts, stale copies.
+- **Reassigning the records of somebody who leaves.** The plug-in refuses every
+  change to a row that is not its own, assigning included. Request rows the
+  person left behind can stop "reassign records". They are dead ten minutes
+  after they were created: delete the dead rows of that user first, then
+  reassign (contract §6.4).
+- **Who gets past the plug-in.** Whoever holds `prvBypassCustomBusinessLogic` or
+  the older `prvBypassCustomPlugins` can write rows without any step of the
+  plug-in running. Which roles of the environment hold them is a point of the
+  checklist (7.14). Give neither privilege to another role.
 - **Formatting leaves the host record alone.** Bold or italic does not change
   the plain text, so the form saves nothing: no `modifiedon`, no audit entry on
   the host record, no flow. Who formatted last is in the field state only.

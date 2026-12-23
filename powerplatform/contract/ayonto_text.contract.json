@@ -601,7 +601,7 @@
       "owner": "system",
       "keyFormats": [
         "d|{table}|{recordId}|{field}|{userId}",
-        "dn|{table}|{draftId}|{field}|{userId}"
+        "dn|{userId}|{table}|{draftId}|{field}"
       ],
       "required": [
         "ayonto_recordtable",
@@ -762,6 +762,15 @@
           "sequence"
         ]
       }
+    },
+    "limit": {
+      "name": "openRequestsPerUser",
+      "code": "LIMIT_REQUESTS",
+      "countedIn": [
+        "guard",
+        "processing"
+      ],
+      "counted": "ownedByCallerNotExpired"
     }
   },
   "plugin": {
@@ -824,20 +833,20 @@
     {
       "code": "E",
       "name": "enabled",
-      "description": "A settings row for the host table and column exists and has enabled set to true.",
-      "procedure": "Query for the settings row by its key, as SYSTEM. No row: not met."
+      "description": "A settings row for the host table and column exists, is the plug-in's own (owned and created by SYSTEM) and has enabled set to true.",
+      "procedure": "Query for the settings row by its key, as SYSTEM. No row, or a planted one: not met."
     },
     {
       "code": "U",
       "name": "supported",
-      "description": "The host table is a standard table and the host column is a plain text column without column security.",
-      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met. Kept for at most metadataCacheMinutes; asked without the cache by every request kind in uncachedSupportCheck, which change a service row because of the host value or the settings."
+      "description": "The host table is a standard table that has the columns createdby, createdon, modifiedby and modifiedon, and the host column is a plain text column without column security.",
+      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met; a table that does not exist gives an empty result, not an error. Kept for at most metadataCacheMinutes; asked without the cache by every request kind in uncachedSupportCheck, which change a service row because of the host value or the settings. Because of U the query of L cannot fail for a column that is missing."
     },
     {
       "code": "L",
       "name": "read row",
       "description": "The caller can read the host record.",
-      "procedure": "Privilege query for the caller, as SYSTEM: Read on the host table. Without it: not met, and nothing is queried. Then a query on the primary key with the caller's identity, which also reads the host column. No row: not met. Never a retrieve."
+      "procedure": "Privilege query for the caller, as SYSTEM: Read on the host table. Without it: not met, and nothing is queried. Then a query on the primary key with the caller's identity, which reads the host column and createdby, createdon, modifiedby and modifiedon. No row: not met. Never a retrieve."
     },
     {
       "code": "S",
@@ -905,7 +914,7 @@
     },
     {
       "name": "draftsWithinLimit",
-      "description": "The draft exists already, or the caller has fewer than unboundDraftsPerUser drafts for unsaved records."
+      "description": "The draft exists already, or the caller has fewer than unboundDraftsPerUser drafts for unsaved records that are not expired."
     },
     {
       "name": "dailyBytesWithinLimit",
@@ -1072,8 +1081,145 @@
     "settings.save",
     "cleanup.run"
   ],
+  "searches": [
+    {
+      "name": "draftsOfField",
+      "usedBy": [
+        "field.read"
+      ],
+      "path": "keyPrefix",
+      "prefix": "d|{table}|{recordId}|{field}|",
+      "filters": [
+        "genuine",
+        "plainHash",
+        "notExpired"
+      ],
+      "order": "savedOnDescending",
+      "most": "adoptionCandidates"
+    },
+    {
+      "name": "unboundDraftsOfCreator",
+      "usedBy": [
+        "field.read"
+      ],
+      "path": "keyPrefix",
+      "prefix": "dn|{userId}|{table}|",
+      "filters": [
+        "genuine",
+        "field",
+        "plainHash",
+        "notExpired"
+      ],
+      "order": "none",
+      "most": 2
+    },
+    {
+      "name": "unboundDraftsOfCaller",
+      "usedBy": [
+        "draft.save"
+      ],
+      "path": "keyPrefix",
+      "prefix": "dn|{userId}|",
+      "filters": [
+        "genuine",
+        "notExpired"
+      ],
+      "order": "none",
+      "most": "unboundDraftsPerUser"
+    },
+    {
+      "name": "openRequestsOfCaller",
+      "usedBy": [
+        "guard",
+        "processing"
+      ],
+      "path": "owner",
+      "prefix": null,
+      "filters": [
+        "kindRequest",
+        "notExpired"
+      ],
+      "order": "none",
+      "most": "openRequestsPerUser"
+    }
+  ],
+  "fieldStateRank": [
+    {
+      "when": "plainTooLong",
+      "state": "oversize"
+    },
+    {
+      "when": "noFieldState",
+      "state": "none"
+    },
+    {
+      "when": "matches",
+      "state": "current"
+    },
+    {
+      "when": "emptyFieldState",
+      "state": "none"
+    },
+    {
+      "when": "staleTooLong",
+      "state": "none"
+    },
+    {
+      "when": "otherwise",
+      "state": "stale"
+    }
+  ],
   "cleanup": {
     "lockKey": "x|cleanup",
+    "protocol": [
+      "readUnlocked",
+      "lock",
+      "readState",
+      "work",
+      "writeState"
+    ],
+    "state": [
+      {
+        "name": "runStartedOn",
+        "type": "datetime",
+        "nullable": true,
+        "description": "Start of the run that is open, or of the last one. Null: there has been no run yet."
+      },
+      {
+        "name": "runOpen",
+        "type": "boolean",
+        "nullable": false,
+        "description": "Whether a run is open."
+      },
+      {
+        "name": "cursors",
+        "type": "object",
+        "nullable": false,
+        "description": "For every phase the open run has not finished: the last key it handled, or an empty string. Empty when no run is open."
+      },
+      {
+        "name": "lastCallOn",
+        "type": "datetime",
+        "nullable": true,
+        "description": "Start of the last call that did work."
+      },
+      {
+        "name": "lastFinishedOn",
+        "type": "datetime",
+        "nullable": true,
+        "description": "When the last run went through all of its phases. Null: no run has finished yet."
+      }
+    ],
+    "reported": {
+      "all": [
+        "lastRunOn",
+        "due"
+      ],
+      "admin": [
+        "overdue"
+      ]
+    },
+    "quota": "equalShare",
     "phases": [
       {
         "name": "request",
@@ -1081,7 +1227,11 @@
           "r"
         ],
         "action": "delete",
-        "availableFrom": "M1"
+        "availableFrom": "M1",
+        "when": [
+          "expired",
+          "noExpiryAndOld"
+        ]
       },
       {
         "name": "draft",
@@ -1090,7 +1240,11 @@
           "dn"
         ],
         "action": "delete",
-        "availableFrom": "M1"
+        "availableFrom": "M1",
+        "when": [
+          "expired",
+          "planted"
+        ]
       },
       {
         "name": "stale",
@@ -1098,7 +1252,12 @@
           "f"
         ],
         "action": "empty",
-        "availableFrom": "M1"
+        "availableFrom": "M1",
+        "when": [
+          "columnNotSupported",
+          "staleTooLong",
+          "planted"
+        ]
       },
       {
         "name": "usage",
@@ -1106,7 +1265,11 @@
           "u"
         ],
         "action": "delete",
-        "availableFrom": "M1"
+        "availableFrom": "M1",
+        "when": [
+          "expired",
+          "planted"
+        ]
       }
     ]
   },
@@ -2010,6 +2173,15 @@
     "exceptionFormat": "AYONTO_TEXT|{code}|{detail}",
     "codePattern": "AYONTO_TEXT\\|([A-Z][A-Z0-9_]*)\\|",
     "detail": "description",
+    "guardOrder": [
+      "KEY_INDEX_INACTIVE",
+      "PROTOCOL_CALLER",
+      "PROTOCOL_VERSION",
+      "PROTOCOL_KIND",
+      "PROTOCOL_FIELDS",
+      "PROTOCOL_OWNER",
+      "LIMIT_REQUESTS"
+    ],
     "guard": [
       {
         "code": "KEY_INDEX_INACTIVE",
@@ -2383,6 +2555,30 @@
       "value": 5,
       "unit": "calls",
       "description": "Most cleanup.run requests a control sends one after the other."
+    },
+    {
+      "name": "cleanupCallGapSeconds",
+      "value": 10,
+      "unit": "seconds",
+      "description": "Shortest time between the starts of two cleanup.run calls that do work. A call that comes sooner is skipped; the control waits this long before its next."
+    },
+    {
+      "name": "cleanupOverdueDays",
+      "value": 7,
+      "unit": "days",
+      "description": "Age of the last finished clean-up run from which settings.read tells the administration that it is overdue."
+    },
+    {
+      "name": "adoptionCandidates",
+      "value": 10,
+      "unit": "rows",
+      "description": "Most drafts of one field the late adoption looks at."
+    },
+    {
+      "name": "settingsMaxLength",
+      "value": 1000000,
+      "unit": "characters",
+      "description": "Longest settings object, complete with defaults, as JSON."
     },
     {
       "name": "templatesMaxEntries",

@@ -59,6 +59,49 @@ NEVER_RETRIED = ["cleanup.run"]
 #: each of them changes a service row because of the host value or the settings.
 UNCACHED_SUPPORT_CHECK = ["field.read", "draft.commit", "draft.bind", "settings.save", "cleanup.run"]
 
+#: What one clean-up call does, in this order. The write of the second step is
+#: the lock, and it is not the first step: a write to a row that is not there fails.
+CLEANUP_PROTOCOL = ["readUnlocked", "lock", "readState", "work", "writeState"]
+
+#: What the lock row keeps between two calls.
+CLEANUP_STATE = ["runStartedOn", "runOpen", "cursors", "lastCallOn", "lastFinishedOn"]
+
+#: The reasons a clean-up phase acts on a row.
+CLEANUP_WHEN = ("expired", "noExpiryAndOld", "planted", "columnNotSupported", "staleTooLong")
+
+#: The order the guard looks in. The first violation decides the code.
+GUARD_ORDER = [
+    "KEY_INDEX_INACTIVE",
+    "PROTOCOL_CALLER",
+    "PROTOCOL_VERSION",
+    "PROTOCOL_KIND",
+    "PROTOCOL_FIELDS",
+    "PROTOCOL_OWNER",
+    "LIMIT_REQUESTS",
+]
+
+#: The searches that do not know the whole key, and how many rows each looks at.
+#: Every one runs inside a request, so every one has an access path and an end.
+SEARCHES = {
+    "draftsOfField": "adoptionCandidates",
+    "unboundDraftsOfCreator": 2,
+    "unboundDraftsOfCaller": "unboundDraftsPerUser",
+    "openRequestsOfCaller": "openRequestsPerUser",
+}
+
+#: Which state field.read reports. The first line that applies decides.
+FIELD_STATE_RANK = [
+    ("plainTooLong", "oversize"),
+    ("noFieldState", "none"),
+    ("matches", "current"),
+    ("emptyFieldState", "none"),
+    ("staleTooLong", "none"),
+    ("otherwise", "stale"),
+]
+
+#: The columns the adoption rule reads from a host record. A host table has to have them.
+HOST_SYSTEM_COLUMNS = ("createdby", "createdon", "modifiedby", "modifiedon")
+
 #: The two steps before hashing, in their order. Stated here as well as in the
 #: contract: they are the plain text core's to decide, and a contract that
 #: listed other steps would be describing a hash nobody computes. There is no
@@ -164,6 +207,10 @@ LIMITS_IN_PROSE = (
     ("dailyBytesPerUser", "höchstens {} Bytes je Benutzer und Tag", "how much one user may store in a day"),
     ("imageMaxBytes", "je Bild sind {} Bytes", "the largest image"),
     ("callTimeoutSeconds", "höchstens {} s", "how long the control waits for one call"),
+    ("cleanupCallGapSeconds", "wartet es {} s", "how long the control waits between two clean-up calls"),
+    ("cleanupOverdueDays", "beendete Lauf älter als {} Tage", "when a clean-up run is overdue"),
+    ("adoptionCandidates", "höchstens die {} zuletzt gespeicherten", "how many drafts the late adoption looks at"),
+    ("settingsMaxLength", "länger als {} Zeichen", "the longest settings"),
 )
 
 #: The requests whose result is worked out when the row is retrieved and never
@@ -656,6 +703,124 @@ def internal_problems(contract: dict) -> list[str]:
     if contract["errors"].get("detail") != "description":
         say("errors: the detail of an exception is the description of its code, and nothing that varies")
 
+    # The clean-up: its lock, its state, its shares.
+    if cleanup.get("protocol") != CLEANUP_PROTOCOL:
+        say(f"clean-up: one call goes through {CLEANUP_PROTOCOL}, in this order")
+    state = cleanup.get("state") or []
+    if [field.get("name") for field in state] != CLEANUP_STATE:
+        say(f"clean-up: the state in the lock row has the fields {CLEANUP_STATE}")
+    for field in state:
+        if field.get("type") not in ("datetime", "boolean", "object"):
+            say(f"clean-up state {field.get('name')}: unknown type {field.get('type')}")
+        if field.get("nullable") != (field.get("type") == "datetime"):
+            say(f"clean-up state {field.get('name')}: a time may be missing, nothing else may")
+    if cleanup.get("reported") != {"all": ["lastRunOn", "due"], "admin": ["overdue"]}:
+        say("clean-up: everybody is told lastRunOn and due, the administration also overdue")
+    if cleanup.get("quota") != "equalShare":
+        say("clean-up: every phase gets the same share of a call, so that none starves the others")
+    owner_of_prefix = {
+        key_format.split("|")[0]: kind["owner"] for kind in contract["rowKinds"] for key_format in kind["keyFormats"]
+    }
+    for phase in cleanup["phases"]:
+        when = phase.get("when") or []
+        if not when:
+            say(f"clean-up phase {phase['name']}: it does not say when it acts")
+        for word in when:
+            if word not in CLEANUP_WHEN:
+                say(f"clean-up phase {phase['name']}: unknown reason {word}")
+        service = all(owner_of_prefix.get(prefix) == "system" for prefix in phase["keyPrefixes"])
+        if ("planted" in when) != service:
+            say(f"clean-up phase {phase['name']}: planted rows go where service rows live, and only there")
+        if phase["action"] == "delete" and "expired" not in when:
+            say(f"clean-up phase {phase['name']}: it deletes, so it deletes what is dead")
+        if phase["action"] == "empty" and not {"columnNotSupported", "staleTooLong"} <= set(when):
+            say(
+                f"clean-up phase {phase['name']}: a version is emptied at once when its column is no longer "
+                "supported, and when it was stale too long"
+            )
+    if not 0 < limit_values.get("cleanupCallGapSeconds", 0) < limit_values.get("cleanupIntervalMinutes", 0) * 60:
+        say("clean-up: the gap between two calls has to be shorter than the interval between two runs")
+    if limit_values.get("cleanupOverdueDays", 0) * 24 <= limit_values.get("cleanupDueHours", 0):
+        say("clean-up: a run is overdue later than it is due")
+    if limit_values.get("cleanupRowsPerCall", 0) < len(cleanup["phases"]):
+        say("clean-up: one call has to be able to remove a row in every phase")
+
+    # The limit on open requests, counted twice.
+    exception_codes = [error["code"] for error in contract["errors"]["guard"]]
+    open_limit = row.get("limit") or {}
+    if open_limit.get("name") not in limit_values:
+        say(f"request row: {open_limit.get('name')} is no limit")
+    if open_limit.get("code") not in exception_codes:
+        say("request row: too many open requests end the request as an exception, so that no row is left")
+    if open_limit.get("countedIn") != ["guard", "processing"]:
+        say("request row: open requests are counted by the guard and once more by the processing")
+    if open_limit.get("counted") != "ownedByCallerNotExpired":
+        say("request row: what counts are the rows the caller owns that are not expired")
+
+    # The order the guard looks in.
+    guard_order = contract["errors"].get("guardOrder") or []
+    if guard_order != GUARD_ORDER:
+        say(f"errors: the guard looks in this order: {GUARD_ORDER}")
+    for code in guard_order:
+        if code not in exception_codes:
+            say(f"errors: {code} is in the guard's order, but is no code of an exception")
+
+    # The searches that do not know the whole key.
+    searches = contract.get("searches") or []
+    if [search.get("name") for search in searches] != list(SEARCHES):
+        say(f"searches: the searches without the whole key are {list(SEARCHES)}")
+    key_formats = [key_format for kind in contract["rowKinds"] for key_format in kind["keyFormats"]]
+    askers = [request["name"] for request in contract["requestKinds"]] + [step["name"] for step in contract["steps"]]
+    for search in searches:
+        name = search.get("name")
+        filters = search.get("filters") or []
+        if search.get("path") == "keyPrefix":
+            if not any(key_format.startswith(search.get("prefix") or "?") for key_format in key_formats):
+                say(f"search {name}: no key begins with {search.get('prefix')}")
+            if "genuine" not in filters:
+                say(f"search {name}: it has to leave planted rows out in the query itself")
+        elif search.get("path") == "owner":
+            if search.get("prefix") is not None:
+                say(f"search {name}: a search by owner has no beginning of a key")
+        else:
+            say(f"search {name}: unknown access path {search.get('path')}")
+        if "notExpired" not in filters:
+            say(f"search {name}: a dead row is no hit")
+        most = search.get("most")
+        if most not in limit_values and not (isinstance(most, int) and not isinstance(most, bool) and most > 0):
+            say(f"search {name}: {most} is neither a limit nor a number of rows")
+        if name in SEARCHES and most != SEARCHES[name]:
+            say(f"search {name}: it looks at {SEARCHES[name]} rows at most")
+        for asker in search.get("usedBy") or ["nobody"]:
+            if asker not in askers:
+                say(f"search {name}: {asker} is neither a request kind nor a step")
+
+    # Which state a reading reports.
+    rank = [(entry.get("when"), entry.get("state")) for entry in contract.get("fieldStateRank") or []]
+    if rank != FIELD_STATE_RANK:
+        say(f"field states: the first of {FIELD_STATE_RANK} that applies decides")
+    read_cases = next(
+        (request.get("resultCases", []) for request in contract["requestKinds"] if request["name"] == "field.read"), []
+    )
+    if {state for _, state in rank} != {case["when"].get("state") for case in read_cases}:
+        say("field states: the rank and the cases of field.read name different states")
+
+    # What the checks rely on.
+    described = {check["code"]: check for check in contract["checks"]}
+    if "SYSTEM" not in described.get("E", {}).get("description", ""):
+        say("check E: only a settings row that is the plug-in's own enables a column")
+    for column in HOST_SYSTEM_COLUMNS:
+        if column not in described.get("U", {}).get("description", "") or column not in described.get("L", {}).get(
+            "procedure", ""
+        ):
+            say(f"checks U and L: a host table has to have {column}, because the query of L reads it")
+
+    # Two limits that keep a request short.
+    if not 0 < limit_values.get("settingsMaxLength", 0) < limit_values.get("jsonMaxLength", 0):
+        say("limits: the settings have to fit into a result, which also carries what is no setting")
+    if limit_values.get("adoptionCandidates", 0) < 1:
+        say("limits: the late adoption has to look at one draft at least")
+
     # Errors.
     all_codes = [error["code"] for error in contract["errors"]["guard"]] + rejection_codes
     for code in duplicates(all_codes):
@@ -964,10 +1129,58 @@ def document_problems(contract: dict, text: str) -> list[str]:
     compare(
         "cleanup phases",
         [
-            [phase["name"], phase["keyPrefixes"], ACTION_WORDS.get(phase["action"], phase["action"]), phase["availableFrom"]]
+            [
+                phase["name"],
+                phase["keyPrefixes"],
+                ACTION_WORDS.get(phase["action"], phase["action"]),
+                phase["availableFrom"],
+                phase.get("when") or [],
+            ]
             for phase in contract["cleanup"]["phases"]
         ],
-        lambda row: [first_code(row[1]), code_spans(row[2]), row[3], row[4]],
+        lambda row: [first_code(row[1]), code_spans(row[2]), row[3], row[4], code_spans(row[5])],
+    )
+    compare(
+        "cleanup protocol",
+        [[step] for step in contract["cleanup"].get("protocol") or []],
+        lambda row: [first_code(row[2])],
+    )
+    compare(
+        "cleanup state",
+        [[field["name"], shown(field["nullable"])] for field in contract["cleanup"].get("state") or []],
+        lambda row: [first_code(row[0]), row[2]],
+    )
+    compare(
+        "guardorder",
+        [[code] for code in contract["errors"].get("guardOrder") or []],
+        lambda row: [first_code(row[2])],
+    )
+    compare(
+        "searches",
+        [
+            [
+                search["name"],
+                search["usedBy"],
+                [search["path"]] + ([search["prefix"]] if search["prefix"] else []),
+                search["filters"],
+                search["order"],
+                str(search["most"]),
+            ]
+            for search in contract.get("searches") or []
+        ],
+        lambda row: [
+            first_code(row[0]),
+            code_spans(row[1]),
+            code_spans(row[2]),
+            code_spans(row[3]),
+            first_code(row[4]),
+            first_code(row[5]),
+        ],
+    )
+    compare(
+        "fieldstaterank",
+        [[entry["when"], entry["state"]] for entry in contract.get("fieldStateRank") or []],
+        lambda row: [first_code(row[2]), first_code(row[3])],
     )
 
     def listed(marker: str, expected: list[str]) -> None:
@@ -999,6 +1212,8 @@ def document_problems(contract: dict, text: str) -> list[str]:
         ("requestrow result", contract["requestRow"].get("storedResult") or {}),
         ("clock", contract.get("clock") or {}),
         ("client", contract.get("client") or {}),
+        ("requestrow limit", contract["requestRow"].get("limit") or {}),
+        ("cleanup reported", contract["cleanup"].get("reported") or {}),
     ):
         compare(marker, flat(facts), lambda row: [first_code(row[0]), code_spans(row[1])])
     compare(
@@ -1099,6 +1314,7 @@ def document_problems(contract: dict, text: str) -> list[str]:
         (f"`{contract['errors'].get('codePattern')}`", "the pattern that finds the code in an exception"),
         (f"{longest_key(contract)} Zeichen", "the length of the longest key"),
         (str(OPTION_BASE), "the base of the option values"),
+        ("ohne `templates`", "that the administration gets its settings without the templates"),
     ):
         if value not in text:
             problems.append(f"document: {what} ({value}) is not stated")
@@ -1495,6 +1711,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "dailyBytesPerUser",
                 "imageMaxBytes",
                 "callTimeoutSeconds",
+                "cleanupCallGapSeconds",
+                "cleanupOverdueDays",
+                "adoptionCandidates",
+                "settingsMaxLength",
             ],
             [name for name, _, _ in LIMITS_IN_PROSE],
         )
@@ -1894,10 +2114,164 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 slip(broken)
                 self.assertReported(internal_problems(broken), words)
 
+    def test_every_slip_in_the_clean_up_the_searches_and_the_guard_s_order(self) -> None:
+        """One broken contract per rule that came with the second part of the review."""
+
+        def limit(contract: dict, name: str, value) -> None:
+            next(entry for entry in contract["limits"] if entry["name"] == name)["value"] = value
+
+        def phase(contract: dict, name: str) -> dict:
+            return next(entry for entry in contract["cleanup"]["phases"] if entry["name"] == name)
+
+        def search(contract: dict, name: str) -> dict:
+            return next(entry for entry in contract["searches"] if entry["name"] == name)
+
+        def check(contract: dict, code: str) -> dict:
+            return next(entry for entry in contract["checks"] if entry["code"] == code)
+
+        slips = {
+            # The lock comes second: a write to a row that is not there fails.
+            "clean-up: one call goes through": lambda c: c["cleanup"].update(
+                protocol=["lock", "readState", "work", "writeState"]
+            ),
+            "clean-up: the state in the lock row has the fields": lambda c: c["cleanup"]["state"].pop(),
+            "clean-up state cursors: unknown type list": lambda c: c["cleanup"]["state"][2].update(type="list"),
+            "clean-up state runOpen: a time may be missing, nothing else may": lambda c: c["cleanup"]["state"][1].update(
+                nullable=True
+            ),
+            "everybody is told lastRunOn and due, the administration also overdue": lambda c: c["cleanup"][
+                "reported"
+            ].update(all=["lastRunOn", "due", "overdue"], admin=[]),
+            "so that none starves the others": lambda c: c["cleanup"].update(quota="inOrder"),
+            "clean-up phase usage: it does not say when it acts": lambda c: phase(c, "usage").update(when=[]),
+            "clean-up phase draft: unknown reason old": lambda c: phase(c, "draft")["when"].append("old"),
+            "clean-up phase request: planted rows go where service rows live": lambda c: phase(c, "request")["when"].append(
+                "planted"
+            ),
+            "clean-up phase draft: planted rows go where service rows live": lambda c: phase(c, "draft")["when"].remove(
+                "planted"
+            ),
+            "clean-up phase request: it deletes, so it deletes what is dead": lambda c: phase(c, "request").update(
+                when=["noExpiryAndOld"]
+            ),
+            # A column that was protected later is marked stale by nobody any more.
+            "clean-up phase stale: a version is emptied at once when its column is no longer supported": lambda c: phase(
+                c, "stale"
+            )["when"].remove("columnNotSupported"),
+            "the gap between two calls has to be shorter than the interval between two runs": lambda c: limit(
+                c, "cleanupCallGapSeconds", 3600
+            ),
+            "a run is overdue later than it is due": lambda c: limit(c, "cleanupOverdueDays", 1),
+            "one call has to be able to remove a row in every phase": lambda c: limit(c, "cleanupRowsPerCall", 3),
+            "request row: requestsPerUser is no limit": lambda c: c["requestRow"]["limit"].update(name="requestsPerUser"),
+            "too many open requests end the request as an exception": lambda c: c["requestRow"]["limit"].update(
+                code="LIMIT_DRAFTS"
+            ),
+            # One call with many rows: the guard does not see the rows of its own call.
+            "counted by the guard and once more by the processing": lambda c: c["requestRow"]["limit"].update(
+                countedIn=["guard"]
+            ),
+            "what counts are the rows the caller owns that are not expired": lambda c: c["requestRow"]["limit"].update(
+                counted="ownedByCaller"
+            ),
+            "errors: the guard looks in this order": lambda c: c["errors"]["guardOrder"].reverse(),
+            "HOST_NOT_READABLE is in the guard's order, but is no code of an exception": lambda c: c["errors"][
+                "guardOrder"
+            ].append("HOST_NOT_READABLE"),
+            "searches: the searches without the whole key are": lambda c: c["searches"].pop(0),
+            # The key of a draft for an unsaved record has the user in front, or counting them is a scan.
+            "search unboundDraftsOfCaller: no key begins with dn|{userId}|": lambda c: next(
+                kind for kind in c["rowKinds"] if kind["name"] == "draft"
+            ).update(keyFormats=["d|{table}|{recordId}|{field}|{userId}", "dn|{table}|{draftId}|{field}|{userId}"]),
+            "search draftsOfField: it has to leave planted rows out in the query itself": lambda c: search(c, "draftsOfField")[
+                "filters"
+            ].remove("genuine"),
+            "search openRequestsOfCaller: a search by owner has no beginning of a key": lambda c: search(
+                c, "openRequestsOfCaller"
+            ).update(prefix="r|"),
+            "search draftsOfField: unknown access path scan": lambda c: search(c, "draftsOfField").update(path="scan"),
+            "search unboundDraftsOfCaller: a dead row is no hit": lambda c: search(c, "unboundDraftsOfCaller")[
+                "filters"
+            ].remove("notExpired"),
+            "search draftsOfField: all is neither a limit nor a number of rows": lambda c: search(c, "draftsOfField").update(
+                most="all"
+            ),
+            "search unboundDraftsOfCreator: it looks at 2 rows at most": lambda c: search(c, "unboundDraftsOfCreator").update(
+                most=200
+            ),
+            "search draftsOfField: draft.discard is neither a request kind nor a step": lambda c: search(
+                c, "draftsOfField"
+            ).update(usedBy=["draft.discard"]),
+            "field states: the first of": lambda c: c["fieldStateRank"].insert(0, c["fieldStateRank"].pop(2)),
+            "the rank and the cases of field.read name different states": lambda c: c["fieldStateRank"].pop(0),
+            "check E: only a settings row that is the plug-in's own enables a column": lambda c: check(c, "E").update(
+                description="A settings row for the host table and column exists and has enabled set to true."
+            ),
+            "checks U and L: a host table has to have modifiedby": lambda c: check(c, "U").update(
+                description=check(c, "U")["description"].replace("modifiedby", "the one who saved")
+            ),
+            "the settings have to fit into a result": lambda c: limit(c, "settingsMaxLength", 2000000),
+            "the late adoption has to look at one draft at least": lambda c: limit(c, "adoptionCandidates", 0),
+        }
+        for words, slip in slips.items():
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+
+    def test_a_planted_row_does_not_count_and_a_dead_one_neither(self) -> None:
+        """What the review asked of the searches, said once more from the contract's side."""
+        searches = {entry["name"]: entry for entry in self.contract["searches"]}
+        for name in ("draftsOfField", "unboundDraftsOfCreator", "unboundDraftsOfCaller"):
+            self.assertEqual("keyPrefix", searches[name]["path"], name)
+            self.assertIn("genuine", searches[name]["filters"], name)
+        draft_keys = next(kind for kind in self.contract["rowKinds"] if kind["name"] == "draft")["keyFormats"]
+        self.assertIn("dn|{userId}|{table}|{draftId}|{field}", draft_keys)
+        self.assertEqual(["guard", "processing"], searches["openRequestsOfCaller"]["usedBy"])
+
+    def test_a_document_that_states_the_clean_up_the_searches_or_the_order_another_way(self) -> None:
+        for marker, old, new, words in (
+            ("cleanup protocol", "| 2 | Sperren | `lock` |", "| 2 | Sperren | `write` |", "contract:cleanup protocol"),
+            ("cleanup state", "| `runOpen` | Ja/Nein | nein |", "| `runOpen` | Ja/Nein | ja |", "contract:cleanup state"),
+            ("cleanup reported", "| `admin` | `overdue` |", "| `admin` | `due` |", "contract:cleanup reported"),
+            (
+                "cleanup phases",
+                "| `columnNotSupported`, `staleTooLong`, `planted` |",
+                "| `staleTooLong`, `planted` |",
+                "contract:cleanup phases",
+            ),
+            ("guardorder", "| `PROTOCOL_OWNER` |\n| 7 |", "| `PROTOCOL_KIND` |\n| 7 |", "contract:guardorder"),
+            (
+                "requestrow limit",
+                "| `countedIn` | `guard`, `processing` |",
+                "| `countedIn` | `guard` |",
+                "contract:requestrow limit",
+            ),
+            (
+                "searches",
+                "| `genuine`, `notExpired` | `none` | `unboundDraftsPerUser` |",
+                "| `notExpired` | `none` | `unboundDraftsPerUser` |",
+                "contract:searches",
+            ),
+            (
+                "fieldstaterank",
+                "| `emptyFieldState` | `none` |",
+                "| `emptyFieldState` | `stale` |",
+                "contract:fieldstaterank",
+            ),
+        ):
+            with self.subTest(marker):
+                self.assertEqual(1, self.document.count(old), old)
+                self.assertReported(document_problems(self.contract, self.document.replace(old, new)), words)
+        self.assertReported(
+            document_problems(self.contract, self.document.replace("ohne `templates`", "mit `templates`")),
+            "that the administration gets its settings without the templates",
+        )
+
     def test_a_document_that_states_what_the_review_settled_another_way(self) -> None:
         for marker, old, new, words in (
             ("servicerows", "`deleteAndCreate`", "`assign`", "contract:servicerows"),
-            ("resultstep", "| `notExpired` |", "| `alive` |", "contract:resultstep"),
+            ("resultstep", "| `notExpired` | Sie ist nicht tot", "| `alive` | Sie ist nicht tot", "contract:resultstep"),
             ("client", "`transport`, `INTERNAL`, `CONCURRENT_UPDATE`, `unknown`", "`transport`, `unknown`", "contract:client"),
             ("clock", "| `toleratedSkewSeconds` | `5` |", "| `toleratedSkewSeconds` | `50` |", "contract:clock"),
             ("requestrow result", "| `computed` | `empty` |", "| `computed` | `fields` |", "contract:requestrow result"),
