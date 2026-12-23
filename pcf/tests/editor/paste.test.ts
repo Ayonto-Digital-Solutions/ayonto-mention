@@ -2,14 +2,16 @@ import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 
 import * as pasteModule from "../../src/domain/pasteToMarkdown";
+import { MAX_PASTE_HTML_LENGTH } from "../../src/domain/pasteToMarkdown";
+import type { PasteFailure, PasteReading } from "../../src/domain/pasteToMarkdown";
 import * as plainText from "../../src/domain/plainText";
 import { MAX_TEXT_LENGTH } from "../../src/domain/plainText";
 import type { EditorContent } from "../../src/editor/content";
 import { editorNotice, fieldReading } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
 import { markdownLanguage } from "../../src/editor/language";
-import { MAX_PASTE_HTML_LENGTH } from "../../src/editor/limits";
 import * as listPaste from "../../src/editor/listPaste";
+import { noNames, parseIntoNamedForms } from "../support/formNames";
 import { docOf, mount, paste, unmountAll } from "./support";
 import type { SetupOverrides } from "./support";
 
@@ -52,7 +54,7 @@ describe("pasting formatted content", () => {
     });
 
     it("goes through the one conversion, with the clipboard's HTML as it is", () => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown");
+        const convert = jest.spyOn(pasteModule, "readPaste");
         const { view } = mountNoting("");
 
         paste(view, { "text/plain": "x", "text/html": "<h2>Titel</h2><ul><li>eins</li></ul>" });
@@ -133,7 +135,7 @@ describe("pasting into a field that must not change", () => {
         ["read-only", { readOnly: true }],
         ["shown for reading", { mode: "read" }],
     ] as const)("does not look at the clipboard of a field that is %s: nothing is converted, nothing is said", (_name, overrides) => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown");
+        const convert = jest.spyOn(pasteModule, "readPaste");
         const { view, notices } = mountNoting("Text", overrides);
 
         const taken = [
@@ -151,7 +153,7 @@ describe("pasting into a field that must not change", () => {
 
 describe("pasting text", () => {
     it("pastes it as the text it is", () => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown");
+        const convert = jest.spyOn(pasteModule, "readPaste");
         const { view, notices } = mountNoting("");
 
         paste(view, { "text/plain": "eins\r\nzwei" });
@@ -162,7 +164,7 @@ describe("pasting text", () => {
     });
 
     it("does not read text as HTML, whatever it looks like", () => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown");
+        const convert = jest.spyOn(pasteModule, "readPaste");
         const { view } = mountNoting("");
 
         paste(view, { "text/plain": "<b>fett</b> <script>alert(1)</script>" });
@@ -354,7 +356,7 @@ describe("where pasted Markdown is put", () => {
         ["a block of code", "```\ncode\n```", 6, "```\ncoroh *x*de\n```"],
         ["a span of code", "ein `code` hier", 7, "ein `coroh *x*de` hier"],
     ])("pastes the clipboard's plain text, as it is, into %s", (_where, doc, caret, expected) => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown");
+        const convert = jest.spyOn(pasteModule, "readPaste");
         const { view, notices } = mountNoting(doc);
         view.dispatch({ selection: { anchor: caret } });
 
@@ -389,7 +391,7 @@ describe("content too large to be converted", () => {
     const filler = (length: number): string => `<p>${"a".repeat(length - 7)}</p>`;
 
     it("is converted up to the limit", () => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown").mockReturnValue("**umgewandelt**");
+        const convert = jest.spyOn(pasteModule, "readPaste").mockReturnValue({ markdown: "**umgewandelt**", failure: null });
         const { view, notices } = mountNoting("");
         const html = filler(MAX_PASTE_HTML_LENGTH);
         expect(html).toHaveLength(MAX_PASTE_HTML_LENGTH);
@@ -401,8 +403,8 @@ describe("content too large to be converted", () => {
         expect(notices).toEqual([]);
     });
 
-    it("is not looked at beyond it: the clipboard's text is pasted, and a notice says so", () => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown");
+    it("is not read beyond it: the clipboard's text is pasted, and a notice says so", () => {
+        const parse = jest.spyOn(DOMParser.prototype, "parseFromString");
         const { view, notices } = mountNoting("");
         const html = filler(MAX_PASTE_HTML_LENGTH + 1);
         expect(html).toHaveLength(MAX_PASTE_HTML_LENGTH + 1);
@@ -410,7 +412,7 @@ describe("content too large to be converted", () => {
         const taken = paste(view, { "text/plain": "reiner Text", "text/html": html });
 
         expect(taken).toBe(true);
-        expect(convert).not.toHaveBeenCalled();
+        expect(parse).not.toHaveBeenCalled();
         expect(docOf(view)).toBe("reiner Text");
         expect(notices).toEqual(["paste-too-large"]);
     });
@@ -462,18 +464,102 @@ describe("content whose placing fails", () => {
     });
 });
 
-describe("content whose conversion fails", () => {
-    it("is pasted as the clipboard's text, and a notice says so", () => {
-        jest.spyOn(pasteModule, "pasteToMarkdown").mockImplementation(() => {
-            throw new TypeError("a fault in the conversion");
-        });
-        const { view, notices } = mountNoting("");
+describe("content that is not converted", () => {
+    /** Every reason there is, and what is said about it. A new one does not compile until it stands here. */
+    const SAID: Readonly<Record<PasteFailure, EditorNotice>> = {
+        "too-long": "paste-too-large",
+        "too-many-elements": "paste-too-large",
+        "too-many-nodes": "paste-too-large",
+        unreadable: "paste-failed",
+    };
+    const reasons = Object.entries(SAID) as [PasteFailure, EditorNotice][];
+    const failed = (failure: PasteFailure): PasteReading =>
+        failure === "unreadable" ? { markdown: null, failure, cause: new Error("geheim") } : { markdown: null, failure };
 
-        const taken = paste(view, { "text/plain": "reiner Text", "text/html": "<form><input name=x></form>" });
+    it.each(reasons)("because it is %s: the clipboard's text is pasted, and a notice says so (%s)", (failure, notice) => {
+        jest.spyOn(pasteModule, "readPaste").mockReturnValue(failed(failure));
+        const { view, notices } = mountNoting("vorher ");
+        view.dispatch({ selection: { anchor: 7 } });
+
+        const taken = paste(view, { "text/plain": "reiner Text", "text/html": "<b>fett</b>" });
 
         expect(taken).toBe(true);
-        expect(docOf(view)).toBe("reiner Text");
+        expect(docOf(view)).toBe("vorher reiner Text");
+        expect(notices).toEqual([notice]);
+    });
+
+    it.each(reasons)("because it is %s, and there is no text beside it: what is selected stays, and a notice says so", (failure) => {
+        jest.spyOn(pasteModule, "readPaste").mockReturnValue(failed(failure));
+        const { view, notices } = mountNoting("vorher MITTE nachher");
+        view.dispatch({ selection: { anchor: 7, head: 12 } });
+
+        paste(view, { "text/html": "<b>fett</b>" });
+
+        expect(docOf(view)).toBe("vorher MITTE nachher");
         expect(notices).toEqual(["paste-failed"]);
+    });
+
+    it("because a parser would make too much of it: it is not handed to one", () => {
+        const parse = jest.spyOn(DOMParser.prototype, "parseFromString");
+        const { view, notices } = mountNoting("");
+        // Every paragraph opens all the formats before it again.
+        const html = Array.from({ length: 40 }, (_, index) => `<b id="${index.toString()}">`).join("") + "<p>a".repeat(1000);
+
+        paste(view, { "text/plain": "reiner Text", "text/html": html });
+
+        expect(parse).not.toHaveBeenCalled();
+        expect(docOf(view)).toBe("reiner Text");
+        expect(notices).toEqual(["paste-too-large"]);
+    });
+
+    it("keeps to itself what went wrong: nothing of it reaches the console", () => {
+        const said = (["log", "info", "warn", "error"] as const).map((level) => jest.spyOn(console, level).mockImplementation(() => undefined));
+        jest.spyOn(pasteModule, "readPaste").mockReturnValue(failed("unreadable"));
+        const { view } = mountNoting("");
+
+        paste(view, { "text/plain": "reiner Text", "text/html": "<b>fett</b>" });
+
+        expect(said.flatMap((spy) => spy.mock.calls)).toEqual([]);
+    });
+});
+
+describe("content that came without a text of its own", () => {
+    it("is read once, for its Markdown and for its text", () => {
+        const convert = jest.spyOn(pasteModule, "readPaste");
+        const { view, notices } = mountNoting("```\ncode\n```");
+        view.dispatch({ selection: { anchor: 6 } });
+
+        paste(view, { "text/html": "<b>roh</b>" });
+        expect(docOf(view)).toBe("```\ncorohde\n```");
+        expect(convert).toHaveBeenCalledTimes(1);
+
+        view.dispatch({ selection: { anchor: view.state.doc.length } });
+        paste(view, { "text/html": "<b>a</b>".repeat(2000) });
+        expect(convert).toHaveBeenCalledTimes(2);
+        expect(notices).toHaveLength(0);
+    });
+});
+
+describe("a form in what is pasted, whose fields carry the names a reader would ask for", () => {
+    const FIELDS = ["childNodes", "nodeType", "localName", "firstChild", "nextSibling", "getAttribute", "textContent", "innerText", "nodeName"];
+    const form = (inner: string): string =>
+        `<form>${FIELDS.map((name) => `<input name="${name}"><input id="${name}">`).join("")}${inner}</form>`;
+
+    it.each([
+        ["into an empty field", "", "<p>eins <b>zwei</b></p><ul><li>drei</li></ul>", "eins **zwei**\n\n- drei"],
+        ["into a list", "- vorher\n- ", "<ul><li>eins</li><li><b>zwei</b></li></ul>", "- vorher\n- eins\n- **zwei**"],
+    ])("is never asked anything, by nobody: %s", (_where, doc, inner, expected) => {
+        const names = noNames();
+        parseIntoNamedForms(names);
+        const { view, notices } = mountNoting(doc);
+        view.dispatch({ selection: { anchor: doc.length } });
+
+        paste(view, { "text/plain": "nur Text", "text/html": form(inner) });
+
+        expect(names.given).toEqual(expect.arrayContaining(FIELDS));
+        expect(names.asked).toEqual([]);
+        expect(docOf(view)).toBe(expected);
+        expect(notices).toEqual([]);
     });
 });
 
@@ -551,7 +637,7 @@ describe("content whose Markdown alone is longer than a field may be", () => {
 
 describe("pasting into a field without formatting", () => {
     it("pastes the clipboard's text and converts nothing", () => {
-        const convert = jest.spyOn(pasteModule, "pasteToMarkdown");
+        const convert = jest.spyOn(pasteModule, "readPaste");
         const content: EditorContent = { kind: "plain", text: "reiner Text ", reason: "too-long" };
         const { view, notices } = mountNoting("", { content });
         view.dispatch({ selection: { anchor: 12 } });

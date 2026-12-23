@@ -11,17 +11,20 @@ afterEach(() => {
 
 const ROOT = path.join(__dirname, "..", "..");
 
-/** Every source file of the editor: its own modules, its two components, and the control that shows them. */
+/** Every source file of the editor: its own modules, its components, and the control that shows them. */
 function editorSources(): readonly string[] {
-    const editor = path.join(ROOT, "src", "editor");
-    return [
-        ...fs
-            .readdirSync(editor)
+    const all = (...folder: string[]): string[] =>
+        fs
+            .readdirSync(path.join(ROOT, ...folder))
             .filter((name) => /\.tsx?$/.test(name))
-            .map((name) => path.join(editor, name)),
+            .map((name) => path.join(ROOT, ...folder, name));
+    return [
+        ...all("src", "editor"),
         path.join(ROOT, "src", "components", "MarkdownEditor.tsx"),
         path.join(ROOT, "src", "components", "MarkdownField.tsx"),
-        path.join(ROOT, "MentionControl", "index.ts"),
+        path.join(ROOT, "src", "components", "ConnectedField.tsx"),
+        path.join(ROOT, "src", "hooks", "useFieldView.ts"),
+        ...all("MentionControl"),
     ];
 }
 
@@ -45,6 +48,9 @@ const FORBIDDEN: readonly (readonly [what: string, pattern: RegExp, example: str
     ["markup from a string", /srcdoc/i, "<iframe srcDoc={text} />"],
     ["markup from a string", /\bsetHTML(?:Unsafe)?\(/, "el.setHTMLUnsafe(text)"],
     ["markup from a string", /\bparseHTML(?:Unsafe)?\(/, "Document.parseHTMLUnsafe(text)"],
+    ["markup from a string", /createHTMLDocument/, 'document.implementation.createHTMLDocument("")'],
+    ["markup from a string", /\bcreateDocument\(/, "document.implementation.createDocument(null, null)"],
+    ["markup from a string", /\bXSLTProcessor\b/, "new XSLTProcessor()"],
     ["markup from a string", /execCommand/, 'document.execCommand("insertHTML", false, text)'],
 
     ["running text as code", /\beval\b/, "eval(text)"],
@@ -123,6 +129,21 @@ describe("the editor's own source", () => {
         expect(Object.keys(manifest.dependencies ?? {})).not.toContain("@codemirror/lang-markdown");
     });
 
+    it("leaves pasted HTML to the one module that reads it, and asks no node of it", () => {
+        const holding = (pattern: RegExp): string[] =>
+            sources.filter((file) => pattern.test(fs.readFileSync(file, "utf8"))).map((file) => path.basename(file));
+        const pasting = fs.readFileSync(path.join(ROOT, "src", "editor", "paste.ts"), "utf8");
+
+        expect(holding(/["'`]text\/html/)).toEqual(["paste.ts"]);
+        // By `readPaste`, which says why there is no Markdown. `pasteToMarkdown` does not.
+        expect(holding(/\breadPaste\(/)).toEqual(["paste.ts"]);
+        expect(holding(/\bpasteToMarkdown\(/)).toEqual([]);
+        expect(holding(/domain\/paste\//)).toEqual([]);
+        // The HTML goes from the clipboard into that call and nowhere else.
+        expect(pasting.match(/getData\("text\/html"\)/g)).toHaveLength(1);
+        expect([...pasting.matchAll(/\breadPaste\(([^)]*)\)/g)].map((match) => match[1])).toEqual(["html"]);
+    });
+
     it("is all there to be looked at", () => {
         const names = sources.map((file) => path.basename(file));
 
@@ -135,6 +156,10 @@ describe("the editor's own source", () => {
                 "setup.ts",
                 "MarkdownEditor.tsx",
                 "MarkdownField.tsx",
+                "ConnectedField.tsx",
+                "useFieldView.ts",
+                "fieldConnection.ts",
+                "saveWatch.ts",
                 "index.ts",
             ]),
         );

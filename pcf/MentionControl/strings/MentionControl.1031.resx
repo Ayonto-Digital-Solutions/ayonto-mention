@@ -316,7 +316,7 @@
     <value>In dieses Feld passt kein weiterer Text.</value>
   </data>
   <data name="Editor_PasteTooLarge" xml:space="preserve">
-    <value>Der kopierte Inhalt ist zu groß, um seine Formatierung zu behalten. Er wurde als reiner Text eingefügt.</value>
+    <value>Der kopierte Inhalt ist zu groß oder zu komplex, um seine Formatierung zu behalten. Er wurde als reiner Text eingefügt.</value>
   </data>
   <data name="Editor_PasteOverLimit" xml:space="preserve">
     <value>Mit Formatierung wäre der Text zu lang. Er wurde als reiner Text eingefügt.</value>

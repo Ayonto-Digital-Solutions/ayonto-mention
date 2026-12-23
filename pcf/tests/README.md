@@ -36,11 +36,11 @@ No test depends on the clock.
 | `preview.test.ts`         | What each mode draws and hides.                                             |
 | `links.test.ts`           | Link targets, the URL check at drawing and at opening, no nested anchors, clicks on what is drawn inside a link. |
 | `readOnly.test.ts`        | A locked document does not change: typing, paste, drop, undo and redo, task box, key bindings, composition — and each layer of the lock on its own. |
-| `paste.test.ts`           | Pasting HTML and text, both limits, where the Markdown made from HTML is put, and pastes that come to nothing. |
+| `paste.test.ts`           | Pasting HTML and text, a notice for every reason HTML is not converted, where the Markdown made from HTML is put, and pastes that come to nothing. |
 | `clipboard.test.ts`       | What copying, cutting and dragging take along, and what becomes of it in a field with formatting, at the limit, in plain text, and from a foreign page, what is around it, and drags nobody heard the end of. |
 | `listPaste.test.ts`       | Pasting a list behind, in front of, into and over a list of its kind, both kinds, nested, and random lists at random places. |
 | `noExecution.test.ts`     | Reads the editor's source for what must not be there, and mounts a hostile document in every mode. Every forbidden spelling carries an example it has to find. |
-| `pasteRoundTrip.test.ts`  | Random HTML through `pasteToMarkdown` and back through the parser, with a fixed seed. |
+| `pasteRoundTrip.test.ts`  | Random HTML through `readPaste` and back through the parser, with a fixed seed: runs and blocks, markup nobody would write, and documents such as Word, Excel and Outlook copy them. Both also pasted into a field. |
 | `MarkdownEditor.test.tsx` | The React binding: content by revision, changes reported, masking.          |
 | `MarkdownField.test.tsx`  | The field: mode switch, notice, theme, leaving the field after waiting content is in place. |
 | `controlStage.ts`         | A form for the control: the fake of the tool table, the table of the records, a clock that is set, and `Form`, which saves. |

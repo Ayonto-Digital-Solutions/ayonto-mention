@@ -3,11 +3,11 @@
  *
  * Plain text is pasted as it would be typed, by the editor's own means. HTML —
  * what Word, a browser or a mail program puts on the clipboard — is turned
- * into Markdown, within two limits: it is not looked at when it is larger than
- * `MAX_PASTE_HTML_LENGTH`, and its Markdown is not used when the field would be
- * too long with it. In both cases the clipboard's plain text is pasted instead,
- * and a notice says so. A clipboard without plain text has the text its HTML
- * shows. Nothing is ever pasted as HTML.
+ * into Markdown by `readPaste`, and nothing here looks into it. Where that says
+ * why there is no Markdown, and where the field would be too long with it, the
+ * clipboard's plain text is pasted instead, and a notice says so. A clipboard
+ * without plain text has the text its HTML shows. Nothing is ever pasted as
+ * HTML.
  *
  * Markdown made from a clipboard is a document of its own. Put into the middle
  * of another it has to stay what it is: a heading needs a line to itself, and
@@ -38,14 +38,14 @@ import type { ChangeSet, EditorState, TransactionSpec } from "@codemirror/state"
 import { EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 
-import { pasteToMarkdown } from "../domain/pasteToMarkdown";
+import { readPaste } from "../domain/pasteToMarkdown";
+import type { PasteFailure, PasteReading } from "../domain/pasteToMarkdown";
 import { MAX_TEXT_LENGTH } from "../domain/plainText";
 import { MARKDOWN_TYPE, isLineCopy, takeDragged } from "./clipboard";
 import { readField } from "./content";
 import { editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
 import { markdownLanguage } from "./language";
-import { MAX_PASTE_HTML_LENGTH } from "./limits";
 import { countOn, isBehindMark, placedInEntry, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
 import { isLocked } from "./lock";
@@ -309,18 +309,25 @@ function put(view: EditorView, place: Placed): void {
     });
 }
 
-/** The text a piece of HTML shows, or none where that cannot be had within the limits. */
-function textOf(html: string): string {
-    if (html === "" || html.length > MAX_PASTE_HTML_LENGTH) {
+/**
+ * What is said when HTML was not converted. How far it was from being converted
+ * is nothing the user can do anything about: there was too much of it, or it
+ * could not be read.
+ */
+const NOT_CONVERTED: Readonly<Record<PasteFailure, EditorNotice>> = {
+    "too-long": "paste-too-large",
+    "too-many-elements": "paste-too-large",
+    "too-many-nodes": "paste-too-large",
+    unreadable: "paste-failed",
+};
+
+/** The text that pasted HTML shows, or none where that cannot be had within the limits. */
+function textOf({ markdown }: PasteReading): string {
+    if (markdown === null || markdown.length > MAX_TEXT_LENGTH) {
         return "";
     }
-    try {
-        const markdown = pasteToMarkdown(html);
-        const reading = markdown.length > MAX_TEXT_LENGTH ? null : readField(markdown, null);
-        return reading?.kind === "formatted" ? reading.plainText : "";
-    } catch {
-        return "";
-    }
+    const reading = readField(markdown, null);
+    return reading.kind === "formatted" ? reading.plainText : "";
 }
 
 /** The signs Markdown is written with. */
@@ -540,21 +547,25 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
         return false;
     }
     event.preventDefault();
-    const text = copied === "" ? textOf(html) : copied;
-    if (asText || inCode()) {
+    const unformatted = asText || inCode();
+    if (unformatted && copied !== "") {
+        insert(view, copied, null);
+        return true;
+    }
+    // Once, for the Markdown and for the text: it can take a while.
+    const reading = readPaste(html);
+    const text = copied === "" ? textOf(reading) : copied;
+    if (reading.failure !== null) {
+        insert(view, text, NOT_CONVERTED[reading.failure]);
+        return true;
+    }
+    const { markdown } = reading;
+    if (unformatted || markdown === "") {
+        // Without Markdown there was nothing to see in the HTML, so nothing is left behind.
         insert(view, text, null);
         return true;
     }
-    if (html.length > MAX_PASTE_HTML_LENGTH) {
-        insert(view, text, "paste-too-large");
-        return true;
-    }
-    const markdown = safely(() => ({ text: pasteToMarkdown(html) }));
-    if (markdown !== "paste-failed" && markdown.text === "") {
-        insert(view, text, null);
-        return true;
-    }
-    const place = markdown === "paste-failed" ? markdown : safely(() => inPlace(view.state, (state, begun) => placement(state, markdown.text, begun)));
+    const place = safely(() => inPlace(view.state, (state, begun) => placement(state, markdown, begun)));
     if (typeof place === "string") {
         insert(view, text, place);
         return true;

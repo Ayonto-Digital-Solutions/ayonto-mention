@@ -11,7 +11,7 @@ import { MAX_TEXT_LENGTH, plainOffsetAt, readMarkdown } from "../../src/domain/p
 import { contentAfter } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
 import { focused } from "../../src/editor/fieldState";
-import { MAX_PASTE_HTML_LENGTH } from "../../src/editor/limits";
+import { MAX_PASTE_HTML_LENGTH } from "../../src/domain/pasteToMarkdown";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
 import { transfer } from "./support";
 
