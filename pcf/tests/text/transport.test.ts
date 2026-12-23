@@ -438,6 +438,41 @@ describe("one request to the tool table (contract, section 6.1)", () => {
             expect(counts()).toEqual({ creates: 2, retrieves: 1, deletes: 2 });
         });
 
+        it("deletes the row for each of two creates that answer afterwards: the second one can write it anew", async () => {
+            const answers: (() => void)[] = [];
+            let deletes = 0;
+            const slow = new RequestTransport({
+                scheduler: on.clock,
+                newId: on.newId,
+                api: {
+                    createRecord: () =>
+                        new Promise((resolve) => {
+                            answers.push(() => {
+                                resolve({ id: "" });
+                            });
+                        }),
+                    retrieveRecord: () => Promise.reject(new Error("not reached")),
+                    deleteRecord: () => {
+                        deletes += 1;
+                        return Promise.resolve({ id: "" });
+                    },
+                },
+            });
+            const sending = slow.send("settings.read", SETTINGS);
+            await on.clock.advance(TIME_LIMIT);
+            expect(answers).toHaveLength(2);
+
+            slow.dispose();
+            await expect(sending).resolves.toEqual({ kind: "cancelled" });
+            // The first create had no answer: there can be a row.
+            expect(deletes).toBe(1);
+            for (const [index, answer] of answers.entries()) {
+                answer();
+                await on.clock.settle();
+                expect(deletes).toBe(index + 2);
+            }
+        });
+
         it("deletes nothing when the create fails afterwards", async () => {
             on.api.fault("createRecord", { takesEffect: false, answer: "late", delayMilliseconds: 500 });
             const sending = transport.send("settings.read", SETTINGS);
@@ -648,6 +683,7 @@ describe("the code of the plug-in in an error", () => {
         { message: "AYONTO_TEXT|lower|x" },
         { message: "AYONTO_TEXT|NO_SECOND_BAR" },
         { raw: 7, innerror: { message: 7 }, error: { message: null } },
+        { message: ["AYONTO_TEXT|LIMIT_REQUESTS|a list that reads like the text"] },
         { innerror: "AYONTO_TEXT|INTERNAL|not where a text is looked for", error: null },
         { details: "AYONTO_TEXT|INTERNAL|not where a text is looked for" },
         { code: "INTERNAL", message: "a code of the platform is not one of the plug-in" },

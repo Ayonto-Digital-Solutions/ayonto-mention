@@ -259,6 +259,8 @@ interface OpenRequest {
      * there can be one, or an answer said that there is.
      */
     row: "none" | "possible" | "known";
+    /** How many creates were answered with success. A second one wrote the row anew, after the first was deleted. */
+    created: number;
 }
 
 export interface RequestTransportOptions {
@@ -307,7 +309,7 @@ export class RequestTransport {
         let request: OpenRequest | null = null;
         try {
             // The id is asked for in here too: a platform without a generator must not end in a rejection.
-            request = { id: this.newId(), row: "none" };
+            request = { id: this.newId(), row: "none", created: 0 };
             this.open.add(request);
             return await this.run(kind, request, requestRow(kind, request.id, columns));
         } catch {
@@ -343,8 +345,9 @@ export class RequestTransport {
     private async run(kind: RequestKind, request: OpenRequest, row: TextRow): Promise<RequestOutcome> {
         const create = async (): Promise<unknown> => {
             const answer = await this.api.createRecord(TEXT_TABLE, row);
-            const isMissed = !this.open.has(request) && request.row !== "known";
+            const isMissed = !this.open.has(request) && (request.row !== "known" || request.created > 0);
             request.row = "known";
+            request.created += 1;
             if (isMissed) {
                 // Nobody waited for this answer any more, but it says that there is a row. Left where it is,
                 // it would count against the requests a user may have open until it is dead.
