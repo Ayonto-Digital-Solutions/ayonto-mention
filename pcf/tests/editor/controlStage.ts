@@ -14,10 +14,16 @@ import { EditorView } from "@codemirror/view";
 import type { IInputs } from "../../MentionControl/generated/ManifestTypes";
 import { AyontoMentionControl } from "../../MentionControl/index";
 import type { ConnectedFieldProps } from "../../src/components/ConnectedField";
+import { COLUMN, TEXT_TABLE } from "../../src/services/text/contract";
 import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
+import type { FakeAnswerSource, FakeTextWebApi } from "../../src/services/text/fake/fakeTextWebApi";
+import type { TextRow, TextWebApi } from "../../src/services/text/webApi";
 import { resourceValue } from "../support/resources";
 import { SETTINGS_ENABLED, USER, bench } from "../text/support/harness";
 import type { Bench } from "../text/support/harness";
+
+/** The column of the field, where a form has one. */
+const FIELD_COLUMN = "description";
 
 /** Invented records. */
 export const RECORD_A = "aaaaaaaa-1111-2222-3333-444444444444";
@@ -52,10 +58,74 @@ export interface HostOptions {
     readonly webAPI?: unknown;
 }
 
+/** A reading of the bound column, as it came in. */
+interface HostRead {
+    readonly table: string;
+    readonly id: string;
+    readonly options: string | undefined;
+    /** The time of the clock. */
+    readonly at: number;
+}
+
+/** The table the records of the forms are in. Every save makes another version of a record. */
+export class HostTable {
+    readonly reads: HostRead[] = [];
+    /** What becomes of a reading. */
+    answers: "at once" | "late" | "never" | "with an error" | "with an exception" = "at once";
+    /** Whether an answer names the version of the record. */
+    namesVersions = true;
+    private readonly rows = new Map<string, { readonly columns: Record<string, string | null>; readonly version: number }>();
+
+    /** Saves columns of a record. An empty text is stored as none, as the platform does. */
+    save(id: string, columns: Readonly<Record<string, string>>): void {
+        const row = this.rows.get(id);
+        const stored = Object.fromEntries(Object.entries(columns).map(([name, text]) => [name, text === "" ? null : text]));
+        this.rows.set(id, { columns: { ...row?.columns, ...stored }, version: (row?.version ?? 0) + 1 });
+    }
+
+    retrieve(table: string, id: string, options: string | undefined): Promise<TextRow> {
+        this.reads.push({ table, id, options, at: stage.on.clock.now() });
+        if (this.answers === "with an exception") {
+            throw new Error("not supported");
+        }
+        return this.answer(table, id, options);
+    }
+
+    private async answer(table: string, id: string, options: string | undefined): Promise<TextRow> {
+        const { clock } = stage.on;
+        // The answer is what the table held when it was asked.
+        const row = this.rows.get(id);
+        const { answers, namesVersions } = this;
+        if (answers === "never") {
+            await new Promise(() => undefined);
+        }
+        if (answers === "late") {
+            await new Promise<void>((resolve) => {
+                clock.setTimeout(resolve, 200);
+            });
+        }
+        if (answers === "with an error" || row === undefined || table !== "account") {
+            throw new Error("no such record");
+        }
+        const wanted = /^\?\$select=(\w+)$/.exec(options ?? "")?.[1] ?? "";
+        return {
+            [wanted]: row.columns[wanted] ?? null,
+            accountid: id,
+            ...(namesVersions ? { "@odata.etag": `W/"${row.version.toString()}"` } : {}),
+        };
+    }
+}
+
 export interface Stage {
     readonly container: HTMLDivElement;
     readonly on: Bench;
+    /** The fields of the column a form with one field has. */
     readonly fields: FakeTextFields;
+    /** The fields of any column. */
+    readonly fieldsOf: (column: string) => FakeTextFields;
+    readonly hostTable: HostTable;
+    /** The Web API a form hands to its controls: both tables. */
+    readonly webAPI: TextWebApi;
     /** How often the control told the framework of a new output. */
     notified: number;
     /** Everything the control asked of the framework beyond its parameters and the Web API. */
@@ -64,6 +134,56 @@ export interface Stage {
 
 export let stage: Stage;
 
+/** The elements controls are drawn into right now. */
+const drawnInto = new Set<HTMLElement>();
+
+/** Takes a control off the page. */
+function clear(root: HTMLElement): void {
+    act(() => {
+        ReactDOM.unmountComponentAtNode(root);
+    });
+    drawnInto.delete(root);
+}
+
+/**
+ * Fields of several columns. The fake keeps one text for each record, so every
+ * column gets one of its own, and a request goes to the one it names.
+ */
+function columns(on: Bench): (column: string) => FakeTextFields {
+    const known = new Map<string, { readonly fields: FakeTextFields; readonly answers: Map<string, FakeAnswerSource> }>();
+    const fieldsOf = (column: string): FakeTextFields => {
+        const found = known.get(column);
+        if (found !== undefined) {
+            return found.fields;
+        }
+        const answers = new Map<string, FakeAnswerSource>();
+        const api = {
+            get caller(): string {
+                return on.api.caller;
+            },
+            answerAlways(kind: string, source: FakeAnswerSource): unknown {
+                answers.set(kind, source);
+                return api;
+            },
+        };
+        const fields = new FakeTextFields(api as unknown as FakeTextWebApi, on.clock);
+        known.set(column, { fields, answers });
+        return fields;
+    };
+    for (const kind of ["field.read", "draft.save", "draft.commit", "draft.bind"] as const) {
+        on.api.answerAlways(kind, (request) => {
+            const column = String(request.row[COLUMN.sourceField]);
+            fieldsOf(column);
+            const source = known.get(column)?.answers.get(kind);
+            if (source === undefined) {
+                throw new Error(`no answer for ${kind}`);
+            }
+            return typeof source === "function" ? source(request) : source;
+        });
+    }
+    return fieldsOf;
+}
+
 /** Sets up a form before each test, and takes it down after it. */
 export function useControlStage(): void {
     beforeEach(() => {
@@ -71,13 +191,19 @@ export function useControlStage(): void {
         document.body.appendChild(container);
         const on = bench();
         on.api.answerAlways("settings.read", SETTINGS_ENABLED);
-        stage = { container, on, fields: new FakeTextFields(on.api, on.clock), notified: 0, touched: [] };
+        const fieldsOf = columns(on);
+        const hostTable = new HostTable();
+        const webAPI: TextWebApi = {
+            createRecord: (table, row) => on.api.createRecord(table, row),
+            deleteRecord: (table, id) => on.api.deleteRecord(table, id),
+            retrieveRecord: (table, id, options) =>
+                table === TEXT_TABLE ? on.api.retrieveRecord(table, id, options) : hostTable.retrieve(table, id, options),
+        };
+        stage = { container, on, fields: fieldsOf(FIELD_COLUMN), fieldsOf, hostTable, webAPI, notified: 0, touched: [] };
     });
 
     afterEach(() => {
-        act(() => {
-            ReactDOM.unmountComponentAtNode(stage.container);
-        });
+        [...drawnInto].forEach(clear);
         stage.container.remove();
         jest.restoreAllMocks();
         // Nothing was asked of the table that a test has no answer for.
@@ -134,7 +260,7 @@ export function makeContext(options: HostOptions = {}): ComponentFramework.Conte
                   },
         resources: { getString: (id: string) => resourceValue(id) },
         formatting: { formatInteger: (value: number) => value.toString() },
-        webAPI: "webAPI" in options ? options.webAPI : stage.on.api,
+        webAPI: "webAPI" in options ? options.webAPI : stage.webAPI,
         userSettings: { userId: `{${USER.toUpperCase()}}` },
         navigation: untouchable("navigation"),
         utils: untouchable("utils"),
@@ -167,6 +293,7 @@ function notified(): void {
 
 /** Draws a control with what the host holds, and leaves whatever that sets off where it is. */
 export function draw(control: AyontoMentionControl, options: HostOptions, into: HTMLElement = stage.container): void {
+    drawnInto.add(into);
     act(() => {
         ReactDOM.render(control.updateView(makeContext(options)), into);
     });
@@ -198,6 +325,115 @@ export async function pass(milliseconds: number): Promise<void> {
 function keepRecord({ recordId, value }: HostOptions): void {
     if (recordId !== undefined && recordId !== null && recordId !== "") {
         stage.fields.save(recordId, value ?? "");
+        stage.hostTable.save(recordId, { [FIELD_COLUMN]: value ?? "" });
+    }
+}
+
+/** What a form is opened with. */
+export interface FormOptions {
+    /** Null for a record that is new. */
+    readonly recordId: string | null;
+    /** The columns with a field on the form; the usual one when left out. A column can have two. */
+    readonly fields?: readonly string[];
+    /** Whether the form draws its fields again after a save. */
+    readonly drawsAfterSaving?: boolean;
+    /** The line ends the platform gives a text back with. */
+    readonly lineEnds?: "\n" | "\r\n";
+}
+
+/**
+ * A form that does what a form does: it takes what a control reports, hands it
+ * to every field of that column, and stores it when it is saved.
+ */
+export class Form {
+    recordId: string | null;
+    /** The text of every column, as the form holds it. */
+    readonly values = new Map<string, string>();
+    private readonly fields: { readonly column: string; readonly control: AyontoMentionControl; readonly root: HTMLElement }[] = [];
+    private isOpen = true;
+
+    private constructor(private readonly options: FormOptions) {
+        this.recordId = options.recordId;
+        const columnsOfFields = options.fields ?? [FIELD_COLUMN];
+        for (const column of columnsOfFields) {
+            this.values.set(column, (this.recordId === null ? null : stage.fieldsOf(column).columnOf(this.recordId)) ?? "");
+        }
+        columnsOfFields.forEach((column) => {
+            const root = document.createElement("div");
+            stage.container.appendChild(root);
+            const control = newControl();
+            control.init(makeContext(this.contextOf(column)), () => {
+                this.values.set(column, control.getOutputs().field ?? "");
+                void this.drawLater();
+            });
+            this.fields.push({ column, control, root });
+        });
+    }
+
+    static async open(options: FormOptions): Promise<Form> {
+        const form = new Form(options);
+        form.draw();
+        await settle();
+        return form;
+    }
+
+    contextOf(column: string): HostOptions {
+        return { recordId: this.recordId, value: this.values.get(column) ?? "", logicalName: column };
+    }
+
+    draw(): void {
+        if (this.isOpen) {
+            this.fields.forEach(({ column, control, root }) => {
+                draw(control, this.contextOf(column), root);
+            });
+        }
+    }
+
+    /** The framework draws a control after it was told of an output, and not within the call. */
+    private async drawLater(): Promise<void> {
+        await Promise.resolve();
+        this.draw();
+    }
+
+    /** Types at the end of a field, as one keystroke's change. */
+    type(insert: string, index = 0): void {
+        const view = editor(this.fields[index]?.root);
+        act(() => {
+            view.dispatch({ changes: { from: view.state.doc.length, insert }, userEvent: "input.type" });
+        });
+    }
+
+    held(index = 0): string {
+        return held(this.fields[index]?.root);
+    }
+
+    /** Stores what the form holds. A record that is new gets its id with that. */
+    async save(newId?: string): Promise<void> {
+        this.recordId ??= newId ?? null;
+        const { recordId, options } = this;
+        if (recordId === null) {
+            throw new Error("a new record needs an id to be saved under");
+        }
+        for (const [column, text] of this.values) {
+            const saved = text.replace(/\n/g, options.lineEnds ?? "\n");
+            this.values.set(column, saved);
+            stage.fieldsOf(column).save(recordId, saved);
+        }
+        stage.hostTable.save(recordId, Object.fromEntries(this.values));
+        if (options.drawsAfterSaving !== false) {
+            this.draw();
+        }
+        await settle();
+    }
+
+    async close(): Promise<void> {
+        this.isOpen = false;
+        this.fields.forEach(({ control, root }) => {
+            control.destroy();
+            clear(root);
+            root.remove();
+        });
+        await settle();
     }
 }
 

@@ -12,7 +12,14 @@ import { contentAfter, contentFromStored, formattingFor, plainContent } from "..
 import type { EditorChange, EditorContent, PlainReason } from "../src/editor/content";
 import type { FieldNotice, FieldSource, FieldView } from "../src/editor/fieldView";
 import { TextFieldController } from "../src/textfield";
-import type { TextFieldControllerOptions, TextFieldInput, TextFieldSnapshot, TextWebApi } from "../src/textfield";
+import type {
+    TextFieldControllerOptions,
+    TextFieldInput,
+    TextFieldSaved,
+    TextFieldSnapshot,
+    TextFieldState,
+    TextWebApi,
+} from "../src/textfield";
 
 /** What the controller runs on. The Web API can be missing: not every host has one. */
 export interface ConnectionOptions extends Omit<TextFieldControllerOptions, "api" | "onChange"> {
@@ -27,6 +34,9 @@ interface PlainShowing {
 
 const NOTHING_TO_SAY: PlainShowing = { reason: "unformatted", notices: [] };
 const NOT_AVAILABLE: PlainShowing = { reason: "unformatted", notices: ["unavailable"] };
+
+/** The states in which nothing is stored for a field, and nothing will be. */
+const OFF: ReadonlySet<TextFieldState> = new Set(["notEnabled", "unavailable", "pluginInactive"]);
 
 /** Why a field has no formatting, as far as it is known, and what is to be said about it. */
 function plainShowing({ state, hints }: TextFieldSnapshot): PlainShowing {
@@ -69,8 +79,8 @@ export class FieldConnection implements FieldSource {
     /** The revision of the last snapshot whose Markdown was taken over. */
     private taken = 0;
     private readonly listeners = new Set<() => void>();
-    /** True while the control asks for something in the middle of drawing itself: it shows the outcome anyway. */
-    private isDrawing = false;
+    /** True while nobody is told of a change (`quietly`). */
+    private isQuiet = false;
 
     constructor(private readonly options: ConnectionOptions) {}
 
@@ -85,7 +95,31 @@ export class FieldConnection implements FieldSource {
         };
     }
 
+    /** Whether anything is kept for this field beside the column, now or later. */
+    get isInUse(): boolean {
+        return this.controller !== null && !OFF.has(this.controller.snapshot.state);
+    }
+
+    /** Whether a save of the form would bring anything about. */
+    get commitPending(): boolean {
+        return this.controller?.snapshot.commitPending ?? false;
+    }
+
     // --- what the form does ------------------------------------------------------
+
+    /**
+     * Has something done while the control draws itself. It shows the outcome
+     * anyway, and a framework that draws it within its own drawing must not be
+     * asked to draw once more in the middle of that.
+     */
+    quietly(action: () => void): void {
+        this.isQuiet = true;
+        try {
+            action();
+        } finally {
+            this.isQuiet = false;
+        }
+    }
 
     /**
      * Another field is shown, or the first one. Until it was read it is its
@@ -111,6 +145,13 @@ export class FieldConnection implements FieldSource {
         if (this.controller !== null) {
             this.ask((controller) => controller.opened(input));
         }
+    }
+
+    /** The form saved the record. What belongs to the text it saved becomes the valid version. */
+    saved(info: TextFieldSaved): void {
+        this.tell((controller) => {
+            void controller.saved(info);
+        });
     }
 
     /** The form does not say what the field belongs to. It is edited as plain text, and nothing is asked. */
@@ -171,7 +212,6 @@ export class FieldConnection implements FieldSource {
 
     /** Asks for the field, with a controller made for it if there is none. */
     private ask(call: (controller: TextFieldController) => unknown): void {
-        this.isDrawing = true;
         try {
             const { api, ...options } = this.options;
             if (this.controller === null && api !== undefined && api !== null) {
@@ -185,8 +225,6 @@ export class FieldConnection implements FieldSource {
             call(this.controller);
         } catch {
             this.giveUp();
-        } finally {
-            this.isDrawing = false;
         }
     }
 
@@ -268,7 +306,7 @@ export class FieldConnection implements FieldSource {
             readOnly,
             notices,
         };
-        if (!this.isDrawing) {
+        if (!this.isQuiet) {
             this.listeners.forEach((listener) => {
                 listener();
             });
