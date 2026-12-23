@@ -171,8 +171,11 @@ function wholeMarkdown(state: EditorState, tree: Tree, from: number, to: number)
         return state.sliceDoc(from, to);
     }
     // Marks hold on to words, not to blanks.
-    const [, lead = "", words = "", trail = ""] = /^(\s*)([^]*?)(\s*)$/.exec(state.sliceDoc(start, end)) ?? [];
-    return fenced.opening + (words === "" ? lead : lead + before + words + after + trail) + fenced.closing;
+    const stretch = state.sliceDoc(start, end);
+    const words = stretch.trim();
+    const lead = stretch.slice(0, stretch.length - stretch.trimStart().length);
+    const trail = stretch.slice(stretch.trimEnd().length);
+    return fenced.opening + (words === "" ? stretch : lead + before + words + after + trail) + fenced.closing;
 }
 
 /** What copying takes from a state, or null where the document is copied as it is written. */
