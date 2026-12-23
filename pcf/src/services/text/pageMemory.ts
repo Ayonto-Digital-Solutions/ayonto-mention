@@ -38,6 +38,17 @@ export interface PageMemory {
     onOff(listener: (cause: PageOffCause) => void): () => void;
     /** The queue of one field: requests of one field run one after the other. */
     queueOf(fieldKey: string): FieldQueue;
+    /**
+     * How often the user changed a field on this page. Two controls can show
+     * the same one: the number says which of them holds the newer state.
+     */
+    readonly changes: number;
+    /** Counts a change of the user, and answers with its number. */
+    countChange(): number;
+    /** Notes that something is sent for a field that holds the changes up to this one. */
+    noteSent(fieldKey: string, change: number): void;
+    /** Whether something was sent for a field already that holds a later change than this one. */
+    isOvertaken(fieldKey: string, change: number): boolean;
     /** When the last sequence of clean-up calls began, by the scheduler's clock; null: never. */
     cleanupStartedAt: number | null;
 }
@@ -74,6 +85,9 @@ export function createPageMemory(): PageMemory {
     let off: PageOffCause | null = null;
     const listeners = new Set<(cause: PageOffCause) => void>();
     const queues = new Map<string, FieldQueue>();
+    /** The latest change something was sent for, by field. One number for each field that was changed. */
+    const sentUpTo = new Map<string, number>();
+    let changes = 0;
 
     return {
         get off(): PageOffCause | null {
@@ -112,6 +126,19 @@ export function createPageMemory(): PageMemory {
             });
             queues.set(fieldKey, created);
             return created;
+        },
+        get changes(): number {
+            return changes;
+        },
+        countChange(): number {
+            changes += 1;
+            return changes;
+        },
+        noteSent(fieldKey: string, change: number): void {
+            sentUpTo.set(fieldKey, Math.max(change, sentUpTo.get(fieldKey) ?? 0));
+        },
+        isOvertaken(fieldKey: string, change: number): boolean {
+            return (sentUpTo.get(fieldKey) ?? 0) > change;
         },
         cleanupStartedAt: null,
     };

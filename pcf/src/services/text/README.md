@@ -22,7 +22,7 @@ against the file.
 | `transport.ts` | One request from the first call to its outcome: create, read, evaluate, delete, with the time limit and the one retry. |
 | `reactions.ts` | What follows an outcome, and which row a reading falls under, looked up in the contract's tables. Nothing is decided there. |
 | `requests.ts` | What goes into the row of each request kind, and what its result means. |
-| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, the start of the last clean-up sequence. |
+| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, which change of the user something was sent for last, the start of the last clean-up sequence. |
 | `cleanup.ts` | The sequence of `cleanup.run` calls of a page. |
 | `fake/` | A fake of the Web API and a clock that is set, for tests. Not imported by anything that ships. |
 | `../../textfield/textFieldController.ts` | The controller of one field. |
@@ -66,7 +66,8 @@ A change that is held back for a later time (reaction `later`) is not sent by
 `opened` either: the field is read without it.
 After the first save of a record that was new, `saved` has to be called with
 the id of the record before `opened` names that record: it is `saved` that
-binds the draft.
+binds the draft. An `opened` without an id that still waits when `saved` names
+the record reads that record.
 `saved` may come late. Its `columnText` says which text the form saved, and is
 never taken for the text of the field: what the user typed since stays. A text
 that something else wrote into the column is reported with `opened`. An empty
@@ -113,7 +114,7 @@ never reads the host table.
 
 | State | Meaning | Sends drafts |
 | --- | --- | --- |
-| `loading` | Nothing is known yet. The field shows its plain text. | no |
+| `loading` | The field is being read. The first time nothing is known yet, and it shows its plain text. See "Changes while the field is read". | no |
 | `formatted` | The field has Markdown and is edited with formatting. | yes |
 | `plainText` | Plain text until the field is loaded again; a hint says why. | no |
 | `tooLong` | The text is longer than the limit. Formatting returns once it is short enough. | no |
@@ -157,6 +158,21 @@ opened and saved.
 5. A change the user makes while the field is loading is the user's change:
    it is not reported as one from outside, and it is stored as a draft a moment
    after the field was read.
+
+#### Changes while the field is read
+
+The editor stays usable in `loading`, and every change it reports counts:
+
+- The first time (`load`) it edits plain text. Nobody knows the formatting of
+  the field yet, so Markdown that is reported counts with its text only: the
+  text is brought into the Markdown that is read, or is the first one there is.
+- When the field is read again (`opened`) the snapshot has no Markdown until
+  the reading is through. The editor goes on with the Markdown it shows, and
+  what it reports is the user's newest state: it stays after the reading by the
+  rules of "Reading a field again", also when only the formatting changed. It
+  takes over what the snapshot shows once `revision` counted up.
+- Markdown that is too long or cannot be read back counts with its text.
+- In a field that may only be read nothing of it counts.
 
 #### Storing a change from outside when the field is loaded
 
@@ -277,6 +293,11 @@ The newest state is stored after it, as an ordinary draft. While a save has not
 had its turn, no other draft goes out. So the last draft is always the newest
 state, and nothing is committed twice.
 
+When a newer version of somebody else is found before it was the turn of a
+save, the change that belongs to it gets the formatting of that version, as the
+newest state does. So their formatting is not replaced by an older one of this
+session.
+
 When the form saves again before it was the turn of the save before, the column
 holds the later text. Only the later save is followed then, unless both name the
 same text and the change that belongs to it was waiting at the first one.
@@ -286,14 +307,29 @@ be the one the user had made when `saved` was called.
 
 When the form saves a record that was new, a change that is still waiting goes
 out under the preliminary id, and `draft.bind` moves the draft to the record
-and makes it the valid version; no `draft.commit` follows. Two controls of the
-same field bind one after the other. A record that is read again before its
+and makes it the valid version; no `draft.commit` follows. When the form saves
+again before that draft is stored, only the later save is followed by a
+`draft.bind`. Two controls of the same field bind one after the other. A record that is read again before its
 first save keeps its preliminary id, its sequence number, its formatting and
 the draft that is to be bound.
 
 When the user types on while the draft for the saved text is under way, that
 draft is committed all the same, and the newer state is stored after it. A
 field that has become plain text commits nothing.
+
+### Two controls of the same field
+
+A form can show one field twice. Both controls send as the same user, share the
+queue of the field, and there is one draft on the server for both. The changes
+of the user are counted over the page. Once something was sent for the record
+that holds a later change, a control does not send an older state over it: no
+draft, no second one after `DRAFT_OUTDATED`, and no `draft.bind`. A draft that
+is not bound for this reason stays under its preliminary id, where it runs out.
+Two windows know nothing of each other; there the contract's numbers decide.
+
+The editor tells each control what happens to it, and `saved` to both. When the
+user changed the text in one of them, the other one gets it with `opened`. It
+does not learn of a change of the formatting alone until it is read again.
 
 ### Leaving a field
 
@@ -305,8 +341,10 @@ all the same, under its own key, base version and sequence number:
   and the `draft.commit` or `draft.bind`. For a text the form did not save nothing
   is committed;
 - after that the newest state, as one `draft.save`, when it is not stored: a
-  change that is waiting, and one that could not be stored before. A draft under
-  the preliminary id is bound before the next one is stored for the record;
+  change that is waiting, and one that could not be stored before. When it is
+  refused with `DRAFT_OUTDATED` it goes out once more under the next number. A
+  draft under the preliminary id is bound before the next one is stored for the
+  record;
 - the `draft.commit` of the last draft when only the formatting had changed
   (`matchesStored`), also of one that was under way already. When the text had
   changed no commit is sent: the plug-in catches it up when the field is read
@@ -316,15 +354,17 @@ all the same, under its own key, base version and sequence number:
 
 Nobody waits for the answers. They change neither the snapshot nor anything of
 the field that is loaded now, not even when they would turn the page off:
-nothing is read, nothing that is sent here is sent a second time, and no hint is
-given. Whatever
-keeps a draft from being sent for the field keeps all of this from being sent
+nothing is read, nothing else that is sent here is sent a second time, and no
+hint is given. Whatever keeps a draft from being sent for the field keeps all of this from being sent
 too — page off, field off, "no draft", a later time, a field that may only be
 read — and so does an answer that says so meanwhile. A record that is not saved
 sends its last draft under the preliminary id.
 
-A text the user typed before the field was read is not sent: its formatting is
-not known, and the text is in the column.
+A text the user typed before the field was read for the first time is not sent:
+its formatting is not known, and the text is in the column. While the field is
+read again its Markdown is known. What the user made of it is sent as it would
+have been without the reading, with the plain text brought in that they typed
+since.
 
 When the field that is loaded next is the same one, or the record that was new
 a moment ago, it is read after all this. Any other field waits for nothing.
@@ -357,7 +397,7 @@ controller:
 | `rereadOnce` | The field is read once, and what it shows decides, see below. No hint before that. |
 | `plainText` | Plain text until the field is loaded again. |
 | `retryOnce` | The transport creates the request once more under the same id. |
-| `keepAndHint`, `keepAndSendWithNextChange` | The state is kept, a hint is shown, the next change sends. |
+| `keepAndHint`, `keepAndSendWithNextChange` | The state is kept, a hint is shown, the next change or the next occasion sends (see "Draft"). |
 | `plainTextUntilReload` | Plain text and a hint; read again with the next loading. |
 | `nothing` | Nothing. |
 
@@ -377,13 +417,13 @@ fits decides:
 | --- | --- | --- |
 | `ownAdopted` | A current version above B with the Markdown, whoever stored it. | It is the valid version. No hint. |
 | `ownEarlierAdopted` | A current version above B with a Markdown the control remembers, see below. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule; the draft before it is not committed any more. No hint. |
-| `foreignVersion` | Any other current version above B. | It takes the place of the formatting, with the hint `otherVersion`. The text stays the user's: when it differs, `applyOutsideChange` carries it into the version that was read, and the result goes on as a change of the user. |
+| `foreignVersion` | Any other current version above B. | It takes the place of the formatting, with the hint `otherVersion`. The text stays the user's: when it differs, `applyOutsideChange` carries it into the version that was read, and the result goes on as a change of the user. So is the change a save of the form still waits for. |
 | `notAdopted` (commit) | The version B, current, and the draft n. | The same request once more, as a new one, for the draft n — only when the first one had no answer. After a code: `notStored`. |
-| `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change stores. Until then nothing is outstanding. |
+| `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change or occasion stores. |
 | `bound` (bind) | The draft n at the record, not committed. | The same. |
 | `notBound` (bind) | Another sequence number. | The bind once more, as for `notAdopted`. |
 | `oversize` | The column is too long. | As when the field is loaded so: `tooLong`, nothing is stored. |
-| `otherState` | Anything else, a withheld version too. | The Markdown stays, `notStored`; the next change stores. |
+| `otherState` | Anything else, a withheld version too. | The Markdown stays, `notStored`; the next change or occasion stores. |
 
 Whatever the row, a version the reading names is what the next draft is based
 on, and the sequence number counts on. The control remembers everything that
@@ -425,3 +465,18 @@ carries it, `$select`, and the guards against changing and deleting rows.
 names the fake of the Web API through the controller, and every one that is a
 single request through the transport as well. It fails when one is left out,
 and knows none of them by name.
+
+`fake/fakeTextFields.ts` answers `field.read`, `draft.save`, `draft.commit` and
+`draft.bind` on top of it as the plug-in would: it holds the host records, every
+version, and the drafts of each user, and refuses what the contract refuses
+(`DRAFT_OUTDATED`, `VERSION_CONFLICT`, `HASH_MISMATCH` and others).
+`tests/text/fakeTextFields.test.ts` holds it against the shared scenarios of
+these four requests.
+
+`tests/text/textFieldCourses.test.ts` plays whole courses against it, drawn by
+chance from fixed numbers: typing, formatting, saving, late reports, reading
+again, leaving, a second control, answers that come late or not at all. In the
+end the text of the user has to be there, their newest state has to be a draft
+or the version, or a hint has to say that it is not, no older state of theirs
+may have taken the place of a newer one, and nothing may hang. A course that
+fails is printed shortened, as data that can be played again.

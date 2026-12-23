@@ -1,0 +1,203 @@
+import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
+import { LIMITS } from "../../src/services/text/contract";
+import { doneAnswer } from "./support/contractFiles";
+import {
+    FIELD_CURRENT,
+    FIELD_WITHHELD,
+    RECORD,
+    STORED_MARKDOWN,
+    STORED_TEXT,
+    answerAsUsual,
+    input,
+    loadedField,
+    makeField,
+    rejected,
+    useBench,
+} from "./support/harness";
+import type { Bench, FieldUnderTest } from "./support/harness";
+import { plainTextOf } from "./support/reread";
+import { EDITED, EDITED_TEXT, changeAndWait, draftRequests } from "./support/stage";
+
+/**
+ * The editor stays open while the field is read, and reports what the user
+ * does in it. When the field is read again that is Markdown, and it is theirs
+ * like any other change. Before the first reading nobody knows the formatting
+ * the field has, so only the text counts.
+ */
+
+const LATE: FakeFault = { takesEffect: true, answer: "late", delayMilliseconds: 1000 };
+/** The formatting of these cannot be told from the version and the text alone. */
+const STRONG = "**Hallo** neue **Welt**";
+const FORMATTED = "**Hallo** *Welt*";
+const NEWER = "**Hallo** neueste *Welt*";
+const NEWER_TEXT = "Hallo neueste Welt";
+const TOO_LONG = "x".repeat(LIMITS.markdownMaxLength + 1);
+
+describe("Markdown the editor reports while the field is read again", () => {
+    const bench = useBench();
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    /** `opened` was called, and the reading that follows has no answer yet. */
+    async function readAgain(on: Bench, field: FieldUnderTest, columnText = STORED_TEXT): Promise<void> {
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void field.controller.opened(input({ columnText }));
+        await on.clock.settle();
+        expect(field.controller.snapshot.state).toBe("loading");
+    }
+
+    it.each([
+        ["another text", STRONG],
+        ["only another formatting", FORMATTED],
+    ])("is the Markdown of the field afterwards, and is stored: %s", async (_what, markdown) => {
+        const on = bench();
+        const field = await loadedField(on);
+        await readAgain(on, field);
+        const mark = on.api.calls.length;
+
+        field.controller.change({ markdown });
+        await on.clock.advance(1000);
+
+        expect(field.controller.snapshot).toMatchObject({
+            state: "formatted",
+            markdown,
+            plainText: plainTextOf(markdown),
+            hints: [],
+        });
+        await on.clock.advance(300);
+        expect(draftRequests(on, mark)).toEqual([["draft.save", 1, 5, markdown]]);
+    });
+
+    it("counts when a change before it is in no draft yet, and the last one wins", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api.answer("draft.save", rejected("RETRY_LATER_UNKNOWN"));
+        await changeAndWait(on, field, EDITED);
+        await readAgain(on, field, EDITED_TEXT);
+
+        field.controller.change({ markdown: STRONG });
+        field.controller.change({ markdown: NEWER });
+        await on.clock.advance(1300);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: NEWER, plainText: NEWER_TEXT });
+        expect(on.api.sent("draft.save").at(-1)?.ayonto_markdown).toBe(NEWER);
+    });
+
+    it("loses its formatting, and not its text, when it cannot be stored", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await readAgain(on, field);
+
+        field.controller.change({ markdown: TOO_LONG });
+        await on.clock.advance(1300);
+
+        expect(field.controller.snapshot.plainText).toBe(TOO_LONG);
+        expect(field.controller.snapshot.state).not.toBe("loading");
+        expect(on.api.sent("draft.save")).toEqual([]);
+    });
+
+    it("counts for nothing in a field that may only be read", async () => {
+        const on = bench();
+        on.api.answerAlways("field.read", FIELD_WITHHELD);
+        const field = await loadedField(on);
+        await readAgain(on, field);
+        const before = field.controller.snapshot.plainText;
+
+        field.controller.change({ markdown: STRONG });
+        await on.clock.advance(1300);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "readOnly", plainText: before });
+        expect(on.api.sent("draft.save")).toEqual([]);
+    });
+
+    it("is stored when the field is left before the reading is through", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await readAgain(on, field);
+        const mark = on.api.calls.length;
+
+        field.controller.change({ markdown: FORMATTED });
+        field.controller.dispose();
+        await on.clock.advance(3_600_000);
+
+        expect(draftRequests(on, mark)[0]).toEqual(["draft.save", 1, 5, FORMATTED]);
+    });
+
+    it("has the plain text brought in that the user typed after it, when the field is left", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await readAgain(on, field);
+        const mark = on.api.calls.length;
+
+        field.controller.change({ markdown: STRONG });
+        field.controller.change({ plainText: NEWER_TEXT });
+        field.controller.dispose();
+        await on.clock.advance(3_600_000);
+
+        const [first] = draftRequests(on, mark);
+        expect(first?.slice(0, 3)).toEqual(["draft.save", 1, 5]);
+        expect(plainTextOf(String(first?.[3]))).toBe(NEWER_TEXT);
+        expect(first?.[3]).toContain("**Hallo**");
+    });
+});
+
+describe("Markdown the editor reports before the field was read for the first time", () => {
+    const bench = useBench();
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    it.each([
+        ["of a saved record", RECORD, "field.read", STORED_TEXT],
+        ["of a record that is new", null, "settings.read", ""],
+    ])("counts with its text: %s", async (_which, recordId, slow, columnText) => {
+        const on = bench();
+        on.api.fault("createRecord", LATE, 1, slow);
+        const field = makeField(on);
+        void field.controller.load(input({ recordId, columnText }));
+        await on.clock.settle();
+        expect(field.controller.snapshot.state).toBe("loading");
+
+        field.controller.change({ markdown: "Hallo *neue* Welt" });
+        await on.clock.advance(1000);
+
+        // The formatting is that of the version. What was typed is the user's, and no change from outside.
+        expect(field.controller.snapshot).toMatchObject({
+            state: "formatted",
+            markdown: recordId === null ? EDITED_TEXT : EDITED,
+            plainText: EDITED_TEXT,
+            hints: [],
+        });
+        await on.clock.advance(300);
+        expect(on.api.sent("draft.save")).toHaveLength(1);
+    });
+});
+
+describe("a reading that was asked for before the record had an id", () => {
+    const bench = useBench();
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+        bench().api.answerAlways("draft.bind", doneAnswer("draft.bind", (result) => result.committed === true));
+    });
+
+    it("reads the record that was saved meanwhile, and keeps what the user made", async () => {
+        const on = bench();
+        const field = await loadedField(on, { recordId: null, columnText: "" });
+        on.api.fault("createRecord", LATE, 1, "draft.save").answer("field.read", FIELD_CURRENT);
+        await changeAndWait(on, field, FORMATTED);
+
+        // The draft is under way, so the reading waits for its turn.
+        void field.controller.opened(input({ recordId: null, columnText: STORED_TEXT }));
+        void field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+        await on.clock.advance(5000);
+
+        expect(on.api.sent("field.read")).toHaveLength(1);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", plainText: STORED_TEXT });
+        expect([STORED_MARKDOWN, FORMATTED]).toContain(field.controller.snapshot.markdown);
+        expect(on.api.sent("draft.save").map((row) => row.ayonto_markdown)).toContain(FORMATTED);
+    });
+});

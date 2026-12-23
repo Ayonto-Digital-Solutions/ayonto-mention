@@ -248,7 +248,7 @@ describe("a field that is left while it is read again", () => {
         expect(draftRequests(on, mark)).toEqual([["draft.commit", 1, 5, undefined]]);
     });
 
-    it("commits nothing when the form saved a text the user typed since", async () => {
+    it("brings the plain text in that the user typed since, and has it committed when the form saved it", async () => {
         const on = bench();
         const field = await whileReading(on, STRONG, false);
         const mark = on.api.calls.length;
@@ -258,7 +258,13 @@ describe("a field that is left while it is read again", () => {
         field.controller.dispose();
         await on.clock.advance(3_600_000);
 
-        expect(draftRequests(on, mark)).toEqual([]);
+        const requests = draftRequests(on, mark);
+        expect(requests.map(([kind, sequence, version]) => [kind, sequence, version])).toEqual([
+            ["draft.save", 2, 5],
+            ["draft.commit", 2, 5],
+        ]);
+        expect(plainTextOf(String(requests[0]?.[3]))).toBe(NEWER_TEXT);
+        expect(requests[0]?.[3]).toContain("**Hallo**");
     });
 });
 

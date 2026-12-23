@@ -174,7 +174,6 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
         });
 
         it.each([
-            ["is refused as outdated", rejected("DRAFT_OUTDATED", { sequence: 7 })],
             ["is refused for a limit", rejected("LIMIT_DRAFTS")],
             ["is refused for a right", rejected("HOST_NOT_WRITABLE")],
             ["turns the field off", rejected("COLUMN_NOT_ENABLED")],
@@ -190,6 +189,43 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             await expectNothingMoreToShow(on, field, shown);
 
             expect(kinds(sentForRecord(on))).toEqual(["draft.save"]);
+        });
+
+        it.each([
+            ["and that is stored", draftSaved(false)],
+            ["and not a second time", rejected("DRAFT_OUTDATED", { sequence: 11 })],
+        ])("sends it once more under the next number when it is refused as outdated, %s", async (_then, answer) => {
+            const on = bench();
+            const field = await loadedField(on);
+            on.api.answer("draft.save", rejected("DRAFT_OUTDATED", { sequence: 7 })).answer("draft.save", answer);
+            field.controller.change({ markdown: EDITED });
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(sentForRecord(on).map(([kind, row]) => [kind, row[COLUMN.sequence]])).toEqual([
+                ["draft.save", 1],
+                ["draft.save", 8],
+            ]);
+        });
+
+        it("goes out with the Markdown of before when the field is left while it is read again", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            on.api.answer("draft.save", rejected("LIMIT_DRAFTS"));
+            await changeAndWait(on, field, EDITED);
+            await changeAndWait(on, field, NEWER);
+            on.api.fault("createRecord", UNANSWERED, 2, "field.read").fault("retrieveRecord", UNANSWERED, 2, "field.read");
+            void field.controller.opened(input());
+            // The later time has come, and nobody has answered the reading yet.
+            await on.clock.advance(LIMITS.retryLaterSeconds * 1000 + 1);
+            expect(field.controller.snapshot.state).toBe("loading");
+
+            leave(field);
+            await on.clock.advance(HOUR);
+
+            expect(on.api.sent("draft.save").map((row) => row[COLUMN.markdown])).toEqual([EDITED, NEWER]);
         });
 
         it("keeps quiet when nobody answers", async () => {
@@ -567,7 +603,7 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             const on = bench();
             const field = await loadedField(on);
             await changeAndWait(on, field, EDITED);
-            on.api.answer("draft.save", rejected("DRAFT_OUTDATED", { sequence: 7 }));
+            on.api.answer("draft.save", rejected("LIMIT_DAILY_BYTES"));
 
             void field.controller.saved({ recordId: RECORD, columnText: "Hallo neueste Welt" });
             field.controller.change({ markdown: NEWER });
@@ -726,24 +762,6 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             await expectNothingMoreToShow(on, field, shown);
 
             expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit", "field.read"]);
-        });
-
-        it("while it is read again: its Markdown is not known then, and an empty one is not sent for it", async () => {
-            const on = bench();
-            const field = await loadedField(on);
-            on.api.answer("draft.save", rejected("LIMIT_DRAFTS"));
-            await changeAndWait(on, field, EDITED);
-            await changeAndWait(on, field, NEWER);
-            on.api.fault("createRecord", UNANSWERED, 2, "field.read").fault("retrieveRecord", UNANSWERED, 2, "field.read");
-            void field.controller.opened(input());
-            // The later time has come, and nobody has answered the reading yet.
-            await on.clock.advance(LIMITS.retryLaterSeconds * 1000 + 1);
-            expect(field.controller.snapshot.state).toBe("loading");
-
-            leave(field);
-            await on.clock.advance(HOUR);
-
-            expect(on.api.sent("draft.save")).toHaveLength(1);
         });
 
         it("when it may only be read", async () => {

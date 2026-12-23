@@ -9,7 +9,10 @@ import type { Reaction } from "../services/text/contract";
 /**
  * How the field is to be shown and edited.
  *
- * `loading`:        nothing is known yet. The field shows its plain text.
+ * `loading`:        the field is being read. The first time nothing is known
+ *                   yet, and it shows its plain text. When it is read again
+ *                   the editor goes on with the Markdown it shows. What the
+ *                   user changes meanwhile counts.
  * `formatted`:      the field has Markdown and is edited with formatting.
  * `plainText`:      the field is edited as plain text until it is loaded
  *                   again; a hint says why.

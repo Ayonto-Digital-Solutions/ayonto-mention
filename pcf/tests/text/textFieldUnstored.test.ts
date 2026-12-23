@@ -878,7 +878,7 @@ describe("hints that would only flash up", () => {
         expect(field.snapshots.slice(told).flatMap((snapshot) => snapshot.hints)).toEqual([]);
     });
 
-    it("says it with the first change that counts, not with one the field does not take", async () => {
+    it("says it with the first change, also with one that is made while the field is read again", async () => {
         const on = bench();
         answerAsUsual(on);
         const outside = "Hallo neue Welt";
@@ -888,16 +888,17 @@ describe("hints that would only flash up", () => {
         const field = await loadedField(on, { columnText: outside });
         expect(hintKinds(field)).toEqual(["outsideChange"]);
 
-        // Read again, the field is loading: a Markdown is not taken in, and says nothing yet.
         on.api.fault("createRecord", LATE, 1, "field.read");
         const opened = field.controller.opened(input({ columnText: outside }));
         await on.clock.settle();
-        field.controller.change({ markdown: "*nichts*" });
-        expect(field.controller.snapshot.hints).toEqual([]);
+        expect(hintKinds(field)).not.toContain("notStored");
+
+        field.controller.change({ markdown: `${EDITED}!` });
+        expect(hintKinds(field)).toContain("notStored");
+
         await on.clock.advance(1000);
         await opened;
-
-        await changeAndWait(on, field, `${EDITED}!`);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: `${EDITED}!` });
         expect(hintKinds(field)).toContain("notStored");
     });
 });

@@ -168,6 +168,42 @@ describe("the memory the controls of one page share", () => {
         });
     });
 
+    describe("the changes of the user", () => {
+        const FIELD = "account|a|description";
+
+        it("count up over the page, whichever field and control they are made in", () => {
+            const page = createPageMemory();
+            expect(page.changes).toBe(0);
+
+            expect([page.countChange(), page.countChange()]).toEqual([1, 2]);
+
+            expect(page.changes).toBe(2);
+        });
+
+        it("are overtaken once something was sent for the field that holds a later one", () => {
+            const page = createPageMemory();
+            const older = page.countChange();
+            const newer = page.countChange();
+            // Nothing was sent yet: what is sent first is not older than anything.
+            expect(page.isOvertaken(FIELD, older)).toBe(false);
+
+            page.noteSent(FIELD, newer);
+
+            expect(page.isOvertaken(FIELD, older)).toBe(true);
+            expect(page.isOvertaken(FIELD, newer)).toBe(false);
+            expect(page.isOvertaken("account|a|name", older)).toBe(false);
+        });
+
+        it("stay overtaken when an older one is sent all the same", () => {
+            const page = createPageMemory();
+            page.noteSent(FIELD, 2);
+
+            page.noteSent(FIELD, 1);
+
+            expect(page.isOvertaken(FIELD, 1)).toBe(true);
+        });
+    });
+
     describe("the clean-up", () => {
         it("has not begun on a new page, and remembers when it did", () => {
             const page = createPageMemory();

@@ -566,6 +566,12 @@ describe("loading a field", () => {
                     };
                 },
                 queueOf: (key) => on.page.queueOf(key),
+                get changes() {
+                    return on.page.changes;
+                },
+                countChange: () => on.page.countChange(),
+                noteSent: (key, change) => on.page.noteSent(key, change),
+                isOvertaken: (key, change) => on.page.isOvertaken(key, change),
                 get cleanupStartedAt() {
                     return on.page.cleanupStartedAt;
                 },
