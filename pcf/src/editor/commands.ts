@@ -111,14 +111,18 @@ export const linkClicks = EditorView.domEventHandlers({
 });
 
 /**
- * Files are not taken in. Dropped on the editor, a file would be read and its
- * content written into the field as text; pictures and attachments have a way
- * of their own, and until that exists a file dropped here goes nowhere.
+ * Only text is taken in when something is dropped on the editor.
+ *
+ * A file would be read and its content written into the field; pictures and
+ * attachments have a way of their own, and until that exists a file dropped
+ * here goes nowhere. Content without plain text, a picture dragged out of a
+ * page, the editor leaves to the browser, and the browser would put it into the
+ * page as the HTML it is and load what that names. So it ends here.
  */
-export const noFileDrops = EditorView.domEventHandlers({
+export const textDropsOnly = EditorView.domEventHandlers({
     drop(event) {
-        const files = event.dataTransfer?.files;
-        if (files === undefined || files.length === 0) {
+        const dropped = event.dataTransfer;
+        if (dropped?.files.length === 0 && dropped.getData("Text") !== "") {
             return false;
         }
         event.preventDefault();

@@ -271,6 +271,25 @@ describe("what the preview draws", () => {
         expect(hidden(state)).toEqual(["[^", "]", "[^", "]:"]);
     });
 
+    it.each([
+        ["when nothing defines it", "Text[^1]."],
+        ["when another is defined", "Text[^1].\n\n[^2]: Note"],
+        ["when what looks like its definition is code", "Text[^1].\n\n```\n[^1]: Note\n```"],
+    ])("a reference to a footnote as it was typed %s, as in the plain text", (_why, markdown) => {
+        const state = stateFor(markdown);
+
+        expect(styled(state, "cm-ay-footnote-ref")).toEqual([]);
+        expect(hidden(state).filter((text) => text === "[^" || text === "]")).toHaveLength(markdown.includes("[^2]:") ? 1 : 0);
+        expect(readMarkdown(markdown).projection?.text).toContain("Text[^1].");
+    });
+
+    it("a reference to a footnote in a quote or a list, and one that is written another way", () => {
+        const state = stateFor("Eins[^Ab], zwei[^c].\n\n> [^aB]: Note\n\n- [^C]: Noch eine");
+
+        expect(styled(state, "cm-ay-footnote-ref")).toEqual(["Ab", "c"]);
+        expect(readMarkdown(state.doc.toString()).projection?.text).toContain("Eins[1], zwei[2].");
+    });
+
     it("the backslash of an escape as nothing, the character behind it as itself", () => {
         expect(hidden(stateFor("1\\. kein \\*Stern\\*"))).toEqual(["\\", "\\", "\\"]);
     });

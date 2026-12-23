@@ -24,9 +24,9 @@ import { toggleTaskAt } from "./commands";
 import type { EditorMode } from "./content";
 import { editorMode, focused, previewStrings } from "./fieldState";
 import type { PreviewStrings } from "./fieldState";
-import { decideLink } from "./links";
+import { decideLink, normalizeLabel } from "./links";
 import { isLocked } from "./lock";
-import { autolinkTarget, collectDefinitions, hintOf, isBareUrl, linkParts, taskBoxBehind } from "./treeReading";
+import { autolinkTarget, collectDefinitions, collectFootnotes, hintOf, isBareUrl, linkParts, taskBoxBehind } from "./treeReading";
 import type { Hint, Slice } from "./treeReading";
 import {
     BulletWidget,
@@ -148,6 +148,8 @@ export function buildPreview(state: EditorState): DecorationSet {
     const slice: Slice = (from, to) => doc.sliceString(from, to);
     const tree = syntaxTree(state);
     const definitions = collectDefinitions(tree, slice);
+    /** Read when the first reference to a footnote asks for them. */
+    let footnotes: ReadonlySet<string> | null = null;
     const active = activeLines(state);
     const source = mode === "source";
     const canToggle = mode === "edit" && !isLocked(state);
@@ -399,6 +401,10 @@ export function buildPreview(state: EditorState): DecorationSet {
                 return false;
             }
             case "FootnoteReference":
+                footnotes ??= collectFootnotes(tree, slice);
+                if (!footnotes.has(normalizeLabel(slice(from + 2, to - 1)))) {
+                    return false;
+                }
                 markup(from, from + 2);
                 style(from + 2, to - 1, "cm-ay-footnote-ref");
                 markup(to - 1, to);

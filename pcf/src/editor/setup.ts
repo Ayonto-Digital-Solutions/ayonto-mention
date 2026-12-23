@@ -11,7 +11,7 @@ import { Compartment, EditorState, Prec } from "@codemirror/state";
 import type { Extension, StateEffect } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 
-import { editorKeymap, linkClicks, noFileDrops } from "./commands";
+import { editorKeymap, linkClicks, textDropsOnly } from "./commands";
 import { createFieldReader } from "./content";
 import type { EditorContent, EditorMode } from "./content";
 import {
@@ -147,7 +147,7 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             keymap.of([...defaultKeymap, ...historyKeymap]),
             EditorView.lineWrapping,
             pasteHandling,
-            noFileDrops,
+            textDropsOnly,
             linkClicks,
             editorTheme,
             listeners,

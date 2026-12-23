@@ -9,6 +9,20 @@
 import { WidgetType } from "@codemirror/view";
 import type { EditorView } from "@codemirror/view";
 
+/**
+ * A drawing that stands for characters of the text, and nothing more.
+ *
+ * What happens on it is the editor's to handle, as on the characters. By
+ * default an editor does not look at events on a widget. Inside a link that
+ * would leave a click to the browser, which follows whatever address stands on
+ * the page, past the check and past the one place that opens links.
+ */
+abstract class DrawingWidget extends WidgetType {
+    public override ignoreEvent(): boolean {
+        return false;
+    }
+}
+
 function span(className: string, text: string): HTMLElement {
     const element = document.createElement("span");
     element.className = className;
@@ -17,7 +31,7 @@ function span(className: string, text: string): HTMLElement {
 }
 
 /** The bullet of a list item, as the plain text shows it. */
-export class BulletWidget extends WidgetType {
+export class BulletWidget extends DrawingWidget {
     public constructor(private readonly nested: boolean) {
         super();
     }
@@ -32,7 +46,7 @@ export class BulletWidget extends WidgetType {
 }
 
 /** A horizontal rule. */
-export class RuleWidget extends WidgetType {
+export class RuleWidget extends DrawingWidget {
     public override eq(): boolean {
         return true;
     }
@@ -45,7 +59,7 @@ export class RuleWidget extends WidgetType {
 }
 
 /** The character a character reference stands for. */
-export class CharacterWidget extends WidgetType {
+export class CharacterWidget extends DrawingWidget {
     public constructor(private readonly character: string) {
         super();
     }
@@ -63,7 +77,7 @@ export class CharacterWidget extends WidgetType {
  * A pipe that is escaped in a table cell. Two characters wide, like the
  * backslash and the pipe it stands for, so the columns of the table stay put.
  */
-export class PipeWidget extends WidgetType {
+export class PipeWidget extends DrawingWidget {
     public override eq(): boolean {
         return true;
     }
@@ -74,7 +88,7 @@ export class PipeWidget extends WidgetType {
 }
 
 /** The word a hint block starts with. */
-export class HintLabelWidget extends WidgetType {
+export class HintLabelWidget extends DrawingWidget {
     public constructor(private readonly label: string) {
         super();
     }
@@ -92,7 +106,7 @@ export class HintLabelWidget extends WidgetType {
  * Stands for an image. Images are not loaded: there is no `img` element here
  * and no address, only the words that say an image belongs in this place.
  */
-export class ImageWidget extends WidgetType {
+export class ImageWidget extends DrawingWidget {
     public constructor(private readonly label: string) {
         super();
     }

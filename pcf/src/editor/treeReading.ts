@@ -57,6 +57,26 @@ export function collectDefinitions(tree: Tree, slice: Slice): ReadonlyMap<string
     return definitions;
 }
 
+/**
+ * The labels a document defines a footnote for. A reference to any other is no
+ * footnote, here as in the plain text: it stays as it was typed.
+ */
+export function collectFootnotes(tree: Tree, slice: Slice): ReadonlySet<string> {
+    const labels = new Set<string>();
+    tree.iterate({
+        enter(node) {
+            if (node.name === "FootnoteDefinition") {
+                const label = node.node.getChild("FootnoteLabel");
+                if (label !== null) {
+                    labels.add(normalizeLabel(slice(label.from + 2, label.to - 2)));
+                }
+            }
+            return !isLeafBlock(node.name);
+        },
+    });
+    return labels;
+}
+
 /** The parts of a link or an image that the preview and a click need. */
 export interface LinkParts {
     /** Where the visible text starts and ends: between the brackets. */

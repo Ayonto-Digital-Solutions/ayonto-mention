@@ -27,18 +27,76 @@ function editorSources(): readonly string[] {
 
 /**
  * What the editor's own code must not contain, comments included: each of
- * these is a way to turn text into markup, to run text, to fetch something, or
- * to keep something in the browser beyond the form.
+ * these is a way to turn text into markup, to run text, to fetch something, to
+ * go somewhere, or to keep something in the browser beyond the form.
+ *
+ * One spelling to a line, each with an example of it. The self-test below holds
+ * every pattern against its own example, so none can stand here and find
+ * nothing.
  */
-const FORBIDDEN: readonly (readonly [string, RegExp])[] = [
-    ["markup from a string", /innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML/],
-    ["markup from a string", /DOMParser|createContextualFragment|document\.write|srcdoc/],
-    ["running text as code", /\beval\b|new Function|Function\(|setTimeout\(\s*["'`]|setInterval\(\s*["'`]/],
-    ["an image element", /<img|createElement\(\s*["'`]img|new Image\b/],
-    ["an element that loads or runs", /createElement\(\s*["'`](script|iframe|object|embed|link|style|video|audio|source)\b/],
-    ["an element that loads or runs", /<(script|iframe|object|embed|video|audio)\b/],
-    ["fetching", /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|importScripts|\bimport\(/],
-    ["browser storage", /sessionStorage|localStorage|indexedDB|document\.cookie/],
+const FORBIDDEN: readonly (readonly [what: string, pattern: RegExp, example: string])[] = [
+    ["markup from a string", /innerHTML/, "el.innerHTML = text"],
+    ["markup from a string", /outerHTML/, "el.outerHTML = text"],
+    ["markup from a string", /insertAdjacentHTML/, 'el.insertAdjacentHTML("beforeend", text)'],
+    ["markup from a string", /dangerouslySetInnerHTML/i, "<div dangerouslySetInnerHTML={{ __html: text }} />"],
+    ["markup from a string", /DOMParser/, 'new DOMParser().parseFromString(text, "text/html")'],
+    ["markup from a string", /createContextualFragment/, "range.createContextualFragment(text)"],
+    ["markup from a string", /document\.write/, "document.write(text)"],
+    ["markup from a string", /srcdoc/i, "<iframe srcDoc={text} />"],
+    ["markup from a string", /\bsetHTML(?:Unsafe)?\(/, "el.setHTMLUnsafe(text)"],
+    ["markup from a string", /\bparseHTML(?:Unsafe)?\(/, "Document.parseHTMLUnsafe(text)"],
+    ["markup from a string", /execCommand/, 'document.execCommand("insertHTML", false, text)'],
+
+    ["running text as code", /\beval\b/, "eval(text)"],
+    ["running text as code", /\bFunction\(/, "new Function(text)"],
+    ["running text as code", /setTimeout\(\s*["'`]/, 'setTimeout("run()", 1)'],
+    ["running text as code", /setInterval\(\s*["'`]/, 'setInterval("run()", 1)'],
+    ["running text as code", /\bimport\(/, "await import(url)"],
+    ["running text as code", /importScripts/, "importScripts(url)"],
+    ["running text as code", /\bnew (?:Shared)?Worker\b/, "new Worker(url)"],
+    ["running text as code", /serviceWorker/, "navigator.serviceWorker.register(url)"],
+    ["running text as code", /setAttribute(?:NS)?\([^)]*["'`]on\w+["'`]/, 'el.setAttribute("onclick", text)'],
+
+    ["an element that loads or runs", /\bnew (?:Image|Audio)\b/, "new Image()"],
+    [
+        "an element that loads or runs",
+        /createElement(?:NS)?\([^)]*["'`](?:img|script|iframe|frame|object|embed|link|style|video|audio|source|track|base|meta|form|svg|a)["'`]/i,
+        'view.dom.ownerDocument.createElement("img")',
+    ],
+    ["an element that loads or runs", /\btagName:\s*["'`](?!a["'`])/, 'Decoration.mark({ tagName: "img" })'],
+    ["an element that loads or runs", /<(?:img|picture|script|iframe|frame|object|embed)\b/, "<img src={url} />"],
+    ["an element that loads or runs", /<(?:video|audio|source|track|svg|image)\b/, "<source srcSet={url} />"],
+    ["an element that loads or runs", /<(?:style|link|base|meta|form)\b/, '<link rel="stylesheet" />'],
+    ["an element that loads or runs", /<a\s+[a-zA-Z]+[=>]/, "<a href={url}>"],
+
+    ["an address put on an element", /setAttribute(?:NS)?\([^)]*["'`](?:xlink:)?href["'`]/, 'el.setAttribute("href", url)'],
+    ["an address put on an element", /setAttribute(?:NS)?\([^)]*["'`](?:src|srcset|data|poster|background|action|formaction)["'`]/, 'el.setAttribute("src", url)'],
+    ["an address put on an element", /setAttribute(?:NS)?\([^)]*["'`]style["'`]/, 'el.setAttribute("style", text)'],
+    ["an address put on an element", /\.(?:src|srcset|poster)\s*=(?!=)/, "image.src = url"],
+    ["an address put on an element", /\.href\s*=(?!=)/, "anchor.href = url"],
+    ["an address put on an element", /\.cssText\b/, "el.style.cssText = text"],
+    ["an address put on an element", /\burl\(\s*["'`$)a-z]/, "background: `url(${address})`"],
+    ["an address put on an element", /@import\b/, '"@import \'other.css\'"'],
+
+    ["fetching", /\bfetch\(/, "fetch(url)"],
+    ["fetching", /XMLHttpRequest/, "new XMLHttpRequest()"],
+    ["fetching", /sendBeacon/, "navigator.sendBeacon(url, text)"],
+    ["fetching", /WebSocket/, "new WebSocket(url)"],
+    ["fetching", /EventSource/, "new EventSource(url)"],
+
+    ["going somewhere", /\blocation\s*=(?!=)/, "window.location = url"],
+    ["going somewhere", /\blocation\.(?:href|assign|replace)/, "location.assign(url)"],
+    ["going somewhere", /(?<![\w.$])open\(/, "open(url)"],
+    ["going somewhere", /(?<!window)\.open\(/, "globalThis.open(url)"],
+    ["going somewhere", /\b(?:window|globalThis|self)\s*\[/, 'window["open"](url)'],
+    ["going somewhere", /\.click\(\s*\)/, "anchor.click()"],
+    ["going somewhere", /\.submit\(|requestSubmit/, "form.submit()"],
+
+    ["browser storage", /sessionStorage/, "window.sessionStorage.setItem(key, value)"],
+    ["browser storage", /localStorage/, "localStorage.getItem(key)"],
+    ["browser storage", /indexedDB/, "indexedDB.open(name)"],
+    ["browser storage", /document\.cookie/, "document.cookie = text"],
+    ["browser storage", /\bcaches\./, "caches.open(name)"],
 ];
 
 describe("the editor's own source", () => {
@@ -96,11 +154,14 @@ describe("the editor's own source", () => {
     });
 
     it("creates no element but a span and a checkbox", () => {
+        // Whatever document it is asked of. React's own is told a component, not a name.
         const created = sources.flatMap((file) =>
-            [...fs.readFileSync(file, "utf8").matchAll(/document\.createElement(?:NS)?\(([^)]*)\)/g)].map((match) => match[1]),
+            [...fs.readFileSync(file, "utf8").matchAll(/(?<!\bReact)\.createElement(?:NS)?\(([^)]*)\)/g)].map((match) => match[1]),
         );
+        const named = sources.filter((file) => /React\.createElement\(\s*["'`]/.test(fs.readFileSync(file, "utf8")));
 
         expect([...new Set(created)].sort()).toEqual(['"input"', '"span"']);
+        expect(named).toEqual([]);
     });
 
     it("opens a window in one place, cut off from the page that opens it", () => {
@@ -109,32 +170,43 @@ describe("the editor's own source", () => {
                 (match) => `${path.basename(file)}: ${match[1] ?? ""}`,
             ),
         );
-        const others = sources.filter((file) => /location\.(href|assign|replace)|\.open\(/.test(
-            fs.readFileSync(file, "utf8").replace(/window\.open\(/g, ""),
-        ));
 
+        // Every other way to open one is among the forbidden spellings above.
         expect(opening).toEqual(['fieldState.ts: url, "_blank", "noopener,noreferrer"']);
-        expect(others).toEqual([]);
     });
 
-    it("is what the check is able to find", () => {
-        // The patterns above find what they are there for.
-        const samples = [
-            "el.innerHTML = text",
-            "<div dangerouslySetInnerHTML={{ __html: text }} />",
-            "eval(text)",
-            "new Function(text)",
-            'document.createElement("img")',
-            "<img src={url} />",
-            'document.createElement("script")',
-            "fetch(url)",
-            "window.sessionStorage.setItem(key, value)",
-            "localStorage.getItem(key)",
-        ];
+    it.each(FORBIDDEN)("would be found with %s in it: %s", (_what, pattern, example) => {
+        expect(pattern.test(example)).toBe(true);
+    });
 
-        for (const sample of samples) {
-            expect(FORBIDDEN.some(([, pattern]) => pattern.test(sample))).toBe(true);
-        }
+    it("is found by a pattern that keeps no place between two files", () => {
+        expect(FORBIDDEN.filter(([, pattern]) => pattern.global || pattern.sticky)).toEqual([]);
+    });
+
+    it.each([
+        ["an element, whatever document it is asked of", 'doc.createElementNS("http://www.w3.org/2000/svg", "image")'],
+        ["a script by its attribute", 'el.setAttribute("onerror", text)'],
+        ["an address in a style", 'EditorView.theme({ "&": { background: "url(https://example.com/x.png)" } })'],
+        ["a window opened by another name", 'window["open"](url)'],
+        ["a window opened by no name", "if (allowed) open(url);"],
+        ["a link that clicks itself", "anchor.click();"],
+        ["a frame", "<iframe title={name} />"],
+        ["a form", "<form action={url}>"],
+    ])("would not get past with %s", (_what, example) => {
+        const caught = FORBIDDEN.some(([, pattern]) => pattern.test(example)) || /(?<!\bReact)\.createElement/.test(example);
+
+        expect(caught).toBe(true);
+    });
+
+    it.each([
+        ["the address of a link the check allowed", 'attributes: { href: decision.url, rel: "noopener noreferrer" }'],
+        ["a comparison", "if (link.href === decision.url) {"],
+        ["a variable", "const open = marks[0]; markup(open.to, url.from);"],
+        ["the anchor of a decoration", 'Decoration.mark({ tagName: "a" })'],
+        ["a label", 'box.setAttribute("aria-label", this.label)'],
+        ["a type", "new Map<a, b>()"],
+    ])("may hold %s", (_what, example) => {
+        expect(FORBIDDEN.filter(([, pattern]) => pattern.test(example)).map(([what]) => what)).toEqual([]);
     });
 });
 

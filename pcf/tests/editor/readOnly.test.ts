@@ -399,3 +399,53 @@ describe("a file dropped on the editor", () => {
         expect(docOf(view)).toBe(TEXT);
     });
 });
+
+describe("content without text dropped on the editor", () => {
+    const html = '<p>Bild <img src="https://example.com/x.png" onerror="window.pwned = 1"></p>';
+
+    function dropOn(view: EditorView, dropped: DataTransfer | null): boolean {
+        const event = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: 0, clientY: 0 });
+        Object.defineProperty(event, "dataTransfer", { value: dropped });
+        view.contentDOM.dispatchEvent(event);
+        return event.defaultPrevented;
+    }
+
+    it.each([
+        ["HTML alone", transfer({ "text/html": html })],
+        ["HTML with an empty text", transfer({ "text/html": html, "text/plain": "" })],
+        ["something of a kind the editor does not know", transfer({ "application/x-anything": "x" })],
+        ["nothing at all", null],
+    ])("is not left to the browser, which would put it into the page: %s", async (_what, dropped) => {
+        const view = mount(TEXT);
+        await focus(view);
+
+        const prevented = dropOn(view, dropped);
+        await observed(view);
+
+        expect(prevented).toBe(true);
+        expect(docOf(view)).toBe(TEXT);
+        expect(view.contentDOM.querySelector("[src], [onerror]")).toBeNull();
+    });
+
+    it("does not go into a field without formatting or a locked one either", () => {
+        const plain = mount("", { content: { kind: "plain", text: "reiner Text", reason: "limit" } });
+        const locked = mount(TEXT, { readOnly: true });
+
+        expect(dropOn(plain, transfer({ "text/html": html }))).toBe(true);
+        expect(dropOn(locked, transfer({ "text/html": html }))).toBe(true);
+
+        expect(docOf(plain)).toBe("reiner Text");
+        expect(docOf(locked)).toBe(TEXT);
+    });
+
+    it("is told from content with text, whose text is taken and nothing else of it", async () => {
+        const view = mount("");
+        await focus(view);
+
+        const prevented = dropOn(view, transfer({ "text/html": html, "text/plain": "nur *Text*" }));
+
+        expect(prevented).toBe(true);
+        expect(docOf(view)).toBe("nur *Text*");
+        expect(view.contentDOM.querySelector("[src], [onerror]")).toBeNull();
+    });
+});

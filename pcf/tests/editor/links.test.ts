@@ -5,6 +5,15 @@ import { checkUrl } from "../../src/domain/urlPolicy";
 import { openLinkAt } from "../../src/editor/commands";
 import type { EditorMode } from "../../src/editor/content";
 import { bareTarget, decideLink, linkTarget } from "../../src/editor/links";
+import {
+    BulletWidget,
+    CharacterWidget,
+    HintLabelWidget,
+    ImageWidget,
+    PipeWidget,
+    RuleWidget,
+    TaskWidget,
+} from "../../src/editor/widgets";
 import { anchors, caretAt, focus, hidden, mount, press, stateFor, styled, treeOf, unmountAll } from "./support";
 
 afterEach(() => {
@@ -345,14 +354,15 @@ describe("the key that opens a link", () => {
     });
 });
 
+/** Clicks an element with the middle button. Returns whether the browser was kept from acting on it itself. */
+function middleClick(element: Element): boolean {
+    const event = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+}
+
 describe("the middle button on a link", () => {
     const text = "Ein [Link](https://example.com/a).";
-
-    function middleClick(element: Element): boolean {
-        const event = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
-        element.dispatchEvent(event);
-        return event.defaultPrevented;
-    }
 
     it("opens the link through the one place that opens, not through the browser", () => {
         const { view, opened } = mountRecording(text, "read");
@@ -387,6 +397,100 @@ describe("the middle button on a link", () => {
 
         expect(event.defaultPrevented).toBe(false);
         expect(opened).toEqual([]);
+    });
+});
+
+describe("a click on what is drawn in place of characters, inside a link", () => {
+    const drawnInLinks = [
+        ["a character reference", "[Müller &amp; Söhne](https://example.com/a)", ".cm-ay-entity"],
+        ["a picture", "[Siehe ![Bild](https://example.org/b.png) dort](https://example.com/a)", ".cm-ay-image"],
+        ["an escaped pipe in a table", "| x |\n|---|\n| [a \\| b](https://example.com/a) |", ".cm-ay-pipe"],
+    ] as const;
+
+    function drawnIn(view: EditorView, selector: string): Element {
+        const element = view.contentDOM.querySelector(`a.cm-ay-link ${selector}`);
+        if (element === null) {
+            throw new Error(`the link holds no ${selector}`);
+        }
+        return element;
+    }
+
+    it.each(drawnInLinks)("is a click on the link, with either button: %s", (_what, markdown, selector) => {
+        const { view, opened } = mountRecording(markdown, "read");
+
+        expect(click(drawnIn(view, selector))).toBe(true);
+        expect(opened).toEqual(["https://example.com/a"]);
+        expect(middleClick(drawnIn(view, selector))).toBe(true);
+        expect(opened).toEqual(["https://example.com/a", "https://example.com/a"]);
+    });
+
+    it.each(drawnInLinks)("goes where the document says, whatever the page was made to say: %s", (_what, markdown, selector) => {
+        const { view, opened } = mountRecording(markdown, "read");
+        link(view).setAttribute("href", "https://example.org/anderswo");
+
+        expect(click(drawnIn(view, selector))).toBe(true);
+        expect(middleClick(drawnIn(view, selector))).toBe(true);
+
+        expect(opened).toEqual(["https://example.com/a", "https://example.com/a"]);
+    });
+
+    it.each(drawnInLinks)("opens nothing while editing, and is still not left to the browser: %s", (_what, markdown, selector) => {
+        const { view, opened } = mountRecording(`Zeile\n\n${markdown}`);
+
+        expect(click(drawnIn(view, selector))).toBe(true);
+        expect(middleClick(drawnIn(view, selector))).toBe(true);
+        expect(opened).toEqual([]);
+    });
+
+    it("is left to the drawing itself only where that is there to be clicked: the box of a task", () => {
+        const drawings = [
+            new BulletWidget(false),
+            new RuleWidget(),
+            new CharacterWidget("&"),
+            new PipeWidget(),
+            new HintLabelWidget("Hinweis"),
+            new ImageWidget("Bild"),
+        ];
+
+        expect(drawings.map((drawing) => drawing.ignoreEvent())).toEqual(drawings.map(() => false));
+        expect(new TaskWidget(false, true, "Aufgabe", () => undefined).ignoreEvent()).toBe(true);
+    });
+});
+
+describe("the address the editor opens", () => {
+    /** Opens the first link of a document and says what the column gets for the document. */
+    function openedAndShown(markdown: string): { readonly opened: string[]; readonly shown: string } {
+        const { view, opened } = mountRecording(markdown, "read");
+        click(link(view));
+        return { opened, shown: readMarkdown(markdown).projection?.text ?? "" };
+    }
+
+    it.each([
+        ["[Link](https://example.com/a)", "https://example.com/a", "Link (https://example.com/a)"],
+        ["[Link][a]\n\n[a]: https://example.com/a", "https://example.com/a", "Link (https://example.com/a)"],
+        ["<https://example.com/a>", "https://example.com/a", "https://example.com/a"],
+        ["https://example.com/a", "https://example.com/a", "https://example.com/a"],
+        ["[https://example.com/a](https://example.com/a)", "https://example.com/a", "https://example.com/a"],
+    ])("stands in the plain text: %s", (markdown, target, text) => {
+        const { opened, shown } = openedAndShown(markdown);
+
+        expect(opened).toEqual([target]);
+        expect(shown.split("\n")[0]).toBe(text);
+    });
+
+    // To be switched on with the change to `src/domain/plainText.ts` that takes
+    // the address behind the text of a link, not one inside it. Until then the
+    // plain text of these four loses the target, and words with it.
+    it.skip.each([
+        ["[Info auf www.example.org lesen](https://example.com/)", "https://example.com/", "Info auf www.example.org lesen (https://example.com/)"],
+        ["[name@example.com und www.example.org](https://example.com/)", "https://example.com/", "name@example.com und www.example.org (https://example.com/)"],
+        ["[www.example.org](https://example.com/ziel)", "https://example.com/ziel", "www.example.org (https://example.com/ziel)"],
+        ["[www.example.com](https://www.example.com/)", "https://www.example.com/", "www.example.com (https://www.example.com/)"],
+    ])("stands in the plain text also when the text of the link holds an address: %s", (markdown, target, text) => {
+        const { opened, shown } = openedAndShown(markdown);
+
+        expect(opened).toEqual([target]);
+        expect(shown).toBe(text);
     });
 });
 
