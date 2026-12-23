@@ -44,7 +44,13 @@ export type TextFieldState =
  *
  * `outsideChange`: the text was changed outside the editor and the Markdown
  *                  was brought in line with it. `unformatted` and `joined` are
- *                  stretches of the plain text in the snapshot.
+ *                  stretches of the plain text in the snapshot. `stored` says
+ *                  whether that Markdown is the valid version of the field by
+ *                  now: false while only this session holds and shows it,
+ *                  true once it was committed and everybody sees it. The
+ *                  controller stores it itself when the field is loaded, where
+ *                  that can only keep formatting; otherwise with the next
+ *                  change the user makes.
  * `notStored`:     the formatting is not being stored at the moment. The field
  *                  stays as it is. `reaction` is the contract's name for what
  *                  the control does about it, `code` the plug-in's reason;
@@ -52,7 +58,9 @@ export type TextFieldState =
  *                  itself.
  * `unavailable`:   the tool does not answer, for this field or for the page.
  * `otherVersion`:  somebody else stored a newer version; it replaced the
- *                  Markdown of this session.
+ *                  Markdown of this session. Not given yet: it follows with
+ *                  the contract's block on the reading after a commit that
+ *                  was refused.
  * `error`:         something failed that should not have. The field is plain
  *                  text until it is loaded again.
  */
@@ -63,6 +71,7 @@ export type TextFieldHint =
           readonly reason: OutsideChangeReason | null;
           readonly unformatted: readonly PlainTextRange[];
           readonly joined: readonly PlainTextRange[];
+          readonly stored: boolean;
       }
     | { readonly kind: "notStored"; readonly reaction: Reaction | null; readonly code: string | null }
     | { readonly kind: "unavailable"; readonly scope: "page" | "field"; readonly code: string | null }
@@ -89,14 +98,17 @@ export interface TextFieldSnapshot {
     readonly plainText: string;
     /**
      * True when the column holds `plainText` in another form than this one and
-     * the editor is to write it. The controller never writes the column.
+     * the editor is to write it. The controller never writes the column. It
+     * stays true until the form reports a save of the column in that form
+     * (`saved`), or the field is loaded again.
      */
     readonly rewriteColumn: boolean;
     /**
      * Counts up whenever the controller itself replaced the Markdown: after
-     * loading, after reading again, and when a text that was too long became
-     * short enough. The editor takes `markdown` over when this changes, and
-     * leaves its own text alone when it does not.
+     * loading, after reading again, and when a plain text that was too long
+     * became short enough and was written down as Markdown. The editor takes
+     * `markdown` over when this changes, and leaves its own text alone when
+     * it does not.
      */
     readonly revision: number;
     readonly hints: readonly TextFieldHint[];

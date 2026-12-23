@@ -111,6 +111,11 @@ export type FieldReading =
           readonly actorUserId: string;
           readonly directory: readonly DirectoryEntry[];
           readonly draftSequence: number;
+          /**
+           * Hash of the plain text the plug-in sees in the column; null when
+           * the result names none that can be compared.
+           */
+          readonly storedHash: string | null;
       }
     | { readonly state: "withheld" }
     | { readonly state: "none"; readonly baseVersion: number; readonly draftSequence: number }
@@ -133,7 +138,7 @@ export function readField(done: Done): FieldReading | null {
         return { state: "withheld" };
     }
     if (state === "current" || state === "stale") {
-        const { version, rulesVersion, actorUserId, draftSequence } = result;
+        const { version, rulesVersion, actorUserId, draftSequence, storedHash } = result;
         const directory = readDirectory(result.directory);
         if (
             !isCount(version) ||
@@ -153,6 +158,7 @@ export function readField(done: Done): FieldReading | null {
             actorUserId,
             directory,
             draftSequence,
+            storedHash: typeof storedHash === "string" ? storedHash : null,
         };
     }
     // `none`, and every state the control does not know, which counts as `none`.
