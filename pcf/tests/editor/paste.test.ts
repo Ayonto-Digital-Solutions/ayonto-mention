@@ -171,6 +171,120 @@ describe("pasting text", () => {
     });
 });
 
+describe("a paste that comes to nothing", () => {
+    const picture = '<img src="https://example.com/x.png">';
+
+    it.each([
+        ["a picture without a word for it", { "text/html": `<style>p {}</style>` }],
+        ["nothing but a file", {}],
+        ["HTML that shows nothing, and an empty text", { "text/html": "<p></p>", "text/plain": "" }],
+    ])("says so, and leaves what is selected: %s", (_what, data) => {
+        const { view, notices } = mountNoting("vorher **MITTE** nachher");
+        view.dispatch({ selection: { anchor: 7, head: 16 } });
+
+        const taken = paste(view, data);
+
+        expect(taken).toBe(true);
+        expect(docOf(view)).toBe("vorher **MITTE** nachher");
+        expect(notices).toEqual(["paste-failed"]);
+        expect(view.dom.querySelector("img[src]")).toBeNull();
+    });
+
+    it("says so in a field without formatting and inside code too", () => {
+        const plain = mountNoting("", { content: { kind: "plain", text: "reiner Text", reason: "limit" } });
+        plain.view.dispatch({ selection: { anchor: 0, head: 11 } });
+        const code = mountNoting("`code`");
+        code.view.dispatch({ selection: { anchor: 2, head: 4 } });
+
+        paste(plain.view, {});
+        paste(code.view, {});
+
+        expect(docOf(plain.view)).toBe("reiner Text");
+        expect(docOf(code.view)).toBe("`code`");
+        expect([...plain.notices, ...code.notices]).toEqual(["paste-failed", "paste-failed"]);
+    });
+
+    it("is none when the content has text of its own and the clipboard brings none with it", () => {
+        const html = `<b>fett</b> und ${picture}<i>kursiv</i>`;
+        const plain = mountNoting("", { content: { kind: "plain", text: "", reason: "limit" } });
+        const code = mountNoting("`code`");
+        code.view.dispatch({ selection: { anchor: 3 } });
+
+        paste(plain.view, { "text/html": html });
+        paste(code.view, { "text/html": "<b>fett</b>" });
+
+        expect(docOf(plain.view)).toMatch(/^fett und .*kursiv$/);
+        expect(docOf(plain.view)).not.toMatch(/[*<]/);
+        expect(docOf(code.view)).toBe("`cofettde`");
+        expect([...plain.notices, ...code.notices]).toEqual([]);
+    });
+});
+
+describe("what is around a paste", () => {
+    it("stays what it is: a rule below bold words does not make them a heading", () => {
+        const { view, notices } = mountNoting("\n---\nText");
+        view.dispatch({ selection: { anchor: 0 } });
+
+        paste(view, { "text/plain": "fett", "text/html": "<b>fett</b>" });
+
+        expect(docOf(view)).toBe("**fett**\n\n---\nText");
+        expect(notices).toEqual([]);
+    });
+
+    it.each([
+        ["the end of a heading", "# Kopf|", "# Kopf**x**"],
+        ["the start of a heading", "# |Kopf", "# **x**Kopf"],
+        ["the start of a heading underlined", "|Kopf\n===", "**x**Kopf\n==="],
+        ["the end of a quote", "> Text|", "> Text**x**"],
+        ["the end of a hint", "> [!NOTE]\n> Text|", "> [!NOTE]\n> Text**x**"],
+        ["the end of a task", "- [ ] offen|", "- [ ] offen**x**"],
+        ["the end of a footnote", "Wort[^1]\n\n[^1]: Fuß|", "Wort[^1]\n\n[^1]: Fuß**x**"],
+    ])("takes words in at its edge: %s", (_what, marked, expected) => {
+        const { view, notices } = mountNoting(marked.replace("|", ""));
+        view.dispatch({ selection: { anchor: marked.indexOf("|") } });
+
+        paste(view, { "text/plain": "nur Text", "text/html": "<b>x</b>" });
+
+        expect(docOf(view)).toBe(expected);
+        expect(notices).toEqual([]);
+    });
+
+    it("stays what it is: a list in an entry is not torn out of it by a heading", () => {
+        const { view, notices } = mountNoting("- eins\n  - tief");
+        view.dispatch({ selection: { anchor: 6 } });
+
+        paste(view, { "text/plain": " nur Text", "text/html": "<h2>Titel</h2>" });
+
+        expect(docOf(view)).toBe("- eins nur Text\n  - tief");
+        expect(notices).toEqual(["paste-failed"]);
+    });
+
+    it("takes words in at both edges of a cell", () => {
+        const table = "| a | b |\n|---|---|\n| 1 | 2 |";
+        for (const [caret, expected] of [
+            [table.length - 2, "| 1 | 2**x** |"],
+            [table.length - 3, "| 1 | **x**2 |"],
+        ] as const) {
+            const { view, notices } = mountNoting(table);
+            view.dispatch({ selection: { anchor: caret } });
+
+            paste(view, { "text/plain": "nur Text", "text/html": "<b>x</b>" });
+
+            expect(docOf(view).split("\n")[2]).toBe(expected);
+            expect(notices).toEqual([]);
+        }
+    });
+
+    it("does not become longer where it is an address", () => {
+        const { view } = mountNoting("https://example.com/");
+        view.dispatch({ selection: { anchor: 20 } });
+
+        paste(view, { "text/plain": "x", "text/html": "<p>x</p>" });
+
+        expect(docOf(view)).toBe("https://example.com/ x");
+    });
+});
+
 describe("where pasted Markdown is put", () => {
     const block = { "text/plain": "x", "text/html": "<h1>Titel</h1><p>Absatz</p>" };
 
@@ -288,7 +402,8 @@ describe("content too large to be converted", () => {
         paste(view, { "text/html": filler(MAX_PASTE_HTML_LENGTH + 1) });
 
         expect(docOf(view)).toBe("bleibt");
-        expect(notices).toEqual(["paste-too-large"]);
+        // Not that it was pasted as plain text: nothing was.
+        expect(notices).toEqual(["paste-failed"]);
     });
 });
 
