@@ -71,6 +71,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [InlineData("{\"a\":[1,]}")]
         [InlineData("{\"a\":[1 2]}")]
         [InlineData("{\"a\":[1}")]
+        [InlineData("{\"a\":[1}]")]
+        [InlineData("{\"a\":{\"b\":[1}}]")]
         [InlineData("{\"a\":{]}")]
         [InlineData("{\"a\":[}")]
         [InlineData("{a:1}")]

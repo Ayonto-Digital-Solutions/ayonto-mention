@@ -799,6 +799,213 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(Sentence(TextErrors.ProtocolFields) + " (" + TextColumns.PrimaryId + ")", refused.PluginDetail);
         }
 
+        [Fact]
+        public void id_key_and_name_name_one_request_id_and_a_request_in_which_they_differ_is_refused()
+        {
+            // The shared scenarios cannot express this violation: who runs a scenario
+            // chooses the request id (contract §6.13). So it has its test here.
+            var world = new TextWorld();
+            var other = new Guid("0b000000-0000-4000-8000-00000000b0b0");
+            string otherKey = TextKeys.Request(TextWorld.Id(other));
+            Func<RowValues> request = () => world.RecordRequest(RequestKinds.FieldRead);
+
+            // One of the three names another request than the two others.
+            AssertRefused(world, TextWorld.Caller, request().Set(TextColumns.PrimaryId, other), TextErrors.ProtocolFields, TextColumns.Key);
+            AssertRefused(world, TextWorld.Caller, request().Set(TextColumns.Key, otherKey), TextErrors.ProtocolFields, TextColumns.Key);
+            AssertRefused(world, TextWorld.Caller, request().Set(TextColumns.Name, otherKey), TextErrors.ProtocolFields, TextColumns.Name);
+
+            // Two agree with each other and not with the third.
+            AssertRefused(
+                world,
+                TextWorld.Caller,
+                request().Set(TextColumns.Key, otherKey).Set(TextColumns.Name, otherKey),
+                TextErrors.ProtocolFields,
+                TextColumns.Key);
+            AssertRefused(
+                world,
+                TextWorld.Caller,
+                request().Set(TextColumns.PrimaryId, other).Set(TextColumns.Key, otherKey),
+                TextErrors.ProtocolFields,
+                TextColumns.Name);
+            AssertRefused(
+                world,
+                TextWorld.Caller,
+                request().Set(TextColumns.PrimaryId, other).Set(TextColumns.Name, otherKey),
+                TextErrors.ProtocolFields,
+                TextColumns.Key);
+            Assert.Null(world.Platform.Row(other));
+            Assert.Null(world.Platform.RowByKey(otherKey));
+
+            // All three name the one id: the request is taken, under that id.
+            TextAnswer taken = world.Send(
+                TextWorld.Caller,
+                request().Set(TextColumns.PrimaryId, other).Set(TextColumns.Key, otherKey).Set(TextColumns.Name, otherKey));
+            taken.AssertDone();
+            Assert.Equal(other, taken.Id);
+            Assert.Equal(otherKey, world.Platform.Row(other).Key);
+            Assert.Equal(otherKey, world.Platform.Row(other).Values.Text(TextColumns.Name));
+        }
+
+        [Fact]
+        public void every_code_of_an_exception_leaves_at_the_messages_the_contract_names()
+        {
+            const string create = "Create";
+            const string update = "Update";
+            const string delete = "Delete";
+            const string restore = "Restore";
+            const string retrieve = "Retrieve";
+
+            // What the contract says: per code the messages at which it is raised (§6.12).
+            var named = new SortedSet<string>(StringComparer.Ordinal);
+            var messages = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (TestJson error in TestData.Contract["errors"]["guard"].Items)
+            {
+                Assert.NotEmpty(error["raisedOn"].Items);
+                foreach (string message in error["raisedOn"].Strings())
+                {
+                    messages.Add(message);
+                    Assert.True(named.Add(error["code"].AsString() + " at " + message), error["code"].AsString() + " names a message twice");
+                }
+            }
+
+            var registered = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (TestJson step in TestData.Contract["steps"].Items)
+            {
+                registered.Add(step["message"].AsString());
+            }
+
+            Assert.Equal(registered, messages);
+            Assert.Equal(new[] { create, delete, restore, retrieve, update }, messages);
+
+            // What the plug-in does: one call per code and message that ends with it.
+            var shown = new SortedSet<string>(StringComparer.Ordinal);
+            Action<string, string, Func<TextWorld, Action>> show = (code, message, arrange) =>
+            {
+                var world = new TextWorld();
+                Action call = arrange(world);
+                FakeRequestError error = Assert.Throws<FakeRequestError>(call);
+                Assert.Equal(code, error.PluginCode);
+                Assert.True(shown.Add(code + " at " + message), code + " at " + message + " is shown twice");
+            };
+            Func<TextWorld, RowValues> read = world => world.RecordRequest(RequestKinds.FieldRead);
+            Func<string, StepCall> notInContract = message =>
+            {
+                // A stage of that message the contract registers nothing for.
+                StepCall call = FakePlatform.Call(message, 30, TextWorld.Caller);
+                Assert.Null(Contract.Step(call.Message, call.Stage, call.Mode, call.Table));
+                return call;
+            };
+
+            show(TextErrors.KeyIndexInactive, create, world =>
+            {
+                world.Platform.KeyIndexActive = false;
+                return () => world.Platform.Create(TextWorld.Caller, read(world));
+            });
+            show(TextErrors.ProtocolCaller, create, world => () => world.Platform.Create(TextWorld.Caller, read(world), TextWorld.Other));
+            show(TextErrors.ProtocolVersion, create, world =>
+                () => world.Platform.Create(TextWorld.Caller, read(world).Set(TextColumns.SchemaVersion, TextRules.SchemaVersion + 1)));
+            show(TextErrors.ProtocolKind, create, world =>
+                () => world.Platform.Create(TextWorld.Caller, read(world).Set(TextColumns.Kind, RowKinds.Settings)));
+            show(TextErrors.ProtocolFields, create, world =>
+                () => world.Platform.Create(TextWorld.Caller, read(world).Set(TextColumns.Markdown, "x")));
+            show(TextErrors.ProtocolOwner, create, world =>
+                () => world.Platform.Create(TextWorld.Caller, read(world).Set(TextColumns.Owner, new RowRef("systemuser", TextWorld.Other))));
+            show(TextErrors.LimitRequests, create, world =>
+            {
+                for (int index = 0; index < TextLimits.OpenRequestsPerUser; index++)
+                {
+                    world.OldRequest(TextWorld.Caller, world.Now.AddMinutes(5));
+                }
+
+                return () => world.Platform.Create(TextWorld.Caller, read(world));
+            });
+            show(TextErrors.ConcurrentUpdate, create, world =>
+            {
+                // Another request writes the field state between the read and the write of this one.
+                FakeRow state = world.FieldState("alt", TextWorld.Plain, 5);
+                world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1, 5);
+                bool ran = false;
+                world.Platform.BeforeCall = service =>
+                {
+                    if (!ran && service.StartsWith("rows.update fieldstate", StringComparison.Ordinal))
+                    {
+                        ran = true;
+                        world.Platform.AsPlugin(TextWorld.Other, services =>
+                        {
+                            services.Rows.UpdateLocking(state.Id, new RowValues().Set(TextColumns.SavedOn, world.Now));
+                            return 0;
+                        });
+                    }
+                };
+                return () => world.Platform.Create(TextWorld.Caller, world.Commit(5, 1));
+            });
+            show(TextErrors.Internal, create, world =>
+            {
+                world.Platform.FailWhen = service => true;
+                return () => world.Platform.Create(TextWorld.Caller, read(world));
+            });
+
+            show(TextErrors.ProtocolWrite, update, world =>
+            {
+                TextAnswer own = world.Send(TextWorld.Caller, read(world));
+                return () => world.Platform.Update(TextWorld.Caller, own.Id, new RowValues().Set(TextColumns.Result, "{}"));
+            });
+            show(TextErrors.Internal, update, world => () => world.Platform.Step(notInContract(update)));
+
+            show(TextErrors.ProtocolDelete, delete, world =>
+            {
+                TextAnswer foreign = world.Send(TextWorld.Other, world.Request(RequestKinds.CleanupRun));
+                world.Platform.User(TextWorld.Caller).Privileges.Add(FakePlatform.DeletePrivilege);
+                return () => world.Platform.Delete(TextWorld.Caller, foreign.Id);
+            });
+            show(TextErrors.Internal, delete, world =>
+            {
+                TextAnswer own = world.Send(TextWorld.Caller, read(world));
+                world.Platform.FailWhen = service => true;
+                return () => world.Platform.Delete(TextWorld.Caller, own.Id);
+            });
+
+            show(TextErrors.ProtocolRestore, restore, world =>
+            {
+                TextAnswer own = world.Send(TextWorld.Caller, read(world));
+                world.Platform.Delete(TextWorld.Caller, own.Id);
+                return () => world.Platform.Restore(TextWorld.Caller, own.Id);
+            });
+            show(TextErrors.Internal, restore, world => () => world.Platform.Step(notInContract(restore)));
+
+            show(TextErrors.Internal, retrieve, world =>
+            {
+                TextAnswer own = world.Send(TextWorld.Caller, read(world));
+                world.Platform.FailWhen = service => true;
+                return () => world.Platform.Retrieve(TextWorld.Caller, own.Id);
+            });
+
+            Assert.Equal(named, shown);
+
+            // What refuses a create refuses nothing else. With the key index not active
+            // and in the name of somebody else, a change, a delete and a restore end with
+            // their own code, and a retrieve with none.
+            var off = new TextWorld();
+            FakeRow request = off.OldRequest(TextWorld.Caller, off.Now.AddMinutes(5));
+            FakeRow foreignRow = off.OldRequest(TextWorld.Other, off.Now.AddMinutes(5));
+            off.Platform.User(TextWorld.Caller).Privileges.Add(FakePlatform.DeletePrivilege);
+            off.Platform.KeyIndexActive = false;
+            Assert.Equal(
+                TextErrors.KeyIndexInactive,
+                Assert.Throws<FakeRequestError>(() => off.Platform.Create(TextWorld.Caller, read(off))).PluginCode);
+            Assert.Equal(
+                TextErrors.ProtocolWrite,
+                Assert.Throws<FakeRequestError>(() => off.Platform.Update(TextWorld.Caller, request.Id, new RowValues(), TextWorld.Other)).PluginCode);
+            Assert.Equal(
+                TextErrors.ProtocolDelete,
+                Assert.Throws<FakeRequestError>(() => off.Platform.Delete(TextWorld.Caller, foreignRow.Id, TextWorld.Other)).PluginCode);
+            Assert.NotNull(off.Platform.Retrieve(TextWorld.Caller, request.Id));
+            off.Platform.Delete(TextWorld.Caller, request.Id);
+            Assert.Equal(
+                TextErrors.ProtocolRestore,
+                Assert.Throws<FakeRequestError>(() => off.Platform.Restore(TextWorld.Caller, request.Id)).PluginCode);
+        }
+
         private static FakeRequestError StepRefused(TextWorld world, StepCall call)
         {
             return Assert.Throws<FakeRequestError>(() => world.Platform.Step(call));

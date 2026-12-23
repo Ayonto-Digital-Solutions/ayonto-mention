@@ -110,16 +110,61 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 TestJson result = Read(world, admin ? TextWorld.Admin : TextWorld.Caller);
                 Assert.Equal(resultCase["fields"].Strings(), Fields(result));
                 Assert.Equal(admin, result["admin"].AsBool());
+
+                // The parts of the result and where their values come from (`resultParts`).
+                TestJson parts = TestData.Contract["requestKinds"].Items[0]["resultParts"];
                 Assert.Equal(
-                    admin ? new[] { "lastRunOn", "due", "overdue" } : new[] { "lastRunOn", "due" },
-                    Fields(result["cleanup"]));
+                    new[] { "mentions", "images", "templates", "limits", "cleanup", "settings" },
+                    Fields(parts));
+                Assert.Equal(parts["mentions"].Strings(), Fields(result["mentions"]));
+                Assert.Equal(parts["images"].Strings(), Fields(result["images"]));
+                Assert.Equal("stored", parts["templates"].AsString());
+                Assert.Equal(TestJsonKind.Array, result["templates"].Kind);
+
+                Assert.Equal("cleanup.reported", parts["cleanup"].AsString());
+                TestJson reported = TestData.Contract["cleanup"]["reported"];
+                var cleanup = new List<string>(reported["all"].Strings());
+                if (admin)
+                {
+                    cleanup.AddRange(reported["admin"].Strings());
+                }
+
+                Assert.Equal(cleanup, Fields(result["cleanup"]));
+                Assert.Equal(new[] { "lastRunOn", "due" }, reported["all"].Strings());
+                Assert.Equal(new[] { "overdue" }, reported["admin"].Strings());
+
+                // Each limit with its value from §9.1.
+                Assert.Equal(parts["limits"].Strings(), Fields(result["limits"]));
                 Assert.Equal(
                     new[] { "markdownMaxLength", "draftDataMaxLength", "directoryMaxEntries", "imageMaxBytes" },
-                    Fields(result["limits"]));
+                    parts["limits"].Strings());
+                foreach (string limit in parts["limits"].Strings())
+                {
+                    int inContract = -1;
+                    foreach (TestJson named in TestData.Contract["limits"].Items)
+                    {
+                        if (named["name"].AsString() == limit)
+                        {
+                            inContract = TextContractTests.Number(named["value"]);
+                        }
+                    }
+
+                    Assert.True(inContract >= 0, limit + " is no limit of the contract");
+                    Assert.Equal(inContract, result["limits"][limit].AsInt());
+                }
+
                 Assert.Equal(TextLimits.MarkdownMaxLength, result["limits"]["markdownMaxLength"].AsInt());
                 Assert.Equal(TextLimits.DraftDataMaxLength, result["limits"]["draftDataMaxLength"].AsInt());
                 Assert.Equal(TextLimits.DirectoryMaxEntries, result["limits"]["directoryMaxEntries"].AsInt());
                 Assert.Equal(TextLimits.ImageMaxBytes, result["limits"]["imageMaxBytes"].AsInt());
+
+                // The stored settings go to the administration alone, and without the templates.
+                Assert.Equal("storedWithoutTemplates", parts["settings"].AsString());
+                Assert.Equal(admin, result.Has("settings"));
+                if (admin)
+                {
+                    Assert.False(result["settings"].Has("templates"));
+                }
             }
         }
 

@@ -23,9 +23,22 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private const string OtherFake = "webApi";
         private const string CreatedOn = "createdon";
 
+        // What only the fake of the Web API can show: a disturbance of the transport, a
+        // request the control does not send, and the reading again within a session.
+        private static readonly string[] OnlyTheOtherShows = { "transport", "follows", "session" };
+
+        // Who runs a scenario chooses the id of the request.
+        private static readonly Guid RequestId = new Guid("0f000000-0000-4000-8000-00000000f00d");
+        private static readonly Guid SomebodyElse = new Guid("0e000000-0000-4000-8000-00000000e15e");
+
         private static readonly Regex AnyId = new Regex(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
             RegexOptions.CultureInvariant);
+
+        private static TestJson Format
+        {
+            get { return TestData.Contract["fakes"]["scenarioFormat"]; }
+        }
 
         public static IEnumerable<object[]> ScenariosOfThisFake()
         {
@@ -49,24 +62,53 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             Assert.Equal(TestData.Contract["contract"].AsString(), TestData.Scenarios["contract"].AsString());
             Assert.Equal(TextRules.SchemaVersion, TestData.Scenarios["schemaVersion"].AsInt());
+            AssertOnlyKnownFields("the file", TestData.Scenarios, Format["file"].Strings());
+
+            var known = new List<string>(Format["scenario"].Strings());
+            known.AddRange(Format["scenarioOptional"].Strings());
+            foreach (string field in OnlyTheOtherShows)
+            {
+                Assert.Contains(field, known);
+            }
 
             int inFile = 0;
             foreach (TestJson scenario in TestData.Scenarios["scenarios"].Items)
             {
                 inFile++;
                 string id = scenario["id"].AsString();
+                AssertOnlyKnownFields(id, scenario, known);
+                foreach (string field in Format["scenario"].Strings())
+                {
+                    Assert.True(scenario.Has(field), id + " lacks " + field);
+                }
+
                 List<string> runs = scenario["runs"].Strings();
                 Assert.NotEmpty(runs);
                 foreach (string fake in runs)
                 {
+                    Assert.Contains(fake, Format["runs"].Strings());
                     Assert.True(fake == ThisFake || fake == OtherFake, id + " names a fake nobody has: " + fake);
                 }
 
-                // Only what the other fake alone can show may pass this one by: a
-                // disturbance of the transport. Everything else is run here.
-                bool onlyTheOther = scenario.Has("transport");
+                // Only what the other fake alone can show may pass this one by. Everything
+                // else is run here.
+                bool onlyTheOther = false;
+                foreach (string field in OnlyTheOtherShows)
+                {
+                    onlyTheOther |= scenario.Has(field);
+                }
+
                 Assert.True(onlyTheOther != runs.Contains(ThisFake), id + " is run by the wrong fake");
                 Assert.Equal(!onlyTheOther, here.Contains(id));
+
+                string outcome = scenario["expect"]["outcome"].AsString();
+                Assert.Contains(outcome, Format["outcomes"].Strings());
+                if (!onlyTheOther)
+                {
+                    Assert.True(
+                        outcome == "done" || outcome == "rejected" || outcome == "exception",
+                        id + " ends in a way this fake cannot show: " + outcome);
+                }
             }
 
             Assert.True(here.Count > 0 && here.Count <= inFile);
@@ -77,12 +119,390 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public void scenario(string id)
         {
             TestJson scenario = Find(id);
+            TestJson expect = scenario["expect"];
+            string outcome = expect["outcome"].AsString();
+            string code = expect["code"].IsNull ? null : expect["code"].AsString();
+            string fault = scenario.Has("fault") ? scenario["fault"].AsString() : null;
+
+            if (outcome == "exception")
+            {
+                // createRecord fails with the code, there is no row and no effect, and so
+                // the scenario names no state after it.
+                Assert.True(expect["result"].IsNull);
+                Assert.False(scenario.Has("after"), "everything is rolled back; there is no state after it");
+                AssertRefused(scenario, fault, code);
+                return;
+            }
+
+            // What happens on the server and the state before does not show ends as an exception.
+            Assert.True(fault == null, "a fault that does not end as an exception: " + fault);
+            Assert.True(outcome == "done" || outcome == "rejected", "an outcome this fake cannot show: " + outcome);
+
+            Stage stage = Arrange(scenario);
+            FakePlatform platform = stage.Platform;
+            RequestKindSpec kind = stage.Kind;
+            Dictionary<Guid, FakeRow> rowsBefore = Snapshot(platform);
+            string everythingBefore = platform.Fingerprint();
+
+            Guid rowId = stage.Create();
+            Assert.Equal(RequestId, rowId);
+            var answer = new TextAnswer(rowId, platform.Retrieve(stage.CallerId, rowId));
+            string everythingAfter = platform.Fingerprint();
+
+            if (outcome == "done")
+            {
+                answer.AssertDone();
+                Assert.True(
+                    TestJson.SameContent(expect["result"], answer.Result),
+                    "result: expected " + expect["result"].ToCompact() + ", got " + answer.ResultText);
+            }
+            else
+            {
+                answer.AssertRejected(code);
+                if (expect["result"].Members.Count == 0)
+                {
+                    Assert.Null(answer.ResultText);
+                }
+                else
+                {
+                    Assert.True(
+                        TestJson.SameContent(expect["result"], answer.Result),
+                        "result: expected " + expect["result"].ToCompact() + ", got " + answer.ResultText);
+                }
+
+                AssertRejectionWrites(code, platform, rowsBefore, stage.RequestKey);
+            }
+
+            foreach (string column in kind.OutputColumns)
+            {
+                TestJson expected = expect["outputColumns"][column];
+                Assert.Equal(expected == null || expected.IsNull ? null : expected.AsString(), answer.Row[column]);
+            }
+
+            foreach (KeyValuePair<string, TestJson> column in expect["outputColumns"].Members)
+            {
+                Assert.Contains(column.Key, kind.OutputColumns);
+            }
+
+            // What is stored: the status, an expiry ten minutes on, no content, and a
+            // result only where the kind stores one.
+            FakeRow stored = platform.Row(rowId);
+            Assert.Equal(stage.CallerId, stored.OwnerId);
+            Assert.Equal(stage.Now.AddMinutes(TextLimits.RequestTtlMinutes), stored.Values.Time(TextColumns.ExpiresOn));
+            foreach (string content in TextRules.RequestContentColumns)
+            {
+                Assert.False(stored.Values.Has(content), content + " stayed in the request row");
+            }
+
+            foreach (string column in kind.OutputColumns)
+            {
+                Assert.False(stored.Values.Has(column), column + " is stored in the request row");
+            }
+
+            if (kind.IsComputed)
+            {
+                Assert.False(stored.Values.Has(TextColumns.Result), "a computed result is stored");
+            }
+
+            // `after` is complete for rows: every row the request creates, changes or
+            // deletes stands there. Of a row it names, the columns it names are compared.
+            var named = new HashSet<string>(StringComparer.Ordinal);
+            if (scenario.Has("after"))
+            {
+                foreach (TestJson row in scenario["after"].Items)
+                {
+                    string key = row["key"].AsString();
+                    Assert.True(named.Add(key), "the state after names " + key + " twice");
+                    Assert.True(key != stage.RequestKey, "the own request row is no part of the state after");
+                    FakeRow found = platform.RowByKey(key);
+                    if (row["columns"].IsNull)
+                    {
+                        Assert.True(row["genuine"].IsNull);
+                        Assert.True(found == null, "a row is left under " + key);
+                        continue;
+                    }
+
+                    Assert.True(found != null, "no row under " + key);
+                    Assert.Equal(RowKindNamed(row["kind"].AsString()), found.Kind);
+                    bool genuine = found.OwnerId == FakePlatform.SystemUserId && found.CreatedBy == FakePlatform.SystemUserId;
+                    if (found.Kind != RowKinds.Request)
+                    {
+                        Assert.Equal(row["genuine"].AsBool(), genuine);
+                    }
+
+                    foreach (KeyValuePair<string, TestJson> column in row["columns"].Members)
+                    {
+                        AssertColumn(key, column.Key, column.Value, found.Values[column.Key]);
+                    }
+                }
+            }
+
+            // A row the scenario does not name is as it was: not written, not removed,
+            // and none has come.
+            Func<string, bool> notNamed = key => key != stage.RequestKey && !named.Contains(key);
+            Assert.Equal(Lines(everythingBefore, notNamed), Lines(everythingAfter, notNamed));
+        }
+
+        /// <summary>
+        /// A request that ends as an exception: with the code, without a row and without
+        /// an effect. `fault` says what happens on the server that the state before does
+        /// not show; which service call fails and which row changes chooses who runs the
+        /// scenario, so every one of them is tried.
+        /// </summary>
+        private static void AssertRefused(TestJson scenario, string fault, string code)
+        {
+            if (fault == null)
+            {
+                Arrange(scenario).AssertRefused(code);
+                return;
+            }
+
+            TestJson named = Format["faults"][fault];
+            Assert.True(named != null, "a fault the contract does not know: " + fault);
+            Assert.Equal(named.AsString(), code);
+
+            if (fault == "keyIndexInactive")
+            {
+                Stage stage = Arrange(scenario);
+                stage.Platform.KeyIndexActive = false;
+                stage.AssertRefused(code);
+                return;
+            }
+
+            if (fault == "otherInitiatingUser")
+            {
+                Stage stage = Arrange(scenario);
+                stage.Platform.AddUser(SomebodyElse);
+                stage.InitiatedBy = SomebodyElse;
+                stage.AssertRefused(code);
+                return;
+            }
+
+            // Without the fault the request is worked on. Its service calls are the
+            // places at which the fault can happen.
+            Stage undisturbed = Arrange(scenario);
+            undisturbed.Create();
+            var calls = new List<string>(undisturbed.Platform.LastCalls);
+
+            if (fault == "serviceCallFails")
+            {
+                Assert.NotEmpty(calls);
+                for (int failing = 0; failing < calls.Count; failing++)
+                {
+                    Stage stage = Arrange(scenario);
+                    int at = failing;
+                    int seen = 0;
+                    stage.Platform.FailWhen = call => seen++ == at;
+                    stage.AssertRefused(code);
+                    Assert.True(seen > at, "the call that was to fail was not made: " + calls[at]);
+                }
+
+                return;
+            }
+
+            if (fault == "rowChangedSinceRead")
+            {
+                int tried = 0;
+                for (int index = 0; index < calls.Count; index++)
+                {
+                    string key = KeyOfCheckedWrite(calls[index]);
+                    if (key == null)
+                    {
+                        continue;
+                    }
+
+                    // Another request writes the row after this one has read it and
+                    // before this one writes it.
+                    tried++;
+                    Stage stage = Arrange(scenario);
+                    FakePlatform platform = stage.Platform;
+                    int at = index;
+                    int seen = 0;
+                    string afterTheOther = null;
+                    platform.BeforeCall = call =>
+                    {
+                        if (seen++ != at)
+                        {
+                            return;
+                        }
+
+                        FakeRow row = platform.RowByKey(key);
+                        if (row == null)
+                        {
+                            return;
+                        }
+
+                        platform.AsPlugin(stage.CallerId, services =>
+                        {
+                            services.Rows.UpdateLocking(row.Id, new RowValues().Set(TextColumns.SavedOn, stage.Now));
+                            return 0;
+                        });
+                        afterTheOther = platform.Fingerprint();
+                    };
+                    FakeRequestError error = Assert.Throws<FakeRequestError>(() => stage.Create());
+                    platform.BeforeCall = null;
+                    Assert.True(afterTheOther != null, "no row to change before: " + calls[at]);
+                    Assert.Equal(code, error.PluginCode);
+                    Assert.Null(platform.Row(RequestId));
+                    Assert.Equal(afterTheOther, platform.Fingerprint());
+                }
+
+                Assert.True(tried > 0, "the request writes no row it has read before");
+                return;
+            }
+
+            Assert.Fail("a fault this fake cannot show: " + fault);
+        }
+
+        /// <summary>The key of the row a call changes or deletes under its row version, or null.</summary>
+        private static string KeyOfCheckedWrite(string call)
+        {
+            string[] parts = call.Split(' ');
+            bool update = parts.Length == 5 && parts[0] == "rows.update" && parts[3] == "if" && parts[4] == "version";
+            bool delete = parts.Length == 3 && parts[0] == "rows.delete";
+            return update || delete ? parts[2] : null;
+        }
+
+        /// <summary>
+        /// What a rejection has written (contract §6.12, `requestRow.rejectionWrites`):
+        /// nothing but the request row, and for the codes the contract excepts only the
+        /// named columns of rows of the named kind.
+        /// </summary>
+        private static void AssertRejectionWrites(
+            string code,
+            FakePlatform platform,
+            Dictionary<Guid, FakeRow> rowsBefore,
+            string requestKey)
+        {
+            TestJson rule = TestData.Contract["requestRow"]["rejectionWrites"];
+            Assert.Equal("nothing", rule["otherwise"].AsString());
+            TestJson excepted = rule["exceptions"][code];
+            int? kindExcepted = excepted == null ? (int?)null : RowKindNamed(excepted["row"].AsString());
+            List<string> columnsExcepted = excepted == null ? new List<string>() : excepted["columns"].Strings();
+
+            int others = 0;
+            bool wrote = false;
+            foreach (FakeRow row in platform.Rows)
+            {
+                if (row.Key == requestKey)
+                {
+                    continue;
+                }
+
+                others++;
+                FakeRow was;
+                Assert.True(rowsBefore.TryGetValue(row.Id, out was), "a rejection created " + row.Key);
+                Assert.Equal(was.OwnerId, row.OwnerId);
+                if (row.Version == was.Version)
+                {
+                    continue;
+                }
+
+                Assert.True(row.Kind == kindExcepted, "a rejection with " + code + " wrote " + row.Key);
+                var names = new HashSet<string>(was.Values.Names, StringComparer.Ordinal);
+                names.UnionWith(row.Values.Names);
+                foreach (string name in names)
+                {
+                    if (columnsExcepted.Contains(name))
+                    {
+                        wrote |= !Equals(was.Values[name], row.Values[name]);
+                    }
+                    else
+                    {
+                        Assert.True(
+                            Equals(was.Values[name], row.Values[name]),
+                            "a rejection with " + code + " changed " + name + " of " + row.Key);
+                    }
+                }
+            }
+
+            Assert.True(others == rowsBefore.Count, "a rejection removed a row");
+            Assert.True(wrote == (excepted != null), "what " + code + " writes is not what the contract says");
+        }
+
+        private static Dictionary<Guid, FakeRow> Snapshot(FakePlatform platform)
+        {
+            var all = new Dictionary<Guid, FakeRow>();
+            foreach (FakeRow row in platform.Rows)
+            {
+                all[row.Id] = new FakeRow
+                {
+                    Id = row.Id,
+                    Version = row.Version,
+                    OwnerId = row.OwnerId,
+                    CreatedBy = row.CreatedBy,
+                    CreatedOn = row.CreatedOn,
+                    Values = row.Values.Copy(),
+                };
+            }
+
+            return all;
+        }
+
+        /// <summary>The lines of a fingerprint whose key counts: id, row version and key of a row each.</summary>
+        private static string Lines(string fingerprint, Func<string, bool> keyCounts)
+        {
+            var kept = new List<string>();
+            foreach (string line in fingerprint.Split('\n'))
+            {
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                // The id has 36 characters; the row version ends at the next blank.
+                string key = line.Substring(line.IndexOf(' ', 37) + 1);
+                if (keyCounts(key))
+                {
+                    kept.Add(line);
+                }
+            }
+
+            kept.Sort(StringComparer.Ordinal);
+            return string.Join("\n", kept);
+        }
+
+        private static void AssertOnlyKnownFields(string where, TestJson value, List<string> known)
+        {
+            foreach (KeyValuePair<string, TestJson> member in value.Members)
+            {
+                Assert.True(known.Contains(member.Key), where + " has a field the contract does not know: " + member.Key);
+            }
+        }
+
+        /// <summary>A scenario set up in the model, with the request it sends.</summary>
+        private sealed class Stage
+        {
+            public FakePlatform Platform;
+            public Guid CallerId;
+            public Guid? InitiatedBy;
+            public RowValues Sent;
+            public string RequestKey;
+            public RequestKindSpec Kind;
+            public DateTime Now;
+
+            public Guid Create()
+            {
+                return Platform.Create(CallerId, Sent.Copy(), InitiatedBy);
+            }
+
+            public void AssertRefused(string code)
+            {
+                string everythingBefore = Platform.Fingerprint();
+                FakeRequestError error = Assert.Throws<FakeRequestError>(() => Create());
+                Assert.Equal(code, error.PluginCode);
+                Assert.Null(Platform.Row(RequestId));
+                Assert.Equal(everythingBefore, Platform.Fingerprint());
+            }
+        }
+
+        private static Stage Arrange(TestJson scenario)
+        {
             DateTime now = Time(scenario["now"].AsString());
             TestJson caller = scenario["caller"];
             Guid callerId = new Guid(caller["userId"].AsString());
             TestJson request = scenario["request"];
             TestJson before = scenario["before"];
-            TestJson expect = scenario["expect"];
             RequestKindSpec kind = KindNamed(request["kind"].AsString());
 
             var platform = new FakePlatform(now);
@@ -155,151 +575,38 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     created == null ? (DateTime?)null : Time(created.AsString()));
             }
 
-            // Who runs a scenario sets the six fixed columns and chooses the id.
-            var requestId = new Guid("0f000000-0000-4000-8000-00000000f00d");
-            string requestKey = TextKeys.Request(TextKeys.IdText(requestId));
-            RowValues sent = Columns(request["columns"])
-                .Set(TextColumns.PrimaryId, requestId)
+            // Who runs a scenario sets the six fixed columns. A scenario may name one of
+            // the columns under `requestMayOverride` itself; then its value counts, and so
+            // the violations of the protocol come about. Id, key and name it cannot name.
+            string requestKey = TextKeys.Request(TextKeys.IdText(RequestId));
+            RowValues sent = new RowValues()
+                .Set(TextColumns.PrimaryId, RequestId)
                 .Set(TextColumns.Key, requestKey)
                 .Set(TextColumns.Name, requestKey)
                 .Set(TextColumns.Kind, RowKinds.Request)
                 .Set(TextColumns.SchemaVersion, TextRules.SchemaVersion)
                 .Set(TextColumns.RequestKind, kind.Value);
-
-            string everythingBefore = platform.Fingerprint();
-            string outcome = expect["outcome"].AsString();
-            string code = expect["code"].IsNull ? null : expect["code"].AsString();
-
-            if (outcome == "exception")
+            List<string> mayOverride = Format["requestMayOverride"].Strings();
+            RowValues columns = Columns(request["columns"], TextColumns.Owner);
+            foreach (string name in columns.Names)
             {
-                // createRecord fails with the code, and there is no row and no effect.
-                FakeRequestError error = Assert.Throws<FakeRequestError>(() => platform.Create(callerId, sent));
-                Assert.Equal(code, error.PluginCode);
-                Assert.True(expect["result"].IsNull);
-                Assert.Null(platform.Row(requestId));
-                Assert.Equal(everythingBefore, platform.Fingerprint());
-            }
-            else
-            {
-                Assert.True(outcome == "done" || outcome == "rejected", "an outcome this fake cannot show: " + outcome);
-                Guid rowId = platform.Create(callerId, sent);
-                Assert.Equal(requestId, rowId);
-                var answer = new TextAnswer(rowId, platform.Retrieve(callerId, rowId));
-
-                if (outcome == "done")
+                if (sent.Contains(name) || name == TextColumns.Owner)
                 {
-                    answer.AssertDone();
-                    Assert.True(
-                        TestJson.SameContent(expect["result"], answer.Result),
-                        "result: expected " + expect["result"].ToCompact() + ", got " + answer.ResultText);
-                }
-                else
-                {
-                    answer.AssertRejected(code);
-                    if (expect["result"].Members.Count == 0)
-                    {
-                        Assert.Null(answer.ResultText);
-                    }
-                    else
-                    {
-                        Assert.True(
-                            TestJson.SameContent(expect["result"], answer.Result),
-                            "result: expected " + expect["result"].ToCompact() + ", got " + answer.ResultText);
-                    }
-
-                    // A rejection writes nothing but the request row. The one exception is
-                    // the lock on the usage row, which a request holds before it can know
-                    // that the daily amount is used up.
-                    Func<FakeRow, bool> counted = row => row.Kind != RowKinds.Request
-                        && !(code == TextErrors.LimitDailyBytes && row.Kind == RowKinds.Usage);
-                    Assert.Equal(Without(everythingBefore, platform, counted), platform.Fingerprint(counted));
+                    Assert.True(mayOverride.Contains(name), "a scenario cannot set " + name);
                 }
 
-                foreach (string column in kind.OutputColumns)
-                {
-                    TestJson expected = expect["outputColumns"][column];
-                    Assert.Equal(expected == null || expected.IsNull ? null : expected.AsString(), answer.Row[column]);
-                }
-
-                foreach (KeyValuePair<string, TestJson> column in expect["outputColumns"].Members)
-                {
-                    Assert.Contains(column.Key, kind.OutputColumns);
-                }
-
-                // What is stored: the status, an expiry ten minutes on, no content, and a
-                // result only where the kind stores one.
-                FakeRow stored = platform.Row(rowId);
-                Assert.Equal(callerId, stored.OwnerId);
-                Assert.Equal(now.AddMinutes(TextLimits.RequestTtlMinutes), stored.Values.Time(TextColumns.ExpiresOn));
-                foreach (string content in TextRules.RequestContentColumns)
-                {
-                    Assert.False(stored.Values.Has(content), content + " stayed in the request row");
-                }
-
-                foreach (string column in kind.OutputColumns)
-                {
-                    Assert.False(stored.Values.Has(column), column + " is stored in the request row");
-                }
-
-                if (kind.IsComputed)
-                {
-                    Assert.False(stored.Values.Has(TextColumns.Result), "a computed result is stored");
-                }
+                sent[name] = columns[name];
             }
 
-            if (scenario.Has("after"))
+            return new Stage
             {
-                foreach (TestJson row in scenario["after"].Items)
-                {
-                    string key = row["key"].AsString();
-                    FakeRow found = platform.RowByKey(key);
-                    if (row["columns"].IsNull)
-                    {
-                        Assert.True(row["genuine"].IsNull);
-                        Assert.True(found == null, "a row is left under " + key);
-                        continue;
-                    }
-
-                    Assert.True(found != null, "no row under " + key);
-                    Assert.Equal(RowKindNamed(row["kind"].AsString()), found.Kind);
-                    bool genuine = found.OwnerId == FakePlatform.SystemUserId && found.CreatedBy == FakePlatform.SystemUserId;
-                    if (found.Kind != RowKinds.Request)
-                    {
-                        Assert.Equal(row["genuine"].AsBool(), genuine);
-                    }
-
-                    foreach (KeyValuePair<string, TestJson> column in row["columns"].Members)
-                    {
-                        AssertColumn(key, column.Key, column.Value, found.Values[column.Key]);
-                    }
-                }
-            }
-        }
-
-        private static string Without(string everythingBefore, FakePlatform platform, Func<FakeRow, bool> counted)
-        {
-            // The rows that were there before, reduced to the ones that count. A row the
-            // request created or deleted shows as a difference.
-            var kept = new List<string>();
-            var uncounted = new HashSet<string>(StringComparer.Ordinal);
-            foreach (FakeRow row in platform.Rows)
-            {
-                if (!counted(row))
-                {
-                    uncounted.Add(row.Id.ToString("D"));
-                }
-            }
-
-            foreach (string line in everythingBefore.Split('\n'))
-            {
-                if (line.Length > 0 && !uncounted.Contains(line.Substring(0, 36)))
-                {
-                    kept.Add(line);
-                }
-            }
-
-            kept.Sort(StringComparer.Ordinal);
-            return string.Join("\n", kept);
+                Platform = platform,
+                CallerId = callerId,
+                Sent = sent,
+                RequestKey = requestKey,
+                Kind = kind,
+                Now = now,
+            };
         }
 
         private static void AssertColumn(string key, string column, TestJson expected, object actual)
@@ -335,14 +642,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
         }
 
-        /// <summary>The columns of a row or a request as the model takes them.</summary>
-        private static RowValues Columns(TestJson columns)
+        /// <summary>
+        /// The columns of a row or a request as the model takes them. `owner` names the
+        /// one column that is no column of the contract and holds a reference to a user.
+        /// </summary>
+        private static RowValues Columns(TestJson columns, string owner = null)
         {
             var values = new RowValues();
             foreach (KeyValuePair<string, TestJson> column in columns.Members)
             {
                 if (column.Key == CreatedOn)
                 {
+                    continue;
+                }
+
+                if (owner != null && column.Key == owner)
+                {
+                    values[column.Key] = new RowRef("systemuser", new Guid(column.Value.AsString()));
                     continue;
                 }
 
@@ -461,13 +777,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
         }
 
+        /// <summary>
+        /// The scenario of that id. The word the contract sets where the id of the user
+        /// SYSTEM would stand is replaced by the id this model gives that user.
+        /// </summary>
         private static TestJson Find(string id)
         {
+            string word = "\"" + Format["system"].AsString() + "\"";
+            string system = "\"" + FakePlatform.SystemUserId.ToString("D") + "\"";
             foreach (TestJson scenario in TestData.Scenarios["scenarios"].Items)
             {
                 if (scenario["id"].AsString() == id)
                 {
-                    return scenario;
+                    return TestJson.Parse(scenario.ToCompact().Replace(word, system));
                 }
             }
 

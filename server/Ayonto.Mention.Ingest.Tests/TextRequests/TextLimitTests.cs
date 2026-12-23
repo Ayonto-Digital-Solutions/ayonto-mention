@@ -329,6 +329,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // One unit more is not. The request had to lock the row before it could know.
             world.Platform.Advance(TimeSpan.FromSeconds(5));
             string version = world.UsageRow(TextWorld.Caller).Version;
+            RowValues usedBefore = world.UsageRow(TextWorld.Caller).Values.Copy();
             string draft = world.DraftRow(TextWorld.Caller).Version;
             world.Send(TextWorld.Caller, world.SaveDraft("123456", "123456", 2)).AssertRejected(TextErrors.LimitDailyBytes);
             FakeRow after = world.UsageRow(TextWorld.Caller);
@@ -338,6 +339,27 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(world.Now, after.Values.Time(TextColumns.SavedOn));
             Assert.Equal(draft, world.DraftRow(TextWorld.Caller).Version);
             Assert.Equal(1, world.DraftRow(TextWorld.Caller).Values.Number(TextColumns.Sequence));
+
+            // What this one rejection has written is what the contract excepts (§6.12):
+            // of the usage row the time it was saved, and nothing else. Amount and expiry
+            // are as they were, nothing is rolled back and nothing is created.
+            TestJson writes = TestData.Contract["requestRow"]["rejectionWrites"];
+            Assert.Equal("nothing", writes["otherwise"].AsString());
+            Assert.Single(writes["exceptions"].Members);
+            TestJson excepted = writes["exceptions"][TextErrors.LimitDailyBytes];
+            Assert.Contains(new KeyValuePair<string, int>(excepted["row"].AsString(), RowKinds.Usage), RowKinds.All);
+            Assert.Equal(new[] { TextColumns.SavedOn }, excepted["columns"].Strings());
+            Assert.NotEqual(usedBefore.Time(TextColumns.SavedOn), after.Values.Time(TextColumns.SavedOn));
+            Assert.Equal(usedBefore.Time(TextColumns.ExpiresOn), after.Values.Time(TextColumns.ExpiresOn));
+            var columns = new HashSet<string>(usedBefore.Names, StringComparer.Ordinal);
+            columns.UnionWith(after.Values.Names);
+            foreach (string column in columns)
+            {
+                if (!excepted["columns"].Strings().Contains(column))
+                {
+                    Assert.True(Equals(usedBefore[column], after.Values[column]), column + " of the usage row changed");
+                }
+            }
 
             // Order of the four steps: query, lock write without a version check, read, and then no fourth.
             var calls = new List<string>();
