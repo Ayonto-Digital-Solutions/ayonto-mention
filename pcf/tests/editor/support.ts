@@ -224,6 +224,39 @@ export function transfer(data: Readonly<Record<string, string>>, files: readonly
     return carried as unknown as DataTransfer;
 }
 
+/** A clipboard or a drag that can be written to, and what is on it. */
+export function carrier(): { readonly data: Record<string, string>; readonly transfer: DataTransfer } {
+    const data: Record<string, string> = {};
+    const named = (type: string): string => (type === "Text" ? "text/plain" : type);
+    const written = {
+        data,
+        files: [],
+        items: [],
+        effectAllowed: "all",
+        getData: (type: string): string => data[named(type)] ?? "",
+        setData: (type: string, text: string): void => {
+            data[named(type)] = text;
+        },
+        clearData: (): void => {
+            for (const type of Object.keys(data)) {
+                Reflect.deleteProperty(data, type);
+            }
+        },
+    };
+    return { data, transfer: written as unknown as DataTransfer };
+}
+
+/** Copies or cuts what is selected, as a browser does. Returns what is on the clipboard then. */
+export async function take(view: EditorView, how: "copy" | "cut" = "copy"): Promise<Record<string, string>> {
+    await focus(view);
+    const { data, transfer: clipboardData } = carrier();
+    const event = new Event(how, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: clipboardData });
+    view.contentDOM.dispatchEvent(event);
+    settle(view);
+    return data;
+}
+
 /** Pastes into the editor as a browser does: one event, carrying the clipboard. Returns whether it was taken. */
 export function paste(view: EditorView, data: Readonly<Record<string, string>>): boolean {
     const event = new Event("paste", { bubbles: true, cancelable: true });

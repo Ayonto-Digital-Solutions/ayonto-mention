@@ -11,6 +11,7 @@ import { Compartment, EditorState, Prec } from "@codemirror/state";
 import type { Extension, StateEffect } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 
+import { copying } from "./clipboard";
 import { editorKeymap, linkClicks, textDropsOnly } from "./commands";
 import { createFieldReader } from "./content";
 import type { EditorContent, EditorMode } from "./content";
@@ -160,8 +161,9 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             Prec.high(keymap.of([...editorKeymap])),
             keymap.of([...defaultKeymap, ...historyKeymap]),
             EditorView.lineWrapping,
-            pasteHandling,
+            copying,
             textDropsOnly,
+            pasteHandling,
             linkClicks,
             editorTheme,
             listeners,

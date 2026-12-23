@@ -19,48 +19,27 @@ import { plainOffsetAt } from "../domain/plainText";
 import type { PlainTextProjection } from "../domain/plainText";
 import type { PlainReason } from "./content";
 import { fieldReading, readingAfter, setPlainField } from "./fieldState";
-
-/** A stretch of plain text. */
-interface Stretch {
-    readonly from: number;
-    readonly to: number;
-}
+import { plainStretches, plainTextOf } from "./plainStretches";
 
 /**
- * The plain text that goes when a stretch of the Markdown goes.
- *
- * Copied text goes character by character. What stands for a piece of Markdown
- * as a whole — a bullet, an address in brackets — goes when all of that piece
- * does, and stays when only a part of it was taken: better a word too many than
- * one nobody deleted. What was written in front of a piece without standing for
- * any of it, the indent of a line of code, goes with what it stands in front of.
- *
- * A list and not one stretch: the footnotes stand at the end of the plain text
- * and anywhere in the Markdown.
+ * The plain text of what a change puts in at a position. Typed and pasted text
+ * goes in as it is. A line that was doubled is Markdown of this very document,
+ * and its plain text is known.
  */
-function removed(projection: PlainTextProjection, from: number, to: number, sourceLength: number): Stretch[] {
-    if (from === to) {
-        return [];
+function plainInsert(transaction: Transaction, projection: PlainTextProjection, at: number, insert: Text): Text {
+    if (!transaction.isUserEvent("input.copyline")) {
+        return insert;
     }
-    if (from === 0 && to === sourceLength) {
-        return projection.text === "" ? [] : [{ from: 0, to: projection.text.length }];
+    const { doc } = transaction.startState;
+    const text = insert.toString();
+    // The copy stands in front of the lines it was made of, or behind them.
+    const length = text.length - 1;
+    const from = doc.sliceString(at, at + length) + "\n" === text ? at : at - length;
+    if ("\n" + doc.sliceString(from, from + length) !== text && from !== at) {
+        return insert;
     }
-    const stretches: Stretch[] = [];
-    for (const segment of projection.segments) {
-        if (segment.kind === "text") {
-            const start = Math.max(from, segment.sourceFrom);
-            const end = Math.min(to, segment.sourceTo);
-            if (start < end) {
-                const shift = segment.plainFrom - segment.sourceFrom;
-                stretches.push({ from: start + shift, to: end + shift });
-            }
-        } else if (from <= segment.sourceFrom && segment.sourceTo <= to && segment.sourceFrom < to) {
-            if (segment.plainFrom < segment.plainTo) {
-                stretches.push({ from: segment.plainFrom, to: segment.plainTo });
-            }
-        }
-    }
-    return stretches;
+    const plain = plainTextOf(projection, from, from + length, doc.length);
+    return Text.of((from === at ? `${plain}\n` : `\n${plain}`).split("\n"));
 }
 
 /**
@@ -75,9 +54,9 @@ function dropped(transaction: Transaction, projection: PlainTextProjection, reas
     /** Where each change stands, in the new Markdown and in the old plain text. */
     const places: { readonly from: number; readonly to: number; readonly at: number }[] = [];
     changes.iterChanges((from, to, newFrom, newTo, insert) => {
-        const [first, ...rest] = removed(projection, from, to, startState.doc.length);
+        const [first, ...rest] = plainStretches(projection, from, to, startState.doc.length);
         const at = first?.from ?? plainOffsetAt(projection, from, "after");
-        specs.push({ from: at, to: first?.to ?? at, insert }, ...rest);
+        specs.push({ from: at, to: first?.to ?? at, insert: plainInsert(transaction, projection, from, insert) }, ...rest);
         places.push({ from: newFrom, to: newTo, at });
     }, true);
     const plainChanges = ChangeSet.of(specs, plain.length);

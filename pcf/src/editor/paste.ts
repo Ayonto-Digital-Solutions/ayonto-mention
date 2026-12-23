@@ -16,6 +16,14 @@
  * its place as it reads alone, and what is around it reads as it did before, it
  * is taken. A list goes into a list of its kind (see `listPaste.ts`). Inside
  * code nothing is formatted, and the clipboard's plain text goes in as it is.
+ *
+ * What was copied from an editor brings its Markdown along (see `clipboard.ts`).
+ * It goes in as it is written, unless markup would show that way that was none
+ * where it came from; then it is placed like Markdown made from HTML. Where it
+ * stays formatted neither way, and where the field would lose its formatting
+ * with it, its plain text goes in. That type can come from anywhere, so nothing
+ * is taken on its word: length, depth and addresses are looked at as with text
+ * that is typed.
  */
 import { syntaxTree } from "@codemirror/language";
 import { Text } from "@codemirror/state";
@@ -25,6 +33,7 @@ import type { Tree } from "@lezer/common";
 
 import { pasteToMarkdown } from "../domain/pasteToMarkdown";
 import { MAX_TEXT_LENGTH } from "../domain/plainText";
+import { MARKDOWN_TYPE, draggedStretch, isLineCopy } from "./clipboard";
 import { readField } from "./content";
 import { editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
@@ -224,9 +233,131 @@ function textOf(html: string): string {
     }
 }
 
+/** The signs Markdown is written with. */
+const MARKUP = /[!-/:-@[-`{-~]/;
+
 /**
- * Takes a paste that carries HTML. Returns false for one that does not, and
- * for a field without formatting: both are the editor's own to paste, as text.
+ * True when a plain text has no more signs of markup than there were and than
+ * came in: nothing shows as asterisks that was formatting where it came from.
+ */
+function showsNoMarkup(before: string, text: string, after: string): boolean {
+    const counts = new Map<string, number>();
+    for (const character of before + text) {
+        counts.set(character, (counts.get(character) ?? 0) + 1);
+    }
+    for (const character of after) {
+        const left = (counts.get(character) ?? 0) - 1;
+        if (left < 0 && MARKUP.test(character)) {
+            return false;
+        }
+        counts.set(character, left);
+    }
+    return true;
+}
+
+/** What was copied from an editor. */
+interface Carried {
+    readonly markdown: string;
+    /** Its plain text. */
+    readonly text: string;
+    /** True for a line nobody had selected. It goes above the line it is pasted in. */
+    readonly line: boolean;
+}
+
+/** What came with a clipboard or a drag from an editor, or null when nothing did. */
+function carriedBy(data: DataTransfer): Carried | null {
+    const markdown = data.getData(MARKDOWN_TYPE);
+    if (markdown === "") {
+        return null;
+    }
+    // A foreign page can write this type too. It counts for no more than any other text.
+    const fits = markdown.length <= MAX_TEXT_LENGTH;
+    const reading = fits ? readField(markdown.replace(/\r\n?/g, "\n"), null) : null;
+    const text = data.getData("text/plain").replace(/\r\n?/g, "\n") || (reading?.plainText ?? "");
+    return { markdown: markdown.replace(/\r\n?/g, "\n"), text, line: isLineCopy(markdown) };
+}
+
+/**
+ * The change that puts what was copied from an editor in place of the
+ * selection: as it is written, or on lines of its own, whichever keeps it the
+ * formatting it was. Otherwise the notice that says why it is pasted as text.
+ */
+function placedCopy(state: EditorState, { markdown, text, line }: Carried): Placed | EditorNotice {
+    if (markdown.length > MAX_TEXT_LENGTH) {
+        return "paste-over-limit";
+    }
+    const before = state.field(fieldReading);
+    const { from, to, empty } = state.selection.main;
+    const asWritten = (): Placed => {
+        if (line && empty) {
+            const changes = state.changes({ from: state.doc.lineAt(from).from, insert: Text.of(`${markdown}\n`.split("\n")) });
+            return { changes, caret: changes.mapPos(from, 1) };
+        }
+        return {
+            changes: state.changes({ from, to, insert: Text.of(markdown.split("\n")) }),
+            caret: from + markdown.length,
+        };
+    };
+    let notice: EditorNotice = "paste-failed";
+    for (const attempt of [asWritten, () => placement(state, markdown)]) {
+        const place = attempt();
+        if (typeof place === "string") {
+            notice = place;
+            continue;
+        }
+        const after = state.facet(fieldReader)(place.changes.apply(state.doc).toString(), null);
+        if (after.kind === "plain") {
+            return after.reason === "too-long" ? "paste-over-limit" : "paste-failed";
+        }
+        if (showsNoMarkup(before.plainText, text, after.plainText)) {
+            return place;
+        }
+    }
+    return notice;
+}
+
+/** Whether a drag moves what is dragged. It is copied with the key the system has for that. */
+function moves(event: DragEvent): boolean {
+    return window.navigator.platform.includes("Mac") ? !event.altKey : !event.ctrlKey;
+}
+
+/** Takes a drop that carries Markdown from an editor. Any other is the editor's own to take in, as text. */
+function drop(event: DragEvent, view: EditorView): boolean {
+    const carried = event.dataTransfer === null ? null : carriedBy(event.dataTransfer);
+    const { state } = view;
+    if (carried === null || isLocked(state) || state.field(fieldReading).kind !== "formatted") {
+        return false;
+    }
+    const at = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+    if (insideCode(syntaxTree(state), at, at)) {
+        return false;
+    }
+    event.preventDefault();
+    const dragged = moves(event) ? draggedStretch(view) : null;
+    if (dragged !== null && dragged.from <= at && at <= dragged.to) {
+        // Back where it came from.
+        return true;
+    }
+    // What is moved goes first, and is put into what is left.
+    const lifted = state.changes(dragged ?? []);
+    const start = lifted.mapPos(at);
+    const rest = state.update({ changes: lifted, selection: { anchor: start }, filter: false }).state;
+    const place = safely(() => placedCopy(rest, { ...carried, line: false }));
+    const put = typeof place === "string" ? rest.changes({ from: start, insert: Text.of(carried.text.split("\n")) }) : place.changes;
+    view.focus();
+    view.dispatch({
+        changes: lifted.compose(put),
+        selection: { anchor: put.mapPos(start, -1), head: put.mapPos(start, 1) },
+        effects: typeof place === "string" ? [editorNotice.of(place)] : [],
+        userEvent: dragged === null ? "input.drop" : "move.drop",
+    });
+    return true;
+}
+
+/**
+ * Takes a paste that carries Markdown from an editor, or HTML. Returns false
+ * for one that does not, and for a field without formatting: both are the
+ * editor's own to paste, as text.
  *
  * A paste without any plain text is taken in every case. The editor would put
  * nothing in place of what is selected, and the text would be gone.
@@ -241,6 +372,17 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
         return true;
     }
     const inCode = (): boolean => insideCode(syntaxTree(view.state), view.state.selection.main.from, view.state.selection.main.to);
+    const carried = view.state.field(fieldReading).kind === "formatted" ? carriedBy(clipboard) : null;
+    if (carried !== null && !inCode()) {
+        event.preventDefault();
+        const place = safely(() => placedCopy(view.state, carried));
+        if (typeof place === "string") {
+            insert(view, carried.text, place);
+        } else {
+            put(view, place);
+        }
+        return true;
+    }
     const html = clipboard.getData("text/html");
     const copied = clipboard.getData("text/plain");
     const asText = html === "" || view.state.field(fieldReading).kind !== "formatted";
@@ -271,4 +413,4 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
     return true;
 }
 
-export const pasteHandling = EditorView.domEventHandlers({ paste });
+export const pasteHandling = EditorView.domEventHandlers({ paste, drop });
