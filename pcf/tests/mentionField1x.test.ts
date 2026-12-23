@@ -2,8 +2,8 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { Simulate, act } from "react-dom/test-utils";
 
-import { AyontoMentionControl } from "../MentionControl/index";
-import type { IInputs } from "../MentionControl/generated/ManifestTypes";
+import { MentionField1x as AyontoMentionControl } from "./support/mentionField1x";
+import type { IInputs } from "./support/mentionField1x";
 import type { MentionEditorProps } from "../src/components/MentionEditor";
 import type { MentionRecordContext } from "../src/domain/recordContext";
 import { MENTION_SEARCH_DEBOUNCE_MS } from "../src/hooks/useMentionSearch";
