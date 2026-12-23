@@ -349,8 +349,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         // ---- the clean-up runs beside everything ---------------------------------------------
 
-        [Fact]
-        public void two_calls_of_the_clean_up_at_once_do_the_work_once()
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(9)]
+        public void two_calls_of_the_clean_up_at_once_do_the_work_once(int secondsLater)
         {
             var world = new TextWorld();
             world.Send(TextWorld.Caller, world.Request(RequestKinds.CleanupRun)).AssertDone();
@@ -361,10 +364,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             // The first has read the state without the lock and is about to take it. The
-            // second takes it first, works and writes the state.
+            // second takes it first, works and writes the state. It read the clock after the
+            // first, so the first finds times that lie ahead of its own.
             TextAnswer second = null;
             Func<bool> ran = Meanwhile(world, "rows.update maintenance", () =>
-                second = world.Send(TextWorld.Other, world.Request(RequestKinds.CleanupRun)));
+            {
+                world.Platform.Advance(TimeSpan.FromSeconds(secondsLater));
+                second = world.Send(TextWorld.Other, world.Request(RequestKinds.CleanupRun));
+            });
             TextAnswer first = world.Send(TextWorld.Caller, world.Request(RequestKinds.CleanupRun));
             world.Platform.BeforeCall = null;
 
@@ -382,7 +389,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // Its lock write is all it left: the state is the one the second wrote.
             TestJson state = TestJson.Parse(world.Platform.RowByKey(CleanupSpecs.LockKey).Values.Text(TextColumns.Data));
             Assert.False(state["runOpen"].AsBool());
-            Assert.Equal("2026-12-22T21:30:00Z", state["lastFinishedOn"].AsString());
+            Assert.Equal("2026-12-22T21:30:0" + secondsLater + "Z", state["lastFinishedOn"].AsString());
+            Assert.Equal("2026-12-22T21:30:0" + secondsLater + "Z", state["runStartedOn"].AsString());
         }
 
         [Fact]

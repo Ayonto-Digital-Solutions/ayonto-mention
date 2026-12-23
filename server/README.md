@@ -478,7 +478,9 @@ PreValidation is there for the later stages of a `Create`, in the shared variabl
 the parent context; whether a variable shows below the step that is still running, it
 does not say. With both, a request works either way. The guard sets it for no row
 SYSTEM sends: the processing step would find the marker above itself, together with
-SYSTEM as the user, and take the request for one of the plug-in's own writes.
+SYSTEM as the user, and take the request for one of the plug-in's own writes. So if a
+variable of the running step does not show below it, a request that writes and is sent
+as SYSTEM ends with `INTERNAL`. The control never sends as SYSTEM.
 
 ### The shape of the code
 
@@ -529,9 +531,12 @@ A few rules decide more than their size suggests:
   key without regard to case, and the plug-in writes none with a capital letter. A row
   that is not SYSTEM's own is deleted although its key begins with `F|` instead of
   `f|`; one of SYSTEM's counts only under the exact beginning.
-- **A time in the future holds no clean-up back.** If the clock was set back, `began
-  less than 60 minutes ago` and `less than 10 seconds ago` do not hold for a time that
-  is yet to come, and the call works.
+- **The times of the clean-up are distances, before now or after it.** Too soon is what
+  lies less than the limit away in either direction, due is a run that began at least 24
+  hours away, overdue one that finished at least 7 days away. A call reads the clock
+  before it waits at the lock, so the one it waited for lies moments ahead of it: that
+  was just now, and the answer is `skipped`. And if the clock was set back by more, the
+  clean-up does not stand still until it has caught up.
 - **Who saved the record last has a right to the text, not to its formatting.**
   Possibility (b) of the adoption rule holds only while no version belongs to the plain
   text (building block `K`). Where one does, the draft changes the formatting alone,

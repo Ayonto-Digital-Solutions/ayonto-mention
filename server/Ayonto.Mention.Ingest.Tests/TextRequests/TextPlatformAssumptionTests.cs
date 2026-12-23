@@ -403,6 +403,20 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 FakeRow row = world.Platform.Row(id);
                 Assert.Equal(RequestStatuses.Done, row.Values.Number(TextColumns.RequestStatus));
                 Assert.True(row.Values.Has(TextColumns.ExpiresOn));
+
+                // The price: its writes are recognised by the marker of the processing step
+                // alone. If that one does not show while the step runs, nothing is written.
+                RowValues cleanUp = world.Request(RequestKinds.CleanupRun);
+                if (copied)
+                {
+                    string before = world.Platform.Fingerprint();
+                    Assert.Equal(TextErrors.Internal, world.Refused(FakePlatform.SystemUserId, cleanUp).PluginCode);
+                    Assert.Equal(before, world.Platform.Fingerprint());
+                }
+                else
+                {
+                    world.Send(FakePlatform.SystemUserId, cleanUp).AssertDone();
+                }
             }
         }
 

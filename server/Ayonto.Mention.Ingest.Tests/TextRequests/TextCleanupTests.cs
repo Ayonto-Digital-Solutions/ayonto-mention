@@ -259,10 +259,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
-        public void a_time_in_the_future_does_not_hold_the_clean_up_back()
+        public void too_soon_is_what_lies_closer_than_the_limit_before_now_or_after_it()
         {
-            // The clock was set back since the state was written. "Less than 60 minutes
-            // ago" and "less than 10 seconds ago" do not hold for a time that is yet to come.
+            // A time ahead by moments is that of a call this one has waited for. One ahead
+            // by more is there because the clock was set back, and does not hold it up.
             Func<TimeSpan?, bool, TimeSpan?, string> after = (started, open, lastCall) =>
             {
                 var world = new TextWorld();
@@ -284,17 +284,33 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             };
             TimeSpan second = TimeSpan.FromSeconds(1);
             TimeSpan year = TimeSpan.FromDays(365);
+            TimeSpan interval = TimeSpan.FromMinutes(TextLimits.CleanupIntervalMinutes);
+            TimeSpan gap = TimeSpan.FromSeconds(TextLimits.CleanupCallGapSeconds);
 
-            Assert.Equal("finished", after(second, false, null));
-            Assert.Equal("finished", after(year, false, year));
-            Assert.Equal("finished", after(-year, false, second));
-            Assert.Equal("finished", after(-second, true, year));
-
-            // At the very moment is not in the future, and one of the two rules is enough.
+            // No run is open: the beginning of the last one counts.
+            Assert.Equal("finished", after(interval, false, null));
+            Assert.Equal("skipped", after(interval - second, false, null));
+            Assert.Equal("skipped", after(second, false, null));
             Assert.Equal("skipped", after(TimeSpan.Zero, false, null));
-            Assert.Equal("skipped", after(-year, false, TimeSpan.Zero));
+            Assert.Equal("skipped", after(second - interval, false, null));
+            Assert.Equal("finished", after(-interval, false, null));
+
+            // The last call that worked counts also while a run is open.
+            foreach (bool open in new[] { false, true })
+            {
+                TimeSpan began = open ? -second : -year;
+                Assert.Equal("finished", after(began, open, gap));
+                Assert.Equal("skipped", after(began, open, gap - second));
+                Assert.Equal("skipped", after(began, open, second));
+                Assert.Equal("skipped", after(began, open, TimeSpan.Zero));
+                Assert.Equal("skipped", after(began, open, second - gap));
+                Assert.Equal("finished", after(began, open, -gap));
+            }
+
+            // One of the two rules is enough, and a clock set back by a year stops neither.
             Assert.Equal("skipped", after(year, false, -second));
             Assert.Equal("skipped", after(-second, false, year));
+            Assert.Equal("finished", after(year, false, year));
         }
 
         [Fact]
@@ -821,12 +837,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.True(user1["due"].AsBool());
             Assert.False(user1.Has("overdue"));
 
-            // The administration: not overdue while the settings row is seven days old at most.
+            // The administration: not overdue while the settings row is younger than seven days.
             Assert.Equal(7, TextLimits.CleanupOverdueDays);
             Assert.False(cleanup(TextWorld.Admin)["overdue"].AsBool());
-            world.Platform.Now = created.AddDays(7);
+            world.Platform.Now = created.AddDays(7).AddSeconds(-1);
             Assert.False(cleanup(TextWorld.Admin)["overdue"].AsBool());
-            world.Platform.Now = created.AddDays(7).AddSeconds(1);
+            world.Platform.Now = created.AddDays(7);
             Assert.True(cleanup(TextWorld.Admin)["overdue"].AsBool());
             Assert.True(cleanup(TextWorld.Admin)["lastRunOn"].IsNull);
 
@@ -853,18 +869,26 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             {
                 var world = new TextWorld(enabled: false);
                 world.Settings("{\"enabled\":true}", 1, createdOn: oldSettings ? world.Now.AddDays(-400) : world.Now.AddHours(-1));
-                FakeRow lockRow = LockRow(world, world.Now.AddDays(-7), false, world.Now.AddDays(-7), world.Now.AddDays(-7));
-                Assert.False(overdue(world));
-                world.Platform.Advance(TimeSpan.FromSeconds(1));
-                Assert.True(overdue(world));
+                DateTime ended = world.Now;
+                FakeRow lockRow = LockRow(world, ended, false, ended, ended);
+                foreach (int direction in new[] { 1, -1 })
+                {
+                    // Seven days after it, and seven days before it once the clock was set back.
+                    world.Platform.Now = ended.AddSeconds(direction * ((7 * 24 * 60 * 60) - 1));
+                    Assert.False(overdue(world));
+                    world.Platform.Now = ended.AddDays(direction * 7);
+                    Assert.True(overdue(world));
+                }
+
+                world.Platform.Now = ended;
                 world.Platform.RemoveRow(lockRow.Id);
                 LockRow(world, world.Now.AddDays(-30), true, world.Now.AddMinutes(-1), world.Now.AddDays(-2), "{\"request\":\"\"}");
                 Assert.False(overdue(world));
             }
 
-            // Without a finished run: the settings row of the asked column, created more than seven days ago.
+            // Without a finished run: the settings row of the asked column, created seven days ago.
             var open = new TextWorld(enabled: false);
-            open.Settings("{\"enabled\":false}", 1, createdOn: open.Now.AddDays(-7));
+            open.Settings("{\"enabled\":false}", 1, createdOn: open.Now.AddDays(-7).AddSeconds(1));
             LockRow(open, open.Now.AddDays(-30), true, open.Now.AddDays(-30), null, "{\"usage\":\"\"}");
             Assert.False(overdue(open));
             open.Platform.Advance(TimeSpan.FromSeconds(1));
@@ -886,7 +910,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
-        public void due_means_no_run_yet_an_open_run_or_the_last_one_began_more_than_a_day_ago()
+        public void due_means_no_run_yet_an_open_run_or_the_last_one_began_a_day_from_now()
         {
             Func<TextWorld, TestJson> cleanup = world =>
                 world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead)).Result["cleanup"];
@@ -897,12 +921,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.True(cleanup(none)["lastRunOn"].IsNull);
 
             var finished = new TextWorld();
-            DateTime began = finished.Now.AddHours(-24);
+            DateTime began = finished.Now;
             LockRow(finished, began, false, began, began);
+            foreach (int direction in new[] { 1, -1 })
+            {
+                // Also a day before it: the clock was set back, and if nothing were due until
+                // it has caught up, no control would send a clean-up in the meantime.
+                finished.Platform.Now = began.AddSeconds(direction * ((24 * 60 * 60) - 1));
+                Assert.False(cleanup(finished)["due"].AsBool());
+                Assert.Equal(Stamp(began), cleanup(finished)["lastRunOn"].AsString());
+                finished.Platform.Now = began.AddHours(direction * 24);
+                Assert.True(cleanup(finished)["due"].AsBool());
+            }
+
+            // And the clean-up a control then sends does work.
+            Assert.Equal("finished", Run(finished)["state"].AsString());
             Assert.False(cleanup(finished)["due"].AsBool());
-            Assert.Equal(Stamp(began), cleanup(finished)["lastRunOn"].AsString());
-            finished.Platform.Advance(TimeSpan.FromSeconds(1));
-            Assert.True(cleanup(finished)["due"].AsBool());
+            Assert.Equal(Stamp(finished.Now), cleanup(finished)["lastRunOn"].AsString());
 
             var open = new TextWorld();
             LockRow(open, open.Now.AddMinutes(-1), true, open.Now.AddMinutes(-1), null, "{\"draft\":\"\"}");

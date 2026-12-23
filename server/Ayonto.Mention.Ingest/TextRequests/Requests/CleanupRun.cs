@@ -97,46 +97,45 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>
         /// The two rules for `skipped`: (a) no run is open and the last one began less than
-        /// 60 minutes ago, or (b) the last call that worked began less than 10 seconds ago.
+        /// 60 minutes from now, or (b) the last call that worked began less than 10 seconds
+        /// from now.
         /// </summary>
         public bool Skips(DateTime now)
         {
             bool tooSoonForARun = !RunOpen
-                && IsLessAgoThan(RunStartedOn, now, TimeSpan.FromMinutes(TextLimits.CleanupIntervalMinutes));
+                && IsCloserThan(RunStartedOn, now, TimeSpan.FromMinutes(TextLimits.CleanupIntervalMinutes));
             return tooSoonForARun
-                || IsLessAgoThan(LastCallOn, now, TimeSpan.FromSeconds(TextLimits.CleanupCallGapSeconds));
+                || IsCloserThan(LastCallOn, now, TimeSpan.FromSeconds(TextLimits.CleanupCallGapSeconds));
         }
 
         /// <summary>
-        /// Whether the time lies less than this long ago. One in the future does not: the
-        /// clock was set back since, and waiting for it to catch up could take any time.
+        /// Whether the time lies less than this far from now, before it or after it.
+        ///
+        /// A stored time can be ahead of now for two reasons. A call reads the clock before
+        /// it waits at the lock, and then finds the times of the call that held it, moments
+        /// ahead: that was just now. Or the clock was set back, and the time is further
+        /// away: waiting for the clock to catch up could take any time.
         /// </summary>
-        private static bool IsLessAgoThan(DateTime? time, DateTime now, TimeSpan limit)
+        private static bool IsCloserThan(DateTime? time, DateTime now, TimeSpan limit)
         {
-            return time.HasValue && time.Value <= now && now - time.Value < limit;
+            return time.HasValue && (now - time.Value).Duration() < limit;
         }
 
-        /// <summary>Due: there has been no run, one is open, or the last one began more than 24 hours ago.</summary>
+        /// <summary>Due: a run is open, there has been none, or the last one began at least 24 hours from now.</summary>
         public bool IsDue(DateTime now)
         {
-            return !RunStartedOn.HasValue
-                || RunOpen
-                || now - RunStartedOn.Value > TimeSpan.FromHours(TextLimits.CleanupDueHours);
+            return RunOpen || !IsCloserThan(RunStartedOn, now, TimeSpan.FromHours(TextLimits.CleanupDueHours));
         }
 
         /// <summary>
-        /// Overdue: the last finished run is older than 7 days. While none has finished, the
-        /// age of the column's own settings row counts; without such a row it is not overdue.
+        /// Overdue: the last finished run is at least 7 days from now. While none has
+        /// finished, the time the column's own settings row was created counts; without such
+        /// a row it is not overdue.
         /// </summary>
         public bool IsOverdue(DateTime now, DateTime? settingsRowCreatedOn)
         {
-            TimeSpan limit = TimeSpan.FromDays(TextLimits.CleanupOverdueDays);
-            if (LastFinishedOn.HasValue)
-            {
-                return now - LastFinishedOn.Value > limit;
-            }
-
-            return settingsRowCreatedOn.HasValue && now - settingsRowCreatedOn.Value > limit;
+            DateTime? since = LastFinishedOn ?? settingsRowCreatedOn;
+            return since.HasValue && !IsCloserThan(since, now, TimeSpan.FromDays(TextLimits.CleanupOverdueDays));
         }
 
         public static CleanupPhaseSpec Phase(string name)
