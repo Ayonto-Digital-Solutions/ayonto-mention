@@ -18,11 +18,13 @@ diese Punkte, damit keiner davon stillschweigend als geprüft gilt.
 - Keine Kennungen der Umgebung, keine Benutzernamen und keine Kundendaten in diese
   Datei (`CONTRIBUTING.md`).
 - Jedes Arbeitspaket ergänzt einen eigenen Abschnitt.
-- **Bis das Plug-in im Paket ist, nur in Entwicklungsumgebungen importieren und die
+- **Bis Punkt 9.3 bestanden ist, nur in Entwicklungsumgebungen importieren und die
   Rollen nur Testbenutzern zuweisen.** Die Rollen geben Create, und ohne den
-  Wächter kann ein Rolleninhaber beliebige Zeilen anlegen (Vertrag §7). Der
-  Paketprüfer lehnt ein Release in diesem Zustand ab und versieht Probe-Pakete mit
-  einer Warnung.
+  Wächter kann ein Rolleninhaber beliebige Zeilen anlegen (Vertrag §7). Der Wächter
+  ist im Paket. Dass seine Schritte nach dem Import registriert und aktiv sind,
+  zeigt nur die Umgebung.
+- Ein Paket ohne den Wächter lehnt der Paketprüfer als Release ab und versieht es
+  als Probe-Paket mit einer Warnung.
 
 **Spalte „Ab“:** `P2` ist mit dem Paket aus diesem Stand prüfbar. `M1`, `M2`, `M3`
 brauchen das Plug-in bzw. die Teile des jeweiligen Meilensteins.
@@ -34,7 +36,8 @@ Grundlage: [`v2-data-contract.de.md`](v2-data-contract.de.md) und
 
 Lokal belegt und deshalb hier nicht aufgeführt: Die Lösung packt verwaltet und
 unverwaltet ohne Warnung, beide Pakete enthalten die Tabelle mit 34 Spalten, den
-Schlüssel, die Ansicht, sechs Besitz-Beziehungen und beide Rollen.
+Schlüssel, die Ansicht, sechs Besitz-Beziehungen und beide Rollen, dazu die Assembly
+`Ayonto.Mention.Ingest` mit einem registrierten Typ und fünf Schritten.
 
 ### Zuerst prüfen
 
@@ -196,14 +199,16 @@ den Abschnitten 1 bis 3, was eine Abweichung bedeutet.
 ### 9. Paket mit Plug-in
 
 Ob der Wächter im Paket ist, liest der Paketprüfer aus dem Paket (Vertrag §6.2,
-`powerplatform/README.md`). Wie ein Plug-in im Paket aussieht, weiß er aus
-veröffentlichten Exporten anderer Lösungen: Kein Paket dieses Produkts hat bisher
-eines getragen. Der erste Bau mit Plug-in ist der Beleg für den Prüfer.
+`powerplatform/README.md`). Er prüft auch, dass die gepackte Datei die registrierte
+Assembly ist und den Typ enthält. Die Registrierung selbst ist aus dem Vertrag
+erzeugt und folgt veröffentlichten Exporten anderer Lösungen; in einer Umgebung
+registriert war dieses Plug-in noch nie. Ob Dataverse sie annimmt, zeigt der erste
+Import.
 
 | Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
 |---|---|---|---|---|---|
 | 9.1 | M1 | In der Umgebung, in der das Plug-in zuerst registriert wird, die Kennungen der Nachrichten lesen: `sdkmessages?$select=name,sdkmessageid` für Create, Update, Delete, Retrieve und Restore. In einer zweiten Umgebung wiederholen. Alle fünf Werte Zeichen für Zeichen mit `SDK_MESSAGE_IDS` des Paketprüfers vergleichen (`.github/scripts/check-release-package.py`) und hier eintragen. | Dieselbe Abfrage liefert alle fünf Kennungen, in beiden Umgebungen dieselben: Sie gehören zur Plattform, nicht zur Umgebung. Es sind die Werte in `SDK_MESSAGE_IDS`. Die vier für Create, Update, Delete und Retrieve stammen dort aus veröffentlichten Lösungsexporten; erst diese Prüfung bestätigt sie an einer Umgebung. Die für Restore ist `47d627c8-a324-400e-a59f-d25877550f06`, aus der Tabelle `sdkmessages` dreier Umgebungen gelesen, 23.12.2026. | Weicht einer der fünf Werte ab: Der Prüfer erkennt den Schritt auf dieser Nachricht nicht und weist auch ein Paket mit dem vollständigen Wächter zurück. Das ist die sichere Richtung, aber es gibt dann kein Release. Den Wert in `SDK_MESSAGE_IDS` berichtigen, mit dieser Prüfung als Quelle, und die Herkunft im Kommentar nennen. Weicht eine Kennung zwischen den Umgebungen ab: Der Prüfer kann die Nachricht nicht an der Kennung erkennen. Dann legt das Paket-Arbeitspaket fest, woran sonst. | |
-| 9.2 | M1 | Die Lösung mit registriertem Plug-in unverwaltet exportieren, entpacken und mit dem vergleichen, was `read_text_plugin` liest: `PluginAssembly` mit `FullName` samt `PublicKeyToken`, `FileName` unter `PluginAssemblies/`, `PluginType` mit `Name`; je Schritt `SdkMessageProcessingStepId`, `SdkMessageId`, `PluginTypeName` (mit Version, Kultur und Token der Assembly), `PluginTypeId`, `PrimaryEntity`, `Stage`, `Mode`, `FilteringAttributes`, `SupportedDeployment`, `ImpersonatingUserIdName`; die Wurzelkomponenten vom Typ 91 und 92. | Jede Angabe steht im Export, wo der Prüfer sie sucht, und kein Schritt trägt ein Element, das nicht in seiner Liste steht (`STEP_CHILDREN`). Er nimmt das gebaute Paket ohne Warnung an. | Der Prüfer wird nach dem echten Export gerichtet, nicht umgekehrt, und bekommt den Ausschnitt als Testfall. Bis dahin lehnt er ab, was er nicht als vollständig erkennt, und kein Paket mit den Rollen wird veröffentlicht. | |
+| 9.2 | M1 | Das unverwaltete Paket importieren, die Lösung wieder exportieren, entpacken und mit `powerplatform/src/PluginAssemblies` und `powerplatform/src/SdkMessageProcessingSteps` vergleichen, außerdem mit dem, was `read_text_plugin` liest: `PluginAssembly` mit `FullName` samt `PublicKeyToken`, `FileName` unter `PluginAssemblies/`, `PluginType` mit `Name`; je Schritt `SdkMessageProcessingStepId`, `SdkMessageId`, `PluginTypeName` (mit Version, Kultur und Token der Assembly), `PluginTypeId`, `PrimaryEntity`, `Stage`, `Mode`, `InvocationSource`, `FilteringAttributes`, `SupportedDeployment`, `ImpersonatingUserIdName`; die Wurzelkomponenten vom Typ 91 und 92. | Jede Angabe steht im Export, wo der Prüfer sie sucht, und kein Schritt trägt ein Element, das nicht in seiner Liste steht (`STEP_CHILDREN`). Die Kennungen sind die aus der Quelle. Der Dateiname der Assembly steht im Export ohne Punkte (`AyontoMentionIngest.dll`), in der Quelle mit. | Generator und Prüfer werden nach dem echten Export gerichtet, nicht umgekehrt, und der Prüfer bekommt den Ausschnitt als Testfall. Bis dahin lehnt er ab, was er nicht als vollständig erkennt, und kein Paket mit den Rollen wird veröffentlicht. | |
 | 9.3 | M1 | Nach dem Import des verwalteten Pakets die Schritte ansehen. Ob ein Schritt aktiv ist, zeigt nur die Umgebung: Keiner der angesehenen Exporte nennt den Zustand, der Paketprüfer kann ihn also nicht lesen. | Fünf Schritte auf `ayonto_text`, Nachricht und Stufe wie in Vertrag §6.2: alle, die dort in der Spalte „Im Paket“ ein „ja“ tragen. Der Schritt auf `Restore` fehlt, solange er im Vertrag `packaged: false` trägt (11.1). Alle aktiv, synchron, ohne Filterspalten, und als Ausführungskontext steht bei jedem „Calling User“. Die Assembly ist signiert und läuft in der Sandbox. | Die Registrierung in der Lösungsquelle korrigieren, nicht in der Umgebung. Ein Schritt mit Identitätswechsel verfälscht `UserId` und damit jede Rechteprüfung: kein Release. | |
 | 9.4 | M1 | Ein Paket ohne Plug-in, aber mit den Rollen, in eine Umgebung importieren, in der das Plug-in läuft: ein älteres Paket oder ein Probe-Paket (`…-NOT-FOR-RELEASE`), als Update und als Upgrade. | Festhalten, ob der Import die Schritte entfernt oder deaktiviert. | Entfernt er sie, stehen die Rollen danach ohne Wächter da. Die Installationsanleitung verbietet dann, ein Paket ohne Plug-in in eine Umgebung mit Rolleninhabern zu importieren. | |
 

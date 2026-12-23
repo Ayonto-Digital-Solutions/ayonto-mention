@@ -16,12 +16,12 @@ checker says about them decides who may read what, and a built package can only
 ever show the shape that passes. So the shapes that must not pass are built here,
 from the checker's own statement with one thing changed.
 
-The plug-in that guards the tool table is the second exception, for the opposite
-reason: no package of this product has carried it yet. Whether one does is read
-from the package, and what is read decides whether the roles may be released. So
-packages with it, without it and with half of it are built here, in the shape
-solution exports have. And `main()` is run on whole packages as a workflow runs
-it, because a rule that is right and not wired up refuses nothing.
+The plug-in that guards the tool table is the second exception. Whether a package
+carries it is read from the package, and what is read decides whether the roles
+may be released. So packages with it, without it and with half of it are built
+here, in the shape solution exports have. And `main()` is run on whole packages
+as a workflow runs it, because a rule that is right and not wired up refuses
+nothing.
 """
 
 from __future__ import annotations
@@ -42,6 +42,8 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+from test_dotnet_assembly import KEY_PAIR, assembly_bytes, public_key
 
 CHECKER = Path(__file__).resolve().parent / "check-release-package.py"
 #: How long a process started by a test may take, in seconds. Far more than it
@@ -684,6 +686,10 @@ class TheStatementsAgree(unittest.TestCase):
         self.assertTrue(content)
         self.assertEqual(set(), content & set(checker.TEXT_VIEW_COLUMNS))
 
+    def test_the_invocation_sources_are_the_ones_of_the_exports(self):
+        self.assertEqual(INVOCATION_SOURCES, {str(stage): source for stage, source in checker.INVOCATION_SOURCES.items()})
+        self.assertEqual({step["stage"] for step in CONTRACT["steps"]}, set(checker.INVOCATION_SOURCES))
+
     def test_the_steps_the_checker_can_name_are_messages_of_the_contract(self):
         # Every one of them, and none besides: a message the contract adds is
         # refused in every package until its identifier has been read somewhere.
@@ -1097,12 +1103,17 @@ TEXT_STEPS = (
 )
 #: The step the contract has and holds back from the package.
 HELD_BACK_STEP = ("Restore", 10)
-TEXT_FULL_NAME = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef"
-#: SolutionPackager names the folder after the assembly without its dots and
-#: the assembly's identifier.
+TEXT_TOKEN = "0e66244ba4f12435"
+TEXT_FULL_NAME = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyToken={TEXT_TOKEN}"
+#: The folder is named after the assembly without its dots and the assembly's
+#: identifier. The file keeps the dots: the packer puts the assembly there under
+#: its own name, where an export has it without them.
 TEXT_ASSEMBLY_FILE = (
-    "PluginAssemblies/AyontoMentionIngest-0A1B2C3D-0000-4000-8000-00000000000A/AyontoMentionIngest.dll"
+    "PluginAssemblies/AyontoMentionIngest-0A1B2C3D-0000-4000-8000-00000000000A/Ayonto.Mention.Ingest.dll"
 )
+#: An assembly signed with the key of this product, with the type of the tool table.
+TEXT_ASSEMBLY_BYTES = assembly_bytes(key=public_key(KEY_PAIR.read_bytes()))
+INVOCATION_SOURCES = {"10": "0", "20": "1", "40": "0"}
 #: The identifiers of the messages the checker can name, written out a second
 #: time on purpose and not taken from the checker. They are the platform's and
 #: the same in every environment. Where each comes from stands in the checker.
@@ -1127,6 +1138,7 @@ class GuardedPackage:
         self.full_name = TEXT_FULL_NAME
         self.file = TEXT_ASSEMBLY_FILE
         self.files = [TEXT_ASSEMBLY_FILE]
+        self.content = TEXT_ASSEMBLY_BYTES
         self.types = [TEXT_TYPE]
         self.with_assembly = True
         #: How often the assembly is declared.
@@ -1171,6 +1183,9 @@ class GuardedPackage:
             "Mode": f'<Mode>{step["mode"]}</Mode>',
             "Rank": "<Rank>1</Rank>",
             "Stage": f'<Stage>{step["stage"]}</Stage>',
+            "InvocationSource": "<InvocationSource>{}</InvocationSource>".format(
+                step.get("invocation", INVOCATION_SOURCES.get(step["stage"], "0"))
+            ),
             "SupportedDeployment": step.get("deployment", "<SupportedDeployment>0</SupportedDeployment>"),
             "Images": step.get("images", "<SdkMessageProcessingStepImages />"),
         }
@@ -1220,7 +1235,7 @@ class GuardedPackage:
             folder,
             self.customizations(),
             self.solution(managed=managed),
-            further={name: b"MZ" for name in self.files},
+            further={name: self.content for name in self.files},
             managed=managed,
         )
 
@@ -1324,6 +1339,41 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
             step["assembly"] = package.full_name
         self.refused(package, "is not signed")
 
+    def test_an_assembly_registered_under_another_name_is_refused(self):
+        # The steps follow it, so the package agrees with itself. It does not
+        # agree with the contract, and an update would leave two assemblies.
+        for old, new in (("1.0.0.0", "1.0.0.1"), ("neutral", "de"), (TEXT_TOKEN, "fedcba9876543210")):
+            with self.subTest(new):
+                package = GuardedPackage()
+                package.full_name = TEXT_FULL_NAME.replace(old, new)
+                for step in package.steps:
+                    step["assembly"] = package.full_name
+                self.refused(package, f"is registered as '{package.full_name}', expected '{TEXT_FULL_NAME}'")
+
+    def test_a_step_with_another_invocation_source_is_refused(self):
+        for message, stage, other in (("Create", 10, "1"), ("Create", 20, "0"), ("Retrieve", 40, "1"), ("Update", 10, "")):
+            with self.subTest((message, stage)):
+                package = GuardedPackage()
+                package.step(message, stage)["invocation"] = other
+                self.refused(package, f"has {other!r} as its InvocationSource, expected '{INVOCATION_SOURCES[str(stage)]}'")
+
+    def test_the_file_is_the_assembly_that_is_registered(self):
+        key = public_key(KEY_PAIR.read_bytes())
+        checker.check_text_assembly(TEXT_ASSEMBLY_BYTES)
+        for content, sentence in (
+            (b"MZ", "is no .NET assembly"),
+            (assembly_bytes(), "PublicKeyToken=null', and the package registers"),
+            (assembly_bytes(key=b"x" * 100), f"and the package registers '{TEXT_FULL_NAME}'"),
+            (assembly_bytes(key=key, version=(1, 0, 0, 1)), "Version=1.0.0.1"),
+            (assembly_bytes(key=key, name="AyontoMentionIngest"), "is 'AyontoMentionIngest,"),
+            (assembly_bytes(key=key, types=("Ayonto.Mention.Ingest.MentionIngestPlugin",)), f"has no type '{TEXT_TYPE}'"),
+            (assembly_bytes(key=key, types=("TextRequestPlugin",)), f"has no type '{TEXT_TYPE}'"),
+        ):
+            with self.subTest(sentence):
+                with self.assertRaises(checker.PackageError) as refused:
+                    checker.check_text_assembly(content)
+                self.assertIn(sentence, str(refused.exception))
+
     def test_an_assembly_whose_file_is_not_in_the_package_is_refused(self):
         package = GuardedPackage()
         package.files = []
@@ -1423,7 +1473,7 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
             step["further"] = (
                 "<PluginTypeId>{6ADD725F-0000-4000-8000-000000000000}</PluginTypeId>"
                 "<Description>what it is for</Description><IntroducedVersion>1.0</IntroducedVersion>"
-                "<InvocationSource>1</InvocationSource><EventHandlerTypeCode>4602</EventHandlerTypeCode>"
+                "<EventHandlerTypeCode>4602</EventHandlerTypeCode>"
                 "<IsCustomizable>1</IsCustomizable><IsHidden>0</IsHidden>"
                 "<ImpersonatingUserIdName></ImpersonatingUserIdName>"
             )
@@ -1489,7 +1539,7 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
                 self.refused(package, sentence)
 
     def test_a_step_that_leaves_out_what_it_guards_is_refused(self):
-        for tag in ("SdkMessageId", "PrimaryEntity", "Mode", "Stage", "SupportedDeployment"):
+        for tag in ("SdkMessageId", "PrimaryEntity", "Mode", "Stage", "SupportedDeployment", "InvocationSource"):
             with self.subTest(tag):
                 package = GuardedPackage()
                 package.step("Create", 10)["without"] = tag
@@ -1504,7 +1554,7 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         for what, other in {
             "version": TEXT_FULL_NAME.replace("Version=1.0.0.0", "Version=1.0.0.1"),
             "culture": TEXT_FULL_NAME.replace("Culture=neutral", "Culture=de"),
-            "token": TEXT_FULL_NAME.replace("0123456789abcdef", "fedcba9876543210"),
+            "token": TEXT_FULL_NAME.replace(TEXT_TOKEN, "fedcba9876543210"),
             "nothing but the name": TEXT_ASSEMBLY,
         }.items():
             with self.subTest(what):
@@ -1591,6 +1641,30 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
                 with self.assertRaises(checker.PackageError) as refused:
                     checker.describe(contract)
                 self.assertIn("does not say which plug-in guards the tool table", str(refused.exception))
+
+    def test_only_the_step_on_restore_may_be_held_back(self):
+        # The mark on any other step would take a guard out of the package.
+        self.assertEqual(frozenset({"restoreBlock"}), checker.MAY_BE_HELD_BACK)
+        self.assertEqual(load_source_checker().MAY_BE_HELD_BACK, checker.MAY_BE_HELD_BACK)
+        for name, message, stage in (("result", "Retrieve", 40), ("guard", "Create", 10)):
+            with self.subTest(name):
+                contract = copy.deepcopy(CONTRACT)
+                next(step for step in contract["steps"] if step["name"] == name)["packaged"] = False
+                package = GuardedPackage()
+                package.steps.remove(package.step(message, stage))
+                for read in (package.read, checker.describe, checker.held_back_on_purpose):
+                    with self.assertRaises((checker.PackageError, ValueError)) as refused:
+                        read(contract)
+                    self.assertIn(
+                        f"the step {name} is held back, and a package may lack only ['restoreBlock']", str(refused.exception)
+                    )
+
+    def test_what_is_held_back_is_said_by_name(self):
+        said = checker.held_back_on_purpose()
+        self.assertIn("the step restoreBlock (Restore, stage 10, synchronous)", said)
+        contract = copy.deepcopy(CONTRACT)
+        del next(step for step in contract["steps"] if step["name"] == "restoreBlock")["packaged"]
+        self.assertIsNone(checker.held_back_on_purpose(contract))
 
     def test_the_names_are_the_contract_s(self):
         # Another contract, the same package: what was the guard is now somebody
@@ -1761,6 +1835,21 @@ class TheWholePackage(unittest.TestCase):
             with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
                 self.check(path, published=published)
             self.assertIn("are missing", str(refused.exception))
+
+    def test_a_package_with_another_assembly_is_no_package_at_all(self):
+        # Registered as it should be, and the file is something else.
+        for content, sentence in (
+            (b"MZ", "is no .NET assembly"),
+            (assembly_bytes(), "the assembly file of the plug-in is"),
+            (assembly_bytes(key=public_key(KEY_PAIR.read_bytes()), types=()), "has no type"),
+        ):
+            package = GuardedPackage()
+            package.content = content
+            path = package.write(self.folder)
+            for published in (True, False):
+                with self.subTest(sentence, published=published), self.assertRaises(checker.PackageError) as refused:
+                    self.check(path, published=published)
+                self.assertIn(sentence, str(refused.exception))
 
     def test_a_package_with_another_type_is_no_package_at_all(self):
         package = GuardedPackage()
@@ -1941,6 +2030,27 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         self.assertIn("_managed.zip", summary)
         self.assertEqual(["text-guard=missing"] * 2, self.output.read_text(encoding="utf-8").split())
 
+    def test_the_step_that_is_held_back_is_named_by_every_run(self):
+        # In the log and on the front page, for a package that may be released:
+        # it is no reason against it, and nobody should find out in an environment.
+        path = GuardedPackage().write(self.folder)
+        for environment in (self.TAG, self.PULL_REQUEST, {}):
+            with self.subTest(environment=environment):
+                finished = self.run_checker(
+                    str(path), "--version", "1.2.3.4", "--control-version", "1.2.3", "--managed", environment=environment
+                )
+                self.assertEqual(0, finished.returncode, finished.stdout + finished.stderr)
+                notices = [line for line in finished.stdout.splitlines() if line.startswith("::notice::")]
+                self.assertEqual(1, len(notices), finished.stdout)
+                self.assertIn("held back on purpose and not in the package: the step restoreBlock (Restore", notices[0])
+                self.assertNotIn("::warning::", finished.stdout)
+                summary = self.summary.read_text(encoding="utf-8")
+                self.assertTrue(summary.startswith("> [!NOTE]\n> `"), summary)
+                self.assertIn("the step restoreBlock (Restore, stage 10, synchronous)", summary)
+                self.assertNotIn("Not for release", summary)
+                self.assertFalse(self.output.exists())
+                self.summary.unlink()
+
     def test_a_refused_package_marks_nothing(self):
         self.check(True, self.TAG)
 
@@ -1999,8 +2109,15 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
             self.summary.read_text(encoding="utf-8"),
         )
 
+        # What is missing on purpose is on the page and marks no artifact.
+        self.summary.unlink()
+        self.output.unlink()
+        checker.tell_the_workflow("dist/a.zip", None, environment, held_back="one\nstep")
+        self.assertEqual("> [!NOTE]\n> `dist/a.zip`: one step\n\n", self.summary.read_text(encoding="utf-8"))
+        self.assertFalse(self.output.exists())
+
         # Outside a workflow there is nowhere to write to.
-        checker.tell_the_workflow("dist/a.zip", "the guard is missing", {})
+        checker.tell_the_workflow("dist/a.zip", "the guard is missing", {}, held_back="a step")
 
     def test_a_package_and_its_versions_are_asked_for(self):
         finished = self.run_checker("--managed", environment={})
@@ -2073,7 +2190,8 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
         root = self.folder / "tree"
         script = root / ".github" / "scripts" / CHECKER.name
         script.parent.mkdir(parents=True)
-        shutil.copy2(CHECKER, script)
+        for one in (CHECKER, CHECKER.parent / "dotnet_assembly.py"):
+            shutil.copy2(one, script.parent)
         if contract is not None:
             target = root / "powerplatform" / "contract" / "ayonto_text.contract.json"
             target.parent.mkdir(parents=True)
@@ -2119,13 +2237,17 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
         self.assertEqual("::warning::a b%250Ac 100%25", checker.command_line("::warning::a\n b%0Ac  100%"))
         self.assertEqual("a b%0Ac", checker.one_line("a\nb%0Ac"))
         self.assertIn("ZeroDivisionError: 100%25 (raised", checker.unforeseen(ZeroDivisionError("100%")))
-        for warning, code, start in (("not%0Afor release", 0, "::warning::p%250A.zip: not%250Afor release"), (None, 0, "p%0A.zip: ")):
+        for warning, code, start in (
+            ("not%0Afor release", 0, "::warning::p%250A.zip: not%250Afor release"),
+            (None, 0, "::notice::p%250A.zip: held back on purpose"),
+        ):
             said = io.StringIO()
             with mock.patch.object(checker, "check_package", return_value=warning):
                 with mock.patch.object(sys, "argv", ["check-release-package.py", "p%0A.zip", *self.ARGUMENTS]):
                     with mock.patch.dict(os.environ, clear=True), contextlib.redirect_stdout(said):
                         self.assertEqual(code, checker.main())
             self.assertTrue(said.getvalue().startswith(start), said.getvalue())
+            self.assertTrue(said.getvalue().splitlines()[-1].startswith("p%0A.zip: "), said.getvalue())
         said = io.StringIO()
         with mock.patch.object(checker, "describe", side_effect=checker.PackageError("no%0Acontract")):
             with mock.patch.object(sys, "argv", ["check-release-package.py", "--describe"]), contextlib.redirect_stderr(said):
@@ -2136,14 +2258,14 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
         self.assertEqual("a b c", checker.one_line("a\nb\r\n  c\n"))
         self.assertEqual("a ::warning::b", checker.one_line("a\u2028::warning::b"))
         self.assertEqual("7", checker.one_line(7))
-        # The warning of a build that is not published, and the line of a package that is accepted.
+        # The warning of a build that is not published, what is held back, and the line of a package that is accepted.
         path = write_package(self.folder)
         finished = self.run_checker(str(path), *self.ARGUMENTS)
         self.assertEqual(0, finished.returncode, finished.stdout + finished.stderr)
-        self.assertEqual(2, len(finished.stdout.splitlines()), finished.stdout)
+        self.assertEqual(3, len(finished.stdout.splitlines()), finished.stdout)
         self.assertTrue(finished.stdout.startswith("::warning::"), finished.stdout)
         self.assertEqual("", finished.stderr)
-        # Both stay one line each, whatever the warning and the name of the package carry.
+        # Each stays one line, whatever the warning and the name of the package carry.
         named = "package\n::error::broken.zip"
         said = io.StringIO()
         with mock.patch.object(checker, "check_package", return_value="not for release\n::error::and worse"):
@@ -2151,9 +2273,10 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
                 with mock.patch.dict(os.environ, clear=True), contextlib.redirect_stdout(said):
                     self.assertEqual(0, checker.main())
         lines = said.getvalue().splitlines()
-        self.assertEqual(2, len(lines), said.getvalue())
+        self.assertEqual(3, len(lines), said.getvalue())
         self.assertEqual("::warning::package ::error::broken.zip: not for release ::error::and worse", lines[0])
-        self.assertTrue(lines[1].startswith("package ::error::broken.zip: "), lines[1])
+        self.assertTrue(lines[1].startswith("::notice::package ::error::broken.zip: held back"), lines[1])
+        self.assertTrue(lines[2].startswith("package ::error::broken.zip: "), lines[2])
         # And so does the refusal of `--describe`.
         said = io.StringIO()
         with mock.patch.object(checker, "describe", side_effect=checker.PackageError("no contract\n::warning::here")):

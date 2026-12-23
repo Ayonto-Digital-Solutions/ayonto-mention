@@ -16,8 +16,9 @@
 # From v1.1.0 the source is checked in, so what ships is what can be read in the
 # repository: the three tables under powerplatform/src — ayonto_mention,
 # ayonto_mentionevent and ayonto_text —, the two security roles of ayonto_text,
-# and the code component through the project reference in the cdsproj. This
-# workflow only stamps the version and builds.
+# the registration of the plug-in that guards it, and the code component and the
+# plug-in assembly through the project references in the cdsproj. This workflow
+# only stamps the version and builds.
 name: Release
 
 on:
@@ -282,14 +283,16 @@ jobs:
       # never be cut from a commit that would have failed its pull request.
       - name: Run the quality gates
         run: |
-          # First what costs seconds. The derived table sources have to be what
-          # their generators write: a contract nobody regenerated from, or
-          # generated XML edited by hand, would otherwise be packed as it is.
-          # `git status` is asked as well, because `git diff` does not see a
-          # file a generator wrote and nobody committed.
+          # First what costs seconds. The derived table sources and the
+          # registration of the plug-in have to be what their generators write:
+          # a contract nobody regenerated from, or generated XML edited by hand,
+          # would otherwise be packed as it is. `git status` is asked as well,
+          # because `git diff` does not see a file a generator wrote and nobody
+          # committed.
           python3 tools/powerplatform/generate-mentionevent-entity.py
           python3 tools/powerplatform/generate-text-entity.py
-          generated="powerplatform/src/Entities/ayonto_MentionEvent/Entity.xml powerplatform/src/Entities/ayonto_Text powerplatform/src/Roles powerplatform/src/Other/Relationships.xml"
+          python3 tools/powerplatform/generate-plugin-registration.py
+          generated="powerplatform/src/Entities/ayonto_MentionEvent/Entity.xml powerplatform/src/Entities/ayonto_Text powerplatform/src/Roles powerplatform/src/Other/Relationships.xml powerplatform/src/PluginAssemblies powerplatform/src/SdkMessageProcessingSteps powerplatform/src/Other/Solution.xml"
           git diff --exit-code -- ${generated}
           untracked=$(git status --porcelain -- ${generated})
           if [ -n "${untracked}" ]; then
