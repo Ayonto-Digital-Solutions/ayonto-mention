@@ -145,9 +145,13 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private readonly fieldChanged = (change: EditorChange): void => {
         // The editor is handed this again should the host ever build it anew.
         // The count stays: the editor that reported it holds it already.
-        this.content = contentAfter(this.content, change);
-        // A change to the formatting alone leaves the text as it is, and the
-        // column has nothing to be told.
+        this.content = contentAfter(change);
+        // Told when the column does not hold this text, character for
+        // character. A change to the formatting alone is then no news — but
+        // for the first change after opening: a column that is not yet in the
+        // one form plain text has ("‹" for "<") is brought into it, whatever
+        // was changed. Formatting can only be kept for a column in that form.
+        // Opening alone writes nothing.
         if (change.plainText !== sameLineEnds(this.current)) {
             this.emit(change.plainText);
         }
@@ -254,9 +258,16 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      *
      * Going from "no id yet" to a real id is **not** a boundary: that is the
      * same editing session finally becoming persistable, and what was typed in
-     * it — with its formatting — must stay. Anything else — another record,
-     * another table, another column, or losing the context entirely — is a
-     * boundary, and nothing from the old scope may follow.
+     * it — with its formatting — must stay. A host that kept this instance and
+     * went from an unsaved record to another, existing one would look the
+     * same, and nothing it reports could tell the two apart. Of the two, the
+     * record that was saved while somebody types on is the common one, and the
+     * one where text would be lost. Whether a host does the other at all is a
+     * point of the checklist for the target environment.
+     *
+     * Anything else — another record, another table, another column, or losing
+     * the context entirely — is a boundary, and nothing from the old scope may
+     * follow.
      *
      * The answer is returned rather than recomputed by the caller, so the rule
      * for what counts as a boundary lives in exactly one place.
@@ -410,6 +421,12 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 unreadable: text("Editor_PlainUnreadable"),
                 limit: text("Editor_PlainLimit"),
                 error: text("Editor_PlainError"),
+            },
+            droppedNotices: {
+                "too-long": interpolate(text("Editor_DroppedTooLong"), limit),
+                unreadable: text("Editor_DroppedFormatting"),
+                limit: text("Editor_DroppedFormatting"),
+                error: text("Editor_DroppedFormatting"),
             },
             nearLimit: interpolate(text("Editor_NearLimit"), limit),
             charactersLeft: (remaining: number) =>

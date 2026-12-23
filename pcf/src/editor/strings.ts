@@ -16,6 +16,8 @@ export interface MarkdownFieldStrings {
     readonly modeNames: Readonly<Record<EditorMode, string>>;
     /** Says why the field is edited without formatting, by reason. */
     readonly plainNotices: Readonly<Record<PlainReason, string>>;
+    /** Says that a change just made cost the field its formatting, and how to get it back, by reason. */
+    readonly droppedNotices: Readonly<Record<PlainReason, string>>;
     /** Says that the field is close to the length limit. */
     readonly nearLimit: string;
     readonly charactersLeft: (remaining: number) => string;
@@ -26,8 +28,7 @@ export interface MarkdownFieldStrings {
     readonly preview: PreviewStrings;
 }
 
-const PLAIN_TOO_LONG =
-    "This text is longer than the editor formats. It is edited as plain text; shorten it to get formatting back.";
+const DROPPED = "The formatting could not be kept. The text is edited as plain text; undo brings the formatting back.";
 
 export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     placeholder: "Enter text",
@@ -35,17 +36,24 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     modes: "View",
     modeNames: { edit: "Edit", source: "Source", read: "Read" },
     plainNotices: {
-        "too-long": PLAIN_TOO_LONG,
+        "too-long": "This text is longer than the editor formats. It is edited as plain text.",
         unreadable: "This text is nested too deeply to be formatted. It is edited as plain text.",
         limit: "This text could not be prepared for formatting. It is edited as plain text.",
         error: "This text could not be read. It is edited as plain text.",
+    },
+    droppedNotices: {
+        "too-long":
+            "The text has become too long for its formatting. It is edited as plain text; undo brings the formatting back.",
+        unreadable: DROPPED,
+        limit: DROPPED,
+        error: DROPPED,
     },
     nearLimit: "This text is close to the length up to which it is formatted.",
     charactersLeft: (remaining) => `${remaining.toString()} characters left`,
     notices: {
         "paste-too-large": "The copied content is too large to keep its formatting. It was pasted as plain text.",
         "paste-over-limit": "With its formatting the text would be too long. It was pasted as plain text.",
-        "paste-failed": "The copied content could not be converted. It was pasted as plain text.",
+        "paste-failed": "The copied content could not be converted. Only its plain text was pasted, if it has any.",
         "column-full": "This field has no room for more text.",
     },
     keyboardHint: "Ctrl+Enter opens the link at the caret or ticks the task on its line.",

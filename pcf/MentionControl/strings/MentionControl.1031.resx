@@ -285,6 +285,12 @@
   <data name="Editor_PlainError" xml:space="preserve">
     <value>Dieser Text ließ sich nicht lesen. Er wird als reiner Text bearbeitet.</value>
   </data>
+  <data name="Editor_DroppedTooLong" xml:space="preserve">
+    <value>Die Formatierung ist wegen der Länge entfallen (Grenze: {0} Zeichen). Der Text wird als reiner Text bearbeitet; Rückgängig holt die Formatierung zurück.</value>
+  </data>
+  <data name="Editor_DroppedFormatting" xml:space="preserve">
+    <value>Die Formatierung ließ sich nicht halten. Der Text wird als reiner Text bearbeitet; Rückgängig holt die Formatierung zurück.</value>
+  </data>
   <data name="Editor_NearLimit" xml:space="preserve">
     <value>Dieser Text nähert sich der Grenze von {0} Zeichen. Darüber wird er ohne Formatierung bearbeitet.</value>
   </data>
@@ -298,7 +304,7 @@
     <value>Mit Formatierung wäre der Text zu lang. Er wurde als reiner Text eingefügt.</value>
   </data>
   <data name="Editor_PasteFailed" xml:space="preserve">
-    <value>Der kopierte Inhalt ließ sich nicht umwandeln. Er wurde als reiner Text eingefügt.</value>
+    <value>Der kopierte Inhalt ließ sich nicht umwandeln. Eingefügt wurde nur sein reiner Text, soweit vorhanden.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
     <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>

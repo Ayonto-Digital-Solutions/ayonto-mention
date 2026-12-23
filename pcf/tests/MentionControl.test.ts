@@ -11,7 +11,7 @@ import { AyontoMentionControl } from "../MentionControl/index";
 import type { IInputs } from "../MentionControl/generated/ManifestTypes";
 import type { MarkdownFieldProps } from "../src/components/MarkdownField";
 import * as outsideChanges from "../src/domain/outsideChanges";
-import { MAX_TEXT_LENGTH, readMarkdown } from "../src/domain/plainText";
+import { MAX_TEXT_LENGTH, canonicalPlainText, readMarkdown } from "../src/domain/plainText";
 import type { MentionRecordContext } from "../src/domain/recordContext";
 import { withoutKeyborgNoise } from "./editor/support";
 import { readResources, resourceValue } from "./support/resources";
@@ -67,7 +67,7 @@ function untouchable(name: string): unknown {
 
 /** A host context. Every value is fictional. */
 function makeContext(options: HostOptions = {}): ComponentFramework.Context<IInputs> {
-    return {
+    const context = {
         parameters: {
             field: {
                 raw: options.value === undefined ? "" : options.value,
@@ -108,7 +108,16 @@ function makeContext(options: HostOptions = {}): ComponentFramework.Context<IInp
             options.designTheme === undefined && options.isDarkTheme === undefined
                 ? undefined
                 : { tokenTheme: options.designTheme, isDarkTheme: options.isDarkTheme },
-    } as unknown as ComponentFramework.Context<IInputs>;
+    };
+    // A form configured with 1.x still hands its companion column over. Asking for it is written down.
+    Object.defineProperty(context.parameters, "mentionMetadata", {
+        enumerable: true,
+        get: () => {
+            touched.push("parameters.mentionMetadata");
+            return { raw: "Daten aus 1.x" };
+        },
+    });
+    return context as unknown as ComponentFramework.Context<IInputs>;
 }
 
 let container: HTMLDivElement;
@@ -345,12 +354,90 @@ describe("an edit made in the field", () => {
         expect(notifyCount).toBe(0);
     });
 
+    it("brings a column into the one form plain text has with the first change, also when that is formatting alone", () => {
+        const control = start({ value: "a <b> c" });
+        host(control, { value: "a <b> c" });
+        // Opening a record writes nothing.
+        expect(notifyCount).toBe(0);
+        expect(control.getOutputs().field).toBe("a <b> c");
+
+        const at = held().lastIndexOf("c");
+        act(() => {
+            editor().dispatch({ changes: [{ from: at, insert: "**" }, { from: at + 1, insert: "**" }], userEvent: "input" });
+        });
+
+        expect(container.querySelector(".cm-ay-strong")?.textContent).toBe("c");
+        expect(control.getOutputs().field).toBe("a ‹b› c");
+        expect(notifyCount).toBe(1);
+
+        // From then on formatting is no news.
+        act(() => {
+            editor().dispatch({ changes: [{ from: 0, insert: "*" }, { from: 1, insert: "*" }], userEvent: "input" });
+        });
+        expect(notifyCount).toBe(1);
+    });
+
     it("writes the one form plain text has: its own line ends, and no character that could be read as markup", () => {
         const control = start({ value: "" });
 
         type("eins\nzwei \\<b\\> &amp;");
 
         expect(control.getOutputs().field).toBe("eins\nzwei ‹b› &");
+    });
+});
+
+describe("a text that grows past what can be formatted", () => {
+    const opening = "[Ticket 4711] 2*3*4 a|b <x> &lt;\r\n    - [x] # _so_\r\n";
+    const column = opening + "Wort ".repeat(1960);
+
+    it("reports the column's text and what was typed, without a character of masking", () => {
+        const control = start({ value: column });
+        const typed = "y [z] *".repeat(60);
+
+        type(typed);
+
+        expect(control.getOutputs().field).toBe(canonicalPlainText(column) + typed);
+        expect(held()).toBe(canonicalPlainText(column) + typed);
+        expect(notifyCount).toBe(1);
+        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        expect(container.textContent).toContain(resourceValue("Editor_DroppedTooLong").replace("{0}", MAX_TEXT_LENGTH.toString()));
+    });
+
+    it("reports formatted text without its markup, and gives the formatting back with one step", () => {
+        const control = start({ value: "" });
+        const markdown = `**fett** und [Link](https://example.com/) ${"wort ".repeat(1980)}`;
+        type(markdown);
+        const before = control.getOutputs().field;
+
+        type("z".repeat(100));
+
+        expect(control.getOutputs().field).toBe(`${before ?? ""}${"z".repeat(100)}`);
+        expect(control.getOutputs().field).not.toContain("**");
+
+        act(() => {
+            undo(editor());
+        });
+        expect(held()).toBe(markdown);
+        expect(control.getOutputs().field).toBe(before);
+        expect(container.querySelector('[role="tablist"]')).not.toBeNull();
+    });
+
+    it("stays plain text when it is shorter again and the host takes it, until the field is loaded anew", () => {
+        const control = start({ value: column, recordId: RECORD_A });
+        type("y".repeat(200));
+        type("", 0, 5000);
+        const kept = control.getOutputs().field ?? "";
+        expect(kept.length).toBeLessThan(MAX_TEXT_LENGTH);
+
+        host(control, { value: kept, recordId: RECORD_A });
+        host(control, { value: kept, recordId: RECORD_A, readable: false });
+        host(control, { value: kept, recordId: RECORD_A });
+        expect(held()).toBe(kept);
+        expect(container.querySelector('[role="tablist"]')).toBeNull();
+
+        host(control, { value: kept, recordId: RECORD_B });
+        expect(readMarkdown(held()).projection?.text).toBe(kept);
+        expect(container.querySelector('[role="tablist"]')).not.toBeNull();
     });
 });
 
@@ -809,7 +896,7 @@ describe("a client with no connection", () => {
 });
 
 describe("what the control asks of the framework", () => {
-    it("is nothing but its parameters: no Web API, no navigation, no device, with or without a connection", async () => {
+    it("is nothing but its parameters: no Web API, no navigation, no device, no companion column, with or without a connection", async () => {
         for (const options of [{}, { offline: true }, { recordId: RECORD_A }, { readable: false }, { disabled: true }] as const) {
             const control = start({ value: "Text mit [Link](https://example.com/)", ...options });
             host(control, { value: "Anders", ...options });
@@ -818,6 +905,8 @@ describe("what the control asks of the framework", () => {
                 type(" und mehr");
                 await blurEditor();
             }
+            // Nor is there anything the host would write into that column.
+            expect(Object.keys(control.getOutputs())).toEqual(["field"]);
             control.destroy();
         }
 
@@ -961,6 +1050,7 @@ describe("the strings the editor ships", () => {
         "Editor_Placeholder", "Editor_MaskedValue", "Editor_OfflineNotice", "Editor_CharactersLeft",
         "Editor_Modes", "Editor_ModeEdit", "Editor_ModeSource", "Editor_ModeRead",
         "Editor_PlainTooLong", "Editor_PlainUnreadable", "Editor_PlainLimit", "Editor_PlainError", "Editor_NearLimit", "Editor_ColumnFull",
+        "Editor_DroppedTooLong", "Editor_DroppedFormatting",
         "Editor_PasteTooLarge", "Editor_PasteOverLimit", "Editor_PasteFailed", "Editor_KeyboardHint",
         "Editor_Image", "Editor_ImageNoText", "Editor_LinkBlocked", "Editor_OpenLinkHint", "Editor_Task",
         "Editor_HintNote", "Editor_HintTip", "Editor_HintImportant", "Editor_HintWarning", "Editor_HintCaution",
@@ -977,7 +1067,7 @@ describe("the strings the editor ships", () => {
     });
 
     it("keep the placeholder in the strings that take a value", () => {
-        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_NearLimit", "Editor_Image"]) {
+        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image"]) {
             expect(english.get(key)).toContain("{0}");
             expect(german.get(key)).toContain("{0}");
         }
@@ -999,9 +1089,16 @@ describe("the strings the editor ships", () => {
         }
     });
 
-    it("name no property the manifest no longer has", () => {
-        expect([...english.keys()].filter((key) => /MentionMetadata/i.test(key))).toEqual([]);
-        expect([...german.keys()].filter((key) => /MentionMetadata/i.test(key))).toEqual([]);
+    it("say that the companion column of 1.x is not used and stays empty", () => {
+        expect(english.get("MentionMetadata_Desc_Key")).toMatch(/^No longer used, leave empty\./);
+        expect(german.get("MentionMetadata_Desc_Key")).toMatch(/^Nicht mehr verwendet, leer lassen\./);
+    });
+
+    it("promise a maker nothing this version does not do", () => {
+        for (const strings of [english, german]) {
+            expect(strings.get("MentionControl_Desc_Key")).toMatch(/format/i);
+            expect(strings.get("MentionControl_Desc_Key")).not.toMatch(/@|mention|erwähn/i);
+        }
     });
 });
 

@@ -3,12 +3,13 @@
  * which mode it is in, whether it has the focus, and the few things the editor
  * has to tell whoever shows it.
  */
+import { invertedEffects } from "@codemirror/commands";
 import { Facet, StateEffect, StateField } from "@codemirror/state";
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Extension, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { readField } from "./content";
-import type { EditorMode, FieldReading } from "./content";
+import type { EditorMode, FieldReading, PlainReason } from "./content";
 import type { HintKind } from "./treeReading";
 
 function first<T>(fallback: T): (values: readonly T[]) => T {
@@ -18,20 +19,65 @@ function first<T>(fallback: T): (values: readonly T[]) => T {
 /** The mode the editor is in. */
 export const editorMode = Facet.define<EditorMode, EditorMode>({ combine: first<EditorMode>("edit") });
 
+/** Reads a text as the content of a field; plain text, when a reason for that is given. */
+export type FieldReader = (text: string, plain: PlainReason | null) => FieldReading;
+
 /**
  * How the document of this state is read. One reader per state, so that every
  * question about one change is answered from one reading.
  */
-export const fieldReader = Facet.define<(text: string) => FieldReading, (text: string) => FieldReading>({
-    combine: first<(text: string) => FieldReading>((text) => readField(text, null)),
-});
+export const fieldReader = Facet.define<FieldReader, FieldReader>({ combine: first<FieldReader>(readField) });
+
+/**
+ * A field whose document is plain text and no Markdown. It stays that however
+ * short it gets, until it is loaded again.
+ */
+export interface PlainField {
+    readonly reason: PlainReason;
+    /** True when a change made here cost the field its formatting. Undoing that change brings it back. */
+    readonly dropped: boolean;
+}
+
+/** Travels with the change that makes a field plain text, and with the undoing of it. */
+export const setPlainField = StateEffect.define<PlainField | null>();
+
+function plainFieldAfter(before: PlainField | null, transaction: Transaction): PlainField | null {
+    let after = before;
+    for (const effect of transaction.effects) {
+        if (effect.is(setPlainField)) {
+            after = effect.value;
+        }
+    }
+    return after;
+}
+
+/** Whether the field is plain text, and why. Null for a field that has formatting. */
+export const plainField = StateField.define<PlainField | null>({ create: () => null, update: plainFieldAfter });
+
+/** The field as it starts, and what has the history take it along. */
+export function plainTracking(initial: PlainField | null): Extension {
+    return [
+        plainField.init(() => initial),
+        invertedEffects.of((transaction) =>
+            transaction.effects.some((effect) => effect.is(setPlainField))
+                ? [setPlainField.of(transaction.startState.field(plainField))]
+                : [],
+        ),
+    ];
+}
 
 /** The reading of the document: its plain text, or why it has no formatting. */
 export const fieldReading = StateField.define<FieldReading>({
-    create: (state) => state.facet(fieldReader)(state.doc.toString()),
-    update: (value, transaction) =>
-        transaction.docChanged ? transaction.state.facet(fieldReader)(transaction.newDoc.toString()) : value,
+    create: (state) => state.facet(fieldReader)(state.doc.toString(), state.field(plainField)?.reason ?? null),
+    update: (value, transaction) => (transaction.docChanged ? readingAfter(transaction) : value),
 });
+
+/** The reading of the document a transaction leaves, asked before it is made. */
+export function readingAfter(transaction: Transaction): FieldReading {
+    const { startState } = transaction;
+    const plain = plainFieldAfter(startState.field(plainField), transaction);
+    return startState.facet(fieldReader)(transaction.newDoc.toString(), plain?.reason ?? null);
+}
 
 const setFocused = StateEffect.define<boolean>();
 

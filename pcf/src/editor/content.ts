@@ -36,6 +36,10 @@ export type PlainReason = ReadingFailure | "limit" | "error";
  * Two kinds, because plain text cannot be handed over as Markdown: six thousand
  * asterisks are a text within the limit whose Markdown is not, and read as
  * Markdown they would be something else than the column says.
+ *
+ * Whoever holds Markdown that cannot be read hands over the text of the column
+ * instead, as plain text. The editor has no other text to show than the one it
+ * is given, and would show, and report, the Markdown as it is written.
  */
 export type EditorContent =
     | { readonly kind: "markdown"; readonly markdown: string }
@@ -86,9 +90,9 @@ function plain(text: string, reason: PlainReason): FieldReading {
  * leave a record that cannot be opened. The field is plain text then, and says
  * so.
  *
- * `forced` is the reason the content was handed over as plain text. Such a
- * field stays plain text however short it gets: what it holds was never
- * Markdown.
+ * `forced` is the reason the document is plain text, whether it was handed over
+ * as that or became it. Such a field stays plain text however short it gets:
+ * what it holds is no Markdown.
  */
 export function readField(text: string, forced: PlainReason | null): FieldReading {
     if (forced !== null) {
@@ -111,15 +115,13 @@ export function readField(text: string, forced: PlainReason | null): FieldReadin
  * whether it fits the column, whether the field keeps its formatting, what to
  * report — and the text is parsed once for all of them.
  */
-export function createFieldReader(forced: PlainReason | null): (text: string) => FieldReading {
-    let lastText: string | null = null;
-    let lastReading: FieldReading | null = null;
-    return (text) => {
-        if (lastReading === null || lastText !== text) {
-            lastReading = readField(text, forced);
-            lastText = text;
+export function createFieldReader(): (text: string, forced: PlainReason | null) => FieldReading {
+    let last: { readonly text: string; readonly forced: PlainReason | null; readonly reading: FieldReading } | null = null;
+    return (text, forced) => {
+        if (last?.text !== text || last.forced !== forced) {
+            last = { text, forced, reading: readField(text, forced) };
         }
-        return lastReading;
+        return last.reading;
     };
 }
 
@@ -138,17 +140,14 @@ export function changeOf(reading: FieldReading): EditorChange {
  * live as long as the form: whoever shows it may build it anew, and must then
  * hand it what it last reported, not what it was first given.
  *
- * Content that was handed over as plain text stays plain text. A field that
- * lost its formatting on its own, by growing past the length limit, is handed
- * back as the text it is and reads itself the same way again.
+ * A field without formatting is handed back as the plain text it is, whether it
+ * was that from the start or became it. Read as Markdown, the same characters
+ * would be another text.
  */
-export function contentAfter(previous: EditorContent, change: EditorChange): EditorContent {
-    if (change.markdown !== null) {
-        return { kind: "markdown", markdown: change.markdown };
-    }
-    return previous.kind === "plain"
-        ? { kind: "plain", text: change.plainText, reason: previous.reason }
-        : { kind: "markdown", markdown: change.plainText };
+export function contentAfter(change: EditorChange): EditorContent {
+    return change.markdown === null
+        ? { kind: "plain", text: change.plainText, reason: change.reason }
+        : { kind: "markdown", markdown: change.markdown };
 }
 
 /**

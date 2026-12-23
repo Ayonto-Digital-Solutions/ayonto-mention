@@ -274,7 +274,7 @@ describe("a change made in the editor", () => {
         type("def");
 
         expect(text()).toBe("abcdef");
-        expect(statuses[statuses.length - 1]).toEqual({ plain: null, nearLimit: false, remaining: 4 });
+        expect(statuses[statuses.length - 1]).toEqual({ plain: null, dropped: false, nearLimit: false, remaining: 4 });
         expect(logged).toHaveBeenCalledTimes(2);
         logged.mockRestore();
     });
@@ -347,6 +347,33 @@ describe("content replaced from outside", () => {
         await blurEditor();
 
         expect(text()).toBe("drei");
+    });
+
+    it("is taken at once by a locked field, also with the caret in it: nobody types there", async () => {
+        render({ content: markdown("eins"), readOnly: true });
+        act(() => {
+            // A locked text can be focused and selected, to be read and copied.
+            editor().contentDOM.tabIndex = 0;
+        });
+        await focusEditor();
+        expect(editor().hasFocus).toBe(true);
+
+        render({ content: markdown("von aussen"), revision: 2 });
+
+        expect(text()).toBe("von aussen");
+        expect(changes).toEqual([]);
+    });
+
+    it("is taken at once when the field is locked while it waits", async () => {
+        render({ content: markdown("eins") });
+        await focusEditor();
+        render({ content: markdown("von aussen"), revision: 2 });
+        expect(text()).toBe("eins");
+
+        render({ readOnly: true });
+        render();
+
+        expect(text()).toBe("von aussen");
     });
 
     it("is taken at once by a field nobody is in", () => {
@@ -456,7 +483,7 @@ describe("a field whose value may not be read", () => {
         render({
             content: held,
             onChange: (change) => {
-                held = contentAfter(held, change);
+                held = contentAfter(change);
             },
         });
         type(" und **mehr**");
@@ -484,7 +511,7 @@ describe("what the editor says about its field", () => {
         render({ content: markdown("kurz") });
 
         expect(messages()).toEqual([]);
-        expect(statuses[statuses.length - 1]).toEqual({ plain: null, nearLimit: false, remaining: null });
+        expect(statuses[statuses.length - 1]).toEqual({ plain: null, dropped: false, nearLimit: false, remaining: null });
     });
 
     it("is announced politely, not urgently", () => {
@@ -500,15 +527,45 @@ describe("what the editor says about its field", () => {
         expect(statuses[statuses.length - 1]?.plain).toBe(reason);
     });
 
-    it("says so when a field loses its formatting while it is edited, and takes it back when it returns", () => {
+    it("says so when a field loses its formatting while it is edited, for as long as undoing it is a way back", () => {
         render({ content: markdown("a".repeat(MAX_TEXT_LENGTH)) });
         expect(messages()).toEqual([strings.nearLimit]);
 
         type("b");
-        expect(messages()).toEqual([strings.plainNotices["too-long"]]);
+        expect(messages()).toEqual([strings.droppedNotices["too-long"]]);
+        expect(strings.droppedNotices["too-long"]).toMatch(/too long .* undo brings the formatting back/);
+        expect(statuses[statuses.length - 1]).toMatchObject({ plain: "too-long", dropped: true });
 
+        // Not with the next keystroke, and not when the text is short again.
+        type("c");
         type("", 0, 2000);
-        expect(messages()).toEqual([]);
+        expect(messages()).toEqual([strings.droppedNotices["too-long"]]);
+
+        act(() => {
+            undo(editor());
+            undo(editor());
+            undo(editor());
+        });
+        expect(messages()).toEqual([strings.nearLimit]);
+        expect(statuses[statuses.length - 1]).toMatchObject({ plain: null, dropped: false });
+    });
+
+    it("promises no undoing for a field that was handed over as plain text, nor to an editor built anew", () => {
+        let held = markdown("a".repeat(MAX_TEXT_LENGTH));
+        render({
+            content: held,
+            onChange: (change) => {
+                held = contentAfter(change);
+            },
+        });
+        type("<b>");
+        expect(messages()).toEqual([strings.droppedNotices["too-long"]]);
+
+        render({ masked: true, content: markdown("") });
+        render({ masked: false, content: held });
+
+        expect(messages()).toEqual([strings.plainNotices["too-long"]]);
+        expect(text().endsWith("a‹b›")).toBe(true);
     });
 
     it("warns from nine tenths of the length limit, and not before", () => {
@@ -518,7 +575,7 @@ describe("what the editor says about its field", () => {
         type("a");
 
         expect(messages()).toEqual([strings.nearLimit]);
-        expect(statuses[statuses.length - 1]).toEqual({ plain: null, nearLimit: true, remaining: null });
+        expect(statuses[statuses.length - 1]).toEqual({ plain: null, dropped: false, nearLimit: true, remaining: null });
     });
 
     it("counts the characters the column still takes, on the plain text", () => {

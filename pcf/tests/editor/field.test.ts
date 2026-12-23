@@ -120,15 +120,24 @@ describe("reading the content of a field", () => {
 
     it("reads one text once, however often it is asked about", () => {
         const read = jest.spyOn(plainText, "readMarkdown");
-        const reader = createFieldReader(null);
+        const reader = createFieldReader();
 
-        const first = reader("**a**");
-        const second = reader("**a**");
-        const third = reader("**b**");
+        const first = reader("**a**", null);
+        const second = reader("**a**", null);
+        const third = reader("**b**", null);
 
         expect(second).toBe(first);
         expect(third).not.toBe(first);
         expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not take the same text as Markdown and as plain text for one", () => {
+        const reader = createFieldReader();
+
+        expect(reader("**a**", null).plainText).toBe("a");
+        expect(reader("**a**", "limit").plainText).toBe("**a**");
+        expect(reader("**a**", "error")).toMatchObject({ reason: "error" });
+        expect(reader("**a**", null).plainText).toBe("a");
     });
 
     it("reports a field with formatting with its Markdown, and one without with none", () => {
@@ -236,25 +245,18 @@ describe("the content of a field that has no stored Markdown", () => {
 });
 
 describe("what a field holds after a change, to be handed to an editor again", () => {
-    const formatted: EditorContent = { kind: "markdown", markdown: "alt" };
-
     it("is the Markdown of a change that has formatting", () => {
         const change = changeOf(readField("Ein **fetter** Satz", null));
 
-        expect(contentAfter(formatted, change)).toEqual({ kind: "markdown", markdown: "Ein **fetter** Satz" });
-        expect(contentAfter({ kind: "plain", text: "alt", reason: "limit" }, change)).toEqual({
-            kind: "markdown",
-            markdown: "Ein **fetter** Satz",
-        });
+        expect(contentAfter(change)).toEqual({ kind: "markdown", markdown: "Ein **fetter** Satz" });
     });
 
     it.each(["too-long", "unreadable", "limit", "error"] as const)(
-        "stays plain text, for the reason it was handed over with: %s",
+        "is plain text where the field is that, for the same reason: %s",
         (reason) => {
-            const before: EditorContent = { kind: "plain", text: "alt", reason };
             const change = changeOf(readField("neu, und *kein* Markdown", reason));
 
-            const after = contentAfter(before, change);
+            const after = contentAfter(change);
 
             expect(after).toEqual({ kind: "plain", text: "neu, und *kein* Markdown", reason });
             // An editor built from it reads the text the same way again.
@@ -265,21 +267,6 @@ describe("what a field holds after a change, to be handed to an editor again", (
             });
         },
     );
-
-    it("is handed back as the text it is when the field lost its formatting on its own", () => {
-        const grown = "a ".repeat(MAX_TEXT_LENGTH / 2 + 1);
-        const change = changeOf(readField(grown, null));
-        expect(change.markdown).toBeNull();
-
-        const after = contentAfter(formatted, change);
-
-        expect(after).toEqual({ kind: "markdown", markdown: grown });
-        // Built anew it is plain text for the same reason, and no longer once it is short enough.
-        const state = stateFor("", { content: after });
-        expect(state.field(fieldReading)).toMatchObject({ kind: "plain", reason: "too-long" });
-        const shortened = state.update({ changes: { from: 0, to: 100 } }).state;
-        expect(shortened.field(fieldReading).kind).toBe("formatted");
-    });
 });
 
 describe("what the editor holds", () => {
@@ -315,13 +302,14 @@ describe("a field that grows past the length limit while it is edited", () => {
 
         view.dispatch({ changes: { from: view.state.doc.length, insert: "x" }, userEvent: "input.type" });
 
-        expect(docOf(view)).toHaveLength(MAX_TEXT_LENGTH + 1);
+        // One more than there may be, without the four stars.
+        expect(docOf(view)).toHaveLength(MAX_TEXT_LENGTH + 1 - 4);
         expect(view.state.field(fieldReading)).toMatchObject({ kind: "plain", reason: "too-long" });
         expect(treeOf(view.state)).toBeNull();
         expect(drawn(view.state)).toEqual([]);
     });
 
-    it("keeps every character of the text, and reports it as plain text unchanged", () => {
+    it("holds the text it showed from then on, without its markup, and reports that", () => {
         const view = mount(`**b**${nearly}`.slice(0, MAX_TEXT_LENGTH));
 
         view.dispatch({ changes: { from: view.state.doc.length, insert: "x" }, userEvent: "input.type" });
@@ -332,7 +320,7 @@ describe("a field that grows past the length limit while it is edited", () => {
             projection: null,
             reason: "too-long",
         });
-        expect(docOf(view).startsWith("**b**")).toBe(true);
+        expect(docOf(view)).toBe(`b${nearly.slice(0, MAX_TEXT_LENGTH - 5)}x`);
     });
 
     it("stays editable as plain text", () => {
@@ -344,18 +332,7 @@ describe("a field that grows past the length limit while it is edited", () => {
         expect(isLocked(view.state)).toBe(false);
     });
 
-    it("gets its formatting back when it is shortened", () => {
-        const view = mount(`**b**${"a".repeat(MAX_TEXT_LENGTH)}`);
-        expect(formatted(view.state)).toBe(false);
-
-        view.dispatch({ changes: { from: 5, to: 105 }, userEvent: "delete" });
-
-        expect(formatted(view.state)).toBe(true);
-        expect(treeOf(view.state)).not.toBeNull();
-        expect(drawn(view.state).map((item) => item.name)).toContain("cm-ay-strong");
-    });
-
-    it("does not get it back when it was handed over as plain text", () => {
+    it("does not get its formatting back by being shortened when it was handed over as plain text", () => {
         const content: EditorContent = { kind: "plain", text: `**b**${"a".repeat(MAX_TEXT_LENGTH)}`, reason: "too-long" };
         const view = mount("", { content });
 
@@ -369,11 +346,14 @@ describe("a field that grows past the length limit while it is edited", () => {
     it("loses its formatting when the text derived from it grows too long, the Markdown still short", () => {
         const view = mount(SHORT_MARKDOWN_LONG_TEXT.slice(0, 8 * 1000));
         expect(formatted(view.state)).toBe(true);
+        const shown = view.state.field(fieldReading).plainText;
+        const more = SHORT_MARKDOWN_LONG_TEXT.slice(8 * 1000);
 
-        view.dispatch({ changes: { from: view.state.doc.length, insert: SHORT_MARKDOWN_LONG_TEXT.slice(8 * 1000) } });
+        view.dispatch({ changes: { from: view.state.doc.length, insert: more } });
 
-        expect(docOf(view).length).toBeLessThanOrEqual(MAX_TEXT_LENGTH);
+        expect(8 * 1000 + more.length).toBeLessThanOrEqual(MAX_TEXT_LENGTH);
         expect(view.state.field(fieldReading)).toMatchObject({ kind: "plain", reason: "too-long" });
+        expect(docOf(view)).toBe(shown + more);
     });
 });
 

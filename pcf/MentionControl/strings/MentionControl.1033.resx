@@ -285,6 +285,12 @@
   <data name="Editor_PlainError" xml:space="preserve">
     <value>This text could not be read. It is edited as plain text.</value>
   </data>
+  <data name="Editor_DroppedTooLong" xml:space="preserve">
+    <value>The formatting was dropped because of the length (limit: {0} characters). The text is edited as plain text; undo brings the formatting back.</value>
+  </data>
+  <data name="Editor_DroppedFormatting" xml:space="preserve">
+    <value>The formatting could not be kept. The text is edited as plain text; undo brings the formatting back.</value>
+  </data>
   <data name="Editor_NearLimit" xml:space="preserve">
     <value>This text is close to the limit of {0} characters. Beyond it, it is edited without formatting.</value>
   </data>
@@ -298,7 +304,7 @@
     <value>With its formatting the text would be too long. It was pasted as plain text.</value>
   </data>
   <data name="Editor_PasteFailed" xml:space="preserve">
-    <value>The copied content could not be converted. It was pasted as plain text.</value>
+    <value>The copied content could not be converted. Only its plain text was pasted, if it has any.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
     <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the caret or ticks the task on its line.</value>

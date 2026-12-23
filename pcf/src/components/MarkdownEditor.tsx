@@ -6,10 +6,10 @@ import { EditorView } from "@codemirror/view";
 import { DEFAULT_FIELD_ROWS } from "../domain/fieldRows";
 import { changeOf, lengthShare } from "../editor/content";
 import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../editor/content";
-import { columnRemaining, editorNotice, fieldReading } from "../editor/fieldState";
+import { columnRemaining, editorNotice, fieldReading, plainField } from "../editor/fieldState";
 import type { EditorNotice, LinkOpener } from "../editor/fieldState";
 import { LENGTH_WARNING_SHARE } from "../editor/limits";
-import { applyUnlessLocked } from "../editor/lock";
+import { applyUnlessLocked, isLocked } from "../editor/lock";
 import { createEditorState, reconfigure } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
@@ -19,25 +19,33 @@ import type { MarkdownFieldStrings } from "../editor/strings";
 export interface FieldStatus {
     /** Why the field has no formatting, or null when it has. */
     readonly plain: PlainReason | null;
+    /** True when a change made here cost the field its formatting: undoing it brings that back. */
+    readonly dropped: boolean;
     /** True when a field with formatting is close to the length limit. */
     readonly nearLimit: boolean;
     /** How many characters the column still takes, or null when it sets no limit. */
     readonly remaining: number | null;
 }
 
-const NO_STATUS: FieldStatus = { plain: null, nearLimit: false, remaining: null };
+const NO_STATUS: FieldStatus = { plain: null, dropped: false, nearLimit: false, remaining: null };
 
 function statusOf(state: EditorState): FieldStatus {
     const reading = state.field(fieldReading);
     return {
         plain: reading.kind === "plain" ? reading.reason : null,
+        dropped: state.field(plainField)?.dropped === true,
         nearLimit: lengthShare(reading) >= LENGTH_WARNING_SHARE,
         remaining: columnRemaining(state),
     };
 }
 
 function sameStatus(left: FieldStatus, right: FieldStatus): boolean {
-    return left.plain === right.plain && left.nearLimit === right.nearLimit && left.remaining === right.remaining;
+    return (
+        left.plain === right.plain &&
+        left.dropped === right.dropped &&
+        left.nearLimit === right.nearLimit &&
+        left.remaining === right.remaining
+    );
 }
 
 export interface MarkdownEditorProps {
@@ -138,7 +146,7 @@ let editorCount = 0;
  * Content that arrives while the person is typing is not taken at once: it
  * would move the text out from under their hands. It waits until the caret
  * leaves the field, and is dropped if they typed in the meantime — they acted
- * after it arrived.
+ * after it arrived. A locked field takes it at once.
  */
 export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const styles = useStyles();
@@ -189,7 +197,6 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             latest.current.props.onStatus?.(next);
         };
 
-        let alive = true;
         const listeners = [
             // Called when the view is done with an update, so whoever is told
             // here may answer at once: with new content, with another mode.
@@ -220,21 +227,6 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
                     latest.current.props.onChange(changeOf(update.state.field(fieldReading)));
                 }
             }),
-            EditorView.domEventHandlers({
-                blur() {
-                    if (!alive) {
-                        // An editor that is taken away gives up the focus on
-                        // its way out. Nobody left the field, and there is no
-                        // field any more to take new content.
-                        return false;
-                    }
-                    if (shown.current !== null && shown.current.revision !== latest.current.props.revision) {
-                        adopt.current?.();
-                    }
-                    latest.current.props.onBlur?.();
-                    return false;
-                },
-            }),
         ];
 
         const editor = new EditorView({
@@ -256,13 +248,29 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         report(editor.state);
 
         return () => {
-            alive = false;
-            editor.destroy();
+            // First, because an editor that is taken away gives up the focus on
+            // its way out. Nobody left the field then, and there is no field
+            // any more to take new content.
             view.current = null;
             shown.current = null;
             adopt.current = null;
+            editor.destroy();
         };
     }, [masked]);
+
+    // The focus leaves the text. React hands this from the inside out: whoever
+    // listens around this editor hears of it when the content that waited is
+    // in place, and asks the field what it holds after that. A listener of the
+    // editor's own would come last, behind all of them.
+    const handleBlur = React.useCallback((): void => {
+        if (shown.current === null) {
+            return;
+        }
+        if (shown.current.revision !== latest.current.props.revision) {
+            adopt.current?.();
+        }
+        latest.current.props.onBlur?.();
+    }, []);
 
     // Brings the view in line with what was handed in. After every render:
     // what there is to compare is a handful of values.
@@ -272,7 +280,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         if (editor === null || current === null) {
             return;
         }
-        if (props.revision !== current.revision && !editor.hasFocus) {
+        // In a locked field nobody types, and nothing is moved out from under
+        // their hands: what it shows is what the caller holds.
+        if (props.revision !== current.revision && (!editor.hasFocus || isLocked(editor.state))) {
             adopt.current?.();
             return;
         }
@@ -301,10 +311,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const rows = (props.minRows ?? DEFAULT_FIELD_ROWS).toString();
     const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${tokens.spacingVerticalSNudge} * 2 + 2px)`;
     const reason = status.plain;
+    const plainNotices = status.dropped ? strings.droppedNotices : strings.plainNotices;
 
     return (
         <div className={styles.root}>
-            <div className={styles.editor} data-ayonto-editor={props.mode} ref={host} style={{ minHeight }} />
+            <div className={styles.editor} data-ayonto-editor={props.mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
             <span className={styles.srOnly} id={hintId}>
                 {strings.keyboardHint}
             </span>
@@ -312,7 +323,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
                 <div aria-live="polite" className={styles.messages} role="status">
                     {reason === null ? null : (
                         <Text className={styles.message} size={200}>
-                            {strings.plainNotices[reason]}
+                            {plainNotices[reason]}
                         </Text>
                     )}
                     {reason === null && status.nearLimit ? (

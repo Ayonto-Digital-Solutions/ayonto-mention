@@ -14,6 +14,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { editorKeymap, linkClicks, textDropsOnly } from "./commands";
 import { createFieldReader } from "./content";
 import type { EditorContent, EditorMode } from "./content";
+import { droppingFormatting } from "./dropFormatting";
 import {
     columnLength,
     columnLimit,
@@ -23,9 +24,11 @@ import {
     fieldReading,
     focusTracking,
     linkOpener,
+    plainTracking,
     previewStrings,
+    readingAfter,
 } from "./fieldState";
-import type { LinkOpener, PreviewStrings } from "./fieldState";
+import type { LinkOpener, PlainField, PreviewStrings } from "./fieldState";
 import { markdownLanguage } from "./language";
 import { lock } from "./lock";
 import { pasteHandling } from "./paste";
@@ -58,34 +61,42 @@ const columnSlot = new Compartment();
 const wordsSlot = new Compartment();
 
 /**
- * Takes the language and the preview away in the very change that makes a
- * field plain text, and gives them back in the one that makes it Markdown
- * again. In between nothing parses the document: a text beyond the length
- * limit is the one thing the parser must never be handed.
+ * Takes the language and the preview away in the very step that makes a field
+ * plain text, and gives them back in the one that undoes it. In between nothing
+ * parses the document: a text beyond the length limit is the one thing the
+ * parser must never be handed.
  */
 const formattingSwitch = EditorState.transactionExtender.of((transaction) => {
     if (!transaction.docChanged) {
         return null;
     }
-    const before = transaction.startState;
-    const was = before.field(fieldReading).kind === "formatted";
-    const is = before.facet(fieldReader)(transaction.newDoc.toString()).kind === "formatted";
+    const was = transaction.startState.field(fieldReading).kind === "formatted";
+    const is = readingAfter(transaction).kind === "formatted";
     return was === is ? null : { effects: formattingSlot.reconfigure(is ? formatted : []) };
 });
 
 /**
- * Keeps the plain text within what the column takes. A change that would make
- * it longer than that is not made, and a notice says so; one that leaves a text
- * that is already too long no longer than it was goes through, so that such a
- * text can be shortened.
+ * Settles what a change comes to, in this order and in one filter, because the
+ * second question is about the answer to the first:
+ *
+ * A change after which the field cannot have formatting makes it plain text.
+ *
+ * And the plain text is kept within what the column takes. A change that would
+ * make it longer than that is not made, and a notice says so; one that leaves a
+ * text that is already too long no longer than it was goes through, so that
+ * such a text can be shortened.
  */
-const columnGuard = EditorState.transactionFilter.of((transaction) => {
-    const before = transaction.startState;
+const changeGuard = EditorState.transactionFilter.of((asked) => {
+    if (!asked.docChanged) {
+        return asked;
+    }
+    const transaction = droppingFormatting(asked) ?? asked;
+    const before = asked.startState;
     const limit = before.facet(columnLimit);
-    if (!transaction.docChanged || limit === null) {
+    if (limit === null) {
         return transaction;
     }
-    const length = columnLength(before.facet(fieldReader)(transaction.newDoc.toString()).plainText);
+    const length = columnLength(readingAfter(transaction).plainText);
     if (length <= limit || length <= columnLength(before.field(fieldReading).plainText)) {
         return transaction;
     }
@@ -124,19 +135,22 @@ function wordsExtension(setup: Pick<EditorSetup, "label" | "placeholder" | "desc
  */
 export function createEditorState(setup: EditorSetup, listeners: Extension = []): EditorState {
     const { content } = setup;
-    const read = createFieldReader(content.kind === "plain" ? content.reason : null);
+    const read = createFieldReader();
     const doc = content.kind === "plain" ? content.text : content.markdown.replace(/\r\n?/g, "\n");
+    const reading = read(doc, content.kind === "plain" ? content.reason : null);
+    const plain: PlainField | null = reading.kind === "plain" ? { reason: reading.reason, dropped: false } : null;
     const mode = effectiveMode(setup.mode, setup.readOnly);
 
     return EditorState.create({
         doc,
         extensions: [
             fieldReader.of(read),
+            plainTracking(plain),
             fieldReading,
             focusTracking,
-            formattingSlot.of(read(doc).kind === "formatted" ? formatted : []),
+            formattingSlot.of(plain === null ? formatted : []),
             formattingSwitch,
-            columnGuard,
+            changeGuard,
             modeSlot.of(modeExtension(mode)),
             lockSlot.of(lockExtension({ mode, readOnly: setup.readOnly })),
             columnSlot.of(columnLimit.of(setup.columnLimit)),

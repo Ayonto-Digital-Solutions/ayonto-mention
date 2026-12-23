@@ -319,6 +319,30 @@ describe("leaving the field", () => {
         expect(blurs).toBe(1);
     });
 
+    it("is reported when the content that waited for it is in place", async () => {
+        const seen: string[] = [];
+        render({
+            content: markdown("eins"),
+            onBlur: () => {
+                seen.push(editor().state.doc.toString());
+            },
+        });
+        await act(async () => {
+            editor().focus();
+            await Promise.resolve();
+        });
+        render({ content: markdown("von aussen"), revision: 2 });
+        expect(editor().state.doc.toString()).toBe("eins");
+
+        await act(async () => {
+            editor().contentDOM.blur();
+            await Promise.resolve();
+        });
+
+        expect(seen).toEqual(["von aussen"]);
+        expect(changes).toEqual([]);
+    });
+
     it("is not reported when the focus moves between the text and the switch", () => {
         render();
 

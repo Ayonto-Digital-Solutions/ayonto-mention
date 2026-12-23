@@ -180,7 +180,7 @@ function pasteHtml(event: ClipboardEvent, view: EditorView): boolean {
     // A paste the column has no room for comes back without its change and
     // with a notice of its own; that is passed on as it is. One that would
     // cost the field its formatting is not made, and the notice says why.
-    const after = pasted.docChanged ? view.state.facet(fieldReader)(pasted.newDoc.toString()) : null;
+    const after = pasted.docChanged ? view.state.facet(fieldReader)(pasted.newDoc.toString(), null) : null;
     if (after === null || after.kind === "formatted") {
         view.dispatch(pasted);
     } else {
