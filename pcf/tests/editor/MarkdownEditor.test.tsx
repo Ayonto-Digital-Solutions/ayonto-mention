@@ -371,7 +371,19 @@ describe("content replaced from outside", () => {
         expect(text()).toBe("eins");
 
         render({ readOnly: true });
-        render();
+
+        expect(text()).toBe("von aussen");
+    });
+
+    it.each([
+        ["a lock", { readOnly: true }],
+        ["the mode for reading", { mode: "read" as const }],
+        ["a lock on the source view", { readOnly: true, mode: "source" as const }],
+    ])("is taken at once when it comes together with %s", async (_what, locking) => {
+        render({ content: markdown("eins") });
+        await focusEditor();
+
+        render({ content: markdown("von aussen"), revision: 2, ...locking });
 
         expect(text()).toBe("von aussen");
     });

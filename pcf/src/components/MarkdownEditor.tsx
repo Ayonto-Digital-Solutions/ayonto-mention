@@ -281,8 +281,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             return;
         }
         // In a locked field nobody types, and nothing is moved out from under
-        // their hands: what it shows is what the caller holds.
-        if (props.revision !== current.revision && (!editor.hasFocus || isLocked(editor.state))) {
+        // their hands: what it shows is what the caller holds. The lock may come
+        // with the content, in one and the same render.
+        const locks = setup.readOnly || setup.mode === "read";
+        if (props.revision !== current.revision && (!editor.hasFocus || locks || isLocked(editor.state))) {
             adopt.current?.();
             return;
         }
