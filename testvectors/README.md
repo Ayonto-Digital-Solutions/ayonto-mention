@@ -1,0 +1,339 @@
+# Test vectors
+
+Inputs and the results they must give, as JSON. The files live at the top of
+the repository and not inside one of its projects because more than one
+implementation can have to agree on them. The two files in the table are read
+by the control alone so far: the server checks no addresses and converts no
+clipboard.
+
+| File | What it pins down | Read by |
+| --- | --- | --- |
+| `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`. No second implementation reads it yet; the rules below are written so that one could, without guessing |
+| `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` |
+
+The vector files of the plain text core (`plain-text-*.json`,
+`outside-changes.json`) follow the same rules; their formats are described in
+`plain-text.md` next to this file.
+
+## Rules
+
+- Every file is one object with a `cases` array. Every case has a `name` that
+  is unique in its file; a test names the case it fails on by it.
+- Every case is read by a test. A case that no test reads proves nothing and
+  does not belong here.
+- A vector is an expectation somebody read and agreed with, not a snapshot. If
+  an implementation and a vector disagree, find out which of them is wrong.
+  Never regenerate a file from the implementation.
+- The files are pure ASCII. Everything else is written as a `\u` escape, so
+  that characters which look alike, or do not show at all, can be told apart
+  in a diff.
+- Example values only: `example.com` and its relatives, made-up names, no real
+  addresses, people or organisations.
+
+## `url-policy.json`
+
+One case is one address, the use it is meant for, and the decision.
+
+| Field | Meaning |
+| --- | --- |
+| `input` | The address as it was found, with whatever stands around it |
+| `context` | `link` or `image` |
+| `allowedImageHosts` | The hosts images may come from. Left out where the caller passes no policy at all |
+| `expected.allowed` | `true` or `false` |
+| `expected.url` | For an allowed address: the form it is to be used in |
+| `expected.imageId` | For an internal image reference (`ayonto-image:<imageId>`): the identifier |
+| `expected.reason` | For a refused address: why |
+| `note` | Optional: why the decision is what it is |
+
+What the cases say, in short:
+
+- Links may use `https`, `http`, `mailto` and `tel`. Nothing else, and nothing
+  relative: an address without a scheme has no fixed meaning in a field that is
+  shown in more than one place.
+- Images may use `https`, and only from a host on the list, or the internal
+  reference `ayonto-image:<imageId>`. Hosts match exactly, as `host` or
+  `host:port`; an absent or empty list allows no external image.
+- The address is not trusted to be written plainly. Upper case, whitespace and
+  control characters before or inside the scheme, character references,
+  percent-encoded schemes, backslashes, user names, hosts written as numbers
+  and international host names are all in the file, each with its decision.
+- An address longer than 4096 characters is refused, whatever it is — and so
+  is one whose allowed form would be longer than that. Characters are counted
+  the way JavaScript and .NET count the length of a string: a character
+  outside the Basic Multilingual Plane counts as two.
+
+The rest of this section states the rules the cases follow, one by one. An
+implementation that is not the one in `pcf/src/domain/urlPolicy.ts` should not
+have to read that file to pass them, and it must not leave any of them to what
+its platform happens to do.
+
+### Whitespace at the ends
+
+Before anything else, whitespace is taken off both ends of the address — and
+off both ends of every entry of `allowedImageHosts`, and of every recipient of
+a mail link. Whitespace is exactly this list:
+
+U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029,
+U+202F, U+205F, U+3000 and U+FEFF.
+
+Nothing else is taken off. U+0085 is a control character and makes the address
+`control-characters`; U+200B and U+180E stay where they are and are judged with
+the rest. A platform's own trimming is not this list: some take U+0085 off and
+leave U+FEFF.
+
+### The order of the reasons
+
+The reasons are `empty`, `too-long`, `control-characters`, `obfuscated`,
+`relative`, `protocol-relative`, `scheme-not-allowed`, `malformed`,
+`credentials`, `invalid-host`, `external-images-off`, `host-not-allowed` and
+`invalid-image-reference`. They are codes for the interface to translate, not
+texts to show.
+
+More than one can apply to an address. The one that is given is the first in
+this order:
+
+1. Nothing is left after the whitespace is taken off: `empty`.
+2. Longer than 4096 characters: `too-long`.
+3. A control character anywhere — U+0000 to U+001F, U+007F to U+009F:
+   `control-characters`.
+4. Half of a surrogate pair without the other half: `malformed`.
+5. No scheme. A scheme is an ASCII letter followed by any number of ASCII
+   letters, digits, `+`, `.` and `-`, and then a colon, at the very start.
+   Without one, the address is `protocol-relative` if it starts with two
+   slashes or backslashes, in any mix; otherwise `obfuscated` if a scheme or
+   two such slashes show under the decoding described below; otherwise
+   `relative`.
+6. The scheme, compared in lower case. For a link, anything but `https`,
+   `http`, `mailto` and `tel` is `scheme-not-allowed`. For an image, anything
+   but `https` and `ayonto-image` is.
+7. What the scheme asks for, in the order given under it below.
+8. The form the address would be written in is longer than 4096 characters:
+   `too-long`.
+
+For `https` and `http`:
+
+1. An image, and the list of hosts is absent or empty: `external-images-off`.
+2. No two slashes right behind the colon: `malformed`.
+3. An `@` anywhere before the first `/`, `?` or `#` behind those slashes:
+   `credentials`.
+4. A `[` or `]` in that part: `invalid-host`.
+5. A colon in that part, and what follows the last one is not a number from 1
+   to 65535 written in one to five ASCII digits: `malformed`.
+6. The host is not one this check accepts (see below): `invalid-host`.
+7. An image, and host and port are not on the list: `host-not-allowed`. An
+   entry or an address without a port stands for port 443.
+8. A backslash in the path: `malformed`.
+
+For `mailto`:
+
+1. A `#`: `malformed`.
+2. Neither a recipient nor a field: `malformed`.
+3. A percent-encoded control character (`%00` to `%1F`, `%7F`) among the
+   recipients: `control-characters`.
+4. A recipient that is not `local@host`, the local part made of letters,
+   digits and `. _ % + ' -`, the host one this check accepts: `malformed`.
+   Letters and digits are those of any script — the Unicode categories L and
+   N, code point by code point. A combining mark is neither, and the local
+   part is not brought into another form before it is judged: `ö` as one
+   letter passes, `o` with U+0308 behind it does not.
+5. The fields, one after the other in the order they are written. A name that
+   is not `to`, `cc`, `bcc`, `subject` or `body`, in any mix of upper and lower
+   case: `malformed`. A percent-encoded control character in the field:
+   `control-characters` — except that `body` may hold `%09`, `%0A` and `%0D`.
+
+For `tel`, the only reason is `malformed`. For `ayonto-image`, the only reason
+is `invalid-image-reference`.
+
+### A scheme that is hidden
+
+An address without a scheme is decoded to find out whether it hides one. This
+never allows anything; it decides between `obfuscated` and `relative`.
+
+It is decoded four times at most. After each time it is looked at: if it now
+starts with a scheme, or with two slashes or backslashes, the address is
+`obfuscated`. If it does not after the fourth time, it is `relative`. One time
+is these four steps, in this order, each working on what the one before left:
+
+1. Every `%` followed by two hexadecimal digits that stand for a value below
+   0x80 becomes that character. Others stay.
+2. Every numeric character reference becomes its character: `&#` and one to
+   seven decimal digits, or `&#x` and one to six hexadecimal digits, with or
+   without a semicolon, the `x` in either case. Digits beyond the seventh or
+   the sixth are not part of the reference; they are text behind it. A value above 0x10FFFF stays
+   as it is written. So does a value from 0xD800 to 0xDFFF, half of a
+   surrogate pair: it stands for no character, and two such references side
+   by side are never put together into the character they would make.
+3. The named references `&colon;`, `&sol;`, `&bsol;`, `&amp;`, `&num;` and
+   `&percnt;` become their characters; `&tab;` and `&newline;` become nothing.
+   The name in any mix of upper and lower case, the semicolon required.
+4. Every invisible character is dropped: the control characters, the
+   whitespace listed above, and the characters listed below as ignored in
+   hosts.
+
+So `javascript%2525253Aalert(1)` is `obfuscated` — the colon shows after the
+fourth time — and `javascript%252525253Aalert(1)` is `relative`.
+
+### Hosts
+
+A host is read the way a browser reads it, or refused. Each step can refuse:
+
+1. No character that a browser drops without a trace. These are the code
+   points Unicode calls default ignorable, and they are this list of ranges,
+   first and last of each: U+00AD, U+034F, U+061C, U+115F to U+1160, U+17B4 to
+   U+17B5, U+180B to U+180F, U+200B to U+200F, U+202A to U+202E, U+2060 to
+   U+206F, U+3164, U+FE00 to U+FE0F, U+FEFF, U+FFA0, U+FFF0 to U+FFF8,
+   U+1BCA0 to U+1BCA3, U+1D173 to U+1D17A, U+E0000 to U+E0FFF.
+2. The host is brought into the form NFKC, then into lower case code point by
+   code point — never as a word, so a Greek capital sigma at the end becomes
+   the ordinary small sigma — and then into NFKC again. A code point whose
+   lower case is more than one code point refuses the host; U+0130, the
+   capital I with a dot, is the one there is.
+3. The labels are what stands between the dots. In the host as written, `.`,
+   U+3002, U+FF0E and U+FF61 count as dots, because a browser reads them as
+   dots; in the host as step 2 leaves it, only `.` does. If the two counts
+   differ, the host is refused. That refuses a host in which a character fell
+   apart into something with a dot in it, as the ellipsis does, and a host
+   with U+3002 or U+FF61, which step 2 does not turn into a dot. U+FF0E it
+   does turn into one, and that host is read as if the dot had been written.
+4. A label of ASCII letters, digits, `_` and `-`, one to 63 long, with no
+   hyphen at either end, stands as it is.
+5. Any other label has to consist of letters, digits and marks of any script
+   (the Unicode categories L, N and M), `_` and `-`, with no hyphen at either
+   end. It is written as `xn--` and its Punycode form (RFC 3492). Code points
+   are what counts here, not UTF-16 units: a letter outside the Basic
+   Multilingual Plane is one letter. A label longer than 63 characters in its
+   written form is refused.
+6. A host longer than 253 characters is refused.
+7. If the last label is a number — ASCII digits only, or `0x` and any number
+   of hexadecimal digits, none included — the host has to be four decimal
+   numbers from 0 to 255 without leading zeros, with dots between them. Every other number a browser would
+   turn into an address of its own is refused.
+
+A percent sign, a trailing dot, an empty label and an IPv6 address in brackets
+all fail these steps, and that is intended.
+
+NFKC, lower case and the categories L, N and M are those of the Unicode
+version the platform has; the lists of whitespace and of ignored characters
+above are not, they are the rule as written. A character newer than the
+platform's Unicode is no letter to it, so that platform refuses a host or a
+mail address another one would allow. The cases use no character for which
+that matters.
+
+### The form an allowed address is written in
+
+- Scheme and host in lower case, the host as the steps above leave it, the
+  port left out when it is the scheme's own (443, 80) or was not written.
+- An address without a path gets the path `/`: `https://example.com?x=1`
+  becomes `https://example.com/?x=1`. In the path, `.` and `..` are resolved,
+  their percent-encoded spellings included.
+- Behind the host, these characters are written as they are: ASCII letters and
+  digits and `- . _ ~ ! $ & * + , ; = : @ / ? # [ ] %`. Every other character
+  is written as the percent-encoded bytes of its UTF-8 form, in upper case
+  hexadecimal digits. That includes the space, quotes, `<`, `>`, the backtick,
+  the pipe and both parentheses, so that the form can stand as the destination
+  of a Markdown link as it is. A `%` is never encoded again, whatever follows
+  it. A library function that encodes "everything unsafe" encodes more than
+  this list or less; the list is the rule.
+- A mail link is written as `mailto:`, the recipients with commas between
+  them — the part in front of the `@` encoded by the same list, the host in
+  the form above — and the fields as they were written, in their order,
+  encoded by the same list. The names of the fields keep the
+  upper and lower case they came in: `Subject=Hi` stays `Subject=Hi`.
+- A phone link is written as `tel:`, an optional `+` and one to 20 digits —
+  the ASCII digits `0` to `9`; digits of another script make the address
+  `malformed`. The separators people write are dropped: the space, `%20`, `(`,
+  `)`, `.`, `-` and `/`. In a number that starts with `+` — behind nothing but
+  separators — every `0` that stands in parentheses by itself is dropped with
+  them: `+49 (0)30 …` names the digit that is dialled inside the country and
+  left out from abroad. By itself means that nothing but spaces or `%20`
+  stands next to it inside the parentheses; `(-0)` and `(00)` are separators
+  and digits like any others. Without the `+` the zero stays.
+- An internal image reference is written as it came in. It is allowed in one
+  spelling only: `ayonto-image:` in lower case and the identifier of the image
+  behind it, which is the SHA-256 of the image file as exactly 64 hexadecimal
+  digits in lower case — ASCII digits and `a` to `f` — and nothing behind them.
+  Upper case is refused, not brought into form: the reference is looked for in
+  the stored text letter by letter.
+- Checking an allowed form again returns it unchanged.
+
+## `paste-html.json`
+
+One case is a piece of clipboard HTML and the Markdown it has to become,
+character for character.
+
+| Field | Meaning |
+| --- | --- |
+| `html` | The markup as the clipboard holds it |
+| `allowedImageHosts` | As above. Left out where the caller passes no policy |
+| `markdown` | The result |
+| `note` | Optional: where the markup comes from, or why the result is what it is |
+
+What the cases say beyond the Markdown of each element, in short:
+
+- An address reaches the result only through the URL check. That holds for
+  text as well: text that a Markdown parser would turn into a link by itself
+  (`https://…`, `www.…`, `mailto:…`) stays as it is only when the check allows
+  the address it stands for, and only when its host is written in ASCII
+  letters, digits, hyphens and dots, with or without a port in digits behind
+  it — parsers do not agree on where any other host ends. Behind `mailto:` it
+  is the one mail address that has to be written plainly: ASCII letters,
+  digits and `. _ + -` in front of the `@`, and behind it a host as above with
+  at least one dot and no port. Otherwise one character in it is escaped, and
+  it reads the same without being a link. A mail address that stands in the
+  text by itself is left as it is: the `@` is never touched.
+- What the source hides is left out, where it hides it in one of three ways:
+  `display: none`, the `hidden` attribute or Word's `mso-hide: all` — also as
+  rows, cells or captions of a table and inside preformatted text. Text that
+  is hidden in any other way appears in the result: by `visibility`, by a font
+  size of nothing, by a class. The result can hold more text than was shown,
+  never less.
+- Some elements are dropped with everything in them, text included: `script`,
+  `style`, frames and embedded objects, and also `math`, `svg`, `textarea` and
+  `select`. A formula or a drawing has no text form that would be right, and
+  the fields of a form hold what somebody typed, not what the page says.
+- A table is written as one while it has two to 100 columns. Anything else
+  — a layout table, a single column, a table inside a table, a wider one — is
+  read cell by cell as ordinary content. The caption of a table is a paragraph
+  in front of it, and it stays when the table itself is left out because all
+  its cells are empty.
+- A numbered list keeps its start value unless the numbers would grow past
+  nine digits, the most a list number may have; then it starts at 1.
+- Quotes and lists are written 16 levels deep at most, counted together. What
+  is nested deeper is not lost: it stands in the innermost level that is
+  written, as paragraphs.
+- Markup nested more than 256 elements deep is read for its text only from
+  there on: the words in their order, hidden and dropped elements still left
+  out, no formatting and no blocks.
+- Raised and lowered text (`sup`, `sub`, or `vertical-align: super` and `sub`
+  on an element that stands in a line — on a block, a table or a cell the
+  style places the content and says nothing about the text) keeps its
+  position in the only way plain text can.
+  Where it holds nothing but ASCII digits, `+`, `-`, `=`, `(`, `)` and
+  whitespace, those are written as the raised or lowered characters Unicode
+  has for them: `10⁶`, `H₂O`. Anything else gets a `^` in front when it is
+  raised and a `_` when it is lowered: `x^n`, `a_i`. Left out, the position
+  would change what the text says — ten to the sixth would read 106. Raised
+  and lowered elements are followed eight levels into one another; what is
+  nested deeper is text of the eighth.
+- Bold, italic and struck text is only written where a parser will read it as
+  that. Where it would not — a delimiter between two letters, for one — the
+  format is taken off and the text stays. Taking one off can make the next one
+  unreadable; this is followed for sixteen rounds at most. Fifteen of them
+  take off the formats that cannot be read, and if one is still left then, the
+  sixteenth takes off all bold, italic and struck formatting that is left on
+  the line. Links and code stay. No markup that a program or a person writes
+  comes near that.
+
+The cases named `Word: …`, `Outlook: …`, `browser: …` and the like are
+synthetic. They are written in the shape those programs put on the clipboard —
+their class names, their conditional comments, their style attributes — and
+hold no text from a real document.
+
+The last groups hold markup that must not get through — scripts, event
+attributes, frames, styles, addresses that run something, broken and nested
+tags — and markup that is built to cost more than it should: nested deeper
+than anything real, or formatted so that every decision undoes the one before.
+Their expectation is the text that remains. That nothing runs and nothing is
+loaded while they are converted is not something a vector can state;
+`pcf/tests/pasteSecurity.test.ts` shows it. That the work stays in proportion
+to the input is not either; `pcf/tests/pasteToMarkdown.test.ts` counts it.
