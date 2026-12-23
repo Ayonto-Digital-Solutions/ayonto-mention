@@ -1,40 +1,166 @@
 import { applyOutsideChange } from "../src/domain/outsideChanges";
-import type { OutsideChangeResult } from "../src/domain/outsideChanges";
+import type { OutsideChangeLimits, OutsideChangeResult } from "../src/domain/outsideChanges";
 import * as plainTextModule from "../src/domain/plainText";
-import { canonicalPlainText, toPlainText } from "../src/domain/plainText";
-import { randomEdit, randomMarkdown, seededRandom } from "./support/randomText";
+import * as plainTextEscapeModule from "../src/domain/plainTextEscape";
+import {
+    MAX_TEXT_LENGTH,
+    canonicalMarkdown,
+    canonicalPlainText,
+    projectMarkdown,
+    readMarkdown,
+    sourceOffsetAt,
+    toPlainText,
+} from "../src/domain/plainText";
+import type { MarkdownReading, PlainTextProjection } from "../src/domain/plainText";
+import { diffText } from "../src/domain/textDiff";
+import type { TextChange } from "../src/domain/textDiff";
+import { LOOP_TIMEOUT_MS, randomEdit, randomMarkdown, seededRandom } from "./support/randomText";
 import { outsideChangeVectors } from "./support/testVectors";
 
 /**
+ * A clock that stands still. The vectors and every test that goes through a
+ * large document or through many take their time from it, so that none of them
+ * depends on how busy the machine is.
+ */
+const STILL: OutsideChangeLimits = { now: () => 0 };
+
+/** Room for the tests that are about something else than the limit on length, or on time. */
+const ROOMY: OutsideChangeLimits = { ...STILL, maxLength: 5_000_000 };
+
+/**
+ * The kind of block a position of a plain text lies in, if it is one that
+ * takes in lines; null if it is not. Looked up block by block. The kinds are
+ * the names the parser has — a list with bullets and one with numbers are two —
+ * and of the two blocks it calls a quote, the hint block is one of its own.
+ */
+function joiningKindAt(projection: PlainTextProjection, plainOffset: number): string | null {
+    const source = sourceOffsetAt(projection, plainOffset, "after");
+    const block = projection.blocks.find((candidate) => candidate.from <= source && source < candidate.to);
+    if (block === undefined || !["Table", "Blockquote", "BulletList", "OrderedList"].includes(block.name)) {
+        return null;
+    }
+    return block.hint ? "hint block" : block.name;
+}
+
+/**
+ * The lines a table, a quote, a hint block or a list took in, worked out the
+ * slow way: character by character, with a note for each of where it came
+ * from.
+ *
+ * A line was where the first of its characters was that is still there. A
+ * line that is new as a whole was nowhere when it came with a line break or
+ * replaced nothing, and else where the text was that it replaced. A line is
+ * taken in when it was nowhere, or in no block of the kind it is in now.
+ */
+function joinedTheSlowWay(markdown: string, resultMarkdown: string): { from: number; to: number }[] {
+    const before = projectMarkdown(canonicalMarkdown(markdown));
+    const after = projectMarkdown(resultMarkdown);
+
+    // For every character of the new text: where it stood in the old one, and
+    // for new text the change that brought it and where the text it replaced began.
+    const stood: number[] = [];
+    const brought: (TextChange | null)[] = [];
+    let old = 0;
+    for (const change of diffText(before.text, after.text)) {
+        for (; old < change.from; old++) {
+            stood.push(old);
+            brought.push(null);
+        }
+        stood.push(...new Array<number>(change.insert.length).fill(change.from));
+        brought.push(...new Array<TextChange>(change.insert.length).fill(change));
+        old = change.to;
+    }
+    for (; old < before.text.length; old++) {
+        stood.push(old);
+        brought.push(null);
+    }
+
+    const joined: { from: number; to: number }[] = [];
+    let from = 0;
+    for (const line of after.text.split("\n")) {
+        const to = from + line.length;
+        const kind = line.trim() === "" ? null : joiningKindAt(after, from);
+        if (kind !== null) {
+            const origins = brought.slice(from, to);
+            const firstKept = origins.indexOf(null);
+            const change = origins[0] ?? null;
+            const added = firstKept === -1 && change !== null && (change.insert.includes("\n") || change.to === change.from);
+            const was = stood[from + Math.max(firstKept, 0)] ?? 0;
+            if (added || joiningKindAt(before, was) !== kind) {
+                joined.push({ from, to });
+            }
+        }
+        from = to + 1;
+    }
+    return joined;
+}
+
+/**
  * Fails unless a result keeps the one promise that matters: its Markdown has
- * exactly the plain text the column holds. Also checks that what it says about
- * lost formatting is consistent.
+ * exactly the plain text the column holds. Also checks that everything else it
+ * says is consistent.
  */
 function expectSoundResult(markdown: string, plainText: string, result: OutsideChangeResult): void {
-    const context = `${JSON.stringify(markdown)} + ${JSON.stringify(plainText)} => ${JSON.stringify(result)}`;
+    const { projection, ...said } = result;
+    const context = `${JSON.stringify(markdown)} + ${JSON.stringify(plainText)} => ${JSON.stringify(said)}`;
+    const text = result.plainText;
 
-    if (result.plainText !== canonicalPlainText(plainText)) {
+    if (text !== canonicalPlainText(plainText)) {
         throw new Error(`the result names another plain text: ${context}`);
     }
-    if (toPlainText(result.markdown) !== result.plainText) {
+    // Read here, by the test, whether or not the result was read back.
+    const read = projectMarkdown(result.markdown);
+    if (read.text !== text) {
         throw new Error(`the Markdown does not have the plain text: ${context}`);
+    }
+    if (projection !== null && JSON.stringify(projection) !== JSON.stringify(read)) {
+        throw new Error(`the projection is not the one of the Markdown: ${context}`);
+    }
+    if (projection === null && result.outcome !== "replaced") {
+        throw new Error(`a result that kept formatting was not read back: ${context}`);
     }
 
     let position = 0;
     for (const range of result.unformatted) {
-        if (range.from < position || range.to <= range.from || range.to > result.plainText.length) {
+        if (range.from < position || range.to <= range.from || range.to > text.length) {
             throw new Error(`the stretches are not in order, empty or outside the text: ${context}`);
         }
         position = range.to;
     }
 
     const lost = result.unformatted.length > 0;
-    const says = result.outcome === "partly" || (result.outcome === "replaced" && result.plainText !== "");
+    const says = result.outcome === "partly" || (result.outcome === "replaced" && text !== "");
     if (lost !== says) {
         throw new Error(`the outcome and the stretches disagree: ${context}`);
     }
-    if (result.outcome === "unchanged" && result.markdown !== markdown) {
+    if (result.outcome === "unchanged" && result.markdown !== canonicalMarkdown(markdown)) {
         throw new Error(`"unchanged" changed the Markdown: ${context}`);
+    }
+    if ((result.reason !== null) !== (result.outcome === "replaced")) {
+        throw new Error(`the outcome and the reason disagree: ${context}`);
+    }
+    if (result.reason === "rewritten" && projection === null) {
+        throw new Error(`a text that was not read back is called rewritten: ${context}`);
+    }
+
+    position = 0;
+    for (const line of result.joined) {
+        const whole =
+            (line.from === 0 || text[line.from - 1] === "\n") && (line.to === text.length || text[line.to] === "\n");
+        const content = text.slice(line.from, line.to);
+        if (line.from < position || !whole || content.includes("\n") || content.trim() === "") {
+            throw new Error(`a joined line is not one line of the text, or out of order: ${context}`);
+        }
+        position = line.to;
+    }
+    if (result.joined.length > 0 && result.outcome !== "carried" && result.outcome !== "partly") {
+        throw new Error(`lines joined a block in a document that kept none: ${context}`);
+    }
+    if (result.outcome === "carried" || result.outcome === "partly") {
+        const slow = joinedTheSlowWay(markdown, result.markdown);
+        if (JSON.stringify(result.joined) !== JSON.stringify(slow)) {
+            throw new Error(`the joined lines are ${JSON.stringify(slow)} the slow way: ${context}`);
+        }
     }
 }
 
@@ -43,15 +169,58 @@ function lostText(result: OutsideChangeResult): string[] {
     return result.unformatted.map((range) => result.plainText.slice(range.from, range.to));
 }
 
+/** The lines of the result's plain text that the block in front of them took in. */
+function joinedText(result: OutsideChangeResult): string[] {
+    return result.joined.map((range) => result.plainText.slice(range.from, range.to));
+}
+
+/** Every Markdown that is read from here on, in order. The readings themselves are the real ones. */
+function watchReadings(): string[] {
+    const read = plainTextModule.readMarkdown;
+    const seen: string[] = [];
+    jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((markdown, maxLength) => {
+        seen.push(markdown);
+        return read(markdown, maxLength);
+    });
+    return seen;
+}
+
+/** Ten paragraphs, two of which lost the address of their link: placed one by one, with many readings. */
+function resistingDocument(): { markdown: string; plainText: string } {
+    const markdown = Array.from({ length: 10 }, (_value, index) => `**${index}** [a](https://example.com)`).join("\n\n");
+    const plainText = toPlainText(markdown)
+        .split("\n\n")
+        .map((line, index) => (index === 3 || index === 7 ? line.replace(" (https://example.com)", "") : line))
+        .join("\n\n");
+    return { markdown, plainText };
+}
+
+/** Three paragraphs, the first of which lost the address of its link: it is written anew as text, all sixty characters of it. */
+function longParagraphDocument(): { markdown: string; plainText: string } {
+    const sentence = "Ein ganzer Satz, der nach der Änderung als Text dasteht";
+    const markdown = [`**1** [${sentence}](https://example.com)`, `**2** [${sentence}](https://example.com)`, "**3** Ende"].join(
+        "\n\n",
+    );
+    return { markdown, plainText: toPlainText(markdown).replace(" (https://example.com)", "") };
+}
+
+/** Two footnotes and a line behind their list: the footnotes become text, and the list is written anew. */
+function footnoteDocument(): { markdown: string; plainText: string } {
+    const markdown = "# Titel\n\nEin **Satz**[^a] und noch einer[^b].\n\n[^a]: Erste\n[^b]: Zweite";
+    return { markdown, plainText: `${toPlainText(markdown)}\nAngehängt` };
+}
+
 describe("the shared outside change vectors", () => {
     it.each(outsideChangeVectors.map((vector) => [vector.name, vector] as const))("%s", (_name, vector) => {
-        const result = applyOutsideChange(vector.markdown, vector.plainText);
+        const result = applyOutsideChange(vector.markdown, vector.plainText, STILL);
 
         expect({
             markdown: result.markdown,
             plainText: result.plainText,
             outcome: result.outcome,
+            reason: result.reason,
             unformatted: result.unformatted.map((range) => [range.from, range.to]),
+            joined: result.joined.map((range) => [range.from, range.to]),
         }).toEqual(vector.result);
         expectSoundResult(vector.markdown, vector.plainText, result);
     });
@@ -63,9 +232,10 @@ describe("the shared outside change vectors", () => {
         }
     });
 
-    it("cover every outcome", () => {
+    it("cover every outcome, and lines that joined a block", () => {
         const outcomes = new Set(outsideChangeVectors.map((vector) => vector.result.outcome));
         expect([...outcomes].sort()).toEqual(["carried", "partly", "replaced", "unchanged"]);
+        expect(outsideChangeVectors.filter((vector) => vector.result.joined.length > 0).length).toBeGreaterThanOrEqual(4);
     });
 });
 
@@ -82,8 +252,21 @@ describe("applyOutsideChange", () => {
             markdown,
             plainText: "TITEL\n\n• a\n• b",
             outcome: "unchanged",
+            reason: null,
             unformatted: [],
+            joined: [],
+            projection: projectMarkdown(markdown),
         });
+    });
+
+    it("takes Markdown with the line ends Dataverse returns for the same Markdown", () => {
+        const result = applyOutsideChange("# Titel\r\n\r\n**fett**\r\n", "TITEL\r\n\r\nfett\r\n");
+
+        expect(result).toMatchObject({ markdown: "# Titel\n\n**fett**\n", plainText: "TITEL\n\nfett\n", outcome: "unchanged" });
+
+        // And carries a change into it like into any other.
+        const changed = applyOutsideChange("# Titel\r\n\r\n**fett**", "TITEL\r\n\r\nfetter");
+        expect(changed).toMatchObject({ markdown: "# Titel\n\n**fetter**", outcome: "carried" });
     });
 
     it("takes the line ends Dataverse returns for no change", () => {
@@ -99,6 +282,129 @@ describe("applyOutsideChange", () => {
         expect(result.markdown).toBe(`${markdown}\nStatus: versendet`);
         expect(result.outcome).toBe("carried");
         expect(result.unformatted).toEqual([]);
+        // The list in front of the line took it in, and the result says so.
+        expect(joinedText(result)).toEqual(["Status: versendet"]);
+    });
+
+    it("says which added lines the block in front of them took in", () => {
+        const table = applyOutsideChange("| a | b |\n|---|---|\n| 1 | 2 |", "a\tb\n1\t2\nStatus: versendet\nNoch eine");
+        expect(table.outcome).toBe("carried");
+        expect(table.markdown).toBe("| a | b |\n|---|---|\n| 1 | 2 |\nStatus: versendet\nNoch eine");
+        expect(joinedText(table)).toEqual(["Status: versendet", "Noch eine"]);
+
+        expect(joinedText(applyOutsideChange("> Zitat", "│ Zitat\nneu"))).toEqual(["neu"]);
+        expect(joinedText(applyOutsideChange("> [!TIP]\n> Rat", "Tipp: Rat\nneu"))).toEqual(["neu"]);
+        expect(joinedText(applyOutsideChange("1. a\n2. b", "1. a\n2. b\nneu"))).toEqual(["neu"]);
+        expect(joinedText(applyOutsideChange("- a\n- b\n\nEnde", "• a\nneu\n• b\n\nEnde"))).toEqual(["neu"]);
+    });
+
+    it("says which lines slid into a block because what kept them apart went away", () => {
+        const table = "| a | b |\n|---|---|\n| 1 | 2 |";
+
+        // The empty line removed: nothing was added, and both lines are rows now.
+        const removed = applyOutsideChange(`${table}\n\nText\nmehr\n\nEnde`, "a\tb\n1\t2\nText\nmehr\n\nEnde");
+        expect(removed).toMatchObject({ markdown: `${table}\nText\nmehr\n\nEnde`, outcome: "carried" });
+        expect(joinedText(removed)).toEqual(["Text", "mehr"]);
+
+        // The empty line filled: the new line and the one it had kept apart.
+        const filled = applyOutsideChange(`${table}\n\nText`, "a\tb\n1\t2\nneu\nText");
+        expect(filled).toMatchObject({ markdown: `${table}\nneu\nText`, outcome: "carried" });
+        expect(joinedText(filled)).toEqual(["neu", "Text"]);
+
+        expect(joinedText(applyOutsideChange("- a\n- b\n\nText", "• a\n• b\nText"))).toEqual(["Text"]);
+        expect(joinedText(applyOutsideChange("1. a\n2. b\n\nText\n\nEnde", "1. a\n2. b\nText\n\nEnde"))).toEqual(["Text"]);
+        expect(joinedText(applyOutsideChange("> Zitat\n\nText", "│ Zitat\nText"))).toEqual(["Text"]);
+        expect(joinedText(applyOutsideChange("> [!NOTE]\n> Achtung\n\nText", "Hinweis: Achtung\nText"))).toEqual(["Text"]);
+        // Text typed into the empty line of a list, without a line break of its own.
+        expect(joinedText(applyOutsideChange("- a\n\n- b", "• a\nneu\n• b"))).toEqual(["neu"]);
+        // An indented paragraph further down belongs to the item as well, once the first one does.
+        expect(joinedText(applyOutsideChange("- a\n\nText\n\n  mehr", "• a\nText\n\n  mehr"))).toEqual(["Text", "  mehr"]);
+
+        // The item and the paragraph under it changed in one go, the empty line
+        // between them gone: the line starts with new text and goes on with
+        // text of the paragraph.
+        const both = applyOutsideChange("- a\n\nAbsatz", "• Z\nXbsatz");
+        expect(both).toMatchObject({ markdown: "- Z\nXbsatz", outcome: "carried" });
+        expect(joinedText(both)).toEqual(["Xbsatz"]);
+        const row = applyOutsideChange(`${table}\n\nText`, "a\tb\n1\tZ\nXext");
+        expect(row).toMatchObject({ markdown: "| a | b |\n|---|---|\n| 1 | Z\nXext", outcome: "carried" });
+        expect(joinedText(row)).toEqual(["Xext"]);
+    });
+
+    it("reports no line that was in the block before, however it changed", () => {
+        // A whole row typed over, a whole item, a whole line of a quote.
+        const row = applyOutsideChange("| a | b |\n|---|---|\n| 1 | 2 |", "a\tb\nneu");
+        expect(row).toMatchObject({ markdown: "| a | b |\n|---|---|\n| neu |", outcome: "partly", joined: [] });
+        expect(applyOutsideChange("- a\n- b", "• a\n• neu").joined).toEqual([]);
+        expect(applyOutsideChange("> a\n> b", "│ a\n│ neu").joined).toEqual([]);
+        // Lines in front of the changed one, and behind it.
+        expect(applyOutsideChange("- a\n- b\n- c", "• a\n• neu\n• c").joined).toEqual([]);
+        // An item split in two lines, the second starting with new text: it goes on with text of the item.
+        expect(applyOutsideChange("- a b", "• a\nneu b")).toMatchObject({ markdown: "- a\nneu b", joined: [] });
+        // Two paragraphs that became one: no block took anything in.
+        expect(applyOutsideChange("Absatz\n\nText", "Absatz\nText")).toMatchObject({ outcome: "carried", joined: [] });
+        expect(applyOutsideChange("# Titel\n\nText", "TITEL\nText").joined).toEqual([]);
+    });
+
+    it("says which lines went from a block of one kind into a block of another", () => {
+        // The empty line between a list and a quote removed, and the bar of
+        // the quote with it: the line goes on the item now.
+        const item = applyOutsideChange("- a\n\n> b", "• a\nb");
+        expect(item).toMatchObject({ markdown: "- a\nb", outcome: "carried", joined: [{ from: 4, to: 5 }] });
+
+        // A quote that slid into the hint block in front of it ...
+        const hint = applyOutsideChange("> [!NOTE]\n> a\n\n> b", "Hinweis: a\n│ b");
+        expect(hint).toMatchObject({ markdown: "> [!NOTE]\n> a\n> b", outcome: "carried" });
+        expect(joinedText(hint)).toEqual(["│ b"]);
+        // ... and a hint block that cannot be one behind the line of a quote.
+        const quote = applyOutsideChange("> a\n\n> [!NOTE]\n> b", "│ a\nHinweis: b");
+        expect(quote).toMatchObject({ markdown: "> a\nHinweis: b", outcome: "partly" });
+        expect(joinedText(quote)).toEqual(["Hinweis: b"]);
+
+        // An item with a number that goes on the item with a bullet in front of
+        // it, and an item that lost its bullet under one with a number.
+        const numbered = applyOutsideChange("- a\n\n2. b", "• a\n2. b");
+        expect(numbered).toMatchObject({ markdown: "- a\n2. b", outcome: "carried" });
+        expect(joinedText(numbered)).toEqual(["2. b"]);
+        expect(joinedText(applyOutsideChange("1. a\n\n- b", "1. a\nb"))).toEqual(["b"]);
+    });
+
+    it("reports no line that went from a block into another of its kind", () => {
+        // Two quotes that became one, two lists.
+        expect(applyOutsideChange("> a\n\n> b", "│ a\n│ b")).toMatchObject({ markdown: "> a\n> b", outcome: "carried", joined: [] });
+        expect(applyOutsideChange("- a\n\n\n- b", "• a\n• b")).toMatchObject({ outcome: "carried", joined: [] });
+        // A block of another kind right behind one, each still its own.
+        expect(applyOutsideChange("> a\n\n- b", "│ a\n• b")).toMatchObject({ markdown: "> a\n- b", joined: [] });
+        expect(applyOutsideChange("1. a\n\n- b", "1. a\n• b")).toMatchObject({ markdown: "1. a\n- b", joined: [] });
+        expect(applyOutsideChange("| a |\n|---|\n| 1 |\n\n> b", "a\n1\n│ b").joined).toEqual([]);
+    });
+
+    it("counts a row typed over with two lines as lines that were added", () => {
+        const result = applyOutsideChange("| a | b |\n|---|---|\n| 1 | 2 |\n\nText", "a\tb\nx\ny\n\nText");
+
+        expect(result.outcome).toBe("partly");
+        expect(joinedText(result)).toEqual(["x", "y"]);
+    });
+
+    it("reports no line that stands on its own, or that only changed", () => {
+        // Behind a blank line, under a paragraph, under a heading, in front of the block.
+        expect(applyOutsideChange("| a |\n|---|\n| 1 |", "a\n1\n\nneu").joined).toEqual([]);
+        expect(applyOutsideChange("**Absatz**", "Absatz\nneu").joined).toEqual([]);
+        expect(applyOutsideChange("# Titel", "TITEL\nneu").joined).toEqual([]);
+        expect(applyOutsideChange("- a\n- b", "neu\n\n• a\n• b").joined).toEqual([]);
+        // A row that was there before, a line that grew, a blank line.
+        expect(applyOutsideChange("| a |\n|---|\n| 1 |", "a\n1 und mehr").joined).toEqual([]);
+        expect(applyOutsideChange("> a\n> b", "│ a\n│ b dazu").joined).toEqual([]);
+        expect(applyOutsideChange("- a\n- b", "• a\n• b\n").joined).toEqual([]);
+        expect(applyOutsideChange("- a\n- b", "• a\n\n• b")).toMatchObject({ markdown: "- a\n\n- b", joined: [] });
+        expect(applyOutsideChange("- a\n- b", "• a\n \n• b").joined).toEqual([]);
+    });
+
+    it("places a joined line where it stands once other changes are made too", () => {
+        const result = applyOutsideChange("**Vorab** Text\n\n> Zitat", "Vorab langer Text\n\n│ Zitat\nneu");
+
+        expect(result.markdown).toBe("**Vorab** langer Text\n\n> Zitat\nneu");
+        expect(result.joined).toEqual([{ from: 27, to: 30 }]);
     });
 
     it("keeps the formatting of a word that was corrected", () => {
@@ -267,20 +573,36 @@ describe("applyOutsideChange", () => {
         const result = applyOutsideChange(markdown, plainText);
 
         expect(result.outcome).toBe("replaced");
+        expect(result.reason).toBe("limit");
         expect(result.markdown).not.toContain("**");
         expect(result.unformatted).toEqual([{ from: 0, to: plainText.length }]);
         expectSoundResult(markdown, plainText, result);
     });
 
+    it("lets the caller say how many changes are placed one by one", () => {
+        const { markdown, plainText } = resistingDocument();
+
+        expect(applyOutsideChange(markdown, plainText).outcome).toBe("partly");
+        expect(applyOutsideChange(markdown, plainText, { maxChanges: 2 }).outcome).toBe("partly");
+        expect(applyOutsideChange(markdown, plainText, { maxChanges: 1 })).toMatchObject({
+            outcome: "replaced",
+            reason: "limit",
+        });
+    });
+
+    it("says that a text was rewritten when no block can keep its formatting", () => {
+        // The only block there is loses the address of its link.
+        const one = applyOutsideChange("Siehe [Handbuch](https://example.com) dort.", "Siehe Handbuch dort.");
+        expect(one).toMatchObject({ markdown: "Siehe Handbuch dort.", outcome: "replaced", reason: "rewritten" });
+
+        const all = applyOutsideChange("# Alt\n\n- eins\n- zwei", "Ganz neuer Text\nohne jede Ähnlichkeit");
+        expect(all).toMatchObject({ outcome: "replaced", reason: "rewritten" });
+        expectSoundResult("# Alt\n\n- eins\n- zwei", "Ganz neuer Text\nohne jede Ähnlichkeit", all);
+    });
+
     it("lets each paragraph give up its formatting on its own when they are few", () => {
-        const markdown = Array.from({ length: 10 }, (_value, index) => `**${index}** [a](https://example.com)`).join(
-            "\n\n",
-        );
-        const plainText = toPlainText(markdown)
-            .split("\n\n")
-            .map((line, index) => (index === 3 || index === 7 ? line.replace(" (https://example.com)", "") : line))
-            .join("\n\n");
-        const result = applyOutsideChange(markdown, plainText);
+        const { markdown, plainText } = resistingDocument();
+        const result = applyOutsideChange(markdown, plainText, STILL);
 
         expect(result.outcome).toBe("partly");
         expect(lostText(result)).toEqual(["3 a", "7 a"]);
@@ -291,7 +613,7 @@ describe("applyOutsideChange", () => {
         // A link whose address was removed cannot be placed, and every attempt
         // on a document of this size means reading all of it again. The clock
         // stands still: this is about the allowance of work, not of time.
-        jest.spyOn(Date, "now").mockReturnValue(0);
+        const still: OutsideChangeLimits = { ...ROOMY, now: () => 0 };
         const paragraphs = Array.from({ length: 1500 }, () => "Siehe [Handbuch](https://example.com) und **mehr** davon.");
         const markdown = paragraphs.join("\n\n");
         const withoutAddress = (wanted: (index: number) => boolean): string =>
@@ -302,79 +624,334 @@ describe("applyOutsideChange", () => {
 
         // Two such changes are within what is tried ...
         const few = withoutAddress((index) => index === 10 || index === 1400);
-        expect(applyOutsideChange(markdown, few).outcome).toBe("partly");
+        expect(applyOutsideChange(markdown, few, still).outcome).toBe("partly");
 
         // ... ten are not.
         const many = withoutAddress((index) => index % 150 === 0);
-        const result = applyOutsideChange(markdown, many);
-        expect(result.outcome).toBe("replaced");
+        const result = applyOutsideChange(markdown, many, still);
+        expect(result).toMatchObject({ outcome: "replaced", reason: "limit" });
         expectSoundResult(markdown, many, result);
+
+        // With more of an allowance they are.
+        expect(applyOutsideChange(markdown, many, { ...still, maxWork: 50_000_000 }).outcome).toBe("partly");
+    }, LOOP_TIMEOUT_MS);
+
+    it("never does more work than its allowance, whatever the allowance", () => {
+        // Every allowance from none to plenty, in steps small enough that one
+        // ends inside each stage: the first reading, the comparison, placing
+        // all at once, each attempt, a block or the footnotes written as text.
+        // Work is every character that is read, one more for each reading, and
+        // the two texts that are compared once the first reading is done.
+        const sweeps = [
+            { ...resistingDocument(), upTo: 16_000, step: 7 },
+            { ...longParagraphDocument(), upTo: 2_500, step: 1 },
+            { ...footnoteDocument(), upTo: 2_500, step: 1 },
+        ];
+        for (const { markdown, plainText, upTo, step } of sweeps) {
+            const comparison = toPlainText(markdown).length + plainText.length + 1;
+            const outcomes = new Set<string>();
+            for (let maxWork = 0; maxWork <= upTo; maxWork += step) {
+                const seen = watchReadings();
+                const result = applyOutsideChange(markdown, plainText, { maxWork, now: () => 0 });
+                jest.restoreAllMocks();
+
+                const read = seen.reduce((sum, text) => sum + text.length + 1, 0);
+                const work = read + (seen.length > 1 ? comparison : 0);
+                if (work > maxWork) {
+                    throw new Error(`${work} characters of work with an allowance of ${maxWork}`);
+                }
+                if (result.outcome === "replaced" && result.reason !== "limit") {
+                    throw new Error(`replaced for ${String(result.reason)} with an allowance of ${maxWork}`);
+                }
+                outcomes.add(result.outcome);
+            }
+            // The smallest allowances end the attempt, the largest do not.
+            expect([...outcomes].sort()).toEqual(["partly", "replaced"]);
+        }
+    }, LOOP_TIMEOUT_MS);
+
+    it("lands on the text with any allowance of work", () => {
+        for (const { markdown, plainText } of [resistingDocument(), longParagraphDocument(), footnoteDocument()]) {
+            for (const maxWork of [0, 1, 100, 200, 300, 400, 800, 1_200, 2_000, 4_000, 8_000, 16_000, 100_000]) {
+                expectSoundResult(markdown, plainText, applyOutsideChange(markdown, plainText, { maxWork, now: () => 0 }));
+            }
+        }
+    }, LOOP_TIMEOUT_MS);
+
+    it("does not count a text against the allowance that was too long to be read", () => {
+        // All four words keep their markup when the new text is placed, which
+        // makes 43 characters: more than may be read, so it is not looked at.
+        const markdown = "**a** **b** **c** **d**";
+        const plainText = `a b c d ${"x".repeat(19)}`;
+        const first = markdown.length + 1;
+        const comparison = "a b c d".length + plainText.length + 1;
+        const written = plainText.length + 1;
+
+        const seen = watchReadings();
+        const result = applyOutsideChange(markdown, plainText, {
+            maxLength: 40,
+            maxWork: first + comparison + written + 3,
+            now: () => 0,
+        });
+
+        // What is left of the allowance is enough to read back the text as it is written.
+        expect(seen).toEqual([markdown, plainText]);
+        expect(result).toMatchObject({ markdown: plainText, outcome: "replaced", reason: "limit" });
+        expect(result.projection).toEqual(projectMarkdown(plainText));
     });
 
-    it("stops placing changes one by one when that takes too long", () => {
-        // The two changes of the test above, which are placed one by one and
-        // end as "partly". Here every look at the clock finds two seconds gone.
-        const markdown = Array.from({ length: 10 }, (_value, index) => `**${index}** [a](https://example.com)`).join(
-            "\n\n",
-        );
-        const plainText = toPlainText(markdown)
-            .split("\n\n")
-            .map((line, index) => (index === 3 || index === 7 ? line.replace(" (https://example.com)", "") : line))
-            .join("\n\n");
-        let now = 0;
-        jest.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    it("says that a limit had its part when a step was too long to be read and the result is not", () => {
+        // With its markup the first paragraph makes any Markdown that keeps it
+        // 34 characters long: more than may be read. Without it the text is 22.
+        const markdown = "**a** **b** **c**\n\nx";
+        const plainText = "a b c\n\nx und noch mehr";
 
-        const result = applyOutsideChange(markdown, plainText);
-        jest.restoreAllMocks();
-
-        expect(result.outcome).toBe("replaced");
+        const result = applyOutsideChange(markdown, plainText, { maxLength: 30 });
+        expect(result).toMatchObject({ markdown: plainText, outcome: "replaced", reason: "limit" });
+        // Read back: the limit was in the way of the formatting, not of the result.
+        expect(result.projection).toEqual(projectMarkdown(plainText));
         expectSoundResult(markdown, plainText, result);
+
+        expect(applyOutsideChange(markdown, plainText)).toMatchObject({
+            markdown: "**a** **b** **c**\n\nx und noch mehr",
+            outcome: "carried",
+        });
     });
 
-    it("carries a change to every line of a very long text in one pass", () => {
-        // Thirty thousand changed lines in over a million characters.
-        const markdown = Array.from(
-            { length: 30_000 },
-            (_value, index) => `Zeile ${index} mit **fett** und *kursiv*`,
-        ).join("\n");
+    it("counts every reading and the comparison of the two texts against the allowance", () => {
+        const { markdown, plainText } = resistingDocument();
+        const first = markdown.length + 1;
+        const comparison = toPlainText(markdown).length + plainText.length + 1;
+        const readingsWith = (maxWork: number): number => {
+            const seen = watchReadings();
+            const result = applyOutsideChange(markdown, plainText, { maxWork, now: () => 0 });
+            jest.restoreAllMocks();
+            expect(result).toMatchObject({ outcome: "replaced", reason: "limit", projection: null });
+            return seen.length;
+        };
+
+        // Enough to read the Markdown twice, but the comparison comes in between.
+        expect(readingsWith(first + first)).toBe(1);
+        // Enough for the first reading and the comparison, and nothing to speak of after it.
+        expect(readingsWith(first + comparison + 10)).toBe(1);
+        // Enough for the attempt to place everything at once, and nothing after it.
+        expect(readingsWith(first + comparison + first + 10)).toBe(2);
+    });
+
+    it("counts the first reading of the Markdown against the allowance", () => {
+        const seen = watchReadings();
+        const result = applyOutsideChange("**alt**", "neu", { maxWork: 5 });
+
+        // Seven characters of Markdown and an allowance of five: nothing is read at all.
+        expect(seen).toEqual([]);
+        expect(result).toEqual({
+            markdown: "neu",
+            plainText: "neu",
+            outcome: "replaced",
+            reason: "limit",
+            unformatted: [{ from: 0, to: 3 }],
+            joined: [],
+            projection: null,
+        });
+    });
+
+    it("calls a text rewritten only when the result was read back", () => {
+        // The address of a link deleted: nothing of the one block can be kept.
+        const markdown = "Siehe [Handbuch](https://example.com) dort.";
+        const plainText = "Siehe Handbuch dort.";
+        const seen = new Map<string, number>();
+
+        // The allowance ends before the first reading, in the middle, in the
+        // last reading of all — the one that checks the text as it was written.
+        for (let maxWork = 0; maxWork <= 400; maxWork++) {
+            const result = applyOutsideChange(markdown, plainText, { maxWork, now: () => 0 });
+            expectSoundResult(markdown, plainText, result);
+            const kind = `${String(result.reason)}, ${result.projection === null ? "not read back" : "read back"}`;
+            seen.set(kind, (seen.get(kind) ?? 0) + 1);
+        }
+
+        expect([...seen.keys()].sort()).toEqual(["limit, not read back", "rewritten, read back"]);
+        expect(applyOutsideChange(markdown, plainText)).toMatchObject({
+            markdown: "Siehe Handbuch dort.",
+            outcome: "replaced",
+            reason: "rewritten",
+        });
+    }, LOOP_TIMEOUT_MS);
+
+    it("throws when the text as it was written reads back as another text", () => {
+        const markdown = "Siehe [Handbuch](https://example.com) dort.";
+        const read = plainTextModule.readMarkdown;
+        // Whatever is written for the new text reads back wrong, lightly escaped or fully.
+        jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((text, maxLength) =>
+            text.startsWith("Siehe Handbuch") ? read("anders", maxLength) : read(text, maxLength),
+        );
+
+        expect(() => applyOutsideChange(markdown, "Siehe Handbuch dort.")).toThrow("does not read back");
+        // Where a limit kept it from being read, there is nothing to hold against it.
+        expect(applyOutsideChange(markdown, "Siehe Handbuch dort.", { maxWork: 60 })).toMatchObject({
+            outcome: "replaced",
+            reason: "limit",
+            projection: null,
+        });
+    });
+
+    it("throws for a text that reads back as another even when a step before it was too long to be read", () => {
+        // With its markup the first paragraph makes any Markdown that keeps it
+        // 34 characters long: more than may be read. The text as it is written
+        // is 22, and is read.
+        const markdown = "**a** **b** **c**\n\nx";
+        const plainText = "a b c\n\nx und noch mehr";
+        const limits: OutsideChangeLimits = { ...STILL, maxLength: 30 };
+        expect(applyOutsideChange(markdown, plainText, limits)).toMatchObject({ outcome: "replaced", reason: "limit" });
+
+        const read = plainTextModule.readMarkdown;
+        const refused: string[] = [];
+        jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((text, maxLength) => {
+            const reading = text.startsWith("a b c") ? read("anders", maxLength) : read(text, maxLength);
+            if (reading.failure !== null) {
+                refused.push(text);
+            }
+            return reading;
+        });
+
+        // That a limit was in the way earlier excuses nothing: this was read.
+        expect(() => applyOutsideChange(markdown, plainText, limits)).toThrow("does not read back");
+        expect(refused).toEqual([]);
+    });
+
+    it("throws for a text that reads back as one that is too long to be the text", () => {
+        const markdown = "Siehe [Handbuch](https://example.com) dort.";
+        const read = plainTextModule.readMarkdown;
+        // What is written for the new text is short enough to be read, and what is read is too long.
+        jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((text, maxLength) =>
+            text.startsWith("Siehe Handbuch") ? { projection: null, failure: "too-long" } : read(text, maxLength),
+        );
+
+        expect(() => applyOutsideChange(markdown, "Siehe Handbuch dort.", STILL)).toThrow("does not read back");
+    });
+
+    it.each([
+        ["a document that resists", resistingDocument()],
+        ["footnotes that become text", footnoteDocument()],
+    ])("reads nothing more once the time is up, at whatever point that is: %s", (_name, { markdown, plainText }) => {
+        const outcomes = new Set<string>();
+
+        // The time is up at the first look at the clock, at the second, ...
+        for (let looks = 1; looks <= 60; looks++) {
+            let looked = 0;
+            let late = 0;
+            let lateWrites = 0;
+            const read = plainTextModule.readMarkdown;
+            const write = plainTextEscapeModule.writePlainText;
+            jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((text, maxLength) => {
+                late += looked > looks ? 1 : 0;
+                return read(text, maxLength);
+            });
+            jest.spyOn(plainTextEscapeModule, "writePlainText").mockImplementation((text, reader) => {
+                lateWrites += looked > looks ? 1 : 0;
+                return write(text, reader);
+            });
+            const result = applyOutsideChange(markdown, plainText, {
+                maxMilliseconds: 1_000,
+                now: () => (++looked > looks ? 5_000 : 0),
+            });
+            jest.restoreAllMocks();
+
+            expect(late).toBe(0);
+            // Nor is anything tried: the text is written once, as the result.
+            expect(lateWrites).toBeLessThanOrEqual(1);
+            expectSoundResult(markdown, plainText, result);
+            if (looked > looks) {
+                // Out of time: the text was written without being read back.
+                expect(result).toMatchObject({ outcome: "replaced", reason: "limit", projection: null });
+            }
+            outcomes.add(result.outcome);
+        }
+        expect([...outcomes].sort()).toEqual(["partly", "replaced"]);
+    }, LOOP_TIMEOUT_MS);
+
+    it("takes its time from the clock it is given, and the system clock when it is given none", () => {
+        const { markdown, plainText } = resistingDocument();
+        const system = jest.spyOn(Date, "now");
+
+        applyOutsideChange(markdown, plainText, { now: () => 0 });
+        expect(system).not.toHaveBeenCalled();
+
+        let now = 1_000_000;
+        system.mockImplementation(() => (now += 2_000));
+        expect(applyOutsideChange(markdown, plainText)).toMatchObject({ outcome: "replaced", reason: "limit" });
+    });
+
+    it("carries a change to every line of a long text with two readings", () => {
+        // Five thousand changed lines. Counted, not timed: one reading of the
+        // stored Markdown, one of the result, and no going through all the
+        // segments for every change.
+        const markdown = Array.from({ length: 5_000 }, (_value, index) => `Zeile ${index} mit **fett** und *kursiv*`).join(
+            "\n",
+        );
         const plainText = toPlainText(markdown).replace(/Zeile/g, "Reihe");
 
-        const started = Date.now();
-        const result = applyOutsideChange(markdown, plainText);
-        const milliseconds = Date.now() - started;
+        const read = plainTextModule.readMarkdown;
+        let readings = 0;
+        let looks = 0;
+        let segments = 0;
+        jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((text, maxLength): MarkdownReading => {
+            readings++;
+            const reading = read(text, maxLength);
+            if (reading.projection === null) {
+                return reading;
+            }
+            segments = reading.projection.segments.length;
+            const counted = new Proxy(reading.projection.segments, {
+                get(target, key, receiver): unknown {
+                    looks += typeof key === "string" && /^\d+$/.test(key) ? 1 : 0;
+                    return Reflect.get(target, key, receiver);
+                },
+            });
+            return { projection: { ...reading.projection, segments: counted }, failure: null };
+        });
+        const result = applyOutsideChange(markdown, plainText, ROOMY);
+        jest.restoreAllMocks();
 
         expect(result.outcome).toBe("carried");
         expect(result.markdown).toBe(markdown.replace(/Zeile/g, "Reihe"));
-        // About a second. Finding the place of each change by going through
-        // all the segments took close to a minute; the limit is far from both.
-        // Measured here, because a test that never waits is not timed out.
-        expect(milliseconds).toBeLessThan(20_000);
-    });
+        expect(readings).toBe(2);
+        // Forty thousand segments and five thousand changes. Finding each
+        // change by bisection looks at about a hundred segments; going through
+        // them all would look at a hundred million.
+        expect(segments).toBeGreaterThan(20_000);
+        expect(looks).toBeLessThan(5_000 * 200);
+    }, LOOP_TIMEOUT_MS);
 
     it("takes the plain text when the Markdown cannot be read at all", () => {
-        jest.spyOn(plainTextModule, "projectMarkdown").mockImplementationOnce(() => {
-            throw new RangeError("Maximum call stack size exceeded");
-        });
+        jest.spyOn(plainTextModule, "readMarkdown").mockReturnValueOnce({ projection: null, failure: "unreadable" });
 
         expect(applyOutsideChange("**unlesbar**", "Der Text der Spalte")).toEqual({
             markdown: "Der Text der Spalte",
             plainText: "Der Text der Spalte",
             outcome: "replaced",
+            reason: "unreadable",
             unformatted: [{ from: 0, to: 19 }],
+            joined: [],
+            projection: projectMarkdown("Der Text der Spalte"),
         });
     });
 
+    it("takes the plain text for Markdown that nests deeper than the call stack allows", () => {
+        const markdown = `${"*".repeat(100_000)}a${"*".repeat(100_000)}`;
+        const result = applyOutsideChange(markdown, "Der Text der Spalte", ROOMY);
+
+        expect(result).toMatchObject({ markdown: "Der Text der Spalte", outcome: "replaced", reason: "unreadable" });
+    });
+
     it("passes over an attempt whose Markdown cannot be read, and still lands on the text", () => {
-        const read = plainTextModule.projectMarkdown;
+        const read = plainTextModule.readMarkdown;
         // The first call reads the stored Markdown; every one after it is an attempt.
         const failingAt = (failing: readonly number[]): OutsideChangeResult => {
             let calls = 0;
-            jest.spyOn(plainTextModule, "projectMarkdown").mockImplementation((markdown) => {
+            jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((markdown, maxLength) => {
                 calls++;
-                if (failing.includes(calls)) {
-                    throw new RangeError("Maximum call stack size exceeded");
-                }
-                return read(markdown);
+                return failing.includes(calls) ? { projection: null, failure: "unreadable" } : read(markdown, maxLength);
             });
             const result = applyOutsideChange("Das **alte** Wort", "Das neue Wort");
             jest.restoreAllMocks();
@@ -391,6 +968,222 @@ describe("applyOutsideChange", () => {
         expectSoundResult("Das **alte** Wort", "Das neue Wort", twice);
     });
 
+    it("does not take an error in the code for a text that lost its formatting", () => {
+        for (const failing of [1, 2, 3]) {
+            let calls = 0;
+            const read = plainTextModule.readMarkdown;
+            jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((markdown, maxLength) => {
+                if (++calls === failing) {
+                    throw new TypeError("x is not a function");
+                }
+                return read(markdown, maxLength);
+            });
+
+            expect(() => applyOutsideChange("Das **alte** [Wort](x)", "Das neue Wort")).toThrow(TypeError);
+            jest.restoreAllMocks();
+        }
+    });
+
+    it("does not read a plain text that is longer than the limit", () => {
+        const seen = watchReadings();
+        const plainText = `${"x".repeat(MAX_TEXT_LENGTH)}*`;
+        const result = applyOutsideChange("**kurz**", plainText);
+
+        expect(seen).toEqual([]);
+        expect(result).toEqual({
+            markdown: `${"x".repeat(MAX_TEXT_LENGTH)}\\*`,
+            plainText,
+            outcome: "replaced",
+            reason: "too-long",
+            unformatted: [{ from: 0, to: plainText.length }],
+            joined: [],
+            projection: null,
+        });
+    });
+
+    it("does not read Markdown that is longer than the limit", () => {
+        const seen = watchReadings();
+        const markdown = `**fett** ${"x".repeat(MAX_TEXT_LENGTH)}`;
+        const result = applyOutsideChange(markdown, "kurz *und* gut");
+
+        // What was read is the short text written anew, never the stored Markdown.
+        expect(seen).toEqual(["kurz \\*und\\* gut"]);
+        expect(result).toMatchObject({ markdown: "kurz \\*und\\* gut", outcome: "replaced", reason: "too-long" });
+        expect(result.projection).toEqual(projectMarkdown("kurz \\*und\\* gut"));
+
+        // Longer than the whole allowance of work, too: the reason is its length all the same.
+        const huge = applyOutsideChange("x".repeat(2_000_000), "kurz");
+        expect(huge).toMatchObject({ markdown: "kurz", outcome: "replaced", reason: "too-long" });
+    });
+
+    it("takes a field for too long whose own plain text is longer than the limit", () => {
+        // Code is indented in the plain text: three thousand lines of it are
+        // 6,007 characters of Markdown and 17,999 of plain text.
+        const markdown = `\`\`\`\n${"a\n".repeat(3_000)}\`\`\``;
+        const plainText = projectMarkdown(markdown).text;
+        expect(markdown).toHaveLength(6_007);
+        expect(plainText).toHaveLength(17_999);
+        expect(readMarkdown(markdown)).toEqual({ projection: null, failure: "too-long" });
+
+        // With the text the Markdown has itself: the two are not compared, and nothing is read.
+        const seen = watchReadings();
+        const result = applyOutsideChange(markdown, plainText, STILL);
+        expect(seen).toEqual([]);
+        expect(result).toMatchObject({ plainText, outcome: "replaced", reason: "too-long", projection: null });
+        expect(result.unformatted).toEqual([{ from: 0, to: 17_999 }]);
+        // Not to be kept: the field is plain text from here on.
+        expect(result.markdown).toHaveLength(29_999);
+        expect(toPlainText(result.markdown)).toBe(plainText);
+    });
+
+    it("gives up the formatting of Markdown whose plain text is too long, whatever the column holds", () => {
+        // An image shows as more text than it takes to write: nine characters for seven.
+        expect(toPlainText("![a](x)")).toBe("[Bild: a]");
+        expect(applyOutsideChange("![a](x)", "[Bild: a]", { maxLength: 9 }).outcome).toBe("unchanged");
+
+        const seen = watchReadings();
+        const result = applyOutsideChange("![a](x)", "kurz", { maxLength: 8 });
+        // The Markdown is short enough to be read; then the text as it was written is.
+        expect(seen).toEqual(["![a](x)", "kurz"]);
+        expect(result).toEqual({
+            markdown: "kurz",
+            plainText: "kurz",
+            outcome: "replaced",
+            reason: "too-long",
+            unformatted: [{ from: 0, to: 4 }],
+            joined: [],
+            projection: projectMarkdown("kurz"),
+        });
+    });
+
+    it("takes an attempt that reads as a text longer than the limit for one that failed, not for a limit", () => {
+        // The line break behind the code removed: placed as it is, that takes
+        // the closing fence with it, and all that follows reads as code, four
+        // characters longer per line. That is another text, with or without
+        // a limit on its length.
+        const markdown = "**x**\n\n```\na\n```\nb\nc\nd\ne\nf\ng";
+        const plainText = toPlainText(markdown).replace("a\nb", "ab");
+        expect(plainText).toBe("x\n\n    ab\nc\nd\ne\nf\ng");
+
+        const read = plainTextModule.readMarkdown;
+        let tooLong = 0;
+        jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((text, maxLength) => {
+            const reading = read(text, maxLength);
+            tooLong += reading.failure === "too-long" ? 1 : 0;
+            return reading;
+        });
+        const tight = applyOutsideChange(markdown, plainText, { ...STILL, maxLength: markdown.length });
+        expect(tooLong).toBeGreaterThan(0);
+        expect(tight).toMatchObject({ outcome: "partly", reason: null });
+        expect(tight.markdown.startsWith("**x**\n\n")).toBe(true);
+        expectSoundResult(markdown, plainText, tight);
+
+        // The same result as with all the room there is.
+        tooLong = 0;
+        expect(applyOutsideChange(markdown, plainText, ROOMY)).toEqual(tight);
+        expect(tooLong).toBe(0);
+    });
+
+    it("forgets an attempt that read as a text too long once the next text is not read", () => {
+        // As above, in a document that gives up all its formatting. With the
+        // allowance ending anywhere: after an attempt that read as a longer
+        // text, the text as it is written may be left unread, and that is no
+        // error in the escaping.
+        const markdown = "```\na\n```\nb\nc\nd";
+        const plainText = "    ab\nc\nd";
+        const limits: OutsideChangeLimits = { ...STILL, maxLength: markdown.length };
+        expect(applyOutsideChange(markdown, plainText, limits)).toMatchObject({ outcome: "replaced", reason: "rewritten" });
+
+        const kinds = new Set<string>();
+        for (let maxWork = 0; maxWork <= 150; maxWork++) {
+            const read = plainTextModule.readMarkdown;
+            const failures: (string | null)[] = [];
+            jest.spyOn(plainTextModule, "readMarkdown").mockImplementation((text, maxLength) => {
+                const reading = read(text, maxLength);
+                failures.push(reading.failure);
+                return reading;
+            });
+            const result = applyOutsideChange(markdown, plainText, { ...limits, maxWork });
+            jest.restoreAllMocks();
+
+            expectSoundResult(markdown, plainText, result);
+            const last = failures.length === 0 ? "nothing read" : (failures[failures.length - 1] ?? "read");
+            kinds.add(`${String(result.reason)}, last reading: ${last}`);
+        }
+        expect([...kinds].sort()).toEqual([
+            "limit, last reading: nothing read",
+            "limit, last reading: read",
+            "limit, last reading: too-long",
+            "rewritten, last reading: read",
+        ]);
+    }, LOOP_TIMEOUT_MS);
+
+    it("reads a text of exactly the length of the limit", () => {
+        const markdown = `**fett** ${"x".repeat(MAX_TEXT_LENGTH - 9)}`;
+        expect(markdown).toHaveLength(MAX_TEXT_LENGTH);
+
+        expect(applyOutsideChange(markdown, toPlainText(markdown), STILL).outcome).toBe("unchanged");
+        expect(applyOutsideChange("", "x".repeat(MAX_TEXT_LENGTH), STILL)).toMatchObject({ outcome: "carried", reason: null });
+    });
+
+    it("gives up the formatting when keeping it would make the Markdown too long", () => {
+        // Six characters under the limit as Markdown; ten more of text are four too many.
+        const markdown = `**fett** ${"x".repeat(MAX_TEXT_LENGTH - 15)}`;
+        const plainText = `${toPlainText(markdown)} und mehr!`;
+        expect(plainText).toHaveLength(MAX_TEXT_LENGTH);
+
+        const result = applyOutsideChange(markdown, plainText, STILL);
+        expect(result).toMatchObject({ markdown: plainText, outcome: "replaced", reason: "limit" });
+        expectSoundResult(markdown, plainText, result);
+
+        // With room for it, the formatting stays.
+        expect(applyOutsideChange(markdown, plainText, { ...STILL, maxLength: MAX_TEXT_LENGTH + 4 })).toMatchObject({
+            markdown: `${markdown} und mehr!`,
+            outcome: "carried",
+        });
+    });
+
+    it("says that the text is too long when it cannot be written as Markdown within the limit", () => {
+        // Every one of these needs a backslash in front of it.
+        const plainText = "*".repeat(MAX_TEXT_LENGTH - 10);
+        const result = applyOutsideChange("Text", plainText);
+
+        expect(result).toMatchObject({ outcome: "replaced", reason: "too-long", projection: null });
+        expect(result.markdown).toBe("\\*".repeat(MAX_TEXT_LENGTH - 10));
+    });
+
+    it("lets the caller set the limit on length", () => {
+        expect(applyOutsideChange("**a** b", "a c", { maxLength: 7 })).toMatchObject({ markdown: "**a** c", outcome: "carried" });
+        expect(applyOutsideChange("**a** b", "a c", { maxLength: 6 })).toMatchObject({
+            markdown: "a c",
+            outcome: "replaced",
+            reason: "too-long",
+        });
+    });
+
+    it("writes what the column holds that looks like a reference, or that XML does not allow, as the plain text has it", () => {
+        const reference = applyOutsideChange("**Preis**: 5", "Preis: 5&nbsp;&euro; &#13;");
+        expect(reference).toMatchObject({
+            markdown: "**Preis**: 5＆nbsp;＆euro; ＆#13;",
+            plainText: "Preis: 5＆nbsp;＆euro; ＆#13;",
+            outcome: "carried",
+        });
+
+        const control = applyOutsideChange("**a**", "a\u0001\u000b\ufffe");
+        expect(control.plainText).toBe("a\ufffd\ufffd\ufffd");
+        expectSoundResult("**a**", "a\u0001\u000b\ufffe", control);
+
+        // What the Markdown holds as typed is the same text, not a change.
+        expect(applyOutsideChange("a&#13;b `&nbsp;`", "a&#13;b &nbsp;").outcome).toBe("unchanged");
+        expect(applyOutsideChange("a&#13;b `&nbsp;`", "a＆#13;b ＆nbsp;").outcome).toBe("unchanged");
+    });
+
+    it("ticks a box that stands further down in its item", () => {
+        const result = applyOutsideChange("- Einkauf\n\n  [ ] Milch\n\n  [x] Brot", "• Einkauf\n\n  ☑ Milch\n\n  ☐ Brot");
+
+        expect(result).toMatchObject({ markdown: "- Einkauf\n\n  [x] Milch\n\n  [ ] Brot", outcome: "carried" });
+    });
+
     it("lands on the plain text whatever was done to it, on random documents", () => {
         const next = seededRandom(4);
         const outcomes = new Set<string>();
@@ -398,14 +1191,39 @@ describe("applyOutsideChange", () => {
         for (let run = 0; run < 2500; run++) {
             const markdown = randomMarkdown(next);
             const plainText = randomEdit(next, toPlainText(markdown));
-            const result = applyOutsideChange(markdown, plainText);
+            const result = applyOutsideChange(markdown, plainText, STILL);
 
             expectSoundResult(markdown, plainText, result);
             outcomes.add(result.outcome);
         }
         // The run is only worth something if it reaches every path.
         expect([...outcomes].sort()).toEqual(["carried", "partly", "replaced", "unchanged"]);
-    });
+    }, LOOP_TIMEOUT_MS);
+
+    it("lands on the plain text with any limit in its way, on random documents", () => {
+        // An allowance that ends somewhere in the middle, a clock that runs out,
+        // a length that the document or an attempt on it does not fit.
+        const next = seededRandom(12);
+        const reasons = new Set<string>();
+
+        for (let run = 0; run < 1500; run++) {
+            const markdown = randomMarkdown(next);
+            const plainText = randomEdit(next, toPlainText(markdown));
+            const kind = Math.floor(next() * 3);
+            let looked = 0;
+            const looks = Math.floor(next() * 12);
+            const limits: OutsideChangeLimits = {
+                now: () => (kind === 1 && ++looked > looks ? 10_000 : 0),
+                ...(kind === 0 ? { maxWork: Math.floor(next() * 3 * markdown.length) } : {}),
+                ...(kind === 2 ? { maxLength: Math.floor(markdown.length * (0.5 + next())) } : {}),
+            };
+            const result = applyOutsideChange(markdown, plainText, limits);
+
+            expectSoundResult(markdown, plainText, result);
+            reasons.add(String(result.reason));
+        }
+        expect([...reasons].sort()).toEqual(["limit", "null", "rewritten", "too-long"]);
+    }, LOOP_TIMEOUT_MS);
 
     it("lands on the plain text when the Markdown itself is random text", () => {
         const next = seededRandom(5);
@@ -413,9 +1231,9 @@ describe("applyOutsideChange", () => {
             const markdown = randomEdit(next, randomMarkdown(next));
             const plainText = randomEdit(next, randomEdit(next, toPlainText(markdown)));
 
-            expectSoundResult(markdown, plainText, applyOutsideChange(markdown, plainText));
+            expectSoundResult(markdown, plainText, applyOutsideChange(markdown, plainText, STILL));
         }
-    });
+    }, LOOP_TIMEOUT_MS);
 
     it("gives the first Markdown of a field that has only plain text", () => {
         const plainText = "Bestehender Text\n- mit Strich\n* und Stern\n\n    und Einzug";

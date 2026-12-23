@@ -45,7 +45,9 @@ export interface OutsideChangeVector {
         readonly markdown: string;
         readonly plainText: string;
         readonly outcome: "unchanged" | "carried" | "partly" | "replaced";
+        readonly reason: "rewritten" | "limit" | "unreadable" | "too-long" | null;
         readonly unformatted: readonly (readonly [number, number])[];
+        readonly joined: readonly (readonly [number, number])[];
     };
 }
 

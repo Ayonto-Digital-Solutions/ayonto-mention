@@ -1,4 +1,14 @@
-import { markdownParser } from "../src/domain/markdownSyntax";
+import { parser as commonMark } from "@lezer/markdown";
+
+import {
+    CHARACTER_REFERENCE_BODY,
+    PUNCTUATION,
+    isCharacterReference,
+    isFootnoteReference,
+    markdownExtensions,
+    markdownParser,
+    startsWithCharacterReference,
+} from "../src/domain/markdownSyntax";
 
 /** Every node of the syntax tree as "Name:text", in document order. */
 function nodes(markdown: string): string[] {
@@ -152,6 +162,107 @@ describe("the Markdown the parser understands", () => {
         for (const markdown of ["", "\n", "# a\n\n- b\n\n> c[^1]\n\n[^1]: d ==e==", "```\nunclosed"]) {
             const tree = markdownParser.parse(markdown);
             expect(tree.length).toBe(markdown.length);
+        }
+    });
+});
+
+describe("markdownExtensions", () => {
+    it("is all that the parser adds to CommonMark", () => {
+        const fromList = commonMark.configure(markdownExtensions);
+        const markdown =
+            "# T\n\n| a | b |\n|---|---|\n| ~~c~~ | ==d== |\n\n- [ ] e[^1] www.example.com\n\n[^1]: f\n\nH~2~O x^2^ :smile:";
+        const names = (parser: typeof markdownParser): string[] => {
+            const found: string[] = [];
+            parser.parse(markdown).iterate({
+                enter(node) {
+                    found.push(`${node.name}:${node.from}-${node.to}`);
+                },
+            });
+            return found;
+        };
+
+        expect(names(fromList)).toEqual(names(markdownParser));
+    });
+
+    it("holds tables, tasks, strikethrough, autolinks, footnotes and highlighting", () => {
+        const markdown = "| a |\n|---|\n\n- [ ] ~~b~~ ==c== www.example.com d[^1]\n\n[^1]: e";
+        for (const name of ["Table", "Task", "Strikethrough", "Highlight", "URL", "FootnoteReference", "FootnoteDefinition"]) {
+            expect(textsOf(markdown, name)).not.toEqual([]);
+        }
+    });
+
+    it("leaves out subscript, superscript and emoji names", () => {
+        // An editor that had them would format what the plain text shows as typed.
+        const found = nodes("H~2~O und x^2^ und :smile:").map((node) => node.split(":")[0]);
+
+        expect(found).toEqual(["Document", "Paragraph"]);
+    });
+});
+
+describe("isFootnoteReference", () => {
+    it("holds for a reference and nothing else", () => {
+        expect(isFootnoteReference("[^1]")).toBe(true);
+        expect(isFootnoteReference("[^note-2]")).toBe(true);
+        expect(isFootnoteReference("[^1]:")).toBe(false);
+        expect(isFootnoteReference("[^1] ")).toBe(false);
+        expect(isFootnoteReference("x[^1]")).toBe(false);
+        expect(isFootnoteReference("[^a b]")).toBe(false);
+        expect(isFootnoteReference("[1]")).toBe(false);
+    });
+});
+
+describe("character references", () => {
+    const REFERENCES = ["&amp;", "&nbsp;", "&unbekannt;", "&a_1;", "&1;", "&#65;", "&#0;", "&#x1F;", "&#X1f;", "&#xABCDEF;"];
+    const OTHERS = ["&", "&;", "& amp;", "&amp", "&#;", "&#x;", "&#xg;", "&#1a;", "&a-b;", "&ä;", "&a b;", "&&amp;"];
+
+    it("knows a piece of Markdown that is one and nothing else", () => {
+        for (const reference of REFERENCES) {
+            expect(isCharacterReference(reference)).toBe(true);
+            expect(isCharacterReference(`${reference} `)).toBe(false);
+            expect(isCharacterReference(`a${reference}`)).toBe(false);
+            expect(isCharacterReference(`${reference}\n`)).toBe(false);
+        }
+        for (const other of OTHERS) {
+            expect(isCharacterReference(other)).toBe(false);
+        }
+    });
+
+    it("knows a text that starts with one", () => {
+        for (const reference of REFERENCES) {
+            expect(startsWithCharacterReference(reference)).toBe(true);
+            expect(startsWithCharacterReference(`${reference} und mehr`)).toBe(true);
+            expect(startsWithCharacterReference(` ${reference}`)).toBe(false);
+        }
+        for (const other of OTHERS) {
+            expect(startsWithCharacterReference(other)).toBe(false);
+        }
+    });
+
+    it("has the shape the parser reads as one", () => {
+        for (const text of [...REFERENCES, ...OTHERS]) {
+            const read = textsOf(`a ${text} b`, "Entity");
+            expect(read).toEqual(isCharacterReference(text) ? [text] : read.filter((entity) => entity !== text));
+        }
+        expect(new RegExp(`^${CHARACTER_REFERENCE_BODY}$`).test("#x1F")).toBe(true);
+    });
+
+    it("has no limit on length, where the parser reads thirty characters behind the ampersand", () => {
+        const short = `&${"a".repeat(29)};`;
+        const long = `&${"a".repeat(30)};`;
+
+        expect(textsOf(short, "Entity")).toEqual([short]);
+        expect(textsOf(long, "Entity")).toEqual([]);
+        expect(isCharacterReference(long)).toBe(true);
+    });
+});
+
+describe("PUNCTUATION", () => {
+    it("is what Markdown's emphasis rules count as punctuation: marks and symbols, of any script", () => {
+        for (const char of ["*", ".", "€", "„", "•", "＆", "+"]) {
+            expect(PUNCTUATION.test(char)).toBe(true);
+        }
+        for (const char of ["a", "ß", "5", " ", "\n"]) {
+            expect(PUNCTUATION.test(char)).toBe(false);
         }
     });
 });

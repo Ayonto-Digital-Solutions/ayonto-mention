@@ -82,7 +82,7 @@
     },
     {
       "name": "umlauts-composed",
-      "note": "Umlauts as single code points.",
+      "note": "Umlauts as single code points: normalization form C.",
       "text": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
       "normalized": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
       "sha256": "32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5",
@@ -90,31 +90,31 @@
     },
     {
       "name": "umlauts-decomposed",
-      "note": "The same text with combining diaereses. Same hash as umlauts-composed.",
+      "note": "The same words with combining diaereses: normalization form D. The form is not changed, so this is another text with another hash than umlauts-composed.",
       "text": "Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel",
-      "normalized": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
-      "sha256": "32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5",
-      "utf8Length": 21
+      "normalized": "Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel",
+      "sha256": "62503820ec1be109cef60a00575f38f70a2172eae9e746ecdf83228cfe81b853",
+      "utf8Length": 24
     },
     {
       "name": "combining-order",
-      "note": "Combining marks in non-canonical order are reordered by NFC.",
+      "note": "Combining marks stay in the order they were written in.",
       "text": "q\u0307\u0323",
-      "normalized": "q\u0323\u0307",
-      "sha256": "17fa794263891ccf20d647f694ca6f8a8d24326df1d732b05020c0657dda3b68",
+      "normalized": "q\u0307\u0323",
+      "sha256": "b210e4a98f0196bd426129be8042a79ca1705ec5776124be4f8c213c1d707fa6",
       "utf8Length": 5
     },
     {
       "name": "hangul",
-      "note": "Decomposed Hangul composes to one syllable.",
+      "note": "Decomposed Hangul stays decomposed.",
       "text": "\u1112\u1161\u11ab",
-      "normalized": "\ud55c",
-      "sha256": "89233692031a62c60e6ef602b4cd9f3cb52a6dd8013fe9873c36101a7e3920e0",
-      "utf8Length": 3
+      "normalized": "\u1112\u1161\u11ab",
+      "sha256": "006307c2c57247d4f38bbaadbc95e5be2e132365a61452e36ae912f79abfaa96",
+      "utf8Length": 9
     },
     {
       "name": "compatibility-kept",
-      "note": "NFC, not NFKC: a ligature and a superscript stay what they are.",
+      "note": "A ligature and a superscript stay what they are.",
       "text": "\ufb01 x\u00b2",
       "normalized": "\ufb01 x\u00b2",
       "sha256": "e75dbfe1453ce262c01920330d30e80aed7bc1f18233a0683c965cd2c1cd2cd1",
@@ -191,6 +191,38 @@
       "normalized": "\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac",
       "sha256": "dc4bc6da424b776927f8b0836ba94be7ab9e379f9e96fc813c7e4d75e4622998",
       "utf8Length": 300
+    },
+    {
+      "name": "noncharacter-ffff",
+      "note": "U+FFFF is hashed as it stands. The plain text rules never write it; the hash does not judge.",
+      "text": "a\uffffb",
+      "normalized": "a\uffffb",
+      "sha256": "46ffba3ea87983b1b8f44479d275dfd9612040248490ec3612c3d31cbd2631b6",
+      "utf8Length": 5
+    },
+    {
+      "name": "noncharacter-fdd0",
+      "note": "U+FDD0, a code point that is no character, is hashed as it stands.",
+      "text": "a\ufdd0b",
+      "normalized": "a\ufdd0b",
+      "sha256": "7ced2022c784a3d901dc20ffc95a7a6328e6efe8ce25965f0e47eb57978045ff",
+      "utf8Length": 5
+    },
+    {
+      "name": "emoji-unicode-15",
+      "note": "U+1FAE8, added in Unicode 15.0. Nothing is looked up in a table, so a runtime that does not know it hashes it the same.",
+      "text": "\ud83e\udee8",
+      "normalized": "\ud83e\udee8",
+      "sha256": "5506a238f422414bf1afe8e0b636b1fc233e7631f3f46ce3abab4f00ddd2e92b",
+      "utf8Length": 4
+    },
+    {
+      "name": "emoji-zwj-sequence",
+      "note": "One emoji made of two with a zero width joiner between them. All three code points are hashed.",
+      "text": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "normalized": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "sha256": "427274538f1f24ef137872891551ffb4263f6edd90c80c533534578e8a5a9893",
+      "utf8Length": 11
     }
   ]
 }
