@@ -253,10 +253,37 @@ describe("a record that is new, in two controls", () => {
         two.controller.change({ markdown: "zwei *drei*" });
         fields.save(RECORD, "zwei drei");
         void two.controller.saved({ recordId: RECORD, columnText: "zwei drei" });
+        two.controller.change({ markdown: "zwei *drei* vier" });
         two.controller.dispose();
         await on.clock.advance(3_600_000);
 
         expect(fields.versionOf(FIELD)?.markdown).toBe("zwei *drei*");
+        expect(fields.draftOf(FIELD)?.markdown).toBe("zwei *drei* vier");
+    });
+
+    it("does not bind an older draft over a newer one, when the field is left meanwhile", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const fields = new FakeTextFields(on.api, on.clock);
+        const one = makeField(on);
+        const two = makeField(on);
+        await one.controller.load(input({ recordId: null, columnText: "" }));
+        await two.controller.load(input({ recordId: null, columnText: "" }));
+        one.controller.change({ markdown: "eins" });
+        await on.clock.advance(300);
+        two.controller.change({ markdown: "zwei" });
+        await on.clock.advance(300);
+        fields.save(RECORD, "zwei");
+        on.api.fault("createRecord", LATE, 1, "draft.bind");
+        void two.controller.saved({ recordId: RECORD, columnText: "zwei" });
+        await on.clock.settle();
+        void one.controller.saved({ recordId: RECORD, columnText: "zwei" });
+        one.controller.dispose();
+        await on.clock.advance(3_600_000);
+
+        expect(draftRequests(on, 0).filter(([kind]) => kind === "draft.bind")).toHaveLength(1);
+        expect(fields.versionOf(FIELD)?.markdown).toBe("zwei");
+        expect(fields.unboundDrafts().map((draft) => draft.markdown)).toEqual(["eins"]);
     });
 
     it("commits nothing after a bind that was refused, when the field is left meanwhile", async () => {

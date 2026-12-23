@@ -579,16 +579,37 @@ describe("what a save brings out, and when", () => {
         ]);
     });
 
-    it("commits a draft once for two saves of its text, also when that is refused", async () => {
+    it.each(WAYS)("commits a draft once for two saves of its text, also when that is refused, and %s", async (_way, goOn) => {
         const on = bench();
         const { field, mark } = await behindADraft(on);
         on.api.answerAlways("draft.commit", rejected("NAME_CONFLICT"));
         void field.controller.saved(saved(EDITED));
         void field.controller.saved(saved(EDITED));
+        goOn(on, field);
 
         await on.clock.advance(HOUR);
 
         expect(sentSince(on, mark)).toEqual([["draft.commit", 1, undefined]]);
+    });
+
+    it("repeats a refused commit once, however often the form saved the text while it was under way", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, FIRST);
+        on.api.answerAlways("draft.commit", rejected("NAME_CONFLICT")).fault("createRecord", LATE, 1, "draft.commit");
+        const mark = on.api.calls.length;
+        void field.controller.saved(saved(FIRST));
+        await on.clock.settle();
+        void field.controller.saved(saved(FIRST));
+        void field.controller.saved(saved(FIRST));
+        void field.controller.saved(saved(FIRST));
+
+        await on.clock.advance(HOUR);
+
+        expect(sentSince(on, mark)).toEqual([
+            ["draft.commit", 1, undefined],
+            ["draft.commit", 1, undefined],
+        ]);
     });
 
     it.each([

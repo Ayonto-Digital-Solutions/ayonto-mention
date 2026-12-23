@@ -461,6 +461,38 @@ describe("a stored draft the form has not saved the text of, when the field is r
         });
     });
 
+    it("goes on with the hint about a change from outside until its Markdown is the version, and not longer", async () => {
+        const on = bench();
+        const field = await withDraft(on);
+        const text = `${EDITED_TEXT} heute`;
+        const readAgain = async (draftSequence: number, markdown = STORED_MARKDOWN, version = 5): Promise<void> => {
+            on.api.answer("field.read", versionRead(markdown, { version, draftSequence }));
+            await field.controller.opened(input({ columnText: text }));
+        };
+        await readAgain(1);
+        field.controller.leave();
+        await on.clock.settle();
+        const { markdown } = field.controller.snapshot;
+        expect(on.api.sent("draft.save")).toHaveLength(2);
+
+        // A draft holds it, and that is not the valid version yet.
+        await readAgain(2);
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange", stored: false }]);
+        await field.controller.saved({ recordId: RECORD, columnText: text });
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange", stored: true }]);
+
+        // What the user makes of it after that is a change of theirs, and the one from outside is through.
+        lose(on, "draft.save");
+        const own = `${String(markdown)} **neu**`;
+        await changeAndWait(on, field, own);
+        await on.clock.advance(120_000);
+        expect(hintKinds(field)).toEqual(["outsideChange", "notStored"]);
+        on.api.answer("field.read", versionRead(String(markdown), { version: 6, draftSequence: 2 }));
+        await field.controller.opened(input({ columnText: plainTextOf(own) }));
+        expect(field.controller.snapshot.markdown).toBe(own);
+        expect(hintKinds(field)).toEqual(["notStored"]);
+    });
+
     it("is the version when the reading caught its commit up: nothing is outstanding any more", async () => {
         const on = bench();
         const field = await withDraft(on);

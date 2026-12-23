@@ -392,9 +392,9 @@ function lockAfter(session: Session, kind: RequestKind, outcome: RequestOutcome,
     }
 }
 
-/** Whether a hint still says something about what the session holds, and no version, when the field is read again. */
-function isAboutUnstored(hint: TextFieldHint, held: Session): boolean {
-    return hint.kind === "notStored" || (hint.kind === "outsideChange" && !hint.stored && held.unstored);
+/** Whether a hint says something about what the session holds and no version does yet. */
+function isAboutUnstored(hint: TextFieldHint): boolean {
+    return hint.kind === "notStored" || (hint.kind === "outsideChange" && !hint.stored);
 }
 
 /** The hint to an outside change, or null when there is nothing to say. */
@@ -760,7 +760,7 @@ export class TextFieldController {
             plainText: session.columnText,
             rewriteColumn: false,
             // What was not stored is still not stored.
-            hints: held === null ? [] : this.current.hints.filter((hint) => isAboutUnstored(hint, held)),
+            hints: held === null ? [] : this.current.hints.filter(isAboutUnstored),
         });
 
         if (this.page.off !== null) {
@@ -1041,7 +1041,6 @@ export class TextFieldController {
         }
         const isTooLong = failure === "too-long";
         session.markdown = markdown;
-        session.dirty &&= !isTooLong;
         this.publish({
             state: isTooLong ? "tooLong" : "formatted",
             markdown,
@@ -1890,8 +1889,6 @@ export class TextFieldController {
     private async sendAdoption(session: Session, stored: StoredDraft, recordId: string, send: Send): Promise<void> {
         if (stored.draftId === null) {
             await this.sendCommit(session, stored, recordId, send);
-        } else if (this.isOvertakenAs(session, recordId)) {
-            this.leaveUnbound(session, recordId);
         } else {
             await this.sendBind(session, stored, recordId, stored.draftId, send);
         }

@@ -4,6 +4,7 @@ import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
 import { doneAnswer } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
+    FIELD_STALE,
     FIELD_WITHHELD,
     OTHER_USER,
     RECORD,
@@ -262,6 +263,20 @@ describe("a save of the form while the field is read again", () => {
         ]);
     });
 
+    it("stores nothing when the user changed nothing", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void field.controller.opened(input());
+        await on.clock.settle();
+        const mark = on.api.calls.length;
+
+        void field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+        await on.clock.advance(3_600_000);
+
+        expect(draftRequests(on, mark)).toEqual([]);
+    });
+
     it("gives it the formatting of a version of somebody else that is read", async () => {
         const on = bench();
         on.api.answerAlways("settings.read", SETTINGS_ENABLED);
@@ -284,5 +299,24 @@ describe("a save of the form while the field is read again", () => {
         expect(field.controller.snapshot.hints).toMatchObject([{ kind: "otherVersion" }]);
         expect(fields.versionOf(place)?.markdown).toBe("*Hallo* neue Welt");
         expect(fields.draftOf(place)?.markdown).toBe("*Hallo* neueste Welt");
+    });
+});
+
+describe("a change from outside in a field the user types in before it was read", () => {
+    const bench = useBench();
+
+    it("is said, because the version belongs to another text than the form had", async () => {
+        const on = bench();
+        answerAsUsual(on);
+        on.api.answer("field.read", FIELD_STALE).fault("createRecord", LATE, 1, "field.read");
+        const field = makeField(on);
+        void field.controller.load(input());
+        await on.clock.settle();
+
+        field.controller.change({ plainText: NEWER_TEXT });
+        await on.clock.advance(1000);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", plainText: NEWER_TEXT });
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange", stored: false }]);
     });
 });

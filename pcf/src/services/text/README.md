@@ -228,7 +228,7 @@ queue with the next number, and only it is committed.
 yet: a change no draft has stored, and a draft the form has not saved the text
 of. Nowhere else could it be read. It is brought in line with the column as the
 form holds it now, and the hint `notStored` stays where it was given, as does
-`outsideChange` while its Markdown is not stored. Markdown that is too long
+`outsideChange` while its Markdown is not the valid version. Markdown that is too long
 cannot be brought in line: it stays when the column holds its text, and gives
 way to the text of the column otherwise. What then holds depends on the version
 that is read:

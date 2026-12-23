@@ -1,3 +1,4 @@
+import { columnNeedsRewrite } from "../../src/domain/plainText";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import {
@@ -104,6 +105,18 @@ describe("Markdown that is too long", () => {
         expect(on.api.sent("draft.save").map((row) => row[COLUMN.markdown])).toEqual([HEAVY.slice(0, -8)]);
     });
 
+    it("does not have the column written while it is too long", async () => {
+        const on = bench();
+        const field = await loadedWith(on, `${HEAVY} \\<`);
+        // The same text in another form: a field that is formatted would have it rewritten.
+        const columnText = `${HEAVY_TEXT} <`;
+        expect(columnNeedsRewrite(columnText)).toBe(true);
+
+        await field.controller.opened(input({ columnText }));
+
+        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", plainText: columnText, rewriteColumn: false });
+    });
+
     it("gives way to the text something else wrote into the column", async () => {
         const on = bench();
         const field = await loadedWith(on, HEAVY);
@@ -126,6 +139,23 @@ describe("Markdown that is too long", () => {
             await on.clock.advance(5000);
 
             expect(field.controller.snapshot).toMatchObject({ state: "plainText", markdown: null, plainText: LONG_TEXT });
+        });
+
+        it("and the field is read again after that", async () => {
+            const on = bench();
+            const field = await loadedWith(on, EDITED);
+            on.api
+                .fault("createRecord", LATE, 1, "draft.commit")
+                .answer("draft.commit", rejected("MARKDOWN_TOO_LONG"))
+                .answer("field.read", FIELD_OVERSIZE);
+            void field.controller.saved(SAVED);
+            void field.controller.opened(input({ columnText: EDITED_TEXT }));
+            await on.clock.settle();
+
+            field.controller.change({ markdown: LONG });
+            await on.clock.advance(5000);
+
+            expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: LONG_TEXT });
         });
 
         it("because a reading says so", async () => {
