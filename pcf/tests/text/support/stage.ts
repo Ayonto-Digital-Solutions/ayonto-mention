@@ -236,9 +236,10 @@ export async function expectReaction(staged: Staged, reaction: string | null, de
             // The other field of the page goes on.
             expect(other.controller.snapshot.state).toBe("formatted");
             expect(await changeAndWait(on, other, "**Hallo** andere Welt")).toEqual(["draft.save"]);
-            // A new loading of the form asks again.
+            // A new loading of the form asks again. Whether it is answered this time is not the point.
             const reload = on.api.calls.length;
-            await field.controller.load(input());
+            void field.controller.load(input());
+            await on.clock.settle();
             expect(kindsSince(on, reload)[0]).toBe("settings.read");
             return;
         }

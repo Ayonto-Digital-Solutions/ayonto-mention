@@ -14,14 +14,17 @@ import {
     FIELD_STALE,
     FIELD_WITHHELD,
     NOT_SENT,
+    OTHER_USER,
     RECORD,
     SETTINGS_NOT_ENABLED,
     STORED_MARKDOWN,
     STORED_TEXT,
+    UNANSWERED,
     USER,
     answerAsUsual,
     committed,
     draftSaved,
+    exception,
     input,
     loadedField,
     makeField,
@@ -29,7 +32,7 @@ import {
     useBench,
 } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
-import { changeAndWait, kindsSince } from "./support/stage";
+import { LONGEST_REQUEST, changeAndWait, kindsSince } from "./support/stage";
 
 /** The text of the shared scenario in which the field was changed outside, and what the core makes of it. */
 const OUTSIDE_TEXT = "Hallo neue Welt";
@@ -105,6 +108,23 @@ async function leftAlone(on: Bench, field: FieldUnderTest): Promise<readonly str
     field.controller.leave();
     await on.clock.advance(HOUR);
     return requestsOf(on);
+}
+
+/** All the user is told while what loading brought in line is not stored. */
+const NOT_STORED_YET: TextFieldHint = {
+    kind: "outsideChange",
+    outcome: "carried",
+    reason: null,
+    unformatted: [],
+    joined: [],
+    stored: false,
+};
+
+/** The hints a field ever gave about formatting that is not stored or did not become the version. */
+function toldAbout(field: FieldUnderTest): readonly TextFieldHint[] {
+    return field.snapshots.flatMap((snapshot) =>
+        snapshot.hints.filter((hint) => hint.kind === "notStored" || hint.kind === "otherVersion")
+    );
 }
 
 /** A second window of the same user: the same tool table, nothing else in common. */
@@ -390,10 +410,7 @@ describe("storing an outside change when the field is loaded", () => {
             const field = await loadedField(on, outside());
 
             expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: CARRIED, plainText: OUTSIDE_TEXT });
-            expect(field.controller.snapshot.hints).toEqual([
-                { kind: "outsideChange", outcome: "carried", reason: null, unformatted: [], joined: [], stored: false },
-                { kind: "notStored", reaction: "later", code: "LIMIT_DAILY_BYTES" },
-            ]);
+            expect(field.controller.snapshot.hints).toEqual([NOT_STORED_YET]);
             expect(await leftAlone(on, field)).toEqual([...LOADING, "draft.save"]);
 
             // The user's next change stores it, as after any draft that was refused.
@@ -424,13 +441,7 @@ describe("storing an outside change when the field is loaded", () => {
 
             const field = await loadedField(on, outside());
 
-            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: CARRIED });
-            expect(field.controller.snapshot.hints).toContainEqual({
-                kind: "notStored",
-                reaction: "keepAndSendWithNextChange",
-                code: null,
-            });
-            expect(outsideHint(field)).toMatchObject({ stored: false });
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: CARRIED, hints: [NOT_STORED_YET] });
             expect(await leftAlone(on, field)).toEqual([...LOADING, "draft.save"]);
             // What the transport repeated is the same draft under the same number, not a newer one.
             expect(draftsOf(on)).toEqual([
@@ -500,6 +511,287 @@ describe("storing an outside change when the field is loaded", () => {
 
             expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null, plainText: OUTSIDE_TEXT });
             expect(await leftAlone(on, field)).toEqual([...LOADING, "draft.save"]);
+        });
+    });
+
+    describe("nobody asked for it, so the user is told nothing about it", () => {
+        const TYPED = "**Hallo** neue *Welt*";
+        type Course = readonly [how: string, arrange: (on: Bench) => void, hint: TextFieldHint, sentAfterwards: readonly string[]];
+        const notStored = (reaction: string, code: string | null): TextFieldHint =>
+            ({ kind: "notStored", reaction, code }) as TextFieldHint;
+
+        const COURSES: readonly Course[] = [
+            [
+                "the draft is put off",
+                (on) => on.api.answer("draft.save", rejected("LIMIT_DAILY_BYTES")),
+                notStored("later", "LIMIT_DAILY_BYTES"),
+                [],
+            ],
+            [
+                "the user may not write",
+                (on) => on.api.answer("draft.save", rejected("HOST_NOT_WRITABLE")),
+                notStored("noDraft", "HOST_NOT_WRITABLE"),
+                [],
+            ],
+            [
+                "the draft gets no answer",
+                (on) => failFor(on, "draft.save"),
+                notStored("keepAndSendWithNextChange", null),
+                ["draft.save", "draft.commit"],
+            ],
+            [
+                "the draft is refused with a code no class names",
+                (on) => on.api.answer("draft.save", exception("PROTOCOL_KIND")),
+                notStored("keepAndHint", "PROTOCOL_KIND"),
+                ["draft.save", "draft.commit"],
+            ],
+            [
+                "the user has a newer draft",
+                (on) => on.api.answer("draft.save", rejected("DRAFT_OUTDATED", { sequence: 7 })),
+                notStored("resendOnce", "DRAFT_OUTDATED"),
+                ["draft.save", "draft.commit"],
+            ],
+            [
+                "the commit finds a newer draft of the user",
+                (on) => on.api.answer("draft.commit", rejected("DRAFT_OUTDATED", { sequence: 7 })),
+                notStored("resendOnce", "DRAFT_OUTDATED"),
+                ["draft.save", "draft.commit"],
+            ],
+            [
+                "the commit is put off",
+                (on) => on.api.answer("draft.commit", rejected("LIMIT_DAILY_BYTES")),
+                notStored("later", "LIMIT_DAILY_BYTES"),
+                [],
+            ],
+            [
+                "the commit is refused and the version is still the stale one",
+                (on) => on.api.answer("draft.commit", rejected("COMMIT_DENIED")),
+                notStored("keepAndSendWithNextChange", "COMMIT_DENIED"),
+                ["draft.save", "draft.commit"],
+            ],
+            [
+                "the commit gets no answer and the version is still the stale one",
+                (on) => failFor(on, "draft.commit"),
+                notStored("keepAndSendWithNextChange", null),
+                ["draft.save", "draft.commit"],
+            ],
+            [
+                "the commit gets no answer, and neither does the reading after it",
+                (on) => {
+                    failFor(on, "draft.commit");
+                    // The first reading is the one of loading. Only the second one fails.
+                    on.api.answer("field.read", exception("PROTOCOL_OWNER"));
+                },
+                notStored("keepAndHint", "PROTOCOL_OWNER"),
+                ["draft.save", "draft.commit"],
+            ],
+        ];
+
+        it.each(COURSES)("when %s; with their first change it is said, and what the reaction does holds", async (_how, arrange, hint, sent) => {
+            const on = bench();
+            answerStale(on);
+            arrange(on);
+            on.api.answerAlways("field.read", FIELD_STALE);
+
+            const field = await loadedField(on, outside());
+            await on.clock.advance(1000);
+
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: CARRIED, hints: [NOT_STORED_YET] });
+            expect(toldAbout(field)).toEqual([]);
+
+            // The first change of theirs.
+            const mark = on.api.calls.length;
+            field.controller.change({ markdown: TYPED });
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: TYPED, hints: [NOT_STORED_YET, hint] });
+            expect(field.snapshots[field.snapshots.length - 1]).toEqual(field.controller.snapshot);
+            await on.clock.advance(300);
+
+            expect(kindsSince(on, mark)).toEqual(sent);
+            // Where it goes out it is stored, and the hint is gone; where it does not, the hint stays.
+            expect(field.controller.snapshot.hints).toEqual(
+                sent.length > 0 ? [{ ...NOT_STORED_YET, stored: true }] : [NOT_STORED_YET, hint]
+            );
+        });
+
+        it("when the plug-in finds the Markdown too long: the field shows plain text, and says why with their first change", async () => {
+            const on = bench();
+            answerStale(on);
+            on.api.answer("draft.save", rejected("MARKDOWN_TOO_LONG"));
+
+            const field = await loadedField(on, outside());
+
+            expect(field.controller.snapshot).toMatchObject({
+                state: "plainText",
+                markdown: null,
+                plainText: OUTSIDE_TEXT,
+                hints: [NOT_STORED_YET],
+            });
+            expect(toldAbout(field)).toEqual([]);
+            field.controller.change({ plainText: "Hallo Welt, neu" });
+            expect(field.controller.snapshot).toMatchObject({
+                state: "plainText",
+                plainText: "Hallo Welt, neu",
+                hints: [NOT_STORED_YET, { kind: "notStored", reaction: "plainText", code: "MARKDOWN_TOO_LONG" }],
+            });
+        });
+
+        it.each([
+            ["the column does not use the tool any more", rejected("COLUMN_NOT_ENABLED"), "field", "COLUMN_NOT_ENABLED"],
+            ["the plug-in knows another version of the protocol", exception("PROTOCOL_VERSION"), "page", "PROTOCOL_VERSION"],
+        ] as const)("but what concerns the field itself is shown as ever: %s", async (_how, answer, scope, code) => {
+            const on = bench();
+            answerStale(on);
+            on.api.answer("draft.save", answer);
+
+            const field = await loadedField(on, outside());
+
+            expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null });
+            expect(field.controller.snapshot.hints).toContainEqual({ kind: "unavailable", scope, code });
+        });
+
+        it("but they are once they change the field while it is being stored", async () => {
+            const on = bench();
+            answerStale(on);
+            on.api.answer("draft.save", rejected("LIMIT_DAILY_BYTES")).fault("createRecord", LATE, 1, "draft.save");
+            const field = makeField(on);
+            void field.controller.load(input(outside()));
+            await on.clock.settle();
+
+            field.controller.change({ markdown: TYPED });
+            expect(toldAbout(field)).toEqual([]);
+            await on.clock.advance(1000);
+
+            expect(field.controller.snapshot.hints).toEqual([NOT_STORED_YET, notStored("later", "LIMIT_DAILY_BYTES")]);
+        });
+
+        it("nor after the field was read again in the same form, whatever the user did before", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            await changeAndWait(on, field, "**Hallo** *Welt*");
+            answerStale(on);
+            on.api.answer("draft.save", rejected("LIMIT_DAILY_BYTES"));
+
+            await field.controller.opened(input(outside()));
+
+            expect(field.controller.snapshot.hints).toEqual([NOT_STORED_YET]);
+            expect(toldAbout(field)).toEqual([]);
+        });
+    });
+
+    describe("one draft and one commit, and nothing after them", () => {
+        /** The reading that makes the control send a commit of the user's once more. */
+        const NOT_ADOPTED = withResult(FIELD_CURRENT, { version: 5, draftSequence: 1, storedHash: plainTextHash(OUTSIDE_TEXT) });
+
+        it("sends no commit once more, even where the reading says the draft is still waiting", async () => {
+            const on = bench();
+            answerStale(on);
+            failFor(on, "draft.commit");
+            on.api.answer("field.read", NOT_ADOPTED);
+
+            const field = await loadedField(on, outside());
+
+            expect(await leftAlone(on, field)).toEqual([...STORING, "field.read"]);
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: CARRIED, hints: [NOT_STORED_YET] });
+        });
+
+        it("nor when the user changed the field meanwhile: their own draft follows, and says what there is to say", async () => {
+            const on = bench();
+            answerStale(on);
+            on.api
+                .answer("draft.save", draftSaved(true))
+                .answer("draft.save", rejected("LIMIT_DAILY_BYTES"))
+                .answer("field.read", NOT_ADOPTED)
+                .fault("createRecord", UNANSWERED, 2, "draft.commit")
+                .fault("retrieveRecord", UNANSWERED, 2, "draft.commit");
+            const field = makeField(on);
+            void field.controller.load(input(outside()));
+            await on.clock.settle();
+            expect(requestsOf(on)).toEqual(STORING);
+
+            field.controller.change({ markdown: "**Hallo** neue *Welt*" });
+            await on.clock.advance(LONGEST_REQUEST + 1000);
+
+            expect(requestsOf(on)).toEqual([...STORING, "field.read", "draft.save"]);
+            expect(field.controller.snapshot.hints).toEqual([
+                NOT_STORED_YET,
+                { kind: "notStored", reaction: "later", code: "LIMIT_DAILY_BYTES" },
+            ]);
+        });
+
+        it("does not commit it when the form is saved later: the next change of the user stores the field", async () => {
+            const on = bench();
+            answerStale(on);
+            on.api.answer("draft.commit", rejected("COMMIT_DENIED")).answer("field.read", FIELD_STALE);
+            const field = await loadedField(on, outside());
+            const mark = on.api.calls.length;
+
+            await field.controller.saved({ recordId: RECORD, columnText: OUTSIDE_TEXT });
+            await on.clock.settle();
+            expect(kindsSince(on, mark)).toEqual([]);
+            expect(field.controller.snapshot.hints).toEqual([NOT_STORED_YET]);
+
+            expect(await changeAndWait(on, field, "**Hallo** neue *Welt*")).toEqual(["draft.save", "draft.commit"]);
+        });
+    });
+
+    describe("two users who load the field at the same time", () => {
+        /** The second user, in a browser of their own. */
+        function secondUser(on: Bench): FieldUnderTest {
+            return makeField(on, { page: createPageMemory(), userId: OTHER_USER });
+        }
+
+        /** Both read the stale version before either stores; the first one's commit goes through, the second one's is refused. */
+        async function bothLoad(on: Bench, thenRead: FakeAnswer): Promise<readonly [FieldUnderTest, FieldUnderTest]> {
+            answerStale(on);
+            on.api
+                .answer("field.read", FIELD_STALE)
+                .answer("draft.commit", committed(6))
+                .answer("draft.commit", rejected("VERSION_CONFLICT"))
+                .answer("field.read", thenRead);
+            const first = makeField(on);
+            const second = secondUser(on);
+            const loading = [first.controller.load(input(outside())), second.controller.load(input(outside()))];
+            await Promise.all(loading);
+            await on.clock.settle();
+            return [first, second];
+        }
+
+        it("neither is told anything, and both go on from the version that was made", async () => {
+            const on = bench();
+
+            const [first, second] = await bothLoad(on, FIELD_CARRIED);
+
+            expect(on.api.sent("draft.save")).toHaveLength(2);
+            expect(on.api.sent("draft.commit")).toHaveLength(2);
+            for (const field of [first, second]) {
+                expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: CARRIED, revision: 1 });
+                expect(field.controller.snapshot.hints).toEqual([{ ...NOT_STORED_YET, stored: true }]);
+                expect(toldAbout(field)).toEqual([]);
+            }
+            await changeAndWait(on, second, "**Hallo** neue *Welt*");
+            expect(on.api.sent("draft.save")[2]).toMatchObject({ [COLUMN.sequence]: 2, [COLUMN.version]: 6 });
+        });
+
+        it("a version that differs is shown as loading would have shown it, without a word", async () => {
+            const on = bench();
+            const other = "Hallo **neue** Welt";
+
+            const [, second] = await bothLoad(on, withMarkdown(FIELD_CARRIED, other));
+
+            expect(second.controller.snapshot).toMatchObject({
+                state: "formatted",
+                markdown: other,
+                plainText: OUTSIDE_TEXT,
+                revision: 2,
+                hints: [],
+            });
+            expect(toldAbout(second)).toEqual([]);
+            const mark = on.api.calls.length;
+            second.controller.leave();
+            await on.clock.advance(HOUR);
+            expect(kindsSince(on, mark)).toEqual([]);
+            await changeAndWait(on, second, "**Hallo** neue *Welt*");
+            expect(on.api.sent("draft.save")[2]).toMatchObject({ [COLUMN.sequence]: 2, [COLUMN.version]: 6 });
         });
     });
 

@@ -41,7 +41,8 @@ export const CODE_LIMIT_REQUESTS = "LIMIT_REQUESTS";
  * What the plug-in makes of a request.
  *
  * `done`:      the row gets the status `done`. `result` goes into
- *              `ayonto_result`, `outputColumns` into their columns.
+ *              `ayonto_result`, `outputColumns` into their columns; one that
+ *              is null stays empty.
  * `rejected`:  the row gets the status `rejected` and the code. `result` is
  *              stored only where the contract has one for a rejection.
  * `exception`: the call fails with the code, and there is no row.
@@ -50,7 +51,7 @@ export interface FakeAnswer {
     readonly outcome: "done" | "rejected" | "exception";
     readonly code?: string;
     readonly result?: JsonObject;
-    readonly outputColumns?: Readonly<Record<string, string>>;
+    readonly outputColumns?: Readonly<Record<string, string | null>>;
 }
 
 /** What a request looks like to the one who answers it. */
@@ -235,6 +236,12 @@ export class FakeTextWebApi implements TextWebApi {
         return this;
     }
 
+    /** Ends what `faultAlways` began for this kind: its calls go through again. */
+    stopFaulting(kind: string): this {
+        this.standingFaults.delete(kind);
+        return this;
+    }
+
     /** Puts a row into the table as it is: one of another user, or one that is no request. */
     putRow(row: FakeRow): this {
         this.rows.set(row.id, row);
@@ -383,7 +390,11 @@ export class FakeTextWebApi implements TextWebApi {
             columns[COLUMN.requestStatus] = REQUEST_STATUS.done;
             if (!computed) {
                 columns[COLUMN.result] = JSON.stringify(answer.result ?? {});
-                Object.assign(columns, answer.outputColumns ?? {});
+                for (const [column, value] of Object.entries(answer.outputColumns ?? {})) {
+                    if (value !== null) {
+                        columns[column] = value;
+                    }
+                }
             }
         }
         this.rows.set(id, {
@@ -429,7 +440,7 @@ export class FakeTextWebApi implements TextWebApi {
                     columns[COLUMN.result] = JSON.stringify(answer.result ?? {});
                 }
                 for (const [column, value] of Object.entries(answer.outputColumns ?? {})) {
-                    if (wanted(column)) {
+                    if (wanted(column) && value !== null) {
                         columns[column] = value;
                     }
                 }

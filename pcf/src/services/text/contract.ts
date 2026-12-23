@@ -302,7 +302,7 @@ export const DEFAULT_CLASS = "default";
 
 /** What follows a request that has no result, by request kind. */
 export const AFTER_FAILED: Readonly<Record<RequestKind, Reaction>> = {
-    "settings.read": "pageOff",
+    "settings.read": "fieldOff",
     "field.read": "plainTextUntilReload",
     "draft.save": "keepAndSendWithNextChange",
     "draft.commit": "rereadOnce",
@@ -321,8 +321,8 @@ export const REACTION_OVERRIDES: readonly {
 }[] = [
     {
         request: "settings.read",
-        classes: ["fieldOff", "noDraft", "later", "rereadOnce", "resendOnce", "plainText", "default"],
-        reaction: "pageOff",
+        classes: ["noDraft", "later", "rereadOnce", "resendOnce", "plainText", "default"],
+        reaction: "fieldOff",
     },
     { request: "field.read", classes: ["later", "default"], reaction: "plainTextUntilReload" },
     {
@@ -334,6 +334,135 @@ export const REACTION_OVERRIDES: readonly {
 
 /** The reaction when a row comes back unprocessed: the plug-in is not active. */
 export const PLUGIN_INACTIVE_REACTION: Reaction = "pageOff";
+
+// --- after the field was read again (`client.reactions.afterReread`) ----------
+
+/** The request kinds after which the control reads the field once more. */
+export type RereadKind = "draft.commit" | "draft.bind";
+
+/**
+ * What a reading after a commit or a bind that did not go through can show.
+ * B is the version the draft of the session is based on, n its sequence
+ * number, and the Markdown of the session the one stored with the draft n.
+ *
+ * `current`:                the reading has a version that belongs to the plain text.
+ * `versionAboveBase`:       its version is greater than B.
+ * `versionIsBase`:          its version is B.
+ * `markdownIsTheSessions`:  its Markdown is the Markdown of the session.
+ * `markdownIsAnEarlierOwn`: its Markdown is that of an earlier draft of the
+ *                           session whose commit or bind ended without an answer.
+ * `draftSequenceIsOwn`:     it names the sequence number n.
+ * `draftSequenceIsOther`:   it names a sequence number, and not n.
+ * `oversize`:               the plain text of the column is too long.
+ */
+export type RereadCondition =
+    | "current"
+    | "versionAboveBase"
+    | "versionIsBase"
+    | "markdownIsTheSessions"
+    | "markdownIsAnEarlierOwn"
+    | "draftSequenceIsOwn"
+    | "draftSequenceIsOther"
+    | "oversize";
+
+/** The names of the rows: what the reading means. */
+export type RereadOutcome =
+    | "ownAdopted"
+    | "ownEarlier"
+    | "foreignVersion"
+    | "notAdopted"
+    | "noOwnDraft"
+    | "bound"
+    | "notBound"
+    | "oversize"
+    | "otherState";
+
+export interface RereadRow {
+    readonly name: RereadOutcome;
+    /** All of these hold. A row without conditions always fits. */
+    readonly when: readonly RereadCondition[];
+    /** What becomes of the Markdown of the session. */
+    readonly markdown: "kept" | "replaced" | "givenUp";
+    readonly then: "continue" | "saveAgain" | "showReadVersion" | "sendOnceMore" | "saveWithNextChange" | "asWhenLoaded";
+    readonly hint: "none" | "changedByOther" | "notSaved";
+}
+
+const REREAD_OWN_ADOPTED: RereadRow = {
+    name: "ownAdopted",
+    when: ["current", "versionAboveBase", "markdownIsTheSessions"],
+    markdown: "kept",
+    then: "continue",
+    hint: "none",
+};
+const REREAD_OWN_EARLIER: RereadRow = {
+    name: "ownEarlier",
+    when: ["current", "versionAboveBase", "markdownIsAnEarlierOwn"],
+    markdown: "kept",
+    then: "saveAgain",
+    hint: "none",
+};
+const REREAD_FOREIGN_VERSION: RereadRow = {
+    name: "foreignVersion",
+    when: ["current", "versionAboveBase"],
+    markdown: "replaced",
+    then: "showReadVersion",
+    hint: "changedByOther",
+};
+const REREAD_OVERSIZE: RereadRow = {
+    name: "oversize",
+    when: ["oversize"],
+    markdown: "givenUp",
+    then: "asWhenLoaded",
+    hint: "none",
+};
+/** The row every table ends with: whatever no row before it names. */
+export const REREAD_OTHER_STATE: RereadRow = {
+    name: "otherState",
+    when: [],
+    markdown: "kept",
+    then: "saveWithNextChange",
+    hint: "notSaved",
+};
+
+/**
+ * What holds after the field was read again, by the request kind that was not
+ * done. The first row that fits decides.
+ */
+export const AFTER_REREAD: Readonly<Record<RereadKind, readonly RereadRow[]>> = {
+    "draft.commit": [
+        REREAD_OWN_ADOPTED,
+        REREAD_OWN_EARLIER,
+        REREAD_FOREIGN_VERSION,
+        {
+            name: "notAdopted",
+            when: ["current", "versionIsBase", "draftSequenceIsOwn"],
+            markdown: "kept",
+            then: "sendOnceMore",
+            hint: "none",
+        },
+        { name: "noOwnDraft", when: ["current", "versionIsBase"], markdown: "kept", then: "saveWithNextChange", hint: "notSaved" },
+        REREAD_OVERSIZE,
+        REREAD_OTHER_STATE,
+    ],
+    "draft.bind": [
+        REREAD_OWN_ADOPTED,
+        REREAD_OWN_EARLIER,
+        REREAD_FOREIGN_VERSION,
+        { name: "bound", when: ["draftSequenceIsOwn"], markdown: "kept", then: "saveWithNextChange", hint: "notSaved" },
+        { name: "notBound", when: ["draftSequenceIsOther"], markdown: "kept", then: "sendOnceMore", hint: "none" },
+        REREAD_OVERSIZE,
+        REREAD_OTHER_STATE,
+    ],
+};
+
+/**
+ * The classes that go on applying to the reading itself and to the request
+ * that is sent once more (`classesThatApply`). The retry is the transport's.
+ */
+export const REREAD_CLASSES: readonly Reaction[] = ["fieldOff", "pageOff", "retryOnce"];
+
+/** What every other code means there, and a reading or a second request without a result. */
+export const REREAD_FAILED_REACTION: Reaction = "keepAndHint";
 
 /** The code whose rejection carries the stored sequence number in its result. */
 export const CODE_DRAFT_OUTDATED = "DRAFT_OUTDATED";

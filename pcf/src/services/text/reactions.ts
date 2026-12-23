@@ -9,14 +9,19 @@
  */
 import {
     AFTER_FAILED,
+    AFTER_REREAD,
     DEFAULT_CLASS,
     DEFAULT_REACTION,
     PLUGIN_INACTIVE_REACTION,
     REACTION_CLASSES,
     REACTION_OVERRIDES,
+    REREAD_CLASSES,
+    REREAD_FAILED_REACTION,
+    REREAD_OTHER_STATE,
 } from "./contract";
-import type { Reaction, RequestKind } from "./contract";
+import type { Reaction, RequestKind, RereadCondition, RereadKind, RereadRow } from "./contract";
 import type { PageOffCause } from "./pageMemory";
+import type { FieldReading } from "./requests";
 import type { RequestOutcome } from "./transport";
 
 /** What an outcome that turns the page off says about why. */
@@ -58,4 +63,90 @@ export function reactionTo(kind: RequestKind, outcome: RequestOutcome): Reaction
         case "failed":
             return reactionToFailure(kind);
     }
+}
+
+// --- after the field was read again -------------------------------------------
+
+/**
+ * True when a request ended without an answer of the plug-in, so that nobody
+ * knows whether it took effect: it failed, or it still ended with a code of
+ * the class the transport retries, which counts as failed.
+ */
+export function hadNoAnswer(outcome: RequestOutcome): boolean {
+    if (outcome.kind === "failed") {
+        return true;
+    }
+    return (
+        outcome.kind === "rejected" &&
+        REACTION_CLASSES.some((candidate) => candidate.name === "retryOnce" && candidate.codes.includes(outcome.code))
+    );
+}
+
+/**
+ * The reaction to the reading after a commit or a bind that did not go
+ * through, and to the one request that may be sent once more after it. Only
+ * "field off" and "page off" go on applying there; every other code, and a
+ * request without a result, leaves the Markdown of the session as it is.
+ */
+export function reactionAfterReread(outcome: RequestOutcome): Reaction | null {
+    switch (outcome.kind) {
+        case "done":
+        case "cancelled":
+            return null;
+        case "pluginInactive":
+            return PLUGIN_INACTIVE_REACTION;
+        case "failed":
+            return REREAD_FAILED_REACTION;
+        case "rejected": {
+            const named = REACTION_CLASSES.find((candidate) => candidate.codes.includes(outcome.code))?.name;
+            // The one retry was the transport's: a code of that class that still arrives has no result either.
+            return named !== undefined && named !== "retryOnce" && REREAD_CLASSES.includes(named)
+                ? named
+                : REREAD_FAILED_REACTION;
+        }
+    }
+}
+
+/** What the session knows about the draft whose commit or bind was not done. */
+export interface RereadFacts {
+    /** The request kind that was not done. */
+    readonly after: RereadKind;
+    /** B: the version the draft is based on; 0 when it is based on none. */
+    readonly baseVersion: number;
+    /** n: the sequence number of the draft. */
+    readonly sequence: number;
+    /** The Markdown that was stored with the draft n. */
+    readonly markdown: string;
+    /** The Markdown of earlier drafts whose commit or bind ended without an answer. */
+    readonly unknownOutcome: readonly string[];
+}
+
+function holds(condition: RereadCondition, facts: RereadFacts, reading: FieldReading): boolean {
+    const versioned = reading.state === "version";
+    const counted = reading.state === "version" || reading.state === "none";
+    switch (condition) {
+        case "current":
+            return versioned && !reading.stale;
+        case "versionAboveBase":
+            return counted && reading.baseVersion > facts.baseVersion;
+        case "versionIsBase":
+            return counted && reading.baseVersion === facts.baseVersion;
+        case "markdownIsTheSessions":
+            return versioned && reading.markdown === facts.markdown;
+        case "markdownIsAnEarlierOwn":
+            return versioned && facts.unknownOutcome.includes(reading.markdown);
+        case "draftSequenceIsOwn":
+            return counted && reading.draftSequence === facts.sequence;
+        case "draftSequenceIsOther":
+            return counted && reading.draftSequence !== facts.sequence;
+        case "oversize":
+            return reading.state === "oversize";
+    }
+}
+
+/** The row of the contract's table that the reading falls under: the first one that fits. */
+export function rereadRowFor(facts: RereadFacts, reading: FieldReading): RereadRow {
+    const found = AFTER_REREAD[facts.after].find((row) => row.when.every((condition) => holds(condition, facts, reading)));
+    // Each table ends with this row, which has no conditions: one is always found.
+    return found ?? REREAD_OTHER_STATE;
 }

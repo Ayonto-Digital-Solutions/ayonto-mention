@@ -523,7 +523,8 @@ describe("making the draft the valid version", () => {
             expect(field.controller.snapshot).toMatchObject({
                 state: "formatted",
                 markdown: EDITED,
-                hints: [{ kind: "notStored", reaction: "rereadOnce", code: "VERSION_CONFLICT" }],
+                // What is said is that the reading failed. The code of the commit decided to read, no more.
+                hints: [{ kind: "notStored", reaction: "keepAndHint", code: null }],
             });
             expect(on.api.sent("draft.commit")).toHaveLength(1);
             expect(new Set(on.api.sent("field.read").map((row) => row[COLUMN.id])).size).toBe(2);
@@ -540,10 +541,7 @@ describe("making the draft the valid version", () => {
             expect(field.controller.snapshot).toMatchObject({
                 state: "unavailable",
                 markdown: null,
-                hints: [
-                    { kind: "notStored", reaction: "rereadOnce", code: "COMMIT_DENIED" },
-                    { kind: "unavailable", scope: "field", code: "COLUMN_NOT_ENABLED" },
-                ],
+                hints: [{ kind: "unavailable", scope: "field", code: "COLUMN_NOT_ENABLED" }],
             });
         });
     });

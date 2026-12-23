@@ -29,10 +29,30 @@ export interface ContractRequestKind {
     }[];
 }
 
+/** A row of the table that says what holds after the field was read again. */
+export interface ContractRereadRow {
+    readonly name: string;
+    readonly when: readonly string[];
+    readonly markdown: string;
+    readonly then: string;
+    readonly hint: string;
+}
+
 export interface ContractReactions {
     readonly failedMeans: string;
     readonly effectAfterFailed: string;
-    readonly markdownOfSession: string;
+    readonly markdownOfSession: { readonly rule: string; readonly replacedOnlyBy: string };
+    readonly kinds: readonly string[];
+    readonly notSentInM1: readonly string[];
+    readonly lasts: Readonly<Record<string, string>>;
+    readonly afterReread: {
+        readonly "draft.commit": readonly ContractRereadRow[];
+        readonly "draft.bind": readonly ContractRereadRow[];
+        readonly onceMore: { readonly times: number; readonly thenReread: boolean; readonly ifItFails: string };
+        readonly rereadFailed: string;
+        readonly classesThatApply: readonly string[];
+        readonly automaticMerge: string;
+    };
     readonly pageOff: readonly string[];
     readonly afterFailed: readonly { readonly request: string; readonly reaction: string }[];
     readonly classes: readonly { readonly name: string; readonly codes: readonly string[] }[];
@@ -75,9 +95,17 @@ export interface Contract {
             readonly keptIn: string;
             readonly startsWhen: readonly string[];
             readonly interval: string;
-            readonly needsEnabledColumn: string;
+            readonly needsEnabledColumn: boolean;
         };
         readonly overdue: string;
+        readonly storeOnLoad: {
+            readonly requests: readonly string[];
+            readonly when: readonly string[];
+            readonly coreOutcomes: { readonly stored: readonly string[]; readonly neverWithoutUserChange: readonly string[] };
+            readonly atMost: string;
+            readonly otherwise: string;
+            readonly staleLimit: string;
+        };
         readonly reactions: ContractReactions;
     };
     readonly fakes: {
@@ -87,6 +115,14 @@ export interface Contract {
             readonly name: string;
             readonly webApi: string;
         }[];
+        readonly scenarioFormat: {
+            /** Columns of the request row a scenario may set itself, to show a row that breaks the protocol. */
+            readonly requestMayOverride: readonly string[];
+            readonly outcomes: readonly string[];
+            readonly transports: readonly string[];
+            /** The code each fault of the plug-in ends a request with. */
+            readonly faults: Readonly<Record<string, string>>;
+        };
     };
     readonly resultStep: { readonly answersIf: readonly string[] };
     readonly plainText: { readonly rulesVersion: number; readonly maxLength: string };
@@ -121,7 +157,15 @@ export function choiceValue(choice: string, name: string): number {
     return found.value;
 }
 
-export type ScenarioTransport = "answerLost" | "unanswered" | "pluginInactive";
+export type ScenarioTransport = "answerLost" | "unanswered" | "pluginInactive" | "retryFails";
+
+/** What a session knows when it reads the field again: the request that was not done, and its draft. */
+export interface ScenarioSession {
+    readonly after: string;
+    readonly baseVersion: number;
+    readonly sequence: number;
+    readonly markdown: string;
+}
 
 export interface Scenario {
     readonly id: string;
@@ -129,20 +173,31 @@ export interface Scenario {
     readonly runs: readonly string[];
     readonly now: string;
     readonly transport?: ScenarioTransport;
+    /** Something that goes wrong inside the plug-in; `fakes.scenarioFormat.faults` names the code it ends with. */
+    readonly fault?: string;
+    /** The id of a scenario that ran before this one on the same page. */
+    readonly follows?: string;
+    /** With it the request is the reading after a commit or a bind that was not done. */
+    readonly session?: ScenarioSession;
     readonly caller: { readonly userId: string };
     readonly request: { readonly kind: string; readonly columns: Readonly<Record<string, unknown>> };
     readonly expect: {
-        readonly outcome: "done" | "rejected" | "exception" | "failed";
+        readonly outcome: "done" | "rejected" | "exception" | "failed" | "notSent";
         readonly code: string | null;
         readonly result: Readonly<Record<string, unknown>> | null;
-        readonly outputColumns: Readonly<Record<string, string>>;
+        /** The columns of the answer; null for one that is empty. */
+        readonly outputColumns: Readonly<Record<string, string | null>>;
         readonly reaction: string | null;
+        /** The row of the table the reading falls under; null when there is no reading. Only with `session`. */
+        readonly afterReread?: string | null;
     };
 }
 
 interface ScenarioFile {
     readonly contract: string;
     readonly schemaVersion: number;
+    /** What the scenarios do not show, and why. */
+    readonly leftOut: readonly { readonly item: string; readonly reason: string }[];
     readonly scenarios: readonly Scenario[];
 }
 
@@ -160,11 +215,19 @@ export const webApiScenarios: readonly Scenario[] = scenarios.filter((scenario) 
 );
 
 /**
- * The columns of a scenario's request as they go into the row: `ayonto_data`
+ * The columns of a scenario's request as the control sends them: `ayonto_data`
  * stands in the file as an object and is written without white space.
+ *
+ * A scenario may set a column of the request row itself, to show what the
+ * plug-in makes of a row that breaks the protocol. The control sets these
+ * columns alone and never sends such a row; what the scenario still tells it
+ * is what follows the answer. So they are left out here.
  */
 export function requestColumns(scenario: Scenario): Record<string, unknown> {
     const columns: Record<string, unknown> = { ...scenario.request.columns };
+    for (const column of contract.fakes.scenarioFormat.requestMayOverride) {
+        delete columns[column];
+    }
     const data = columns.ayonto_data;
     if (typeof data === "object" && data !== null) {
         columns.ayonto_data = JSON.stringify(data);
@@ -172,10 +235,28 @@ export function requestColumns(scenario: Scenario): Record<string, unknown> {
     return columns;
 }
 
+/** The scenario with this id. Fails when the file has none. */
+export function scenarioById(id: string): Scenario {
+    const found = scenarios.find((scenario) => scenario.id === id);
+    if (found === undefined) {
+        throw new Error(`the file has no scenario with the id ${id}`);
+    }
+    return found;
+}
+
+/** The code the fault of a scenario ends its request with, as the contract names it. */
+export function faultCode(scenario: Scenario): string {
+    const code = scenario.fault === undefined ? undefined : contract.fakes.scenarioFormat.faults[scenario.fault];
+    if (code === undefined) {
+        throw new Error(`the scenario ${scenario.id} names no fault the contract knows`);
+    }
+    return code;
+}
+
 /** What the plug-in answers in a scenario, in the fake's terms. */
 export function answerOf(scenario: Scenario): FakeAnswer {
     const { outcome, code, result, outputColumns } = scenario.expect;
-    if (outcome === "failed") {
+    if (outcome === "failed" || outcome === "notSent") {
         throw new Error(`the scenario ${scenario.id} has no answer of the plug-in: nothing arrives`);
     }
     return {
@@ -189,11 +270,18 @@ export function answerOf(scenario: Scenario): FakeAnswer {
 /**
  * The first scenario of a kind that fits, for tests that need an answer the
  * plug-in really gives. Chosen by what it says, never by its name, and a test
- * that finds none fails instead of passing on nothing.
+ * that finds none fails instead of passing on nothing. Only a scenario that
+ * stands alone is taken: one request, sent as it is and answered.
  */
 export function scenarioWhere(kind: string, fits: (scenario: Scenario) => boolean): Scenario {
     const found = webApiScenarios.find(
-        (scenario) => scenario.request.kind === kind && scenario.transport === undefined && fits(scenario)
+        (scenario) =>
+            scenario.request.kind === kind &&
+            scenario.transport === undefined &&
+            scenario.fault === undefined &&
+            scenario.follows === undefined &&
+            scenario.session === undefined &&
+            fits(scenario)
     );
     if (found === undefined) {
         throw new Error(`no shared scenario of the kind ${kind} fits`);

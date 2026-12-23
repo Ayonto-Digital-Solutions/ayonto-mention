@@ -13,7 +13,8 @@ import type { Reaction } from "../services/text/contract";
  * `formatted`:      the field has Markdown and is edited with formatting.
  * `plainText`:      the field is edited as plain text until it is loaded
  *                   again; a hint says why.
- * `tooLong`:        the text is longer than a field with formatting may be.
+ * `tooLong`:        the text is longer than a field with formatting may be:
+ *                   the user's, or the column's as the plug-in sees it.
  *                   Nothing is stored for it. Once it is short enough it has
  *                   formatting again.
  * `readOnly`:       the user may not change the field. Nothing is stored. The
@@ -55,12 +56,18 @@ export type TextFieldState =
  *                  stays as it is. `reaction` is the contract's name for what
  *                  the control does about it, `code` the plug-in's reason;
  *                  both are null when the control held the Markdown back
- *                  itself.
+ *                  itself. While the user has not changed the field since it
+ *                  was read it is held back: the only draft there can be is
+ *                  the one loading stores without being asked, and `stored`
+ *                  of `outsideChange` says what there is to say. It is given
+ *                  with their first change.
  * `unavailable`:   the tool does not answer, for this field or for the page.
- * `otherVersion`:  somebody else stored a newer version; it replaced the
- *                  Markdown of this session. Not given yet: it follows with
- *                  the contract's block on the reading after a commit that
- *                  was refused.
+ * `otherVersion`:  somebody else stored a newer version, and it replaced the
+ *                  formatting of this session: the snapshot has a new
+ *                  `revision`. The text is still the user's: what they typed
+ *                  since their last draft was carried into that version. The
+ *                  hint stays until the Markdown of the session has become
+ *                  the valid version, or the field is loaded again.
  * `error`:         something failed that should not have. The field is plain
  *                  text until it is loaded again.
  */

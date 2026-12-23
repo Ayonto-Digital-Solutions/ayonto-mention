@@ -1,6 +1,7 @@
 import { MAX_TEXT_LENGTH, PLAIN_TEXT_RULES_VERSION } from "../../src/domain/plainText";
 import {
     AFTER_FAILED,
+    AFTER_REREAD,
     ANSWER_COLUMNS,
     CLEANUP_STATE_RUNNING,
     CLIENT_COLUMNS,
@@ -18,6 +19,8 @@ import {
     REQUEST_KEY_PLACEHOLDER,
     REQUEST_KINDS,
     REQUEST_STATUS,
+    REREAD_CLASSES,
+    REREAD_FAILED_REACTION,
     RETRY_AFTER,
     RETRY_CODES,
     ROW_KIND_REQUEST,
@@ -26,7 +29,7 @@ import {
     TEXT_TABLE,
     UNKNOWN_FIELD_STATE_COUNTS_AS,
 } from "../../src/services/text/contract";
-import type { RequestKind } from "../../src/services/text/contract";
+import type { RequestKind, RereadKind } from "../../src/services/text/contract";
 import {
     CODE_LIMIT_REQUESTS,
     CODE_PROTOCOL_DELETE,
@@ -36,7 +39,43 @@ import {
     OPEN_REQUESTS_PER_USER,
     REQUEST_TTL_MINUTES,
 } from "../../src/services/text/fake/fakeTextWebApi";
-import { choiceValue, contract, contractKind, limit, scenarios } from "./support/contractFiles";
+import { choiceValue, contract, contractKind, limit, scenarioFile, scenarios } from "./support/contractFiles";
+import type { ContractRereadRow } from "./support/contractFiles";
+
+/**
+ * Where the order for this package runs ahead of the file. The table that
+ * says what holds after the field was read again was decided on in three
+ * points that the file takes over with its next state; until then the control
+ * follows the decision. Each point is made on the rows of the file here, so
+ * that everything else in them is still held against the file.
+ *
+ * 1. Whether a newer version is the session's own is told by its Markdown
+ *    alone, whoever stored it.
+ * 2. A newer version whose Markdown is that of an earlier draft of the session
+ *    whose commit ended without an answer is the session's own as well.
+ * 3. A reading that says the column is too long has a row of its own.
+ */
+function aheadOfTheFile(rows: readonly ContractRereadRow[]): ContractRereadRow[] {
+    const ahead: ContractRereadRow[] = [];
+    for (const row of rows) {
+        if (row.name === "ownAdopted") {
+            ahead.push({ ...row, when: row.when.filter((condition) => condition !== "actorIsCaller") });
+            ahead.push({
+                name: "ownEarlier",
+                when: ["current", "versionAboveBase", "markdownIsAnEarlierOwn"],
+                markdown: "kept",
+                then: "saveAgain",
+                hint: "none",
+            });
+        } else if (row.name === "otherState") {
+            ahead.push({ name: "oversize", when: ["oversize"], markdown: "givenUp", then: "asWhenLoaded", hint: "none" });
+            ahead.push(row);
+        } else {
+            ahead.push(row);
+        }
+    }
+    return ahead;
+}
 
 /**
  * The contract does not go into the bundle, so every value the control takes
@@ -171,7 +210,48 @@ describe("the constants of the control against contract.json", () => {
 
         expect(Object.entries(AFTER_FAILED)).toEqual(mine.map((row) => [row.request, row.reaction]));
         // The one row the control has no use for belongs to the administration page.
-        expect(rows.filter((row) => !mine.includes(row)).map((row) => row.request)).toEqual(["settings.save"]);
+        expect(rows.filter((row) => !mine.includes(row)).map((row) => row.request)).toEqual(
+            contract.client.reactions.notSentInM1
+        );
+    });
+
+    it("the request kinds the reactions are stated for are the ones the control sends", () => {
+        expect(contract.client.reactions.kinds).toEqual(SENT_REQUEST_KINDS);
+        expect(contract.client.reactions.notSentInM1).toEqual(["settings.save"]);
+    });
+
+    describe.each(Object.keys(AFTER_REREAD) as RereadKind[])("what holds after the field was read again, after %s", (kind) => {
+        const theirs = contract.client.reactions.afterReread[kind];
+
+        it("is the table of the file, row by row and in its order, with the three points decided ahead of it", () => {
+            expect(AFTER_REREAD[kind]).toEqual(aheadOfTheFile(theirs));
+        });
+
+        it("still differs from the file in these three points only: once the file has them, its names are taken", () => {
+            const names = theirs.map((row) => row.name);
+
+            expect(theirs.find((row) => row.name === "ownAdopted")?.when).toContain("actorIsCaller");
+            expect(names).not.toContain("ownEarlier");
+            expect(names).not.toContain("oversize");
+            expect(theirs.flatMap((row) => row.when)).not.toContain("markdownIsAnEarlierOwn");
+        });
+
+        it("ends with a row that always fits", () => {
+            expect(AFTER_REREAD[kind][AFTER_REREAD[kind].length - 1]?.when).toEqual([]);
+        });
+    });
+
+    it("the rules for the reading itself and for the one request after it", () => {
+        const { afterReread } = contract.client.reactions;
+
+        expect(Object.keys(AFTER_REREAD)).toEqual(Object.keys(afterReread).filter((key) => key.includes(".")));
+        expect(afterReread.onceMore).toEqual({ times: 1, thenReread: false, ifItFails: REREAD_FAILED_REACTION });
+        expect(afterReread.rereadFailed).toBe(REREAD_FAILED_REACTION);
+        expect(afterReread.classesThatApply).toEqual(REREAD_CLASSES);
+        expect(afterReread.automaticMerge).toBe("notInM1");
+        for (const name of REREAD_CLASSES) {
+            expect(REACTION_CLASSES.map((entry) => entry.name)).toContain(name);
+        }
     });
 
     it("the request kinds that answer some classes with a reaction of their own", () => {
@@ -198,12 +278,47 @@ describe("the constants of the control against contract.json", () => {
             keptIn: "module",
             startsWhen: ["due", "intervalPassed"],
             interval: "cleanupIntervalMinutes",
-            needsEnabledColumn: "false",
+            needsEnabledColumn: false,
         });
         expect(client.reactions.failedMeans).toBe("thisRequestOnly");
         expect(client.reactions.effectAfterFailed).toBe("unknown");
-        expect(client.reactions.markdownOfSession).toBe("kept");
+        expect(client.reactions.markdownOfSession).toEqual({ rule: "kept", replacedOnlyBy: "foreignVersion" });
         expect(client.reactions.laterAfter).toBe("retryLaterSeconds");
+        expect(client.reactions.lasts).toEqual({
+            pageOff: "untilPageReload",
+            fieldOff: "untilFormReload",
+            noDraft: "untilFormReload",
+        });
+    });
+
+    it("when loading stores a change from outside unasked", () => {
+        // The control asks one thing more than the file names so far: that the user has no draft
+        // of their own for the field, which this one would replace (`textFieldOutsideStore.test.ts`).
+        expect(contract.client.storeOnLoad).toEqual({
+            requests: ["draft.save", "draft.commit"],
+            when: [
+                "staleWithMarkdown",
+                "carriedOrPartly",
+                "columnNeedsNoRewrite",
+                "resultHashIsColumnHash",
+                "fieldWritable",
+                "settingsEnabled",
+            ],
+            coreOutcomes: { stored: ["carried", "partly"], neverWithoutUserChange: ["replaced", "unchanged"] },
+            atMost: "oncePerLoadAndField",
+            otherwise: "versionStaysStale",
+            staleLimit: "staleVersionDays",
+        });
+    });
+
+    it("what the file of the scenarios leaves out is nothing the control would have to show", () => {
+        const items = scenarioFile.leftOut.map((entry) => entry.item);
+
+        // A request kind the control does not send, and codes no request ends with.
+        expect(items).toEqual(["afterFailed settings.save", "code PROTOCOL_WRITE", "code PROTOCOL_DELETE", "code PROTOCOL_RESTORE"]);
+        for (const entry of scenarioFile.leftOut) {
+            expect(entry.reason.length).toBeGreaterThan(0);
+        }
     });
 
     it("the code whose rejection reports the stored sequence number", () => {

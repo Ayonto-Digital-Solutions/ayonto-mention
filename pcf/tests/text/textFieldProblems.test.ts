@@ -6,6 +6,7 @@ import {
     STORED_TEXT,
     UNANSWERED,
     answerAsUsual,
+    exception,
     input,
     loadedField,
     makeField,
@@ -257,10 +258,62 @@ describe("what a field does when the tool does not do what was asked", () => {
             await changeAndWait(on, field, EDITED);
 
             await field.controller.opened(input());
+            // What was read is stored: there is nothing to say yet.
+            expect(field.controller.snapshot.hints).toEqual([]);
             expect(await changeAndWait(on, field, "*zwei*")).toEqual([]);
+            // Now there is something that will not be stored.
+            expect(field.controller.snapshot.hints).toEqual([
+                { kind: "notStored", reaction: "noDraft", code: "HOST_NOT_WRITABLE" },
+            ]);
 
             await field.controller.load(input());
             expect(await changeAndWait(on, field, "*drei*")).toEqual(["draft.save"]);
+            expect(field.controller.snapshot.hints).toEqual([]);
+        });
+    });
+
+    describe("the settings of a second field on the form are not to be had", () => {
+        it.each([
+            ["nobody answers", [], null],
+            ["the plug-in fails twice", [exception("INTERNAL"), exception("INTERNAL")], null],
+            ["they are refused", [exception("PROTOCOL_CALLER")], "PROTOCOL_CALLER"],
+            ["the user may not read the column", [rejected("HOST_NOT_READABLE")], "HOST_NOT_READABLE"],
+        ] as const)("when %s, that field is off until the form is loaded again, and the first one goes on", async (_how, answers, code) => {
+            const on = bench();
+            const first = await loadedField(on);
+            await changeAndWait(on, first, EDITED);
+            const shown = first.controller.snapshot;
+            answers.forEach((answer) => on.api.answer("settings.read", answer));
+            if (answers.length === 0) {
+                on.api.faultAlways("settings.read", UNANSWERED);
+            }
+            const second = makeField(on);
+            void second.controller.load(input({ sourceField: "name" }));
+            await on.clock.settle();
+
+            // The first field works while the other one still waits.
+            expect(await changeAndWait(on, first, "*zwei*")).toEqual(["draft.save"]);
+            await on.clock.advance(LONGEST_REQUEST + 1000);
+
+            expect(on.page.off).toBeNull();
+            expect(second.controller.snapshot).toMatchObject({
+                state: "unavailable",
+                markdown: null,
+                plainText: STORED_TEXT,
+                hints: [{ kind: "unavailable", scope: "field", code }],
+            });
+            expect(first.controller.snapshot).toMatchObject({ state: "formatted", markdown: "*zwei*", revision: shown.revision, hints: [] });
+            expect(await changeAndWait(on, first, "*drei*")).toEqual(["draft.save"]);
+
+            // Read again in the same form it asks nothing; loaded anew it asks again.
+            on.api.stopFaulting("settings.read");
+            const mark = on.api.calls.length;
+            await second.controller.opened(input({ sourceField: "name" }));
+            expect(await changeAndWait(on, second, "*x*")).toEqual([]);
+            expect(kindsSince(on, mark)).toEqual([]);
+            await second.controller.load(input({ sourceField: "name" }));
+            expect(kindsSince(on, mark)).toEqual(["settings.read", "field.read"]);
+            expect(second.controller.snapshot.state).toBe("formatted");
         });
     });
 
