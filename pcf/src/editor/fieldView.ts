@@ -15,8 +15,9 @@ import type { EditorContent } from "./content";
  * `incomplete`:      the form does not say which record, table or column the
  *                    field belongs to, so its formatting cannot be kept.
  * `unavailable`:     formatting cannot be had for this field at the moment.
- * `other-version`:   somebody else saved the field meanwhile, and the
- *                    formatting shown is theirs.
+ * `other-version`:   a newer version was saved meanwhile, by somebody else or
+ *                    in another window of the same user, and the formatting
+ *                    shown is that one's. The text can be, too.
  * `outside-partly`:  the text was changed outside the field, and some of its
  *                    formatting did not outlast that.
  * `outside-replaced`: the same, and none of it did.

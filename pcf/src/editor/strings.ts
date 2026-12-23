@@ -58,7 +58,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         incomplete: "This field is not set up completely. The text is saved as usual, without formatting.",
         unavailable: "Formatting is not available at the moment. The text is saved as usual.",
         "other-version":
-            "Someone else saved a newer version. The text entered here is kept; the formatting comes from the newer version.",
+            "A newer version has been saved in the meantime. The field shows its formatting; the formatting applied here was not kept.",
         "outside-partly": "The text was changed outside this field. Some of its formatting was lost.",
         "outside-replaced": "The text was changed outside this field. Its formatting could not be kept.",
         "not-stored": "The formatting is not saved yet. The text is not affected.",
