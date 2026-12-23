@@ -97,13 +97,14 @@ describe("the order of what the editor reports", () => {
             await on.clock.advance(1000);
             await opened;
 
-            expect(kindsSince(on, mark)).toEqual(["draft.save", "draft.save", "field.read"]);
+            // The draft that belongs to the text the form saved is committed before the newer one replaces it.
+            expect(kindsSince(on, mark)).toEqual(["draft.save", "draft.commit", "draft.save", "field.read"]);
             expect(drafts(on)).toEqual([
                 [1, EDITED],
                 [2, "*später*"],
             ]);
-            // The draft the form's save was for is not the newest any more: it is not committed.
-            expect(on.api.sent("draft.commit")).toEqual([]);
+            expect(on.api.sent("draft.commit")).toMatchObject([{ [COLUMN.sequence]: 1, [COLUMN.version]: 5 }]);
+            expect(on.api.sent("draft.save")[1]).toMatchObject({ [COLUMN.version]: 6 });
         });
 
         it("stores a change as well that had not waited its moment when everything else was through", async () => {
@@ -172,7 +173,7 @@ describe("the order of what the editor reports", () => {
             expect(field.controller.snapshot.state).toBe("formatted");
         });
 
-        it("gives way to a form that is loaded anew: nothing that was begun for the old field is carried out", async () => {
+        it("gives way to a form that is loaded anew: the old field is not read, and what was saved is still sent for it", async () => {
             const on = bench();
             const field = await loadedField(on);
             const mark = on.api.calls.length;
@@ -184,8 +185,11 @@ describe("the order of what the editor reports", () => {
             await on.clock.settle();
             await Promise.all([opened, loaded]);
 
-            expect(kindsSince(on, mark)).toEqual(["settings.read", "field.read"]);
-            expect(on.api.sent("field.read")[1]).toMatchObject({ [COLUMN.sourceField]: "name" });
+            expect(kindsSince(on, mark).sort()).toEqual(["draft.commit", "draft.save", "field.read", "settings.read"]);
+            expect(on.api.sent("field.read").map((row) => row[COLUMN.sourceField])).toEqual(["description", "name"]);
+            for (const kind of ["draft.save", "draft.commit"]) {
+                expect(on.api.sent(kind)).toMatchObject([{ [COLUMN.sourceField]: "description", [COLUMN.sequence]: 1 }]);
+            }
             expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN });
         });
 
@@ -237,13 +241,18 @@ describe("the order of what the editor reports", () => {
             const mark = on.api.calls.length;
             const before = asked;
 
-            const opened = field.controller.opened(input());
+            const opened = field.controller.opened(input({ columnText: "Hallo neueste Welt" }));
             await on.clock.settle();
             await opened;
 
             expect(asked - before).toBeLessThan(5);
             expect(kindsSince(on, mark)).toEqual(["field.read"]);
-            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN, hints: [] });
+            // What the user made of it is stored nowhere else: it stays, and so does what is said about it.
+            expect(field.controller.snapshot).toMatchObject({
+                state: "formatted",
+                markdown: "**Hallo** neueste Welt",
+                hints: [{ kind: "notStored", reaction: "later", code: "LIMIT_DRAFTS" }],
+            });
         });
     });
 

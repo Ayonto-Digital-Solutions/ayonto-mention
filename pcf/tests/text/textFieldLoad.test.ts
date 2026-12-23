@@ -18,6 +18,7 @@ import {
     SETTINGS_NOT_ENABLED,
     STORED_MARKDOWN,
     STORED_TEXT,
+    UNANSWERED,
     afterDraftDelay,
     answerAsUsual,
     input,
@@ -65,6 +66,7 @@ describe("loading a field", () => {
             plainText: STORED_TEXT,
             rewriteColumn: false,
             revision: 0,
+            commitPending: false,
             hints: [],
         });
         await loading;
@@ -76,6 +78,7 @@ describe("loading a field", () => {
             plainText: STORED_TEXT,
             rewriteColumn: false,
             revision: 1,
+            commitPending: false,
             hints: [],
         });
         expect(field.snapshots.map((snapshot) => snapshot.state)).toEqual(["loading", "formatted"]);
@@ -533,17 +536,17 @@ describe("loading a field", () => {
     describe("ending the controller", () => {
         it("stops a request that is under way: its time limit is cleared and it is not sent again", async () => {
             const on = bench();
-            const field = await loadedField(on);
-            on.api.faultAlways("draft.save", { takesEffect: false, answer: "never" });
-            field.controller.change({ markdown: "*x*" });
-            await on.clock.advance(300);
+            on.api.faultAlways("field.read", UNANSWERED);
+            const field = makeField(on);
+            void field.controller.load(input());
+            await on.clock.settle();
             expect(on.clock.waiting).toBe(1);
 
             field.controller.dispose();
             expect(on.clock.waiting).toBe(0);
             await on.clock.advance(300_000);
 
-            expect(on.api.calls.filter((call) => call.kind === "draft.save").map((call) => call.call)).toEqual(["createRecord"]);
+            expect(on.api.calls.filter((call) => call.kind === "field.read").map((call) => call.call)).toEqual(["createRecord"]);
         });
 
         it("takes itself out of the memory of the page, which outlives it", async () => {
@@ -578,7 +581,7 @@ describe("loading a field", () => {
             expect(listening).toBe(0);
         });
 
-        it("stops the timer of a draft that was waiting, and sends nothing", async () => {
+        it("stops the timer of a draft that was waiting: it goes out at once, and only once", async () => {
             const on = bench();
             const field = await loadedField(on);
             field.controller.change({ markdown: "*x*" });
@@ -588,7 +591,7 @@ describe("loading a field", () => {
             expect(on.clock.waiting).toBe(0);
             await on.clock.advance(1000);
 
-            expect(on.api.sentKinds).toEqual(["settings.read", "field.read"]);
+            expect(on.api.sentKinds).toEqual(["settings.read", "field.read", "draft.save"]);
         });
 
         it("discards an answer that arrives afterwards, and tells the editor nothing more", async () => {

@@ -8,7 +8,7 @@
  * belongs — makes the whole result unusable. Such a request counts as one that
  * has no result, like an incomplete one.
  */
-import { PLAIN_TEXT_RULES_VERSION } from "../../domain/plainText";
+import { PLAIN_TEXT_RULES_VERSION, canonicalMarkdown } from "../../domain/plainText";
 import { CLEANUP_STATE_RUNNING, COLUMN, UNKNOWN_FIELD_STATE_COUNTS_AS } from "./contract";
 import type { JsonObject, RequestOutcome } from "./transport";
 import type { TextRow } from "./webApi";
@@ -37,6 +37,12 @@ function isCount(value: unknown): value is number {
     return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
+/** How a request ended, and its result once it was read; null when it was not done or has none that can be read. */
+export interface ReadOutcome<T> {
+    readonly outcome: RequestOutcome;
+    readonly value: T | null;
+}
+
 /**
  * Reads the outcome of a request into the control's terms. A request that was
  * done but whose result cannot be read ends as one without a result.
@@ -44,7 +50,7 @@ function isCount(value: unknown): value is number {
 export function readOutcome<T>(
     outcome: RequestOutcome,
     read: (done: Done) => T | null
-): { readonly outcome: RequestOutcome; readonly value: T | null } {
+): ReadOutcome<T> {
     if (outcome.kind !== "done") {
         return { outcome, value: null };
     }
@@ -152,7 +158,8 @@ export function readField(done: Done): FieldReading | null {
         return {
             state: "version",
             stale: state === "stale",
-            markdown: done.outputColumns[COLUMN.markdown] ?? "",
+            // A column can come back with "\r\n". In here it has the form drafts are sent in, so the two compare.
+            markdown: canonicalMarkdown(done.outputColumns[COLUMN.markdown] ?? ""),
             baseVersion: version,
             rulesVersion,
             actorUserId,

@@ -42,12 +42,12 @@ const controller = new TextFieldController({
 
 | Call | When | What it does |
 | --- | --- | --- |
-| `load(input)` | The form was loaded or shows another record. | Drops everything known about the field, asks for the settings, reads the field, brings the Markdown in line with the column. What was begun for the field before is not carried out. |
-| `opened(input)` | The same form read its data again. | Reads the field again. The settings, "field off" and "no draft" stay as they are. A change that is waiting is stored first, and what `saved` began is carried out first. |
+| `load(input)` | The form was loaded or shows another record. | Drops everything known about the field, asks for the settings, reads the field, brings the Markdown in line with the column. What the user changed and what the form saved is still sent for the field before, see "Leaving a field"; nothing else that was begun for it is carried out. |
+| `opened(input)` | The same form read its data again. | Reads the field again. The settings, "field off" and "no draft" stay as they are. A change that is waiting is stored first, and what `saved` began is carried out first. What the user made of the Markdown and is not the valid version yet stays, see "Reading a field again". |
 | `change({ markdown })` / `change({ plainText })` | The user changed the text. | Notes the text. With formatting, stores it as a draft 300 ms after the last change. |
 | `leave()` | The user left the field. | Stores a change that is waiting at once. |
-| `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. |
-| `dispose()` | The control is destroyed. | Stops timers, discards answers that still arrive, calls the listener no more. |
+| `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. Without an id, or with that of another record, it does nothing. |
+| `dispose()` | The control is destroyed. | Stops timers, discards answers that still arrive, calls the listener no more. What the user changed and what the form saved is still sent, see "Leaving a field". |
 | `snapshot` | Any time. | What the editor is to show right now. |
 | `whenIdle()` | Tests. | Fulfilled when nothing the controller began is waiting or under way. |
 
@@ -84,7 +84,15 @@ whoever stored it (see "After the field was read again").
 | `plainText` | The plain text the controller holds for the column. |
 | `rewriteColumn` | The column holds the text in another form; the editor is to write it. |
 | `revision` | Counts up when the controller itself replaced the Markdown: after loading, after reading again, when somebody else's newer version took its place, and when a plain text that was too long became short enough. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
+| `commitPending` | A draft of this session is stored or under way that is not the valid version yet, in a field where it can still become it. |
 | `hints` | What the user should be told, as data. At most one hint of a kind. |
+
+PCF does not tell a control that the form was saved. While `commitPending` is
+`true` it is worth finding out, by reading the column, and calling `saved` once
+it was. While it is `false` there is nothing to commit; a change that is still
+waiting for its moment makes it `true` as soon as its draft goes out. It stays
+`true` after a commit that was refused, because the draft is still there and
+still not the version. The controller itself never reads the host table.
 
 ### States
 
@@ -176,6 +184,30 @@ change of the user the hint that was held back is given.
 A change the user makes meanwhile goes first: its draft follows in the same
 queue with the next number, and only it is committed.
 
+### Reading a field again
+
+`opened` keeps what the user made of the Markdown and is not the valid version
+yet: a change no draft has stored, and a draft the form has not saved the text
+of. Nowhere else could it be read. It is brought in line with the column as the
+form holds it now, and the hint `notStored` stays where it was given. What then
+holds depends on the version that is read:
+
+- It is the version the session is based on, or there is none: the Markdown
+  stays, a stored draft still waits for the form to save, and a change that is
+  not stored waits for the next one.
+- It is the Markdown of the session: the draft did become the version. Nothing
+  is outstanding.
+- It is newer, and the Markdown of an earlier draft of this session: the
+  Markdown stays on top of it. A stored draft is stored once more, because it
+  names a version that is not the last one any more.
+- It is newer and none of these: it takes the place of the Markdown, with the
+  hint `otherVersion`.
+
+A field that cannot be read again keeps its Markdown and its draft, with the
+hint `notStored`; only "field off" and "page off" apply. Nothing is stored
+unasked over a change of the user. Another record, another column and a form
+that is loaded anew (`load`) begin with what is stored.
+
 ### Draft
 
 A change starts a wait of 300 ms; every further change starts it anew, and
@@ -207,6 +239,34 @@ same field bind one after the other. A record that is read again before its
 first save keeps its preliminary id, its sequence number, its formatting and
 the draft that is to be bound.
 
+When the user types on while the draft for the saved text is under way, that
+draft is committed all the same, and the newer state is stored after it. A
+field that has become plain text commits nothing.
+
+### Leaving a field
+
+`load` and `dispose` leave a field for good. What is outstanding for it goes out
+all the same, under its own key, base version and sequence number:
+
+- a change that is waiting for its moment or for its turn, as one `draft.save`;
+- the `draft.commit` or `draft.bind` that `saved` began;
+- the `draft.commit` of the last draft when only the formatting had changed
+  (`matchesStored`), also of one that was under way already. When the text had
+  changed no commit is sent: the plug-in catches it up when the field is read
+  the next time (contract, section 6.9). It would not do so for the formatting
+  alone, because the version there is belongs to the text of the column.
+
+Nobody waits for the answers. They change neither the snapshot nor anything of
+the field that is loaded now, not even when they would turn the page off:
+nothing is read, nothing is sent a second time, and no hint is given. Whatever
+keeps a draft from being sent for the field keeps all of this from being sent
+too — page off, field off, "no draft", a later time, a field that may only be
+read — and so does an answer that says so meanwhile. A record that is not saved
+sends its last draft under the preliminary id.
+
+When the field that is loaded next is the same one, or the record that was new
+a moment ago, it is read after all this. Any other field waits for nothing.
+
 ### Requests of one field, and of one page
 
 Requests of one field run one after the other, also when two controls show the
@@ -225,8 +285,8 @@ controller:
 | `pageOff` | Plain text in every field, nothing more is sent on this page, no clean-up either. Requests of other fields that are under way end where they stand. |
 | `fieldOff` | Plain text, nothing more is sent for this field until the form is loaded again. |
 | `noDraft` | The field stays as it is, no further `draft.save` for it. |
-| `later` | Not before 60 s, and then only with a new change. |
-| `resendOnce` | The draft is sent once more with the reported sequence number + 1, and the commit after it if the commit was refused. A second rejection ends it. Not for the draft that loading stored unasked: that one is never sent again. |
+| `later` | Not before 60 s, and then only with a new change. Reading the field again does not shorten that. |
+| `resendOnce` | The draft is sent once more with the reported sequence number + 1, and the commit after it if the commit was refused. No hint before that. A second rejection ends it, with `notStored`. Not for the draft that loading stored unasked: that one is never sent again. |
 | `rereadOnce` | The field is read once, and what it shows decides, see below. No hint before that. |
 | `plainText` | Plain text until the field is loaded again. |
 | `retryOnce` | The transport creates the request once more under the same id. |
@@ -249,7 +309,7 @@ fits decides:
 | Row | The reading shows | What the control does |
 | --- | --- | --- |
 | `ownAdopted` | A current version above B with the Markdown, whoever stored it. | It is the valid version. No hint. |
-| `ownEarlier` | A current version above B with the Markdown of an earlier draft of this session whose commit or bind had no answer. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule. No hint. |
+| `ownEarlier` | A current version above B with the Markdown of an earlier draft of this session whose commit or bind had no answer. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule; the draft before it is not committed any more. No hint. |
 | `foreignVersion` | Any other current version above B. | It takes the place of the formatting, with the hint `otherVersion`. The text stays the user's: when it differs, `applyOutsideChange` carries it into the version that was read, and the result goes on as a change of the user. |
 | `notAdopted` (commit) | The version B, current, and the draft n. | The same request once more, as a new one, for the draft n — only when the first one had no answer. After a code: `notStored`. |
 | `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change stores. |

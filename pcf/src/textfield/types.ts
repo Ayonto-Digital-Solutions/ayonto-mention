@@ -118,6 +118,16 @@ export interface TextFieldSnapshot {
      * it does not.
      */
     readonly revision: number;
+    /**
+     * True while a draft of this session is stored or under way that is not
+     * the valid version yet, in a field where it can still become it. PCF does
+     * not tell a control that the form was saved: as long as this is true it
+     * is worth finding out, and calling `saved` then. While it is false there
+     * is nothing to commit; a change that is still waiting for its moment
+     * makes it true as soon as its draft goes out. The controller itself never
+     * reads the column.
+     */
+    readonly commitPending: boolean;
     readonly hints: readonly TextFieldHint[];
 }
 

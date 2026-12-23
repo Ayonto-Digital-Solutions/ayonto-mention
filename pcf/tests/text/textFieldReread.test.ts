@@ -813,8 +813,9 @@ describe("a commit that took effect although nobody heard of it", () => {
         await commitUnheardOf(on, field);
 
         // The form shows the record again; the commit has not taken effect yet as the field is read.
+        // What the user made of it is not the version there is, and stays.
         await field.controller.opened(input());
-        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN });
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: FIRST });
 
         expect(await formatOn(on, field)).toEqual(["draft.save", "draft.commit", "field.read", "draft.save", "draft.commit"]);
         expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: SECOND, hints: [] });

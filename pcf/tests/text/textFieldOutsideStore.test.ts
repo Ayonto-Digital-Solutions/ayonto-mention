@@ -55,6 +55,10 @@ function coreAnswering(change: Partial<OutsideChangeResult>): TextCore {
     };
 }
 
+function last<T>(items: readonly T[]): T | undefined {
+    return items[items.length - 1];
+}
+
 function withMarkdown(answer: FakeAnswer, markdown: string): FakeAnswer {
     return { ...answer, outputColumns: { [COLUMN.markdown]: markdown } };
 }
@@ -182,6 +186,7 @@ describe("storing an outside change when the field is loaded", () => {
             plainText: OUTSIDE_TEXT,
             rewriteColumn: false,
             revision: 1,
+            commitPending: false,
             hints: [{ kind: "outsideChange", outcome: "carried", reason: null, unformatted: [], joined: [], stored: true }],
         });
         expect(await leftAlone(on, field)).toEqual(STORING);
@@ -1038,7 +1043,7 @@ describe("storing an outside change when the field is loaded", () => {
         });
     });
 
-    it("drops what it was storing when the form shows another record meanwhile", async () => {
+    it("still has what it was storing made the version when the form shows another field meanwhile, without a word", async () => {
         const on = bench();
         answerStale(on);
         on.api.fault("createRecord", LATE, 1, "draft.save");
@@ -1046,12 +1051,18 @@ describe("storing an outside change when the field is loaded", () => {
 
         void field.controller.load(input(outside()));
         await on.clock.settle();
-        const reload = field.controller.load(input({ sourceField: "name" }));
-        await on.clock.advance(1000);
-        await reload;
-
-        // The draft was stored, but nobody commits it for a field that is not shown any more.
+        await field.controller.load(input({ sourceField: "name" }));
+        // The field that is shown now waits for nothing of the old one.
         expect(on.api.sentKinds).toEqual([...LOADING, "draft.save", ...LOADING]);
-        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN, hints: [] });
+        const shown = field.controller.snapshot;
+        expect(shown).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN, hints: [] });
+        const told = field.snapshots.length;
+        await on.clock.advance(1000);
+
+        // One draft and one commit are the one attempt of a loading; the second half of it still goes out.
+        expect(on.api.sentKinds).toEqual([...LOADING, "draft.save", ...LOADING, "draft.commit"]);
+        expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.sourceField]: "description", [COLUMN.sequence]: 1 });
+        expect(field.controller.snapshot).toBe(shown);
+        expect(field.snapshots).toHaveLength(told);
     });
 });

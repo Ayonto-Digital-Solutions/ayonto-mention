@@ -257,9 +257,12 @@ describe("what a field does when the tool does not do what was asked", () => {
             on.api.answer("draft.save", rejected("HOST_NOT_WRITABLE"));
             await changeAndWait(on, field, EDITED);
 
-            await field.controller.opened(input());
-            // What was read is stored: there is nothing to say yet.
-            expect(field.controller.snapshot.hints).toEqual([]);
+            await field.controller.opened(input({ columnText: EDITED_TEXT }));
+            // The change is still not stored, and still nothing will store it.
+            expect(field.controller.snapshot).toMatchObject({
+                markdown: EDITED,
+                hints: [{ kind: "notStored", reaction: "noDraft", code: "HOST_NOT_WRITABLE" }],
+            });
             expect(await changeAndWait(on, field, "*zwei*")).toEqual([]);
             // Now there is something that will not be stored.
             expect(field.controller.snapshot.hints).toEqual([
