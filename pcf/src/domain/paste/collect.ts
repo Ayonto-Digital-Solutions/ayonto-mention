@@ -2,10 +2,13 @@
  * Reads the parsed clipboard document into blocks and runs.
  *
  * This is the only part of the conversion that looks at elements, and it looks
- * at very little of them: the element name, a handful of attributes, a handful
- * of style declarations. An event handler, an `id`, a class, a `srcdoc`, a
- * style that is not about weight, slant or strike-through — none of it is read,
- * so none of it can come out the other end.
+ * at very little of them: the element name, a handful of attributes, and the
+ * style declarations for weight, slant, a line through the text, the position
+ * of text on its line, alignment, what is hidden, and the marks Word puts on
+ * the paragraphs of a list. Of a class, only the language of a code block is
+ * taken, and of that only letters, digits and a few signs. An event handler,
+ * an `id`, a `srcdoc`, any other style — none of it is read, so none of it can
+ * come out the other end.
  *
  * Addresses are the one thing taken from attributes into the result, and each
  * goes through the URL check first.
@@ -15,41 +18,31 @@ import type { UrlPolicy } from "../urlPolicy";
 
 import { ELEMENT_NODE, TEXT_NODE, childElements, isDropped, isHidden, isShown, plainText, readStyle } from "./dom";
 import type { Style } from "./dom";
+import { HEADING_LEVELS, LISTS, PREFORMATTED, isBlockLevel } from "./elements";
 import { normalizeInline, splitAtBlankLines } from "./inline";
 import { NO_MARKS, append } from "./model";
 import type { Alignment, Block, Inline, ListItem, Marks } from "./model";
+import { MAX_SCRIPT_LEVELS, scriptOf, withScript } from "./scripts";
+import type { Script } from "./scripts";
 import { nestWordList, readWordListMarker } from "./wordLists";
 import type { WordListEntry } from "./wordLists";
 
 /**
- * Markup nested deeper than this is not read. Real documents stay far below it
- * — a browser's own parser gives up at 512 — and without a bound a document
- * built for the purpose could exhaust the stack.
+ * Markup nested deeper than this is no longer read for what it is, only for
+ * the text in it. Real documents stay far below it — a browser's own parser
+ * gives up at 512 — and without a bound a document built for the purpose could
+ * exhaust the stack.
  */
 export const MAX_DEPTH = 256;
 
 /**
- * A map, not an object literal: element names come from the pasted document,
- * and `<constructor>` must not find anything here.
+ * Quotes and lists are written at most this many levels deep, counted
+ * together. What is nested deeper is read as content of the innermost level
+ * that is still written. Every level puts its marker in front of every line,
+ * so without a bound a few bytes of nesting could multiply the size of
+ * everything they enclose.
  */
-const HEADING_LEVELS: ReadonlyMap<string, number> = new Map([
-    ["h1", 1],
-    ["h2", 2],
-    ["h3", 3],
-    ["h4", 4],
-    ["h5", 5],
-    ["h6", 6],
-]);
-const PREFORMATTED = new Set(["pre", "xmp", "listing", "plaintext"]);
-const LISTS = new Set(["ul", "ol", "menu", "dir"]);
-
-/** Elements that end the paragraph before them and start a new one after them. */
-const CONTAINERS = new Set([
-    "address", "article", "aside", "body", "caption", "center", "dd", "details", "dialog", "div",
-    "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "header", "hgroup", "html",
-    "legend", "li", "main", "nav", "p", "search", "section", "summary", "tbody", "td", "tfoot", "th",
-    "thead", "tr",
-]);
+export const MAX_NESTING = 16;
 
 const BOLD = new Set(["b", "strong"]);
 const ITALIC = new Set(["i", "em"]);
@@ -67,18 +60,6 @@ const WHITESPACE = /[ \t\n\r\f\u00a0]+/g;
 
 function cleanText(text: string): string {
     return text.replace(INVISIBLE, "").replace(WHITESPACE, " ");
-}
-
-function isBlockLevel(name: string): boolean {
-    return (
-        CONTAINERS.has(name) ||
-        LISTS.has(name) ||
-        PREFORMATTED.has(name) ||
-        HEADING_LEVELS.has(name) ||
-        name === "blockquote" ||
-        name === "table" ||
-        name === "hr"
-    );
 }
 
 /** True for bold, false for explicitly not bold, null when the value says neither. */
@@ -132,7 +113,7 @@ function marksInside(element: Element, style: Style, inherited: Marks): Marks {
 
 /**
  * The checkbox a task item starts with, however deep the first text is wrapped
- * — as far down as content is read at all.
+ * — up to as many elements below the item as markup is read for what it is.
  */
 function leadingCheckbox(item: Element, depth = 0): Element | null {
     if (depth > MAX_DEPTH) {
@@ -268,15 +249,20 @@ class Collector {
      * @param flat True where only a single line can be written — a heading, a
      *   table cell. Blocks inside are read as text with a space between them.
      * @param skipped An element to leave out: the marker of a Word list item.
+     * @param nesting How many quotes and lists enclose what is collected here.
+     * @param raised How many raised or lowered elements enclose it.
      */
     public constructor(
         private readonly policy: UrlPolicy,
         private readonly flat: boolean,
-        private readonly skipped: Element | null
+        private readonly skipped: Element | null,
+        private readonly nesting: number,
+        private readonly raised = 0
     ) {}
 
     public children(container: Node, marks: Marks, depth: number): void {
         if (depth > MAX_DEPTH) {
+            this.textBelow(container, marks);
             return;
         }
         container.childNodes.forEach((child) => this.node(child, marks, depth));
@@ -312,7 +298,12 @@ class Collector {
 
         const marks = marksInside(element, style, inherited);
         if (!isBlockLevel(name)) {
-            this.children(element, marks, depth + 1);
+            const script = this.raised < MAX_SCRIPT_LEVELS ? scriptOf(name, style) : null;
+            if (script === null) {
+                this.children(element, marks, depth + 1);
+            } else {
+                this.script(element, script, marks, depth);
+            }
             return;
         }
         if (this.flat) {
@@ -364,8 +355,11 @@ class Collector {
             if (text !== "") {
                 this.blocks.push({ kind: "code", text, language: languageOf(element) });
             }
+        } else if (this.nesting >= MAX_NESTING && (name === "blockquote" || LISTS.has(name))) {
+            // One level too deep: its content stands in the level around it.
+            this.children(element, marks, depth + 1);
         } else if (name === "blockquote") {
-            const children = this.nested(element, marks, depth);
+            const children = this.nested(element, marks, depth, this.nesting + 1);
             if (children.length > 0) {
                 this.blocks.push({ kind: "quote", children });
             }
@@ -409,16 +403,82 @@ class Collector {
         this.inline = [];
     }
 
+    /**
+     * Reads what lies deeper than `MAX_DEPTH`: the text of it, word after word,
+     * without the formatting and the structure it stands in. The nodes still to
+     * be read are kept in a list rather than read by recursion, so here depth
+     * costs nothing.
+     */
+    private textBelow(container: Node, marks: Marks): void {
+        /** A raised or lowered element that is being read, and the line its runs go to when it ends. */
+        interface Raised {
+            readonly script: Script;
+            readonly around: Inline[];
+        }
+        /**
+         * What is still to be read, the next on top. Null stands for the end of
+         * a block: a gap between the words on either side. A raised element
+         * stands below its content, as its own end.
+         */
+        const waiting: (Node | Raised | null)[] = [];
+        const queue = (holder: Node): void => {
+            for (let child = holder.lastChild; child !== null; child = child.previousSibling) {
+                waiting.push(child);
+            }
+        };
+        let raised = this.raised;
+
+        queue(container);
+        for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+            if (next === null) {
+                this.gap();
+            } else if (!("nodeType" in next)) {
+                const inside = this.inline;
+                this.inline = next.around;
+                append(this.inline, withScript(inside, next.script));
+                raised -= 1;
+            } else if (next.nodeType === TEXT_NODE) {
+                this.text((next as Text).data, marks);
+            } else if (next.nodeType === ELEMENT_NODE && next !== this.skipped && isShown(next as Element)) {
+                const element = next as Element;
+                const name = element.localName;
+                if (name === "img") {
+                    this.image(element, marks);
+                } else if (name === "br") {
+                    this.gap();
+                } else {
+                    const script = raised < MAX_SCRIPT_LEVELS ? scriptOf(name, readStyle(element)) : null;
+                    if (script !== null) {
+                        waiting.push({ script, around: this.inline });
+                        this.inline = [];
+                        raised += 1;
+                    } else if (isBlockLevel(name)) {
+                        this.gap();
+                        waiting.push(null);
+                    }
+                    queue(element);
+                }
+            }
+        }
+    }
+
+    /** Reads a raised or lowered element. It is a single line by nature; blocks inside it are read as text. */
+    private script(element: Element, script: Script, marks: Marks, depth: number): void {
+        const collector = new Collector(this.policy, true, this.skipped, this.nesting, this.raised + 1);
+        collector.children(element, marks, depth + 1);
+        append(this.inline, withScript(collector.line(), script));
+    }
+
     /** The blocks inside an element, collected on their own. */
-    private nested(element: Element, marks: Marks, depth: number, skipped: Element | null = null): Block[] {
-        const collector = new Collector(this.policy, false, skipped);
+    private nested(element: Element, marks: Marks, depth: number, nesting: number, skipped: Element | null = null): Block[] {
+        const collector = new Collector(this.policy, false, skipped, nesting);
         collector.children(element, marks, depth + 1);
         return collector.finish();
     }
 
     /** Everything inside an element as the runs of a single line. */
     private flatRuns(element: Element, marks: Marks, depth: number): Inline[] {
-        const collector = new Collector(this.policy, true, null);
+        const collector = new Collector(this.policy, true, null, this.nesting);
         collector.children(element, marks, depth + 1);
         return collector.line();
     }
@@ -427,7 +487,7 @@ class Collector {
         const items: ListItem[] = [];
 
         element.childNodes.forEach((child) => {
-            const collector = new Collector(this.policy, false, null);
+            const collector = new Collector(this.policy, false, null, this.nesting + 1);
             collector.node(child, marks, depth + 1);
             const children = collector.finish();
             if (children.length === 0) {
@@ -485,13 +545,14 @@ class Collector {
                 );
             })
         );
-        if (rows.every((row) => row.every((cell) => cell.length === 0))) {
-            return true;
-        }
-
+        // The caption is text of its own, in front of the table — also in front of
+        // one that is not written because all its cells are empty.
         for (const caption of childElements(element).filter((child) => child.localName === "caption" && isShown(child))) {
             this.children(caption, marks, depth + 1);
             this.flush();
+        }
+        if (rows.every((row) => row.every((cell) => cell.length === 0))) {
+            return true;
         }
         const align = columns.map(
             (column) =>
@@ -506,7 +567,7 @@ class Collector {
 
     /** A cell as one line, its own formatting included. */
     private flatCell(cell: Element, marks: Marks, depth: number): Inline[] {
-        const collector = new Collector(this.policy, true, null);
+        const collector = new Collector(this.policy, true, null, this.nesting);
         collector.node(cell, marks, depth + 1);
         return collector.line();
     }
@@ -514,16 +575,20 @@ class Collector {
     /** Reads a paragraph as an item of a Word list. Returns false when it is none. */
     private wordListItem(element: Element, style: Style, marks: Marks, depth: number): boolean {
         const marker = readWordListMarker(element, style);
-        if (marker === null) {
+        // As many levels as there is room for. With none left the paragraph is an
+        // ordinary one, and its number or bullet is text.
+        const room = MAX_NESTING - this.nesting;
+        if (marker === null || room < 1) {
             return false;
         }
-        const children = this.nested(element, marks, depth, marker.element);
+        const level = Math.min(Math.max(marker.level, 1), room);
+        const children = this.nested(element, marks, depth, this.nesting + level, marker.element);
         if (children.length > 0) {
             const last = this.blocks[this.blocks.length - 1];
             if (last?.kind === "word-list") {
-                last.entries.push({ ...marker, children });
+                last.entries.push({ ...marker, level, children });
             } else {
-                this.blocks.push({ kind: "word-list", entries: [{ ...marker, children }] });
+                this.blocks.push({ kind: "word-list", entries: [{ ...marker, level, children }] });
             }
         }
         return true;
@@ -532,7 +597,7 @@ class Collector {
 
 /** Reads everything below `root` into blocks. */
 export function collectBlocks(root: Node, policy: UrlPolicy): Block[] {
-    const collector = new Collector(policy, false, null);
+    const collector = new Collector(policy, false, null, 0);
     collector.children(root, NO_MARKS, 0);
     return collector.finish();
 }

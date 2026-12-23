@@ -15,9 +15,13 @@
  * repaired here; what would need it is refused, with a reason the user can be
  * shown.
  *
- * Free of DOM, React and platform dependencies. The same rules are meant to be
- * implemented on the server, against the shared vectors in
- * `testvectors/url-policy.json`.
+ * Free of DOM, React and platform dependencies. The rules are written down in
+ * `testvectors/README.md` and held by the shared vectors in
+ * `testvectors/url-policy.json`, so that a second implementation — one in C#,
+ * should the server ever check addresses itself — can be held to the very same
+ * decisions. Nothing here is left to what the platform happens to do: what
+ * counts as whitespace, which characters a host must not hold and how often a
+ * hidden scheme is looked for are all stated as lists and numbers.
  */
 
 /** What an address is about to be used for. */
@@ -52,20 +56,20 @@ export const URL_REJECTION_REASONS = [
     "external-images-off",
     /** An external image from a host that has not been released. */
     "host-not-allowed",
-    /** `image:` without a well-formed identifier behind it. */
+    /** `ayonto-image:` in another spelling, or without a well-formed identifier behind it. */
     "invalid-image-reference",
 ] as const;
 
 export type UrlRejectionReason = (typeof URL_REJECTION_REASONS)[number];
 
-export type UrlScheme = "https" | "http" | "mailto" | "tel" | "image";
+export type UrlScheme = "https" | "http" | "mailto" | "tel" | "ayonto-image";
 
 export interface AllowedUrl {
     readonly allowed: true;
     /** The address in its canonical form. This, not the input, is what gets used. */
     readonly url: string;
     readonly scheme: UrlScheme;
-    /** For `image:` only — the identifier of the image row, in lower case. */
+    /** For `ayonto-image:` only — the identifier of the image, as it stands behind the colon. */
     readonly imageId?: string;
 }
 
@@ -105,8 +109,13 @@ const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
 /** Two slashes — or backslashes, which browsers read as slashes here. */
 const DOUBLE_SLASH = /^[/\\]{2}/;
 
-/** `image:` is followed by exactly this: the identifier of a row, as Dataverse writes it. */
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The scheme of a reference to an image that is stored with the text. */
+const IMAGE_SCHEME = "ayonto-image";
+/**
+ * What follows it, and nothing else: the identifier of the image. That is the
+ * SHA-256 of the image file, written as 64 hexadecimal digits in lower case.
+ */
+const IMAGE_ID = /^[0-9a-f]{64}$/;
 
 /** A surrogate that is not half of a pair. Only in Unicode mode does the class match just those. */
 const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
@@ -134,8 +143,33 @@ const UNICODE_LABEL = new RegExp("^[\\p{L}\\p{N}\\p{M}_-]+$", "u");
  * Characters a browser drops from a host name without a trace, such as the
  * variation selectors. A host is not allowed to hold any: the address written
  * here would name a host the browser never asks for.
+ *
+ * These are the code points Unicode calls "default ignorable", written out as
+ * ranges, first and last of each. Not asked of the platform: not every platform
+ * knows the property, and every implementation has to refuse the same hosts.
  */
-const IGNORED_IN_HOSTS = new RegExp("\\p{Default_Ignorable_Code_Point}", "u");
+const IGNORED_IN_HOSTS: readonly (readonly [number, number])[] = [
+    [0x00ad, 0x00ad],
+    [0x034f, 0x034f],
+    [0x061c, 0x061c],
+    [0x115f, 0x1160],
+    [0x17b4, 0x17b5],
+    [0x180b, 0x180f],
+    [0x200b, 0x200f],
+    [0x202a, 0x202e],
+    [0x2060, 0x206f],
+    [0x3164, 0x3164],
+    [0xfe00, 0xfe0f],
+    [0xfeff, 0xfeff],
+    [0xffa0, 0xffa0],
+    [0xfff0, 0xfff8],
+    [0x1bca0, 0x1bca3],
+    [0x1d173, 0x1d17a],
+    [0xe0000, 0xe0fff],
+];
+/** The longest a label of a host name may be, and the longest a host name may be. */
+const MAX_LABEL_LENGTH = 63;
+const MAX_HOST_LENGTH = 253;
 /** The dot between two labels, and the three full stops a browser reads as one. */
 const LABEL_DOTS = /[.\u3002\uff0e\uff61]/g;
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
@@ -165,10 +199,57 @@ const ENCODED_CONTROL_IN_BODY = /%(?:0[0-8bcef]|1[0-9a-f]|7f)/i;
 
 /** What people put between the digits of a phone number. Dropped, not judged. */
 const PHONE_SEPARATORS = /%20|[ ().\-/]/g;
+/** A plus in front of the number, behind nothing but separators: the number names its country. */
+const INTERNATIONAL = /^(?:%20|[ ().\-/])*\+/;
+/**
+ * A single zero in parentheses, as in "+49 (0)30". It is the digit that is
+ * dialled inside the country and left out from abroad, so in a number that
+ * names its country it is no part of the number.
+ */
+const TRUNK_ZERO = /\((?:%20| )*0(?:%20| )*\)/g;
 const PHONE_NUMBER = /^\+?[0-9]{1,20}$/;
 
 function rejected(reason: UrlRejectionReason): RejectedUrl {
     return { allowed: false, reason };
+}
+
+/**
+ * True for the whitespace that is taken off the two ends of an address: tab,
+ * line feed, vertical tab, form feed, carriage return, space, no-break space,
+ * U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and the
+ * byte order mark U+FEFF.
+ *
+ * Named one by one and not left to the platform: what a platform trims differs
+ * — one takes U+0085 off and leaves the byte order mark, another does the
+ * opposite — and the same address has to get the same decision everywhere.
+ */
+function isEdgeWhitespace(code: number): boolean {
+    return (
+        (code >= 0x09 && code <= 0x0d) ||
+        code === 0x20 ||
+        code === 0xa0 ||
+        code === 0x1680 ||
+        (code >= 0x2000 && code <= 0x200a) ||
+        code === 0x2028 ||
+        code === 0x2029 ||
+        code === 0x202f ||
+        code === 0x205f ||
+        code === 0x3000 ||
+        code === 0xfeff
+    );
+}
+
+/** The text without the whitespace at its two ends. Read from the ends inwards, so its length is no concern. */
+function withoutEdges(text: string): string {
+    let start = 0;
+    let end = text.length;
+    while (start < end && isEdgeWhitespace(text.charCodeAt(start))) {
+        start += 1;
+    }
+    while (end > start && isEdgeWhitespace(text.charCodeAt(end - 1))) {
+        end -= 1;
+    }
+    return text.slice(start, end);
 }
 
 /**
@@ -186,17 +267,18 @@ function hasControlCharacter(text: string): boolean {
     return false;
 }
 
-/** True for characters that take no room on screen: whitespace, controls, joiners, direction marks. */
-function isInvisible(code: number): boolean {
-    return (
-        code <= 0x20 ||
-        (code >= 0x7f && code <= 0xa0) ||
-        code === 0xad ||
-        (code >= 0x200b && code <= 0x200f) ||
-        (code >= 0x2028 && code <= 0x202f) ||
-        (code >= 0x2060 && code <= 0x206f) ||
-        code === 0xfeff
-    );
+/** True for a character a browser drops from a host name without a trace. */
+function isIgnorable(point: number): boolean {
+    return IGNORED_IN_HOSTS.some(([first, last]) => point >= first && point <= last);
+}
+
+/**
+ * True for characters that take no room on screen: control characters, the
+ * whitespace that is taken off the ends of an address, and the characters that
+ * are ignored in a host — joiners, direction marks, variation selectors.
+ */
+function isInvisible(point: number): boolean {
+    return point < 0x20 || (point >= 0x7f && point <= 0x9f) || isEdgeWhitespace(point) || isIgnorable(point);
 }
 
 /** The few named entities that can stand in for a character an address is parsed by. */
@@ -211,7 +293,19 @@ const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
     ["newline", ""],
 ]);
 
-/** One layer of decoding: percent-escapes, character references, and everything invisible dropped. */
+/**
+ * How many layers of decoding a hidden scheme is looked for under. Four is more
+ * than any chain of decoders an address passes on its way to a browser; under
+ * more layers than that an address simply has no scheme.
+ */
+const DECODING_LAYERS = 4;
+
+/**
+ * One layer of decoding, in this order: percent-escapes below 0x80, then
+ * numeric character references, then the few named ones, and at the end
+ * everything invisible is dropped. What one step produces the next step of the
+ * same layer still sees — `%26%2358;` is a colon after one layer.
+ */
 function decodeOnce(text: string): string {
     const decoded = text
         .replace(/%([0-9a-f]{2})/gi, (whole, hex: string) => {
@@ -220,14 +314,17 @@ function decodeOnce(text: string): string {
         })
         .replace(/&#(x[0-9a-f]{1,6}|[0-9]{1,7});?/gi, (whole, digits: string) => {
             const code = /^x/i.test(digits) ? parseInt(digits.slice(1), 16) : parseInt(digits, 10);
-            return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+            // Half of a surrogate pair is no character, and two references must not
+            // make one between them: they stay as they are written.
+            return code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? whole : String.fromCodePoint(code);
         })
         .replace(/&([a-z]+);/gi, (whole, name: string) => NAMED_ENTITIES.get(name.toLowerCase()) ?? whole);
 
     let visible = "";
-    for (let index = 0; index < decoded.length; index += 1) {
-        if (!isInvisible(decoded.charCodeAt(index))) {
-            visible += decoded.charAt(index);
+    for (const character of decoded) {
+        const point = character.codePointAt(0);
+        if (point === undefined || !isInvisible(point)) {
+            visible += character;
         }
     }
     return visible;
@@ -244,7 +341,7 @@ function decodeOnce(text: string): string {
  */
 function hidesScheme(text: string): boolean {
     let current = text;
-    for (let round = 0; round < 4; round += 1) {
+    for (let round = 0; round < DECODING_LAYERS; round += 1) {
         current = decodeOnce(current);
         if (SCHEME.test(current) || DOUBLE_SLASH.test(current)) {
             return true;
@@ -279,8 +376,8 @@ function punycodeAdapt(delta: number, points: number, first: boolean): number {
  * The Punycode form of one label, without the `xn--` in front (RFC 3492).
  *
  * Written out rather than left to the platform's URL class: the host is what
- * the image list is compared against, and the server has to arrive at the very
- * same string from the very same input.
+ * the image list is compared against, and every implementation has to arrive
+ * at the very same string from the very same input.
  */
 function punycode(label: string): string {
     const points = Array.from(label, (character) => character.codePointAt(0)).filter(
@@ -340,13 +437,26 @@ function punycode(label: string): string {
  * quietly turn into a different IPv4 address (`0x7f.1`, `2130706433`, `010.1.1.1`).
  */
 function canonicalHost(text: string): string | null {
-    if (IGNORED_IN_HOSTS.test(text)) {
-        return null;
+    for (const character of text) {
+        const point = character.codePointAt(0);
+        if (point !== undefined && isIgnorable(point)) {
+            return null;
+        }
     }
     // Lower case letter by letter, the way a browser maps a host name. Taken as a
     // whole word, a Greek capital sigma at the end would become the final form of
     // the letter, and that is a different host.
-    const lowered = Array.from(text.normalize("NFKC"), (character) => character.toLowerCase()).join("");
+    let lowered = "";
+    for (const character of text.normalize("NFKC")) {
+        const lower = character.toLowerCase();
+        // One letter becomes two when it is made lower case: the capital I with a
+        // dot, U+0130. Platforms do not agree on what it turns into, so a host
+        // that holds it is refused rather than mapped.
+        if (lower.length > character.length) {
+            return null;
+        }
+        lowered += lower;
+    }
     const mapped = lowered.normalize("NFKC");
     // Other characters fall apart into something with a dot in it — the one dot
     // leader, the ellipsis, a digit with its full stop. A browser does not take
@@ -366,15 +476,21 @@ function canonicalHost(text: string): string | null {
         if (!UNICODE_LABEL.test(label) || label.startsWith("-") || label.endsWith("-")) {
             return null;
         }
+        // The encoded form is never shorter than the label has characters. A label
+        // that is too long as it stands is refused before the work of encoding it,
+        // which grows with the square of its length.
+        if (Array.from(label).length > MAX_LABEL_LENGTH) {
+            return null;
+        }
         const encoded = `xn--${punycode(label)}`;
-        if (encoded.length > 63) {
+        if (encoded.length > MAX_LABEL_LENGTH) {
             return null;
         }
         labels.push(encoded);
     }
 
     const host = labels.join(".");
-    if (host.length > 253) {
+    if (host.length > MAX_HOST_LENGTH) {
         return null;
     }
     if (NUMERIC_LABEL.test(last) && !IPV4.test(host)) {
@@ -454,7 +570,7 @@ function encode(text: string): string {
 function isReleasedImageHost(released: readonly string[], authority: Authority): boolean {
     const wanted = `${authority.host}:${authority.port ?? HTTPS_PORT}`;
     return released.some((entry) => {
-        const read = readAuthority(entry.trim());
+        const read = readAuthority(withoutEdges(entry));
         return typeof read !== "string" && `${read.host}:${read.port ?? HTTPS_PORT}` === wanted;
     });
 }
@@ -530,7 +646,7 @@ function checkMail(rest: string): UrlDecision {
 
     const recipients: string[] = [];
     for (const written of recipientText === "" ? [] : recipientText.split(",")) {
-        const address = written.trim();
+        const address = withoutEdges(written);
         const at = address.lastIndexOf("@");
         const local = address.slice(0, Math.max(at, 0));
         const host = canonicalHost(address.slice(at + 1));
@@ -563,21 +679,33 @@ function checkMail(rest: string): UrlDecision {
  * A phone number: digits, an optional leading plus, and the separators people
  * write between them. No `*` and `#`, no pauses, no extensions — those dial
  * service codes, and a link is not the place to carry one.
+ *
+ * "+49 (0)30 …" is the one case where dropping the separators would change the
+ * number: the zero in parentheses is not dialled together with the country
+ * code. Behind a leading plus it goes with its parentheses. Without the plus
+ * nothing says what the zero is, and it stays.
  */
 function checkPhone(rest: string): UrlDecision {
-    const digits = rest.replace(PHONE_SEPARATORS, "");
+    const written = INTERNATIONAL.test(rest) ? rest.replace(TRUNK_ZERO, "") : rest;
+    const digits = written.replace(PHONE_SEPARATORS, "");
     return PHONE_NUMBER.test(digits)
         ? { allowed: true, url: `tel:${digits}`, scheme: "tel" }
         : rejected("malformed");
 }
 
-/** `image:<guid>` — an image stored in the tool table, fetched through a request, never through a URL. */
-function checkImageReference(rest: string): UrlDecision {
-    if (!GUID.test(rest)) {
-        return rejected("invalid-image-reference");
-    }
-    const imageId = rest.toLowerCase();
-    return { allowed: true, url: `image:${imageId}`, scheme: "image", imageId };
+/**
+ * `ayonto-image:<imageId>` — an image stored with the text, fetched through a
+ * request, never through a URL.
+ *
+ * Taken in one spelling only: the scheme and the identifier in lower case, and
+ * nothing behind the identifier. Nothing is brought into form here. Whoever else reads the text to find out
+ * which images it refers to looks for this very spelling, and a reference that
+ * is shown here but not found there would lose its image.
+ */
+function checkImageReference(written: string, rest: string): UrlDecision {
+    return written === IMAGE_SCHEME && IMAGE_ID.test(rest)
+        ? { allowed: true, url: `${IMAGE_SCHEME}:${rest}`, scheme: IMAGE_SCHEME, imageId: rest }
+        : rejected("invalid-image-reference");
 }
 
 /**
@@ -585,7 +713,7 @@ function checkImageReference(rest: string): UrlDecision {
  * source, and returns the form it has to be used in.
  *
  * Links: `https`, `http`, `mailto`, `tel`. Images: `https` from a released host,
- * and `image:<guid>` for images in the tool table. Everything else is refused —
+ * and `ayonto-image:<imageId>` for images stored with the text. Everything else is refused —
  * relative addresses included, because inside a model-driven app nobody can say
  * what they would be relative to.
  */
@@ -597,7 +725,7 @@ export function checkUrl(input: string, context: UrlContext, policy: UrlPolicy =
 }
 
 function decide(input: string, context: UrlContext, policy: UrlPolicy): UrlDecision {
-    const text = input.trim();
+    const text = withoutEdges(input);
     if (text === "") {
         return rejected("empty");
     }
@@ -620,8 +748,8 @@ function decide(input: string, context: UrlContext, policy: UrlPolicy): UrlDecis
     const rest = text.slice(written.length + 1);
 
     if (context === "image") {
-        if (scheme === "image") {
-            return checkImageReference(rest);
+        if (scheme === IMAGE_SCHEME) {
+            return checkImageReference(written, rest);
         }
         return scheme === "https" ? checkWeb(scheme, rest, context, policy) : rejected("scheme-not-allowed");
     }

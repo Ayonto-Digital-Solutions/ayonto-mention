@@ -1,14 +1,16 @@
 import { MAX_URL_LENGTH, URL_REJECTION_REASONS, checkUrl } from "../src/domain/urlPolicy";
 import type { UrlContext, UrlDecision, UrlPolicy } from "../src/domain/urlPolicy";
 
+import { NEARLY_LINEAR, growth } from "./support/growth";
 import { urlPolicyVectors as vectors } from "./support/pasteVectors";
 import type { UrlVector } from "./support/pasteVectors";
 
 /**
  * The URL check, held against the shared vectors.
  *
- * The vectors are the contract: `testvectors/url-policy.json` is read here and
- * is meant to be read by the server's implementation of the same rules. What
+ * The vectors are the contract: `testvectors/url-policy.json` is read here,
+ * and it is written so that another implementation of the same rules can be
+ * held against it. What
  * cannot be written down as a vector — properties that have to hold for every
  * allowed address, and inputs JSON cannot carry — follows below them.
  */
@@ -131,7 +133,7 @@ describe("the scheme list", () => {
         "news", "nntp", "telnet", "ssh", "smb", "sms", "callto", "skype", "sip", "msteams", "im",
         "ms-word", "ms-excel", "ms-powerpoint", "ms-settings", "ms-msdt", "search-ms", "onenote",
         "intent", "market", "itms", "magnet", "cid", "mid", "livescript", "mocha", "x-javascript",
-        "web+app", "urn", "tag", "geo", "bitcoin", "steam", "vscode", "zoommtg", "webcal",
+        "web+app", "urn", "tag", "geo", "bitcoin", "steam", "vscode", "zoommtg", "webcal", "image",
     ];
 
     it.each(OTHER_SCHEMES)("%s is no link target", (scheme) => {
@@ -281,6 +283,23 @@ describe("hosts", () => {
         // And the plain cases the list is there for still work.
         expect(allowedUrl("https://cdn.example.com/a.png", "image", policy)).toBe("https://cdn.example.com/a.png");
         expect(allowedUrl("https://127.0.0.1/a.png", "image", policy)).toBe("https://127.0.0.1/a.png");
+    });
+});
+
+describe("the work an address takes", () => {
+    it("refuses a label that is too long without encoding it first", () => {
+        // Encoding a label takes the square of its length, and a label may be as
+        // long as an address. Eight times the letters took sixty times as long;
+        // refused by its length it takes eight. Compared with itself and not with
+        // a clock, so a busy machine does not change the answer.
+        const check = (letters: number): void => {
+            const label = Array.from({ length: letters }, (_, index) => String.fromCodePoint(0x4e00 + index)).join("");
+            for (let round = 0; round < 20; round += 1) {
+                expect(rejectionOf(`https://${label}.example/`, "link")).toBe("invalid-host");
+            }
+        };
+
+        expect(growth(check, 500)).toBeLessThan(NEARLY_LINEAR);
     });
 });
 

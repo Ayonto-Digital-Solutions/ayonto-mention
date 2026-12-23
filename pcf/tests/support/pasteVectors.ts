@@ -6,7 +6,7 @@ import type { UrlContext } from "../../src/domain/urlPolicy";
 /**
  * The test vectors for the URL check and for pasted HTML. They live at the top
  * of the repository, outside this project, so that another implementation of
- * the same rules — the server's URL check — reads the very same files.
+ * the same rules can read the very same files.
  */
 const DIRECTORY = path.join(__dirname, "..", "..", "..", "testvectors");
 

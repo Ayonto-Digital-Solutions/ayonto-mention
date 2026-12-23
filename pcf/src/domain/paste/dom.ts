@@ -6,6 +6,8 @@
  * in the conversion writes to it, moves a node out of it, or touches the page
  * the control lives in.
  */
+import { MAX_SCRIPT_LEVELS, scriptOf, writtenAsScript } from "./scripts";
+import type { Script } from "./scripts";
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -91,28 +93,62 @@ export function isShown(element: Element): boolean {
 
 /**
  * The text of an element as it stands, `<br>` read as a line break, dropped
- * and hidden elements left out. For preformatted text, where whitespace is
- * content.
+ * and hidden elements left out, raised and lowered text written as such. For
+ * preformatted text, where whitespace is content.
  *
- * Walks the tree with the document's own walker rather than by recursion, so
- * the depth of the markup is no concern here.
+ * Walks the tree with a list of what is still to be read rather than by
+ * recursion, and never asks a node where in the tree it is: neither the depth
+ * of the markup nor the work it takes is a concern here.
  */
 export function plainText(root: Element): string {
-    const SHOW_ELEMENTS_AND_TEXT = 0x5;
-    const FILTER_ACCEPT = 1;
-    const FILTER_REJECT = 2;
-    const walker = root.ownerDocument.createTreeWalker(root, SHOW_ELEMENTS_AND_TEXT, {
-        acceptNode: (node) =>
-            node.nodeType === ELEMENT_NODE && !isShown(node as Element) ? FILTER_REJECT : FILTER_ACCEPT,
-    });
+    /** A raised or lowered element that is being read, with its text so far. */
+    interface Raised {
+        readonly script: Script;
+        text: string;
+    }
 
-    let text = "";
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        if (node.nodeType === TEXT_NODE) {
-            text += (node as Text).data;
-        } else if ((node as Element).localName === "br") {
-            text += "\n";
+    // Collected piece by piece and joined once: a text that is added to and cut
+    // again and again is copied every time.
+    const pieces: string[] = [];
+    /** The raised and lowered elements that are being read, the innermost last. */
+    const raised: Raised[] = [];
+    const add = (text: string): void => {
+        const innermost = raised[raised.length - 1];
+        if (innermost === undefined) {
+            pieces.push(text);
+        } else {
+            innermost.text += text;
+        }
+    };
+
+    /** What is still to be read, the next on top. A raised element stands below its content, as its own end. */
+    const waiting: (Node | Raised)[] = [];
+    const queue = (holder: Node): void => {
+        for (let child = holder.lastChild; child !== null; child = child.previousSibling) {
+            waiting.push(child);
+        }
+    };
+
+    queue(root);
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+        if (!("nodeType" in next)) {
+            // The end of a raised element. What it is written as is text to the one around it.
+            raised.pop();
+            add(writtenAsScript(next.text, next.script));
+        } else if (next.nodeType === TEXT_NODE) {
+            add((next as Text).data);
+        } else if (next.nodeType === ELEMENT_NODE && isShown(next as Element)) {
+            const element = next as Element;
+            const script = raised.length < MAX_SCRIPT_LEVELS ? scriptOf(element.localName, readStyle(element)) : null;
+            if (element.localName === "br") {
+                add("\n");
+            } else if (script !== null) {
+                const entry: Raised = { script, text: "" };
+                raised.push(entry);
+                waiting.push(entry);
+            }
+            queue(element);
         }
     }
-    return text;
+    return pieces.join("");
 }

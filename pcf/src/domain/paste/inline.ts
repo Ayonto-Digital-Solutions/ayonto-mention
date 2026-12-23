@@ -30,6 +30,30 @@ import type { Inline, Marks } from "./model";
 /** Where the line is going. Decides which characters can still be mistaken for markup. */
 export type InlineContext = "paragraph" | "heading" | "cell";
 
+/**
+ * A count of the work done, for whoever wants to hold the conversion to its
+ * bounds: steps can be counted the same on every machine, seconds cannot.
+ */
+export interface Tally {
+    /** How often the formatting of a line was worked out. */
+    rounds: number;
+    /** How many runs were looked back at in search of one that opens. */
+    lookBacks: number;
+}
+
+/**
+ * How many rounds take formatting off a line at most. Dropping a format
+ * changes what stands next to the others, so the rest is looked at again — and
+ * a line can be built so that every look finds exactly one more format to
+ * drop, which would take the square of its length. Formatting as it is written
+ * settles within two or three rounds, and of tens of thousands of lines of
+ * random runs, up to ten thousand runs each, the worst needed eight. Every
+ * round but the last takes off the formats that cannot be written where they
+ * stand. The last one takes off all bold, italic and struck formatting that is
+ * left on the line; links, code and the text stay.
+ */
+export const MAX_FORMAT_ROUNDS = 16;
+
 type Format = "strike" | "bold" | "italic";
 
 /** The formats that are written with delimiters, outermost first. */
@@ -431,7 +455,7 @@ function spend(parts: readonly Part[], from: number, to: number): void {
  * every run that can close looks back for the nearest one that can open, and
  * the two give up one or two of their characters to each other.
  *
- * Adds the pairs that form to `formed`.
+ * Adds the pairs that form to `formed`, and to `tally` the runs it looked back at.
  *
  * Looking back is kept short the way the specification's own algorithm keeps
  * it, or a long paragraph of formatted words would take the square of its
@@ -439,7 +463,7 @@ function spend(parts: readonly Part[], from: number, to: number): void {
  * nothing leaves a mark behind — no later run of its kind needs to look past
  * it, because what bars two runs from pairing never changes.
  */
-export function pairRuns(parts: readonly Part[], from: number, to: number, formed: Set<string>): void {
+export function pairRuns(parts: readonly Part[], from: number, to: number, formed: Set<string>, tally?: Tally): void {
     /** Where the runs stand that can open and have something left, the nearest last. */
     const open: number[] = [];
     /** For each kind of closing run: the place below which none of that kind finds a partner. */
@@ -457,6 +481,9 @@ export function pairRuns(parts: readonly Part[], from: number, to: number, forme
             let slot = open.length - 1;
             for (let openingAt = open[slot]; run.from < run.to && openingAt !== undefined && openingAt >= floor; openingAt = open[slot]) {
                 const opening = parts[openingAt] as DelimiterRun;
+                if (tally !== undefined) {
+                    tally.lookBacks += 1;
+                }
                 if (opening.character !== run.character || barredByRuleOfThree(opening, run)) {
                     slot -= 1;
                     continue;
@@ -481,12 +508,22 @@ export function pairRuns(parts: readonly Part[], from: number, to: number, forme
     }
 }
 
+/** A token with the text it is written as: the same under every reading, so it is worked out once. */
+interface WrittenToken {
+    readonly token: Token;
+    readonly text: string;
+}
+
 /**
  * The delimiters that would not come out as the formatting they were written
  * for: because the characters around them do not let them open or close, or
  * because a parser pairs them with a different delimiter.
  */
-function failingDelimiters(tokens: readonly Token[], isPunctuation: (character: string) => boolean): DelimiterToken[] {
+function failingDelimiters(
+    tokens: readonly WrittenToken[],
+    isPunctuation: (character: string) => boolean,
+    tally?: Tally
+): DelimiterToken[] {
     const parts: Part[] = [];
     /** The pairs as they are meant. */
     const wanted: { readonly pair: string; readonly closing: DelimiterToken }[] = [];
@@ -510,8 +547,7 @@ function failingDelimiters(tokens: readonly Token[], isPunctuation: (character: 
         }
     };
 
-    for (const token of tokens) {
-        const text = written(token);
+    for (const { token, text } of tokens) {
         const first = firstCharacter(text);
         if (token.kind !== "delimiter" || run?.character !== first) {
             endRun(first);
@@ -542,13 +578,18 @@ function failingDelimiters(tokens: readonly Token[], isPunctuation: (character: 
         if (part === "link-start") {
             linkStart = at;
         } else if (part === "link-end") {
-            pairRuns(parts, linkStart, at, formed);
+            pairRuns(parts, linkStart, at, formed, tally);
             spend(parts, linkStart, at);
         }
     });
-    pairRuns(parts, 0, parts.length, formed);
+    pairRuns(parts, 0, parts.length, formed, tally);
 
     return wanted.filter(({ pair }) => !formed.has(pair)).map(({ closing }) => closing);
+}
+
+/** The runs without any of the formats that are written with delimiters. Links and code stay. */
+function withoutAnyFormat(items: readonly Inline[]): Inline[] {
+    return items.map((item) => ({ ...item, marks: { ...item.marks, strike: false, bold: false, italic: false } }));
 }
 
 function withoutFormats(items: readonly Inline[], failing: readonly DelimiterToken[]): Inline[] {
@@ -600,13 +641,15 @@ function linksRunOn(tokens: readonly Token[]): boolean[] {
 
 function write(tokens: readonly Token[], context: InlineContext): string {
     const runsOn = linksRunOn(tokens);
-    let output = "";
+    // Token by token, and joined once at the end. The text so far is never
+    // looked at again as a whole: that would copy it every time.
+    const output: string[] = [];
     let lineStart = true;
 
     tokens.forEach((token, index) => {
         const next = tokens[index + 1];
         if (token.kind === "break") {
-            output += HARD_BREAK;
+            output.push(HARD_BREAK);
             lineStart = true;
             return;
         }
@@ -618,20 +661,21 @@ function write(tokens: readonly Token[], context: InlineContext): string {
             if (tokens[index - 1]?.kind === "link-start") {
                 guardLabelStart(pieces, token.raw);
             }
-            output += pieces.join("");
-        } else {
             // "Look![here](…)" would turn the link into an image.
-            if (token.kind === "link-start" && output.endsWith("!")) {
-                output = `${output.slice(0, -1)}\\!`;
+            if (next?.kind === "link-start" && token.raw.endsWith("!")) {
+                pieces[pieces.length - 1] = "\\!";
             }
-            output += token.text;
+            output.push(pieces.join(""));
+        } else {
+            output.push(token.text);
         }
         lineStart = false;
     });
 
     // A heading may end in a row of `#` that is not shown. Text that really
     // ends that way keeps it.
-    return context === "heading" ? output.replace(/(^|[ \t])(#+)$/, "$1\\$2") : output;
+    const line = output.join("");
+    return context === "heading" ? line.replace(/(^|[ \t])(#+)$/, "$1\\$2") : line;
 }
 
 /**
@@ -658,21 +702,30 @@ function withoutCodeInLeadingLink(items: readonly Inline[]): Inline[] {
  * In a paragraph, line breaks become hard breaks — a backslash at the end of
  * the line — and each line is guarded against being read as a heading, a quote
  * or a list item. Headings and table cells are a single line by construction.
+ *
+ * @param tally Counts the work, where somebody wants to know.
  */
-export function renderInline(content: readonly Inline[], context: InlineContext): string {
+export function renderInline(content: readonly Inline[], context: InlineContext, tally?: Tally): string {
     let items = content;
     let definitionRuledOut = false;
+    let droppedIn = 0;
     for (;;) {
+        if (tally !== undefined) {
+            tally.rounds += 1;
+        }
         // Merged first, so that the code is judged as it will be written: runs that
         // differed only in a format dropped on the last round are one run now.
         items = mergeRuns(withoutUnwritableCode(mergeRuns(items), context === "cell"));
         const tokens = tokenize(items, context === "cell");
-        const failing = READINGS.flatMap((isPunctuation) => failingDelimiters(tokens, isPunctuation));
+        const writtenTokens = tokens.map((token) => ({ token, text: written(token) }));
+        const failing = READINGS.flatMap((isPunctuation) => failingDelimiters(writtenTokens, isPunctuation, tally));
         if (failing.length > 0) {
             // Dropping a format changes what stands next to the others, so the
             // remaining ones are looked at again. Every round takes at least one
-            // format away, which is why this comes to an end.
-            items = withoutFormats(items, failing);
+            // format away, and round number `MAX_FORMAT_ROUNDS` takes all that are
+            // left at once — which is why this comes to an end, and soon.
+            droppedIn += 1;
+            items = droppedIn < MAX_FORMAT_ROUNDS ? withoutFormats(items, failing) : withoutAnyFormat(items);
             continue;
         }
         const output = write(tokens, context);

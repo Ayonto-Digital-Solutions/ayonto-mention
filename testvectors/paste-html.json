@@ -243,9 +243,203 @@
       "markdown": "a b"
     },
     {
-      "name": "underline, highlight, subscript and superscript are not carried over",
-      "html": "<p><u>a</u> <mark>b</mark> H<sub>2</sub>O x<sup>2</sup></p>",
-      "markdown": "a b H2O x2"
+      "name": "underline and highlight are not carried over",
+      "html": "<p><u>a</u> <mark>b</mark></p>",
+      "markdown": "a b"
+    },
+    {
+      "name": "raised digits are written as raised characters",
+      "note": "Left out, the position would change the number: a hundred and six instead of ten to the sixth.",
+      "html": "<p>10<sup>6</sup> and 2<sup>-3</sup></p>",
+      "markdown": "10\u2076 and 2\u207b\u00b3"
+    },
+    {
+      "name": "lowered digits are written as lowered characters",
+      "html": "<p>H<sub>2</sub>SO<sub>4</sub></p>",
+      "markdown": "H\u2082SO\u2084"
+    },
+    {
+      "name": "raised signs and parentheses",
+      "html": "<p>x<sup>(2+3)=5</sup> y<sub>(1-0)=1</sub></p>",
+      "markdown": "x\u207d\u00b2\u207a\u00b3\u207e\u207c\u2075 y\u208d\u2081\u208b\u2080\u208e\u208c\u2081"
+    },
+    {
+      "name": "raised letters get a caret in front",
+      "html": "<p>x<sup>n</sup> and e<sup>i\u03c0</sup></p>",
+      "markdown": "x^n and e^i\u03c0"
+    },
+    {
+      "name": "lowered letters get an underscore in front",
+      "html": "<p>a<sub>i</sub> and x<sub>max</sub></p>",
+      "markdown": "a_i and x_max"
+    },
+    {
+      "name": "lowered letters at the start of a paragraph",
+      "note": "At the start the underscore could open emphasis, so it is escaped.",
+      "html": "<p><sub>i</sub>x</p>",
+      "markdown": "\\_ix"
+    },
+    {
+      "name": "raised text that mixes digits and letters",
+      "html": "<p>1<sup>st</sup> and 2<sup>2n</sup></p>",
+      "markdown": "1^st and 2^2n"
+    },
+    {
+      "name": "raised digits with spaces around them",
+      "html": "<p>x<sup> 2 </sup>y</p>",
+      "markdown": "x \u00b2 y"
+    },
+    {
+      "name": "raised sum with spaces in it",
+      "html": "<p>x<sup>2 + 3</sup></p>",
+      "markdown": "x\u00b2 \u207a \u00b3"
+    },
+    {
+      "name": "raised text with a true minus sign",
+      "note": "Only the hyphen-minus has a raised form here; the minus sign U+2212 is text like a letter.",
+      "html": "<p>10<sup>\u22123</sup></p>",
+      "markdown": "10^\u22123"
+    },
+    {
+      "name": "raised link, as a footnote mark is written",
+      "html": "<p>Text<sup><a href=\"https://example.com/notes#1\">1</a></sup></p>",
+      "markdown": "Text[\u00b9](https://example.com/notes#1)"
+    },
+    {
+      "name": "raised link with letters",
+      "note": "The caret is escaped: behind an opening bracket it would start a footnote.",
+      "html": "<p>Text<sup><a href=\"https://example.com/notes#a\">a</a></sup></p>",
+      "markdown": "Text[\\^a](https://example.com/notes#a)"
+    },
+    {
+      "name": "raised text in bold",
+      "html": "<p><b>x<sup>2</sup></b> and <sup><i>n</i></sup></p>",
+      "markdown": "**x\u00b2** and *^n*"
+    },
+    {
+      "name": "raised text in a heading",
+      "html": "<h2>E = mc<sup>2</sup></h2>",
+      "markdown": "## E = mc\u00b2"
+    },
+    {
+      "name": "raised and lowered text in table cells",
+      "html": "<table><tr><td>m<sup>2</sup></td><td>CO<sub>2</sub></td></tr></table>",
+      "markdown": "| m\u00b2 | CO\u2082 |\n| --- | --- |"
+    },
+    {
+      "name": "raised and lowered text in a code block",
+      "html": "<pre>x<sup>2</sup> + y<sub>i</sub>\nz<sup>a\nb</sup></pre>",
+      "markdown": "```\nx\u00b2 + y_i\nz^a\nb\n```"
+    },
+    {
+      "name": "raised text in inline code",
+      "html": "<p><code>x<sup>2</sup></code></p>",
+      "markdown": "`x\u00b2`"
+    },
+    {
+      "name": "raised and lowered text written as a style",
+      "note": "Some editors write the position as a style on a span.",
+      "html": "<p>10<span style=\"font-size:0.6em;vertical-align:super\">6</span> H<span style=\"vertical-align: sub; font-size: smaller\">2</span>O</p>",
+      "markdown": "10\u2076 H\u2082O"
+    },
+    {
+      "name": "superscript element put back on the line by its style",
+      "html": "<p>1<sup style=\"vertical-align:baseline\">st</sup></p>",
+      "markdown": "1st"
+    },
+    {
+      "name": "vertical alignment of a table cell is no raised text",
+      "html": "<table><tr><td style=\"vertical-align:super\">a</td><td style=\"vertical-align:sub\">b</td></tr></table>",
+      "markdown": "| a | b |\n| --- | --- |"
+    },
+    {
+      "name": "raised element without text",
+      "html": "<p>a<sup></sup>b<sup> </sup>c</p>",
+      "markdown": "ab c"
+    },
+    {
+      "name": "raised image that is not let through",
+      "html": "<p>x<sup><img src=\"https://cdn.example.com/a.png\" alt=\"tm\"></sup></p>",
+      "markdown": "x^tm"
+    },
+    {
+      "name": "raised image",
+      "html": "<p>x<sup><img src=\"https://cdn.example.com/a.png\" alt=\"tm\"></sup></p>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "x^![tm](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "raised text inside raised text",
+      "note": "The inner one is written first; what it is written as is text to the outer one.",
+      "html": "<p>2<sup>2<sup>2</sup></sup></p>",
+      "markdown": "2^2\u00b2"
+    },
+    {
+      "name": "hidden raised text is left out",
+      "html": "<p>a<sup style=\"display:none\">1</sup>b</p>",
+      "markdown": "ab"
+    },
+    {
+      "name": "raised text inside raised text, in a code block",
+      "note": "Read the same way inside a code block as outside of one.",
+      "html": "<pre>2<sup>2<sup>2</sup></sup> x<sup>a<b>b</b></sup>c</pre>",
+      "markdown": "```\n2^2\u00b2 x^abc\n```"
+    },
+    {
+      "name": "vertical alignment of a table cell inside a code block is no raised text",
+      "html": "<pre><table><tr><td style=\"vertical-align:super\">1</td></tr></table></pre>",
+      "markdown": "```\n1\n```"
+    },
+    {
+      "name": "line break in raised digits in a code block",
+      "note": "Whitespace between the digits does not make them anything else than digits.",
+      "html": "<pre>x<sup>1<br>2</sup></pre>",
+      "markdown": "```\nx\u00b9\n\u00b2\n```"
+    },
+    {
+      "name": "line break in raised letters in a code block",
+      "html": "<pre>x<sup>a<br>b</sup></pre>",
+      "markdown": "```\nx^a\nb\n```"
+    },
+    {
+      "name": "vertical alignment of a block is no raised text",
+      "note": "On a block the style places the content in its box. It says nothing about the text.",
+      "html": "<p>x</p><div style=\"vertical-align:super\">a</div><h2 style=\"vertical-align:sub\">b</h2>",
+      "markdown": "x\n\na\n\n## b"
+    },
+    {
+      "name": "vertical alignment of a block inside a code block is no raised text",
+      "html": "<pre>x<div style=\"vertical-align:super\">a</div></pre>",
+      "markdown": "```\nxa\n```"
+    },
+    {
+      "name": "blocks inside raised text are read as text",
+      "html": "<div>x<sup><div>a</div><div>b</div></sup></div>",
+      "markdown": "x ^a b"
+    },
+    {
+      "name": "raised text eight levels into one another",
+      "html": "<p>x<sup>a<sup>b<sup>c<sup>d<sup>e<sup>f<sup>g<sup>h</sup></sup></sup></sup></sup></sup></sup></sup></p>",
+      "markdown": "x^a^b^c^d^e^f^g^h"
+    },
+    {
+      "name": "raised text nine levels into one another",
+      "note": "Eight levels are followed. The ninth is text of the eighth.",
+      "html": "<p>x<sup>a<sup>b<sup>c<sup>d<sup>e<sup>f<sup>g<sup>h<sup>i</sup></sup></sup></sup></sup></sup></sup></sup></sup></p>",
+      "markdown": "x^a^b^c^d^e^f^g^hi"
+    },
+    {
+      "name": "raised text nine levels into one another, in a code block",
+      "html": "<pre>x<sup>a<sup>b<sup>c<sup>d<sup>e<sup>f<sup>g<sup>h<sup>i</sup></sup></sup></sup></sup></sup></sup></sup></sup></pre>",
+      "markdown": "```\nx^a^b^c^d^e^f^g^hi\n```"
+    },
+    {
+      "name": "raised digits in the ninth level are digits of the eighth",
+      "note": "Followed one level further, this would read ^1 and a raised 2 behind it.",
+      "html": "<p>x<sup>a<sup>a<sup>a<sup>a<sup>a<sup>a<sup>a<sup>1<sup>2</sup></sup></sup></sup></sup></sup></sup></sup></sup></p>",
+      "markdown": "x^a^a^a^a^a^a^a\u00b9\u00b2"
     },
     {
       "name": "code keeps its characters",
@@ -553,8 +747,39 @@
     },
     {
       "name": "internal image reference",
-      "html": "<p><img src=\"image:0F8FAD5B-D9CB-469F-A165-70867728950E\" alt=\"Chart\"></p>",
-      "markdown": "![Chart](image:0f8fad5b-d9cb-469f-a165-70867728950e)"
+      "html": "<p><img src=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Chart\"></p>",
+      "markdown": "![Chart](ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08)"
+    },
+    {
+      "name": "internal image reference in a link",
+      "html": "<p><a href=\"https://example.com/\"><img src=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Chart\"></a></p>",
+      "markdown": "[![Chart](ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08)](https://example.com/)"
+    },
+    {
+      "name": "internal image reference in upper case is its alternative text",
+      "note": "The reference has one spelling. Another one is not brought into form, it is refused.",
+      "html": "<p><img src=\"ayonto-image:9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08\" alt=\"Chart\"></p>",
+      "markdown": "Chart"
+    },
+    {
+      "name": "internal image reference in the form of a GUID is its alternative text",
+      "html": "<p><img src=\"ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e\" alt=\"Chart\"></p>",
+      "markdown": "Chart"
+    },
+    {
+      "name": "internal image reference with something behind it is its alternative text",
+      "html": "<p><img src=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png\" alt=\"Chart\"></p>",
+      "markdown": "Chart"
+    },
+    {
+      "name": "image scheme without the prefix is its alternative text",
+      "html": "<p><img src=\"image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Chart\"></p>",
+      "markdown": "Chart"
+    },
+    {
+      "name": "internal image reference as the address of a link is refused",
+      "html": "<p><a href=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\">Chart</a></p>",
+      "markdown": "Chart"
     },
     {
       "name": "image in a link",
@@ -1086,6 +1311,12 @@
       "markdown": "Prices\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"
     },
     {
+      "name": "caption of a table whose cells are all empty",
+      "note": "The table is dropped, its caption is text and stays.",
+      "html": "<p>a</p><table><caption>Title</caption><tr><td></td><td> </td></tr></table><p>b</p>",
+      "markdown": "a\n\nTitle\n\nb"
+    },
+    {
       "name": "markup characters at the start of a cell",
       "html": "<table><tr><td># a</td><td>- b</td></tr><tr><td>1. c</td><td>&gt; d</td></tr></table>",
       "markdown": "| # a | - b |\n| --- | --- |\n| 1. c | > d |"
@@ -1567,7 +1798,7 @@
     {
       "name": "browser: article with a reference mark",
       "html": "<p>A city<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"#cite_note-1\">[1]</a></sup> in <b>Europe</b>.</p>",
-      "markdown": "A city\\[1\\] in **Europe**."
+      "markdown": "A city^\\[1\\] in **Europe**."
     },
     {
       "name": "browser: rendered Markdown of a code host",
@@ -1851,6 +2082,155 @@
       "note": "Inside a code block the characters are text; nothing in it is markup.",
       "html": "<pre>&lt;script&gt;alert(1)&lt;/script&gt;</pre>",
       "markdown": "```\n<script>alert(1)</script>\n```"
+    },
+    {
+      "name": "text below the depth that is read for structure",
+      "note": "Below that depth the markup is read for its text only. No text is left out.",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>Text</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "Text"
+    },
+    {
+      "name": "blocks and formatting below that depth are read as plain text",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><h2>a</h2><p>b <b>c</b> <a href=\"https://example.com/\">d</a></p><ul><li>e</li></ul></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "a b c d e"
+    },
+    {
+      "name": "hidden and dropped content below that depth is still left out",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>a<span hidden>b</span><script>c</script><sup>2</sup> d<br>e</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "a\u00b2 d e"
+    },
+    {
+      "name": "an image below that depth is still checked and written",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>a <img src=\"https://cdn.example.com/a.png\" alt=\"Logo\"> <img src=\"https://other.example/b.png\" alt=\"Other\"> b</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "a ![Logo](https://cdn.example.com/a.png) Other b"
+    },
+    {
+      "name": "raised text below that depth keeps its position",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup>n</sup> y<sub><b>1</b></sub></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x^n y\u2081"
+    },
+    {
+      "name": "a raised image below that depth that is not let through keeps its text",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup><img src=\"https://cdn.example.com/a.png\" alt=\"tm\"></sup></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x^tm"
+    },
+    {
+      "name": "a raised image below that depth is still checked and written",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup><img src=\"https://cdn.example.com/a.png\" alt=\"tm\"></sup></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "markdown": "x^![tm](https://cdn.example.com/a.png)"
+    },
+    {
+      "name": "blocks inside raised text below that depth are read as text",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup><div>a</div><div>b</div></sup></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x ^a b"
+    },
+    {
+      "name": "raised text nine levels into one another below that depth",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup>a<sup>b<sup>c<sup>d<sup>e<sup>f<sup>g<sup>h<sup>i</sup></sup></sup></sup></sup></sup></sup></sup></sup></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x^a^b^c^d^e^f^g^hi"
+    },
+    {
+      "name": "vertical alignment of a block below that depth is no raised text",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<div style=\"vertical-align:super\">a</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x a"
+    },
+    {
+      "name": "a line break inside raised text below that depth is a space",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup>a<br>b</sup></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x^a b"
+    },
+    {
+      "name": "raised text is counted across that depth",
+      "note": "Three levels above that depth and five below it are eight. The ninth is text of the eighth.",
+      "html": "<p>x<sup>a<sup>a<sup>a<span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><sup>b<sup>c<sup>d<sup>e<sup>f<sup>g</sup></sup></sup></sup></sup></sup></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></sup></sup></sup></p>",
+      "markdown": "x^a^a^a^b^c^d^e^fg"
+    },
+    {
+      "name": "more raised elements below that depth than levels are followed",
+      "note": "Side by side they are one level each time.",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup>x<sup>2</sup></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x\u00b2x\u00b2x\u00b2x\u00b2x\u00b2x\u00b2x\u00b2x\u00b2x\u00b2x\u00b2"
+    },
+    {
+      "name": "hidden text inside raised text below that depth is left out",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<sup>a<span style=\"display:none\">b</span><script>c</script></sup></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x^a"
+    },
+    {
+      "name": "markup characters below that depth are still escaped",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><p># a</p><p>*b* &lt;i&gt;</p></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "\\# a \\*b\\* \\<i>"
+    },
+    {
+      "name": "paragraph just above that depth keeps its blocks",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><p>a <b>b</b></p><p>c</p></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "a **b**\n\nc"
+    },
+    {
+      "name": "quotes sixteen deep",
+      "html": "<blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote>a</blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote>",
+      "markdown": "> > > > > > > > > > > > > > > > a"
+    },
+    {
+      "name": "a seventeenth quote stands in the sixteenth",
+      "note": "Quotes and lists are written sixteen levels deep at most. What is nested deeper stands in the sixteenth.",
+      "html": "<blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote>a<blockquote>b<blockquote>c</blockquote></blockquote>d</blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote>",
+      "markdown": "> > > > > > > > > > > > > > > > a\n> > > > > > > > > > > > > > > >\n> > > > > > > > > > > > > > > > b\n> > > > > > > > > > > > > > > >\n> > > > > > > > > > > > > > > > c\n> > > > > > > > > > > > > > > >\n> > > > > > > > > > > > > > > > d"
+    },
+    {
+      "name": "a seventeenth list stands in the sixteenth as paragraphs",
+      "html": "<ul><li>1<ul><li>2<ul><li>3<ul><li>4<ul><li>5<ul><li>6<ul><li>7<ul><li>8<ul><li>9<ul><li>10<ul><li>11<ul><li>12<ul><li>13<ul><li>14<ul><li>15<ul><li>16<ul><li>deep</li><li>deeper</li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul></li></ul>",
+      "markdown": "- 1\n  - 2\n    - 3\n      - 4\n        - 5\n          - 6\n            - 7\n              - 8\n                - 9\n                  - 10\n                    - 11\n                      - 12\n                        - 13\n                          - 14\n                            - 15\n                              - 16\n\n                                deep\n\n                                deeper"
+    },
+    {
+      "name": "quote in a list at the deepest level",
+      "html": "<blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><ul><li>a<blockquote>q</blockquote></li></ul></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote>",
+      "markdown": "> > > > > > > > > > > > > > > - a\n> > > > > > > > > > > > > > >\n> > > > > > > > > > > > > > >   q"
+    },
+    {
+      "name": "Word: list paragraph inside sixteen quotes is an ordinary paragraph",
+      "note": "There is no level left for a list, so the number is text.",
+      "html": "<blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span><![endif]>item<o:p></o:p></p>\n</blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote>",
+      "markdown": "> > > > > > > > > > > > > > > > 1\\. item"
+    },
+    {
+      "name": "three formats that fall over one after the other",
+      "note": "The first cannot open behind a letter. Without it the second stands behind a letter, and so on.",
+      "html": "<p>x<s>-a</s><b>-b</b><s>-c</s></p>",
+      "markdown": "x-a-b-c"
+    },
+    {
+      "name": "fifteen formats that fall over one after the other leave the rest of the line alone",
+      "html": "<p>x<s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s> <b>ok</b></p>",
+      "markdown": "x-a-b-a-b-a-b-a-b-a-b-a-b-a-b-a **ok**"
+    },
+    {
+      "name": "sixteen formats that fall over one after the other take the rest of the line with them",
+      "note": "Formatting is taken off a line in sixteen rounds at most. Fifteen take off the formats that cannot be read; the sixteenth takes off all bold, italic and struck formatting that is left, and the text stays. The italic word could be read, and loses its format with the rest.",
+      "html": "<p>x<s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b> <i>ok</i></p>",
+      "markdown": "x-a-b-a-b-a-b-a-b-a-b-a-b-a-b-a-b ok"
+    },
+    {
+      "name": "links and code stay on a line that loses the rest of its formatting",
+      "html": "<p>x<s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b><s>-a</s><b>-b</b> <i>ok</i> <code>c</code> <a href=\"https://example.com/\"><b>l</b></a></p>",
+      "markdown": "x-a-b-a-b-a-b-a-b-a-b-a-b-a-b-a-b ok `c` [l](https://example.com/)"
+    },
+    {
+      "name": "text hidden by visibility, font size or a class is read",
+      "note": "Only display:none, the hidden attribute and mso-hide:all are known to hide. More text than was shown, never less.",
+      "html": "<p>a<span style=\"visibility:hidden\">b</span><span style=\"font-size:0\">c</span><span class=\"hidden\">d</span></p>",
+      "markdown": "abcd"
+    },
+    {
+      "name": "formula, drawing and form fields are dropped with their text",
+      "html": "<p>a<math><mi>x</mi></math><svg><text>y</text></svg><textarea>z</textarea><select><option>w</option></select>b</p>",
+      "markdown": "ab"
     }
   ]
 }

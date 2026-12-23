@@ -1,11 +1,17 @@
+import { MAX_DEPTH, MAX_NESTING, collectBlocks } from "../src/domain/paste/collect";
+import { plainText } from "../src/domain/paste/dom";
 import { codeSpan } from "../src/domain/paste/escape";
-import { pairRuns } from "../src/domain/paste/inline";
-import type { DelimiterRun } from "../src/domain/paste/inline";
+import * as inline from "../src/domain/paste/inline";
+import { MAX_FORMAT_ROUNDS, pairRuns } from "../src/domain/paste/inline";
+import type { DelimiterRun, Tally } from "../src/domain/paste/inline";
+import { MAX_SCRIPT_LEVELS, withScript, writtenAsScript } from "../src/domain/paste/scripts";
 import { pasteToMarkdown } from "../src/domain/pasteToMarkdown";
 import { checkUrl } from "../src/domain/urlPolicy";
 import type { UrlPolicy } from "../src/domain/urlPolicy";
 
-import { append } from "../src/domain/paste/model";
+import { NO_MARKS, append } from "../src/domain/paste/model";
+import type { Block, Inline } from "../src/domain/paste/model";
+import { NEARLY_LINEAR, TIMES_LARGER, growth } from "./support/growth";
 import {
     addressProblems,
     bareLinks,
@@ -166,9 +172,9 @@ describe("the helpers of this test", () => {
     });
 
     it("reads the destinations of links and images", () => {
-        expect(destinations("[a](https://example.com/a_\\(b\\)) ![b](image:x) \\[c\\](d) `[e](f)`")).toEqual([
+        expect(destinations("[a](https://example.com/a_\\(b\\)) ![b](ayonto-image:x) \\[c\\](d) `[e](f)`")).toEqual([
             "https://example.com/a_(b)",
-            "image:x",
+            "ayonto-image:x",
         ]);
     });
 
@@ -208,14 +214,21 @@ describe("the helpers of this test", () => {
         expect(browserObjection("https://127.0.0.1/")).toBeNull();
         expect(browserObjection("mailto:info@example.com")).toBeNull();
         expect(browserObjection("tel:+493023125000")).toBeNull();
-        expect(browserObjection("image:0f8fad5b-d9cb-469f-a165-70867728950e")).toBeNull();
+        expect(browserObjection(`ayonto-image:${"0123456789abcdef".repeat(4)}`)).toBeNull();
         expect(browserObjection("http://0x7f.1/")).toBe("a browser reads the host as 127.0.0.1");
         expect(browserObjection("http://2130706433/")).toBe("a browser reads the host as 127.0.0.1");
         expect(browserObjection("https://user:secret@example.com/")).toBe("it carries a user name or a password");
         expect(browserObjection("https://[::1]/")).toBe("the host is an IPv6 address");
         expect(browserObjection("javascript:alert(1)")).toBe("a browser reads the scheme javascript:");
         expect(browserObjection("JaVaScRiPt:alert(1)")).toBe("a browser reads the scheme javascript:");
-        expect(browserObjection("image:not-an-identifier")).toBe("a browser reads the scheme image:");
+        expect(browserObjection("ayonto-image:not-an-identifier")).toBe("a browser reads the scheme ayonto-image:");
+        expect(browserObjection(`ayonto-image:${"0123456789ABCDEF".repeat(4)}`)).toBe(
+            "a browser reads the scheme ayonto-image:"
+        );
+        expect(browserObjection("ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(
+            "a browser reads the scheme ayonto-image:"
+        );
+        expect(browserObjection(`image:${"0123456789abcdef".repeat(4)}`)).toBe("a browser reads the scheme image:");
         expect(browserObjection("https://")).toBe("no browser can read it");
     });
 
@@ -353,44 +366,39 @@ describe("pasteToMarkdown", () => {
         expect(target[500000]).toBe(500000);
     });
 
-    it("stays fast on a table of thousands of rows", () => {
-        const started = Date.now();
+    it("reads a table of thousands of rows", () => {
         const markdown = pasteToMarkdown("<table>" + "<tr><td>a</td><td>b</td></tr>".repeat(5000) + "</table>");
 
         expect(markdown.split("\n")).toHaveLength(5001);
-        expect(Date.now() - started).toBeLessThan(5000);
     });
 
-    it("stays fast on a row of thousands of cells", () => {
-        const started = Date.now();
+    it("reads a row of thousands of cells cell by cell", () => {
         const markdown = pasteToMarkdown("<table><tr>" + "<td>a</td>".repeat(5000) + "</tr></table>");
 
-        // Too wide for a table: read cell by cell.
+        // Too wide for a table.
         expect(markdown.split("\n\n")).toHaveLength(5000);
-        expect(Date.now() - started).toBeLessThan(5000);
     });
 
-    it("does not look for a checkbox deeper than content is read", () => {
-        const depth = 300;
+    it("reads the text of what lies deeper than markup is read, and no checkbox there", () => {
+        const depth = MAX_DEPTH + 44;
         const deep = "<span>".repeat(depth) + '<input type="checkbox">x' + "</span>".repeat(depth);
 
-        // Deeper than the limit: neither the box nor the text behind it is read.
-        expect(pasteToMarkdown(`<ul><li>${deep}</li><li>b</li></ul>`)).toBe("- b");
+        // Deeper than the limit the text is read and the box is not.
+        expect(pasteToMarkdown(`<ul><li>${deep}</li><li>b</li></ul>`)).toBe("- x\n- b");
         // And a box that is not read does not make a task of what is.
-        expect(pasteToMarkdown(`<ul><li>${deep}shown</li></ul>`)).toBe("- shown");
+        expect(pasteToMarkdown(`<ul><li>${deep}shown</li></ul>`)).toBe("- xshown");
         expect(pasteToMarkdown('<ul><li><p><label><span><input type="checkbox" checked></span></label>done</p></li></ul>')).toBe(
             "- [x] done"
         );
     });
 
-    it("copes with a document far deeper than any real one", () => {
+    it("copes with a document far deeper than any real one, and loses no text of it", () => {
         // Four times the limit. Not more: the time goes into jsdom's parser, which
         // slows down with the square of the depth — a browser's stops at 512.
         const depth = 1000;
         const html = "<div>".repeat(depth) + "deep" + "</div>".repeat(depth) + "<p>after</p>";
 
-        // What lies deeper than the limit is left out; the rest is read.
-        expect(pasteToMarkdown(html)).toBe("after");
+        expect(pasteToMarkdown(html)).toBe("deep\n\nafter");
     });
 
     it("reads what lies just inside the depth limit", () => {
@@ -399,13 +407,48 @@ describe("pasteToMarkdown", () => {
         expect(pasteToMarkdown(html)).toBe("text");
     });
 
-    it("stays fast on a code block that is mostly spaces", () => {
-        // Trimming such a block with a pattern took a minute for this input.
-        const started = Date.now();
-        const markdown = pasteToMarkdown("<pre>a" + " ".repeat(200000) + "b  \n \n</pre>");
+    it("reads every word of a document that goes deep in many places", () => {
+        // The walk below the limit keeps its own list of what is still to be read.
+        // Every word has to come out once and in the order it stands in.
+        const depth = MAX_DEPTH + 10;
+        const branch = (word: string): string => "<div><span>" + word + "</span><p>" + word + "2</p></div>";
+        const html =
+            "<div>".repeat(depth) + branch("a") + "<ul><li>b<ol><li>c</li></ol></li></ul>" + branch("d") + "</div>".repeat(depth);
 
-        expect(markdown).toBe("```\na" + " ".repeat(200000) + "b\n```");
-        expect(Date.now() - started).toBeLessThan(2000);
+        expect(pasteToMarkdown(html)).toBe("a a2 b c d d2");
+    });
+
+    it("keeps the link and the formatting that enclose what lies too deep", () => {
+        const depth = MAX_DEPTH + 10;
+        const html =
+            '<p><a href="https://example.com/"><b>' + "<span>".repeat(depth) + "<i>deep</i> text" + "</span>".repeat(depth) + "</b></a></p>";
+
+        // Bold and the link were read above the limit. The italics below it were not.
+        expect(pasteToMarkdown(html)).toBe("[**deep text**](https://example.com/)");
+    });
+
+    it("leaves out the marker of a Word list item even where it lies too deep", () => {
+        const depth = MAX_DEPTH + 10;
+        const html =
+            "<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'>" + "<span>".repeat(depth) +
+            "<span style='mso-list:Ignore'>1.</span>item" + "</span>".repeat(depth) + "</p>";
+
+        // The number in front is the list's own. Read as text, the marker would stand behind it once more.
+        expect(pasteToMarkdown(html)).toBe("1. item");
+
+        // And the same where the marker stands in raised text, which is read into runs of its own there.
+        const raised =
+            "<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'>" + "<span>".repeat(depth) +
+            "<sup><span style='mso-list:Ignore'>1.</span>item</sup>" + "</span>".repeat(depth) + "</p>";
+        expect(pasteToMarkdown(raised)).toBe("1. ^item");
+    });
+
+    it("trims a code block that is mostly spaces", () => {
+        // What it becomes is what counts here. That trimming stays in proportion
+        // to the block is compared further down, on a size that fails in seconds.
+        const markdown = pasteToMarkdown("<pre>a" + " ".repeat(2000) + "b  \n \n</pre>");
+
+        expect(markdown).toBe("```\na" + " ".repeat(2000) + "b\n```");
     });
 
     it("does not let a few cells claim a table of any width", () => {
@@ -421,19 +464,12 @@ describe("pasteToMarkdown", () => {
         expect(markdown.length).toBeLessThan(html.length);
     });
 
-    it("stays fast on a paragraph of thousands of formatted runs", () => {
-        const started = Date.now();
-        const markdown = pasteToMarkdown("<p>" + "<b>a</b><i>b</i> <s>c</s><code>d</code>\u20ac".repeat(3000) + "</p>");
-
-        expect(markdown.length).toBeGreaterThan(30000);
-        expect(Date.now() - started).toBeLessThan(5000);
-    });
-
     it("pairs delimiters without looking back over the same runs again", () => {
         // 30 000 runs that stay open, then 30 000 that close and find no partner
         // among them. The first of those looks back over all that is open and
         // leaves a mark; none of the later ones looks past it. Looking back every
-        // time is 900 million steps — seconds, where this takes none.
+        // time is 900 million steps, where this takes one for every run and one
+        // more for every run that closes.
         const run = (character: string, opens: boolean): DelimiterRun => ({
             character,
             size: 1,
@@ -450,40 +486,389 @@ describe("pasteToMarkdown", () => {
             run("*", false),
         ];
         const formed = new Set<string>();
+        const tally: Tally = { rounds: 0, lookBacks: 0 };
 
-        const started = Date.now();
-        pairRuns(parts, 0, parts.length, formed);
+        pairRuns(parts, 0, parts.length, formed, tally);
 
-        expect(Date.now() - started).toBeLessThan(1000);
+        expect(tally.lookBacks).toBeLessThanOrEqual(2 * parts.length);
         expect(formed.size).toBe(1);
         expect(parts[60000]).toEqual({ ...run("*", true), to: 0 });
         expect(parts[60001]).toEqual({ ...run("*", false), from: 1 });
     });
+});
 
-    it("takes no longer per letter when the formatting changes with every letter", () => {
-        // Each closing delimiter looks back for the one that opens it. Looked for
-        // one by one, that took the square of the length: eight times the text
-        // took forty times as long, where it now takes nine. Compared with itself
-        // rather than with a clock, so a busy machine does not change the answer.
-        const timeOf = (pairs: number): number => {
-            const html = "<p>" + "<b>a</b><i>b</i>".repeat(pairs) + "</p>";
-            const started = performance.now();
-            expect(pasteToMarkdown(html)).toHaveLength(pairs * 8);
-            return performance.now() - started;
-        };
-        timeOf(2000);
+/**
+ * How much work the conversion does, counted and not timed.
+ *
+ * Every line of text is written by `renderInline`, and that is where the work
+ * can grow faster than the text: it looks at a line again whenever it had to
+ * take formatting off, and it looks back over a line for the delimiter that
+ * opens what another one closes. Both are counted here, for the conversion as
+ * a whole. A count is the same on every machine, however busy it is.
+ */
+describe("the work the conversion takes, counted in steps", () => {
+    const writeLine = inline.renderInline;
+    let lines: Tally[] = [];
 
-        const small = Math.min(timeOf(2000), timeOf(2000), timeOf(2000));
-        const large = timeOf(16000);
-
-        expect(large / small).toBeLessThan(20);
+    beforeEach(() => {
+        lines = [];
+        jest.spyOn(inline, "renderInline").mockImplementation((content, context) => {
+            const tally: Tally = { rounds: 0, lookBacks: 0 };
+            lines.push(tally);
+            return writeLine(content, context, tally);
+        });
     });
 
-    it("stays fast on a long line of characters that all need a decision", () => {
-        const started = Date.now();
-        const markdown = pasteToMarkdown("<p>" + "*_&amp;x;[`~ ".repeat(20000) + "</p>");
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
 
-        expect(markdown.length).toBeGreaterThan(200000);
-        expect(Date.now() - started).toBeLessThan(5000);
+    /** Converts, and says what the line that took the most rounds took, and how far all lines looked back together. */
+    function workOf(html: string, policy: UrlPolicy = {}): { markdown: string; rounds: number; lookBacks: number } {
+        lines = [];
+        const markdown = pasteToMarkdown(html, policy);
+        return {
+            markdown,
+            rounds: Math.max(0, ...lines.map((line) => line.rounds)),
+            lookBacks: lines.reduce((sum, line) => sum + line.lookBacks, 0),
+        };
+    }
+
+    /** The vectors that are built to run into the limit on the rounds. */
+    const AT_THE_LIMIT = [
+        "sixteen formats that fall over one after the other take the rest of the line with them",
+        "links and code stay on a line that loses the rest of its formatting",
+    ];
+
+    it("counts the lines the conversion writes", () => {
+        expect(workOf("<p>a</p><h2>b</h2><table><tr><td>c</td><td>d</td></tr></table>").rounds).toBe(1);
+        expect(lines).toHaveLength(4);
+    });
+
+    it.each(vectors.filter((vector) => !AT_THE_LIMIT.includes(vector.name)))("settles the formatting of \"$name\" below the limit", (vector) => {
+        // The limit is there for markup built to run into it. It must not decide
+        // what ordinary markup becomes: no other vector comes near it.
+        expect(workOf(vector.html, policyOf(vector)).rounds).toBeLessThanOrEqual(MAX_FORMAT_ROUNDS);
+    });
+
+    it.each(AT_THE_LIMIT)("stops taking formatting off run by run at the limit: %s", (name) => {
+        const vector = vectors.find((candidate) => candidate.name === name);
+
+        // The rounds that took something off, and the one that wrote the line.
+        expect(workOf(vector?.html ?? "").rounds).toBe(MAX_FORMAT_ROUNDS + 1);
+    });
+
+    it("looks at a line of formats that fall over one after the other no more often when it is longer", () => {
+        // Each format here stands behind a letter and cannot open. Taking it off
+        // puts the next one behind a letter. Taken off one a round, that was a
+        // round for every format on the line: 18 KB of this took ten seconds.
+        // The lines here are short enough that this fails in seconds, and does not
+        // hang, should the rounds ever be without a limit again.
+        const line = (formats: number): string => "<p>x" + "<s>-a</s><b>-b</b>".repeat(formats) + "</p>";
+        const small = workOf(line(50));
+        const large = workOf(line(50 * TIMES_LARGER));
+
+        expect(small.markdown).toBe("x" + "-a-b".repeat(50));
+        expect(large.markdown).toBe("x" + "-a-b".repeat(50 * TIMES_LARGER));
+        expect(small.rounds).toBe(MAX_FORMAT_ROUNDS + 1);
+        expect(large.rounds).toBe(MAX_FORMAT_ROUNDS + 1);
+        // And a round is no more work per format on the longer line.
+        expect(large.lookBacks).toBeLessThanOrEqual(small.lookBacks * (TIMES_LARGER + 1));
+    });
+
+    it.each<[string, number, (size: number) => string]>([
+        ["formatting that changes with every letter", 1, (size) => "<p>" + "<b>a</b><i>b</i>".repeat(size) + "</p>"],
+        ["thousands of formatted runs", 1, (size) => "<p>" + "<b>a</b><i>b</i> <s>c</s><code>d</code>\u20ac".repeat(size) + "</p>"],
+        ["formats that fall over one after the other", MAX_FORMAT_ROUNDS + 1, (size) => "<p>x" + "<s>-a</s><b>-b</b>".repeat(size) + "</p>"],
+        ["formats that open and never close in the same link", 1, (size) => "<p>" + '<b>a<a href="https://example.com/">b</a></b>~'.repeat(size) + "</p>"],
+        ["formatted characters that all need a decision", 1, (size) => "<p>" + "<b>*_</b>&amp;x;<i>[`</i><s>~</s> ".repeat(size) + "</p>"],
+        ["nested formats", 1, (size) => "<p>" + "<b>a<i>b<s>c</s></i></b> ".repeat(size) + "</p>"],
+    ])("looks back no further per run in a longer line of %s", (_name, rounds, line) => {
+        const small = workOf(line(60));
+        const large = workOf(line(60 * TIMES_LARGER));
+
+        // As many rounds for the long line as for the short one, and a count
+        // that is there to be compared: a line that looks back at nothing
+        // would pass whatever the code did.
+        expect(small.rounds).toBe(rounds);
+        expect(large.rounds).toBe(rounds);
+        expect(small.lookBacks).toBeGreaterThan(0);
+        expect(large.lookBacks).toBeLessThanOrEqual(small.lookBacks * (TIMES_LARGER + 1));
+    });
+
+    it("writes a line in at most two rounds more than the limit, whatever is on it", () => {
+        // The rounds that take formatting off, the one that writes, and one more
+        // where the line would otherwise be read as a link definition.
+        const runs: Inline[] = [
+            { kind: "text", text: "a]:b", marks: { ...NO_MARKS, link: "https://example.com/", code: true } },
+            { kind: "text", text: "x", marks: NO_MARKS },
+        ];
+        for (let index = 0; index < 400; index += 1) {
+            runs.push({ kind: "text", text: "-a", marks: { ...NO_MARKS, strike: index % 2 === 0, bold: index % 2 === 1 } });
+        }
+        const tally: Tally = { rounds: 0, lookBacks: 0 };
+
+        // Asked directly, with a count of its own, and not through the conversion.
+        const written = writeLine(runs, "paragraph", tally);
+
+        expect(tally.rounds).toBe(MAX_FORMAT_ROUNDS + 2);
+        expect(written).toBe("[a\\]:b](https://example.com/)x" + "-a".repeat(400));
+    });
+});
+
+/**
+ * What cannot be counted in steps — reading the document, building the blocks,
+ * escaping, trimming — is compared with itself: the same shape of input, eight
+ * times as large. See `support/growth.ts` for why that and not a limit in
+ * seconds.
+ *
+ * The sizes are chosen so that the large input still takes seconds, not
+ * minutes, should the work ever grow with its square: a test that hangs says
+ * less than one that fails.
+ */
+describe("the time the conversion takes, compared with itself", () => {
+    it.each<[string, number, (size: number) => string]>([
+        ["a table with more rows", 600, (size) => "<table>" + "<tr><td>a</td><td>b</td></tr>".repeat(size) + "</table>"],
+        ["a row with more cells", 600, (size) => "<table><tr>" + "<td>a</td>".repeat(size) + "</tr></table>"],
+        ["a code block with more spaces", 4000, (size) => "<pre>a" + " ".repeat(size) + "b  \n \n</pre>"],
+        ["a code block with more lines", 20000, (size) => "<ul><li><pre>" + "line\n".repeat(size) + "</pre></li></ul>"],
+        ["a paragraph with more formatted runs", 400, (size) => "<p>" + "<b>a</b><i>b</i> <s>c</s><code>d</code>\u20ac".repeat(size) + "</p>"],
+        ["formatting that changes with every letter", 2000, (size) => "<p>" + "<b>a</b><i>b</i>".repeat(size) + "</p>"],
+        ["formats that fall over one after the other", 100, (size) => "<p>x" + "<s>-a</s><b>-b</b>".repeat(size) + "</p>"],
+        ["characters that all need a decision", 5000, (size) => "<p>" + "*_&amp;x;[`~ ".repeat(size) + "</p>"],
+        ["links behind an exclamation mark", 1000, (size) => "<p>" + 'a!<a href="https://example.com/">b</a> '.repeat(size) + "</p>"],
+        ["raised text", 1000, (size) => "<p>" + "x<sup>2</sup> y<sub>i</sub> ".repeat(size) + "</p>"],
+        ["raised text in a code block", 2000, (size) => "<pre>" + "x<sup>2</sup> y<sub>i</sub>\n".repeat(size) + "</pre>"],
+        [
+            "runs inside raised text that is nested as deep as it is followed",
+            500,
+            (size) => "<p>" + "<sup>".repeat(MAX_SCRIPT_LEVELS + 2) + "<i>a</i><b>b</b>".repeat(size) + "</sup>".repeat(MAX_SCRIPT_LEVELS + 2) + "</p>",
+        ],
+        [
+            "text below the depth that is read for structure",
+            // Small on purpose: the parser of the test environment is slow on markup this deep,
+            // and it is run on every size.
+            300,
+            (size) => "<div>".repeat(MAX_DEPTH + 1) + "<span>a</span> x<sup>2</sup><p>b</p>".repeat(size) + "</div>".repeat(MAX_DEPTH + 1),
+        ],
+        ["a list with more items", 1000, (size) => "<ul>" + "<li>a <b>b</b></li>".repeat(size) + "</ul>"],
+        [
+            "an ordinary document, more of it",
+            50,
+            (size) =>
+                (
+                    '<h2>Title</h2><p>Some <b>bold</b> and <i>italic</i> text with a <a href="https://example.com/a">link</a>.</p>' +
+                    "<ul><li>one</li><li>two <code>x</code></li></ul>" +
+                    "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>"
+                ).repeat(size),
+        ],
+    ])("takes no longer per byte for %s", (_name, size, build) => {
+        const convert = (count: number): void => {
+            expect(pasteToMarkdown(build(count))).not.toBe("");
+        };
+
+        expect(growth(convert, size)).toBeLessThan(NEARLY_LINEAR);
+    });
+});
+
+describe("the time deeply nested text takes to read, compared with itself", () => {
+    // Built once and in front of the clock: only the reading is compared, not
+    // what the parser of the test environment does with markup this deep.
+    const nested = (holder: string, levels: number, inner: string): Element => {
+        const inert = new DOMParser().parseFromString("", "text/html");
+        const root = inert.createElement(holder);
+        let innermost: Element = root;
+        for (let level = 0; level < levels; level += 1) {
+            innermost = innermost.appendChild(inert.createElement(level === 0 ? "sup" : inner));
+            innermost.appendChild(inert.createTextNode("a"));
+        }
+        return root;
+    };
+    // Deep enough to tell a walk whose work grows with the depth from one whose
+    // work does not, and shallow enough to fail in seconds if it does.
+    const levels = 500;
+    /** Raised text that is nested in itself: as many signs as levels are followed, and all the text. */
+    const raisedInItself = (depth: number): string => "^a".repeat(MAX_SCRIPT_LEVELS) + "a".repeat(depth - MAX_SCRIPT_LEVELS);
+
+    it("takes no longer per element for raised text in a code block that is nested deeper", () => {
+        const shallow = nested("pre", levels, "span");
+        const deep = nested("pre", levels * TIMES_LARGER, "span");
+        const read = (depth: number): void => {
+            expect(plainText(depth === levels ? shallow : deep)).toBe("^" + "a".repeat(depth));
+        };
+
+        expect(growth(read, levels)).toBeLessThan(NEARLY_LINEAR);
+    });
+
+    it("takes no longer per element for raised text in a code block that is nested in itself", () => {
+        const shallow = nested("pre", levels, "sup");
+        const deep = nested("pre", levels * TIMES_LARGER, "sup");
+        const read = (depth: number): void => {
+            expect(plainText(depth === levels ? shallow : deep)).toBe(raisedInItself(depth));
+        };
+
+        expect(growth(read, levels)).toBeLessThan(NEARLY_LINEAR);
+    });
+
+    it("takes no longer per element for raised text in a paragraph that is nested in itself", () => {
+        const shallow = nested("div", levels, "sup");
+        const deep = nested("div", levels * TIMES_LARGER, "sup");
+        const read = (depth: number): void => {
+            const blocks = collectBlocks(depth === levels ? shallow : deep, {});
+
+            expect(blocks).toHaveLength(1);
+            expect(blocks[0]).toEqual({ kind: "paragraph", content: [{ kind: "text", text: raisedInItself(depth), marks: NO_MARKS }] });
+        };
+
+        expect(growth(read, levels)).toBeLessThan(NEARLY_LINEAR);
+    });
+});
+
+describe("raised and lowered text", () => {
+    it("is written in raised and lowered characters where there are some", () => {
+        expect(writtenAsScript("0123456789+-=()", "super")).toBe("\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b\u207c\u207d\u207e");
+        expect(writtenAsScript("0123456789+-=()", "sub")).toBe("\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208a\u208b\u208c\u208d\u208e");
+    });
+
+    it("gets a sign in front where there are none", () => {
+        expect(writtenAsScript("n", "super")).toBe("^n");
+        expect(writtenAsScript("i", "sub")).toBe("_i");
+        expect(writtenAsScript("  n+1", "super")).toBe("  ^n+1");
+        expect(writtenAsScript("2,5", "super")).toBe("^2,5");
+        expect(writtenAsScript("\u00b2", "super")).toBe("^\u00b2");
+    });
+
+    it("is left alone where it is nothing or whitespace", () => {
+        expect(writtenAsScript("", "super")).toBe("");
+        expect(writtenAsScript(" \n ", "sub")).toBe(" \n ");
+        expect(withScript([], "super")).toEqual([]);
+        expect(withScript([{ kind: "text", text: " ", marks: NO_MARKS }], "sub")).toEqual([{ kind: "text", text: " ", marks: NO_MARKS }]);
+    });
+
+    it("never changes a digit into another character than its raised or lowered form", () => {
+        // What the position is written as may differ. What the text says may not:
+        // taken back to plain characters, the digits are the ones that came in.
+        const plain = (text: string): string =>
+            text.normalize("NFKC").replace(/\u2212/g, "-");
+        for (const [html, digits] of [
+            ["<p>10<sup>6</sup></p>", "106"],
+            ["<p>2<sup>-3</sup></p>", "2-3"],
+            ["<p>x<sub>(1+2)=3</sub></p>", "x(1+2)=3"],
+        ] as const) {
+            expect(plain(pasteToMarkdown(html))).toBe(digits);
+            expect(pasteToMarkdown(html)).not.toBe(digits);
+        }
+    });
+
+    it("puts the sign in front of the first run that shows, and keeps the formatting of every run", () => {
+        const bold = { ...NO_MARKS, bold: true };
+
+        expect(
+            withScript(
+                [
+                    { kind: "text", text: " ", marks: NO_MARKS },
+                    { kind: "text", text: "a", marks: bold },
+                    { kind: "text", text: "2", marks: NO_MARKS },
+                ],
+                "super"
+            )
+        ).toEqual([
+            { kind: "text", text: " ", marks: NO_MARKS },
+            { kind: "text", text: "^a", marks: bold },
+            { kind: "text", text: "2", marks: NO_MARKS },
+        ]);
+        expect(withScript([{ kind: "image", alt: "a", url: "https://cdn.example.com/a.png", marks: bold }], "sub")).toEqual([
+            { kind: "text", text: "_", marks: bold },
+            { kind: "image", alt: "a", url: "https://cdn.example.com/a.png", marks: bold },
+        ]);
+    });
+});
+
+describe("how deep quotes and lists are written", () => {
+    /** How many quotes and lists enclose the innermost block. */
+    function nestingOf(blocks: readonly Block[]): number {
+        return Math.max(
+            0,
+            ...blocks.map((block) => {
+                if (block.kind === "quote") {
+                    return 1 + nestingOf(block.children);
+                }
+                if (block.kind === "list") {
+                    return 1 + Math.max(0, ...block.items.map((item) => nestingOf(item.children)));
+                }
+                return 0;
+            })
+        );
+    }
+
+    /** The blocks the markup is read as, before any of them is written. */
+    function blocksOf(html: string): Block[] {
+        return collectBlocks(new DOMParser().parseFromString(html, "text/html").body, {});
+    }
+
+    it("counts the quotes and lists around a block", () => {
+        expect(nestingOf(blocksOf("<p>a</p>"))).toBe(0);
+        expect(nestingOf(blocksOf("<blockquote><p>a</p><blockquote>b</blockquote></blockquote>"))).toBe(2);
+        expect(nestingOf(blocksOf("<ul><li>a<ol><li>b<blockquote>c</blockquote></li></ol></li><li>d</li></ul>"))).toBe(3);
+    });
+
+    it.each([
+        ["quotes", "<blockquote>", "</blockquote>"],
+        ["bullet lists", "<ul><li>", "</li></ul>"],
+        ["numbered lists", "<ol><li>", "</li></ol>"],
+        ["quotes and lists in turn", "<blockquote><ul><li>", "</li></ul></blockquote>"],
+        ["lists in quotes in numbered lists", "<ol><li><blockquote><ul><li>", "</li></ul></blockquote></li></ol>"],
+    ])("writes %s no deeper than the limit, and loses no text", (_name, open, close) => {
+        const levels = 60;
+        const words = Array.from({ length: levels }, (_, index) => `w${index}x`);
+        const html = words.map((word) => open + word).join("") + close.repeat(levels);
+
+        const markdown = pasteToMarkdown(html);
+
+        for (const word of words) {
+            expect(markdown).toContain(word);
+        }
+        expect(nestingOf(blocksOf(html))).toBe(MAX_NESTING);
+        // And what stands in front of a line is what that many levels need at
+        // most: three characters for a level here, "1. " being the widest. A
+        // list that starts at a higher number takes as many as the number is long.
+        for (const line of markdown.split("\n")) {
+            expect((/^[> ]*/.exec(line)?.[0] ?? "").length).toBeLessThanOrEqual(3 * MAX_NESTING);
+        }
+    });
+
+    it("writes one level less than the limit as it came in", () => {
+        const html = "<blockquote>".repeat(MAX_NESTING - 1) + "<ul><li>a</li></ul>" + "</blockquote>".repeat(MAX_NESTING - 1);
+
+        expect(nestingOf(blocksOf(html))).toBe(MAX_NESTING);
+        expect(pasteToMarkdown(html)).toBe("> ".repeat(MAX_NESTING - 1) + "- a");
+    });
+
+    it("grows with the levels that are written, not with the levels that came in", () => {
+        // Every level puts its marker in front of every line inside it. Sixteen
+        // levels of quotes are 32 characters a line, and sixty levels are no more.
+        const lines = 2000;
+        const body = "<pre>" + "x\n".repeat(lines) + "</pre>";
+        const at = (levels: number): number =>
+            pasteToMarkdown("<blockquote>".repeat(levels) + body + "</blockquote>".repeat(levels)).length;
+
+        // The lines of the code and the two fences, each behind sixteen markers.
+        expect(at(MAX_NESTING) - at(0)).toBe((lines + 2) * "> ".length * MAX_NESTING);
+        expect(at(60)).toBe(at(MAX_NESTING));
+        expect(at(MAX_DEPTH - 2)).toBe(at(MAX_NESTING));
+    });
+
+    it("does not let Word list paragraphs claim more levels than there are", () => {
+        // Word says the level of a list paragraph in its style. Sixty of them, each
+        // one level deeper than the one before.
+        const item = (level: number): string =>
+            `<p class=MsoListParagraph style='mso-list:l0 level${level} lfo1'><span style='mso-list:Ignore'>1.</span>w${level}x</p>`;
+        const html = Array.from({ length: 60 }, (_, index) => item(index + 1)).join("");
+
+        expect(nestingOf(blocksOf(html))).toBe(MAX_NESTING);
+        expect(nestingOf(blocksOf("<blockquote>".repeat(10) + html + "</blockquote>".repeat(10)))).toBe(MAX_NESTING);
+        for (let level = 1; level <= 60; level += 1) {
+            expect(pasteToMarkdown(html)).toContain(`w${level}x`);
+        }
     });
 });

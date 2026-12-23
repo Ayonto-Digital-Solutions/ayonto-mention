@@ -132,7 +132,7 @@ export function openAngleBrackets(markdown: string): number[] {
  * URL check: a test that asks the code under test what is allowed learns
  * nothing when that code is wrong.
  */
-export const SAFE_DESTINATION = /^(?:https?:\/\/|mailto:|tel:|image:)/;
+export const SAFE_DESTINATION = /^(?:https?:\/\/|mailto:|tel:|ayonto-image:)/;
 
 /** Where the destinations of links and images stand in the text: from behind `](` up to the closing parenthesis. */
 function destinationRanges(text: string): { readonly from: number; readonly to: number }[] {
@@ -185,7 +185,7 @@ export function bareLinks(markdown: string): string[] {
  * nothing to the URL check. Null when there is nothing to object to.
  */
 export function browserObjection(address: string): string | null {
-    if (/^image:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(address)) {
+    if (/^ayonto-image:[0-9a-f]{64}$/.test(address)) {
         return null;
     }
     let parsed: URL;

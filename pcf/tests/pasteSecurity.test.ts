@@ -34,6 +34,15 @@ function trace(name: string): string {
 
 const world = globalThis as typeof globalThis & { pasteCanary: string[] };
 
+/**
+ * How long a wait may last before it is given up. The waits below end when what
+ * they wait for has happened, so on any machine that is as soon as it can be.
+ * This is only for the case that it never happens, and long enough that a busy
+ * machine is not mistaken for that.
+ */
+const GIVE_UP_AFTER = 60000;
+jest.setTimeout(2 * GIVE_UP_AFTER);
+
 /** Every request the server got since the current test began, and every one it ever got. */
 let requests: string[] = [];
 const allRequests: string[] = [];
@@ -82,7 +91,7 @@ async function loadInLiveDocument(name: "script" | "link" | "iframe", attributes
     const loaded = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
             reject(new Error(`${name} was not loaded`));
-        }, 5000);
+        }, GIVE_UP_AFTER);
         const done = (): void => {
             clearTimeout(timer);
             resolve();
@@ -95,11 +104,11 @@ async function loadInLiveDocument(name: "script" | "link" | "iframe", attributes
     element.remove();
 }
 
-/** Waits until the condition holds. Fails after four seconds, saying what it waited for. */
+/** Waits until the condition holds. Gives up in the end, saying what it waited for. */
 async function until(condition: () => boolean, what: string): Promise<void> {
     const started = Date.now();
     while (!condition()) {
-        if (Date.now() - started > 4000) {
+        if (Date.now() - started > GIVE_UP_AFTER) {
             throw new Error(`waited in vain for ${what}`);
         }
         await new Promise((resolve) => {
@@ -405,11 +414,12 @@ describe("pasted markup that tries to run or load something", () => {
             expect(timer).not.toHaveBeenCalled();
         }
         jest.restoreAllMocks();
-        await new Promise((resolve) => {
-            setTimeout(resolve, 250);
-        });
-        expect(world.pasteCanary).toEqual([]);
-        expect(requests).toEqual([]);
+        // Not a pause of a fixed length, which is too short on a busy machine:
+        // a script is fetched and run. Whatever the conversion had left behind
+        // was due before that and would be in the two lists with it.
+        await loadInLiveDocument("script", { src: `${origin}/control-later.js` });
+        expect(world.pasteCanary).toEqual(["loaded /control-later.js"]);
+        expect(requests).toEqual(["/control-later.js"]);
     });
 });
 
