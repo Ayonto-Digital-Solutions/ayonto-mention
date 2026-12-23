@@ -5,7 +5,7 @@ import { plainTextHash } from "../../src/domain/plainTextHash";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeAnswer, FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import { readField } from "../../src/services/text/requests";
-import { withResult } from "./support/contractFiles";
+import { doneAnswer, withResult } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
     FIELD_NONE,
@@ -555,6 +555,32 @@ describe("a stored draft the form has not saved the text of, when the field is r
         expect(kindsSince(on, mark)).toEqual(["field.read", "draft.save", "draft.commit"]);
         expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.sequence]: 3, [COLUMN.version]: 6 });
         expect(field.controller.snapshot.commitPending).toBe(false);
+    });
+
+    it("is stored on top of one once, and not again when its commit is refused for the next one", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, FORMATTED);
+        await changeAndWait(on, field, STRONG);
+        // Whoever stores it, an earlier state of the session is the version each time.
+        on.api.answerAlways("draft.commit", rejected("VERSION_CONFLICT"));
+        for (const version of [6, 7, 8, 9]) {
+            on.api.answer("field.read", versionRead(FORMATTED, { version, draftSequence: version - 4 }));
+        }
+        const mark = on.api.calls.length;
+
+        await field.controller.saved(SAVED);
+        await on.clock.advance(3_600_000);
+
+        expect(kindsSince(on, mark)).toEqual(["draft.commit", "field.read", "draft.save", "draft.commit", "field.read"]);
+        expect(field.controller.snapshot).toMatchObject({ markdown: STRONG, commitPending: true });
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "notStored" }]);
+
+        // The next occasion tries again.
+        on.api.answerAlways("draft.commit", doneAnswer("draft.commit"));
+        await field.controller.saved(SAVED);
+        expect(last(on.api.sent("draft.save"))).toMatchObject({ [COLUMN.version]: 7, [COLUMN.markdown]: STRONG });
+        expect(field.controller.snapshot).toMatchObject({ commitPending: false, hints: [] });
     });
 });
 
