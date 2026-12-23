@@ -465,6 +465,15 @@ describe("the address the editor opens", () => {
         return { opened, shown: readMarkdown(markdown).projection?.text ?? "" };
     }
 
+    /**
+     * Whether the column says where a link goes: the target stands in it, or
+     * the words of the link are the target, but for how it starts and for a
+     * slash at its end.
+     */
+    function saysTarget(words: string, target: string, shown: string): boolean {
+        return shown.includes(target) || words === target.replace(/^(?:mailto:|https?:\/\/)/, "").replace(/\/$/, "");
+    }
+
     it.each([
         ["[Link](https://example.com/a)", "https://example.com/a", "Link (https://example.com/a)"],
         ["[Link][a]\n\n[a]: https://example.com/a", "https://example.com/a", "Link (https://example.com/a)"],
@@ -480,17 +489,19 @@ describe("the address the editor opens", () => {
 
     // To be switched on with the change to `src/domain/plainText.ts` that takes
     // the address behind the text of a link, not one inside it. Until then the
-    // plain text of these four loses the target, and words with it.
+    // plain text of the first three loses the target, and words with it.
     it.skip.each([
         ["[Info auf www.example.org lesen](https://example.com/)", "https://example.com/", "Info auf www.example.org lesen (https://example.com/)"],
         ["[name@example.com und www.example.org](https://example.com/)", "https://example.com/", "name@example.com und www.example.org (https://example.com/)"],
         ["[www.example.org](https://example.com/ziel)", "https://example.com/ziel", "www.example.org (https://example.com/ziel)"],
-        ["[www.example.com](https://www.example.com/)", "https://www.example.com/", "www.example.com (https://www.example.com/)"],
-    ])("stands in the plain text also when the text of the link holds an address: %s", (markdown, target, text) => {
+        ["[www.example.com](https://www.example.com/)", "https://www.example.com/", "www.example.com"],
+    ])("can be told from the plain text also when the text of the link holds an address: %s", (markdown, target, text) => {
         const { opened, shown } = openedAndShown(markdown);
+        const words = /^\[(.*?)\]/.exec(markdown)?.[1] ?? "";
 
         expect(opened).toEqual([target]);
         expect(shown).toBe(text);
+        expect(saysTarget(words, target, shown)).toBe(true);
     });
 });
 

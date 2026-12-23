@@ -7,7 +7,7 @@ import type { ChangeSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import * as plainText from "../../src/domain/plainText";
-import { MAX_TEXT_LENGTH, canonicalPlainText, readMarkdown, sourceOffsetAt } from "../../src/domain/plainText";
+import { MAX_TEXT_LENGTH, canonicalPlainText, plainOffsetAt, readMarkdown, sourceOffsetAt } from "../../src/domain/plainText";
 import type { PlainTextProjection } from "../../src/domain/plainText";
 import { changeOf, contentAfter, contentFromColumn } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
@@ -488,7 +488,18 @@ describe("random texts at the limit", () => {
                 // Nothing goes that was not in the stretch that was replaced.
                 expect(reading.plainText.length).toBeGreaterThanOrEqual(before.plainText.length + insert.length - 2 * (to - from) - 40);
                 if (from === to) {
+                    // At the place it belongs to: what stood in front of the change is in
+                    // front of it, and what stood behind it is behind it, but for the
+                    // footnotes, which stand at the end whatever is written above them.
                     expect(reading.plainText).toHaveLength(before.plainText.length + insert.length);
+                    const at = plainOffsetAt(before.projection, from, "after");
+                    expect({ round, text: part, from, insert, plain: reading.plainText }).toEqual({
+                        round,
+                        text: part,
+                        from,
+                        insert,
+                        plain: before.plainText.slice(0, at) + canonicalPlainText(insert) + before.plainText.slice(at),
+                    });
                 }
             }
             expect(dropped).toBeGreaterThan(100);
