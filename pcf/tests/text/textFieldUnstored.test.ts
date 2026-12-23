@@ -439,9 +439,16 @@ describe("a stored draft the form has not saved the text of, when the field is r
         expect(field.controller.snapshot).toMatchObject({ plainText: text });
         expect(markdown).toContain("**Hallo** neue **Welt");
         expect(hintKinds(field)).toEqual(["outsideChange"]);
-        const mark = on.api.calls.length;
+        let mark = on.api.calls.length;
         await on.clock.advance(3_600_000);
         expect(kindsSince(on, mark)).toEqual([]);
+
+        // Reading the field once more changes nothing about that, and it is still said.
+        on.api.answer("field.read", versionRead(STORED_MARKDOWN, { draftSequence: 1 }));
+        await field.controller.opened(input({ columnText: text }));
+        expect(field.controller.snapshot).toMatchObject({ markdown, plainText: text });
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange", stored: false }]);
+        mark = on.api.calls.length;
 
         act(field, text);
         await on.clock.settle();

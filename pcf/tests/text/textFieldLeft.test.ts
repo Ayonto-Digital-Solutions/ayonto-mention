@@ -26,7 +26,7 @@ import {
     useBench,
 } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
-import { EDITED, EDITED_TEXT, changeAndWait } from "./support/stage";
+import { EDITED, EDITED_TEXT, changeAndWait, draftRequests } from "./support/stage";
 
 /**
  * A field that is left: the form shows another record, or the control ends.
@@ -1313,5 +1313,123 @@ describe("whether a commit is still outstanding", () => {
 
         // Under way, and stored.
         expect(field.snapshots.slice(told).map((snapshot) => snapshot.commitPending)).toEqual([true, true]);
+    });
+});
+
+describe("a draft of a field that is left, when the user has a newer one", () => {
+    const bench = useBench();
+    const OUTDATED = rejected("DRAFT_OUTDATED", { sequence: 7 });
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    function draftsSince(on: Bench, mark: number): readonly (readonly unknown[])[] {
+        return draftRequests(on, mark)
+            .filter(([kind]) => kind === "draft.save")
+            .map(([, sequence, , markdown]) => [sequence, markdown]);
+    }
+
+    it("is not sent again when a newer state follows it", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        const mark = on.api.calls.length;
+        on.api.answer("draft.save", OUTDATED);
+        field.controller.change({ markdown: EDITED });
+        void field.controller.saved({ recordId: RECORD, columnText: EDITED_TEXT });
+        field.controller.change({ markdown: NEWER });
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(draftsSince(on, mark)).toEqual([
+            [1, EDITED],
+            [8, NEWER],
+        ]);
+    });
+
+    it("is sent again although the same Markdown was refused as outdated long before", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api.answer("draft.save", OUTDATED);
+        await changeAndWait(on, field, EDITED);
+        await changeAndWait(on, field, NEWER);
+        const mark = on.api.calls.length;
+        on.api.answer("draft.save", rejected("DRAFT_OUTDATED", { sequence: 20 }));
+
+        field.controller.change({ markdown: EDITED });
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(draftsSince(on, mark)).toEqual([
+            [10, EDITED],
+            [21, EDITED],
+        ]);
+    });
+
+    it("is not sent a third time when the field was read again in between", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api.answerAlways("draft.save", OUTDATED);
+        const mark = on.api.calls.length;
+        await changeAndWait(on, field, EDITED);
+        expect(draftsSince(on, mark)).toHaveLength(2);
+        await field.controller.opened(input({ columnText: EDITED_TEXT }));
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(draftsSince(on, mark)).toEqual([
+            [1, EDITED],
+            [8, EDITED],
+            [9, EDITED],
+        ]);
+    });
+
+    it("goes out once more when the one that was to replace it had no answer", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, EDITED);
+        const mark = on.api.calls.length;
+        on.api
+            .answer("draft.commit", OUTDATED)
+            .fault("createRecord", NOT_SENT, 2, "draft.save")
+            .fault("retrieveRecord", NOT_SENT, 2, "draft.save");
+        await field.controller.saved({ recordId: RECORD, columnText: EDITED_TEXT });
+        expect(draftsSince(on, mark)).toEqual([[8, EDITED]]);
+
+        field.controller.leave();
+        await on.clock.settle();
+
+        expect(draftsSince(on, mark)).toEqual([
+            [8, EDITED],
+            [9, EDITED],
+        ]);
+    });
+});
+
+describe("what goes out when a field is left while it is read again", () => {
+    const bench = useBench();
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    it("names the directory of the version the user went on from", async () => {
+        const on = bench();
+        const directory = [{ name: "Some One", userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }];
+        on.api.answerAlways("field.read", withResult(FIELD_CURRENT, { directory }));
+        const field = await loadedField(on);
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void field.controller.opened(input());
+        await on.clock.settle();
+
+        field.controller.change({ markdown: EDITED });
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(on.api.sent("draft.save")).toMatchObject([
+            { [COLUMN.markdown]: EDITED, [COLUMN.data]: JSON.stringify({ directory }) },
+        ]);
     });
 });

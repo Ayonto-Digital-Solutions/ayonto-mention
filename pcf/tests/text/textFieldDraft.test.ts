@@ -190,6 +190,20 @@ describe("storing the draft of a field", () => {
         expect(lastOf(drafts(on))[COLUMN.data]).toBe(JSON.stringify({ directory: [person] }));
     });
 
+    it.each([
+        ["without a user id", [{ name: "Some One" }]],
+        ["without a name", [{ userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }]],
+        ["with a name that is no text", [{ name: 7, userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }]],
+        ["that is no entry", ["Some One"]],
+    ])("takes a reading with an entry %s for no reading at all", async (_what, directory) => {
+        const on = bench();
+        on.api.answer("field.read", withResult(FIELD_CURRENT, { directory }));
+
+        const field = await loadedField(on);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "plainText", markdown: null, plainText: STORED_TEXT });
+    });
+
     it("sends the Markdown with the line ends of the rules", async () => {
         const on = bench();
         const field = await loadedField(on);

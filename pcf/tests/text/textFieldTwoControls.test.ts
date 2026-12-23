@@ -63,7 +63,7 @@ describe("two controls on the same field", () => {
         expect(draftRequests(on, 0)).toEqual([["draft.save", 1, 1, SECOND]]);
     });
 
-    it("does not send an older draft again in a control that stays open, and says that it is not stored", async () => {
+    it("sends the newest draft again in a control that stays open, over an older one that was faster", async () => {
         const on = bench();
         const { fields, one, two } = await twoFields(on);
 
@@ -95,6 +95,64 @@ describe("two controls on the same field", () => {
             ["draft.save", 1, 1, SECOND],
             ["draft.save", 2, 1, SECOND],
         ]);
+    });
+
+    it("does not send an older change of a control that stays open, however often there is an occasion", async () => {
+        const on = bench();
+        const { fields, one, two } = await twoFields(on);
+
+        one.controller.change({ markdown: FIRST });
+        two.controller.change({ markdown: SECOND });
+        two.controller.leave();
+        await on.clock.advance(1000);
+        one.controller.leave();
+        // Read again it is still the older one.
+        void one.controller.opened(input({ columnText: plainTextOf(FIRST) }));
+        await on.clock.advance(1000);
+        expect(one.controller.snapshot.markdown).toBe(FIRST);
+        one.controller.leave();
+        await on.clock.advance(1000);
+
+        expect(draftRequests(on, 0)).toEqual([["draft.save", 1, 1, SECOND]]);
+        expect(fields.draftOf(FIELD)?.markdown).toBe(SECOND);
+    });
+
+    it("sends the newest change also when it was made in a reading that the next one overtook", async () => {
+        const on = bench();
+        const { fields, one, two } = await twoFields(on);
+        one.controller.change({ markdown: "Hallo neue Welt" });
+        await two.controller.opened(input({ columnText: "Hallo neue Welt" }));
+        one.controller.change({ markdown: FIRST });
+        await on.clock.advance(300);
+
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void two.controller.opened(input({ columnText: "Hallo neue Welt" }));
+        await on.clock.settle();
+        two.controller.change({ markdown: "Hallo *neue* Welt" });
+        void two.controller.opened(input({ columnText: "Hallo neue Welt" }));
+        await on.clock.advance(5000);
+
+        expect(two.controller.snapshot.markdown).toBe("Hallo *neue* Welt");
+        expect(fields.draftOf(FIELD)?.markdown).toBe("Hallo *neue* Welt");
+    });
+
+    it("leaves nothing outstanding in the control whose change was overtaken", async () => {
+        const on = bench();
+        const { fields, one, two } = await twoFields(on);
+        one.controller.change({ markdown: FIRST });
+        await on.clock.advance(300);
+        expect(one.controller.snapshot.commitPending).toBe(true);
+        two.controller.change({ markdown: SECOND });
+        await on.clock.advance(300);
+        fields.save(RECORD, plainTextOf(SECOND));
+
+        void one.controller.saved({ recordId: RECORD, columnText: plainTextOf(SECOND) });
+        void two.controller.saved({ recordId: RECORD, columnText: plainTextOf(SECOND) });
+        await on.clock.advance(1000);
+
+        expect(fields.versionOf(FIELD)?.markdown).toBe(SECOND);
+        expect(one.controller.snapshot.commitPending).toBe(false);
+        expect(two.controller.snapshot.commitPending).toBe(false);
     });
 
     it("sends it only once more", async () => {
@@ -165,6 +223,52 @@ describe("a record that is new, in two controls", () => {
         expect(fields.draftOf(FIELD)?.markdown).toBe("zwei *drei*");
         // The older draft of the first control is not bound over it. It runs out where it is.
         expect(fields.unboundDrafts().map((draft) => draft.markdown)).toEqual(["eins"]);
+    });
+
+    /** Both have a draft of their own; the first one binds, slowly, and the second one waits for its turn. */
+    async function secondWaits(on: Bench): Promise<{ fields: FakeTextFields; two: FieldUnderTest }> {
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const fields = new FakeTextFields(on.api, on.clock);
+        const one = makeField(on);
+        const two = makeField(on);
+        await one.controller.load(input({ recordId: null, columnText: "" }));
+        await two.controller.load(input({ recordId: null, columnText: "" }));
+        one.controller.change({ markdown: "eins" });
+        await on.clock.advance(300);
+        on.api.fault("createRecord", LATE, 1, "draft.bind");
+        void one.controller.saved({ recordId: RECORD, columnText: "zwei" });
+        two.controller.change({ markdown: "zwei" });
+        await on.clock.advance(300);
+        fields.save(RECORD, "zwei");
+        void two.controller.saved({ recordId: RECORD, columnText: "zwei" });
+        await on.clock.settle();
+        expect(draftRequests(on, 0).filter(([kind]) => kind === "draft.bind")).toHaveLength(1);
+        return { fields, two };
+    }
+
+    it("has the change of the last save made the version after the bind, when the field is left meanwhile", async () => {
+        const on = bench();
+        const { fields, two } = await secondWaits(on);
+
+        two.controller.change({ markdown: "zwei *drei*" });
+        fields.save(RECORD, "zwei drei");
+        void two.controller.saved({ recordId: RECORD, columnText: "zwei drei" });
+        two.controller.dispose();
+        await on.clock.advance(3_600_000);
+
+        expect(fields.versionOf(FIELD)?.markdown).toBe("zwei *drei*");
+    });
+
+    it("commits nothing after a bind that was refused, when the field is left meanwhile", async () => {
+        const on = bench();
+        const { two } = await secondWaits(on);
+        const mark = on.api.calls.length;
+        on.api.answerAlways("draft.bind", { outcome: "rejected", code: "BIND_DENIED" });
+
+        two.controller.dispose();
+        await on.clock.advance(3_600_000);
+
+        expect(draftRequests(on, mark).map(([kind]) => kind)).toEqual(["draft.bind"]);
     });
 
     it("leaves the draft to the later save when the form saves again before it is stored", async () => {

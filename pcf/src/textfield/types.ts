@@ -128,7 +128,8 @@ export interface TextFieldSnapshot {
      * tell a control that the form was saved: as long as this is true it is
      * worth finding out, and calling `saved` then. While it is false a save has
      * nothing to bring about; a change that is still waiting for its moment
-     * makes it true as soon as its draft goes out. The controller itself never
+     * makes it true as soon as its draft goes out, and one that a second
+     * control of the field overtook never does. The controller itself never
      * reads the column.
      */
     readonly commitPending: boolean;

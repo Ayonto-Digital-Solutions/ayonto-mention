@@ -490,3 +490,132 @@ describe("a change the form saved that cannot be stored", () => {
         ]);
     });
 });
+
+describe("what a save brings out, and when", () => {
+    const bench = useBench();
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    function sentSince(on: Bench, mark: number): readonly (readonly unknown[])[] {
+        return draftRequests(on, mark).map(([kind, sequence, , markdown]) => [kind, sequence, markdown]);
+    }
+
+    /** An older draft is under way for a second. */
+    async function behindADraft(on: Bench): Promise<{ field: FieldUnderTest; mark: number }> {
+        const field = await loadedField(on);
+        on.api.fault("createRecord", LATE, 1, "draft.save");
+        await changeAndWait(on, field, EDITED);
+        return { field, mark: on.api.calls.length };
+    }
+
+    it("leaves a change that is waiting for its moment waiting, also when the commit is through before", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, FIRST);
+        const mark = on.api.calls.length;
+        on.api.fault("createRecord", LATE, 1, "draft.commit");
+        void field.controller.saved(saved(FIRST));
+        await on.clock.advance(900);
+
+        field.controller.change({ markdown: SECOND });
+        await on.clock.advance(299);
+        expect(sentSince(on, mark)).toEqual([["draft.commit", 1, undefined]]);
+        // The commit is through, and the change has not been sent: it goes out by itself.
+        expect(field.controller.snapshot.commitPending).toBe(false);
+        await on.clock.advance(1);
+
+        expect(sentSince(on, mark)).toEqual([
+            ["draft.commit", 1, undefined],
+            ["draft.save", 2, SECOND],
+        ]);
+        expect(field.controller.snapshot.commitPending).toBe(true);
+    });
+
+    it("does not commit a change of the formatting a second time that was refused as soon as it was stored", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api.answer("draft.save", draftSaved(true)).answer("draft.commit", rejected("NAME_CONFLICT"));
+        const mark = on.api.calls.length;
+
+        field.controller.change({ markdown: "Hallo *Welt*" });
+        await field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+
+        expect(sentSince(on, mark)).toEqual([
+            ["draft.save", 1, "Hallo *Welt*"],
+            ["draft.commit", 1, undefined],
+        ]);
+    });
+
+    it("commits nothing for a text the form has replaced, also when its second report comes late", async () => {
+        const on = bench();
+        const { field, mark } = await behindADraft(on);
+        field.controller.change({ markdown: FIRST });
+        void field.controller.saved(saved(FIRST));
+        field.controller.change({ markdown: SECOND });
+        field.controller.change({ markdown: THIRD });
+        // The form saved the second text, and says so only now: what belongs to it is not known any more.
+        void field.controller.saved(saved(SECOND));
+
+        await on.clock.advance(HOUR);
+
+        expect(sentSince(on, mark)).toEqual([["draft.save", 2, THIRD]]);
+    });
+
+    it("commits the newer formatting only, when the form saved the same text twice", async () => {
+        const on = bench();
+        const { field, mark } = await behindADraft(on);
+        field.controller.change({ markdown: FIRST });
+        void field.controller.saved(saved(FIRST));
+        field.controller.change({ markdown: FIRST_REFORMATTED });
+        void field.controller.saved(saved(FIRST));
+
+        await on.clock.advance(HOUR);
+
+        expect(sentSince(on, mark)).toEqual([
+            ["draft.save", 2, FIRST_REFORMATTED],
+            ["draft.commit", 2, undefined],
+        ]);
+    });
+
+    it("commits a draft once for two saves of its text, also when that is refused", async () => {
+        const on = bench();
+        const { field, mark } = await behindADraft(on);
+        on.api.answerAlways("draft.commit", rejected("NAME_CONFLICT"));
+        void field.controller.saved(saved(EDITED));
+        void field.controller.saved(saved(EDITED));
+
+        await on.clock.advance(HOUR);
+
+        expect(sentSince(on, mark)).toEqual([["draft.commit", 1, undefined]]);
+    });
+
+    it.each([
+        ["a commit", RECORD, "draft.commit"],
+        ["a bind", null, "draft.bind"],
+    ])("does not repeat %s that was put off to a later time: that takes a new change", async (_what, recordId, kind) => {
+        const on = bench();
+        const field = await loadedField(on, { recordId });
+        await changeAndWait(on, field, FIRST);
+        on.api.answer(kind, rejected("LIMIT_REQUESTS"));
+        const mark = on.api.calls.length;
+
+        await field.controller.saved(saved(FIRST));
+        await on.clock.advance(10_000);
+        await field.controller.saved(saved(FIRST));
+        await on.clock.advance(HOUR);
+        await field.controller.saved(saved(FIRST));
+        field.controller.leave();
+        await on.clock.settle();
+        expect(draftRequests(on, mark).map(([sent]) => sent)).toEqual([kind]);
+        expect(field.controller.snapshot).toMatchObject({ markdown: FIRST, commitPending: false });
+        expect(field.controller.snapshot.hints).toEqual([{ kind: "notStored", reaction: "later", code: "LIMIT_REQUESTS" }]);
+
+        await changeAndWait(on, field, SECOND);
+        await field.controller.saved(saved(SECOND));
+
+        expect(draftRequests(on, mark).map(([sent]) => sent)).toEqual([kind, "draft.save", "draft.commit"]);
+        expect(field.controller.snapshot).toMatchObject({ markdown: SECOND, commitPending: false, hints: [] });
+    });
+});

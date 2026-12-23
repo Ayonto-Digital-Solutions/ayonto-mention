@@ -1,10 +1,13 @@
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import { LIMITS } from "../../src/services/text/contract";
+import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
 import { doneAnswer } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
     FIELD_WITHHELD,
+    OTHER_USER,
     RECORD,
+    SETTINGS_ENABLED,
     STORED_MARKDOWN,
     STORED_TEXT,
     answerAsUsual,
@@ -184,7 +187,7 @@ describe("a reading that was asked for before the record had an id", () => {
         bench().api.answerAlways("draft.bind", doneAnswer("draft.bind", (result) => result.committed === true));
     });
 
-    it("reads the record that was saved meanwhile, and keeps what the user made", async () => {
+    it("reads the record that was saved meanwhile, and has stored what the user made", async () => {
         const on = bench();
         const field = await loadedField(on, { recordId: null, columnText: "" });
         on.api.fault("createRecord", LATE, 1, "draft.save").answer("field.read", FIELD_CURRENT);
@@ -199,5 +202,87 @@ describe("a reading that was asked for before the record had an id", () => {
         expect(field.controller.snapshot).toMatchObject({ state: "formatted", plainText: STORED_TEXT });
         expect([STORED_MARKDOWN, FORMATTED]).toContain(field.controller.snapshot.markdown);
         expect(on.api.sent("draft.save").map((row) => row.ayonto_markdown)).toContain(FORMATTED);
+    });
+});
+
+describe("a save of the form while the field is read again", () => {
+    const bench = useBench();
+    const STRONG_TEXT = plainTextOf(STRONG);
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    /** The user changes the field while it is read, the form saves that, and the user goes on. */
+    async function savedWhileRead(on: Bench, change: () => { markdown: string } | { plainText: string }): Promise<{
+        field: FieldUnderTest;
+        mark: number;
+    }> {
+        const field = await loadedField(on);
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void field.controller.opened(input());
+        await on.clock.settle();
+        const mark = on.api.calls.length;
+        field.controller.change({ markdown: STRONG });
+        field.controller.change(change());
+        void field.controller.saved({ recordId: RECORD, columnText: field.controller.snapshot.plainText });
+        field.controller.change({ markdown: NEWER });
+        return { field, mark };
+    }
+
+    it.each([
+        ["the reading is through", false],
+        ["the control ends", true],
+    ])("has the change made the version that the form saved, before the newest one goes out, when %s", async (_when, ends) => {
+        const on = bench();
+        const { field, mark } = await savedWhileRead(on, () => ({ markdown: STRONG }));
+        if (ends) {
+            field.controller.dispose();
+        }
+        await on.clock.advance(3_600_000);
+
+        expect(draftRequests(on, mark)).toEqual([
+            ["draft.save", 1, 5, STRONG],
+            ["draft.commit", 1, 5, undefined],
+            ["draft.save", 2, 6, NEWER],
+        ]);
+    });
+
+    it("takes the plain text into it that the user typed", async () => {
+        const on = bench();
+        const { mark } = await savedWhileRead(on, () => ({ plainText: `${STRONG_TEXT} heute` }));
+        await on.clock.advance(3_600_000);
+
+        const [first, ...rest] = draftRequests(on, mark);
+        expect(plainTextOf(String(first?.[3]))).toBe(`${STRONG_TEXT} heute`);
+        expect(first?.[3]).toContain("**Hallo** neue **Welt");
+        expect(rest).toEqual([
+            ["draft.commit", 1, 5, undefined],
+            ["draft.save", 2, 6, NEWER],
+        ]);
+    });
+
+    it("gives it the formatting of a version of somebody else that is read", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const fields = new FakeTextFields(on.api, on.clock);
+        const place = { recordTable: "account", recordId: RECORD, sourceField: "description" };
+        fields.save(RECORD, STORED_TEXT, OTHER_USER).putVersion(place, STORED_MARKDOWN, STORED_TEXT, OTHER_USER);
+        const field = makeField(on);
+        await field.controller.load(input());
+        fields.putVersion(place, "*Hallo* Welt", STORED_TEXT, OTHER_USER);
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void field.controller.opened(input());
+        await on.clock.settle();
+
+        field.controller.change({ markdown: STRONG });
+        fields.save(RECORD, STRONG_TEXT);
+        void field.controller.saved({ recordId: RECORD, columnText: STRONG_TEXT });
+        field.controller.change({ markdown: NEWER });
+        await on.clock.advance(3_600_000);
+
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "otherVersion" }]);
+        expect(fields.versionOf(place)?.markdown).toBe("*Hallo* neue Welt");
+        expect(fields.draftOf(place)?.markdown).toBe("*Hallo* neueste Welt");
     });
 });

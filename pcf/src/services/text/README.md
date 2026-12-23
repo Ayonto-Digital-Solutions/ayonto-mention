@@ -106,9 +106,12 @@ is `true` while the field is read again, too. It stays `true` after a commit
 that was refused as long as the draft is there, and after a draft that could
 not be stored: a later save can still have it stored and committed. So `saved`
 is to be called once for each save of the form, not each time the column is
-found to hold the text: every call sends what is outstanding again.
-Once a reading says that the draft is gone, it is `false`. The controller itself
-never reads the host table.
+found to hold the text: every call sends what is outstanding again. Only what
+was put off to a later time (reaction `later`) is not repeated: after that only
+a new change sends anything, and `commitPending` is `false` until then.
+Once a reading says that the draft is gone, it is `false`, and so it is in a
+control whose change a second control of the same field on the page has
+overtaken. The controller itself never reads the host table.
 
 ### States
 
@@ -171,7 +174,11 @@ The editor stays usable in `loading`, and every change it reports counts:
   what it reports is the user's newest state: it stays after the reading by the
   rules of "Reading a field again", also when only the formatting changed. It
   takes over what the snapshot shows once `revision` counted up.
-- Markdown that is too long or cannot be read back counts with its text.
+- Markdown that is too long or cannot be read back counts with its text the
+  first time. When the field is read again it stays the user's Markdown, as any
+  other, as long as the column holds its text.
+- When the form saves while the field is read again, the change it saved is
+  stored and committed after the reading, before anything newer goes out.
 - In a field that may only be read nothing of it counts.
 
 #### Storing a change from outside when the field is loaded
@@ -220,8 +227,11 @@ queue with the next number, and only it is committed.
 `opened` keeps what the user made of the Markdown and is not the valid version
 yet: a change no draft has stored, and a draft the form has not saved the text
 of. Nowhere else could it be read. It is brought in line with the column as the
-form holds it now, and the hint `notStored` stays where it was given. What then
-holds depends on the version that is read:
+form holds it now, and the hint `notStored` stays where it was given, as does
+`outsideChange` while its Markdown is not stored. Markdown that is too long
+cannot be brought in line: it stays when the column holds its text, and gives
+way to the text of the column otherwise. What then holds depends on the version
+that is read:
 
 - It is the version the session is based on, or there is none: the Markdown
   stays, a stored draft still waits for the form to save, and a change that is
