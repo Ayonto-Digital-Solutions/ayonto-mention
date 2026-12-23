@@ -100,8 +100,9 @@ generator produces.
 Three properties are deliberate and checked, in the source and in the built package:
 
 - **UserOwned.** Both roles reach the holder's own rows only (`Basic`). A request
-  row is visible to whoever wrote it; the rows the plug-in writes for everybody
-  belong to SYSTEM and are visible through neither role.
+  row is visible to whoever wrote it and holds parameters, never content; the
+  rows the plug-in writes for everybody belong to SYSTEM and are visible through
+  neither role.
 - **Not audited**: the table, every column of it, the platform's own included, and
   reads. The rows hold copies of business text.
 - **No relationships but ownership.** What a row refers to — table, record, column,
@@ -331,11 +332,12 @@ It carries two security roles, and they are about `ayonto_text` only. No role fo
 `ayonto_mention` or `ayonto_mentionevent` ships, and what is said above about the
 privileges on those tables is unchanged.
 
-The plug-in that reads and writes `ayonto_text` is not here either, and neither
-is the recurring bulk-delete job that removes expired rows: a bulk-delete job is
-not a solution component and would be set up in the environment. Whether there
-is to be one is still open; the plug-in is to remove a caller's own expired rows
-either way.
+The plug-in that reads and writes `ayonto_text` is not here either. Its steps are
+listed in the contract (`steps`), and the plug-in package registers from that list.
+No bulk-delete job comes with the solution: a bulk-delete job is not a solution
+component. Rows past their expiry are dead, not deleted; the plug-in removes them
+when a control sends `cleanup.run`, and an administrator may run a job of their
+own on "`ayonto_expireson` is in the past" in addition (contract §8).
 
 **The missing plug-in assembly is a packaging gate rather than missing code.** The
 server-side ingest is implemented and unit-tested in [`../server`](../server/README.md),
