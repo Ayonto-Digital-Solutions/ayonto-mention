@@ -58,7 +58,7 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/commands.ts`    | Deliberate acts: ticking a task, opening a link, refusing dropped files and dropped HTML. |
 | `editor/lock.ts`        | Read-only as a property of the state, in four layers.                         |
 | `editor/clipboard.ts`   | Copying, cutting, dragging: the plain text of a stretch, and its Markdown under a type of its own. |
-| `editor/paste.ts`       | Pasting and dropping: HTML through `pasteToMarkdown`, within two limits, and Markdown from an editor, placed so that it stays what it is. |
+| `editor/paste.ts`       | Pasting and dropping: HTML through `readPaste`, with a notice for each reason it gives when there is no Markdown, and Markdown from an editor, placed so that it stays what it is. |
 | `editor/listPaste.ts`   | Pasting a list where a list of its kind already is.                           |
 | `editor/surroundings.ts` | Whether everything around a paste still reads as it did.                     |
 | `editor/limits.ts`      | The limits the editor itself sets.                                            |
@@ -85,9 +85,11 @@ Rules that hold throughout, each with a test that fails when it is broken:
   Any page can write that type, so it is held to the same limits and checks as
   other text. The source view copies Markdown as text. A drag carries a mark of
   its own, and only the drop that brings it back takes anything away.
-- **Nothing loaded, nothing run.** No `innerHTML`, no element but a `span` and
-  a checkbox, no image element, no browser storage. A link is an anchor only
-  when `checkUrl` allows the address, and then only in its canonical form; it is
+- **Nothing loaded, nothing run.** Pasted HTML goes from the clipboard into
+  `readPaste` and nowhere else; the editor never holds a node of it, so a form in
+  it has nobody to answer. No `innerHTML`, no element but a `span` and a
+  checkbox, no image element, no browser storage. A link is an anchor only when
+  `checkUrl` allows the address, and then only in its canonical form; it is
   opened in one place, on a deliberate act, with the address checked again at
   that moment. Clicks on what is drawn in place of characters are the editor's
   as well. A drop without text ends in the editor and never in the browser.

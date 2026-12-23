@@ -15,7 +15,7 @@ import {
     fieldReading,
 } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
-import { LENGTH_WARNING_SHARE, MAX_PASTE_HTML_LENGTH } from "../../src/editor/limits";
+import { LENGTH_WARNING_SHARE } from "../../src/editor/limits";
 import { isLocked } from "../../src/editor/lock";
 import { createEditorState, effectiveMode, reconfigure } from "../../src/editor/setup";
 import { escapeVectors, projectionVectors } from "../support/testVectors";
@@ -185,10 +185,6 @@ describe("how close a field is to the length limit", () => {
         expect(LENGTH_WARNING_SHARE).toBe(0.9);
         expect(lengthShare(readField("a".repeat(8999), null))).toBeLessThan(LENGTH_WARNING_SHARE);
         expect(lengthShare(readField("a".repeat(9000), null))).toBeGreaterThanOrEqual(LENGTH_WARNING_SHARE);
-    });
-
-    it("has one number for the largest paste that is converted", () => {
-        expect(MAX_PASTE_HTML_LENGTH).toBe(256_000);
     });
 });
 

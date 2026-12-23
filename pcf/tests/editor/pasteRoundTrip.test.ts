@@ -1,7 +1,7 @@
 /**
  * Pasting against the parser.
  *
- * `pasteToMarkdown` writes Markdown, and the editor reads it with
+ * `readPaste` writes Markdown, and the editor reads it with
  * `markdownParser`. The two were written apart, so this test lets the one
  * check the other: random content goes through the conversion, the parser
  * reads what came out, and what it reads has to be what was pasted — the same
@@ -15,12 +15,18 @@
 import type { SyntaxNodeRef } from "@lezer/common";
 
 import { markdownParser } from "../../src/domain/markdownSyntax";
-import { pasteToMarkdown } from "../../src/domain/pasteToMarkdown";
-import { canonicalPlainText, toPlainText } from "../../src/domain/plainText";
+import { isDropped } from "../../src/domain/paste/dom";
+import { MAX_PASTE_HTML_LENGTH, readPaste } from "../../src/domain/pasteToMarkdown";
+import { canonicalPlainText, readMarkdown, toPlainText } from "../../src/domain/plainText";
 import { checkUrl } from "../../src/domain/urlPolicy";
 import type { UrlPolicy } from "../../src/domain/urlPolicy";
+import { fieldReading } from "../../src/editor/fieldState";
 import { browserObjection } from "../support/markdownText";
+import { converted } from "../support/paste";
+import { randomMarkup, randomTree } from "../support/randomMarkup";
 import { LOOP_TIMEOUT_MS, seededRandom } from "../support/randomText";
+import { REAL_DOCUMENTS } from "../support/realDocuments";
+import { docOf, mount, paste, unmountAll } from "./support";
 
 const SEED = 20261223;
 
@@ -37,12 +43,17 @@ const RUNS = {
     deep: 120,
     nesting: 400,
     toppling: 300,
+    markup: 1000,
+    tree: 2000,
+    placed: 500,
 } as const;
 
 /** The most failures a case reports; one is enough to act on, a few show the pattern. */
 const MOST_REPORTED = 8;
 
 type Random = () => number;
+
+afterEach(unmountAll);
 
 const escapeHtml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const collapse = (text: string): string => text.replace(/[ \t\n]+/g, " ").trim();
@@ -329,7 +340,7 @@ describe("pasted text is read as the text it was", () => {
             for (let run = 0; run < RUNS.paragraph && !failures.full; run += 1) {
                 const text = randomText(next, 8);
                 const want = collapse(text);
-                const markdown = pasteToMarkdown(`<p>${escapeHtml(text)}</p>`);
+                const markdown = converted(`<p>${escapeHtml(text)}</p>`);
                 const plain = toPlainText(markdown);
                 const { chars, structure } = read(markdown);
                 const shown = textOf(chars);
@@ -353,7 +364,7 @@ describe("pasted text is read as the text it was", () => {
                     .map(collapse)
                     .filter((line) => line !== "")
                     .join("\n");
-                const markdown = pasteToMarkdown(`<p>${lines.map(escapeHtml).join("<br>")}</p>`);
+                const markdown = converted(`<p>${lines.map(escapeHtml).join("<br>")}</p>`);
                 const { chars, structure } = read(markdown);
                 const shown = textOf(chars).replace(/\n+/g, "\n");
                 if (structure.length > 0 || shown !== want || chars.some(formatted)) {
@@ -377,7 +388,7 @@ describe("pasted formatting is read as the formatting it was", () => {
                 const runs = randomRuns(next, 5, PIECES, { b: 0.35, i: 0.35, s: 0.2, code: 0.15, link: 0.15 });
                 const html = `<p>${runs.map(htmlOf).join("")}</p>`;
                 const want = shownOf(runs);
-                const markdown = pasteToMarkdown(html);
+                const markdown = converted(html);
                 const got = read(markdown);
                 const problem =
                     got.structure.length > 0
@@ -422,7 +433,7 @@ describe("pasted blocks keep their text", () => {
                 if (want === "") {
                     continue;
                 }
-                const markdown = pasteToMarkdown(build(escapeHtml(text)));
+                const markdown = converted(build(escapeHtml(text)));
                 const { names, blocks: top } = nodesOf(markdown);
                 const odd = names.filter((name) => INLINE_OR_BLOCK.test(name) && !allowed.test(name));
                 const plain = toPlainText(markdown);
@@ -473,7 +484,7 @@ describe("pasted formatting survives inside blocks", () => {
                     continue;
                 }
                 const html = holder.build(runs.map(htmlOf).join(""));
-                const markdown = pasteToMarkdown(html);
+                const markdown = converted(html);
 
                 // Where the pasted content sits.
                 let from = -1;
@@ -595,7 +606,7 @@ describe("pasted addresses the parser links to are addresses that are allowed", 
                 // A piece that is a character reference already is pasted as the reference it is.
                 const inner = text.includes("&amp;") ? text.replace(/[<>]/g, (c) => (c === "<" ? "&lt;" : "&gt;")) : escapeHtml(text);
                 const html = build(inner, next);
-                const markdown = pasteToMarkdown(html, POLICY);
+                const markdown = converted(html, POLICY);
                 for (const link of linked(markdown)) {
                     links += 1;
                     const decision = checkUrl(link.address, link.image ? "image" : "link", POLICY);
@@ -662,7 +673,7 @@ describe("pasted raised and lowered text is read as text", () => {
         ["<h2>x<sup>n</sup> und a<sub>i</sub></h2>", "x^n und a_i"],
         ["<ul><li><sup>a</sup> und <sub>b</sub></li></ul>", "^a und _b"],
     ])("%s is shown as it would be written by hand", (html, want) => {
-        const markdown = pasteToMarkdown(html);
+        const markdown = converted(html);
         const { chars } = read(markdown);
 
         // The sign of a heading or of a list item is no character that is shown; the space behind it is.
@@ -683,7 +694,7 @@ describe("pasted raised and lowered text is read as text", () => {
                 }));
                 const html = `<p>${parts.map((part) => (part.tag === "" ? escapeHtml(part.text) : `<${part.tag}>${escapeHtml(part.text)}</${part.tag}>`)).join("")}</p>`;
                 const want = collapse(parts.map((part) => part.text).join(""));
-                const markdown = pasteToMarkdown(html);
+                const markdown = converted(html);
                 const { chars, structure } = read(markdown);
                 const shown = collapse(onTheLine(textOf(chars)));
                 if (structure.length > 0 || chars.some(formatted) || shown !== collapse(onTheLine(want))) {
@@ -704,7 +715,7 @@ describe("content pasted from below the depth limit is read as its text", () => 
     const wrap = (depth: number, inner: string, tag = "div"): string => `${`<${tag}>`.repeat(depth)}${inner}${`</${tag}>`.repeat(depth)}`;
 
     it("keeps the words in their order, with a space where a block ended", () => {
-        const markdown = pasteToMarkdown(wrap(300, "<p>eins</p><p>zwei <b>fett</b></p><ul><li>drei</li><li>vier</li></ul><h2>fünf</h2>"));
+        const markdown = converted(wrap(300, "<p>eins</p><p>zwei <b>fett</b></p><ul><li>drei</li><li>vier</li></ul><h2>fünf</h2>"));
         const { chars, structure } = read(markdown);
 
         expect(textOf(chars)).toBe("eins zwei fett drei vier fünf");
@@ -713,7 +724,7 @@ describe("content pasted from below the depth limit is read as its text", () => 
     });
 
     it("keeps the formatting that stands above the limit, and adds none from below it", () => {
-        const markdown = pasteToMarkdown(`<p><b>${wrap(300, "tief <i>kursiv</i> <code>code</code>", "span")}</b></p>`);
+        const markdown = converted(`<p><b>${wrap(300, "tief <i>kursiv</i> <code>code</code>", "span")}</b></p>`);
         const { chars, structure } = read(markdown);
 
         expect(textOf(chars)).toBe("tief kursiv code");
@@ -722,7 +733,7 @@ describe("content pasted from below the depth limit is read as its text", () => 
     });
 
     it("is still read with its blocks and its formatting just above the limit", () => {
-        const markdown = pasteToMarkdown(wrap(200, "<p>eins</p><p>zwei <b>fett</b></p>"));
+        const markdown = converted(wrap(200, "<p>eins</p><p>zwei <b>fett</b></p>"));
 
         expect(markdown).toBe("eins\n\nzwei **fett**");
     });
@@ -740,7 +751,7 @@ describe("content pasted from below the depth limit is read as its text", () => 
                 const tag = pick(next, ["p", "div", "li", "blockquote", "h3", "pre"] as const);
                 const html = wrap(depth, blocks.map((runs) => `<${tag}>${runs.map(htmlOf).join("")}</${tag}>`).join(""));
                 const want = collapse(blocks.map((runs) => runs.map((item) => item.text).join("")).join(" "));
-                const markdown = pasteToMarkdown(html);
+                const markdown = converted(html);
                 const { chars, structure } = read(markdown);
                 if (structure.length > 0 || chars.some(formatted) || collapse(textOf(chars)) !== want) {
                     failures.add("not the pasted text", { depth, tag, blocks, markdown, shown: textOf(chars), want, structure });
@@ -789,7 +800,7 @@ describe("pasted quotes and lists deeper than sixteen levels", () => {
         ["numbered lists", "<ol><li>", "</li></ol>"],
     ])("%s: sixteen levels are written, and the text of the rest stands in the sixteenth", (_name, open, close) => {
         for (const levels of [15, 16, 17, 40]) {
-            const markdown = pasteToMarkdown(`${open.repeat(levels)}<p>tief unten</p>${close.repeat(levels)}`);
+            const markdown = converted(`${open.repeat(levels)}<p>tief unten</p>${close.repeat(levels)}`);
 
             expect(nestingOf(markdown)).toEqual({ deepest: Math.min(levels, 16), odd: [] });
             expect(toPlainText(markdown).endsWith("tief unten")).toBe(true);
@@ -808,7 +819,7 @@ describe("pasted quotes and lists deeper than sixteen levels", () => {
                     .map(([, close]) => close)
                     .reverse()
                     .join("")}`;
-                const markdown = pasteToMarkdown(html);
+                const markdown = converted(html);
                 const { deepest, odd } = nestingOf(markdown);
                 const plain = toPlainText(markdown);
                 // Every paragraph is there, whole and in its place.
@@ -834,7 +845,7 @@ describe("pasted quotes and lists deeper than sixteen levels", () => {
 
 describe("pasted runs whose formatting cannot be written side by side", () => {
     it.each([1, 2, 3, 8, 17, 40, 125])("x and %i times a struck and a bold run that start with a hyphen", (times) => {
-        const markdown = pasteToMarkdown(`<p>x${"<s>-a</s><b>-b</b>".repeat(times)}</p>`);
+        const markdown = converted(`<p>x${"<s>-a</s><b>-b</b>".repeat(times)}</p>`);
         const { chars, structure } = read(markdown);
 
         expect(textOf(chars)).toBe(`x${"-a-b".repeat(times)}`);
@@ -857,7 +868,7 @@ describe("pasted runs whose formatting cannot be written side by side", () => {
                 });
                 const html = `<p>x${runs.map(htmlOf).join("")}</p>`;
                 const want = shownOf([{ text: "x", ...PLAIN }, ...runs]);
-                const markdown = pasteToMarkdown(html);
+                const markdown = converted(html);
                 const got = read(markdown);
                 const problem =
                     got.structure.length > 0
@@ -873,4 +884,146 @@ describe("pasted runs whose formatting cannot be written side by side", () => {
         },
         LOOP_TIMEOUT_MS,
     );
+});
+
+// ---------------------------------------------------------------------------
+// Whole documents: such as nobody writes, and such as programs do.
+// ---------------------------------------------------------------------------
+
+/**
+ * The letters of a text and the angle brackets in it, in their order. The plain
+ * text writes headings in capitals and an angle bracket as a quotation mark,
+ * and puts signs of its own in front of an entry and between cells.
+ */
+function lettersOf(text: string): string {
+    return text.toLowerCase().replace(/‹/g, "<").replace(/›/g, ">").replace(/[^a-z<>]/g, "");
+}
+
+/**
+ * The text of a piece of HTML as the platform's parser has it, without the
+ * elements a paste leaves out. For a picture that is the words written for it.
+ */
+function textIn(html: string): string {
+    const waiting: Node[] = [new DOMParser().parseFromString(html, "text/html").documentElement];
+    let text = "";
+    for (let node = waiting.pop(); node !== undefined; node = waiting.pop()) {
+        if (node instanceof Text) {
+            text += node.data;
+        } else if (node instanceof HTMLImageElement) {
+            text += node.alt;
+        } else if (node instanceof Element && !isDropped(node.localName)) {
+            waiting.push(...Array.from(node.childNodes).reverse());
+        }
+    }
+    return text;
+}
+
+const RAW = /HTML|Comment|ProcessingInstruction/;
+const DOCUMENTS = [
+    ["left open, crossed and broken", randomMarkup, RUNS.markup, 0.7],
+    ["in perfect order, deep inside one another", randomTree, RUNS.tree, 1],
+] as const;
+
+describe("pasted documents are read with every word in its order, and without a tag", () => {
+    it.each(DOCUMENTS)(
+        "random markup %s",
+        (_name, build, runs, share) => {
+            const next = seededRandom(SEED + 131);
+            const failures = new Failures();
+            let read = 0;
+            for (let run = 0; run < runs && !failures.full; run += 1) {
+                const html = build(next);
+                const { markdown } = readPaste(html);
+                if (markdown === null) {
+                    continue;
+                }
+                read += 1;
+                const { names } = nodesOf(markdown);
+                const plain = readMarkdown(markdown).projection?.text ?? null;
+                if (plain === null || names.some((name) => RAW.test(name)) || lettersOf(plain) !== lettersOf(textIn(html))) {
+                    failures.add("not the pasted document", { html, markdown, plain, text: textIn(html) });
+                }
+            }
+            failures.check();
+            // Some of it is too much for a parser, and says so. Most of it is not.
+            expect(read).toBeGreaterThan(runs * share - 1);
+        },
+        LOOP_TIMEOUT_MS,
+    );
+
+    it.each(REAL_DOCUMENTS.map((document) => [document.name, document] as const))(
+        "%s",
+        (_name, { build, ends }) => {
+            const html = build(60_000);
+            const markdown = converted(html);
+
+            const { chars } = read(markdown);
+            expect(lettersOf(textOf(chars))).toBe(lettersOf(textIn(html)));
+            expect(nodesOf(markdown).names.filter((name) => RAW.test(name))).toEqual([]);
+            expect(linked(markdown).filter((link) => !checkUrl(link.address, "link").allowed)).toEqual([]);
+            expect(markdown.endsWith(ends)).toBe(true);
+        },
+        LOOP_TIMEOUT_MS,
+    );
+});
+
+describe("pasted documents in a field", () => {
+    /** Where the caret stands, marked by a bar. */
+    const PLACES = ["vorher\n\n|\n\nnachher", "vorher | nachher", "vorher|nachher", "- vorher\n- |\n- nachher", "> vorher\n>\n> |\n\nnachher", "# vorher|\n\nnachher", "1. vorher\n2. nach|her"];
+    const WORDS = "nur text";
+
+    it(
+        "random markup at random places: it is all there, or the clipboard's text is, and so is what was around it",
+        () => {
+            const next = seededRandom(SEED + 149);
+            const failures = new Failures();
+            const view = mount("");
+            let formattedPastes = 0;
+            for (let run = 0; run < RUNS.placed && !failures.full; run += 1) {
+                const place = pick(next, PLACES);
+                const caret = place.indexOf("|");
+                const html = (next() < 0.5 ? randomMarkup : randomTree)(next);
+                view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: place.replace("|", "") }, selection: { anchor: caret } });
+
+                paste(view, { "text/plain": WORDS, "text/html": html });
+
+                const reading = view.state.field(fieldReading);
+                const [before, after] = [place.slice(0, caret), place.slice(caret)].map((text) => text.replace(/[^a-z]/g, "")) as [string, string];
+                const found = lettersOf(reading.plainText);
+                const inside = found.slice(before.length, found.length - after.length);
+                const asPasted = inside === lettersOf(textIn(html));
+                formattedPastes += asPasted ? 1 : 0;
+                if (reading.kind !== "formatted" || !found.startsWith(before) || !found.endsWith(after) || !(asPasted || inside === lettersOf(WORDS))) {
+                    failures.add("not what was pasted, or not what was there", { place, html, doc: docOf(view), found });
+                }
+            }
+            failures.check();
+            expect(formattedPastes).toBeGreaterThan(RUNS.placed / 2);
+        },
+        LOOP_TIMEOUT_MS,
+    );
+
+    it.each(REAL_DOCUMENTS.map((document) => [document.name, document] as const))("%s, some of it: it is formatted", (_name, { build, ends }) => {
+        const html = build(build(0).length + 9000);
+        const view = mount("vorher\n\n");
+        view.dispatch({ selection: { anchor: 8 } });
+
+        paste(view, { "text/plain": WORDS, "text/html": html });
+
+        expect(docOf(view)).toBe(`vorher\n\n${converted(html)}`);
+        expect(docOf(view).endsWith(ends)).toBe(true);
+        expect(view.state.field(fieldReading).kind).toBe("formatted");
+    });
+
+    it.each(REAL_DOCUMENTS.map((document) => [document.name, document] as const))("%s, as long as it may be: the clipboard's text goes in", (_name, { build }) => {
+        const html = build(MAX_PASTE_HTML_LENGTH);
+        // It is converted. A field has no room for that much Markdown.
+        expect(converted(html).length).toBeGreaterThan(10_000);
+        const view = mount("vorher ");
+        view.dispatch({ selection: { anchor: 7 } });
+
+        paste(view, { "text/plain": WORDS, "text/html": html });
+
+        expect(docOf(view)).toBe(`vorher ${WORDS}`);
+    });
 });

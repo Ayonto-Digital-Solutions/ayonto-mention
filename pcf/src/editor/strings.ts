@@ -64,7 +64,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         "not-stored": "The formatting is not saved yet. The text is not affected.",
     },
     notices: {
-        "paste-too-large": "The copied content is too large to keep its formatting. It was pasted as plain text.",
+        "paste-too-large": "The copied content is too large or too complex to keep its formatting. It was pasted as plain text.",
         "paste-over-limit": "With its formatting the text would be too long. It was pasted as plain text.",
         "paste-failed": "The copied content could not be converted. Only its plain text was pasted, if it has any.",
         "column-full": "This field has no room for more text.",

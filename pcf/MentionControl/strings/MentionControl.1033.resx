@@ -316,7 +316,7 @@
     <value>This field has no room for more text.</value>
   </data>
   <data name="Editor_PasteTooLarge" xml:space="preserve">
-    <value>The copied content is too large to keep its formatting. It was pasted as plain text.</value>
+    <value>The copied content is too large or too complex to keep its formatting. It was pasted as plain text.</value>
   </data>
   <data name="Editor_PasteOverLimit" xml:space="preserve">
     <value>With its formatting the text would be too long. It was pasted as plain text.</value>
