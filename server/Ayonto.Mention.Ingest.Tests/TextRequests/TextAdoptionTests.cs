@@ -1,0 +1,732 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Ayonto.Mention.Ingest.TextRequests;
+using Xunit;
+
+namespace Ayonto.Mention.Ingest.Tests.Text
+{
+    /// <summary>
+    /// The adoption rule (contract §6.6) and the three ways that apply it: `draft.commit`,
+    /// `draft.bind` and the late adoption of `field.read` (§6.9). There is one rule, and
+    /// every branch of it is walked here on each way that can reach it.
+    /// </summary>
+    public sealed class TextAdoptionTests
+    {
+        private static readonly TimeSpan Grace = TimeSpan.FromSeconds(TextLimits.AdoptionGraceSeconds);
+
+        private static void AssertAdopted(TextWorld world, Guid editor, string markdown, string plain, int version)
+        {
+            FakeRow state = world.FieldStateRow();
+            Assert.NotNull(state);
+            Assert.Equal(FakePlatform.SystemUserId, state.OwnerId);
+            Assert.Equal(FakePlatform.SystemUserId, state.CreatedBy);
+            Assert.Equal(markdown, state.Values.Text(TextColumns.Markdown));
+            Assert.Equal(PlainText.Hash(plain), state.Values.Text(TextColumns.PlainHash));
+            Assert.Equal(version, state.Values.Number(TextColumns.Version));
+            Assert.Equal(TextRules.RulesVersion, state.Values.Number(TextColumns.RulesVersion));
+            Assert.Equal(TextWorld.Id(editor), state.Values.Text(TextColumns.ActorUserId));
+            Assert.Equal("{\"directory\":[]}", state.Values.Text(TextColumns.Data));
+            Assert.Equal(world.Now, state.Values.Time(TextColumns.SavedOn));
+            Assert.False(state.Values.Has(TextColumns.StaleSince));
+            Assert.Equal(TextWorld.Table, state.Values.Text(TextColumns.RecordTable));
+            Assert.Equal(TextWorld.RecordId, state.Values.Text(TextColumns.RecordId));
+            Assert.Equal(TextWorld.Field, state.Values.Text(TextColumns.SourceField));
+            Assert.False(state.Values.Has(TextColumns.ExpiresOn));
+        }
+
+        // ---- draft.commit ----------------------------------------------------------------
+
+        [Fact]
+        public void alternative_a_an_editor_with_write_access_adopts_and_the_draft_is_gone()
+        {
+            var world = new TextWorld();
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, sequence: 3);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Commit(sequence: 3));
+            answer.AssertDone();
+            Assert.Equal(1, answer.Result["version"].AsInt());
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            Assert.Null(world.DraftRow(TextWorld.Caller));
+
+            // First the field state, then the draft (§6.10): the model checks the order of
+            // every request, and here it is also read off the calls.
+            var writes = new List<string>();
+            foreach (string call in world.Platform.AllCalls)
+            {
+                if (call.StartsWith("rows.create", StringComparison.Ordinal)
+                    || call.StartsWith("rows.update", StringComparison.Ordinal)
+                    || call.StartsWith("rows.delete", StringComparison.Ordinal))
+                {
+                    writes.Add(call.Substring(0, call.IndexOf(' ', 12)));
+                }
+            }
+
+            Assert.Equal(new[] { "rows.create fieldstate", "rows.delete draft" }, writes);
+        }
+
+        [Fact]
+        public void an_adoption_replaces_a_field_state_of_another_text_whatever_version_the_draft_is_based_on()
+        {
+            var world = new TextWorld();
+            world.FieldState("alt", "ein anderer Text", 5, staleSince: world.Now.AddDays(-1));
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 2);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Commit(baseVersion: 2));
+            answer.AssertDone();
+            Assert.Equal(6, answer.Result["version"].AsInt());
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 6);
+        }
+
+        [Theory]
+        [InlineData(0, true)]
+        [InlineData(-3600, true)]
+        [InlineData(120, true)]
+        [InlineData(121, false)]
+        public void alternative_b_who_saved_last_adopts_within_the_grace_without_write_access(int savedAfterSeconds, bool adopted)
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Caller, true, false, false);
+            DateTime saved = world.Now.AddMinutes(-30);
+            world.SaveHost(TextWorld.Plain, TextWorld.Caller, saved);
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: saved.AddSeconds(savedAfterSeconds), expiresOn: world.Now.AddHours(1));
+            Assert.Equal(120, TextLimits.AdoptionGraceSeconds);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Commit());
+            if (adopted)
+            {
+                answer.AssertDone();
+                AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            }
+            else
+            {
+                answer.AssertRejected(TextErrors.CommitDenied);
+                Assert.Null(world.FieldStateRow());
+                Assert.NotNull(world.DraftRow(TextWorld.Caller));
+            }
+        }
+
+        [Fact]
+        public void alternative_b_does_not_hold_for_somebody_who_did_not_save_last()
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Caller, true, false, false);
+            world.SaveHost(TextWorld.Plain, TextWorld.Other, world.Now.AddSeconds(-5));
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: world.Now.AddSeconds(-10));
+
+            world.Send(TextWorld.Caller, world.Commit()).AssertRejected(TextErrors.CommitDenied);
+            Assert.Null(world.FieldStateRow());
+        }
+
+        [Theory]
+        [InlineData(120, false, true)]
+        [InlineData(121, false, false)]
+        [InlineData(0, true, false)]
+        public void alternative_c_the_creator_adopts_the_first_version_within_the_grace(int savedAfterSeconds, bool fieldStateThere, bool adopted)
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Caller, true, false, true);
+            DateTime created = world.Now.AddMinutes(-30);
+            world.Record.CreatedBy = TextWorld.Caller;
+            world.Record.CreatedOn = created;
+            world.SaveHost(TextWorld.Plain, TextWorld.Other, created.AddMinutes(5));
+            if (fieldStateThere)
+            {
+                // Any field state ends alternative (c), also one of another text.
+                world.FieldState(null, string.Empty, 1);
+            }
+
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: created.AddSeconds(savedAfterSeconds), expiresOn: world.Now.AddHours(1));
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Commit());
+            if (adopted)
+            {
+                answer.AssertDone();
+                AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            }
+            else
+            {
+                answer.AssertRejected(TextErrors.CommitDenied);
+                Assert.NotNull(world.DraftRow(TextWorld.Caller));
+            }
+        }
+
+        [Fact]
+        public void condition_three_the_later_of_two_editors_of_one_text_loses_and_learns_it()
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Other, true, true, false);
+            world.FieldState("Fassung 5", TextWorld.Plain, 5);
+            world.Draft(TextWorld.Caller, "**A**", TextWorld.Plain, baseVersion: 5);
+            world.Draft(TextWorld.Other, "*B*", TextWorld.Plain, baseVersion: 5);
+
+            TextAnswer first = world.Send(TextWorld.Caller, world.Commit(baseVersion: 5));
+            first.AssertDone();
+            Assert.Equal(6, first.Result["version"].AsInt());
+
+            string before = world.ServiceRows();
+            world.Send(TextWorld.Other, world.Commit(baseVersion: 5)).AssertRejected(TextErrors.VersionConflict);
+            Assert.Equal(before, world.ServiceRows());
+            AssertAdopted(world, TextWorld.Caller, "**A**", TextWorld.Plain, 6);
+            Assert.NotNull(world.DraftRow(TextWorld.Other));
+        }
+
+        [Fact]
+        public void condition_three_a_draft_based_on_no_version_loses_against_a_field_state_of_the_text()
+        {
+            var world = new TextWorld();
+            world.FieldState("Fassung 1", TextWorld.Plain, 1);
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+            world.Send(TextWorld.Caller, world.Commit()).AssertRejected(TextErrors.VersionConflict);
+
+            // The request has to mean the stored draft: another base version than the
+            // draft's is the same code, before the hash is looked at.
+            world.Record.Text[TextWorld.Field] = "neu";
+            world.Send(TextWorld.Caller, world.Commit(baseVersion: 1)).AssertRejected(TextErrors.VersionConflict);
+        }
+
+        [Fact]
+        public void condition_one_a_draft_of_a_text_that_is_gone_is_not_adopted()
+        {
+            var world = new TextWorld();
+            world.FieldState("Fassung 5", TextWorld.Plain, 5);
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 5);
+            world.SaveHost("Jemand hat den Text ersetzt", TextWorld.Other, world.Now.AddSeconds(-30));
+
+            string before = world.ServiceRows();
+            world.Send(TextWorld.Caller, world.Commit(baseVersion: 5)).AssertRejected(TextErrors.HashMismatch);
+            Assert.Equal(before, world.ServiceRows());
+        }
+
+        [Fact]
+        public void line_ends_of_the_platform_do_not_keep_a_draft_from_fitting()
+        {
+            var world = new TextWorld();
+            world.Record.Text[TextWorld.Field] = "Erste Zeile\r\nZweite Zeile\r\n";
+            world.Draft(TextWorld.Caller, "Erste Zeile\n**Zweite** Zeile\n", "Erste Zeile\nZweite Zeile\n");
+            world.Send(TextWorld.Caller, world.Commit()).AssertDone();
+            Assert.Equal("Erste Zeile\n**Zweite** Zeile\n", world.FieldStateRow().Values.Text(TextColumns.Markdown));
+        }
+
+        [Fact]
+        public void the_precondition_above_the_length_limit_nothing_is_adopted_on_any_way()
+        {
+            string longText = new string('x', TextLimits.MarkdownMaxLength + 1);
+
+            // draft.commit rejects.
+            var commit = new TextWorld();
+            commit.Record.Text[TextWorld.Field] = longText;
+            commit.Draft(TextWorld.Caller, "x", longText);
+            commit.Send(TextWorld.Caller, commit.Commit()).AssertRejected(TextErrors.MarkdownTooLong);
+            Assert.Null(commit.FieldStateRow());
+
+            // draft.bind binds without adopting.
+            var bind = new TextWorld();
+            bind.Record.Text[TextWorld.Field] = longText;
+            bind.UnboundDraft(TextWorld.Caller, "x", longText);
+            TextAnswer bound = bind.Send(TextWorld.Caller, bind.Bind());
+            bound.AssertDone();
+            Assert.True(bound.Result["bound"].AsBool());
+            Assert.False(bound.Result["committed"].AsBool());
+            Assert.Null(bind.FieldStateRow());
+            Assert.NotNull(bind.DraftRow(TextWorld.Caller));
+            Assert.Null(bind.UnboundDraftRow(TextWorld.Caller));
+
+            // field.read catches nothing up.
+            var read = new TextWorld();
+            read.Record.Text[TextWorld.Field] = longText;
+            read.Draft(TextWorld.Caller, "x", longText);
+            TextAnswer answer = read.Send(TextWorld.Caller, read.RecordRequest(RequestKinds.FieldRead));
+            answer.AssertDone();
+            Assert.Equal("oversize", answer.Result["state"].AsString());
+            Assert.Null(read.FieldStateRow());
+            Assert.NotNull(read.DraftRow(TextWorld.Caller));
+
+            // Exactly at the limit all of it works.
+            var atLimit = new TextWorld();
+            string allowed = new string('x', TextLimits.MarkdownMaxLength);
+            atLimit.Record.Text[TextWorld.Field] = allowed;
+            atLimit.Draft(TextWorld.Caller, allowed, allowed);
+            atLimit.Send(TextWorld.Caller, atLimit.Commit()).AssertDone();
+        }
+
+        [Fact]
+        public void a_commit_has_to_mean_the_draft_that_is_stored()
+        {
+            var world = new TextWorld();
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, sequence: 4);
+
+            // Another session saved in between: the sequence number is not the one meant.
+            TextAnswer outdated = world.Send(TextWorld.Caller, world.Commit(sequence: 3));
+            outdated.AssertRejected(TextErrors.DraftOutdated);
+            Assert.Equal(4, outdated.Result["sequence"].AsInt());
+            Assert.Null(world.FieldStateRow());
+
+            // Without a number the draft that is there is meant.
+            world.Send(TextWorld.Caller, world.Commit()).AssertDone();
+
+            // And then there is none left.
+            world.Send(TextWorld.Caller, world.Commit()).AssertRejected(TextErrors.DraftNotFound);
+        }
+
+        [Fact]
+        public void a_dead_draft_and_a_planted_one_are_no_draft()
+        {
+            var world = new TextWorld();
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
+            world.Send(TextWorld.Caller, world.Commit()).AssertRejected(TextErrors.DraftNotFound);
+
+            var planted = new TextWorld();
+            planted.Draft(TextWorld.Caller, "<script>", TextWorld.Plain, owner: TextWorld.Caller);
+            planted.Send(TextWorld.Caller, planted.Commit()).AssertRejected(TextErrors.DraftNotFound);
+            Assert.Null(planted.FieldStateRow());
+        }
+
+        // ---- draft.bind --------------------------------------------------------------------
+
+        [Fact]
+        public void bind_the_creator_of_a_new_record_adopts_without_write_access()
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Caller, true, false, true);
+            DateTime created = world.Now.AddSeconds(-4);
+            world.Record.CreatedBy = TextWorld.Caller;
+            world.Record.CreatedOn = created;
+            world.SaveHost(TextWorld.Plain, TextWorld.Caller, created);
+            world.Record.ModifiedBy = TextWorld.Other;
+            world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: created.AddSeconds(-20));
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Bind());
+            answer.AssertDone();
+            Assert.True(answer.Result["bound"].AsBool());
+            Assert.True(answer.Result["committed"].AsBool());
+            Assert.Equal(1, answer.Result["version"].AsInt());
+            Assert.Equal(0, answer.Result["images"].AsInt());
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            Assert.Null(world.UnboundDraftRow(TextWorld.Caller));
+            Assert.Null(world.DraftRow(TextWorld.Caller));
+        }
+
+        [Fact]
+        public void bind_a_draft_that_does_not_fit_the_saved_text_is_bound_and_kept_as_a_draft()
+        {
+            var world = new TextWorld();
+            DateTime saved = world.Now.AddMinutes(-3);
+            DateTime expires = saved.AddHours(TextLimits.DraftTtlHours);
+            world.UnboundDraft(TextWorld.Caller, "**Entwurf**", "Entwurf", sequence: 7, savedOn: saved, expiresOn: expires);
+            world.Draft(TextWorld.Caller, "alter Entwurf am Datensatz", "alt", sequence: 2);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Bind());
+            answer.AssertDone();
+            Assert.True(answer.Result["bound"].AsBool());
+            Assert.False(answer.Result["committed"].AsBool());
+            Assert.Equal(0, answer.Result["version"].AsInt());
+            Assert.Null(world.FieldStateRow());
+            Assert.Null(world.UnboundDraftRow(TextWorld.Caller));
+
+            // The draft now belongs to the record, with everything it had.
+            FakeRow bound = world.DraftRow(TextWorld.Caller);
+            Assert.Equal("**Entwurf**", bound.Values.Text(TextColumns.Markdown));
+            Assert.Equal(PlainText.Hash("Entwurf"), bound.Values.Text(TextColumns.PlainHash));
+            Assert.Equal(7, bound.Values.Number(TextColumns.Sequence));
+            Assert.Equal(TextWorld.RecordId, bound.Values.Text(TextColumns.RecordId));
+            Assert.False(bound.Values.Has(TextColumns.DraftId));
+            Assert.Equal(TextWorld.Id(TextWorld.Caller), bound.Values.Text(TextColumns.ActorUserId));
+            Assert.Equal(saved, bound.Values.Time(TextColumns.SavedOn));
+            Assert.Equal(expires, bound.Values.Time(TextColumns.ExpiresOn));
+            Assert.Equal(FakePlatform.SystemUserId, bound.OwnerId);
+        }
+
+        [Fact]
+        public void bind_adopting_removes_a_draft_the_caller_already_had_at_the_record()
+        {
+            var world = new TextWorld();
+            world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+            world.Draft(TextWorld.Caller, "alter Entwurf am Datensatz", "alt");
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Bind());
+            answer.AssertDone();
+            Assert.True(answer.Result["committed"].AsBool());
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            Assert.Null(world.DraftRow(TextWorld.Caller));
+            Assert.Null(world.UnboundDraftRow(TextWorld.Caller));
+        }
+
+        [Fact]
+        public void bind_knows_only_the_draft_of_the_caller_under_the_id_the_request_names()
+        {
+            var world = new TextWorld();
+            world.UnboundDraft(TextWorld.Other, TextWorld.Markdown, TextWorld.Plain);
+            world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, "d0000000-0000-4000-8000-000000000001");
+            string before = world.ServiceRows();
+            world.Send(TextWorld.Caller, world.Bind()).AssertRejected(TextErrors.DraftNotFound);
+            Assert.Equal(before, world.ServiceRows());
+        }
+
+        // ---- the attack: an old record, its creator may only read --------------------------
+
+        [Fact]
+        public void the_creator_of_an_old_record_who_may_only_read_cannot_make_a_version()
+        {
+            var world = new TextWorld();
+            world.Record.CreatedBy = TextWorld.Caller;
+            world.Record.CreatedOn = world.Now.AddDays(-400);
+            world.SaveHost(TextWorld.Plain, TextWorld.Other, world.Now.AddDays(-30));
+            world.GrantHost(TextWorld.Caller, true, false, true);
+
+            // He saves a draft for an unsaved record with the hash of today's plain text.
+            // That needs nothing but the right to create records of the table.
+            world.Send(TextWorld.Caller, world.SaveUnboundDraft("[Klick](https://example.com/falle)", TextWorld.Plain)).AssertDone();
+            Assert.NotNull(world.UnboundDraftRow(TextWorld.Caller));
+            string before = world.ServiceRows();
+
+            // draft.bind: (a) fails at S, (b) at M, (c) at the grace.
+            world.Send(TextWorld.Caller, world.Bind()).AssertRejected(TextErrors.BindDenied);
+            Assert.Equal(before, world.ServiceRows());
+
+            // field.read: nothing is caught up, for him and for anybody else.
+            world.GrantHost(TextWorld.Other, true, true, false);
+            foreach (Guid reader in new[] { TextWorld.Caller, TextWorld.Other })
+            {
+                TextAnswer read = world.Send(reader, world.RecordRequest(RequestKinds.FieldRead));
+                read.AssertDone();
+                Assert.Equal("none", read.Result["state"].AsString());
+                Assert.Null(read.Row[TextColumns.Markdown]);
+            }
+
+            Assert.Equal(before, world.ServiceRows());
+            Assert.Null(world.FieldStateRow());
+
+            // Not with a draft at the record either: saving that needs write access.
+            world.Send(TextWorld.Caller, world.SaveDraft("x", TextWorld.Plain)).AssertRejected(TextErrors.HostNotWritable);
+
+            // The same record, the same draft, but created just now: that is alternative (c).
+            world.Record.CreatedOn = world.Now.AddSeconds(-TextLimits.AdoptionGraceSeconds);
+            world.Send(TextWorld.Caller, world.Bind()).AssertDone();
+            Assert.NotNull(world.FieldStateRow());
+        }
+
+        // ---- late adoption (field.read) ----------------------------------------------------
+
+        [Fact]
+        public void late_a_field_state_that_fits_leaves_nothing_to_do()
+        {
+            var world = new TextWorld();
+            world.FieldState("Fassung", TextWorld.Plain, 3);
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 3);
+            string before = world.ServiceRows();
+
+            TextAnswer answer = world.Send(TextWorld.Other, ReadAs(world, TextWorld.Other));
+            answer.AssertDone();
+            Assert.Equal("current", answer.Result["state"].AsString());
+            Assert.Equal("Fassung", answer.Row[TextColumns.Markdown]);
+            Assert.Equal(before, world.ServiceRows());
+        }
+
+        [Fact]
+        public void late_an_emptied_field_does_not_keep_its_copy()
+        {
+            var world = new TextWorld();
+            world.FieldState("**geheim**", "geheim", 3, staleSince: world.Now.AddDays(-2));
+            world.Record.Text[TextWorld.Field] = string.Empty;
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            answer.AssertDone();
+            FakeRow state = world.FieldStateRow();
+            Assert.False(state.Values.Has(TextColumns.Markdown));
+            Assert.Equal("{\"directory\":[]}", state.Values.Text(TextColumns.Data));
+            Assert.Equal(PlainText.Hash(string.Empty), state.Values.Text(TextColumns.PlainHash));
+            Assert.Equal(4, state.Values.Number(TextColumns.Version));
+            Assert.Equal(TextWorld.Id(FakePlatform.SystemUserId), state.Values.Text(TextColumns.ActorUserId));
+            Assert.Equal(TextRules.RulesVersion, state.Values.Number(TextColumns.RulesVersion));
+            Assert.Equal(world.Now, state.Values.Time(TextColumns.SavedOn));
+            Assert.False(state.Values.Has(TextColumns.StaleSince));
+            Assert.Null(answer.Row[TextColumns.Markdown]);
+
+            // A column the platform returns without a value is an empty text as well.
+            var missing = new TextWorld();
+            missing.FieldState("**geheim**", "geheim", 3);
+            missing.Record.Text[TextWorld.Field] = null;
+            missing.Send(TextWorld.Caller, missing.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+            Assert.False(missing.FieldStateRow().Values.Has(TextColumns.Markdown));
+        }
+
+        [Fact]
+        public void late_the_reader_triggers_the_adoption_and_the_editor_decides_it()
+        {
+            // "Save and close": the form saved, the control never got to draft.commit.
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Other, true, false, false);
+            world.FieldState("alt", "alter Text", 2);
+            world.SaveHost(TextWorld.Plain, TextWorld.Caller, world.Now.AddMinutes(-20));
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 2, savedOn: world.Now.AddMinutes(-21), expiresOn: world.Now.AddHours(2));
+
+            // Somebody who may only read opens the record.
+            TextAnswer answer = world.Send(TextWorld.Other, ReadAs(world, TextWorld.Other));
+            answer.AssertDone();
+            Assert.Equal("current", answer.Result["state"].AsString());
+            Assert.Equal(TextWorld.Markdown, answer.Row[TextColumns.Markdown]);
+            Assert.Equal(TextWorld.Id(TextWorld.Caller), answer.Result["actorUserId"].AsString());
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 3);
+            Assert.Null(world.DraftRow(TextWorld.Caller));
+        }
+
+        [Fact]
+        public void late_an_editor_who_may_no_longer_write_and_did_not_save_last_leaves_no_version()
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Caller, true, false, false);
+            world.GrantHost(TextWorld.Other, true, true, false);
+            world.SaveHost(TextWorld.Plain, TextWorld.Other, world.Now.AddMinutes(-1));
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: world.Now.AddMinutes(-21), expiresOn: world.Now.AddHours(2));
+            string before = world.ServiceRows();
+
+            TextAnswer answer = world.Send(TextWorld.Other, ReadAs(world, TextWorld.Other));
+            answer.AssertDone();
+            Assert.Equal("none", answer.Result["state"].AsString());
+            Assert.Equal(before, world.ServiceRows());
+        }
+
+        [Fact]
+        public void late_write_access_of_an_editor_needs_an_active_user_with_read_and_write()
+        {
+            Func<TextWorld> start = () =>
+            {
+                var world = new TextWorld();
+                world.GrantHost(TextWorld.Other, true, false, false);
+                world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+                return world;
+            };
+            Func<TextWorld, string> state = world =>
+            {
+                TextAnswer answer = world.Send(TextWorld.Other, ReadAs(world, TextWorld.Other));
+                answer.AssertDone();
+                return answer.Result["state"].AsString();
+            };
+
+            // Read and write: adopted.
+            Assert.Equal("current", state(start()));
+
+            // Deactivated: not adopted, and the access is not even asked for.
+            TextWorld inactive = start();
+            inactive.Platform.User(TextWorld.Caller).Active = false;
+            Assert.Equal("none", state(inactive));
+            Assert.DoesNotContain("rights.access " + TextWorld.Table, inactive.Platform.AllCalls);
+
+            // Write without read.
+            TextWorld blind = start();
+            blind.Record.Readers.Remove(TextWorld.Caller);
+            Assert.Equal("none", state(blind));
+
+            // A table of the organization: both privileges of the editor decide.
+            TextWorld shared = start();
+            shared.Account.OrganizationOwned = true;
+            Assert.Equal("current", state(shared));
+            Assert.DoesNotContain("rights.access " + TextWorld.Table, shared.Platform.AllCalls);
+
+            TextWorld sharedWithoutWrite = start();
+            sharedWithoutWrite.Account.OrganizationOwned = true;
+            sharedWithoutWrite.Platform.User(TextWorld.Caller).Privileges.Remove(sharedWithoutWrite.Account.WritePrivilege);
+            Assert.Equal("none", state(sharedWithoutWrite));
+
+            TextWorld sharedWithoutRead = start();
+            sharedWithoutRead.Account.OrganizationOwned = true;
+            sharedWithoutRead.Platform.User(TextWorld.Caller).Privileges.Remove(sharedWithoutRead.Account.ReadPrivilege);
+            Assert.Equal("none", state(sharedWithoutRead));
+        }
+
+        [Fact]
+        public void late_of_the_drafts_that_fulfil_the_rule_the_last_saved_one_is_adopted()
+        {
+            var world = new TextWorld();
+            world.GrantHost(TextWorld.Other, true, true, false);
+            world.GrantHost(TextWorld.Stranger, true, false, false);
+            world.Draft(TextWorld.Caller, "von A", TextWorld.Plain, savedOn: world.Now.AddMinutes(-30), expiresOn: world.Now.AddHours(1));
+            world.Draft(TextWorld.Other, "von B", TextWorld.Plain, savedOn: world.Now.AddMinutes(-20), expiresOn: world.Now.AddHours(1));
+
+            // The last saved one is of somebody who may not: it is passed over.
+            world.Draft(TextWorld.Stranger, "von C", TextWorld.Plain, savedOn: world.Now.AddMinutes(-10), expiresOn: world.Now.AddHours(1));
+
+            // Drafts that do not count at all: another text, dead, planted.
+            world.Draft(TextWorld.Admin, "anderer Text", "etwas anderes", savedOn: world.Now.AddMinutes(-1), expiresOn: world.Now.AddHours(1));
+
+            world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+            AssertAdopted(world, TextWorld.Other, "von B", TextWorld.Plain, 1);
+            Assert.Null(world.DraftRow(TextWorld.Other));
+            Assert.NotNull(world.DraftRow(TextWorld.Caller));
+            Assert.NotNull(world.DraftRow(TextWorld.Stranger));
+        }
+
+        [Fact]
+        public void late_dead_and_planted_drafts_are_not_adopted()
+        {
+            var dead = new TextWorld();
+            dead.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: dead.Now.AddDays(-1), expiresOn: dead.Now);
+            dead.Send(TextWorld.Caller, dead.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+            Assert.Null(dead.FieldStateRow());
+
+            var planted = new TextWorld();
+            planted.Draft(TextWorld.Caller, "<img src=x>", TextWorld.Plain, owner: TextWorld.Caller);
+            TextAnswer answer = planted.Send(TextWorld.Caller, planted.RecordRequest(RequestKinds.FieldRead));
+            answer.AssertDone();
+            Assert.Equal("none", answer.Result["state"].AsString());
+            Assert.Null(planted.FieldStateRow());
+        }
+
+        [Fact]
+        public void late_only_the_ten_drafts_saved_last_are_looked_at()
+        {
+            var world = new TextWorld();
+            Assert.Equal(10, TextLimits.AdoptionCandidates);
+
+            // The oldest draft is of somebody who may; the ten after it are of people who may not.
+            world.Draft(TextWorld.Caller, "darf", TextWorld.Plain, savedOn: world.Now.AddMinutes(-60), expiresOn: world.Now.AddHours(1));
+            for (int index = 0; index < TextLimits.AdoptionCandidates; index++)
+            {
+                var user = new Guid("77777777-7777-4777-8777-" + index.ToString("x12", CultureInfo.InvariantCulture));
+                world.Platform.AddUser(user);
+                world.Draft(user, "darf nicht", TextWorld.Plain, savedOn: world.Now.AddMinutes(-30 + index), expiresOn: world.Now.AddHours(1));
+            }
+
+            string before = world.ServiceRows();
+            TextAnswer answer = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            answer.AssertDone();
+            Assert.Equal("none", answer.Result["state"].AsString());
+            Assert.Equal(before, world.ServiceRows());
+            Assert.Contains(
+                "rows.query by key range d|account|" + TextWorld.RecordId + "|description|% genuine hash notExpired order=SavedOnDescending top=10",
+                world.Platform.AllCalls);
+        }
+
+        [Fact]
+        public void late_the_one_draft_of_the_creator_for_an_unsaved_record_is_bound_and_adopted()
+        {
+            Func<TextWorld> start = () =>
+            {
+                var world = new TextWorld();
+                world.GrantHost(TextWorld.Caller, true, false, true);
+                world.GrantHost(TextWorld.Other, true, false, false);
+                world.Record.CreatedBy = TextWorld.Caller;
+                world.Record.CreatedOn = world.Now.AddMinutes(-30);
+                world.SaveHost(TextWorld.Plain, TextWorld.Admin, world.Now.AddMinutes(-29));
+                return world;
+            };
+            Func<TextWorld, DateTime> created = world => world.Record.CreatedOn;
+            Func<TextWorld, string> read = world =>
+            {
+                TextAnswer answer = world.Send(TextWorld.Other, ReadAs(world, TextWorld.Other));
+                answer.AssertDone();
+                return answer.Result["state"].AsString();
+            };
+
+            // Exactly one, saved within the grace of the creation: alternative (c).
+            TextWorld one = start();
+            one.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: created(one).AddSeconds(TextLimits.AdoptionGraceSeconds), expiresOn: one.Now.AddHours(1));
+            Assert.Equal("current", read(one));
+            AssertAdopted(one, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            Assert.Null(one.UnboundDraftRow(TextWorld.Caller));
+
+            // Saved a second too late.
+            TextWorld late = start();
+            late.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: created(late).AddSeconds(TextLimits.AdoptionGraceSeconds + 1), expiresOn: late.Now.AddHours(1));
+            Assert.Equal("none", read(late));
+            Assert.NotNull(late.UnboundDraftRow(TextWorld.Caller));
+
+            // Two that fit: nobody can tell which belongs to this record.
+            TextWorld two = start();
+            two.UnboundDraft(TextWorld.Caller, "eins", TextWorld.Plain, savedOn: created(two), expiresOn: two.Now.AddHours(1));
+            two.UnboundDraft(TextWorld.Caller, "zwei", TextWorld.Plain, "d0000000-0000-4000-8000-000000000002", savedOn: created(two), expiresOn: two.Now.AddHours(1));
+            Assert.Equal("none", read(two));
+            Assert.Null(two.FieldStateRow());
+
+            // Of somebody who is not the creator.
+            TextWorld notCreator = start();
+            notCreator.UnboundDraft(TextWorld.Stranger, TextWorld.Markdown, TextWorld.Plain, savedOn: created(notCreator), expiresOn: notCreator.Now.AddHours(1));
+            Assert.Equal("none", read(notCreator));
+
+            // For another column of the table, with the same text.
+            TextWorld otherField = start();
+            otherField.Account.AddColumn("notes");
+            otherField.Platform.AddRow(
+                RowKinds.Draft,
+                TextKeys.UnboundDraft(TextWorld.Id(TextWorld.Caller), TextWorld.Table, TextWorld.DraftId, "notes"),
+                FakePlatform.SystemUserId,
+                new RowValues()
+                    .Set(TextColumns.RecordTable, TextWorld.Table)
+                    .Set(TextColumns.SourceField, "notes")
+                    .Set(TextColumns.DraftId, TextWorld.DraftId)
+                    .Set(TextColumns.ActorUserId, TextWorld.Id(TextWorld.Caller))
+                    .Set(TextColumns.PlainHash, PlainText.Hash(TextWorld.Plain))
+                    .Set(TextColumns.Markdown, TextWorld.Markdown)
+                    .Set(TextColumns.Sequence, 1)
+                    .Set(TextColumns.SavedOn, created(otherField))
+                    .Set(TextColumns.ExpiresOn, otherField.Now.AddHours(1)));
+            Assert.Equal("none", read(otherField));
+
+            // A field state is there already, of another text: the search is not even made.
+            TextWorld withState = start();
+            withState.FieldState(null, string.Empty, 1);
+            withState.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: created(withState), expiresOn: withState.Now.AddHours(1));
+            Assert.Equal("none", read(withState));
+            foreach (string call in withState.Platform.AllCalls)
+            {
+                Assert.False(call.StartsWith("rows.query by key range dn|", StringComparison.Ordinal), call);
+            }
+
+            // An empty plain text: nothing happens.
+            TextWorld empty = start();
+            empty.Record.Text[TextWorld.Field] = string.Empty;
+            empty.UnboundDraft(TextWorld.Caller, "x", string.Empty, savedOn: created(empty), expiresOn: empty.Now.AddHours(1));
+            Assert.Equal("none", read(empty));
+            Assert.Null(empty.FieldStateRow());
+        }
+
+        [Fact]
+        public void late_a_draft_at_the_record_goes_before_the_one_for_an_unsaved_record()
+        {
+            var world = new TextWorld();
+            world.Record.CreatedBy = TextWorld.Caller;
+            world.Record.CreatedOn = world.Now.AddMinutes(-1);
+            world.SaveHost(TextWorld.Plain, TextWorld.Caller, world.Now.AddMinutes(-1));
+            world.UnboundDraft(TextWorld.Caller, "ungebunden", TextWorld.Plain, savedOn: world.Now.AddMinutes(-2), expiresOn: world.Now.AddHours(1));
+            world.Draft(TextWorld.Caller, "am Datensatz", TextWorld.Plain, savedOn: world.Now.AddMinutes(-2), expiresOn: world.Now.AddHours(1));
+
+            world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+            AssertAdopted(world, TextWorld.Caller, "am Datensatz", TextWorld.Plain, 1);
+            Assert.NotNull(world.UnboundDraftRow(TextWorld.Caller));
+        }
+
+        [Fact]
+        public void late_nothing_is_adopted_for_a_reader_who_cannot_read_or_a_column_that_lost_its_support()
+        {
+            var noRead = new TextWorld();
+            noRead.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+            string before = noRead.ServiceRows();
+            noRead.Send(TextWorld.Stranger, ReadAs(noRead, TextWorld.Stranger)).AssertRejected(TextErrors.HostNotReadable);
+            Assert.Equal(before, noRead.ServiceRows());
+
+            // U is asked without the cache before a field state is changed: the column was
+            // supported a moment ago, and the cache still says so.
+            var secured = new TextWorld();
+            secured.Send(TextWorld.Caller, secured.SaveDraft(TextWorld.Markdown, TextWorld.Plain)).AssertDone();
+            secured.Account.Columns[TextWorld.Field].Secured = true;
+            before = secured.ServiceRows();
+            secured.Send(TextWorld.Caller, secured.RecordRequest(RequestKinds.FieldRead)).AssertRejected(TextErrors.ColumnNotSupported);
+            secured.Send(TextWorld.Caller, secured.Commit()).AssertRejected(TextErrors.ColumnNotSupported);
+            Assert.Equal(before, secured.ServiceRows());
+        }
+
+        private static RowValues ReadAs(TextWorld world, Guid reader)
+        {
+            // The reader needs the Read privilege and read access; write access he has only
+            // where a test gave it to him.
+            FakeUser user = world.Platform.User(reader);
+            if (reader != TextWorld.Stranger)
+            {
+                user.Privileges.Add(world.Account.ReadPrivilege);
+                world.Record.Readers.Add(reader);
+            }
+
+            return world.RecordRequest(RequestKinds.FieldRead);
+        }
+    }
+}

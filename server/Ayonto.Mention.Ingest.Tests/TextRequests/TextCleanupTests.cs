@@ -1,0 +1,869 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Ayonto.Mention.Ingest.TextRequests;
+using Xunit;
+
+namespace Ayonto.Mention.Ingest.Tests.Text
+{
+    /// <summary>
+    /// `cleanup.run` and its lock protocol (contract §8.1; mandatory tests of §6.13 rule 11).
+    /// </summary>
+    public sealed class TextCleanupTests
+    {
+        private const string OtherRecord = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+        private static TestJson Run(TextWorld world, Guid? user = null)
+        {
+            TextAnswer answer = world.Send(user ?? TextWorld.Caller, world.Request(RequestKinds.CleanupRun));
+            answer.AssertDone();
+            Assert.Equal(new[] { "state", "deleted", "emptied" }, Names(answer.Result));
+            return answer.Result;
+        }
+
+        private static List<string> Names(TestJson value)
+        {
+            var names = new List<string>();
+            foreach (KeyValuePair<string, TestJson> member in value.Members)
+            {
+                names.Add(member.Key);
+            }
+
+            return names;
+        }
+
+        private static FakeRow Lock(TextWorld world)
+        {
+            return world.Platform.RowByKey(CleanupSpecs.LockKey);
+        }
+
+        private static TestJson State(TextWorld world)
+        {
+            return TestJson.Parse(Lock(world).Values.Text(TextColumns.Data));
+        }
+
+        private static string Stamp(DateTime time)
+        {
+            return time.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        }
+
+        private static string NumberedId(string head, int index)
+        {
+            return head + "-0000-4000-8000-" + index.ToString("x12", CultureInfo.InvariantCulture);
+        }
+
+        private static void DeadUsageRows(TextWorld world, int count)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                world.Platform.AddRow(
+                    RowKinds.Usage,
+                    "u|" + NumberedId("c0000000", index) + "|20261218",
+                    FakePlatform.SystemUserId,
+                    new RowValues().Set(TextColumns.Size, 10).Set(TextColumns.ExpiresOn, world.Now.AddDays(-2)));
+            }
+        }
+
+        private static void LiveDrafts(TextWorld world, int count)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                world.Platform.AddRow(
+                    RowKinds.Draft,
+                    TextKeys.Draft(TextWorld.Table, NumberedId("c1000000", index), TextWorld.Field, TextWorld.Id(TextWorld.Other)),
+                    FakePlatform.SystemUserId,
+                    new RowValues().Set(TextColumns.ExpiresOn, world.Now.AddDays(1)));
+            }
+        }
+
+        private static FakeRow LockRow(TextWorld world, DateTime? started, bool open, DateTime? lastCall, DateTime? finished, string cursors = "{}")
+        {
+            Func<DateTime?, string> text = time => time.HasValue ? "\"" + Stamp(time.Value) + "\"" : "null";
+            return world.Platform.AddRow(
+                RowKinds.Maintenance,
+                CleanupSpecs.LockKey,
+                FakePlatform.SystemUserId,
+                new RowValues()
+                    .Set(TextColumns.Data, "{\"runStartedOn\":" + text(started) + ",\"runOpen\":" + (open ? "true" : "false")
+                        + ",\"cursors\":" + cursors + ",\"lastCallOn\":" + text(lastCall) + ",\"lastFinishedOn\":" + text(finished) + "}")
+                    .Set(TextColumns.SavedOn, lastCall ?? world.Now));
+        }
+
+        // ---- the lock protocol -------------------------------------------------------------
+
+        [Fact]
+        public void the_first_call_creates_the_lock_row_and_goes_through_every_phase()
+        {
+            var world = new TextWorld();
+            Assert.Null(Lock(world));
+
+            // Dead: a usage row, a draft, a draft for an unsaved record, a request, and a request without an expiry.
+            DeadUsageRows(world, 1);
+            world.Draft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
+            world.UnboundDraft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now.AddSeconds(-1));
+            FakeRow deadRequest = world.OldRequest(TextWorld.Other, world.Now);
+            FakeRow forgotten = world.OldRequest(TextWorld.Other, null);
+
+            // Alive: the same kinds, and they stay.
+            FakeRow usage = world.Usage(TextWorld.Caller, 5);
+            FakeRow draft = world.Draft(TextWorld.Caller, "a", "a", expiresOn: world.Now.AddSeconds(1));
+            FakeRow request = world.OldRequest(TextWorld.Caller, world.Now.AddSeconds(1));
+            FakeRow young = world.Platform.AddRow(
+                RowKinds.Request,
+                TextKeys.Request(NumberedId("c2000000", 1)),
+                TextWorld.Caller,
+                new RowValues().Set(TextColumns.RequestKind, RequestKinds.FieldRead),
+                world.Now.AddMinutes(-TextLimits.RequestTtlMinutes));
+            FakeRow settings = world.Platform.RowByKey(TextKeys.Settings(TextWorld.Table, TextWorld.Field));
+
+            TestJson result = Run(world);
+            Assert.Equal("finished", result["state"].AsString());
+            Assert.Equal(5, result["deleted"].AsInt());
+            Assert.Equal(0, result["emptied"].AsInt());
+            Assert.Null(world.Platform.Row(deadRequest.Id));
+            Assert.Null(world.Platform.Row(forgotten.Id));
+            Assert.Null(world.DraftRow(TextWorld.Other));
+            Assert.Null(world.UnboundDraftRow(TextWorld.Other));
+            foreach (FakeRow alive in new[] { usage, draft, request, young, settings })
+            {
+                Assert.NotNull(world.Platform.Row(alive.Id));
+            }
+
+            // The lock row is the plug-in's own, and its state has the fields of the contract.
+            FakeRow lockRow = Lock(world);
+            Assert.Equal(FakePlatform.SystemUserId, lockRow.OwnerId);
+            Assert.Equal(FakePlatform.SystemUserId, lockRow.CreatedBy);
+            Assert.Equal(RowKinds.Maintenance, lockRow.Kind);
+            Assert.Equal(world.Now, lockRow.Values.Time(TextColumns.SavedOn));
+            Assert.False(lockRow.Values.Has(TextColumns.ExpiresOn));
+            TestJson state = State(world);
+            var fields = new List<string>();
+            foreach (TestJson field in TestData.Contract["cleanup"]["state"].Items)
+            {
+                fields.Add(field["name"].AsString());
+            }
+
+            Assert.Equal(fields, Names(state));
+            Assert.Equal(Stamp(world.Now), state["runStartedOn"].AsString());
+            Assert.False(state["runOpen"].AsBool());
+            Assert.Empty(state["cursors"].Members);
+            Assert.Equal(Stamp(world.Now), state["lastCallOn"].AsString());
+            Assert.Equal(Stamp(world.Now), state["lastFinishedOn"].AsString());
+
+            // The five steps, in their order.
+            Assert.Equal(
+                new[] { "readUnlocked", "lock", "readState", "work", "writeState" },
+                TestData.Contract["cleanup"]["protocol"].Strings());
+            var lockCalls = new List<string>();
+            foreach (string call in world.Platform.AllCalls)
+            {
+                if (call.Contains("x|cleanup"))
+                {
+                    lockCalls.Add(call);
+                }
+            }
+
+            Assert.Equal(
+                new[]
+                {
+                    "rows.query by key x|cleanup top=1",
+                    "rows.create maintenance x|cleanup",
+                    "rows.query by key x|cleanup top=1",
+                    "rows.update maintenance x|cleanup without version",
+                },
+                lockCalls);
+
+            // Everybody learns of it.
+            TestJson read = world.Send(TextWorld.Stranger, world.ColumnRequest(RequestKinds.SettingsRead)).Result;
+            Assert.Equal(Stamp(world.Now), read["cleanup"]["lastRunOn"].AsString());
+            Assert.False(read["cleanup"]["due"].AsBool());
+        }
+
+        [Fact]
+        public void anybody_with_the_role_can_call_it_and_no_column_has_to_be_enabled()
+        {
+            var world = new TextWorld(enabled: false);
+            world.OldRequest(TextWorld.Other, world.Now);
+            Assert.False(TextContractTests.Flag(TestData.Contract["client"]["cleanupSequence"]["needsEnabledColumn"]));
+            TestJson result = Run(world, TextWorld.Stranger);
+            Assert.Equal("finished", result["state"].AsString());
+            Assert.Equal(1, result["deleted"].AsInt());
+        }
+
+        [Fact]
+        public void a_call_before_the_gap_has_passed_is_skipped_and_writes_nothing()
+        {
+            var world = new TextWorld();
+            Run(world);
+            DateTime ran = world.Now;
+            world.OldRequest(TextWorld.Other, world.Now);
+
+            Action<TimeSpan, string> after = (time, expected) =>
+            {
+                world.Platform.Now = ran + time;
+                string version = Lock(world).Version;
+                string before = world.ServiceRows();
+                int from = world.Platform.AllCalls.Count;
+                TestJson result = Run(world);
+                Assert.Equal(expected, result["state"].AsString());
+                if (expected != "skipped")
+                {
+                    return;
+                }
+
+                Assert.Equal(0, result["deleted"].AsInt());
+                Assert.Equal(0, result["emptied"].AsInt());
+                Assert.Equal(version, Lock(world).Version);
+                Assert.Equal(before, world.ServiceRows());
+                for (int index = from; index < world.Platform.AllCalls.Count; index++)
+                {
+                    string call = world.Platform.AllCalls[index];
+                    Assert.False(
+                        call.StartsWith("rows.update", StringComparison.Ordinal)
+                            || call.StartsWith("rows.create", StringComparison.Ordinal)
+                            || call.StartsWith("rows.delete", StringComparison.Ordinal),
+                        "a skipped call wrote: " + call);
+                }
+            };
+
+            // No run is open and the last one began less than 60 minutes ago.
+            Assert.Equal(60, TextLimits.CleanupIntervalMinutes);
+            after(TimeSpan.FromSeconds(1), "skipped");
+            after(TimeSpan.FromMinutes(30), "skipped");
+            after(TimeSpan.FromMinutes(60) - TimeSpan.FromSeconds(1), "skipped");
+            after(TimeSpan.FromMinutes(60), "finished");
+            Assert.Equal(Stamp(ran.AddMinutes(60)), State(world)["runStartedOn"].AsString());
+        }
+
+        [Fact]
+        public void an_open_run_goes_on_ten_seconds_after_the_last_call_at_the_earliest()
+        {
+            var world = new TextWorld();
+            DeadUsageRows(world, 120);
+            Assert.Equal("running", Run(world)["state"].AsString());
+            DateTime first = world.Now;
+            Assert.Equal(10, TextLimits.CleanupCallGapSeconds);
+
+            world.Platform.Advance(TimeSpan.FromSeconds(9));
+            string version = Lock(world).Version;
+            Assert.Equal("skipped", Run(world)["state"].AsString());
+            Assert.Equal(version, Lock(world).Version);
+
+            // Only the calls that worked count for the gap: the skipped one did not move it.
+            world.Platform.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal("finished", Run(world)["state"].AsString());
+            TestJson state = State(world);
+            Assert.Equal(Stamp(first), state["runStartedOn"].AsString());
+            Assert.Equal(Stamp(first.AddSeconds(10)), state["lastCallOn"].AsString());
+            Assert.Equal(Stamp(first.AddSeconds(10)), state["lastFinishedOn"].AsString());
+        }
+
+        [Fact]
+        public void a_state_nobody_can_read_counts_as_no_state()
+        {
+            foreach (string data in new[]
+            {
+                "kaputt",
+                "[]",
+                "{}",
+                "{\"runStartedOn\":\"gestern\",\"runOpen\":false,\"cursors\":{},\"lastCallOn\":null,\"lastFinishedOn\":null}",
+                "{\"runStartedOn\":\"2026-12-22T19:29:00Z\",\"runOpen\":true,\"cursors\":{\"farbe\":\"x\"},\"lastCallOn\":\"2026-12-22T19:29:59Z\",\"lastFinishedOn\":null}",
+                "{\"runStartedOn\":\"2026-12-22T19:29:00Z\",\"runOpen\":\"ja\",\"cursors\":{},\"lastCallOn\":\"2026-12-22T19:29:59Z\",\"lastFinishedOn\":null}",
+            })
+            {
+                var world = new TextWorld();
+                world.OldRequest(TextWorld.Other, world.Now);
+                FakeRow lockRow = world.Platform.AddRow(
+                    RowKinds.Maintenance,
+                    CleanupSpecs.LockKey,
+                    FakePlatform.SystemUserId,
+                    new RowValues().Set(TextColumns.Data, data));
+
+                TestJson result = Run(world);
+                Assert.True(result["state"].AsString() == "finished", data + " ended as " + result["state"].AsString());
+                Assert.Equal(1, result["deleted"].AsInt());
+
+                // The row stays the same row; its state is written anew.
+                Assert.Equal(lockRow.Id, Lock(world).Id);
+                Assert.Equal(Stamp(world.Now), State(world)["runStartedOn"].AsString());
+                Assert.Contains("rows.update maintenance x|cleanup without version", world.Platform.AllCalls);
+            }
+        }
+
+        // ---- the share of a phase ------------------------------------------------------------
+
+        [Fact]
+        public void a_phase_with_more_dead_rows_than_its_share_does_not_hold_up_the_others()
+        {
+            var world = new TextWorld();
+            Assert.Equal(200, TextLimits.CleanupRowsPerCall);
+            Assert.Equal(4, CleanupSpecs.Phases.Count);
+            Assert.Equal("equalShare", TestData.Contract["cleanup"]["quota"].AsString());
+
+            DeadUsageRows(world, 60);
+            world.FieldState("alt", "ein alter Text", 2, staleSince: world.Now.AddDays(-8));
+            for (int index = 0; index < 3; index++)
+            {
+                world.OldRequest(TextWorld.Other, world.Now.AddMinutes(-1));
+            }
+
+            world.Draft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
+
+            // Four phases are open: each may change 50 rows.
+            TestJson first = Run(world);
+            Assert.Equal("running", first["state"].AsString());
+            Assert.Equal(50 + 1 + 3, first["deleted"].AsInt());
+            Assert.Equal(1, first["emptied"].AsInt());
+            Assert.False(world.FieldStateRow().Values.Has(TextColumns.Markdown));
+
+            // Only the phase that is not through keeps a cursor: the last key it handled.
+            TestJson state = State(world);
+            Assert.True(state["runOpen"].AsBool());
+            Assert.True(state["lastFinishedOn"].IsNull);
+            Assert.Equal(new[] { "usage" }, Names(state["cursors"]));
+            Assert.Equal("u|" + NumberedId("c0000000", 49) + "|20261218", state["cursors"]["usage"].AsString());
+            DateTime began = world.Now;
+
+            // What dies meanwhile in a phase that is through waits for the next run.
+            world.Platform.Advance(TimeSpan.FromSeconds(10));
+            FakeRow later = world.OldRequest(TextWorld.Other, world.Now.AddMinutes(-1));
+
+            // One phase is open now: it may change all 200.
+            TestJson second = Run(world);
+            Assert.Equal("finished", second["state"].AsString());
+            Assert.Equal(10, second["deleted"].AsInt());
+            Assert.NotNull(world.Platform.Row(later.Id));
+            Assert.Contains("rows.query by key range u|% after cursor order=KeyAscending top=5000", world.Platform.AllCalls);
+            foreach (string call in world.Platform.LastCalls)
+            {
+                Assert.DoesNotContain("range r|", call);
+            }
+
+            state = State(world);
+            Assert.False(state["runOpen"].AsBool());
+            Assert.Empty(state["cursors"].Members);
+            Assert.Equal(Stamp(began), state["runStartedOn"].AsString());
+            Assert.Equal(Stamp(world.Now), state["lastFinishedOn"].AsString());
+        }
+
+        [Fact]
+        public void a_phase_looks_at_its_share_of_rows_and_goes_on_behind_its_cursor()
+        {
+            var world = new TextWorld();
+            Assert.Equal(5000, TextLimits.CleanupScanRowsPerCall);
+
+            // More living drafts than a phase may look at in one call, and a dead one behind them.
+            LiveDrafts(world, 1300);
+            FakeRow dead = world.UnboundDraft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
+            FakeRow deadRequest = world.OldRequest(TextWorld.Other, world.Now);
+
+            TestJson first = Run(world);
+            Assert.Equal("running", first["state"].AsString());
+            Assert.Equal(1, first["deleted"].AsInt());
+            Assert.Null(world.Platform.Row(deadRequest.Id));
+            Assert.NotNull(world.Platform.Row(dead.Id));
+            TestJson state = State(world);
+            Assert.Equal(new[] { "draft" }, Names(state["cursors"]));
+            Assert.Equal(
+                TextKeys.Draft(TextWorld.Table, NumberedId("c1000000", 1249), TextWorld.Field, TextWorld.Id(TextWorld.Other)),
+                state["cursors"]["draft"].AsString());
+
+            world.Platform.Advance(TimeSpan.FromSeconds(10));
+            TestJson second = Run(world);
+            Assert.Equal("finished", second["state"].AsString());
+            Assert.Equal(1, second["deleted"].AsInt());
+            Assert.Null(world.Platform.Row(dead.Id));
+
+            // Behind the cursor in the first key range, then the second range from its beginning.
+            var asked = new List<string>();
+            foreach (string call in world.Platform.AllCalls)
+            {
+                if (call.StartsWith("rows.query by key range d", StringComparison.Ordinal))
+                {
+                    asked.Add(call);
+                }
+            }
+
+            Assert.Equal(
+                new[]
+                {
+                    "rows.query by key range d|% order=KeyAscending top=1250",
+                    "rows.query by key range d|% after cursor order=KeyAscending top=5000",
+                    "rows.query by key range dn|% order=KeyAscending top=4950",
+                },
+                asked);
+        }
+
+        // ---- versions --------------------------------------------------------------------------
+
+        [Fact]
+        public void versions_of_a_table_that_is_gone_and_of_a_protected_column_are_emptied_at_once()
+        {
+            var world = new TextWorld();
+
+            // A table the model no longer has, with two versions.
+            var gone = new List<FakeRow>();
+            for (int index = 0; index < 2; index++)
+            {
+                string record = NumberedId("c3000000", index);
+                gone.Add(world.Platform.AddRow(
+                    RowKinds.Fieldstate,
+                    TextKeys.FieldState("oldtable", record, "body"),
+                    FakePlatform.SystemUserId,
+                    new RowValues()
+                        .Set(TextColumns.RecordTable, "oldtable")
+                        .Set(TextColumns.RecordId, record)
+                        .Set(TextColumns.SourceField, "body")
+                        .Set(TextColumns.Markdown, "**bleibt** nicht")
+                        .Set(TextColumns.PlainHash, PlainText.Hash("bleibt nicht"))
+                        .Set(TextColumns.Version, 3)
+                        .Set(TextColumns.RulesVersion, 1)
+                        .Set(TextColumns.ActorUserId, TextWorld.Id(TextWorld.Other))
+                        .Set(TextColumns.Data, "{\"directory\":[{\"name\":\"A\",\"userId\":\"" + TextWorld.Id(TextWorld.Other) + "\"}]}")
+                        .Set(TextColumns.SavedOn, world.Now.AddDays(-1))));
+            }
+
+            // A column that got column security, with a version that fits and has no mark.
+            world.Account.AddColumn("secret").Secured = true;
+            FakeRow secured = world.Platform.AddRow(
+                RowKinds.Fieldstate,
+                TextKeys.FieldState(TextWorld.Table, TextWorld.RecordId, "secret"),
+                FakePlatform.SystemUserId,
+                new RowValues()
+                    .Set(TextColumns.RecordTable, TextWorld.Table)
+                    .Set(TextColumns.RecordId, TextWorld.RecordId)
+                    .Set(TextColumns.SourceField, "secret")
+                    .Set(TextColumns.Markdown, "**x**")
+                    .Set(TextColumns.PlainHash, PlainText.Hash("x"))
+                    .Set(TextColumns.Version, 1));
+
+            // A version of a supported column that fits: it is not touched.
+            FakeRow current = world.FieldState("Fassung", TextWorld.Plain, 4);
+            string currentVersion = current.Version;
+
+            TestJson result = Run(world);
+            Assert.Equal("finished", result["state"].AsString());
+            Assert.Equal(3, result["emptied"].AsInt());
+            Assert.Equal(0, result["deleted"].AsInt());
+            Assert.Equal(currentVersion, world.Platform.Row(current.Id).Version);
+
+            // Emptied means: the row stays and holds nothing that was in the field.
+            foreach (FakeRow row in gone)
+            {
+                FakeRow emptied = world.Platform.Row(row.Id);
+                Assert.False(emptied.Values.Has(TextColumns.Markdown));
+                Assert.Equal("{\"directory\":[]}", emptied.Values.Text(TextColumns.Data));
+                Assert.Equal(PlainText.Hash(string.Empty), emptied.Values.Text(TextColumns.PlainHash));
+                Assert.Equal(4, emptied.Values.Number(TextColumns.Version));
+                Assert.Equal(TextWorld.Id(FakePlatform.SystemUserId), emptied.Values.Text(TextColumns.ActorUserId));
+                Assert.Equal(TextRules.RulesVersion, emptied.Values.Number(TextColumns.RulesVersion));
+                Assert.Equal(world.Now, emptied.Values.Time(TextColumns.SavedOn));
+                Assert.False(emptied.Values.Has(TextColumns.StaleSince));
+                Assert.Equal(FakePlatform.SystemUserId, emptied.OwnerId);
+            }
+
+            Assert.False(world.Platform.Row(secured.Id).Values.Has(TextColumns.Markdown));
+            Assert.Equal(2, world.Platform.Row(secured.Id).Values.Number(TextColumns.Version));
+
+            // No host table was read for it, and the metadata were asked once per table and column.
+            int askedGone = 0;
+            foreach (string call in world.Platform.AllCalls)
+            {
+                Assert.False(call.StartsWith("hosts.", StringComparison.Ordinal), call);
+                askedGone += call == "metadata.query oldtable|body" ? 1 : 0;
+            }
+
+            Assert.Equal(1, askedGone);
+            Assert.Contains("metadata.query account|secret", world.Platform.AllCalls);
+            Assert.Contains("metadata.query account|description", world.Platform.AllCalls);
+
+            // An emptied version does not come up again.
+            world.Platform.Advance(TimeSpan.FromHours(2));
+            TestJson again = Run(world);
+            Assert.Equal(0, again["emptied"].AsInt());
+            Assert.DoesNotContain("metadata.query oldtable|body", world.Platform.LastCalls);
+            Assert.Equal(4, world.Platform.Row(gone[0].Id).Values.Number(TextColumns.Version));
+        }
+
+        [Fact]
+        public void the_clean_up_asks_the_metadata_without_the_cache()
+        {
+            var world = new TextWorld();
+            world.FieldState("Fassung", TextWorld.Plain, 4);
+
+            // A request a moment ago has filled the cache: the column is supported.
+            world.Send(TextWorld.Caller, world.SaveDraft("a", "anders")).AssertDone();
+            world.Account.Columns[TextWorld.Field].Secured = true;
+
+            TestJson result = Run(world);
+            Assert.Equal(1, result["emptied"].AsInt());
+            Assert.False(world.FieldStateRow().Values.Has(TextColumns.Markdown));
+            Assert.Contains("cleanup.run", TestData.Contract["uncachedSupportCheck"].Strings());
+        }
+
+        [Fact]
+        public void a_stale_version_is_emptied_after_seven_days_unless_it_fits_again()
+        {
+            Assert.Equal(7, TextLimits.StaleVersionDays);
+            Func<TimeSpan, string, TextWorld> start = (staleFor, hostText) =>
+            {
+                var world = new TextWorld();
+                world.Record.Text[TextWorld.Field] = hostText;
+                world.FieldState("**alter** Text", "alter Text", 6, staleSince: world.Now - staleFor);
+                return world;
+            };
+            TimeSpan week = TimeSpan.FromDays(7);
+
+            // Seven days exactly: not yet. The host table is not even read.
+            TextWorld notYet = start(week, "neuer Text");
+            Assert.Equal(0, Run(notYet)["emptied"].AsInt());
+            Assert.Equal("**alter** Text", notYet.FieldStateRow().Values.Text(TextColumns.Markdown));
+            Assert.DoesNotContain("hosts.query account by primary key as system", notYet.Platform.AllCalls);
+
+            // A second more: emptied. The clean-up reads the host column as SYSTEM, by the primary key.
+            TextWorld due = start(week + TimeSpan.FromSeconds(1), "neuer Text");
+            Assert.Equal(1, Run(due)["emptied"].AsInt());
+            FakeRow emptied = due.FieldStateRow();
+            Assert.False(emptied.Values.Has(TextColumns.Markdown));
+            Assert.Equal(7, emptied.Values.Number(TextColumns.Version));
+            Assert.False(emptied.Values.Has(TextColumns.StaleSince));
+            Assert.Contains("hosts.query account by primary key as system", due.Platform.AllCalls);
+
+            // The field has its old text back: only the mark is taken off, and that is not counted.
+            TextWorld fits = start(week + TimeSpan.FromDays(30), "alter Text");
+            TestJson result = Run(fits);
+            Assert.Equal(0, result["emptied"].AsInt());
+            Assert.Equal(0, result["deleted"].AsInt());
+            FakeRow kept = fits.FieldStateRow();
+            Assert.Equal("**alter** Text", kept.Values.Text(TextColumns.Markdown));
+            Assert.Equal(6, kept.Values.Number(TextColumns.Version));
+            Assert.False(kept.Values.Has(TextColumns.StaleSince));
+            Assert.Equal(TextWorld.Id(TextWorld.Other), kept.Values.Text(TextColumns.ActorUserId));
+
+            // The record is gone.
+            TextWorld noRecord = start(week + TimeSpan.FromSeconds(1), "alter Text");
+            noRecord.Account.Records.Clear();
+            Assert.Equal(1, Run(noRecord)["emptied"].AsInt());
+
+            // The text fits by its hash but is longer than there is Markdown for.
+            string longText = new string('x', TextLimits.MarkdownMaxLength + 1);
+            var oversize = new TextWorld();
+            oversize.Record.Text[TextWorld.Field] = longText;
+            oversize.FieldState("x", longText, 6, staleSince: oversize.Now - week - TimeSpan.FromSeconds(1));
+            Assert.Equal(1, Run(oversize)["emptied"].AsInt());
+
+            // A version without a mark is left alone, whatever the field says: reading marks, not the clean-up.
+            var unmarked = new TextWorld();
+            unmarked.FieldState("**alter** Text", "alter Text", 6);
+            Assert.Equal(0, Run(unmarked)["emptied"].AsInt());
+            Assert.Equal("**alter** Text", unmarked.FieldStateRow().Values.Text(TextColumns.Markdown));
+        }
+
+        [Fact]
+        public void taking_a_mark_back_uses_the_share_of_changes_without_being_counted()
+        {
+            var world = new TextWorld();
+            DateTime since = world.Now.AddDays(-8);
+
+            // Sixty versions that fit their record again; four phases are open, so fifty changes.
+            for (int index = 0; index < 60; index++)
+            {
+                string record = NumberedId("c4000000", index);
+                world.Account.AddRecord(new Guid(record), TextWorld.Field, "Text", TextWorld.Other, world.Now.AddDays(-30));
+                world.FieldState("**Text**", "Text", 2, staleSince: since, recordId: record);
+            }
+
+            TestJson first = Run(world);
+            Assert.Equal("running", first["state"].AsString());
+            Assert.Equal(0, first["emptied"].AsInt());
+            int marked = 0;
+            int hostReads = 0;
+            foreach (FakeRow row in world.Platform.Rows)
+            {
+                marked += row.Kind == RowKinds.Fieldstate && row.Values.Has(TextColumns.StaleSince) ? 1 : 0;
+            }
+
+            foreach (string call in world.Platform.AllCalls)
+            {
+                hostReads += call == "hosts.query account by primary key as system" ? 1 : 0;
+            }
+
+            Assert.Equal(10, marked);
+
+            // Once the share is used up no further host record is read.
+            Assert.Equal(50, hostReads);
+            Assert.Equal(new[] { "stale" }, Names(State(world)["cursors"]));
+
+            world.Platform.Advance(TimeSpan.FromSeconds(10));
+            Assert.Equal("finished", Run(world)["state"].AsString());
+            foreach (FakeRow row in world.Platform.Rows)
+            {
+                Assert.False(row.Kind == RowKinds.Fieldstate && row.Values.Has(TextColumns.StaleSince));
+            }
+        }
+
+        // ---- calls that fail ---------------------------------------------------------------------
+
+        [Fact]
+        public void a_lookup_of_the_metadata_that_fails_empties_nothing_and_fails_the_call()
+        {
+            var world = new TextWorld();
+            world.FieldState("**alter** Text", "alter Text", 6, staleSince: world.Now.AddDays(-30));
+            world.OldRequest(TextWorld.Other, world.Now);
+            DeadUsageRows(world, 2);
+            string before = world.Platform.Fingerprint();
+
+            // No answer is not "not supported": emptying cannot be taken back.
+            world.Platform.FailWhen = call => call.StartsWith("metadata.query", StringComparison.Ordinal);
+            FakeRequestError error = world.Refused(TextWorld.Caller, world.Request(RequestKinds.CleanupRun));
+            Assert.Equal(TextErrors.Internal, error.PluginCode);
+            Assert.Equal(before, world.Platform.Fingerprint());
+            Assert.Null(Lock(world));
+            Assert.Equal("**alter** Text", world.FieldStateRow().Values.Text(TextColumns.Markdown));
+
+            // With an answer the same call works.
+            world.Platform.FailWhen = null;
+            TestJson result = Run(world);
+            Assert.Equal(1, result["emptied"].AsInt());
+            Assert.Equal(3, result["deleted"].AsInt());
+        }
+
+        [Fact]
+        public void a_call_that_fails_in_the_middle_of_a_phase_leaves_state_and_cursor_as_they_were()
+        {
+            var world = new TextWorld();
+            DeadUsageRows(world, 120);
+            for (int index = 0; index < 4; index++)
+            {
+                world.OldRequest(TextWorld.Other, world.Now.AddMinutes(-1));
+            }
+
+            // The first call works: fifty of the usage rows, the requests, and a cursor.
+            TestJson first = Run(world);
+            Assert.Equal("running", first["state"].AsString());
+            Assert.Equal(54, first["deleted"].AsInt());
+            string cursor = State(world)["cursors"]["usage"].AsString();
+            world.Platform.Advance(TimeSpan.FromSeconds(10));
+            string before = world.Platform.Fingerprint();
+            string state = Lock(world).Values.Text(TextColumns.Data);
+
+            // The second fails at the thirtieth row it deletes.
+            int deletes = 0;
+            world.Platform.FailWhen = call => call.StartsWith("rows.delete usage", StringComparison.Ordinal) && ++deletes == 30;
+            FakeRequestError error = world.Refused(TextWorld.Caller, world.Request(RequestKinds.CleanupRun));
+            Assert.Equal(TextErrors.Internal, error.PluginCode);
+            Assert.Equal(30, deletes);
+
+            // Nothing of it stays: not the 29 deletes, not the lock write, not a moved cursor.
+            Assert.Equal(before, world.Platform.Fingerprint());
+            Assert.Equal(state, Lock(world).Values.Text(TextColumns.Data));
+            Assert.Equal(cursor, State(world)["cursors"]["usage"].AsString());
+
+            // The next call begins at the same place and gets through. It is not held back by
+            // the gap either: the failed call left no trace of having been there.
+            world.Platform.FailWhen = null;
+            TestJson third = Run(world);
+            Assert.Equal("finished", third["state"].AsString());
+            Assert.Equal(70, third["deleted"].AsInt());
+            Assert.Contains("rows.query by key range u|% after cursor order=KeyAscending top=5000", world.Platform.AllCalls);
+
+            // A conflict at a row is the other code, with the same effect: none.
+            var conflict = new TextWorld();
+            DeadUsageRows(conflict, 3);
+            bool removed = false;
+            conflict.Platform.BeforeCall = call =>
+            {
+                if (!removed && call.StartsWith("rows.delete usage", StringComparison.Ordinal))
+                {
+                    removed = true;
+                    conflict.Platform.RemoveRow(conflict.Platform.RowByKey(call.Substring("rows.delete usage ".Length)).Id);
+                }
+            };
+            Assert.Equal(
+                TextErrors.ConcurrentUpdate,
+                conflict.Refused(TextWorld.Caller, conflict.Request(RequestKinds.CleanupRun)).PluginCode);
+            Assert.Null(Lock(conflict));
+        }
+
+        [Fact]
+        public void if_the_first_call_fails_every_time_there_is_no_lock_row_and_the_administration_learns_it()
+        {
+            var world = new TextWorld(enabled: false);
+            DateTime created = world.Now.AddDays(-1);
+            world.Settings("{\"enabled\":true}", 1, createdOn: created);
+            world.OldRequest(TextWorld.Other, world.Now);
+            world.Platform.FailWhen = call => call.StartsWith("rows.create maintenance", StringComparison.Ordinal);
+
+            Func<Guid, TestJson> cleanup = user =>
+                world.Send(user, world.ColumnRequest(RequestKinds.SettingsRead)).Result["cleanup"];
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                FakeRequestError error = world.Refused(TextWorld.Caller, world.Request(RequestKinds.CleanupRun));
+                Assert.Equal(TextErrors.Internal, error.PluginCode);
+                Assert.Null(Lock(world));
+                world.Platform.Advance(TimeSpan.FromHours(1));
+            }
+
+            // Everybody: there has been no run, and one is due.
+            TestJson user1 = cleanup(TextWorld.Caller);
+            Assert.True(user1["lastRunOn"].IsNull);
+            Assert.True(user1["due"].AsBool());
+            Assert.False(user1.Has("overdue"));
+
+            // The administration: not overdue while the settings row is seven days old at most.
+            Assert.Equal(7, TextLimits.CleanupOverdueDays);
+            Assert.False(cleanup(TextWorld.Admin)["overdue"].AsBool());
+            world.Platform.Now = created.AddDays(7);
+            Assert.False(cleanup(TextWorld.Admin)["overdue"].AsBool());
+            world.Platform.Now = created.AddDays(7).AddSeconds(1);
+            Assert.True(cleanup(TextWorld.Admin)["overdue"].AsBool());
+            Assert.True(cleanup(TextWorld.Admin)["lastRunOn"].IsNull);
+
+            // Everything else keeps working meanwhile.
+            world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+        }
+
+        // ---- due and overdue -------------------------------------------------------------------
+
+        [Fact]
+        public void overdue_follows_the_last_finished_run_and_without_one_the_age_of_the_settings_row()
+        {
+            TestJson rule = TestData.Contract["cleanup"]["overdue"];
+            Assert.Equal("cleanupOverdueDays", rule["after"].AsString());
+            Assert.Equal("lastFinishedOn", rule["since"].AsString());
+            Assert.Equal("settingsRowCreatedOn", rule["withoutFinishedRun"].AsString());
+            Assert.False(TextContractTests.Flag(rule["withoutSettingsRow"]));
+
+            Func<TextWorld, bool> overdue = world =>
+                world.Send(TextWorld.Admin, world.ColumnRequest(RequestKinds.SettingsRead)).Result["cleanup"]["overdue"].AsBool();
+
+            // With a finished run only its age counts, however old the settings row is.
+            foreach (bool oldSettings in new[] { true, false })
+            {
+                var world = new TextWorld(enabled: false);
+                world.Settings("{\"enabled\":true}", 1, createdOn: oldSettings ? world.Now.AddDays(-400) : world.Now.AddHours(-1));
+                FakeRow lockRow = LockRow(world, world.Now.AddDays(-7), false, world.Now.AddDays(-7), world.Now.AddDays(-7));
+                Assert.False(overdue(world));
+                world.Platform.Advance(TimeSpan.FromSeconds(1));
+                Assert.True(overdue(world));
+                world.Platform.RemoveRow(lockRow.Id);
+                LockRow(world, world.Now.AddDays(-30), true, world.Now.AddMinutes(-1), world.Now.AddDays(-2), "{\"request\":\"\"}");
+                Assert.False(overdue(world));
+            }
+
+            // Without a finished run: the settings row of the asked column, created more than seven days ago.
+            var open = new TextWorld(enabled: false);
+            open.Settings("{\"enabled\":false}", 1, createdOn: open.Now.AddDays(-7));
+            LockRow(open, open.Now.AddDays(-30), true, open.Now.AddDays(-30), null, "{\"usage\":\"\"}");
+            Assert.False(overdue(open));
+            open.Platform.Advance(TimeSpan.FromSeconds(1));
+            Assert.True(overdue(open));
+
+            // Without a settings row it is never overdue; a planted one is none.
+            var without = new TextWorld(enabled: false);
+            Assert.False(overdue(without));
+            without.Settings("{\"enabled\":true}", 1, owner: TextWorld.Caller, createdOn: without.Now.AddDays(-400));
+            Assert.False(overdue(without));
+
+            // The answer is about the column that was asked.
+            var two = new TextWorld(enabled: false);
+            two.Settings("{\"enabled\":true}", 1, createdOn: two.Now.AddDays(-400));
+            two.Account.AddColumn("notes");
+            RowValues other = two.ColumnRequest(RequestKinds.SettingsRead).Set(TextColumns.SourceField, "notes");
+            Assert.False(two.Send(TextWorld.Admin, other).Result["cleanup"]["overdue"].AsBool());
+            Assert.True(overdue(two));
+        }
+
+        [Fact]
+        public void due_means_no_run_yet_an_open_run_or_the_last_one_began_more_than_a_day_ago()
+        {
+            Func<TextWorld, TestJson> cleanup = world =>
+                world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead)).Result["cleanup"];
+            Assert.Equal(24, TextLimits.CleanupDueHours);
+
+            var none = new TextWorld();
+            Assert.True(cleanup(none)["due"].AsBool());
+            Assert.True(cleanup(none)["lastRunOn"].IsNull);
+
+            var finished = new TextWorld();
+            DateTime began = finished.Now.AddHours(-24);
+            LockRow(finished, began, false, began, began);
+            Assert.False(cleanup(finished)["due"].AsBool());
+            Assert.Equal(Stamp(began), cleanup(finished)["lastRunOn"].AsString());
+            finished.Platform.Advance(TimeSpan.FromSeconds(1));
+            Assert.True(cleanup(finished)["due"].AsBool());
+
+            var open = new TextWorld();
+            LockRow(open, open.Now.AddMinutes(-1), true, open.Now.AddMinutes(-1), null, "{\"draft\":\"\"}");
+            Assert.True(cleanup(open)["due"].AsBool());
+            Assert.Equal(Stamp(open.Now.AddMinutes(-1)), cleanup(open)["lastRunOn"].AsString());
+        }
+
+        // ---- rows that are not the plug-in's ------------------------------------------------------
+
+        [Fact]
+        public void planted_rows_are_deleted_although_they_have_not_expired()
+        {
+            var world = new TextWorld();
+            FakeRow usage = world.Usage(TextWorld.Caller, 5, owner: TextWorld.Caller);
+            FakeRow draft = world.Draft(TextWorld.Caller, "a", "a", owner: TextWorld.Caller);
+            FakeRow unbound = world.UnboundDraft(TextWorld.Caller, "a", "a", owner: TextWorld.Caller);
+            FakeRow fieldState = world.FieldState("x", TextWorld.Plain, 3, owner: TextWorld.Caller);
+            FakeRow other = world.FieldState("y", "y", 1, owner: TextWorld.Other, recordId: OtherRecord);
+            other.Values[TextColumns.Markdown] = null;
+
+            TestJson result = Run(world, TextWorld.Other);
+            Assert.Equal("finished", result["state"].AsString());
+            Assert.Equal(5, result["deleted"].AsInt());
+            Assert.Equal(0, result["emptied"].AsInt());
+            foreach (FakeRow row in new[] { usage, draft, unbound, fieldState, other })
+            {
+                Assert.Null(world.Platform.Row(row.Id));
+            }
+
+            // A planted settings row is not the clean-up's to delete: no phase covers `s|`.
+            var settings = new TextWorld(enabled: false);
+            FakeRow planted = settings.Settings("{\"enabled\":true}", 1, owner: TextWorld.Caller);
+            Run(settings);
+            Assert.NotNull(settings.Platform.Row(planted.Id));
+            var ranges = new List<string>();
+            foreach (TestJson phase in TestData.Contract["cleanup"]["phases"].Items)
+            {
+                ranges.AddRange(phase["keyPrefixes"].Strings());
+            }
+
+            Assert.Equal(new[] { "u", "f", "d", "dn", "r" }, ranges);
+        }
+
+        [Fact]
+        public void the_phases_run_in_the_order_in_which_every_request_writes()
+        {
+            var world = new TextWorld();
+            DeadUsageRows(world, 2);
+            world.FieldState("alt", "ein alter Text", 2, staleSince: world.Now.AddDays(-8));
+            world.Draft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
+            world.UnboundDraft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
+            world.OldRequest(TextWorld.Other, world.Now);
+            Run(world);
+
+            var kinds = new List<string>();
+            foreach (string call in world.Platform.AllCalls)
+            {
+                if (call.StartsWith("rows.delete", StringComparison.Ordinal)
+                    || call.StartsWith("rows.update", StringComparison.Ordinal)
+                    || call.StartsWith("rows.create", StringComparison.Ordinal))
+                {
+                    string kind = call.Split(' ')[1];
+                    if (kinds.Count == 0 || kinds[kinds.Count - 1] != kind)
+                    {
+                        kinds.Add(kind);
+                    }
+                }
+            }
+
+            // The lock first; the write of the state at the end is a second write to the row this call holds.
+            Assert.Equal(new[] { "maintenance", "usage", "fieldstate", "draft", "request", "maintenance" }, kinds);
+            Assert.Equal(TestData.Contract["serviceRows"]["writeOrder"].Strings(), TextRules.WriteOrder);
+        }
+    }
+}
