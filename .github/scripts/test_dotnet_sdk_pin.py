@@ -16,6 +16,9 @@ hold the rest to it:
 * the release workflow's DOTNET_VERSION, which the toolchain check compares
   against, says the same as global.json.
 
+The packages that pack the solution are pinned for the same reason, in the project
+files that use them.
+
 Standard library only: this runs in CI beside the other checks, and a check that
 needs installing is a check that gets skipped.
 """
@@ -53,6 +56,23 @@ class GlobalJsonTests(unittest.TestCase):
 
     def test_does_not_roll_forward(self) -> None:
         self.assertEqual(self.sdk.get("rollForward"), "disable")
+
+
+class PackagingToolTests(unittest.TestCase):
+    def test_every_project_names_one_exact_version_of_the_power_apps_targets(self) -> None:
+        # Control, solution and plug-in are built by three packages of one release.
+        # The solution's is the packer: how it matches the plug-in assembly with its
+        # registration is documented nowhere, so a version nobody tried is no update.
+        named = {}
+        for path in ("pcf/AyontoMention.pcfproj", "powerplatform/AyontoMentionSolution.cdsproj",
+                     "server/Ayonto.Mention.Ingest/Ayonto.Mention.Ingest.csproj"):
+            project = (REPOSITORY / path).read_text(encoding="utf-8")
+            for package, version in re.findall(r'Include="Microsoft\.PowerApps\.MSBuild\.(\w+)" Version="([^"]*)"', project):
+                named[package] = version
+        self.assertEqual({"Pcf", "Solution", "Plugin"}, set(named))
+        for package, version in named.items():
+            self.assertRegex(version, r"^\d+\.\d+\.\d+$", package)
+        self.assertEqual(1, len(set(named.values())), named)
 
 
 class WorkflowTests(unittest.TestCase):
