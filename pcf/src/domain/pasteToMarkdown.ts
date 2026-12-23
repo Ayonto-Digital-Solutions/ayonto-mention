@@ -23,13 +23,18 @@
  * from that model, and `paste/escape` makes sure the text in it reads as text.
  * Every link and image address passes `urlPolicy` on the way.
  *
- * Whatever is pasted, the conversion does not throw, and its work has an end:
+ * Whatever is pasted, the conversion does not throw, and its own work has an end:
  * HTML longer than `MAX_PASTE_HTML_LENGTH` is not parsed, nor is HTML the parser
  * could make too much of (`paste/precheck`); a document that takes more reads
  * than `MAX_NODE_READS` in `paste/nodes` allows, or more of its attributes than
  * `MAX_ATTRIBUTE_CHARACTERS`, is not converted to the end. In these cases, and
  * when the document cannot be read at all, there is no Markdown: the caller
  * inserts the plain text of the clipboard instead.
+ *
+ * That is no promise about the parser. It works before anything here can count,
+ * and nothing here can interrupt it. The check in front keeps from it the shapes
+ * that are known to be costly; the worst that is let through still takes a
+ * browser some seconds.
  */
 import { renderBlocks } from "./paste/blocks";
 import { collectBlocks } from "./paste/collect";
@@ -47,7 +52,9 @@ export { MAX_PASTE_HTML_LENGTH } from "./paste/nodes";
  * `too-many-elements`: the parser could make far more of it than is written in
  *                      it, and it was not parsed: build or move too many
  *                      elements, open too many formats again, or copy too many
- *                      attributes (the limits in `paste/precheck`);
+ *                      attributes; or it has too many elements inside one
+ *                      another, or too many that are costly to a browser (the
+ *                      limits in `paste/precheck`);
  * `too-many-nodes`:    it took more than one conversion does: more nodes to
  *                      read, or more of what they say in their attributes to
  *                      read and to write (`MAX_NODE_READS` and
@@ -73,7 +80,8 @@ export type PasteReading =
 /**
  * Converts the HTML part of the clipboard to Markdown, or says why not.
  *
- * Never throws, whatever it is handed, and ends its work at the limits above.
+ * Never throws, whatever it is handed, and ends its own work at the limits above;
+ * how long the platform takes to parse the HTML is not in its hands.
  * With a failure nothing of the HTML is to be used: the caller inserts the
  * plain text of the clipboard and tells the user that the formatting was left
  * behind.
