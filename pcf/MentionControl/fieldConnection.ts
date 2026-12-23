@@ -93,7 +93,7 @@ export class FieldConnection implements FieldSource {
         readOnly: false,
         notices: [],
     };
-    /** The plain text the field stands for: the user's newest, or the column's. */
+    /** The plain text the field stands for: the user's newest, or the column's. It can be ahead of what is shown. */
     private text = "";
     /**
      * The newest Markdown of the field; null when there is none. It is kept
@@ -166,6 +166,9 @@ export class FieldConnection implements FieldSource {
         const text = input.columnText ?? "";
         if (content.kind === "plain") {
             this.showText(text, { reason: content.reason, notices });
+        } else {
+            // Not shown yet, but what the field goes on with should the reading fail.
+            this.text = text;
         }
         if (this.controller !== null) {
             this.ask((controller) => controller.opened(input));
