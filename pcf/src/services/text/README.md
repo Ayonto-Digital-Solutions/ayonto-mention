@@ -375,6 +375,16 @@ An input without a value is left out of the row that is created: the base
 version when none is known, the Markdown of an empty text, whichever of the
 two ids is not meant. It is never sent as `null` or as an empty text, because a
 `null` can arrive as an empty text over the Web API, and that counts as a value.
+Of each entry of the directory exactly the name and the user id are sent. The
+plug-in refuses a row with anything else in it, or with a value that has not the
+type, length, range or form of its column, and that turns the page off.
+`tests/text/support/rowRules.ts` holds every row the tests make against the same
+rules.
+
+A row that was read is deleted at once. When the control ends while a create is
+under way, nobody knows yet whether there is a row: it is deleted when the
+create answers that there is one. Otherwise turning pages quickly would use up
+the requests a user may have open.
 
 Requests of one field run one after the other, also when two controls show the
 same field. Different fields send at the same time. "Page off" and the start of
@@ -445,6 +455,9 @@ is not known and nothing can be carried over: it stays, with `notStored`, on
 top of the version that was read.
 
 ### Errors
+
+The code of the plug-in is looked for in the text of an error, wherever the host
+puts that text: `message`, `raw`, `innerror.message` or `error.message`.
 
 Every throw of the plain text core, every failed request and every throw of the
 editor's own listener is caught, and so is a platform that cannot give an id.

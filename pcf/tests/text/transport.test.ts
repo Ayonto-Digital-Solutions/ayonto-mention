@@ -401,6 +401,55 @@ describe("one request to the tool table (contract, section 6.1)", () => {
             expect(counts()).toEqual({ creates: 1, retrieves: 1, deletes: 1 });
         });
 
+        it("deletes the row when the create answers afterwards after all", async () => {
+            on.api.answer("settings.read", SETTINGS_ENABLED).fault("createRecord", {
+                takesEffect: true,
+                answer: "late",
+                delayMilliseconds: 500,
+            });
+            const sending = transport.send("settings.read", SETTINGS);
+            await on.clock.settle();
+
+            transport.dispose();
+            // Nobody waits for it.
+            await expect(sending).resolves.toEqual({ kind: "cancelled" });
+            expect(counts()).toEqual({ creates: 1, retrieves: 0, deletes: 0 });
+            await on.clock.advance(60_000);
+
+            expect(counts()).toEqual({ creates: 1, retrieves: 0, deletes: 1 });
+            expect(on.clock.waiting).toBe(0);
+        });
+
+        it("deletes the row once more when the second create answers afterwards: the first delete can have come before it", async () => {
+            on.api
+                .answer("settings.read", SETTINGS_ENABLED)
+                .fault("createRecord", NOT_SENT)
+                .fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 500 });
+            const sending = transport.send("settings.read", SETTINGS);
+            await on.clock.settle();
+            expect(counts()).toEqual({ creates: 2, retrieves: 1, deletes: 0 });
+
+            transport.dispose();
+            await sending;
+            // The first create failed on its way: there can be a row.
+            expect(counts()).toMatchObject({ deletes: 1 });
+            await on.clock.advance(60_000);
+
+            expect(counts()).toEqual({ creates: 2, retrieves: 1, deletes: 2 });
+        });
+
+        it("deletes nothing when the create fails afterwards", async () => {
+            on.api.fault("createRecord", { takesEffect: false, answer: "late", delayMilliseconds: 500 });
+            const sending = transport.send("settings.read", SETTINGS);
+            await on.clock.settle();
+
+            transport.dispose();
+            await sending;
+            await on.clock.advance(60_000);
+
+            expect(counts()).toEqual({ creates: 1, retrieves: 0, deletes: 0 });
+        });
+
         it("sends nothing afterwards", async () => {
             transport.dispose();
 
@@ -564,6 +613,31 @@ describe("the code of the plug-in in an error", () => {
         expect(pluginCodeOf("AYONTO_TEXT|INTERNAL|")).toBe("INTERNAL");
     });
 
+    // Which of them the host fills is not known before the control runs in one.
+    it.each([
+        ["raw", { message: "An error occurred.", raw: '{"message":"AYONTO_TEXT|LIMIT_REQUESTS|too many"}' }],
+        ["innerror.message", { message: "An error occurred.", innerror: { message: "x AYONTO_TEXT|LIMIT_REQUESTS|too many" } }],
+        ["error.message", { error: { code: "0x80040265", message: "AYONTO_TEXT|LIMIT_REQUESTS|too many" } }],
+        ["raw, beside a message that is no text", { message: { value: "x" }, raw: "AYONTO_TEXT|LIMIT_REQUESTS|too many" }],
+    ])("is found in %s as well", (_where, error) => {
+        expect(pluginCodeOf(error)).toBe("LIMIT_REQUESTS");
+    });
+
+    it("is the one of the message where there is more than one", () => {
+        expect(pluginCodeOf({ message: "AYONTO_TEXT|INTERNAL|a", raw: "AYONTO_TEXT|LIMIT_REQUESTS|b" })).toBe("INTERNAL");
+    });
+
+    it("is looked for without an error, also in an object that throws when it is read", () => {
+        const broken = {
+            get message(): string {
+                throw new Error("not to be read");
+            },
+            raw: "AYONTO_TEXT|INTERNAL|",
+        };
+
+        expect(pluginCodeOf(broken)).toBe("INTERNAL");
+    });
+
     it.each([
         undefined,
         null,
@@ -573,7 +647,9 @@ describe("the code of the plug-in in an error", () => {
         { message: "Failed to fetch" },
         { message: "AYONTO_TEXT|lower|x" },
         { message: "AYONTO_TEXT|NO_SECOND_BAR" },
-        { message: "nothing", raw: "AYONTO_TEXT|INTERNAL|only the message is read" },
+        { raw: 7, innerror: { message: 7 }, error: { message: null } },
+        { innerror: "AYONTO_TEXT|INTERNAL|not where a text is looked for", error: null },
+        { details: "AYONTO_TEXT|INTERNAL|not where a text is looked for" },
         { code: "INTERNAL", message: "a code of the platform is not one of the plug-in" },
     ])("is not there in %p", (error) => {
         expect(pluginCodeOf(error)).toBeNull();

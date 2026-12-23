@@ -90,20 +90,46 @@ const CODE_ALONE = /^[A-Z][A-Z0-9_]*$/;
  * The code of the plug-in an error carries, or null when it carries none.
  *
  * The code stands in the text of the error, between `AYONTO_TEXT|` and `|`, and
- * the platform may put text of its own in front and behind. The text is read
- * from the error's `message`; an error that is itself a text is read as it is.
- * Nothing else about an error is looked at: an error without this pattern is an
- * error the control knows nothing about.
+ * the platform may put text of its own in front and behind. Which property the
+ * host hands the text over in is not known for every kind of app, so it is
+ * looked for in each of `ERROR_TEXTS`; an error that is itself a text is read
+ * as it is. Nothing else about an error is looked at: an error without this
+ * pattern is an error the control knows nothing about.
  */
 export function pluginCodeOf(error: unknown): string | null {
-    let text: unknown = error;
-    if (typeof error === "object" && error !== null && "message" in error) {
-        text = error.message;
+    for (const path of ERROR_TEXTS) {
+        const text = propertyAt(error, path);
+        const code = typeof text === "string" ? CODE_IN_TEXT.exec(text)?.[1] : undefined;
+        if (code !== undefined) {
+            return code;
+        }
     }
-    if (typeof text !== "string") {
-        return null;
+    return null;
+}
+
+/** Where the text of an error can stand, in the order it is looked for; the first is the error itself. */
+const ERROR_TEXTS: readonly (readonly string[])[] = [
+    [],
+    ["message"],
+    ["raw"],
+    ["innerror", "message"],
+    ["error", "message"],
+];
+
+/** What an object from outside holds under these names; undefined when it does not, or throws when it is asked. */
+function propertyAt(source: unknown, path: readonly string[]): unknown {
+    let value = source;
+    try {
+        for (const name of path) {
+            if (typeof value !== "object" || value === null) {
+                return undefined;
+            }
+            value = (value as Readonly<Record<string, unknown>>)[name];
+        }
+    } catch {
+        return undefined;
     }
-    return CODE_IN_TEXT.exec(text)?.[1] ?? null;
+    return value;
 }
 
 function isRetryCode(code: string): boolean {
@@ -228,8 +254,11 @@ type CallResult<T> =
 /** A request that is under way. */
 interface OpenRequest {
     readonly id: string;
-    /** True as soon as a row with this id can exist on the server. */
-    rowMayExist: boolean;
+    /**
+     * What is known of the row on the server: nothing says that there is one,
+     * there can be one, or an answer said that there is.
+     */
+    row: "none" | "possible" | "known";
 }
 
 export interface RequestTransportOptions {
@@ -278,7 +307,7 @@ export class RequestTransport {
         let request: OpenRequest | null = null;
         try {
             // The id is asked for in here too: a platform without a generator must not end in a rejection.
-            request = { id: this.newId(), rowMayExist: false };
+            request = { id: this.newId(), row: "none" };
             this.open.add(request);
             return await this.run(kind, request, requestRow(kind, request.id, columns));
         } catch {
@@ -287,7 +316,7 @@ export class RequestTransport {
         } finally {
             if (request !== null) {
                 this.open.delete(request);
-                if (request.rowMayExist) {
+                if (request.row !== "none") {
                     this.deleteRow(request.id);
                 }
             }
@@ -297,8 +326,9 @@ export class RequestTransport {
     /**
      * Stops every wait: timers are cleared, requests under way end as
      * `cancelled`, and an answer that still arrives is discarded. The rows of
-     * those requests are deleted where they can exist; what cannot be reached
-     * any more is dead after ten minutes and falls to the clean-up.
+     * those requests are deleted where they can exist, and the row of a create
+     * that is under way as soon as it has answered. What cannot be reached any
+     * more is dead after ten minutes and falls to the clean-up.
      */
     dispose(): void {
         if (this.disposed) {
@@ -311,7 +341,17 @@ export class RequestTransport {
     }
 
     private async run(kind: RequestKind, request: OpenRequest, row: TextRow): Promise<RequestOutcome> {
-        const create = (): Promise<unknown> => this.api.createRecord(TEXT_TABLE, row);
+        const create = async (): Promise<unknown> => {
+            const answer = await this.api.createRecord(TEXT_TABLE, row);
+            const isMissed = !this.open.has(request) && request.row !== "known";
+            request.row = "known";
+            if (isMissed) {
+                // Nobody waited for this answer any more, but it says that there is a row. Left where it is,
+                // it would count against the requests a user may have open until it is dead.
+                this.deleteRow(request.id);
+            }
+            return answer;
+        };
         const retrieve = (): Promise<TextRow> => this.api.retrieveRecord(TEXT_TABLE, request.id, retrieveOptions(kind));
 
         // 1. Create.
@@ -320,11 +360,10 @@ export class RequestTransport {
             return CANCELLED;
         }
         if (first.state === "ok") {
-            request.rowMayExist = true;
             return this.readAndEvaluate(kind, retrieve);
         }
         // Without a code of the plug-in nobody knows whether the row was written.
-        request.rowMayExist = first.code === null;
+        request.row = first.code === null ? "possible" : "none";
 
         if (NEVER_RETRIED.includes(kind)) {
             // No read and no second create, whatever the reason.
@@ -342,6 +381,7 @@ export class RequestTransport {
                 return CANCELLED;
             }
             if (look.state === "ok") {
+                request.row = "known";
                 return evaluateRow(kind, look.value);
             }
         }
@@ -352,11 +392,10 @@ export class RequestTransport {
             return CANCELLED;
         }
         if (second.state === "ok") {
-            request.rowMayExist = true;
             return this.readAndEvaluate(kind, retrieve);
         }
-        if (second.code === null) {
-            request.rowMayExist = true;
+        if (second.code === null && request.row === "none") {
+            request.row = "possible";
         }
         // Whatever the second create failed with: the row can be the first one's.
         const last = await this.call(retrieve);
@@ -364,7 +403,7 @@ export class RequestTransport {
             return CANCELLED;
         }
         if (last.state === "ok") {
-            request.rowMayExist = true;
+            request.row = "known";
             return evaluateRow(kind, last.value);
         }
         return second.code !== null && !isRetryCode(second.code)

@@ -1095,6 +1095,28 @@ describe("a control that ended while something was still to be sent", () => {
         expect(listening).toBe(0);
     });
 
+    it.each(["settings.read", "field.read"])(
+        "leaves no row behind when it is ended while %s is on its way: the row is deleted once, when the create has answered",
+        async (kind) => {
+            const on = bench();
+            answerAsUsual(on);
+            on.api.fault("createRecord", LATE, 1, kind);
+            const field = makeField(on);
+            void field.controller.load(input());
+            await on.clock.settle();
+            const row = on.api.callsOf("createRecord").at(-1);
+            expect(row?.kind).toBe(kind);
+            const deletes = (): number => on.api.callsOf("deleteRecord").filter((call) => call.id === row?.id).length;
+
+            field.controller.dispose();
+            await on.clock.settle();
+            expect(deletes()).toBe(0);
+            await on.clock.advance(HOUR);
+
+            expect(deletes()).toBe(1);
+        }
+    );
+
     it("sends the last draft once, however often it is ended", async () => {
         const on = bench();
         answerAsUsual(on);
