@@ -9,7 +9,9 @@
         "markdown": "Das ist **fett**.",
         "plainText": "Das ist fett.",
         "outcome": "unchanged",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -21,7 +23,9 @@
         "markdown": "Zeile eins\nZeile **zwei**",
         "plainText": "Zeile eins\nZeile zwei",
         "outcome": "unchanged",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -33,7 +37,9 @@
         "markdown": "Das ist **fetter** und *kursiv*.",
         "plainText": "Das ist fetter und kursiv.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -45,7 +51,9 @@
         "markdown": "Der **neue** Preis",
         "plainText": "Der neue Preis",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -57,7 +65,9 @@
         "markdown": "Das ist und gut.",
         "plainText": "Das ist und gut.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -69,7 +79,9 @@
         "markdown": "Das ist sehr **fett**.",
         "plainText": "Das ist sehr fett.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -81,7 +93,9 @@
         "markdown": "Hallo **Welten**",
         "plainText": "Hallo Welten",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -93,7 +107,9 @@
         "markdown": "Das ist **fett** und *kursiv*. Mehr nicht.",
         "plainText": "Das ist fett und kursiv. Mehr nicht.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -105,7 +121,9 @@
         "markdown": "# Titel\n\nText mit **Format**.\nVom Flow ergänzt",
         "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -117,7 +135,9 @@
         "markdown": "# Titel\n\nText mit **Format**.\nVom Flow ergänzt",
         "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -129,7 +149,9 @@
         "markdown": "Erster *Absatz*.\n\nZweiter Absatz.",
         "plainText": "Erster Absatz.\n\nZweiter Absatz.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -141,7 +163,9 @@
         "markdown": "Neu davor\nText mit **Format**.",
         "plainText": "Neu davor\nText mit Format.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -153,7 +177,9 @@
         "markdown": "Absatz eins.\n\nDazwischen.\n\nAbsatz **zwei**.",
         "plainText": "Absatz eins.\n\nDazwischen.\n\nAbsatz zwei.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -165,7 +191,9 @@
         "markdown": "Absatz eins.\n\nAbsatz drei.",
         "plainText": "Absatz eins.\n\nAbsatz drei.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -177,7 +205,9 @@
         "markdown": "",
         "plainText": "",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -189,7 +219,9 @@
         "markdown": "# Angebot NEU\n\nText",
         "plainText": "ANGEBOT NEU\n\nText",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -201,9 +233,11 @@
         "markdown": "Angebot\n\nText mit **Format**.",
         "plainText": "Angebot\n\nText mit Format.",
         "outcome": "partly",
+        "reason": null,
         "unformatted": [
           [0, 7]
-        ]
+        ],
+        "joined": []
       }
     },
     {
@@ -215,7 +249,9 @@
         "markdown": "### Zahlungen\n\nText",
         "plainText": "▸ Zahlungen\n\nText",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -227,7 +263,9 @@
         "markdown": "- eins\n- zwo\n- drei",
         "plainText": "• eins\n• zwo\n• drei",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -239,7 +277,9 @@
         "markdown": "- eins\n- drei",
         "plainText": "• eins\n• drei",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -251,7 +291,11 @@
         "markdown": "- eins\n- zwei\n• drei",
         "plainText": "• eins\n• zwei\n• drei",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [14, 20]
+        ]
       }
     },
     {
@@ -263,7 +307,9 @@
         "markdown": "eins\n- zwei",
         "plainText": "eins\n• zwei",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -275,9 +321,11 @@
         "markdown": "- eins\n\\* zwei",
         "plainText": "• eins\n* zwei",
         "outcome": "partly",
+        "reason": null,
         "unformatted": [
           [7, 8]
-        ]
+        ],
+        "joined": []
       }
     },
     {
@@ -289,7 +337,11 @@
         "markdown": "1. eins\n2. zwei\n3\\. drei",
         "plainText": "1. eins\n2. zwei\n3. drei",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [16, 23]
+        ]
       }
     },
     {
@@ -301,7 +353,9 @@
         "markdown": "- [x] Angebot senden\n- [ ] Nachfassen",
         "plainText": "☑ Angebot senden\n☐ Nachfassen",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -313,7 +367,9 @@
         "markdown": "- [ ] Angebot senden",
         "plainText": "☐ Angebot senden",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -325,7 +381,9 @@
         "markdown": "> Erste Zeile\n> Zweite Zeile geändert",
         "plainText": "│ Erste Zeile\n│ Zweite Zeile geändert",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -337,7 +395,9 @@
         "markdown": "```\nconst a = 2 * b;\n```",
         "plainText": "    const a = 2 * b;",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -349,7 +409,9 @@
         "markdown": "| Name | Wert |\n|---|---|\n| a | 100 |",
         "plainText": "Name\tWert\na\t100",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -361,7 +423,9 @@
         "markdown": "Siehe [Leitfaden](https://example.com).",
         "plainText": "Siehe Leitfaden (https://example.com).",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -373,7 +437,9 @@
         "markdown": "Siehe [Handbuch](https://example.org).",
         "plainText": "Siehe Handbuch (https://example.org).",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -385,9 +451,11 @@
         "markdown": "Vorab **wichtig**.\n\nSiehe Handbuch.",
         "plainText": "Vorab wichtig.\n\nSiehe Handbuch.",
         "outcome": "partly",
+        "reason": null,
         "unformatted": [
           [16, 31]
-        ]
+        ],
+        "joined": []
       }
     },
     {
@@ -399,7 +467,9 @@
         "markdown": "Ein \\*Satz\\* mit # und \\[Klammern\\].",
         "plainText": "Ein *Satz* mit # und [Klammern].",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -411,7 +481,9 @@
         "markdown": "Text\n\\# kein Titel",
         "plainText": "Text\n# kein Titel",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -423,7 +495,9 @@
         "markdown": "a ‹ b und b › a",
         "plainText": "a ‹ b und b › a",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -435,7 +509,9 @@
         "markdown": "AT+T ist **groß**.",
         "plainText": "AT+T ist groß.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -447,7 +523,9 @@
         "markdown": "# Titel\n\nDas ist sehr **fett**.\n\n- eins\n- zwei und mehr",
         "plainText": "TITEL\n\nDas ist sehr fett.\n\n• eins\n• zwei und mehr",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -459,7 +537,9 @@
         "markdown": "**Meier** ruft an.\n\n- Meier fragt\n- *Meier* wartet\n\n> Meier",
         "plainText": "Meier ruft an.\n\n• Meier fragt\n• Meier wartet\n\n│ Meier",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -471,10 +551,12 @@
         "markdown": "Ein **Satz**\\[1\\].\n\n\\[1\\] Die Anmerkung.\nVom Flow ergänzt",
         "plainText": "Ein Satz[1].\n\n[1] Die Anmerkung.\nVom Flow ergänzt",
         "outcome": "partly",
+        "reason": null,
         "unformatted": [
           [8, 11],
           [14, 32]
-        ]
+        ],
+        "joined": []
       }
     },
     {
@@ -486,7 +568,9 @@
         "markdown": "Ein Satz[^1].\n\n[^1]: Die neue Anmerkung.",
         "plainText": "Ein Satz[1].\n\n[1] Die neue Anmerkung.",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -498,19 +582,23 @@
         "markdown": "Erste Zeile\n\\# keine Überschrift\n\\- kein Punkt",
         "plainText": "Erste Zeile\n# keine Überschrift\n- kein Punkt",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
       "name": "entity-like-name-typed",
-      "note": "Text typed from outside that looks like a character reference but names none. It stays text.",
+      "note": "Text typed from outside that looks like a character reference. Its \"&\" becomes \"＆\" in the plain text, and so in the Markdown, so that no export takes it for one.",
       "markdown": "A & **B**",
       "plainText": "A &constructor; B",
       "result": {
-        "markdown": "A &constructor; **B**",
-        "plainText": "A &constructor; B",
+        "markdown": "A ＆constructor; **B**",
+        "plainText": "A ＆constructor; B",
         "outcome": "carried",
-        "unformatted": []
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     },
     {
@@ -522,9 +610,423 @@
         "markdown": "Ganz neuer Text\nohne jede Ähnlichkeit",
         "plainText": "Ganz neuer Text\nohne jede Ähnlichkeit",
         "outcome": "replaced",
+        "reason": "rewritten",
         "unformatted": [
           [0, 37]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-holds-a-reference-as-typed",
+      "note": "The column holds a reference the Markdown holds too. In canonical form that is the Markdown's own plain text.",
+      "markdown": "a&#13;b &copy;",
+      "plainText": "a&#13;b &copy;",
+      "result": {
+        "markdown": "a&#13;b &copy;",
+        "plainText": "a＆#13;b ＆copy;",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-reference-typed",
+      "note": "References typed into the column are text, none of them a character.",
+      "markdown": "# Titel\n\nPreis",
+      "plainText": "TITEL\n\nPreis &nbsp;&euro; &#8364;",
+      "result": {
+        "markdown": "# Titel\n\nPreis ＆nbsp;＆euro; ＆#8364;",
+        "plainText": "TITEL\n\nPreis ＆nbsp;＆euro; ＆#8364;",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-control-characters",
+      "note": "Characters XML does not allow, written into the column, become U+FFFD.",
+      "markdown": "Text",
+      "plainText": "Text\u0001\u000b mehr\uffff",
+      "result": {
+        "markdown": "Text\ufffd\ufffd mehr\ufffd",
+        "plainText": "Text\ufffd\ufffd mehr\ufffd",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-lone-carriage-returns",
+      "note": "Lone carriage returns are line ends.",
+      "markdown": "eins\n\n**zwei**",
+      "plainText": "eins\r\rzwei",
+      "result": {
+        "markdown": "eins\n\n**zwei**",
+        "plainText": "eins\n\nzwei",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "markdown-with-carriage-returns",
+      "note": "Markdown as Dataverse returns it. The result has the line ends the editor holds, and that is no change.",
+      "markdown": "# Titel\r\n\r\n**fett**\r\n",
+      "plainText": "TITEL\r\n\r\nfett\r\n",
+      "result": {
+        "markdown": "# Titel\n\n**fett**\n",
+        "plainText": "TITEL\n\nfett\n",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "task-ticked-in-second-paragraph",
+      "note": "A box that does not stand behind the marker of its item is ticked like any other.",
+      "markdown": "- Einkauf\n\n  [ ] Milch",
+      "plainText": "• Einkauf\n\n  ☑ Milch",
+      "result": {
+        "markdown": "- Einkauf\n\n  [x] Milch",
+        "plainText": "• Einkauf\n\n  ☑ Milch",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-under-table-joins-it",
+      "note": "A line a flow appended under a table. The text is right, but the line is a row of the table now.",
+      "markdown": "| a | b |\n|---|---|\n| 1 | 2 |",
+      "plainText": "a\tb\n1\t2\nStatus: versendet",
+      "result": {
+        "markdown": "| a | b |\n|---|---|\n| 1 | 2 |\nStatus: versendet",
+        "plainText": "a\tb\n1\t2\nStatus: versendet",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 25]
         ]
+      }
+    },
+    {
+      "name": "line-under-quote-joins-it",
+      "note": "A line appended under a quote belongs to the quote.",
+      "markdown": "> Zitat",
+      "plainText": "│ Zitat\nStatus: versendet",
+      "result": {
+        "markdown": "> Zitat\nStatus: versendet",
+        "plainText": "│ Zitat\nStatus: versendet",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 25]
+        ]
+      }
+    },
+    {
+      "name": "line-under-hint-joins-it",
+      "note": "A line appended under a hint block belongs to the hint.",
+      "markdown": "> [!NOTE]\n> Text",
+      "plainText": "Hinweis: Text\nNeu",
+      "result": {
+        "markdown": "> [!NOTE]\n> Text\nNeu",
+        "plainText": "Hinweis: Text\nNeu",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [14, 17]
+        ]
+      }
+    },
+    {
+      "name": "line-under-list-joins-last-item",
+      "note": "A line appended under a list belongs to its last item.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n• zwei\nStatus",
+      "result": {
+        "markdown": "- eins\n- zwei\nStatus",
+        "plainText": "• eins\n• zwei\nStatus",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [14, 20]
+        ]
+      }
+    },
+    {
+      "name": "line-of-quote-joins-list-item",
+      "note": "The empty line between a list and a quote removed, and the bar of the quote with it. The line was in a quote and goes on the item now: a block of another kind took it in.",
+      "markdown": "- a\n\n> b",
+      "plainText": "• a\nb",
+      "result": {
+        "markdown": "- a\nb",
+        "plainText": "• a\nb",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 5]
+        ]
+      }
+    },
+    {
+      "name": "quote-joins-hint-block",
+      "note": "The empty line between a hint block and a quote removed. A quote and a hint block are two kinds: the line shows in the hint block now.",
+      "markdown": "> [!NOTE]\n> a\n\n> b",
+      "plainText": "Hinweis: a\n│ b",
+      "result": {
+        "markdown": "> [!NOTE]\n> a\n> b",
+        "plainText": "Hinweis: a\n│ b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [11, 14]
+        ]
+      }
+    },
+    {
+      "name": "numbered-item-joins-bulleted-item",
+      "note": "The empty line between a list with bullets and one with numbers removed. A number other than 1 starts no list right under text, so the line goes on the item above it. The two lists are two kinds.",
+      "markdown": "- a\n\n2. b",
+      "plainText": "• a\n2. b",
+      "result": {
+        "markdown": "- a\n2. b",
+        "plainText": "• a\n2. b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 8]
+        ]
+      }
+    },
+    {
+      "name": "quote-joins-quote-of-its-kind",
+      "note": "The empty line between two quotes removed. The line was in a quote and is in one: no block of another kind took it in.",
+      "markdown": "> a\n\n> b",
+      "plainText": "│ a\n│ b",
+      "result": {
+        "markdown": "> a\n> b",
+        "plainText": "│ a\n│ b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-typed-into-list-joins-item",
+      "note": "A line typed between two items, bullet and all, is text in the item above it.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n• neu\n• zwei",
+      "result": {
+        "markdown": "- eins\n• neu\n- zwei",
+        "plainText": "• eins\n• neu\n• zwei",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [7, 12]
+        ]
+      }
+    },
+    {
+      "name": "line-under-paragraph-joins-nothing",
+      "note": "A line under a paragraph is a line of the paragraph. Nothing to report.",
+      "markdown": "**Absatz**",
+      "plainText": "Absatz\nStatus",
+      "result": {
+        "markdown": "**Absatz**\nStatus",
+        "plainText": "Absatz\nStatus",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-behind-blank-line-joins-nothing",
+      "note": "Behind a blank line the table has ended.",
+      "markdown": "| a |\n|---|\n| 1 |",
+      "plainText": "a\n1\n\nStatus",
+      "result": {
+        "markdown": "| a |\n|---|\n| 1 |\n\nStatus",
+        "plainText": "a\n1\n\nStatus",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "blank-line-under-table-removed",
+      "note": "The empty line between a table and the paragraph under it was removed. Nothing was added, but both lines of the paragraph are rows of the table now.",
+      "markdown": "| a | b |\n| - | - |\n| c | d |\n\nText\nmehr\n\nEnde",
+      "plainText": "a\tb\nc\td\nText\nmehr\n\nEnde",
+      "result": {
+        "markdown": "| a | b |\n| - | - |\n| c | d |\nText\nmehr\n\nEnde",
+        "plainText": "a\tb\nc\td\nText\nmehr\n\nEnde",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 12],
+          [13, 17]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-table-filled",
+      "note": "Text typed into the empty line under a table. The new line is a row of the table, and so is the paragraph that the empty line had kept apart.",
+      "markdown": "| a | b |\n| - | - |\n| c | d |\n\nText",
+      "plainText": "a\tb\nc\td\nneu\nText",
+      "result": {
+        "markdown": "| a | b |\n| - | - |\n| c | d |\nneu\nText",
+        "plainText": "a\tb\nc\td\nneu\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 11],
+          [12, 16]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-list-removed",
+      "note": "The empty line under a list was removed: the paragraph belongs to the last item now.",
+      "markdown": "- a\n- b\n\nText",
+      "plainText": "• a\n• b\nText",
+      "result": {
+        "markdown": "- a\n- b\nText",
+        "plainText": "• a\n• b\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 12]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-quote-removed",
+      "note": "The empty line under a quote was removed: the paragraph is part of the quote now.",
+      "markdown": "> Zitat\n\nText",
+      "plainText": "│ Zitat\nText",
+      "result": {
+        "markdown": "> Zitat\nText",
+        "plainText": "│ Zitat\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 12]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-hint-removed",
+      "note": "The empty line under a hint block was removed: the paragraph is part of the hint now.",
+      "markdown": "> [!NOTE]\n> Achtung\n\nText",
+      "plainText": "Hinweis: Achtung\nText",
+      "result": {
+        "markdown": "> [!NOTE]\n> Achtung\nText",
+        "plainText": "Hinweis: Achtung\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [17, 21]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-between-paragraphs-removed-joins-nothing",
+      "note": "Two paragraphs that became one. No table, quote or list took anything in.",
+      "markdown": "Absatz\n\nText",
+      "plainText": "Absatz\nText",
+      "result": {
+        "markdown": "Absatz\nText",
+        "plainText": "Absatz\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-typed-into-empty-line-of-list",
+      "note": "Text typed into the empty line between two list items, without a line break of its own. It is part of the first item now.",
+      "markdown": "- a\n\n- b",
+      "plainText": "• a\nneu\n• b",
+      "result": {
+        "markdown": "- a\nneu\n- b",
+        "plainText": "• a\nneu\n• b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 7]
+        ]
+      }
+    },
+    {
+      "name": "table-row-typed-over-joins-nothing",
+      "note": "A whole row typed over. The row was a row before; it lost its cells, and nothing joined the table.",
+      "markdown": "| a | b |\n| - | - |\n| c | d |",
+      "plainText": "a\tb\nneu",
+      "result": {
+        "markdown": "| a | b |\n| - | - |\n| neu |",
+        "plainText": "a\tb\nneu",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [4, 7]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "list-item-and-paragraph-below-changed-at-once",
+      "note": "The last item of a list and the paragraph under it were changed and the empty line between them was removed, in one change. The line starts with new text and goes on with text of the paragraph, which belongs to the item now.",
+      "markdown": "- a\n\nAbsatz",
+      "plainText": "• Z\nXbsatz",
+      "result": {
+        "markdown": "- Z\nXbsatz",
+        "plainText": "• Z\nXbsatz",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 10]
+        ]
+      }
+    },
+    {
+      "name": "line-split-off-an-item-joins-nothing",
+      "note": "An item split in two lines, the second starting with new text. It goes on with text of the item, which was in the list before.",
+      "markdown": "- a b",
+      "plainText": "• a\nneu b",
+      "result": {
+        "markdown": "- a\nneu b",
+        "plainText": "• a\nneu b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
       }
     }
   ]

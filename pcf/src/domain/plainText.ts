@@ -29,6 +29,10 @@
  *   footnote            "[1]" in the text and a list at the end
  *   "<" and ">"         become "‹" and "›" everywhere, because the PDF export
  *                       drops text that looks like a tag
+ *   "&name;", "&#12;"   the "&" of anything that looks like a character
+ *                       reference becomes "＆", for the same reason
+ *   characters XML      become U+FFFD: the control characters other than tab
+ *   does not allow      and line feed, U+FFFE, U+FFFF, half a surrogate pair
  *
  * The words and signs are fixed and do not follow the reader's language. Two
  * people working on one record must arrive at the same plain text, or its hash
@@ -38,19 +42,26 @@
  * that Markdown would hide — a link reference definition, an HTML comment —
  * stays visible as it was typed.
  *
- * Positions are UTF-16 offsets. The Markdown is expected with "\n" line ends,
- * which is what the editor holds.
+ * Positions are UTF-16 offsets. The rules are written for Markdown with "\n"
+ * line ends, which is what the editor holds. Markdown with other line ends —
+ * a column returns "\r\n" — is brought into that form before it is read, and
+ * every position then refers to it in that form: `canonicalMarkdown`.
+ *
+ * One kind of line break is markup and goes with it: a line break between the
+ * "(" and the ")" behind a link or an image, where the address or its title
+ * was put on a line of its own.
  */
 import type { SyntaxNode } from "@lezer/common";
 
-import { markdownParser } from "./markdownSyntax";
+import { CHARACTER_REFERENCE_BODY, isCharacterReference, markdownParser } from "./markdownSyntax";
 
 /**
  * How a stretch of plain text relates to the Markdown it came from.
  *
  * `text`: one character of plain text per character of Markdown, in order. The
  * characters are the same except where a rule swaps one for another of the same
- * length — "<" for "‹", a letter for its capital.
+ * length — "<" for "‹", a letter for its capital, "&" for "＆", a character XML
+ * does not allow for U+FFFD.
  *
  * `mark`: plain text that stands for a piece of Markdown as a whole — a bullet
  * for a list marker, nothing for a pair of asterisks. Either side may be empty.
@@ -71,6 +82,14 @@ export interface SourceRange {
     readonly to: number;
 }
 
+/** A top-level block of the Markdown. */
+export interface MarkdownBlock extends SourceRange {
+    /** What the parser calls it: "Paragraph", "Table", "Blockquote", "BulletList" and so on. */
+    readonly name: string;
+    /** True for a quote that is a hint block. The parser has no name of its own for one. */
+    readonly hint: boolean;
+}
+
 export interface PlainTextProjection {
     /** The plain text. */
     readonly text: string;
@@ -81,7 +100,7 @@ export interface PlainTextProjection {
      */
     readonly segments: readonly PlainTextSegment[];
     /** The top-level blocks of the Markdown, in source order. */
-    readonly blocks: readonly SourceRange[];
+    readonly blocks: readonly MarkdownBlock[];
     /**
      * Where the list of footnotes starts in the plain text. Everything from
      * here on is that list; without footnotes it is the length of the text.
@@ -98,10 +117,57 @@ export interface PlainTextProjection {
  */
 export type OffsetBias = "before" | "after";
 
+/**
+ * The version of the rules in this module. It goes up whenever the same Markdown
+ * would get another plain text than before — a rule changed, or the parser did.
+ * What is stored with a field says which version wrote it, so that a later
+ * version derives the plain text anew instead of taking the difference for a
+ * change somebody made to the column.
+ */
+export const PLAIN_TEXT_RULES_VERSION = 1;
+
+/**
+ * The longest Markdown and the longest plain text that is read, in UTF-16
+ * units. Longer text is not looked at. A field has formatting only when both are
+ * within the limit: its Markdown, and the plain text derived from it.
+ *
+ * The parser takes time in proportion to the square of the length on text that
+ * is built for it, and some such text is no Markdown at all but a run of letters
+ * and dots a flow could write into the column. A limit on the length is the
+ * only thing that holds against that. The figure is the greatest of the measured
+ * lengths at which the worst case known is still taken over in under a second,
+ * which is two readings; the measurements are in the M1 plan.
+ */
+export const MAX_TEXT_LENGTH = 10_000;
+
+/**
+ * True when a Markdown or plain text is short enough to be read. Call it before
+ * anything else is done with one.
+ *
+ * There is one way of counting, here and in every reading: UTF-16 units once
+ * the line ends are "\n". A column returns "\r\n", and that is the same text.
+ */
+export function withinLengthLimit(text: string, maxLength: number = MAX_TEXT_LENGTH): boolean {
+    let length = text.length;
+    if (length <= maxLength) {
+        return true;
+    }
+    // Every "\r\n" counts as one. More than twice the limit is too long even
+    // if the text holds nothing else, and is not gone through.
+    if (length > 2 * maxLength) {
+        return false;
+    }
+    for (let at = text.indexOf("\r\n"); at !== -1 && length > maxLength; at = text.indexOf("\r\n", at + 2)) {
+        length--;
+    }
+    return length <= maxLength;
+}
+
 const BULLET = "•";
 const NESTED_BULLET = "◦";
-const TASK_OPEN = "☐";
-const TASK_DONE = "☑";
+/** The boxes of a task that is open and of one that is done. */
+export const TASK_OPEN = "☐";
+export const TASK_DONE = "☑";
 const QUOTE_BAR = "│";
 const DEEP_HEADING = "▸ ";
 const RULE = "───";
@@ -124,8 +190,13 @@ const HINT_WORDS: ReadonlyMap<string, string> = new Map([
     ["CAUTION", "Achtung"],
 ]);
 
-/** The named character references that are decoded. All others stay as typed. */
-const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
+/**
+ * The named character references that are decoded, by name. All other names
+ * stay as typed. A reference by number is decoded by a rule, not from a list:
+ * `decodeCharacterReference` answers for both, and the editor shows as a
+ * character exactly what that decodes.
+ */
+export const DECODED_ENTITIES: ReadonlyMap<string, string> = new Map([
     ["amp", "&"],
     ["lt", "<"],
     ["gt", ">"],
@@ -151,21 +222,90 @@ const MAX_DEPTH = 200;
 const MIN_REFERENCE_ALLOWANCE = 100_000;
 
 const HINT_MARKER = /^\[!([A-Za-z]+)\]$/;
-const LINE_PREFIX = /^[ \t>]*$/;
+
+/** What may stand in front of a block on its line: blanks and the markers of quotes. */
+export const LINE_PREFIX = /^[ \t>]*$/;
+
+const REPLACEMENT_CHARACTER = "\ufffd";
+const FULLWIDTH_AMPERSAND = "＆";
+
+function codeUnits(from: number, to: number): string {
+    const escaped = (code: number): string => `\\u${code.toString(16).padStart(4, "0")}`;
+    return `${escaped(from)}-${escaped(to)}`;
+}
+
+/**
+ * What the plain text never holds, each as one UTF-16 unit: the angle brackets,
+ * the characters XML 1.0 does not allow — the control characters other than
+ * tab, line feed and carriage return, U+FFFE and U+FFFF — and half a surrogate
+ * pair. A whole pair is found first and kept.
+ *
+ * Put together from numbers, so that no control character stands in this file.
+ */
+const UNWANTED = new RegExp(
+    `[${codeUnits(0xd800, 0xdbff)}][${codeUnits(0xdc00, 0xdfff)}]|` +
+        `[<>${codeUnits(0x00, 0x08)}${codeUnits(0x0b, 0x0c)}${codeUnits(0x0e, 0x1f)}${codeUnits(0xd800, 0xdfff)}${codeUnits(0xfffe, 0xffff)}]`,
+    "g",
+);
+
+/**
+ * The "&" of anything that looks like a character reference: a name, or a
+ * number in decimal or hexadecimal, between "&" and ";". Wider than what HTML
+ * defines, on purpose — what matters is what an export might take for one —
+ * and of any length, where the parser reads thirty characters behind the "&".
+ */
+const REFERENCE_START = new RegExp(`&(?=${CHARACTER_REFERENCE_BODY};)`, "g");
+
+function wanted(found: string): string {
+    if (found.length === 2) {
+        return found;
+    }
+    if (found === "<") {
+        return "‹";
+    }
+    return found === ">" ? "›" : REPLACEMENT_CHARACTER;
+}
+
+/**
+ * Swaps every character the plain text never holds for the one that stands in
+ * for it. Each swap is one UTF-16 unit for one, so no position moves.
+ */
+function sealed(text: string): string {
+    return text.replace(UNWANTED, wanted).replace(REFERENCE_START, FULLWIDTH_AMPERSAND);
+}
 
 /**
  * Brings plain text that came from somewhere else into the form this module
- * produces: "\n" line ends, and "‹" "›" for "<" ">".
+ * produces: "\n" line ends, "‹" "›" for "<" ">", "＆" for the "&" of what looks
+ * like a character reference, and U+FFFD for a character XML does not allow.
  *
  * A Dataverse column returns "\r\n", and a person editing the column in a view
- * may type an angle bracket. Neither is a different text.
+ * may type an angle bracket. Neither is a different text. What this module
+ * derives from Markdown is in this form already.
  */
 export function canonicalPlainText(text: string): string {
-    return text.replace(/\r\n?/g, "\n").replace(/</g, "‹").replace(/>/g, "›");
+    return sealed(text.replace(/\r\n?/g, "\n"));
 }
 
-function withoutAngleBrackets(text: string): string {
-    return text.replace(/</g, "‹").replace(/>/g, "›");
+/**
+ * True when a column holds a text that has to be written back in its canonical
+ * form: it differs from that form in more than its line ends.
+ *
+ * Comparing the two as they are would have the column written on every opening,
+ * because Dataverse returns "\r\n"; comparing what they say would never have
+ * it written at all.
+ */
+export function columnNeedsRewrite(columnText: string): boolean {
+    return canonicalPlainText(columnText) !== columnText.replace(/\r\n?/g, "\n");
+}
+
+/**
+ * Brings stored Markdown into the form the editor holds and the rules are
+ * written for: "\n" line ends. Nothing else changes. Every reading does this
+ * first; whoever goes on to use positions needs the Markdown in this form too.
+ */
+export function canonicalMarkdown(markdown: string): string {
+    return markdown.replace(/\r\n?/g, "\n");
 }
 
 function isBlank(char: string | undefined): boolean {
@@ -210,11 +350,36 @@ function normalizeLabel(label: string): string {
     return label.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/** The character a reference such as `&amp;` or `&#65;` stands for, or null. */
-function decodeEntity(entity: string): string | null {
-    const body = entity.slice(1, -1);
+/** True for a code point XML 1.0 allows in a document. */
+function isAllowedCharacter(code: number): boolean {
+    return (
+        code === 0x09 ||
+        code === 0x0a ||
+        code === 0x0d ||
+        (code >= 0x20 && code <= 0xd7ff) ||
+        (code >= 0xe000 && code <= 0xfffd) ||
+        (code >= 0x10000 && code <= 0x10ffff)
+    );
+}
+
+/**
+ * The character a reference such as `&amp;` or `&#65;` stands for, or null
+ * when it stays as typed. Given the reference as a whole, from its "&" to its
+ * ";". What the plain text holds for that character is a matter of its own
+ * rules: "‹" for the "<" of `&lt;`, and the capital of a letter in a level 1
+ * heading.
+ *
+ * A number is decoded only when it names a character the plain text may hold,
+ * and never when it names a line break: that would be a line the Markdown does
+ * not have. Any other reference stays as typed.
+ */
+export function decodeCharacterReference(reference: string): string | null {
+    if (!isCharacterReference(reference)) {
+        return null;
+    }
+    const body = reference.slice(1, -1);
     if (!body.startsWith("#")) {
-        return NAMED_ENTITIES.get(body) ?? null;
+        return DECODED_ENTITIES.get(body) ?? null;
     }
     const hexadecimal = body[1] === "x" || body[1] === "X";
     const digits = body.slice(hexadecimal ? 2 : 1);
@@ -222,8 +387,8 @@ function decodeEntity(entity: string): string | null {
         return null;
     }
     const code = parseInt(digits, hexadecimal ? 16 : 10);
-    if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-        return "\ufffd";
+    if (!isAllowedCharacter(code) || code === 0x0a || code === 0x0d) {
+        return null;
     }
     return String.fromCodePoint(code);
 }
@@ -233,6 +398,12 @@ interface Replacement {
     readonly from: number;
     readonly to: number;
     readonly text: string;
+    /**
+     * True when the text is a character the Markdown spells another way: a
+     * character reference. That is text like any other and takes the capitals
+     * of a level 1 heading. A sign — a bullet, the word for an image — does not.
+     */
+    readonly spelling: boolean;
 }
 
 interface FootnoteReference {
@@ -265,6 +436,8 @@ class Plan {
     public readonly references: FootnoteReference[] = [];
     public readonly definitions: FootnoteDefinition[] = [];
     public readonly linkTargets = new Map<string, string>();
+    /** Where the quotes start that are hint blocks. */
+    public readonly hints = new Set<number>();
     /** How many levels of the tree the walk is in. */
     public depth = 0;
     /** How many characters the addresses of reference links may still add. */
@@ -283,9 +456,9 @@ class Plan {
         return true;
     }
 
-    public replace(from: number, to: number, text: string): void {
+    public replace(from: number, to: number, text: string, spelling = false): void {
         if (from < to || text !== "") {
-            this.replacements.push({ from, to, text });
+            this.replacements.push({ from, to, text, spelling });
         }
     }
 
@@ -450,6 +623,30 @@ function visitImage(plan: Plan, node: SyntaxNode, listDepth: number): void {
     visitBetween(plan, node, open.to, close.from, listDepth);
 }
 
+/** The sign for the box of a task: ticked or not. */
+function boxOf(plan: Plan, marker: SyntaxNode): string {
+    return /[xX]/.test(plan.slice(marker)) ? TASK_DONE : TASK_OPEN;
+}
+
+/**
+ * The box of the task that follows a list marker on its line, or null.
+ *
+ * Only such a box takes the place of the marker. The parser reads a box at the
+ * start of any paragraph of an item as a task; one further down leaves the
+ * marker to what stands above it, and is replaced on its own like every box.
+ */
+function boxBehind(plan: Plan, mark: SyntaxNode): SyntaxNode | null {
+    const task = mark.nextSibling;
+    if (task?.name !== "Task") {
+        return null;
+    }
+    const marker = task.getChild("TaskMarker");
+    if (marker === null) {
+        return null;
+    }
+    return skipBlanks(plan.source, mark.to, marker.from) === marker.from ? marker : null;
+}
+
 function visitList(plan: Plan, node: SyntaxNode, listDepth: number): void {
     const ordered = node.name === "OrderedList";
     let number = 1;
@@ -461,8 +658,7 @@ function visitList(plan: Plan, node: SyntaxNode, listDepth: number): void {
             continue;
         }
         const mark = child.getChild("ListMark");
-        const marker = child.getChild("Task")?.getChild("TaskMarker") ?? null;
-        const box = marker !== null && /[xX]/.test(plan.slice(marker)) ? TASK_DONE : TASK_OPEN;
+        const box = mark === null ? null : boxBehind(plan, mark);
 
         if (mark !== null && ordered) {
             // A numbered list counts on from its first number, whatever the
@@ -472,12 +668,9 @@ function visitList(plan: Plan, node: SyntaxNode, listDepth: number): void {
                 number = Number.isNaN(start) ? 1 : start;
             }
             plan.replace(mark.from, mark.to, `${number}.`);
-            if (marker !== null) {
-                plan.replace(marker.from, marker.to, box);
-            }
             number++;
-        } else if (mark !== null && marker !== null) {
-            plan.replace(mark.from, marker.to, box);
+        } else if (mark !== null && box !== null) {
+            plan.replace(mark.from, box.to, boxOf(plan, box));
         } else if (mark !== null) {
             plan.replace(mark.from, mark.to, listDepth === 0 ? BULLET : NESTED_BULLET);
         }
@@ -512,6 +705,7 @@ function visitHint(plan: Plan, quote: SyntaxNode): void {
     if (kind?.[1] === undefined) {
         return;
     }
+    plan.hints.add(quote.from);
 
     plan.replace(mark.from, marker.to, `${HINT_WORDS.get(kind[1].toUpperCase()) ?? DEFAULT_HINT}:`);
 
@@ -550,7 +744,9 @@ function visitFencedCode(plan: Plan, node: SyntaxNode, listDepth: number): void 
 
     // The opening line goes with its line break. Container markup in front of
     // it goes too — the first line of code brings its own — but not a list
-    // marker, which stands on this line only.
+    // marker, which stands on this line only. Behind a list marker it is the
+    // other way round: what stands in front of the fence stays, and the quote
+    // markers of the first line of code go, or that line had each bar twice.
     const openLineStart = lineStartAt(source, open.from);
     const onlyPrefix = LINE_PREFIX.test(source.slice(openLineStart, open.from));
     plan.replace(onlyPrefix ? openLineStart : open.from, openLineEnd + 1, "");
@@ -558,9 +754,24 @@ function visitFencedCode(plan: Plan, node: SyntaxNode, listDepth: number): void 
         plan.replace(closeLineStart - 1, close.to, "");
     }
 
+    const firstLineEnd = lineEndAt(source, openLineEnd + 1);
+    let doubled = openLineEnd + 1;
+    if (!onlyPrefix) {
+        for (const mark of node.getChildren("QuoteMark")) {
+            if (mark.from >= doubled && mark.from < firstLineEnd) {
+                doubled = source[mark.to] === " " ? mark.to + 1 : mark.to;
+            }
+        }
+        if (doubled > openLineEnd + 1) {
+            plan.replace(openLineEnd + 1, doubled, "");
+        }
+    }
+
     for (let child = node.firstChild; child !== null; child = child.nextSibling) {
         if (child.name === "QuoteMark") {
-            visitQuoteMark(plan, child);
+            if (child.from >= doubled || child.from <= openLineEnd) {
+                visitQuoteMark(plan, child);
+            }
         } else if (child.name === "CodeText") {
             // Every line that holds code is indented; empty lines stay empty.
             let position = child.from;
@@ -615,10 +826,13 @@ function visitFootnoteDefinition(plan: Plan, node: SyntaxNode, listDepth: number
     }
     const lineStart = lineStartAt(source, node.from);
     const lineEnd = lineEndAt(source, node.to);
+    // A definition that has its line to itself goes with the line. One that
+    // stands behind a list marker leaves the line, and the marker, where they are.
+    const ownLine = LINE_PREFIX.test(source.slice(lineStart, node.from));
     plan.definitions.push({
         label: normalizeLabel(source.slice(label.from + 2, label.to - 2)),
-        from: LINE_PREFIX.test(source.slice(lineStart, node.from)) ? lineStart : node.from,
-        to: lineEnd < source.length ? lineEnd + 1 : lineEnd,
+        from: ownLine ? lineStart : node.from,
+        to: ownLine && lineEnd < source.length ? lineEnd + 1 : lineEnd,
         contentFrom: skipBlanks(source, label.to, node.to),
         contentTo: node.to,
     });
@@ -657,6 +871,11 @@ function visitNode(plan: Plan, node: SyntaxNode, listDepth: number): void {
                 plan.hide(close);
                 plan.verbatim.push({ from: open.to, to: close.from });
             }
+            // Code that runs over a line break inside a quote holds the marker
+            // of the quote's next line.
+            for (const mark of node.getChildren("QuoteMark")) {
+                visitQuoteMark(plan, mark);
+            }
             return;
         }
         case "Link":
@@ -685,15 +904,18 @@ function visitNode(plan: Plan, node: SyntaxNode, listDepth: number): void {
             plan.replace(node.from, node.from + 1, "");
             return;
         case "Entity": {
-            const decoded = decodeEntity(plan.slice(node));
+            const decoded = decodeCharacterReference(plan.slice(node));
             if (decoded !== null) {
-                plan.replace(node.from, node.to, decoded);
+                plan.replace(node.from, node.to, decoded, true);
             }
             return;
         }
         case "BulletList":
         case "OrderedList":
             visitList(plan, node, listDepth);
+            return;
+        case "TaskMarker":
+            plan.replace(node.from, node.to, boxOf(plan, node));
             return;
         case "Blockquote":
             visitHint(plan, node);
@@ -805,8 +1027,9 @@ class Writer {
         }
     }
 
+    /** The text written, with every character swapped that the plain text never holds. */
     public get text(): string {
-        return this.parts.join("");
+        return sealed(this.parts.join(""));
     }
 
     public get written(): number {
@@ -823,8 +1046,7 @@ class Writer {
         if (sourceFrom === sourceTo && text === "") {
             return;
         }
-        const shown = withoutAngleBrackets(text);
-        this.push("mark", shown, sourceFrom, sourceTo);
+        this.push("mark", text, sourceFrom, sourceTo);
     }
 
     /** A stretch of Markdown as it is, with its replacements applied. */
@@ -839,10 +1061,20 @@ class Writer {
                 continue;
             }
             this.copy(position, replacement.from);
-            this.mark(replacement.from, replacement.to, replacement.text);
+            this.mark(replacement.from, replacement.to, this.shown(replacement));
             position = replacement.to;
         }
         this.copy(position, to);
+    }
+
+    /**
+     * What a replacement shows: its text, and for a character the Markdown
+     * spelled as a reference, its capital where a level 1 heading has capitals.
+     * One code point, so the capital of the whole is the capital of that.
+     */
+    private shown(replacement: Replacement): string {
+        const capital = replacement.spelling && this.capitals?.[replacement.from] === 1;
+        return capital ? replacement.text.toUpperCase() : replacement.text;
     }
 
     private firstReplacementAt(position: number): number {
@@ -867,7 +1099,7 @@ class Writer {
         const slice = this.source.slice(from, to);
         const capitals = this.capitals;
         if (!capitals?.subarray(from, to).includes(1)) {
-            this.push("text", withoutAngleBrackets(slice), from, to);
+            this.push("text", slice, from, to);
             return;
         }
 
@@ -879,7 +1111,7 @@ class Writer {
             const end = position + character.length;
             const capital = capitals[position] === 1 ? character.toUpperCase() : character;
             if (capital.length === character.length) {
-                this.push("text", withoutAngleBrackets(capital), position, end);
+                this.push("text", capital, position, end);
             } else {
                 this.push("mark", capital, position, end);
             }
@@ -909,21 +1141,29 @@ class Writer {
 /**
  * Derives the plain text of a Markdown document.
  *
- * Every input has a plain text; nothing is rejected. Markdown the rules above do
- * not name — raw HTML, a link reference definition — is carried over as typed.
- * So is what no person writes and a careless or hostile source might: markup
- * nested deeper than MAX_DEPTH, and reference links once their addresses have
- * added more than their allowance.
+ * Markdown the rules above do not name — raw HTML, a link reference definition —
+ * is carried over as typed. So is what no person writes and a careless or
+ * hostile source might: markup nested deeper than MAX_DEPTH, and reference
+ * links once their addresses have added more than their allowance.
+ *
+ * Line ends are brought to "\n" first, and the positions in the result refer to
+ * the Markdown in that form, `canonicalMarkdown(markdown)`. The parser knows
+ * no other line end: left in, a "\r" would keep a table from being one.
+ *
+ * This reads whatever it is given, however long, and lets through what the
+ * parser throws when a document nests deeper than the call stack of the browser
+ * allows. For the content of a field, call `readMarkdown`.
  */
 export function projectMarkdown(markdown: string): PlainTextProjection {
-    const document = markdownParser.parse(markdown).topNode;
-    const plan = new Plan(markdown);
+    const source = canonicalMarkdown(markdown);
+    const document = markdownParser.parse(source).topNode;
+    const plan = new Plan(source);
 
     collectLinkTargets(plan, document);
     visitChildren(plan, document, 0);
     const numbers = numberFootnotes(plan);
 
-    const writer = new Writer(markdown, settle(plan.replacements), plan);
+    const writer = new Writer(source, settle(plan.replacements), plan);
 
     // The text, without the lines that define footnotes.
     let position = 0;
@@ -931,7 +1171,7 @@ export function projectMarkdown(markdown: string): PlainTextProjection {
         writer.range(position, definition.from);
         position = definition.to;
     }
-    writer.range(position, markdown.length);
+    writer.range(position, source.length);
 
     // The footnotes, in the order of their numbers.
     const notes = plan.definitions
@@ -957,7 +1197,12 @@ export function projectMarkdown(markdown: string): PlainTextProjection {
     return {
         text: writer.text,
         segments: writer.segments,
-        blocks: childrenOf(document).map((block) => ({ from: block.from, to: block.to })),
+        blocks: childrenOf(document).map((block) => ({
+            from: block.from,
+            to: block.to,
+            name: block.name,
+            hint: block.name === "Blockquote" && plan.hints.has(block.from),
+        })),
         footnotesFrom,
     };
 }
@@ -965,6 +1210,69 @@ export function projectMarkdown(markdown: string): PlainTextProjection {
 /** The plain text of a Markdown document, when the positions are not needed. */
 export function toPlainText(markdown: string): string {
     return projectMarkdown(markdown).text;
+}
+
+/**
+ * Why a Markdown text was not read.
+ *
+ * `too-long`:   it is longer than the limit, and nothing was done with it; or
+ *               the plain text derived from it is.
+ * `unreadable`: it nests deeper than the call stack of this browser allows.
+ */
+export type ReadingFailure = "too-long" | "unreadable";
+
+/** What reading a Markdown text gave: its projection, or the reason there is none. */
+export type MarkdownReading =
+    | { readonly projection: PlainTextProjection; readonly failure: null }
+    | { readonly projection: null; readonly failure: ReadingFailure };
+
+/**
+ * True for what an engine throws when the call stack is used up: a RangeError
+ * in Chromium and WebKit, an InternalError in Gecko.
+ */
+function isStackOverflow(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    return (
+        (error.name === "RangeError" && /call stack/i.test(error.message)) ||
+        (error.name === "InternalError" && /recursion/i.test(error.message))
+    );
+}
+
+/**
+ * Derives the plain text of a field's Markdown, and says why when it does not.
+ *
+ * This is the way in for anything that comes out of a column, and the one
+ * place that decides whether a field is short enough to have formatting: it
+ * does not read a text longer than `maxLength`, and it gives no projection
+ * when the plain text of a text it did read is longer than that. It answers a
+ * document the parser cannot get through instead of throwing. Anything else
+ * that goes wrong is an error in this code and is thrown as one — it must not
+ * pass for a document that lost its formatting.
+ *
+ * The length that counts is the one with "\n" line ends, and the positions in
+ * the projection refer to the Markdown in that form.
+ */
+export function readMarkdown(markdown: string, maxLength: number = MAX_TEXT_LENGTH): MarkdownReading {
+    const source = canonicalMarkdown(markdown);
+    if (!withinLengthLimit(source, maxLength)) {
+        return { projection: null, failure: "too-long" };
+    }
+    try {
+        const projection = projectMarkdown(source);
+        // The plain text can be longer than its Markdown: code is indented, a
+        // reference link shows its address. The column is held to the same
+        // limit, so a field like that is too long as a whole.
+        return withinLengthLimit(projection.text, maxLength)
+            ? { projection, failure: null }
+            : { projection: null, failure: "too-long" };
+    } catch (error) {
+        if (isStackOverflow(error)) {
+            return { projection: null, failure: "unreadable" };
+        }
+        throw error;
+    }
 }
 
 function clamp(value: number, low: number, high: number): number {

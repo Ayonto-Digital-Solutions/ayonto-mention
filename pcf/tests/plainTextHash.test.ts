@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { normalizePlainText, plainTextHash, samePlainText } from "../src/domain/plainTextHash";
-import { seededRandom } from "./support/randomText";
+import { LOOP_TIMEOUT_MS, seededRandom } from "./support/randomText";
 import { hashVectorText, hashVectors } from "./support/testVectors";
 
 /** SHA-256 by Node's own implementation, over the UTF-8 bytes of a text that is already normalized. */
@@ -37,9 +37,38 @@ describe("the shared hash vectors", () => {
 
         expect(hashOf("line-ends-crlf")).toBe(hashOf("line-ends-lf"));
         expect(hashOf("line-ends-cr")).toBe(hashOf("line-ends-lf"));
-        expect(hashOf("umlauts-decomposed")).toBe(hashOf("umlauts-composed"));
         expect(hashOf("lone-low-surrogate")).toBe(hashOf("replacement-character"));
         expect(hashOf("lone-high-surrogate")).toBe(hashOf("replacement-character"));
+    });
+
+    it("cover the case that must not hash alike: one text in two Unicode forms", () => {
+        const textOf = (name: string): string => {
+            const vector = hashVectors.find((candidate) => candidate.name === name);
+            if (vector === undefined) {
+                throw new Error(`no hash vector named ${name}`);
+            }
+            return hashVectorText(vector);
+        };
+        const composed = textOf("umlauts-composed");
+        const decomposed = textOf("umlauts-decomposed");
+
+        // The vectors are what they say they are ...
+        expect(composed.normalize("NFC")).toBe(composed);
+        expect(decomposed.normalize("NFD")).toBe(decomposed);
+        expect(decomposed.normalize("NFC")).toBe(composed);
+        // ... and are two texts to the hash.
+        expect(plainTextHash(decomposed)).not.toBe(plainTextHash(composed));
+    });
+
+    it("hold nothing a Unicode table would have to be asked about", () => {
+        // The text that is hashed is the text that came in, but for line ends
+        // and half surrogate pairs.
+        for (const vector of hashVectors) {
+            const text = hashVectorText(vector);
+            if (!/[\r\ud800-\udfff]/.test(text)) {
+                expect(vector.normalized).toBe(text);
+            }
+        }
     });
 });
 
@@ -71,7 +100,22 @@ describe("plainTextHash", () => {
 
     it("agrees with Node's SHA-256 and UTF-8 on random text of every byte width", () => {
         const next = seededRandom(20261222);
-        const alphabet = ["a", "Z", " ", "\n", "ä", "ß", "€", "•", "│", "☑", "‹", "😀", "𝄞", "\u00a0", "\t", "é", "ñ"];
+        const alphabet = [
+            ..."aZ \näß€•│☑‹",
+            "😀",
+            "𝄞",
+            "\u00a0",
+            "\t",
+            "é",
+            "ñ",
+            // Combining marks, a joiner, code points that are no characters, and one from Unicode 15.
+            "u\u0308",
+            "\u0301",
+            "\u200d",
+            "\ufdd0",
+            "\uffff",
+            "\u{1fae8}",
+        ];
 
         for (let run = 0; run < 500; run++) {
             let text = "";
@@ -79,9 +123,9 @@ describe("plainTextHash", () => {
             for (let index = 0; index < length; index++) {
                 text += alphabet[Math.floor(next() * alphabet.length)] ?? "";
             }
-            expect(plainTextHash(text)).toBe(referenceHash(text.normalize("NFC")));
+            expect(plainTextHash(text)).toBe(referenceHash(text));
         }
-    });
+    }, LOOP_TIMEOUT_MS);
 
     it("gives a different hash for a different text", () => {
         expect(plainTextHash("Text")).not.toBe(plainTextHash("Text "));
@@ -94,8 +138,20 @@ describe("plainTextHash", () => {
         expect(plainTextHash("a\rb")).toBe(plainTextHash("a\nb"));
     });
 
-    it("gives the same hash whatever the Unicode form", () => {
-        expect(plainTextHash("Cafe\u0301")).toBe(plainTextHash("Caf\u00e9"));
+    it("gives another hash for another Unicode form of the same words", () => {
+        expect(plainTextHash("Cafe\u0301")).not.toBe(plainTextHash("Caf\u00e9"));
+        expect(plainTextHash("Cafe\u0301")).toBe(referenceHash("Cafe\u0301"));
+    });
+
+    it("never asks for a Unicode normalization form", () => {
+        const normalize = jest.spyOn(String.prototype, "normalize");
+        try {
+            plainTextHash("Gro\u0308ße \u1112\u1161\u11ab \ufb01");
+            samePlainText("e\u0301", "\u00e9");
+            expect(normalize).not.toHaveBeenCalled();
+        } finally {
+            normalize.mockRestore();
+        }
     });
 });
 
@@ -108,9 +164,15 @@ describe("normalizePlainText", () => {
         expect(normalizePlainText("a\r\r\nb")).toBe("a\n\nb");
     });
 
-    it("composes characters and leaves compatibility characters alone", () => {
-        expect(normalizePlainText("u\u0308")).toBe("\u00fc");
+    it("leaves the Unicode form of every character as it is", () => {
+        expect(normalizePlainText("u\u0308")).toBe("u\u0308");
+        expect(normalizePlainText("\u00fc")).toBe("\u00fc");
+        expect(normalizePlainText("q\u0307\u0323")).toBe("q\u0307\u0323");
         expect(normalizePlainText("\ufb01")).toBe("\ufb01");
+    });
+
+    it("leaves code points alone that are no characters", () => {
+        expect(normalizePlainText("a\uffffb\ufdd0c\u0000d")).toBe("a\uffffb\ufdd0c\u0000d");
     });
 
     it("replaces a surrogate without its partner and keeps a pair", () => {
@@ -130,13 +192,14 @@ describe("normalizePlainText", () => {
 });
 
 describe("samePlainText", () => {
-    it("holds for texts that differ only in line ends or Unicode form", () => {
+    it("holds for texts that differ only in their line ends", () => {
         expect(samePlainText("a\r\nb", "a\nb")).toBe(true);
-        expect(samePlainText("e\u0301", "\u00e9")).toBe(true);
+        expect(samePlainText("a\rb\r\n", "a\nb\n")).toBe(true);
     });
 
-    it("does not hold for texts that differ in anything else", () => {
+    it("does not hold for texts that differ in anything else, their Unicode form included", () => {
         expect(samePlainText("a\nb", "a\n b")).toBe(false);
         expect(samePlainText("a", "A")).toBe(false);
+        expect(samePlainText("e\u0301", "\u00e9")).toBe(false);
     });
 });

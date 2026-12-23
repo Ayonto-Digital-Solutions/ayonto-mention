@@ -12,16 +12,60 @@
  * Markdown stays readable. The full one escapes every ASCII punctuation mark,
  * which CommonMark guarantees to mean the mark itself. The light one is the
  * rule; the full one is what a line falls back to when the light one does not
- * give the text back.
+ * give the text back, and what all of a text is written in when its Markdown
+ * cannot be read back to check.
  */
-import { canonicalPlainText, toPlainText } from "./plainText";
+import { PUNCTUATION, startsWithCharacterReference } from "./markdownSyntax";
+import { canonicalPlainText, readMarkdown } from "./plainText";
+import type { PlainTextProjection } from "./plainText";
 
 /** How much is escaped: only what would be markup, or every punctuation mark. */
 export type EscapeStrength = "light" | "full";
 
-const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
-const PUNCTUATION = new RegExp("[\\p{S}\\p{P}]", "u");
-const ENTITY = /^&(?:#\d+|#x[a-f\d]+|\w+);/i;
+/** Every ASCII punctuation mark: the characters a backslash makes mean themselves. */
+export const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
+
+/** Plain text written as Markdown, and what reading that Markdown back gave. */
+export interface WrittenPlainText {
+    readonly markdown: string;
+    /**
+     * The projection of `markdown`, whose text is the plain text that was
+     * written. Null when the Markdown was not read back; it is then the fully
+     * escaped text, which means that text by the rules of CommonMark but was not
+     * checked against it. Null as well if it was read and came back as another
+     * text — which those rules exclude. `readBack` says which of the two it is.
+     */
+    readonly projection: PlainTextProjection | null;
+    /**
+     * True when the reader gave a projection for `markdown`. Without a
+     * projection here that is an error in the escaping: the text that was read
+     * is another one. False when the reader gave none — the text or its
+     * Markdown is longer than the limit, the Markdown nests too deep, the
+     * reader declined, or what it read has a plain text longer than the limit.
+     */
+    readonly readBack: boolean;
+}
+
+/**
+ * Reads Markdown back to check it. Null when it does not: the Markdown or its
+ * plain text is too long, it nests too deep, or the caller has no time left
+ * for it.
+ */
+export type MarkdownReader = (markdown: string) => PlainTextProjection | null;
+
+/**
+ * Reads back within the limits of the rules. Whatever goes wrong with that —
+ * the Markdown too long or nested too deep, or a defect nobody foresaw — the
+ * text is then written fully escaped. Nothing is lost by that, where an error
+ * would keep a text from being written at all.
+ */
+const readBack: MarkdownReader = (markdown) => {
+    try {
+        return readMarkdown(markdown).projection;
+    } catch {
+        return null;
+    }
+};
 
 /** True for a character that is part of a word, as Markdown's emphasis rules see it. */
 function isWordCharacter(char: string): boolean {
@@ -51,7 +95,8 @@ function needsEscape(line: string, index: number): boolean {
         case "=":
             return previous === "=" || next === "=";
         case "&":
-            return ENTITY.test(line.slice(index, index + 40));
+            // The parser reads no reference longer than this.
+            return startsWithCharacterReference(line.slice(index, index + 40));
         default:
             return false;
     }
@@ -130,31 +175,53 @@ export function escapePlainText(text: string, strength: EscapeStrength, startsLi
 }
 
 /**
- * Writes a whole plain text as Markdown without any formatting.
+ * Writes a whole plain text as Markdown without any formatting, and returns
+ * what reading it back gave.
  *
- * The result has the given text as its plain text — in its canonical form, so
- * with "\n" line ends and "‹" "›" for angle brackets. Lines are escaped lightly
- * where that is enough, and fully where it is not.
+ * The text is brought into its canonical form first — `canonicalPlainText` —
+ * and that is the plain text of the Markdown; the positions of the projection
+ * refer to it. Lines are escaped lightly where that is enough, and fully where
+ * it is not. `read` is what checks that; where it declines, every line is
+ * escaped fully, which needs no check to be right, and there is no projection.
+ * Without a reader of the caller's own, reading keeps to the limit of the
+ * rules: a text longer than that, or one whose Markdown is, has no projection.
+ *
+ * Nothing is thrown by the reading that is built in. A reader the caller hands
+ * in is called as it is.
  */
-export function plainTextToMarkdown(plainText: string): string {
+export function writePlainText(plainText: string, read: MarkdownReader = readBack): WrittenPlainText {
     const text = canonicalPlainText(plainText);
     const lines = text.split("\n");
     const light = lines.map((line) => escapePlainText(line, "light", true));
 
     const markdown = light.join("\n");
-    const projected = toPlainText(markdown);
-    if (projected === text) {
-        return markdown;
+    const projection = read(markdown);
+    if (projection?.text === text) {
+        return { markdown, projection, readBack: true };
     }
 
     const full = lines.map((line) => escapePlainText(line, "full", true));
-    const projectedLines = projected.split("\n");
+    const projectedLines = projection?.text.split("\n") ?? [];
     if (projectedLines.length === lines.length) {
         // Only the lines that came back different need the full strength.
         const mixed = lines.map((line, index) => (projectedLines[index] === line ? light[index] : full[index])).join("\n");
-        if (toPlainText(mixed) === text) {
-            return mixed;
+        const again = read(mixed);
+        if (again?.text === text) {
+            return { markdown: mixed, projection: again, readBack: true };
         }
     }
-    return full.join("\n");
+
+    const escaped = full.join("\n");
+    const last = read(escaped);
+    return { markdown: escaped, projection: last?.text === text ? last : null, readBack: last !== null };
+}
+
+/**
+ * Writes a whole plain text as Markdown without any formatting.
+ *
+ * The result has the given text as its plain text — in its canonical form, so
+ * with "\n" line ends and "‹" "›" for angle brackets.
+ */
+export function plainTextToMarkdown(plainText: string): string {
+    return writePlainText(plainText).markdown;
 }

@@ -6,21 +6,23 @@
  * decided by comparing hashes, on the client and on the server, so both sides
  * must hash the same bytes for the same text.
  *
- * Two things change a text on its way through Dataverse without changing what
- * it says: the line ends, which come back as "\r\n", and the Unicode form of a
- * character such as "é", which can be one code point or two. The text is
- * therefore normalized first:
+ * One thing changes a text on its way through Dataverse without changing what
+ * it says: the line ends, which come back as "\r\n". The text is therefore
+ * normalized first:
  *
  *   1. every line end ("\r\n" or a lone "\r") becomes "\n"
  *   2. a surrogate without its partner, which is no character, becomes U+FFFD
- *   3. the result is brought to Unicode normalization form C
  *
  * and the hash is SHA-256 over the UTF-8 bytes of that, written as 64 lower-case
  * hexadecimal digits.
  *
- * Step 2 comes before step 3 because not every platform normalizes a text that
- * is not valid Unicode: .NET refuses it. Doing it first gives every
- * implementation the same well-formed text to work on.
+ * The Unicode form of a character is left as it is, on purpose. "é" as one
+ * code point and as two are two texts here, with two hashes. Bringing them to
+ * one form would need the same Unicode tables on both sides, and a browser and
+ * the server's runtime do not have them: a character newer than the older of
+ * the two tables would be composed on one side and not on the other, and the
+ * hashes would differ for a text nobody changed. Nothing on the way through
+ * Dataverse changes the form either, so there is nothing to undo.
  *
  * The hash is written out here rather than taken from Web Crypto. That one is
  * asynchronous and missing where a page is not a secure context, and this is a
@@ -31,15 +33,12 @@
 
 const SURROGATES = /[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g;
 
-/** The text as it is hashed: "\n" line ends, well-formed, Unicode normalization form C. */
+/** The text as it is hashed: "\n" line ends and well-formed. Nothing else changes. */
 export function normalizePlainText(text: string): string {
-    return text
-        .replace(/\r\n?/g, "\n")
-        .replace(SURROGATES, (match) => (match.length === 2 ? match : "\ufffd"))
-        .normalize("NFC");
+    return text.replace(/\r\n?/g, "\n").replace(SURROGATES, (match) => (match.length === 2 ? match : "\ufffd"));
 }
 
-/** True when two texts say the same, whatever their line ends and Unicode form. */
+/** True when two texts are the same but for their line ends. */
 export function samePlainText(left: string, right: string): boolean {
     return normalizePlainText(left) === normalizePlainText(right);
 }

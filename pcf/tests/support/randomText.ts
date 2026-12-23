@@ -4,6 +4,15 @@
  */
 
 /** A small deterministic generator (mulberry32). Returns numbers in [0, 1). */
+/**
+ * The time a test may take that goes through thousands of documents, in
+ * milliseconds. Given to each of them by name, so that none is cut short by the
+ * few seconds a test has otherwise on a machine that is busy with other things.
+ * None of them waits for anything: where a clock has a say, it is one that
+ * stands still.
+ */
+export const LOOP_TIMEOUT_MS = 300_000;
+
 export function seededRandom(seed: number): () => number {
     let state = seed >>> 0;
     return () => {
@@ -51,6 +60,23 @@ const BLOCKS: readonly string[] = [
     "Tab\tmitte",
     "E-Mail user@example.com und www.example.com",
     "",
+    // What one block does inside another, and what stands where nobody expects it.
+    "- Einkauf\n\n  [x] Milch\n\n  zweiter Absatz",
+    "1. [ ] offen\n\n   [x] im zweiten Absatz",
+    "- # Titel im Punkt\n  [ ] darunter",
+    "- Liste\n  > | a | b |\n  > |---|---|\n  > | 1 | 2 |",
+    "- Punkt\n  > ```\n  > code im Zitat\n  > ```",
+    "> ```\n> code\n> ```",
+    "> | a | b |\n> |---|---|\n> | 1 | 2 |",
+    "> `code über\n> zwei Zeilen`",
+    "- [^3]: Note hinter dem Zeichen\n- zwei",
+    "- Punkt[^4]\n\n  [^4]: Note in der Liste",
+    "> Zitat[^5]\n>\n> [^5]: Note im Zitat",
+    "&#65;&#x42; &#13; &#10; &#0; &#xFFFE; &#x1F600; &nbsp; &copy; &#9;",
+    "![Bild][ref] und [leer]() und ![]()",
+    "R&D; Tom & Jerry &unbekannt; `&nbsp;` \\&amp;",
+    "Zeile\r\nmit Wagenrücklauf\rund ohne",
+    "Steuer\u0001zeichen\u000b und \ufffe und \uffff",
 ];
 
 /** Pieces an edit puts in: words, and everything that could be read as markup. */
@@ -84,6 +110,16 @@ const PIECES: readonly string[] = [
     "[1]",
     "───",
     "    ",
+    "\r\n",
+    "\r",
+    "&#13;",
+    "&nbsp;",
+    "&",
+    ";",
+    "[x] ",
+    "[ ] ",
+    "\u0001",
+    "[^1]: ",
 ];
 
 function pick(next: () => number, items: readonly string[]): string {

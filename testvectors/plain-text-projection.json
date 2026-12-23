@@ -57,6 +57,29 @@
       "plainText": "SEHR WICHTIG"
     },
     {
+      "name": "heading-1-capital-of-a-character-reference",
+      "rule": "heading",
+      "markdown": "# caf&#233;",
+      "plainText": "CAFÉ",
+      "segments": [
+        ["mark", 0, 0, 0, 2],
+        ["text", 0, 3, 2, 5],
+        ["mark", 3, 4, 5, 11]
+      ]
+    },
+    {
+      "name": "heading-1-eszett-of-a-character-reference",
+      "rule": "heading",
+      "markdown": "# stra&#223;e",
+      "plainText": "STRASSE",
+      "segments": [
+        ["mark", 0, 0, 0, 2],
+        ["text", 0, 4, 2, 6],
+        ["mark", 4, 6, 6, 12],
+        ["text", 6, 7, 12, 13]
+      ]
+    },
+    {
       "name": "heading-setext-1",
       "rule": "heading",
       "markdown": "Titel\n=====",
@@ -690,13 +713,13 @@
       "name": "entities",
       "rule": "text",
       "markdown": "AT&amp;T, &quot;Zitat&quot;, &#8364; und &#x20AC;, &nbsp;, &copy;",
-      "plainText": "AT&T, \"Zitat\", € und €, \u00a0, &copy;"
+      "plainText": "AT&T, \"Zitat\", € und €, \u00a0, ＆copy;"
     },
     {
       "name": "entity-names-every-object-has",
       "rule": "text",
       "markdown": "A &constructor; &toString; &__proto__; &hasOwnProperty; B",
-      "plainText": "A &constructor; &toString; &__proto__; &hasOwnProperty; B"
+      "plainText": "A ＆constructor; ＆toString; ＆__proto__; ＆hasOwnProperty; B"
     },
     {
       "name": "rule",
@@ -751,6 +774,210 @@
       "rule": "document",
       "markdown": "# Angebot\n\nGuten Tag,\n\nanbei das **Angebot** für:\n\n- Beratung\n- Umsetzung\n\n> [!NOTE]\n> Gültig bis Monatsende.\n\n| Posten | Preis |\n|---|---|\n| Beratung | 100 |\n\nDetails im [Portal](https://example.com)[^1].\n\n[^1]: Zugang auf Anfrage.\n",
       "plainText": "ANGEBOT\n\nGuten Tag,\n\nanbei das Angebot für:\n\n• Beratung\n• Umsetzung\n\nHinweis: Gültig bis Monatsende.\n\nPosten\tPreis\nBeratung\t100\n\nDetails im Portal (https://example.com)[1].\n\n[1] Zugang auf Anfrage."
+    },
+    {
+      "name": "task-in-second-paragraph",
+      "rule": "list",
+      "markdown": "- Einkauf\n\n  [x] Milch",
+      "plainText": "• Einkauf\n\n  ☑ Milch"
+    },
+    {
+      "name": "task-under-heading-in-item",
+      "rule": "list",
+      "markdown": "- # Titel\n  [ ] Punkt",
+      "plainText": "• TITEL\n  ☐ Punkt"
+    },
+    {
+      "name": "task-ordered-second-paragraph",
+      "rule": "list",
+      "markdown": "1. [x] a\n\n   [ ] b",
+      "plainText": "1. ☑ a\n\n   ☐ b"
+    },
+    {
+      "name": "task-box-on-the-line-below-the-marker",
+      "rule": "list",
+      "markdown": "-\n  [ ] a",
+      "plainText": "•\n  ☐ a"
+    },
+    {
+      "name": "entity-carriage-return-stays",
+      "rule": "text",
+      "markdown": "a&#13;b&#xD;c",
+      "plainText": "a＆#13;b＆#xD;c"
+    },
+    {
+      "name": "entity-line-feed-stays",
+      "rule": "text",
+      "markdown": "a&#10;b&#xA;c",
+      "plainText": "a＆#10;b＆#xA;c"
+    },
+    {
+      "name": "entity-control-characters-stay",
+      "rule": "text",
+      "markdown": "a&#1;b&#11;c&#xFFFE;d&#xFFFF;e",
+      "plainText": "a＆#1;b＆#11;c＆#xFFFE;d＆#xFFFF;e"
+    },
+    {
+      "name": "entity-zero-surrogate-beyond-unicode",
+      "rule": "text",
+      "markdown": "&#0; &#xD800; &#1114112;",
+      "plainText": "＆#0; ＆#xD800; ＆#1114112;"
+    },
+    {
+      "name": "entity-tab-and-space",
+      "rule": "text",
+      "markdown": "&#9;x &#32;y",
+      "plainText": "\tx  y"
+    },
+    {
+      "name": "entity-in-code",
+      "rule": "code",
+      "markdown": "`&nbsp;` und `&#65;`",
+      "plainText": "＆nbsp; und ＆#65;"
+    },
+    {
+      "name": "entity-in-code-block",
+      "rule": "code",
+      "markdown": "```\n&lt;b&gt;\n```",
+      "plainText": "    ＆lt;b＆gt;"
+    },
+    {
+      "name": "entity-escaped",
+      "rule": "text",
+      "markdown": "\\&nbsp;",
+      "plainText": "＆nbsp;"
+    },
+    {
+      "name": "entity-written-twice",
+      "rule": "text",
+      "markdown": "&amp;nbsp; &#38;lt; &amp;#65;",
+      "plainText": "＆nbsp; ＆lt; ＆#65;"
+    },
+    {
+      "name": "ampersand-alone-stays",
+      "rule": "text",
+      "markdown": "R&D; &; &#; &#x; Tom & Jerry, AT&T",
+      "plainText": "R＆D; &; &#; &#x; Tom & Jerry, AT&T"
+    },
+    {
+      "name": "control-characters",
+      "rule": "text",
+      "markdown": "a\u0001b\u000bc\u001fd\ufffee\uffff",
+      "plainText": "a\ufffdb\ufffdc\ufffdd\ufffde\ufffd"
+    },
+    {
+      "name": "no-break-spaces-kept",
+      "rule": "text",
+      "markdown": "a\u00a0b\u202fc&nbsp;d",
+      "plainText": "a\u00a0b\u202fc\u00a0d"
+    },
+    {
+      "name": "carriage-returns",
+      "rule": "text",
+      "markdown": "eins\r\nzwei\rdrei",
+      "plainText": "eins\nzwei\ndrei"
+    },
+    {
+      "name": "carriage-returns-in-blocks",
+      "rule": "document",
+      "markdown": "# Titel\r\n\r\n- a\r\n- b\r\n",
+      "plainText": "TITEL\n\n• a\n• b\n"
+    },
+    {
+      "name": "footnote-definition-behind-list-marker",
+      "rule": "footnote",
+      "markdown": "- [^1]: Note\n- zwei",
+      "plainText": "• \n• zwei\n[1] Note"
+    },
+    {
+      "name": "footnote-in-list",
+      "rule": "footnote",
+      "markdown": "- Punkt[^1]\n\n  [^1]: Note in der Liste",
+      "plainText": "• Punkt[1]\n\n[1] Note in der Liste"
+    },
+    {
+      "name": "footnote-in-quote",
+      "rule": "footnote",
+      "markdown": "> Zitat[^1]\n>\n> [^1]: Note im Zitat",
+      "plainText": "│ Zitat[1]\n│\n[1] Note im Zitat"
+    },
+    {
+      "name": "inline-code-across-quote-lines",
+      "rule": "quote",
+      "markdown": "> `a\n> b`",
+      "plainText": "│ a\n│ b"
+    },
+    {
+      "name": "image-reference",
+      "rule": "image",
+      "markdown": "![Logo][r]\n\n[r]: logo.png",
+      "plainText": "[Bild: Logo]\n\n[r]: logo.png"
+    },
+    {
+      "name": "link-empty-address",
+      "rule": "link",
+      "markdown": "[Text]()",
+      "plainText": "Text"
+    },
+    {
+      "name": "table-in-quote",
+      "rule": "table",
+      "markdown": "> | a | b |\n> |---|---|\n> | 1 | 2 |",
+      "plainText": "│ a\tb\n│ 1\t2"
+    },
+    {
+      "name": "table-in-quote-in-list",
+      "rule": "table",
+      "markdown": "- Liste\n  > | a | b |\n  > |---|---|\n  > | 1 | 2 |",
+      "plainText": "• Liste\n  │ a\tb\n  │ 1\t2"
+    },
+    {
+      "name": "code-in-quote-in-list",
+      "rule": "code",
+      "markdown": "- Punkt\n  > ```\n  > code\n  > ```",
+      "plainText": "• Punkt\n  │     code"
+    },
+    {
+      "name": "table-row-longer-than-header",
+      "rule": "table",
+      "markdown": "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| 4 |",
+      "plainText": "a\tb\n1\t2\t3\n4"
+    },
+    {
+      "name": "table-with-carriage-returns",
+      "rule": "table",
+      "markdown": "| a | b |\r\n|---|---|\r\n| 1 | 2 |",
+      "plainText": "a\tb\n1\t2"
+    },
+    {
+      "name": "hard-break-backslash-with-carriage-return",
+      "rule": "text",
+      "markdown": "eins\\\r\nzwei",
+      "plainText": "eins\nzwei"
+    },
+    {
+      "name": "code-empty-line-with-carriage-returns",
+      "rule": "code",
+      "markdown": "```\r\na\r\n\r\nb\r\n```",
+      "plainText": "    a\n\n    b"
+    },
+    {
+      "name": "code-in-quote-behind-list-marker",
+      "rule": "code",
+      "markdown": "- > ```\n  > code\n  > mehr\n  > ```",
+      "plainText": "• │     code\n  │     mehr"
+    },
+    {
+      "name": "code-in-list-inside-quote",
+      "rule": "code",
+      "markdown": "> - ```\n>   code\n>   ```",
+      "plainText": "│ •       code"
+    },
+    {
+      "name": "link-address-on-the-next-line",
+      "rule": "link",
+      "markdown": "[a](\nhttps://example.com) b",
+      "plainText": "a (https://example.com) b"
     }
   ]
 }

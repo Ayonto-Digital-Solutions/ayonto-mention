@@ -113,7 +113,7 @@
     {
       "name": "entity",
       "plainText": "AT&T und &amp; und &#65;",
-      "markdown": "AT&T und \\&amp; und \\&#65;"
+      "markdown": "AT&T und ＆amp; und ＆#65;"
     },
     {
       "name": "angle-brackets",
@@ -199,6 +199,11 @@
       "name": "hint-like",
       "plainText": "> [!NOTE]\n> Hinweis",
       "markdown": "› \\[!NOTE\\]\n› Hinweis"
+    },
+    {
+      "name": "characters-xml-does-not-allow",
+      "plainText": "a\u0001b\uffffc",
+      "markdown": "a\ufffdb\ufffdc"
     }
   ]
 }
