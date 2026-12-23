@@ -8,19 +8,15 @@ missing something. So the artifact itself is opened and read, and every claim
 made about it on the release page is checked here first.
 
 What this release is allowed to contain is deliberately narrow: the Ayonto
-Mention code component, the three tables and the two security roles of the tool
-table, and nothing else. No flows, no connection references, no environment
-variables.
+Mention code component, the three tables, the two security roles of the tool
+table and the plug-in that guards it, and nothing else. No flows, no connection
+references, no environment variables.
 
-The **plug-in assembly is the one component with a gate rather than a verdict.**
-The ingest exists in this repository, as a net48 assembly under `server/`, and the
-base solution is where it belongs — but a solution can only carry a plug-in
-assembly alongside the registration configuration that names it, and that
-configuration comes out of a real environment. So the expectation is written down
-here in full and switched off by `PLUGIN_ASSEMBLY_REQUIRED`: until it is on, a
-package carrying a plug-in assembly is refused and the refusal names the gate;
-once it is on, the package has to carry exactly this product's assembly and
-plug-in type and nothing else. See `server/README.md`.
+**One assembly, and one of its two types.** The assembly holds the plug-in of the
+tool table and the server-side ingest of mentions. The first is expected with the
+steps the data contract packages; without it a package is not released. The second
+is not registered yet, and `PLUGIN_ASSEMBLY_REQUIRED` says so: a package that
+registers its type is refused. See `server/README.md`.
 
 The **plug-in of the tool table** is a second, separate question, and it has no
 switch. Which assembly, which type and which steps guard `ayonto_text` is stated
@@ -78,6 +74,8 @@ from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
 
+from dotnet_assembly import NotAnAssembly, read_assembly
+
 SOLUTION_UNIQUE_NAME = "AyontoMention"
 PUBLISHER_UNIQUE_NAME = "Ayonto"
 PUBLISHER_PREFIX = "ayonto"
@@ -108,29 +106,20 @@ PLUGIN_ASSEMBLY_COMPONENT_TYPE = "91"
 #: An SDK message processing step. Declared by identifier, like a role.
 STEP_COMPONENT_TYPE = "92"
 
-#: Whether the package is expected to carry the server-side ingest assembly.
+#: Whether the package is expected to register the server-side ingest.
 #:
 #: **Off, and that is a statement about packaging rather than about the code.** The
-#: ingest is implemented and tested under `server/`; what is missing is the piece
-#: SolutionPackager needs in order to pack an assembly at all. Referencing the
-#: plug-in project from the solution project is the documented mechanism — `pac
-#: solution add-reference` writes it, and the solution targets then look for the
-#: assembly's registration configuration under `PluginAssemblies/` in the solution
-#: source. That configuration is an export artifact: it carries the PluginAssembly
-#: and PluginType identifiers a Dataverse environment assigned. Until the ingest has
-#: been registered in an environment and exported, there is nothing to pack, and
-#: hand-writing that XML is exactly the kind of invented table metadata this
-#: repository refuses to carry.
+#: ingest is implemented and tested under `server/`. Its code even is in the
+#: package, because it lives in the assembly of the plug-in that guards the tool
+#: table. What the package does not carry is its registration: the plug-in type
+#: named below and a step for it. A type nobody registered is run by nobody.
 #:
-#: Flip this to True in the same change that adds the registration configuration and
-#: the project reference.
-#:
-#: **Since the plug-in of the tool table lives in the same assembly, the flag alone
-#: no longer opens anything.** The expectation below was written for an assembly
-#: that is the ingest's alone. With the shared one it has to say something else:
-#: which types the one assembly declares. That is written together with the
-#: ingest's registration, and until then `check_plugin` refuses an open gate for
-#: every package that carries the guard.
+#: **The flag alone opens nothing.** The expectation below was written for an
+#: assembly that is the ingest's alone. With the shared one it has to say something
+#: else: which types the one assembly registers. That is written together with the
+#: ingest's registration (`tools/powerplatform/generate-plugin-registration.py`
+#: writes the one of the tool table), and until then `check_plugin` refuses an
+#: open gate for every package that carries the guard.
 PLUGIN_ASSEMBLY_REQUIRED = False
 
 #: The assembly and the plug-in type this product would ship, named so that the
@@ -511,6 +500,9 @@ TEXT_CONTRACT = Path(__file__).resolve().parents[2] / "powerplatform" / "contrac
 
 #: The steps without which the plug-in guards nothing: those of the first
 #: milestone. Steps of a later milestone may be in a package and need not be.
+#: A step the contract holds back (`packaged` is false) must not be in it,
+#: whatever its milestone: an environment that does not offer the message for
+#: the table refuses the whole import, and nobody has shown yet that it does.
 FIRST_MILESTONE = "M1"
 
 #: How a step says when it runs, as the contract calls it.
@@ -520,24 +512,87 @@ STEP_MODES = {"0": "synchronous", "1": "asynchronous"}
 #: message by identifier only, so this table is what turns a step back into
 #: "Create" or "Update".
 #:
-#: Each entry is read off published solution exports, never recalled: the same
-#: identifier stands for the same message in exports of unrelated environments
+#: Each entry is read off a source, never recalled. Create, Update, Delete and
+#: Retrieve come from published solution exports: the same identifier stands for
+#: the same message in exports of unrelated environments
 #: (`SdkMessageProcessingSteps/*.xml` in microsoft/Power-CAT-Tools and
 #: microsoft/Nonprofits for Create and Update; three and four further public
-#: exports for Delete and Retrieve). **Restore is not here.** No public export
-#: was found that registers a step on it, so its identifier has to come from the
-#: environment the plug-in is first registered in
-#: (`sdkmessages?$select=name,sdkmessageid&$filter=name eq 'Restore'`,
-#: `docs/ZIELUMGEBUNG-PRUEFLISTE.md`). Until it is added, a package with the step
-#: on Restore is refused for carrying a step on a message this file cannot name,
-#: and a package without it is refused for lacking the step: the roles stay
-#: unreleased either way, which is the safe direction.
+#: exports for Delete and Retrieve). No public export was found that registers a
+#: step on Restore. Its identifier was read from the table `sdkmessages` of three
+#: environments, 2026-12-23, and is the same in all three.
+#:
+#: With all five every step of the contract can be named, the held back one on
+#: Restore included. A step on any other message is refused, because this file has
+#: no name for it.
 SDK_MESSAGE_IDS = {
     "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
     "Delete": "a1bdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
 }
+
+#: What a packaged step consists of. A step is read like a role: what is not
+#: listed here is refused, because nobody has looked at what it does to the guard.
+#:
+#: The names are those of 125 steps in the published solution exports of 24
+#: repositories, looked at on 2026-12-23. `None` stands for a value that is
+#: compared further down or that changes nothing about when, where and as whom
+#: the step runs. Everything else has the values a guard may have:
+#:
+#: * `SupportedDeployment` is 0, the server. A step for the offline client alone
+#:   guards nothing.
+#: * `ImpersonatingUserIdName` is empty, which is how an export writes "in the
+#:   context of the calling user". With a name in it every check of rights would
+#:   be made for somebody else.
+#: * `EventHandlerTypeCode` is 4602, a plug-in type and no service endpoint.
+#: * `SdkMessageProcessingStepImages` is empty: the contract asks for no image.
+#:
+#: Left out on purpose, and so refused: `Configuration`, which the plug-in does
+#: not read; `ImpersonatingUserId`; `PluginTypeExportKey`, which came in place of
+#: the handler's name in the four steps that had it; and any element for the
+#: state. No export carried a state, so a package cannot say that a step is
+#: switched off, and an element that claims to is one nobody has seen. Whether
+#: the steps are active after the import is for `docs/ZIELUMGEBUNG-PRUEFLISTE.md`.
+STEP_ATTRIBUTES = frozenset({"Name", "SdkMessageProcessingStepId"})
+STEP_CHILDREN: dict[str, frozenset[str] | None] = {
+    "SdkMessageId": None,
+    "PluginTypeName": None,
+    "PluginTypeId": None,
+    "PrimaryEntity": None,
+    "FilteringAttributes": None,
+    "Mode": None,
+    "Stage": None,
+    "SupportedDeployment": frozenset({"0"}),
+    "ImpersonatingUserIdName": frozenset({""}),
+    "EventHandlerTypeCode": frozenset({"4602"}),
+    "SdkMessageProcessingStepImages": frozenset({""}),
+    "Description": None,
+    "IntroducedVersion": None,
+    "Rank": None,
+    "AsyncAutoDelete": frozenset({"0", "1"}),
+    "InvocationSource": None,
+    "IsCustomizable": frozenset({"0", "1"}),
+    "IsHidden": frozenset({"0", "1"}),
+}
+#: Without one of these a step does not say what it guards.
+STEP_NEEDS = frozenset(
+    {"SdkMessageId", "PluginTypeName", "PrimaryEntity", "Mode", "Stage", "SupportedDeployment", "InvocationSource"}
+)
+#: By stage, as every export that was looked at has it for these stages and for a
+#: step that answers a retrieve. The generator writes the same and the source
+#: checker expects the same; a test holds the three together.
+INVOCATION_SOURCES = {10: "0", 20: "1", 40: "0"}
+
+#: The one step a package may lack on purpose, by its name in the contract.
+#:
+#: Whether an environment offers the message `Restore` for the table while the
+#: solution that brings the table is imported is not documented, and if it does
+#: not, the whole import fails. So the contract holds this step back, with
+#: `packaged: false`, and every run says that it is missing. No other step has
+#: such a reason: the same mark on one of them would take a guard out of the
+#: package, and one word in a file is not enough for that.
+MAY_BE_HELD_BACK = frozenset({"restoreBlock"})
 
 #: Why a package with the roles needs the plug-in.
 #:
@@ -1197,6 +1252,12 @@ def read_text_contract() -> dict:
         raise PackageError(f"the data contract {TEXT_CONTRACT} cannot be read: {error}") from error
 
 
+def registered_name(contract: dict) -> str:
+    """The full name the contract has the assembly registered under."""
+    plugin = contract["plugin"]
+    return f"{plugin['assembly']}, Version={plugin['version']}, Culture=neutral, PublicKeyToken={plugin['publicKeyToken']}"
+
+
 def assembly_of(full_name: str) -> str:
     """`Name` out of `Name, Version=..., Culture=..., PublicKeyToken=...`."""
     return full_name.split(",")[0].strip()
@@ -1208,8 +1269,58 @@ def handler_of(qualified: str) -> tuple[str, str]:
     return parts[0], parts[1] if len(parts) > 1 else ""
 
 
+def is_packaged(step: dict) -> bool:
+    """Whether the contract lets the package carry this step. It does unless it says `packaged: false`."""
+    packaged = step.get("packaged", True)
+    if not isinstance(packaged, bool):
+        raise ValueError(f"packaged is {packaged!r}, expected true or false")
+    if not packaged and step["name"] not in MAY_BE_HELD_BACK:
+        raise ValueError(
+            f"the step {step['name']} is held back, and a package may lack only {sorted(MAY_BE_HELD_BACK)}"
+        )
+    return packaged
+
+
 def step_words(step: dict) -> str:
     return f"{step['name']} ({step['message']}, stage {step['stage']}, {step['mode']})"
+
+
+def held_back_on_purpose(contract: dict | None = None) -> str | None:
+    """What a package lacks because the contract says so, in words, or None when it lacks nothing.
+
+    Asked after the package was read, so the contract has been found in order.
+    """
+    contract = read_text_contract() if contract is None else contract
+    steps = [step_words(step) for step in contract["steps"] if not is_packaged(step)]
+    if not steps:
+        return None
+    return (
+        f"held back on purpose and not in the package: the step {', '.join(steps)}. Until it ships, whoever may "
+        "restore rows in an environment can bring back deleted rows of the tool table (powerplatform/README.md)"
+    )
+
+
+def unread_in_step(step: ElementTree.Element) -> str | None:
+    """What a packaged step carries, or lacks, that the reader below would pass over."""
+    if set(step.attrib) != STEP_ATTRIBUTES:
+        return f"carries the attributes {sorted(step.attrib)}, expected {sorted(STEP_ATTRIBUTES)}"
+    tags = [child.tag for child in step]
+    stray = sorted(set(tags) - set(STEP_CHILDREN))
+    if stray:
+        return f"carries {stray}, which is no part of a step of this solution"
+    twice = sorted({tag for tag in tags if tags.count(tag) > 1})
+    if twice:
+        return f"carries {twice} more than once, and only the first would be read"
+    lacking = sorted(STEP_NEEDS - set(tags))
+    if lacking:
+        return f"does not carry {lacking}"
+    for child in step:
+        if child.attrib or len(child) > 0:
+            return f"carries something inside <{child.tag}>, where only a value is read"
+        allowed, value = STEP_CHILDREN[child.tag], (child.text or "").strip()
+        if allowed is not None and value not in allowed:
+            return f"has {value!r} as its {child.tag}, expected {' or '.join(map(repr, sorted(allowed)))}"
+    return None
 
 
 def read_text_plugin(
@@ -1217,7 +1328,6 @@ def read_text_plugin(
     solution_xml: bytes,
     customizations_xml: bytes,
     contract: dict | None = None,
-    message_ids: dict[str, str] | None = None,
 ) -> TextPlugin:
     """Reads whether the package carries the plug-in the data contract names for `ayonto_text`.
 
@@ -1233,21 +1343,25 @@ def read_text_plugin(
     `<SdkMessageProcessingStep>` naming its handler in `<PluginTypeName>`, the
     table in `<PrimaryEntity>` and the message in `<SdkMessageId>`, and in the
     manifest a root component of type 91 for the assembly and one of type 92 for
-    every step. No package of this product has carried a plug-in yet, so the
-    first one that does is the proof of this reader, not the other way round.
+    every step. The packages this repository builds have that shape too: the
+    registration is generated in it and the packer merges it as it is.
+
+    What the registration says is all that is read here. Whether the file it
+    names is that assembly is for `check_text_assembly`.
     """
     contract = read_text_contract() if contract is None else contract
-    message_ids = SDK_MESSAGE_IDS if message_ids is None else message_ids
     try:
         assembly_name = contract["plugin"]["assembly"]
         type_name = contract["plugin"]["type"]
+        registered = registered_name(contract)
         table = contract["table"]["logicalName"]
         wanted = {
             (step["message"], int(step["stage"]), step["mode"]): step
             for step in contract["steps"]
             if step["table"] == table
         }
-        first = [key for key, step in wanted.items() if step["availableFrom"] == FIRST_MILESTONE]
+        held_back = {key for key, step in wanted.items() if not is_packaged(step)}
+        first = [key for key, step in wanted.items() if step["availableFrom"] == FIRST_MILESTONE and key not in held_back]
         # Here and not where a message needs them: a step without its name is a
         # mistake of the contract, and is said as one.
         words = {key: step_words(step) for key, step in wanted.items()}
@@ -1305,6 +1419,11 @@ def read_text_plugin(
         raise wrong(
             f"the assembly is not signed — its full name is {full_name!r}, without a public key token"
         )
+    if full_name != registered:
+        raise wrong(
+            f"the assembly is registered as {full_name!r}, expected {registered!r} — under another "
+            "version or token it is another assembly, and an update leaves the old one beside it"
+        )
     file_name = (assembly.findtext("FileName") or "").strip().lstrip("/")
     lowered = file_name.lower()
     if not lowered.startswith("pluginassemblies/") or not lowered.endswith(".dll") or file_name not in names:
@@ -1316,14 +1435,32 @@ def read_text_plugin(
             "one type handles every step, and a type nobody named is a handler nobody reviewed"
         )
 
-    by_identifier = {identifier.lower(): message for message, identifier in message_ids.items()}
+    type_id = next(assembly.iter("PluginType")).get("PluginTypeId", "").strip("{}").lower()
+
+    by_identifier = {identifier.lower(): message for message, identifier in SDK_MESSAGE_IDS.items()}
     components = {(PLUGIN_ASSEMBLY_COMPONENT_TYPE, full_name)}
     found: set[tuple[str, int, str]] = set()
     for step in steps:
         called = step.get("Name") or "without a name"
-        handler = handler_of(step.findtext("PluginTypeName") or "")[0]
+        unread = unread_in_step(step)
+        if unread:
+            raise wrong(f"the step {called!r} {unread}")
+        qualified = step.findtext("PluginTypeName") or ""
+        handler = handler_of(qualified)[0]
         if handler != type_name:
             raise wrong(f"the step {called!r} is handled by {handler!r}, expected {type_name!r}")
+        # Name, version, culture and token: another build of the assembly under
+        # the same name is another handler.
+        if [part.strip() for part in qualified.split(",")[1:]] != [part.strip() for part in full_name.split(",")]:
+            raise wrong(
+                f"the step {called!r} names its handler as {qualified!r}, and the package carries {full_name!r}"
+            )
+        handler_id = step.findtext("PluginTypeId")
+        if handler_id is not None and handler_id.strip().strip("{}").lower() != type_id:
+            raise wrong(
+                f"the step {called!r} names {type_name!r} and points to the type {handler_id!r}, "
+                f"which is not the one the assembly declares ({type_id!r})"
+            )
         identifier = step.get("SdkMessageProcessingStepId", "").strip("{}").lower()
         if not identifier:
             raise wrong(f"the step {called!r} has no identifier")
@@ -1335,7 +1472,7 @@ def read_text_plugin(
         if message is None:
             raise wrong(
                 f"the step {called!r} is registered on the message {message_id!r}, which this file "
-                f"has no name for. It knows {sorted(message_ids)}. An identifier is added to "
+                f"has no name for. It knows {sorted(SDK_MESSAGE_IDS)}. An identifier is added to "
                 "SDK_MESSAGE_IDS from the environment the step was registered in, never guessed"
             )
         try:
@@ -1347,8 +1484,17 @@ def read_text_plugin(
             raise wrong(
                 f"the step {called!r} ({key[0]}, stage {key[1]}, {key[2]}) is no step of the data contract"
             )
+        if key in held_back:
+            raise wrong(
+                f"the step {words[key]} is in the package, and the contract holds it back (packaged is false). "
+                "Where the environment does not offer the message for the table, the whole import fails. "
+                "It is packed once the contract says so"
+            )
         if key in found:
             raise wrong(f"the step {words[key]} is in the package twice")
+        source, expected = (step.findtext("InvocationSource") or "").strip(), INVOCATION_SOURCES.get(stage)
+        if source != expected:
+            raise wrong(f"the step {called!r} has {source!r} as its InvocationSource, expected {expected!r} in stage {stage}")
         filtered = (step.findtext("FilteringAttributes") or "").strip()
         if filtered:
             raise wrong(
@@ -1366,6 +1512,30 @@ def read_text_plugin(
         raise wrong(f"solution.xml declares no root component for {undeclared}")
 
     return TextPlugin(frozenset({file_name}), frozenset(components), ())
+
+
+def check_text_assembly(content: bytes, contract: dict | None = None) -> None:
+    """Whether the file in the package is the assembly the registration names.
+
+    The registration is generated from the contract, the assembly comes out of a
+    build, and an import takes both as they are. An assembly under another name is
+    refused by Dataverse. One without the type is not a guard but an error on
+    every write.
+    """
+    contract = read_text_contract() if contract is None else contract
+    registered, type_name = registered_name(contract), contract["plugin"]["type"]
+    try:
+        assembly = read_assembly(content)
+    except NotAnAssembly as error:
+        raise PackageError(f"the assembly file of the plug-in is no .NET assembly: {error}") from error
+    if assembly.full_name != registered:
+        raise PackageError(
+            f"the assembly file of the plug-in is {assembly.full_name!r}, and the package registers {registered!r}"
+        )
+    if type_name not in assembly.types:
+        raise PackageError(
+            f"the assembly file of the plug-in has no type {type_name!r}, and every step is registered on it"
+        )
 
 
 def check_text_guard(customizations_xml: bytes, published: bool, missing: tuple[str, ...]) -> str | None:
@@ -1413,9 +1583,8 @@ def check_plugin(
     the manifest check can both be told the answer rather than each guessing at it.
 
     While the gate is closed the answer is "none of it", and the refusal says why
-    rather than only that: an assembly reaching a package before its registration
-    configuration exists means the solution source grew hand-written PluginAssembly
-    XML, which is the failure mode worth naming.
+    rather than only that: the ingest has no registration in this solution, so
+    whatever of it reaches a package came there without anybody deciding it.
 
     Once the gate is open the question becomes *which* assembly. A plug-in assembly
     is code that runs with the privileges of whoever registered it, so a package
@@ -1469,12 +1638,10 @@ def check_plugin(
         if plugin_paths or declared_assemblies or plugin_roots or other_steps:
             raise PackageError(
                 "the package carries plug-in content that is not the tool table's, and this "
-                f"release is not supposed to: the ingest assembly {PLUGIN_ASSEMBLY_NAME!r} can only be packed "
-                "alongside a registration configuration exported from a real "
-                "environment, and PLUGIN_ASSEMBLY_REQUIRED is still False. If the "
-                "registration now exists, that flag and the solution project's "
-                "reference are the deliberate change — not a package that grew an "
-                "assembly on its own"
+                f"release is not supposed to: the ingest {PLUGIN_TYPE_NAME!r} is not registered by "
+                "this solution, and PLUGIN_ASSEMBLY_REQUIRED is still False. Registering it is "
+                "a deliberate change that says here which types and steps the package then "
+                "carries — not a package that grew them on its own"
             )
         return text.paths, text.components
 
@@ -1633,13 +1800,8 @@ def check_package(
     control_version: str,
     managed: bool,
     published: bool | None = None,
-    message_ids: dict[str, str] | None = None,
 ) -> str | None:
-    """Checks one package. Answers with a warning to print, if there is one.
-
-    `message_ids` stands in for `SDK_MESSAGE_IDS` where a test builds a package
-    with a step on a message that table does not name yet.
-    """
+    """Checks one package. Answers with a warning to print, if there is one."""
     if published is None:
         published = is_published_build()
     try:
@@ -1686,10 +1848,12 @@ def check_package(
 
             solution_xml = package.read("solution.xml")
             customizations_xml = package.read("customizations.xml")
-            guard = read_text_plugin(names, solution_xml, customizations_xml, message_ids=message_ids)
+            guard = read_text_plugin(names, solution_xml, customizations_xml)
             plugin_paths, plugin_components = check_plugin(
                 names, solution_xml, customizations_xml, text=guard
             )
+            for path_of_assembly in guard.paths:
+                check_text_assembly(package.read(path_of_assembly))
 
             # The plug-in's own files cannot be named exactly: SolutionPackager puts
             # them under a folder carrying the assembly's identifier. They are
@@ -1743,8 +1907,9 @@ def describe(contract: dict | None = None) -> str:
         guarded = contract["table"]["logicalName"]
         assembly = contract["plugin"]["assembly"]
         steps = [step for step in contract["steps"] if step["table"] == guarded and step["availableFrom"] == FIRST_MILESTONE]
-        step_lines = [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps]
-    except (KeyError, TypeError) as error:
+        step_lines = [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps if is_packaged(step)]
+        held_back = [step["message"] for step in steps if not is_packaged(step)]
+    except (KeyError, TypeError, ValueError) as error:
         raise PackageError(
             f"the data contract does not say which plug-in guards the tool table: {error!r}"
         ) from error
@@ -1769,6 +1934,12 @@ def describe(contract: dict | None = None) -> str:
         "",
     ]
     lines += step_lines
+    if held_back:
+        lines += [
+            "",
+            f"Not guarded yet: {', '.join(held_back)}. The step is part of the design and of the assembly, and "
+            "this package does not register it. `powerplatform/README.md` says what that leaves open.",
+        ]
     lines += [
         "",
         "The server-side ingest of mentions is part of this package."
@@ -1779,26 +1950,57 @@ def describe(contract: dict | None = None) -> str:
     return "\n".join(lines)
 
 
-def tell_the_workflow(package: str, warning: str | None, environment=None) -> None:
+def tell_the_workflow(package: str, warning: str | None, environment=None, held_back: str | None = None) -> None:
     """Says on the run's summary page, and to later steps, that a package is not for release.
 
     A warning in a log is read by whoever opens the log. The summary is on the
     run's front page, and the output lets the workflow mark the artifact by name.
     Both are files GitHub names in the environment; outside a workflow nothing
-    is written. Nothing is written for a package without a warning either, so
-    that one package of a run cannot take back what another one said.
+    is written. The output is written for a package with a warning only, so that
+    one package of a run cannot take back what another one said.
+
+    `held_back` is what the package lacks on purpose. It goes on the page too and
+    is no reason against a release: it has to be known, not to be decided again.
+
+    The summary is Markdown and no command to the runner. What is said is made
+    one line all the same: it quotes the package, and a line break in it would
+    end the box and start a paragraph, a heading or a table of its own.
     """
-    if not warning:
-        return
     environment = os.environ if environment is None else environment
     output = environment.get("GITHUB_OUTPUT")
-    if output:
+    if output and warning:
         with open(output, "a", encoding="utf-8") as handle:
             handle.write("text-guard=missing\n")
     summary = environment.get("GITHUB_STEP_SUMMARY")
-    if summary:
+    if summary and (warning or held_back):
         with open(summary, "a", encoding="utf-8") as handle:
-            handle.write(f"> [!WARNING]\n> **Not for release.** `{package}`: {warning}\n\n")
+            if warning:
+                handle.write(f"> [!WARNING]\n> **Not for release.** `{one_line(package)}`: {one_line(warning)}\n\n")
+            if held_back:
+                handle.write(f"> [!NOTE]\n> `{one_line(package)}`: {one_line(held_back)}\n\n")
+
+
+def one_line(text: object) -> str:
+    """What is said, without its line breaks.
+
+    A line of a log that begins with `::` is a command to the runner. A refusal
+    quotes names out of the package, and a name with a line break in it would
+    otherwise start a line of its own and could say `::warning::` there, or
+    anything else. So every line this script says about a package is made one
+    line first. What `--describe` prints is a page, and it comes from this file
+    and the contract alone.
+    """
+    return " ".join(str(text).split())
+
+
+def command_line(text: object) -> str:
+    """One line that is a command to the runner, with its percent signs written out.
+
+    The runner turns `%0A` in the text of a command back into a line break, so a
+    name that carries those three characters would come out as two lines after
+    all. `%25` is how a percent sign is written there.
+    """
+    return one_line(text).replace("%", "%25")
 
 
 def main() -> int:
@@ -1822,7 +2024,7 @@ def main() -> int:
         except PackageError as error:
             # To stderr. The workflow sends what this prints into the notes of
             # the release, and an error line in a notes file is read by nobody.
-            print(f"::error::the release page cannot be written: {error}", file=sys.stderr)
+            print(command_line(f"::error::the release page cannot be written: {error}"), file=sys.stderr)
             return 1
         return 0
     if not arguments.package or not arguments.version or not arguments.control_version:
@@ -1837,18 +2039,23 @@ def main() -> int:
             arguments.control_version,
             managed=arguments.managed,
         )
+        held_back = held_back_on_purpose()
     except (PackageError, OSError) as error:
-        print(f"::error::{arguments.package}: {error}")
+        print(command_line(f"::error::{arguments.package}: {error}"))
         return 1
 
     if warning:
-        print(f"::warning::{arguments.package}: {warning}")
-    tell_the_workflow(arguments.package, warning)
+        print(command_line(f"::warning::{arguments.package}: {warning}"))
+    if held_back:
+        print(command_line(f"::notice::{arguments.package}: {held_back}"))
+    tell_the_workflow(arguments.package, warning, held_back=held_back)
 
     state_word = "managed" if arguments.managed else "unmanaged"
     print(
-        f"{arguments.package}: {SOLUTION_UNIQUE_NAME} {arguments.version} "
-        f"({state_word}), control {CONTROL_SCHEMA_NAME} {arguments.control_version}"
+        one_line(
+            f"{arguments.package}: {SOLUTION_UNIQUE_NAME} {arguments.version} "
+            f"({state_word}), control {CONTROL_SCHEMA_NAME} {arguments.control_version}"
+        )
     )
     return 0
 
@@ -1862,9 +2069,8 @@ def unforeseen(error: BaseException) -> str:
     """
     frames = traceback.extract_tb(error.__traceback__)
     where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
-    said = " ".join(str(error).split())
-    return (
-        f"::error::check-release-package: stopped on something it did not foresee, {type(error).__name__}: {said} "
+    return command_line(
+        f"::error::check-release-package: stopped on something it did not foresee, {type(error).__name__}: {error} "
         f"(raised at {where}). Nothing was accepted. That is a defect of this script, not a verdict on the package"
     )
 

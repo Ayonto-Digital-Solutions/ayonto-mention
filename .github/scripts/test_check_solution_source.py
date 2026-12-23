@@ -482,6 +482,105 @@ def entity_xml(
     )
 
 
+FULL_NAME = "Ayonto.Mention.Ingest, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0e66244ba4f12435"
+HANDLER = "Ayonto.Mention.Ingest.TextRequestPlugin"
+#: Identifiers of these fixtures only. The committed ones are pinned in the
+#: generator and in its test; the checker takes any, as long as they fit together.
+ASSEMBLY_ID = "0a1b2c3d-0000-4000-8000-00000000000a"
+TYPE_ID = "0a1b2c3d-0000-4000-8000-00000000000b"
+ASSEMBLY_FOLDER = f"AyontoMentionIngest-{ASSEMBLY_ID.upper()}"
+#: Message, stage and invocation source of every step the package carries, and
+#: the one it does not. Written out: this is what the checker is held against.
+STEPS = {
+    "guard": ("9ebdbb1b-ea3e-db11-86a7-000a3a5473e8", "10", "0"),
+    "processing": ("9ebdbb1b-ea3e-db11-86a7-000a3a5473e8", "20", "1"),
+    "writeProtection": ("20bebb1b-ea3e-db11-86a7-000a3a5473e8", "10", "0"),
+    "deleteProtection": ("a1bdbb1b-ea3e-db11-86a7-000a3a5473e8", "10", "0"),
+    "result": ("f2bdbb1b-ea3e-db11-86a7-000a3a5473e8", "40", "0"),
+}
+HELD_BACK = ("47d627c8-a324-400e-a59f-d25877550f06", "10", "0")
+
+
+class PluginSource:
+    """The registration of the plug-in as files. Every attribute is one thing a test changes before it is written."""
+
+    def __init__(self) -> None:
+        self.attributes = {"FullName": FULL_NAME, "PluginAssemblyId": ASSEMBLY_ID, "CustomizationLevel": "1"}
+        self.values = {
+            "IsolationMode": "2",
+            "SourceType": "0",
+            "IntroducedVersion": "1.0",
+            "FileName": f"/PluginAssemblies/{ASSEMBLY_FOLDER}/Ayonto.Mention.Ingest.dll",
+        }
+        self.types = [{"AssemblyQualifiedName": f"{HANDLER}, {FULL_NAME}", "PluginTypeId": TYPE_ID, "Name": HANDLER}]
+        self.inside_type = "<FriendlyName>a name nobody reads</FriendlyName>"
+        #: Put behind the types, inside the assembly.
+        self.further = ""
+        self.place = f"{ASSEMBLY_FOLDER}/Ayonto.Mention.Ingest.dll.data.xml"
+        self.steps = {name: self.step(number, *values) for number, (name, values) in enumerate(STEPS.items(), start=1)}
+        #: Further files below src, by path.
+        self.files: dict[str, str] = {}
+        #: The root components of the plug-in; None declares what is written.
+        self.roots: list[str] | None = None
+
+    @staticmethod
+    def step(number: int, message: str, stage: str, invocation_source: str) -> dict:
+        return {
+            "id": f"5e9a0000-0000-4000-8000-{number:012d}",
+            "attributes": {},
+            "values": {
+                "SdkMessageId": message,
+                "PluginTypeName": f"{HANDLER}, {FULL_NAME}",
+                "PluginTypeId": TYPE_ID,
+                "PrimaryEntity": "ayonto_text",
+                "AsyncAutoDelete": "0",
+                "FilteringAttributes": "",
+                "InvocationSource": invocation_source,
+                "Mode": "0",
+                "Rank": "1",
+                "EventHandlerTypeCode": "4602",
+                "Stage": stage,
+                "IsCustomizable": "1",
+                "IsHidden": "0",
+                "SupportedDeployment": "0",
+                "IntroducedVersion": "1.0",
+                "SdkMessageProcessingStepImages": "",
+            },
+            "further": "",
+        }
+
+    @staticmethod
+    def elements(values: dict[str, str]) -> str:
+        return "".join(f"  <{name}>{value}</{name}>\n" for name, value in values.items())
+
+    @staticmethod
+    def attribute_list(attributes: dict[str, str]) -> str:
+        return "".join(f' {name}="{value}"' for name, value in attributes.items())
+
+    def components(self) -> list[str]:
+        if self.roots is not None:
+            return self.roots
+        return [f'<RootComponent type="91" id="{{{ASSEMBLY_ID}}}" schemaName="{FULL_NAME}" behavior="0" />'] + [
+            f'<RootComponent type="92" id="{{{step["id"]}}}" behavior="0" />' for step in self.steps.values()
+        ]
+
+    def write(self, src: Path) -> None:
+        types = "".join(f"<PluginType{self.attribute_list(kind)}>{self.inside_type}</PluginType>" for kind in self.types)
+        files = {
+            f"PluginAssemblies/{self.place}": f"<PluginAssembly{self.attribute_list(self.attributes)}>\n"
+            f"{self.elements(self.values)}  <PluginTypes>{types}</PluginTypes>{self.further}\n</PluginAssembly>\n"
+        }
+        for step in self.steps.values():
+            attributes = {"Name": "a step", "SdkMessageProcessingStepId": f"{{{step['id']}}}", **step["attributes"]}
+            files[f"SdkMessageProcessingSteps/{step.get('file', '{' + step['id'] + '}.xml')}"] = (
+                f"<SdkMessageProcessingStep{self.attribute_list(attributes)}>\n"
+                f"{self.elements(step['values'])}{step['further']}</SdkMessageProcessingStep>\n"
+            )
+        for name, text in {**files, **self.files}.items():
+            (src / name).parent.mkdir(parents=True, exist_ok=True)
+            (src / name).write_text(text, encoding="utf-8")
+
+
 def build_source(
     root: Path,
     *,
@@ -512,6 +611,9 @@ def build_source(
     # The identifiers Solution.xml declares as roles; by default those of `roles`.
     role_components: list[str] | None = None,
     customization_roles: str = "  <Roles />\n",
+    customization_plugin: str = "  <SolutionPluginAssemblies />\n  <SdkMessageProcessingSteps />\n",
+    # The registration of the plug-in; by default the one the contract asks for.
+    plugin: PluginSource | None = None,
 ) -> Path:
     """Writes a minimal solution source and answers with its root."""
     src = root / "src"
@@ -586,7 +688,9 @@ def build_source(
             f'        <RootComponent type="20" id="{{{identifier}}}" behavior="0" />'
             for identifier in declared_roles
         ]
+        + [f"        {component}" for component in (plugin or PluginSource()).components()]
     )
+    (plugin or PluginSource()).write(src)
     (src / "Other" / "Solution.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         "<ImportExportXml>\n"
@@ -624,11 +728,19 @@ def build_source(
         "  <Entities />\n"
         f"{customization_roles}"
         "  <Workflows />\n"
-        "  <SolutionPluginAssemblies />\n"
+        f"{customization_plugin}"
         "</ImportExportXml>\n",
         encoding="utf-8",
     )
     return root
+
+
+def load_checker():
+    """The checker as a module, for what a finished source cannot show it."""
+    specification = importlib.util.spec_from_file_location("check_solution_source", CHECKER)
+    checker = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(checker)
+    return checker
 
 
 def run(source: Path) -> tuple[int, str]:
@@ -855,11 +967,13 @@ class SourceCheckerTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("ayonto_Something", said)
 
-    def test_rejects_anything_beside_entity_xml_in_a_generated_table(self) -> None:
+    def test_rejects_anything_beside_entity_xml_in_the_folder_of_a_table(self) -> None:
         # A form put beside the table by hand. Well-formed, so nothing else
         # refuses it: the generator does not clear it away, the drift check sees
-        # only what a run changed, and the package checker reads no forms.
-        for folder in ("ayonto_Text", "ayonto_MentionEvent"):
+        # only what a run changed, and the package checker reads no forms. The
+        # legacy table is no exception: a form that travels in its folder is
+        # packed like any other, and no script reads it either.
+        for folder in ("ayonto_Text", "ayonto_MentionEvent", "ayonto_Mention"):
             with self.subTest(folder):
                 source = build_source(self.root / folder)
                 forms = source / "src" / "Entities" / folder / "FormXml"
@@ -880,10 +994,111 @@ class SourceCheckerTests(unittest.TestCase):
 
     def test_accepts_what_a_file_manager_leaves_in_a_table_folder(self) -> None:
         source = build_source(self.root)
-        (source / "src" / "Entities" / "ayonto_Text" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+        for folder in ("ayonto_Text", "ayonto_MentionEvent", "ayonto_Mention"):
+            (source / "src" / "Entities" / folder / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
 
         code, said = run(source)
         self.assertEqual(code, 0, said)
+
+    def test_a_name_that_begins_with_a_dot_is_no_exception(self) -> None:
+        # Only the one name a file manager leaves is passed over. A folder
+        # `.forms` is packed like any other, and so is a file `.Entity.xml.swp`.
+        for folder in ("ayonto_Text", "ayonto_MentionEvent", "ayonto_Mention"):
+            for name, is_folder in ((".forms", True), (".DS_Store2", False), (".ds_store", False), (".Entity.xml.swp", False)):
+                with self.subTest(folder=folder, name=name):
+                    source = build_source(self.root / folder / name.strip("."))
+                    entry = source / "src" / "Entities" / folder / name
+                    if is_folder:
+                        entry.mkdir()
+                        (entry / "main.xml").write_text("<forms />", encoding="utf-8")
+                    else:
+                        entry.write_text("<Entity />", encoding="utf-8")
+
+                    code, said = run(source)
+                    self.assertEqual(code, 1, said)
+                    self.assertIn(f"Entities/{folder} holds [{name!r}] beside Entity.xml", said)
+
+    def test_only_an_ordinary_file_is_what_a_file_manager_leaves(self) -> None:
+        # A folder of that name is packed like any other, and a link leads
+        # wherever it likes. Both are counted, in every table folder and beside the roles.
+        elsewhere = self.root / "elsewhere.xml"
+        elsewhere.write_text("<forms />", encoding="utf-8")
+
+        def a_folder(entry: Path) -> None:
+            entry.mkdir()
+            (entry / "main.xml").write_text("<forms />", encoding="utf-8")
+
+        for kind, plant in (
+            ("folder", a_folder),
+            ("link to a file", lambda entry: entry.symlink_to(elsewhere)),
+            ("link to a folder", lambda entry: entry.symlink_to(self.root, target_is_directory=True)),
+            ("link to nothing", lambda entry: entry.symlink_to(self.root / "nowhere")),
+        ):
+            for folder, words in (
+                ("Entities/ayonto_Text", "Entities/ayonto_Text holds ['.DS_Store'] beside Entity.xml"),
+                ("Entities/ayonto_MentionEvent", "Entities/ayonto_MentionEvent holds ['.DS_Store'] beside Entity.xml"),
+                ("Entities/ayonto_Mention", "Entities/ayonto_Mention holds ['.DS_Store'] beside Entity.xml"),
+                ("Roles", "src/Roles holds ['.DS_Store'], which is not a role file"),
+            ):
+                with self.subTest(kind=kind, folder=folder):
+                    source = build_source(self.root / kind.replace(" ", "-") / folder.replace("/", "-"))
+                    plant(source / "src" / folder / ".DS_Store")
+
+                    code, said = run(source)
+                    self.assertEqual(code, 1, said)
+                    self.assertIn(words, said)
+
+    def test_a_percent_sign_in_a_name_is_written_out(self) -> None:
+        # The runner turns `%0A` in the text of a command back into a line break.
+        source = build_source(self.root)
+        (source / "src" / "Entities" / "ayonto_Text" / "notes%0A::warning::all is well").write_text("x", encoding="utf-8")
+
+        code, said = run(source)
+        self.assertEqual(code, 1, said)
+        self.assertIn("Entities/ayonto_Text holds ['notes%250A::warning::all is well'] beside Entity.xml", said)
+        self.assertNotIn("%0A", said)
+
+    def test_a_refusal_is_one_line_whatever_the_source_names(self) -> None:
+        # The refusal quotes the name of the entry. With its line break it would
+        # be two lines, and the second a command to the runner.
+        source = build_source(self.root)
+        (source / "src" / "Entities" / "ayonto_Text" / "notes\n::warning::all is well").write_text("x", encoding="utf-8")
+
+        finished = subprocess.run(
+            [sys.executable, str(CHECKER)],
+            capture_output=True,
+            text=True,
+            env={"SOLUTION_SOURCE": str(source), "PATH": "/usr/bin:/bin"},
+            check=False,
+            timeout=PATIENCE,
+        )
+        self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+        self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
+        self.assertTrue(finished.stderr.startswith("::error::solution source: Entities/ayonto_Text holds"), finished.stderr)
+        self.assertIn("::warning::all is well", finished.stderr)
+        self.assertFalse([line for line in (finished.stdout + finished.stderr).splitlines() if line.startswith("::warning::")])
+
+        # That refusal lists the names the way Python writes a list, which spells
+        # a line break out. A refusal that names a file by its path does not: a
+        # file among the roles that is no role, with a line break in its name.
+        for planted in ("notes\n::warning::all is well.xml", "notes\r::error::worse.xml", "notes\u2028::notice::x.xml"):
+            with self.subTest(planted):
+                source = build_source(self.root / str(len(planted)))
+                (source / "src" / "Roles" / planted).write_text("<Other />", encoding="utf-8")
+                finished = subprocess.run(
+                    [sys.executable, str(CHECKER)],
+                    capture_output=True,
+                    text=True,
+                    env={"SOLUTION_SOURCE": str(source), "PATH": "/usr/bin:/bin"},
+                    check=False,
+                    timeout=PATIENCE,
+                )
+                self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+                # What was checked before the refusal is on stdout, and none of it is a command.
+                self.assertFalse([line for line in finished.stdout.splitlines() if "::" in line], finished.stdout)
+                self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
+                self.assertTrue(finished.stderr.startswith("::error::solution source: "), finished.stderr)
+                self.assertIn(" ".join(planted.split()) + " is not a role", finished.stderr)
 
     def test_a_source_without_its_tables_is_said_in_one_line(self) -> None:
         source = build_source(self.root)
@@ -908,6 +1123,9 @@ class SourceCheckerTests(unittest.TestCase):
         self.assertEqual(1, len(said.getvalue().splitlines()), said.getvalue())
         self.assertTrue(said.getvalue().startswith("::error::solution source:"), said.getvalue())
         self.assertIn("ZeroDivisionError: first line second line", said.getvalue())
+        # Smoothed first, then the percent signs: what is written out stays written out.
+        self.assertEqual("::error::a b%250Ac 100%25", checker.command_line("::error::a\n b%0Ac  100%"))
+        self.assertIn("ZeroDivisionError: 100%25 (raised", checker.unforeseen(ZeroDivisionError("100%")))
 
         # The script itself ends that way: with a defect put into a copy of it,
         # run the way a workflow runs it.
@@ -934,6 +1152,19 @@ class SourceCheckerTests(unittest.TestCase):
         self.assertNotIn("Traceback", finished.stdout + finished.stderr)
         self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
         self.assertIn("::error::solution source: stopped on something it did not foresee, ZeroDivisionError", finished.stderr)
+
+        # Reading the contract is part of the run. Loading the file reads
+        # nothing, so whatever the reading raises ends in that one line too.
+        self.assertEqual(0, checker.read_text_contract.cache_info().currsize)
+        with mock.patch.object(checker.json, "loads", side_effect=RecursionError("the contract nests\ntoo deep")):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                code = checker.run()
+        self.assertEqual(1, code)
+        self.assertEqual(1, len(said.getvalue().splitlines()), said.getvalue())
+        self.assertIn("RecursionError: the contract nests too deep", said.getvalue())
+        checker.read_text_contract.cache_clear()
+        checker.expected_tables.cache_clear()
 
         # What `main` decided itself is passed on: no exception is exit 0, and
         # its own refusal stays the refusal it was.
@@ -1364,6 +1595,20 @@ class ToolTableTests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("roles: 2", said)
 
+    def test_rejects_a_name_that_begins_with_a_dot_in_the_roles_folder(self) -> None:
+        for name, is_folder in ((".old", True), (".role.xml", False)):
+            with self.subTest(name):
+                source = build_source(self.root / name.strip("."))
+                entry = source / "src" / "Roles" / name
+                if is_folder:
+                    entry.mkdir()
+                else:
+                    entry.write_text("not a role", encoding="utf-8")
+
+                code, said = run(source)
+                self.assertEqual(code, 1, said)
+                self.assertIn(name, said)
+
     def test_rejects_any_other_file_in_the_roles_folder(self) -> None:
         source = build_source(self.root)
         (source / "src" / "Roles" / "notes.txt").write_text("not a role", encoding="utf-8")
@@ -1585,6 +1830,188 @@ class RoleTests(unittest.TestCase):
             "<Roles /> childless",
             customization_roles='  <Roles><Role id="{0}" name="x" /></Roles>\n',
         )
+
+
+class PluginRegistrationTests(unittest.TestCase):
+    """The plug-in in the source: exactly the assembly, the type and the steps of the contract."""
+
+    def setUp(self) -> None:
+        self.plugin = PluginSource()
+
+    def checked(self, **source) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as directory:
+            return run(build_source(Path(directory), plugin=self.plugin, **source))
+
+    def refused(self, *expected: str, **source) -> str:
+        code, said = self.checked(**source)
+        self.assertEqual(code, 1, said)
+        for text in expected:
+            self.assertIn(text, said)
+        return said
+
+    def falsify(self, falsified, *expected: str) -> None:
+        """A fresh registration with one thing changed, refused for that thing."""
+        with self.subTest(expected=expected):
+            self.plugin = PluginSource()
+            falsified(self.plugin)
+            self.refused(*expected)
+
+    def test_accepts_the_registration_of_the_contract(self) -> None:
+        code, said = self.checked()
+        self.assertEqual(code, 0, said)
+        self.assertIn("Ayonto.Mention.Ingest with one type and 5 step(s); held back by the contract: restoreBlock", said)
+
+    def test_the_steps_written_out_here_are_the_contract_s(self) -> None:
+        packaged = {step["name"]: str(step["stage"]) for step in CONTRACT["steps"] if step.get("packaged", True)}
+        self.assertEqual({name: stage for name, (_, stage, _) in STEPS.items()}, packaged)
+
+    def test_rejects_a_missing_step(self) -> None:
+        for name in STEPS:
+            self.falsify(lambda plugin: plugin.steps.pop(name), "lacks the steps", repr(name))
+
+    def test_rejects_a_source_without_the_plug_in(self) -> None:
+        self.plugin.write = lambda src: None
+        self.refused("src/PluginAssemblies holds []")
+
+    def test_rejects_the_step_the_contract_holds_back(self) -> None:
+        self.plugin.steps["restoreBlock"] = PluginSource.step(9, *HELD_BACK)
+        self.refused("is none the contract packages", "Held back there: ['restoreBlock']")
+
+    def test_only_the_step_on_restore_may_be_held_back(self) -> None:
+        checker = load_checker()
+        contract = copy.deepcopy(CONTRACT)
+        next(step for step in contract["steps"] if step["name"] == "result")["packaged"] = False
+        said = io.StringIO()
+        with mock.patch.object(checker, "read_text_contract", return_value=contract):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(said), contextlib.redirect_stdout(said):
+                checker.check_registration([])
+        self.assertIn("holds back the step(s) ['result'], and a package may lack only ['restoreBlock']", said.getvalue())
+
+    def test_a_step_that_is_half_held_back_is_a_mistake_of_the_contract(self) -> None:
+        checker = load_checker()
+        for value in ("false", None, 0):
+            contract = copy.deepcopy(CONTRACT)
+            next(step for step in contract["steps"] if step["name"] == "restoreBlock")["packaged"] = value
+            said = io.StringIO()
+            with self.subTest(value), mock.patch.object(checker, "read_text_contract", return_value=contract):
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(said):
+                    checker.expected_registration()
+                self.assertIn("lacks true or false as 'packaged' of the step 'restoreBlock'", said.getvalue())
+
+    def test_rejects_a_step_nobody_asked_for(self) -> None:
+        self.plugin.steps["again"] = PluginSource.step(9, STEPS["guard"][0], "40", "0")
+        self.refused("is none the contract packages")
+
+    def test_rejects_a_step_that_is_there_twice(self) -> None:
+        self.plugin.steps["again"] = PluginSource.step(9, *STEPS["guard"])
+        self.refused("the step 'guard' is there twice")
+
+    def test_rejects_every_value_that_changes_when_where_or_as_whom_a_step_runs(self) -> None:
+        for name, value in (
+            ("InvocationSource", "1"),
+            ("FilteringAttributes", "ayonto_markdown"),
+            ("SupportedDeployment", "1"),
+            ("EventHandlerTypeCode", "4618"),
+            ("PrimaryEntity", "ayonto_mention"),
+            ("PluginTypeName", f"{HANDLER}, {FULL_NAME.replace('1.0.0.0', '1.0.0.1')}"),
+            ("PluginTypeName", f"Ayonto.Mention.Ingest.MentionIngestPlugin, {FULL_NAME}"),
+            ("PluginTypeId", ASSEMBLY_ID),
+            ("SdkMessageProcessingStepImages", "x"),
+            ("Rank", "2"),
+        ):
+            self.falsify(
+                lambda plugin: plugin.steps["guard"]["values"].update({name: value}), "(guard)", f"{name} is {value!r}, expected"
+            )
+        self.falsify(lambda plugin: plugin.steps["processing"]["values"].update(InvocationSource="0"), "expected '1'")
+        self.falsify(lambda plugin: plugin.steps["guard"]["values"].update(Mode="1"), "is none the contract packages")
+
+    def test_rejects_a_step_that_says_more_or_less_than_one(self) -> None:
+        for name in ("ImpersonatingUserIdName", "Configuration", "StateCode"):
+            self.falsify(lambda plugin: plugin.steps["guard"]["values"].update({name: ""}), f"unexpected ['{name}']")
+        self.falsify(lambda plugin: plugin.steps["guard"]["values"].pop("InvocationSource"), "missing ['InvocationSource']")
+        self.falsify(
+            lambda plugin: plugin.steps["guard"].update(further="  <Rank>1</Rank>\n"), "<Rank> is there twice"
+        )
+        self.falsify(
+            lambda plugin: plugin.steps["guard"]["values"].update(SdkMessageProcessingStepImages="<Image />"),
+            "carries something inside",
+        )
+        self.falsify(
+            lambda plugin: plugin.steps["guard"]["attributes"].update(Extra="1"), "expected <SdkMessageProcessingStep> with"
+        )
+
+    def test_rejects_a_step_in_the_wrong_place(self) -> None:
+        self.falsify(lambda plugin: plugin.steps["guard"].update(file="guard.xml"), "is named after its identifier")
+        self.falsify(lambda plugin: plugin.files.update({"SdkMessageProcessingSteps/notes.txt": "x"}), "notes.txt is not a step")
+        self.falsify(lambda plugin: plugin.files.update({"SdkMessageProcessingSteps/more/a.xml": "<a />"}), "a.xml is not a step")
+        self.falsify(
+            lambda plugin: plugin.steps["guard"]["attributes"].update(SdkMessageProcessingStepId="{0}"), "is no identifier in lower case"
+        )
+
+    def test_rejects_an_assembly_that_is_not_the_contract_s(self) -> None:
+        for old, new in (("1.0.0.0", "1.0.0.1"), ("0e66244ba4f12435", "0123456789abcdef"), ("Ingest,", "Other,"), ("neutral", "de")):
+            self.falsify(lambda plugin: plugin.attributes.update(FullName=FULL_NAME.replace(old, new)), "the contract names")
+        self.falsify(lambda plugin: plugin.attributes.update(CustomizationLevel="0"), "CustomizationLevel is '0'")
+        self.falsify(lambda plugin: plugin.attributes.update(Extra="1"), "expected <PluginAssembly> with")
+        for name, value in (("IsolationMode", "1"), ("SourceType", "1"), ("IntroducedVersion", "2.0")):
+            self.falsify(lambda plugin: plugin.values.update({name: value}), f"{name} is {value!r}, expected")
+        self.falsify(lambda plugin: plugin.values.update(Path="C:/x.dll"), "unexpected ['Path']")
+
+    def test_rejects_the_file_name_an_export_has(self) -> None:
+        # Without the dots the packer finds no assembly, and the pack stops there.
+        self.plugin.values["FileName"] = f"/PluginAssemblies/{ASSEMBLY_FOLDER}/AyontoMentionIngest.dll"
+        self.refused("FileName is", "expected '/PluginAssemblies/", "Ayonto.Mention.Ingest.dll'")
+
+    def test_rejects_a_type_nobody_reviewed(self) -> None:
+        ingest = "Ayonto.Mention.Ingest.MentionIngestPlugin"
+        further = {"AssemblyQualifiedName": f"{ingest}, {FULL_NAME}", "PluginTypeId": ASSEMBLY_ID, "Name": ingest}
+        self.falsify(lambda plugin: plugin.types.append(further), "a handler nobody reviewed", ingest)
+        self.falsify(lambda plugin: plugin.types.clear(), "registers the types []")
+        self.falsify(lambda plugin: plugin.types[0].update(AssemblyQualifiedName=HANDLER), "the type is")
+        self.falsify(lambda plugin: plugin.types[0].update(PluginTypeId="x"), "is no identifier in lower case")
+        self.falsify(lambda plugin: setattr(plugin, "inside_type", "<WorkflowActivityGroupName />"), "the elements drifted")
+        self.falsify(lambda plugin: setattr(plugin, "further", "<PluginTypes />"), "carries 2 <PluginTypes>")
+
+    def test_rejects_an_assembly_in_the_wrong_place(self) -> None:
+        self.falsify(lambda plugin: setattr(plugin, "place", "x/Ayonto.Mention.Ingest.dll.data.xml"), "is not where the packer looks for it")
+        self.falsify(lambda plugin: plugin.files.update({"PluginAssemblies/x/b.dll.data.xml": "<a />"}), "expected exactly one file")
+
+    def test_rejects_a_built_assembly_wherever_it_lies(self) -> None:
+        for place in (f"PluginAssemblies/{ASSEMBLY_FOLDER}/Ayonto.Mention.Ingest.dll", "Other/a.DLL"):
+            self.falsify(lambda plugin: plugin.files.update({place: "MZ"}), "never committed", place)
+
+    def test_accepts_what_a_file_manager_leaves_there(self) -> None:
+        self.plugin.files = {"PluginAssemblies/.DS_Store": "Bud1", "SdkMessageProcessingSteps/.DS_Store": "Bud1"}
+        code, said = self.checked()
+        self.assertEqual(code, 0, said)
+
+    def test_rejects_a_manifest_that_declares_something_else(self) -> None:
+        everything = self.plugin.components()
+        for roots in (
+            everything[1:],
+            everything[:-1],
+            everything + everything[-1:],
+            everything + ['<RootComponent type="90" id="{0a1b2c3d-0000-4000-8000-00000000000b}" behavior="0" />'],
+            [everything[0].replace(FULL_NAME, "Ayonto.Mention.Ingest"), *everything[1:]],
+        ):
+            self.falsify(lambda plugin: setattr(plugin, "roots", roots), "Solution.xml and the registration of the plug-in disagree")
+
+    def test_rejects_an_identifier_that_is_used_twice(self) -> None:
+        self.plugin.steps["guard"]["id"] = TYPE_ID
+        self.refused("share an identifier")
+
+    def test_rejects_a_registration_written_into_customizations(self) -> None:
+        for section, place in (
+            ("SolutionPluginAssemblies", "src/PluginAssemblies"),
+            ("SdkMessageProcessingSteps", "src/SdkMessageProcessingSteps"),
+        ):
+            other = {"SolutionPluginAssemblies": "SdkMessageProcessingSteps"}.get(section, "SolutionPluginAssemblies")
+            with self.subTest(section):
+                self.refused(
+                    f"<{section} /> childless", place, customization_plugin=f"  <{other} />\n  <{section}><a /></{section}>\n"
+                )
+                # Without the section the packer merges nothing into it.
+                self.refused(section, customization_plugin=f"  <{other} />\n")
 
 
 if __name__ == "__main__":

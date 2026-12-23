@@ -66,7 +66,7 @@ def files_in(folder: Path) -> list[str]:
     A `.DS_Store` is not committed (`.gitignore`) and not the solution's; the
     source checker passes it over the same way.
     """
-    return sorted(path.name for path in folder.iterdir() if not path.name.startswith("."))
+    return sorted(path.name for path in folder.iterdir() if path.name != ".DS_Store")
 
 
 def error_lines(finished: subprocess.CompletedProcess) -> list[str]:
@@ -147,6 +147,9 @@ class TheCommittedSourceIsTheGeneratedSource(unittest.TestCase):
         before = files_in(roles)
         (roles / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
         self.assertEqual(before, files_in(roles))
+        # By its exact name. Anything else that begins with a dot is an entry like any other.
+        (roles / ".old").mkdir()
+        self.assertEqual(sorted(before + [".old"]), files_in(roles))
 
     def test_a_second_run_changes_nothing(self) -> None:
         first = {
@@ -488,6 +491,12 @@ class TheSourceFollowsTheContract(unittest.TestCase):
                 (
                     'OSError("gone\\n  in two lines")',
                     f"::error::{name}: a file it reads or writes cannot be used: gone in two lines",
+                ),
+                # The runner turns `%0A` in the text of a command back into a line break.
+                ('SystemExit("refused%0Ain two lines")', f"::error::{name}: refused%250Ain two lines"),
+                (
+                    'OSError("gone%0Ain two lines")',
+                    f"::error::{name}: a file it reads or writes cannot be used: gone%250Ain two lines",
                 ),
             ):
                 with self.subTest(generator=generator, raised=raised):

@@ -1,3 +1,4 @@
+import { markdownParser } from "../src/domain/markdownSyntax";
 import { applyOutsideChange } from "../src/domain/outsideChanges";
 import type { OutsideChangeLimits, OutsideChangeResult } from "../src/domain/outsideChanges";
 import * as plainTextModule from "../src/domain/plainText";
@@ -14,7 +15,7 @@ import {
 import type { MarkdownReading, PlainTextProjection } from "../src/domain/plainText";
 import { diffText } from "../src/domain/textDiff";
 import type { TextChange } from "../src/domain/textDiff";
-import { LOOP_TIMEOUT_MS, randomEdit, randomMarkdown, seededRandom } from "./support/randomText";
+import { LINK_DEFINITION, LOOP_TIMEOUT_MS, namesOf, randomEdit, randomLink, randomMarkdown, seededRandom } from "./support/randomText";
 import { outsideChangeVectors } from "./support/testVectors";
 
 /**
@@ -185,29 +186,49 @@ function watchReadings(): string[] {
     return seen;
 }
 
-/** Ten paragraphs, two of which lost the address of their link: placed one by one, with many readings. */
+/**
+ * Ten blocks, two of them headings with a word in small letters now. A level 1
+ * heading has capitals only, so it cannot stay one: placed one by one, with
+ * many readings.
+ */
 function resistingDocument(): { markdown: string; plainText: string } {
-    const markdown = Array.from({ length: 10 }, (_value, index) => `**${index}** [a](https://example.com)`).join("\n\n");
-    const plainText = toPlainText(markdown)
-        .split("\n\n")
-        .map((line, index) => (index === 3 || index === 7 ? line.replace(" (https://example.com)", "") : line))
-        .join("\n\n");
-    return { markdown, plainText };
-}
-
-/** Three paragraphs, the first of which lost the address of its link: it is written anew as text, all sixty characters of it. */
-function longParagraphDocument(): { markdown: string; plainText: string } {
-    const sentence = "Ein ganzer Satz, der nach der Änderung als Text dasteht";
-    const markdown = [`**1** [${sentence}](https://example.com)`, `**2** [${sentence}](https://example.com)`, "**3** Ende"].join(
+    const resists = (index: number): boolean => index === 3 || index === 7;
+    const markdown = Array.from({ length: 10 }, (_value, index) => `${resists(index) ? "# " : ""}**${index}** Wort dazu`).join(
         "\n\n",
     );
-    return { markdown, plainText: toPlainText(markdown).replace(" (https://example.com)", "") };
+    return { markdown, plainText: toPlainText(markdown).replace(/DAZU/g, "dazu") };
+}
+
+/** Three blocks, the first a heading with a word in small letters now: it is written anew as text, all sixty characters of it. */
+function longParagraphDocument(): { markdown: string; plainText: string } {
+    const sentence = "Ein ganzer Satz, der nach der Änderung als Text dasteht";
+    const markdown = [`# **1** ${sentence}`, `**2** ${sentence}`, "**3** Ende"].join("\n\n");
+    return { markdown, plainText: toPlainText(markdown).replace("DASTEHT", "dasteht") };
 }
 
 /** Two footnotes and a line behind their list: the footnotes become text, and the list is written anew. */
 function footnoteDocument(): { markdown: string; plainText: string } {
     const markdown = "# Titel\n\nEin **Satz**[^a] und noch einer[^b].\n\n[^a]: Erste\n[^b]: Zweite";
     return { markdown, plainText: `${toPlainText(markdown)}\nAngehängt` };
+}
+
+/**
+ * The address the one link in a document opens, null when there is none left.
+ * Read off the syntax tree, where the address of a link is its last one. An
+ * address in the text is a link to itself and not looked for.
+ */
+function openedBy(markdown: string): string | null {
+    let opened: string | null = null;
+    markdownParser.parse(markdown).iterate({
+        enter: ({ name, node }) => {
+            if (name === "Link" || name === "Autolink") {
+                const address = node.getChildren("URL").pop();
+                const byReference = node.getChild("LinkLabel") !== null || address === undefined;
+                opened = byReference ? "https://example.com/r" : markdown.slice(address.from, address.to).replace(/^<|>$/g, "");
+            }
+        },
+    });
+    return opened;
 }
 
 describe("the shared outside change vectors", () => {
@@ -433,13 +454,94 @@ describe("applyOutsideChange", () => {
         expect(result.markdown).toBe("`a * b * c`");
     });
 
-    it("lets only the paragraph that cannot keep its formatting give it up", () => {
-        const markdown = "# Titel\n\nSiehe [Handbuch](https://example.com) dort.\n\n- **eins**\n- zwei";
-        const result = applyOutsideChange(markdown, "TITEL\n\nSiehe Handbuch dort.\n\n• eins\n• zwei");
+    it("lets only the block that cannot keep its formatting give it up", () => {
+        const markdown = "# Der **neue** Titel\n\nSiehe *dort*.\n\n- **eins**\n- zwei";
+        const result = applyOutsideChange(markdown, "DER NEUE Titel\n\nSiehe dort.\n\n• eins\n• zwei");
 
-        expect(result.markdown).toBe("# Titel\n\nSiehe Handbuch dort.\n\n- **eins**\n- zwei");
+        expect(result.markdown).toBe("DER NEUE Titel\n\nSiehe *dort*.\n\n- **eins**\n- zwei");
         expect(result.outcome).toBe("partly");
-        expect(lostText(result)).toEqual(["Siehe Handbuch dort."]);
+        expect(lostText(result)).toEqual(["DER NEUE Titel"]);
+    });
+
+    it("lets only the link that cannot stay one give up its formatting", () => {
+        for (const [markdown, from, to, expected, lost] of [
+            // Its address deleted, or half of the signs around it.
+            ["Siehe **heute** [Handbuch](https://example.com) *dort*.", " (https://example.com)", "", "Siehe **heute** Handbuch *dort*.", "Handbuch"],
+            ["Siehe **heute** [Handbuch](https://example.com) *dort*.", "com)", "com", "Siehe **heute** Handbuch (https://example.com *dort*.", "Handbuch (https://example.com"],
+            // The address that is its text changed: in bold, in a hint block, in a footnote, in a heading.
+            ["**Web: [www.example.com](https://www.example.com/)** *dort*", "com", "org", "**Web: www.example.org** *dort*", "www.example.org"],
+            ["> [!NOTE]\n> **Web** [www.example.com](https://www.example.com/)", "com", "org", "> [!NOTE]\n> **Web** www.example.org", "www.example.org"],
+            ["**Satz**[^1]\n\n[^1]: *Web* [www.example.com](https://www.example.com/)", "com", "org", "**Satz**[^1]\n\n[^1]: *Web* www.example.org", "www.example.org"],
+            ["# Das *Web* [www.example.com](https://www.example.com/)", "com", "org", "# Das *Web* www.example.org", "www.example.org"],
+            ["**Web** <https://example.com/a>.", "/a.", "/a.b", "**Web** https://example.com/a.b", "https://example.com/a.b"],
+            // Another link next to it stays one.
+            [
+                "[m@example.com](mailto:m@example.com), [n@example.com](mailto:n@example.com)",
+                "m@",
+                "k@",
+                "k@example.com, [n@example.com](mailto:n@example.com)",
+                "k@example.com",
+            ],
+        ] as const) {
+            const plainText = toPlainText(markdown).replace(from, to);
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expect({ markdown: result.markdown, lost: lostText(result) }).toEqual({ markdown: expected, lost: [lost] });
+            expect(result.outcome).toBe("partly");
+            expectSoundResult(markdown, plainText, result);
+        }
+    });
+
+    it("lets the block give up its formatting where giving up the link is not enough", () => {
+        // As text, the address would take the capitals of the heading.
+        const markdown = "**Vorab**\n\n# Siehe *hier* [example.com/a](https://example.com/a)";
+        const result = applyOutsideChange(markdown, "Vorab\n\nSIEHE HIER example.com/b", STILL);
+
+        expect(result.markdown).toBe("**Vorab**\n\nSIEHE HIER example.com/b");
+        expect(lostText(result)).toEqual(["SIEHE HIER example.com/b"]);
+    });
+
+    it("lets fifty links that cannot stay give up their formatting with four readings", () => {
+        const document = Array.from(
+            { length: 50 },
+            (_value, index) => `**${index}** Mail an [m${index}@example.com](mailto:m${index}@example.com) und *weiter* im Text.`,
+        ).join("\n\n");
+        const text = toPlainText(document);
+
+        for (const [change, outcome, readings] of [
+            // Another address: the Markdown, all changes, the links as text, all changes again.
+            [(address: string) => `k${address.slice(1)}`, "partly", 4],
+            [(address: string) => `vor${address}`, "partly", 4],
+            // The same address: at the first go, inside the link and in front of it.
+            [(address: string) => `mailto:${address}`, "carried", 2],
+            [(address: string) => `E-Mail:${address}`, "carried", 2],
+            [(address: string) => `(${address})`, "carried", 2],
+        ] as const) {
+            const plainText = text.replace(/m\d+@example\.com/g, change);
+            const seen = watchReadings();
+            const result = applyOutsideChange(document, plainText, STILL);
+            jest.restoreAllMocks();
+
+            expect(result).toMatchObject({ outcome, reason: null });
+            expect(result.unformatted).toHaveLength(outcome === "partly" ? 50 : 0);
+            expect(result.markdown.split("**")).toHaveLength(1 + 2 * 50);
+            expect(result.markdown.split("*weiter*")).toHaveLength(1 + 50);
+            expect(seen).toHaveLength(readings);
+            expectSoundResult(document, plainText, result);
+        }
+    });
+
+    it("changes two cells of one row of a table and leaves the border between them", () => {
+        const result = applyOutsideChange("| a | b |\n| --- | --- |\n| **1** | *2* |", "a\tb\n3\t4", STILL);
+
+        expect(result).toMatchObject({ markdown: "| a | b |\n| --- | --- |\n| **3** | *4* |", outcome: "carried" });
+    });
+
+    it("reports new text that took the place of a whole link", () => {
+        const result = applyOutsideChange("Siehe <https://example.com/a>, **fett**.", "Siehe Neu, fett.", STILL);
+
+        expect(result).toMatchObject({ markdown: "Siehe Neu, **fett**.", outcome: "partly" });
+        expect(lostText(result)).toEqual(["Neu"]);
     });
 
     it("lets the block behind give up its formatting too when one block is not enough", () => {
@@ -564,12 +666,10 @@ describe("applyOutsideChange", () => {
     });
 
     it("lets the whole document take the text when too many changes cannot be placed", () => {
-        // A link whose address was removed cannot be kept. In 100 paragraphs,
-        // that is a text rewritten rather than edited.
-        const markdown = Array.from({ length: 100 }, (_value, index) => `**${index}** [a](https://example.com)`).join(
-            "\n\n",
-        );
-        const plainText = toPlainText(markdown).split(" (https://example.com)").join("");
+        // A level 1 heading with a small letter cannot be kept. In 100 of
+        // them, that is a text rewritten rather than edited.
+        const markdown = Array.from({ length: 100 }, (_value, index) => `# **${index}** Wort`).join("\n\n");
+        const plainText = toPlainText(markdown).split("WORT").join("Wort");
         const result = applyOutsideChange(markdown, plainText);
 
         expect(result.outcome).toBe("replaced");
@@ -591,9 +691,9 @@ describe("applyOutsideChange", () => {
     });
 
     it("says that a text was rewritten when no block can keep its formatting", () => {
-        // The only block there is loses the address of its link.
-        const one = applyOutsideChange("Siehe [Handbuch](https://example.com) dort.", "Siehe Handbuch dort.");
-        expect(one).toMatchObject({ markdown: "Siehe Handbuch dort.", outcome: "replaced", reason: "rewritten" });
+        // The only block there is loses the capitals of its heading.
+        const one = applyOutsideChange("# **Siehe** dort", "SIEHE dort");
+        expect(one).toMatchObject({ markdown: "SIEHE dort", outcome: "replaced", reason: "rewritten" });
 
         const all = applyOutsideChange("# Alt\n\n- eins\n- zwei", "Ganz neuer Text\nohne jede Ähnlichkeit");
         expect(all).toMatchObject({ outcome: "replaced", reason: "rewritten" });
@@ -605,29 +705,31 @@ describe("applyOutsideChange", () => {
         const result = applyOutsideChange(markdown, plainText, STILL);
 
         expect(result.outcome).toBe("partly");
-        expect(lostText(result)).toEqual(["3 a", "7 a"]);
+        expect(lostText(result)).toEqual(["3 WORT dazu", "7 WORT dazu"]);
         expect(result.markdown.split("**")).toHaveLength(1 + 2 * 8);
     });
 
     it("stops trying on a large document that resists, and still lands on the text", () => {
-        // A link whose address was removed cannot be placed, and every attempt
-        // on a document of this size means reading all of it again. The clock
+        // A heading with a small letter cannot be placed, and every attempt on
+        // a document of this size means reading all of it again. The clock
         // stands still: this is about the allowance of work, not of time.
         const still: OutsideChangeLimits = { ...ROOMY, now: () => 0 };
-        const paragraphs = Array.from({ length: 1500 }, () => "Siehe [Handbuch](https://example.com) und **mehr** davon.");
+        const paragraphs = Array.from({ length: 1500 }, (_value, index) =>
+            index % 150 === 0 ? "# Siehe **mehr** davon" : "Siehe [Handbuch](https://example.com) und **mehr** davon.",
+        );
         const markdown = paragraphs.join("\n\n");
-        const withoutAddress = (wanted: (index: number) => boolean): string =>
+        const withSmallLetters = (wanted: (index: number) => boolean): string =>
             toPlainText(markdown)
                 .split("\n\n")
-                .map((line, index) => (wanted(index) ? line.replace(" (https://example.com)", "") : line))
+                .map((line, index) => (wanted(index) ? line.replace("DAVON", "davon") : line))
                 .join("\n\n");
 
         // Two such changes are within what is tried ...
-        const few = withoutAddress((index) => index === 10 || index === 1400);
+        const few = withSmallLetters((index) => index === 150 || index === 1350);
         expect(applyOutsideChange(markdown, few, still).outcome).toBe("partly");
 
         // ... ten are not.
-        const many = withoutAddress((index) => index % 150 === 0);
+        const many = withSmallLetters((index) => index % 150 === 0);
         const result = applyOutsideChange(markdown, many, still);
         expect(result).toMatchObject({ outcome: "replaced", reason: "limit" });
         expectSoundResult(markdown, many, result);
@@ -756,9 +858,9 @@ describe("applyOutsideChange", () => {
     });
 
     it("calls a text rewritten only when the result was read back", () => {
-        // The address of a link deleted: nothing of the one block can be kept.
-        const markdown = "Siehe [Handbuch](https://example.com) dort.";
-        const plainText = "Siehe Handbuch dort.";
+        // A heading with a small letter: nothing of the one block can be kept.
+        const markdown = "# **Siehe** das Handbuch dort";
+        const plainText = "SIEHE DAS HANDBUCH dort";
         const seen = new Map<string, number>();
 
         // The allowance ends before the first reading, in the middle, in the
@@ -772,7 +874,7 @@ describe("applyOutsideChange", () => {
 
         expect([...seen.keys()].sort()).toEqual(["limit, not read back", "rewritten, read back"]);
         expect(applyOutsideChange(markdown, plainText)).toMatchObject({
-            markdown: "Siehe Handbuch dort.",
+            markdown: "SIEHE DAS HANDBUCH dort",
             outcome: "replaced",
             reason: "rewritten",
         });
@@ -1183,6 +1285,209 @@ describe("applyOutsideChange", () => {
 
         expect(result).toMatchObject({ markdown: "- Einkauf\n\n  [x] Milch\n\n  [ ] Brot", outcome: "carried" });
     });
+
+    it("keeps a link when the text around it or its address changes, whatever stands in its text", () => {
+        const next = seededRandom(32);
+        const kinds = [0, 0, 0];
+
+        for (let run = 0; run < 2000; run++) {
+            const link = randomLink(next);
+            const definition = `\n\n${LINK_DEFINITION}`;
+            const markdown = `Vor ${link.markdown} nach.${definition}`;
+            const plainText = `Vor ${link.shown} nach.${definition}`;
+            const kind = Math.floor(next() * 3);
+            let changed = [markdown, plainText];
+
+            if (kind === 0) {
+                changed = [markdown, plainText].map((text) => `Neu: ${text}`);
+            } else if (kind === 1) {
+                changed = [markdown, plainText].map((text) => text.replace(` nach.${definition}`, ` nach. Danke.${definition}`));
+            } else if (link.addressFrom !== -1 && !link.shownOnce) {
+                // One more sign at the end of the address the link points to.
+                const inMarkdown = "Vor ".length + link.addressFrom + link.address.length;
+                const inPlainText = "Vor ".length + link.shown.length - 1;
+                changed = [
+                    `${markdown.slice(0, inMarkdown)}7${markdown.slice(inMarkdown)}`,
+                    `${plainText.slice(0, inPlainText)}7${plainText.slice(inPlainText)}`,
+                ];
+            } else {
+                continue;
+            }
+            const result = applyOutsideChange(markdown, changed[1] ?? "", STILL);
+
+            expect({ from: markdown, to: result.markdown, outcome: result.outcome }).toEqual({
+                from: markdown,
+                to: changed[0],
+                outcome: "carried",
+            });
+            kinds[kind] = (kinds[kind] ?? 0) + 1;
+        }
+        expect(Math.min(...kinds)).toBeGreaterThan(300);
+    }, LOOP_TIMEOUT_MS);
+
+    it("never lets a link show another address than the one it points to", () => {
+        // Shown once because the text is the address: typed over in the column,
+        // the new address must not end up as the text of a link to the old one.
+        for (const [text, address, other] of [
+            ["https://example.com/a", "https://example.com/a", "https://example.com/b"],
+            ["www.example.org", "www.example.org", "www.example.net"],
+            ["name@example.com", "mailto:name@example.com", "nome@example.com"],
+            ["name@example.com", "mailto:name@example.com", "vorname@example.com"],
+            ["name@example.com", "mailto:name@example.com", "vor.name@example.com"],
+            ["name@example.com", "mailto:name@example.com", "name@example.com.example"],
+            ["www.example.com", "http://www.example.com/", "www.example.com/neu"],
+            ["www.example.com", "http://www.example.com/", "www.example.com:8080"],
+            ["www.example.com", "http://www.example.com/", "https://www.example.com"],
+            ["https://example.com/a", "https://example.com/a", "https://example.com/a(b)"],
+            ["https://example.com/a", "https://example.com/a", "https://example.com/a,b"],
+            // Signs that end no sentence, an accent of its own, a letter of two halves.
+            ...["/", "_", "-", "=", "%", "&", "#", "+", "~", "@", "\u0301", "./", "\ud835\udc9c", ".\ud835\udc9c"].map(
+                (more) => ["https://example.com/a", "https://example.com/a", `https://example.com/a${more}`] as const,
+            ),
+            ...["_", "+", "-", "\ud835\udc9c", "https://a:", "https:"].map(
+                (more) => ["name@example.com", "mailto:name@example.com", `${more}name@example.com`] as const,
+            ),
+            ["_info_@example.com", "mailto:_info_@example.com", "info@example.com"],
+        ] as const) {
+            const written = text.startsWith("_") ? text.replace(/_/g, "\\_") : text;
+            const markdown = `**Siehe** [${written}](${address}).`;
+            const plainText = `Siehe ${other}.`;
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expect(toPlainText(markdown)).toBe(`Siehe ${text}.`);
+            expect({ other, opens: openedBy(result.markdown) }).toEqual({ other, opens: null });
+            expect(result.markdown).toMatch(/^\*\*Siehe\*\* /);
+            // A bracket at the end may end the sentence as well, and is not counted.
+            expect({ outcome: result.outcome, lost: lostText(result) }).toEqual({ outcome: "partly", lost: [other.replace(/\)$/, "")] });
+            expectSoundResult(markdown, plainText, result);
+        }
+    });
+
+    it("keeps a link when what is added next to it does not belong to its address", () => {
+        for (const [before, after] of [
+            ["Siehe www.example.com.", "Siehe www.example.com!"],
+            ["Siehe www.example.com.", "Siehe www.example.com, www.example.org."],
+            ["Siehe www.example.com.", "Siehe www.example.com (neu)."],
+            ["Siehe name@example.com.", "Siehe name@example.com,nome@example.com."],
+            ["Siehe name@example.com.", "Siehe post@example.org;name@example.com."],
+            ["Siehe name@example.com.", "Siehe name@example.com(neu)."],
+            ["Siehe www.example.com.", "Siehe „www.example.com“."],
+            ["Siehe www.example.com.", "Siehe (www.example.com)."],
+            ["Siehe www.example.com.", "Siehe jetzt www.example.com."],
+            ["Siehe www.example.com.", "Siehe www.example.com..."],
+            ["Siehe www.example.com.", "Siehe www.example.com–hier."],
+            ["Siehe www.example.com.", "Siehe Web—www.example.com."],
+            ["Siehe name@example.com.", "Siehe E-Mail:name@example.com."],
+            ["Siehe name@example.com.", "Siehe nome@example.com, name@example.com."],
+            ["Siehe name@example.com.", "Siehe name@example.com—hier."],
+        ] as const) {
+            const markdown = before
+                .replace("www.example.com", "[$&](https://$&/)")
+                .replace("name@example.com", "[$&](mailto:$&)");
+            const result = applyOutsideChange(markdown, after, STILL);
+
+            expect({ after, outcome: result.outcome }).toEqual({ after, outcome: "carried" });
+            expect(toPlainText(result.markdown)).toBe(after);
+            expect({ after, opens: openedBy(result.markdown) }).toEqual({ after, opens: openedBy(markdown) });
+        }
+    });
+
+    it("does not look for an address in a link that has none", () => {
+        const result = applyOutsideChange("Ein [Wort]() **mehr**", "Ein Wort/Bild mehr", STILL);
+
+        expect(result).toMatchObject({ outcome: "carried", unformatted: [] });
+        expect(applyOutsideChange("Ein [Wort]()", "Ein/Wort", STILL)).toMatchObject({ markdown: "Ein/[Wort]()", outcome: "carried" });
+    });
+
+    it("leaves a link alone that somebody wrote next to a word, when the change is somewhere else", () => {
+        const markdown = "Die [www.example.com](https://www.example.com/)-Seite und vor[name@example.com](mailto:name@example.com).";
+
+        for (const [from, to] of [["-Seite", "-Seiten"], ["Die", "Neue"], ["und", "oder"], [").", "). Danke."]] as const) {
+            const changed = markdown.replace(from, to);
+            const result = applyOutsideChange(markdown, toPlainText(changed), STILL);
+
+            expect(result.markdown).toBe(changed);
+            expect(result.outcome).toBe("carried");
+        }
+    });
+
+    it("never leaves a link that reads as another address than the one it opens, on random changes", () => {
+        const links: readonly (readonly [markdown: string, shown: string])[] = [
+            ["[name@example.com](mailto:name@example.com)", "name@example.com"],
+            ["[www.example.com](https://www.example.com/)", "www.example.com"],
+            ['[www.example.com](http://www.example.com "Titel")', "www.example.com"],
+            ["[https://example.com](https://example.com/)", "https://example.com"],
+            ["[example.com/a](<https://example.com/a>)", "example.com/a"],
+            ["[example.com/r][r]", "example.com/r"],
+            ["[](https://example.com/a)", "https://example.com/a"],
+            ["<name@example.com>", "name@example.com"],
+            ["<https://example.com/a>", "https://example.com/a"],
+        ];
+        const pieces = [
+            "a", "7", ".example", "-neu", "/neu", "/", "vor", "vor.", "x@", "https://", "http://", "mailto:", ":80", "?x=1", "#b", "!", "_",
+            ",b", "(b)", "-", "=", "&", "%", "+", "~", ".", "?", "\u0301", "\ud835\udc9c", "–b", "E-Mail:", "(", ")", " ", " neu ",
+        ];
+        // What a reader takes for the address at a place of the text: all up to
+        // the next blank or dash, without the signs that end a sentence. In
+        // running text a mail address holds no comma and no bracket, and a word
+        // with a colon in front of it is no part of it.
+        const withoutSigns = (text: string): string => text.replace(/^[.,;:!?()]+|[.,;:!?()]+$/g, "");
+        const read = (text: string, from: number, to: number, opens: string): string => {
+            // "<nE-Mail:ame@example.com>" is no mail address: it opens all it shows.
+            const isMail = /^(?:mailto:)?[^/:]*@[^/]*$/.test(opens);
+            const stop = isMail ? /[\s–,;()]/ : /[\s–]/;
+            let [start, end] = [from, to];
+            while (start > 0 && !stop.test(text.charAt(start - 1))) {
+                start--;
+            }
+            while (end < text.length && !stop.test(text.charAt(end))) {
+                end++;
+            }
+            const whole = withoutSigns(text.slice(start, end));
+            const colon = whole.lastIndexOf(":");
+            const word = whole.slice(0, colon);
+            const isWord = isMail && colon !== -1 && !word.includes("://") && !/(?:mailto|https?)$/.test(word);
+            return isWord ? withoutSigns(whole.slice(colon + 1)) : whole;
+        };
+        const next = seededRandom(33);
+        const reached = { kept: 0, givenUp: 0 };
+
+        for (let run = 0; run < 4000; run++) {
+            const [link, shown] = links[Math.floor(next() * links.length)] ?? ["", ""];
+            let address = shown;
+            for (let edits = 1 + Math.floor(next() * 2); edits > 0; edits--) {
+                // At the ends more often than anywhere else.
+                const place = next();
+                const at = place < 0.3 ? 0 : place < 0.6 ? address.length : Math.floor(next() * address.length);
+                const piece = pieces[Math.floor(next() * pieces.length)] ?? "";
+                address = address.slice(0, at) + piece + address.slice(at + (next() < 0.3 ? 1 + Math.floor(next() * 4) : 0));
+            }
+            const definition = `\n\n${LINK_DEFINITION}`;
+            const markdown = `Vor ${link} **nach**.${definition}`;
+            const plainText = `Vor ${address} nach.${definition}`;
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expectSoundResult(markdown, plainText, result);
+            const opens = openedBy(result.markdown);
+            if (opens === null) {
+                reached.givenUp++;
+                continue;
+            }
+            reached.kept++;
+            const [kept] = result.projection?.links ?? [];
+            const seen = kept && read(result.plainText, kept.plainFrom, kept.plainTo, opens);
+            // With the texts next to it, so that a failure names its case.
+            expect({ markdown, plainText, result: result.markdown, seen, same: namesOf(opens).map(withoutSigns).includes(seen ?? "") }).toEqual({
+                markdown,
+                plainText,
+                result: result.markdown,
+                seen,
+                same: true,
+            });
+        }
+        // The run is only worth something if links are kept and given up.
+        expect(Math.min(reached.kept, reached.givenUp)).toBeGreaterThan(200);
+    }, LOOP_TIMEOUT_MS);
 
     it("lands on the plain text whatever was done to it, on random documents", () => {
         const next = seededRandom(4);

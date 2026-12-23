@@ -24,7 +24,8 @@
  *   hint block          "Hinweis: " and its text, further lines behind "│ "
  *   code                unchanged, a block indented by four spaces
  *   table               cells separated by tabs
- *   link                "text (address)"
+ *   link                "text (address)", and the text alone when it is the
+ *                       address, with or without "https://" and the like
  *   image               "[Bild: alternative text]"
  *   footnote            "[1]" in the text and a list at the end
  *   "<" and ">"         become "‹" and "›" everywhere, because the PDF export
@@ -90,6 +91,25 @@ export interface MarkdownBlock extends SourceRange {
     readonly hint: boolean;
 }
 
+/**
+ * What the plain text shows of a link.
+ *
+ * `both`:    its text and the address behind it, "text (address)".
+ * `text`:    its text alone, because that is the address already.
+ * `address`: its address, because it has no text of its own.
+ */
+export type LinkShown = "both" | "text" | "address";
+
+/** A link of the Markdown that has an address. */
+export interface MarkdownLink extends SourceRange {
+    /** The address as the Markdown writes it, without the angle brackets it may wear. */
+    readonly target: string;
+    readonly shown: LinkShown;
+    /** Where the link stands in the plain text, with its address when that stands behind it. */
+    readonly plainFrom: number;
+    readonly plainTo: number;
+}
+
 export interface PlainTextProjection {
     /** The plain text. */
     readonly text: string;
@@ -101,6 +121,11 @@ export interface PlainTextProjection {
     readonly segments: readonly PlainTextSegment[];
     /** The top-level blocks of the Markdown, in source order. */
     readonly blocks: readonly MarkdownBlock[];
+    /**
+     * The links that have an address, in source order. An address that stands
+     * in the text as it is, without any markup, is not among them.
+     */
+    readonly links: readonly MarkdownLink[];
     /**
      * Where the list of footnotes starts in the plain text. Everything from
      * here on is that list; without footnotes it is the length of the text.
@@ -436,6 +461,7 @@ class Plan {
     public readonly references: FootnoteReference[] = [];
     public readonly definitions: FootnoteDefinition[] = [];
     public readonly linkTargets = new Map<string, string>();
+    public readonly links: Omit<MarkdownLink, "plainFrom" | "plainTo">[] = [];
     /** Where the quotes start that are hint blocks. */
     public readonly hints = new Set<number>();
     /** How many levels of the tree the walk is in. */
@@ -456,7 +482,17 @@ class Plan {
         return true;
     }
 
+    /**
+     * Notes that a piece of Markdown is replaced.
+     *
+     * One that ends in front of its start is an error in the rules, and thrown
+     * as one: it would take a wrong stretch of text out of the column, or be
+     * dropped in silence.
+     */
     public replace(from: number, to: number, text: string, spelling = false): void {
+        if (from > to) {
+            throw new Error(`A replacement runs backwards, from ${from} to ${to}.`);
+        }
         if (from < to || text !== "") {
             this.replacements.push({ from, to, text, spelling });
         }
@@ -554,6 +590,44 @@ function visitBetween(plan: Plan, node: SyntaxNode, from: number, to: number, li
     }
 }
 
+/** What an address may start with that the text of its link leaves out. */
+const LEFT_OUT_STARTS: readonly string[] = ["", "mailto:", "http://", "https://"];
+
+/** The same for a text that reads as a mail address. */
+const LEFT_OUT_MAIL_STARTS: readonly string[] = ["", "mailto:"];
+
+/** What reads as a mail address: an "@" in front of the first "/", if there is one. */
+const MAIL_ADDRESS_START = /^[^/]*@/;
+
+/**
+ * True when a text, as the plain text shows it, is the address of a link: the
+ * same characters, or the address without the "mailto:", "http://" or
+ * "https://" it starts with, without one "/" at its end, or without both.
+ *
+ * Word and Outlook write links like that. Nothing else counts as the same, not
+ * even another case, and only the address may have more than the text: a text
+ * that says "http://" does not name an address with "https://". And a text that
+ * reads as a mail address does not name the page "https://name@example.com/".
+ */
+export function namesAddress(shown: string, address: string): boolean {
+    if (shown.trim() === "") {
+        return false;
+    }
+    const starts = MAIL_ADDRESS_START.test(shown) ? LEFT_OUT_MAIL_STARTS : LEFT_OUT_STARTS;
+    return starts.some((start) => address === start + shown || address === `${start}${shown}/`);
+}
+
+/** What the plain text shows for a stretch of the Markdown, given what is replaced in it. Without capitals. */
+function shownFor(source: string, from: number, to: number, replacements: readonly Replacement[]): string {
+    let shown = "";
+    let position = from;
+    for (const replacement of settle(replacements)) {
+        shown += source.slice(position, replacement.from) + replacement.text;
+        position = replacement.to;
+    }
+    return shown + source.slice(position, to);
+}
+
 function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
     const marks = node.getChildren("LinkMark");
     const open = marks[0];
@@ -564,40 +638,55 @@ function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
     }
 
     const content = plan.source.slice(open.to, close.from);
-    const url = node.getChild("URL");
+    // The destination stands behind the text. The parser makes a node of the
+    // same name for an address inside the text, and that one is text:
+    // "[www.example.org](https://example.com/)" points to example.com.
+    const url = node.getChildren("URL").find((child) => child.from >= close.to) ?? null;
     const inline = marks.length > 2;
+    const address = inline && url !== null ? addressRange(plan, url) : null;
 
-    if (inline && url !== null) {
-        const address = addressRange(plan, url);
-        const target = plan.source.slice(address.from, address.to);
-        plan.verbatim.push(address);
-        plan.hide(open);
-        if (content.trim() === "") {
-            // No text of its own: the address is the text.
-            plan.replace(close.from, address.from, "");
-            plan.replace(address.to, node.to, "");
-        } else if (content === target) {
-            plan.replace(close.from, node.to, "");
-        } else {
-            plan.replace(close.from, address.from, " (");
-            plan.replace(address.to, node.to, ")");
-        }
-    } else if (inline) {
-        plan.hide(open);
-        plan.replace(close.from, node.to, "");
-    } else {
-        // A reference. Markdown reads any bracketed words as one; it is a link
-        // only where the document defines the label, and plain text otherwise.
-        const target = referencedTarget(plan, node, content);
-        const address = target === null || content === target ? "" : ` (${target})`;
-        if (target === null || !plan.spendOnReference(address.length)) {
-            visitChildren(plan, node, listDepth);
-            return;
-        }
-        plan.hide(open);
-        plan.replace(close.from, node.to, address);
-    }
+    // The text first, whatever becomes of the rest: what it shows decides.
+    const known = plan.replacements.length;
+    const references = plan.references.length;
     visitBetween(plan, node, open.to, close.from, listDepth);
+
+    // Where the link points to: "" for nowhere. Markdown reads any bracketed
+    // words as a link by reference; it is one only where the document defines
+    // the label, and plain text otherwise.
+    const target = inline
+        ? plan.source.slice(address?.from ?? 0, address?.to ?? 0)
+        : referencedTarget(plan, node, content);
+    if (target === null) {
+        return;
+    }
+    // The one place that decides whether the address stands behind the text.
+    // Compared is what a reader sees: "_info_@example.com" shows as
+    // "info@example.com", and that is another address. The number of a footnote
+    // is not known yet; a text that has one is no address.
+    const shown = shownFor(plan.source, open.to, close.from, plan.replacements.slice(known));
+    const once = plan.references.length === references && namesAddress(shown, target);
+    const behind = target === "" || once ? "" : ` (${target})`;
+    if (!inline && !plan.spendOnReference(behind.length)) {
+        return;
+    }
+
+    plan.hide(open);
+    if (once) {
+        plan.verbatim.push({ from: open.to, to: close.from });
+    }
+    // A link without a text of its own shows its address as the text.
+    const alone = address !== null && content.trim() === "";
+    if (address === null || behind === "") {
+        plan.replace(close.from, node.to, behind);
+    } else {
+        // Copied from where it stands, so that a change to it finds its place.
+        plan.verbatim.push(address);
+        plan.replace(close.from, address.from, alone ? "" : " (");
+        plan.replace(address.to, node.to, alone ? "" : ")");
+    }
+    if (target !== "") {
+        plan.links.push({ from: node.from, to: node.to, target, shown: once ? "text" : alone ? "address" : "both" });
+    }
 }
 
 function visitImage(plan: Plan, node: SyntaxNode, listDepth: number): void {
@@ -888,6 +977,12 @@ function visitNode(plan: Plan, node: SyntaxNode, listDepth: number): void {
             for (const mark of node.getChildren("LinkMark")) {
                 plan.hide(mark);
             }
+            plan.links.push({
+                from: node.from,
+                to: node.to,
+                target: plan.source.slice(node.from + 1, node.to - 1),
+                shown: "address",
+            });
             visitChildren(plan, node, listDepth);
             return;
         }
@@ -1139,6 +1234,34 @@ class Writer {
 }
 
 /**
+ * The links with their places in the plain text. Each starts and ends with
+ * markup that the plain text replaces, so both ends are found in one pass.
+ * One that is not, because a larger piece around it is replaced, is left out.
+ */
+function placedLinks(plan: Plan, segments: readonly PlainTextSegment[]): MarkdownLink[] {
+    if (plan.links.length === 0) {
+        return [];
+    }
+    const starts = new Map<number, number>();
+    const ends = new Map<number, number>();
+    for (const segment of segments) {
+        if (segment.kind === "mark" && segment.sourceTo > segment.sourceFrom) {
+            starts.set(segment.sourceFrom, segment.plainFrom);
+            ends.set(segment.sourceTo, segment.plainTo);
+        }
+    }
+    const placed: MarkdownLink[] = [];
+    for (const link of plan.links) {
+        const plainFrom = starts.get(link.from);
+        const plainTo = ends.get(link.to);
+        if (plainFrom !== undefined && plainTo !== undefined) {
+            placed.push({ ...link, plainFrom, plainTo });
+        }
+    }
+    return placed.sort((a, b) => a.from - b.from);
+}
+
+/**
  * Derives the plain text of a Markdown document.
  *
  * Markdown the rules above do not name — raw HTML, a link reference definition —
@@ -1203,6 +1326,7 @@ export function projectMarkdown(markdown: string): PlainTextProjection {
             name: block.name,
             hint: block.name === "Blockquote" && plan.hints.has(block.from),
         })),
+        links: placedLinks(plan, writer.segments),
         footnotesFrom,
     };
 }

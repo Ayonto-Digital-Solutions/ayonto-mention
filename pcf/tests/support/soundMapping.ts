@@ -52,7 +52,7 @@ const KNOWN_MARKS: readonly RegExp[] = [
     // The address, title or label behind a link or an image; an image without a text.
     /^\](?:\([^]*\)|\[[^\]]*\])$/,
     /^\]\([^()]*$/,
-    /^[ \t\n]+(?:"[^]*"|'[^]*'|\([^]*\))[ \t\n]*\)$/,
+    /^[ \t>\n]+(?:"[^]*"|'[^]*'|\([^]*\))[ \t>\n]*\)$/,
     /^!\[[ \t\n]*\](?:\([^]*\)|\[[^\]]*\])$/,
     // The fence of a code block with its info; both fences of a block without code.
     /^\n?[ \t>]*(?:`{3,}|~{3,})[^\n]*\n?$/,

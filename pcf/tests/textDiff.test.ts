@@ -26,6 +26,15 @@ describe("diffText", () => {
         expect(diffText("eins zwei drei", "eins zwo drei")).toEqual([{ from: 7, to: 9, insert: "o" }]);
     });
 
+    it("looks at the cells of a table row one by one", () => {
+        expect(diffText("Kopf\na1\tb\tc1", "Kopf\na2\tb\tc2")).toEqual([
+            { from: 6, to: 7, insert: "2" },
+            { from: 11, to: 12, insert: "2" },
+        ]);
+        // With another number of cells nobody can say which is which.
+        expect(diffText("a1\tb\tc1", "a2\tc2")).toEqual([{ from: 1, to: 7, insert: "2\tc2" }]);
+    });
+
     it("finds a replaced word", () => {
         expect(diffText("Kurs hoch heute", "Kurs tief heute")).toEqual([{ from: 5, to: 9, insert: "tief" }]);
     });

@@ -741,6 +741,12 @@
       "ayonto_requestkind"
     ],
     "ownerColumn": "ownerid",
+    "toleratedDefaults": [
+      {
+        "column": "ayonto_episodeopen",
+        "value": false
+      }
+    ],
     "pluginColumns": [
       "ayonto_requeststatus",
       "ayonto_errorcode",
@@ -763,6 +769,17 @@
         ]
       }
     },
+    "rejectionWrites": {
+      "otherwise": "nothing",
+      "exceptions": {
+        "LIMIT_DAILY_BYTES": {
+          "row": "usage",
+          "columns": [
+            "ayonto_savedon"
+          ]
+        }
+      }
+    },
     "limit": {
       "name": "openRequestsPerUser",
       "code": "LIMIT_REQUESTS",
@@ -775,6 +792,8 @@
   },
   "plugin": {
     "assembly": "Ayonto.Mention.Ingest",
+    "version": "1.0.0.0",
+    "publicKeyToken": "0e66244ba4f12435",
     "type": "Ayonto.Mention.Ingest.TextRequestPlugin",
     "targetFramework": "net48",
     "signed": true
@@ -818,7 +837,8 @@
       "stage": 10,
       "mode": "synchronous",
       "table": "ayonto_text",
-      "availableFrom": "M1"
+      "availableFrom": "M1",
+      "packaged": false
     },
     {
       "name": "result",
@@ -840,7 +860,7 @@
       "code": "U",
       "name": "supported",
       "description": "The host table is a standard table that has the columns createdby, createdon, modifiedby and modifiedon, and the host column is a plain text column without column security.",
-      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met; a table that does not exist gives an empty result, not an error. Kept for at most metadataCacheMinutes; asked without the cache by every request kind in uncachedSupportCheck, which change a service row because of the host value or the settings. Because of U the query of L cannot fail for a column that is missing."
+      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met; a table that does not exist gives an empty result, not an error. Kept for at most metadataCacheMinutes; asked without the cache by every request kind in uncachedSupportCheck, which change a service row because of the host value or the settings. The result step asks it without the cache for the request kinds in resultStep.uncachedSupportCheck. Because of U the query of L cannot fail for a column that is missing."
     },
     {
       "code": "L",
@@ -877,6 +897,12 @@
       "name": "no version yet",
       "description": "No field state row exists yet for the host record and column.",
       "procedure": "Query for the field state row by its key, as SYSTEM."
+    },
+    {
+      "code": "K",
+      "name": "no version of this text",
+      "description": "No field state row exists for the host record and column, or its hash is not the hash of the plain text in the host column.",
+      "procedure": "Query for the field state row by its key, as SYSTEM, and the plain text from the row the query of L returned."
     },
     {
       "code": "O",
@@ -1020,7 +1046,8 @@
       {
         "name": "b",
         "checks": [
-          "M"
+          "M",
+          "K"
         ],
         "savedWithinGraceOf": "modifiedon"
       },
@@ -1036,7 +1063,11 @@
   },
   "ownWrites": {
     "user": "SYSTEM",
-    "sharedVariable": "ayonto_text.own_write"
+    "sharedVariable": "ayonto_text.own_write",
+    "markedIn": [
+      "guard",
+      "processing"
+    ]
   },
   "serviceRows": {
     "genuine": {
@@ -1077,7 +1108,10 @@
     "onRejection": {
       "status": "rejected",
       "result": "empty"
-    }
+    },
+    "uncachedSupportCheck": [
+      "field.read"
+    ]
   },
   "clock": {
     "source": "pluginUtc",
@@ -1103,23 +1137,122 @@
         "intervalPassed"
       ],
       "interval": "cleanupIntervalMinutes",
-      "needsEnabledColumn": "false"
+      "needsEnabledColumn": false
     },
     "overdue": "notEvaluatedBeforeM3",
+    "storeOnLoad": {
+      "requests": [
+        "draft.save",
+        "draft.commit"
+      ],
+      "when": [
+        "staleWithMarkdown",
+        "carriedOrPartly",
+        "columnNeedsNoRewrite",
+        "hashesAgree",
+        "fieldWritable",
+        "settingsEnabled",
+        "noLivingOwnDraft"
+      ],
+      "hashes": [
+        "storedHash",
+        "columnAsSeen",
+        "plainTextOfResult"
+      ],
+      "ownDraft": {
+        "field": "draftSequence",
+        "is": 0
+      },
+      "coreOutcomes": {
+        "stored": [
+          "carried",
+          "partly"
+        ],
+        "neverWithoutUserChange": [
+          "replaced",
+          "unchanged"
+        ]
+      },
+      "atMost": "oneAttemptPerFormLoadAndField",
+      "commitFollows": {
+        "after": "draft.save",
+        "resultField": "matchesStored",
+        "is": true
+      },
+      "attempt": {
+        "eachRequest": 1,
+        "repeatedBy": "retryAfter"
+      },
+      "notApplied": [
+        "resendOnce",
+        "onceMore"
+      ],
+      "instead": "givesUpThisState",
+      "stillApplied": [
+        "retryAfter",
+        "rereadOnce",
+        "afterReread"
+      ],
+      "withoutUserChange": {
+        "until": "firstUserChange",
+        "hintsOfUnsavedFormatting": "none",
+        "silences": [
+          "afterReread",
+          "rereadFailed",
+          "later",
+          "noDraft",
+          "keepAndSendWithNextChange",
+          "keepAndHint"
+        ],
+        "effectOfReactions": "asAlways",
+        "statesOfField": "shownAsAlways",
+        "readCounts": "asOnLoad",
+        "storesAgain": false
+      },
+      "otherwise": "versionStaysStale",
+      "staleLimit": "staleVersionDays"
+    },
     "reactions": {
       "failedMeans": "thisRequestOnly",
       "effectAfterFailed": "unknown",
-      "markdownOfSession": "kept",
+      "markdownOfSession": {
+        "rule": "kept",
+        "replacedOnlyBy": "foreignVersion",
+        "asPlainTextBy": [
+          "oversize",
+          "MARKDOWN_TOO_LONG"
+        ],
+        "sendAgainWith": [
+          "userChange",
+          "formSaved",
+          "fieldLeft"
+        ]
+      },
+      "kinds": [
+        "settings.read",
+        "field.read",
+        "draft.save",
+        "draft.commit",
+        "draft.bind",
+        "cleanup.run"
+      ],
+      "notSentInM1": [
+        "settings.save"
+      ],
       "pageOff": [
-        "settingsReadUnavailable",
         "pluginInactive",
         "KEY_INDEX_INACTIVE",
         "PROTOCOL_VERSION"
       ],
+      "lasts": {
+        "pageOff": "untilPageReload",
+        "fieldOff": "untilFormReload",
+        "noDraft": "untilFormReload"
+      },
       "afterFailed": [
         {
           "request": "settings.read",
-          "reaction": "pageOff"
+          "reaction": "fieldOff"
         },
         {
           "request": "field.read",
@@ -1211,7 +1344,6 @@
         {
           "request": "settings.read",
           "classes": [
-            "fieldOff",
             "noDraft",
             "later",
             "rereadOnce",
@@ -1219,7 +1351,7 @@
             "plainText",
             "default"
           ],
-          "reaction": "pageOff"
+          "reaction": "fieldOff"
         },
         {
           "request": "field.read",
@@ -1245,7 +1377,198 @@
         }
       ],
       "laterAfter": "retryLaterSeconds",
-      "default": "keepAndHint"
+      "default": "keepAndHint",
+      "afterReread": {
+        "decides": "firstLineThatApplies",
+        "draft.commit": [
+          {
+            "name": "ownAdopted",
+            "when": [
+              "current",
+              "versionAboveBase",
+              "markdownIsTheSessions"
+            ],
+            "markdown": "kept",
+            "then": "continue",
+            "hint": "none"
+          },
+          {
+            "name": "ownEarlierAdopted",
+            "when": [
+              "current",
+              "versionAboveBase",
+              "markdownIsRemembered"
+            ],
+            "markdown": "kept",
+            "then": "saveAgainOnReadVersion",
+            "hint": "none"
+          },
+          {
+            "name": "foreignVersion",
+            "when": [
+              "current",
+              "versionAboveBase"
+            ],
+            "markdown": "replaced",
+            "then": "showReadVersion",
+            "hint": "changedByOther"
+          },
+          {
+            "name": "notAdopted",
+            "when": [
+              "current",
+              "versionIsBase",
+              "draftSequenceIsOwn"
+            ],
+            "markdown": "kept",
+            "then": "sendOnceMore",
+            "hint": "none"
+          },
+          {
+            "name": "noOwnDraft",
+            "when": [
+              "current",
+              "versionIsBase"
+            ],
+            "markdown": "kept",
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          },
+          {
+            "name": "oversize",
+            "when": [
+              "oversize"
+            ],
+            "markdown": "plainText",
+            "then": "asOversizeOnLoad",
+            "hint": "asOnLoad"
+          },
+          {
+            "name": "otherState",
+            "when": [],
+            "markdown": "kept",
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          }
+        ],
+        "draft.bind": [
+          {
+            "name": "ownAdopted",
+            "when": [
+              "current",
+              "versionAboveBase",
+              "markdownIsTheSessions"
+            ],
+            "markdown": "kept",
+            "then": "continue",
+            "hint": "none"
+          },
+          {
+            "name": "ownEarlierAdopted",
+            "when": [
+              "current",
+              "versionAboveBase",
+              "markdownIsRemembered"
+            ],
+            "markdown": "kept",
+            "then": "saveAgainOnReadVersion",
+            "hint": "none"
+          },
+          {
+            "name": "foreignVersion",
+            "when": [
+              "current",
+              "versionAboveBase"
+            ],
+            "markdown": "replaced",
+            "then": "showReadVersion",
+            "hint": "changedByOther"
+          },
+          {
+            "name": "bound",
+            "when": [
+              "draftSequenceIsOwn"
+            ],
+            "markdown": "kept",
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          },
+          {
+            "name": "notBound",
+            "when": [
+              "draftSequenceIsOther"
+            ],
+            "markdown": "kept",
+            "then": "sendOnceMore",
+            "hint": "none"
+          },
+          {
+            "name": "oversize",
+            "when": [
+              "oversize"
+            ],
+            "markdown": "plainText",
+            "then": "asOversizeOnLoad",
+            "hint": "asOnLoad"
+          },
+          {
+            "name": "otherState",
+            "when": [],
+            "markdown": "kept",
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          }
+        ],
+        "sessionMarkdown": "ofDraftN",
+        "remembered": {
+          "what": [
+            "markdownAsRead",
+            "everyDraftSent"
+          ],
+          "since": "baseVersion",
+          "until": [
+            "readShowsVersionAboveBase",
+            "formReload"
+          ]
+        },
+        "userText": {
+          "rule": "neverLost",
+          "ifPlainTextDiffers": "carriedOntoReadVersion",
+          "with": "textComparisonOfLoad",
+          "ifPlainTextUnknown": {
+            "markdown": "kept",
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          }
+        },
+        "base": {
+          "ifNamed": "versionOfResult",
+          "otherwise": "unchanged"
+        },
+        "sequence": "goesOn",
+        "onceMore": {
+          "times": 1,
+          "onlyAfter": "failed",
+          "afterRejection": {
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          },
+          "thenReread": false,
+          "ifItFails": "keepAndHint"
+        },
+        "afterDraftSave": {
+          "lines": "draft.commit",
+          "onceMore": false
+        },
+        "rereadFailed": "keepAndHint",
+        "pluginInactive": "pageOff",
+        "classesThatApply": [
+          "fieldOff",
+          "pageOff",
+          "retryOnce"
+        ],
+        "automaticMerge": "notInM1"
+      }
     }
   },
   "fakes": {
@@ -1341,7 +1664,12 @@
         "contract",
         "schemaVersion",
         "description",
+        "leftOut",
         "scenarios"
+      ],
+      "leftOut": [
+        "item",
+        "reason"
       ],
       "scenario": [
         "id",
@@ -1355,6 +1683,9 @@
       "scenarioOptional": [
         "note",
         "transport",
+        "fault",
+        "follows",
+        "session",
         "after"
       ],
       "runs": [
@@ -1371,6 +1702,12 @@
       "request": [
         "kind",
         "columns"
+      ],
+      "requestMayOverride": [
+        "ayonto_kind",
+        "ayonto_schemaversion",
+        "ayonto_requestkind",
+        "ownerid"
       ],
       "before": [
         "columnSupported",
@@ -1397,24 +1734,62 @@
         "outputColumns",
         "reaction"
       ],
+      "expectWithSession": [
+        "afterReread",
+        "then",
+        "hint"
+      ],
       "outcomes": [
         "done",
         "rejected",
         "exception",
-        "failed"
+        "failed",
+        "notSent"
       ],
       "transports": [
         "answerLost",
         "unanswered",
-        "pluginInactive"
+        "pluginInactive",
+        "retryFails"
       ],
+      "faults": {
+        "keyIndexInactive": "KEY_INDEX_INACTIVE",
+        "otherInitiatingUser": "PROTOCOL_CALLER",
+        "serviceCallFails": "INTERNAL",
+        "rowChangedSinceRead": "CONCURRENT_UPDATE"
+      },
+      "session": [
+        "after",
+        "first",
+        "baseVersion",
+        "sequence",
+        "markdown",
+        "remembered"
+      ],
+      "sessionFirst": [
+        "failed",
+        "rejected"
+      ],
+      "system": "SYSTEM",
       "covers": [
         "everyResultCaseOfM1",
         "everyRejectionOfM1",
         "withoutSettingsRow",
         "answerLost",
         "unanswered",
-        "pluginInactive"
+        "pluginInactive",
+        "everyReactionClass",
+        "everyOverride",
+        "everyAfterFailed",
+        "everyPageOffCase",
+        "everyCodeOfCreate",
+        "everyRereadOutcome",
+        "onceMoreAfterEachFirstOutcome",
+        "rereadWithPluginInactive",
+        "staleToCurrentChain",
+        "nothingSentAfterPageOff",
+        "nothingSentAfterFieldOff",
+        "otherFieldStillSends"
       ]
     }
   },
@@ -1567,7 +1942,7 @@
       "after": "cleanupOverdueDays",
       "since": "lastFinishedOn",
       "withoutFinishedRun": "settingsRowCreatedOn",
-      "withoutSettingsRow": "false"
+      "withoutSettingsRow": false
     },
     "quota": "equalShare",
     "phases": [
@@ -1690,9 +2065,31 @@
         }
       ],
       "withoutSettingsRow": {
-        "enabled": "false",
-        "version": "0",
+        "enabled": false,
+        "version": 0,
         "values": "defaults"
+      },
+      "resultParts": {
+        "mentions": [
+          "enabled",
+          "graceSeconds",
+          "maxRecipientsPerField"
+        ],
+        "images": [
+          "enabled",
+          "maxBytes",
+          "maxPerField",
+          "allowedHosts"
+        ],
+        "templates": "stored",
+        "limits": [
+          "markdownMaxLength",
+          "draftDataMaxLength",
+          "directoryMaxEntries",
+          "imageMaxBytes"
+        ],
+        "cleanup": "cleanup.reported",
+        "settings": "storedWithoutTemplates"
       }
     },
     {
@@ -2540,51 +2937,91 @@
     "guard": [
       {
         "code": "KEY_INDEX_INACTIVE",
-        "description": "The index of the alternate key is not active. Nothing is accepted until it is."
+        "description": "The index of the alternate key is not active. Nothing is accepted until it is.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "PROTOCOL_CALLER",
-        "description": "The row is created on behalf of another user, or from within other logic."
+        "description": "The row is created on behalf of another user, or from within other logic.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "PROTOCOL_VERSION",
-        "description": "The schema version of the row is not supported."
+        "description": "The schema version of the row is not supported.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "PROTOCOL_KIND",
-        "description": "A client tried to create a row that is not a request, or the request kind is unknown."
+        "description": "A client tried to create a row that is not a request, or the request kind is unknown.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "PROTOCOL_FIELDS",
-        "description": "A required column is missing, a column a client may not set is set, or a value has the wrong form."
+        "description": "A required column is missing, a column a client may not set is set, or a value has the wrong form.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "PROTOCOL_OWNER",
-        "description": "The request row is meant for another owner than the caller."
+        "description": "The request row is meant for another owner than the caller.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "PROTOCOL_WRITE",
-        "description": "A client tried to change a row."
+        "description": "A client tried to change a row.",
+        "raisedOn": [
+          "Update"
+        ]
       },
       {
         "code": "PROTOCOL_DELETE",
-        "description": "A client tried to delete a row that is neither its own request nor dead."
+        "description": "A client tried to delete a row that is neither its own request nor dead.",
+        "raisedOn": [
+          "Delete"
+        ]
       },
       {
         "code": "PROTOCOL_RESTORE",
-        "description": "Somebody tried to restore a deleted row."
+        "description": "Somebody tried to restore a deleted row.",
+        "raisedOn": [
+          "Restore"
+        ]
       },
       {
         "code": "LIMIT_REQUESTS",
-        "description": "The caller has too many request rows that are not expired."
+        "description": "The caller has too many request rows that are not expired.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "CONCURRENT_UPDATE",
-        "description": "Another request changed or created the same service row at the same time. Everything the request did is rolled back."
+        "description": "Another request changed or created the same service row at the same time. Everything the request did is rolled back.",
+        "raisedOn": [
+          "Create"
+        ]
       },
       {
         "code": "INTERNAL",
-        "description": "Unexpected error. Everything the request did is rolled back."
+        "description": "Unexpected error. Everything the request did is rolled back.",
+        "raisedOn": [
+          "Create",
+          "Update",
+          "Delete",
+          "Restore",
+          "Retrieve"
+        ]
       }
     ],
     "rejection": [
@@ -2897,13 +3334,13 @@
       "name": "cleanupIntervalMinutes",
       "value": 60,
       "unit": "minutes",
-      "description": "Shortest time between the starts of two clean-up runs."
+      "description": "Shortest time between the starts of two clean-up runs, in either direction."
     },
     {
       "name": "cleanupDueHours",
       "value": 24,
       "unit": "hours",
-      "description": "Age of the last clean-up run from which the control asks for the next."
+      "description": "Distance of the start of the last clean-up run from now, in either direction, from which the next one is due."
     },
     {
       "name": "cleanupCallsInARow",
@@ -2915,13 +3352,13 @@
       "name": "cleanupCallGapSeconds",
       "value": 10,
       "unit": "seconds",
-      "description": "Shortest time between the starts of two cleanup.run calls that do work. A call that comes sooner is skipped; the control waits this long before its next."
+      "description": "Shortest time between the starts of two cleanup.run calls that do work, in either direction. A call that comes sooner is skipped; the control waits this long before its next."
     },
     {
       "name": "cleanupOverdueDays",
       "value": 7,
       "unit": "days",
-      "description": "Age of the last finished clean-up run from which settings.read tells the administration that it is overdue. While no run has finished: age of the settings row."
+      "description": "Distance of the end of the last finished clean-up run from now, in either direction, from which settings.read tells the administration that it is overdue. While no run has finished: distance of the creation of the settings row."
     },
     {
       "name": "adoptionCandidates",
