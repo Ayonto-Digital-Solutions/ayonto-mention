@@ -175,17 +175,35 @@ to know before the table is used.
 - **Protecting a column later.** A column that gets column security after it
   was taken in no longer qualifies. Every request for it is refused from then
   on, and nobody sees Markdown. The Markdown copies of its text still lie in
-  `ayonto_text` until the next clean-up run empties them, and until then
-  everybody who reads the whole table reads them. The control asks for a run
-  only when the last one began more than 24 hours ago, and only when somebody
-  opens a form with it. Sent by hand, `cleanup.run` starts a run as soon as the
-  last one began at least 60 minutes ago. After protecting a column, send
-  `cleanup.run` until the answer is `finished`, or check that a run has gone
-  through since: `settings.read` then reports a `lastRunOn` later than the
-  change and `due` as false (contract §8.1).
+  `ayonto_text` until a clean-up run empties them. That window is accepted: the
+  roles of the solution read only their own rows and no service row, so the
+  copies are read only by somebody who may read the whole table. Keep it short
+  by going in this order:
+  1. Switch the column off (`settings.save` with `enabled: false`). No new
+     versions and drafts arrive after that.
+  2. Protect the column.
+  3. Send `cleanup.run` by hand until the answer is `finished` (recipe below).
+
+  Switching off alone empties nothing. A run sent before the column is
+  protected does not help either: it finds nothing to empty, and the next run
+  starts 60 minutes after it at the earliest. Left alone, the control asks for
+  a run only when the last one began more than 24 hours ago, and only when
+  somebody opens a form with it. That a run has gone through shows in
+  `settings.read`: a `lastRunOn` later than the change, and `due` as false
+  (contract §8.1). Drafts for the column are dead 24 hours after they were
+  saved.
 - **Clean-up that does not get through.** If the last finished run is older than
-  seven days, the administration is told so (`overdue`). Dead rows then pile up:
-  expired requests, expired drafts, stale copies.
+  seven days, `settings.read` tells the administration so (`overdue`). The same
+  holds when no run has ever finished and the settings row of the column asked
+  about is older than seven days: a clean-up whose every call fails never
+  starts a run. In M1 nothing shows `overdue` on a page; read it by hand
+  (recipe below). Dead rows then pile up: expired requests, expired drafts,
+  stale copies. A call that fails is an exception. With the plug-in trace log
+  of the environment set to "Exception" or "All", its entry names the code
+  and, for `INTERNAL`, the type name of the exception, never content. Until the
+  cause is fixed, a bulk-delete job of your own on "`ayonto_expireson` is in
+  the past" removes the dead rows (checklist 5.1). It does not empty stale
+  copies or the copies of a protected column; only `cleanup.run` does.
 - **Reassigning the records of somebody who leaves.** The plug-in refuses every
   change to a row that is not its own, assigning included. Request rows the
   person left behind can stop "reassign records". They are dead ten minutes
@@ -204,6 +222,104 @@ to know before the table is used.
   the control off the forms and remove what was built on the table. What stays
   behind after an uninstall, and what removes it, is listed in the contract
   (§8.3).
+
+### Sending a request by hand
+
+Until the administration page exists (M3), this is how a column is taken in.
+Every request is a row of `ayonto_text`, so the browser console of the
+model-driven app is enough and no other tool is needed. The contract calls this
+"das Rezept".
+
+Open the app as a user with the role **Ayonto Text – Verwaltung** (for
+`settings.read` and `cleanup.run` the role **Ayonto Text – Benutzer** is
+enough). Open the developer tools of the browser, pick the top frame of the page
+in the console, and paste this helper once:
+
+```js
+async function ayontoRequest(requestKind, columns) {
+  const id = crypto.randomUUID();
+  const row = Object.assign({
+    ayonto_textid: id,
+    ayonto_key: "r|" + id,
+    ayonto_name: "r|" + id,
+    ayonto_kind: 141440006, // request
+    ayonto_schemaversion: 1,
+    ayonto_requestkind: requestKind,
+  }, columns);
+  await Xrm.WebApi.createRecord("ayonto_text", row);
+  const answer = await Xrm.WebApi.retrieveRecord(
+    "ayonto_text", id, "?$select=ayonto_requeststatus,ayonto_errorcode,ayonto_result");
+  Xrm.WebApi.deleteRecord("ayonto_text", id);
+  return {
+    status: answer.ayonto_requeststatus, // 141440002 done, 141440003 rejected
+    code: answer.ayonto_errorcode,
+    result: answer.ayonto_result ? JSON.parse(answer.ayonto_result) : null,
+  };
+}
+```
+
+The six columns in the helper are the same for every request (contract §6.3).
+Send nothing but them and the columns of the request kind: any other attribute
+is refused. Table and column are logical names in lower case.
+
+**Take a column in** (`settings.save`, 141440010):
+
+```js
+await ayontoRequest(141440010, {
+  ayonto_recordtable: "account",
+  ayonto_sourcefield: "description",
+  ayonto_data: JSON.stringify({ enabled: true }),
+});
+// { status: 141440002, code: null, result: { version: 1 } }
+```
+
+`ayonto_data` always carries the complete settings (contract §9.2). What is
+missing gets its default, so `{ enabled: true }` takes the column in with the
+defaults. To change one value later, read first and send everything back,
+`templates` included, with `ayonto_version` set to the `version` that was read;
+`VERSION_CONFLICT` then says that somebody else saved in between. Without the
+administration role the answer is `ADMIN_REQUIRED`; for a column with column
+security it is `COLUMN_NOT_SUPPORTED`. `{ enabled: false }` switches a column
+off and deletes nothing; that works for a column that is no longer supported,
+too.
+
+**Read the settings** (`settings.read`, 141440001):
+
+```js
+await ayontoRequest(141440001, {
+  ayonto_recordtable: "account",
+  ayonto_sourcefield: "description",
+});
+// { status: 141440002, code: null, result: { enabled: true, version: 1,
+//   mentions: {...}, images: {...}, templates: [], limits: {...},
+//   cleanup: { lastRunOn: null, due: true, overdue: false },
+//   admin: true, settings: {...} } }
+```
+
+For a column that was never taken in, the answer has the same fields: `enabled`
+is false, `version` is 0 and the settings are the defaults. `settings` and
+`overdue` come only with the administration role.
+
+**Clean up** (`cleanup.run`, 141440011):
+
+```js
+await ayontoRequest(141440011, {});
+// { status: 141440002, code: null, result: { state: "finished", deleted: 12, emptied: 1 } }
+```
+
+`running` means the run is not through: wait ten seconds and send again.
+`skipped` means no run was due because the last one began less than 60 minutes
+ago, or another call has just worked. `finished` means this call ended the run.
+A call that fails changed nothing.
+
+What else can come back:
+
+- A refused request is a rejected promise. Its message contains
+  `AYONTO_TEXT|<CODE>|<detail>` (contract §6.12).
+- `status` without a value means the plug-in is not active: the row was stored
+  as it was sent, and nothing was done.
+- The helper deletes its request row. A row that is left behind is dead after
+  ten minutes and holds no content.
 
 ## Three things the packer will not tell you
 
@@ -413,8 +529,10 @@ privileges on those tables is unchanged.
 
 The plug-in that reads and writes `ayonto_text` is not here either. Its steps are
 listed in the contract (`steps`), and the plug-in package registers from that list.
-No bulk-delete job comes with the solution: a bulk-delete job is not a solution
-component. Rows past their expiry are dead, not deleted; the plug-in removes them
+No bulk-delete job comes with the solution. Such a job can be put into a
+solution, but what an uninstall does with it is not documented, and an imported
+job runs at once (contract §13, F10; checklist 6.3). Rows past their expiry are
+dead, not deleted; the plug-in removes them
 when a control sends `cleanup.run`, and an administrator may run a job of their
 own on "`ayonto_expireson` is in the past" in addition (contract §8).
 
