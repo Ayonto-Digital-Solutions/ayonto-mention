@@ -136,10 +136,11 @@ package: the assembly `Ayonto.Mention.Ingest`, in it the plug-in type
 `Ayonto.Mention.Ingest.TextRequestPlugin` and the steps of the first milestone, as the data
 contract lists them under `plugin` and `steps`. All of it, or the package is not
 released; some of it, or something that differs, and the package is refused in
-every kind of build. One thing has to happen before the first such package can
-pass: a packed step names its message by identifier, and the checker has no
-identifier for `Restore` yet. It comes from the environment the plug-in is first
-registered in and goes into `SDK_MESSAGE_IDS` (see the checklist).
+every kind of build. A packed step names its message by identifier; the checker
+holds the identifiers of the five messages in `SDK_MESSAGE_IDS` and refuses a step
+on any other. It reads a step as strictly as a role: an element it does not know,
+another identity than the calling user's or another build of the assembly is
+refused.
 
 **None of this has been imported anywhere yet.** A local build proves that the
 table, the roles and the key pack; it does not prove that Dataverse accepts them.

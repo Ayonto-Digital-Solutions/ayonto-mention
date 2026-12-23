@@ -520,23 +520,23 @@ STEP_MODES = {"0": "synchronous", "1": "asynchronous"}
 #: message by identifier only, so this table is what turns a step back into
 #: "Create" or "Update".
 #:
-#: Each entry is read off published solution exports, never recalled: the same
-#: identifier stands for the same message in exports of unrelated environments
+#: Each entry is read off a source, never recalled. Create, Update, Delete and
+#: Retrieve come from published solution exports: the same identifier stands for
+#: the same message in exports of unrelated environments
 #: (`SdkMessageProcessingSteps/*.xml` in microsoft/Power-CAT-Tools and
 #: microsoft/Nonprofits for Create and Update; three and four further public
-#: exports for Delete and Retrieve). **Restore is not here.** No public export
-#: was found that registers a step on it, so its identifier has to come from the
-#: environment the plug-in is first registered in
-#: (`sdkmessages?$select=name,sdkmessageid&$filter=name eq 'Restore'`,
-#: `docs/ZIELUMGEBUNG-PRUEFLISTE.md`). Until it is added, a package with the step
-#: on Restore is refused for carrying a step on a message this file cannot name,
-#: and a package without it is refused for lacking the step: the roles stay
-#: unreleased either way, which is the safe direction.
+#: exports for Delete and Retrieve). No public export was found that registers a
+#: step on Restore. Its identifier was read from the table `sdkmessages` of three
+#: environments, 2026-12-23, and is the same in all three.
+#:
+#: With all five a package that carries the complete guard passes. A step on any
+#: other message is refused, because this file has no name for it.
 SDK_MESSAGE_IDS = {
     "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
     "Delete": "a1bdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
 }
 
 #: What a packaged step consists of. A step is read like a role: what is not
@@ -1286,7 +1286,6 @@ def read_text_plugin(
     solution_xml: bytes,
     customizations_xml: bytes,
     contract: dict | None = None,
-    message_ids: dict[str, str] | None = None,
 ) -> TextPlugin:
     """Reads whether the package carries the plug-in the data contract names for `ayonto_text`.
 
@@ -1306,7 +1305,6 @@ def read_text_plugin(
     first one that does is the proof of this reader, not the other way round.
     """
     contract = read_text_contract() if contract is None else contract
-    message_ids = SDK_MESSAGE_IDS if message_ids is None else message_ids
     try:
         assembly_name = contract["plugin"]["assembly"]
         type_name = contract["plugin"]["type"]
@@ -1387,7 +1385,7 @@ def read_text_plugin(
 
     type_id = next(assembly.iter("PluginType")).get("PluginTypeId", "").strip("{}").lower()
 
-    by_identifier = {identifier.lower(): message for message, identifier in message_ids.items()}
+    by_identifier = {identifier.lower(): message for message, identifier in SDK_MESSAGE_IDS.items()}
     components = {(PLUGIN_ASSEMBLY_COMPONENT_TYPE, full_name)}
     found: set[tuple[str, int, str]] = set()
     for step in steps:
@@ -1422,7 +1420,7 @@ def read_text_plugin(
         if message is None:
             raise wrong(
                 f"the step {called!r} is registered on the message {message_id!r}, which this file "
-                f"has no name for. It knows {sorted(message_ids)}. An identifier is added to "
+                f"has no name for. It knows {sorted(SDK_MESSAGE_IDS)}. An identifier is added to "
                 "SDK_MESSAGE_IDS from the environment the step was registered in, never guessed"
             )
         try:
@@ -1720,13 +1718,8 @@ def check_package(
     control_version: str,
     managed: bool,
     published: bool | None = None,
-    message_ids: dict[str, str] | None = None,
 ) -> str | None:
-    """Checks one package. Answers with a warning to print, if there is one.
-
-    `message_ids` stands in for `SDK_MESSAGE_IDS` where a test builds a package
-    with a step on a message that table does not name yet.
-    """
+    """Checks one package. Answers with a warning to print, if there is one."""
     if published is None:
         published = is_published_build()
     try:
@@ -1773,7 +1766,7 @@ def check_package(
 
             solution_xml = package.read("solution.xml")
             customizations_xml = package.read("customizations.xml")
-            guard = read_text_plugin(names, solution_xml, customizations_xml, message_ids=message_ids)
+            guard = read_text_plugin(names, solution_xml, customizations_xml)
             plugin_paths, plugin_components = check_plugin(
                 names, solution_xml, customizations_xml, text=guard
             )
@@ -1874,6 +1867,10 @@ def tell_the_workflow(package: str, warning: str | None, environment=None) -> No
     Both are files GitHub names in the environment; outside a workflow nothing
     is written. Nothing is written for a package without a warning either, so
     that one package of a run cannot take back what another one said.
+
+    The summary is Markdown and no command to the runner. Name and warning are
+    made one line all the same: both quote the package, and a line break in them
+    would end the box and start a paragraph, a heading or a table of its own.
     """
     if not warning:
         return
@@ -1885,7 +1882,7 @@ def tell_the_workflow(package: str, warning: str | None, environment=None) -> No
     summary = environment.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as handle:
-            handle.write(f"> [!WARNING]\n> **Not for release.** `{package}`: {warning}\n\n")
+            handle.write(f"> [!WARNING]\n> **Not for release.** `{one_line(package)}`: {one_line(warning)}\n\n")
 
 
 def one_line(text: object) -> str:

@@ -685,8 +685,9 @@ class TheStatementsAgree(unittest.TestCase):
         self.assertEqual(set(), content & set(checker.TEXT_VIEW_COLUMNS))
 
     def test_the_steps_the_checker_can_name_are_messages_of_the_contract(self):
-        asked = {step["message"] for step in CONTRACT["steps"]}
-        self.assertLessEqual(set(checker.SDK_MESSAGE_IDS), asked)
+        # Every one of them, and none besides: a message the contract adds is
+        # refused in every package until its identifier has been read somewhere.
+        self.assertEqual({step["message"] for step in CONTRACT["steps"]}, set(checker.SDK_MESSAGE_IDS))
         # Each identifier, digit for digit. A slip in the checker's table would
         # otherwise be carried into every test that takes the table from it.
         self.assertEqual(KNOWN_MESSAGE_IDS, checker.SDK_MESSAGE_IDS)
@@ -1103,19 +1104,16 @@ TEXT_ASSEMBLY_FILE = (
 )
 #: The identifiers of the messages the checker can name, written out a second
 #: time on purpose and not taken from the checker. They are the platform's and
-#: the same in every environment. When the one of Restore is known
-#: (`docs/ZIELUMGEBUNG-PRUEFLISTE.md`, 9.1), it is entered here and in the
-#: checker, and `MADE_UP_RESTORE_ID` goes.
+#: the same in every environment. Where each comes from stands in the checker.
 KNOWN_MESSAGE_IDS = {
     "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
     "Delete": "a1bdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
 }
-#: The checker cannot name the message Restore yet. This identifier is made up
-#: for these tests and stands for the one an environment will give.
-MADE_UP_RESTORE_ID = "7e570000-0000-4000-8000-000000000001"
-TEST_MESSAGE_IDS = {**KNOWN_MESSAGE_IDS, "Restore": MADE_UP_RESTORE_ID}
+#: An identifier no message has. It is made up for these tests.
+NO_MESSAGE_ID = "7e570000-0000-4000-8000-000000000001"
 
 
 class GuardedPackage:
@@ -1147,7 +1145,7 @@ class GuardedPackage:
         ]
         #: The root components of the plug-in; None declares what is packaged.
         self.roots: list[str] | None = None
-        self.message_ids = dict(TEST_MESSAGE_IDS)
+        self.message_ids = dict(KNOWN_MESSAGE_IDS)
 
     def step(self, message: str, stage: int) -> dict:
         return next(step for step in self.steps if (step["message"], step["stage"]) == (message, str(stage)))
@@ -1208,9 +1206,7 @@ class GuardedPackage:
         return manifest_xml(managed=managed, further="".join(roots))
 
     def read(self, contract: dict | None = None):
-        return checker.read_text_plugin(
-            self.names(), self.solution(), self.customizations(), contract=contract, message_ids=self.message_ids
-        )
+        return checker.read_text_plugin(self.names(), self.solution(), self.customizations(), contract=contract)
 
     def write(self, folder: Path, *, managed: bool = True) -> Path:
         return write_package(
@@ -1516,17 +1512,22 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         self.assertEqual((), package.read().missing)
 
     def test_a_step_on_a_message_nobody_can_name_is_refused(self):
-        # The checker's own table, as committed. It has no identifier for
-        # Restore, so the one package that would open the lock is refused until
-        # somebody adds the identifier an environment gave: a deliberate change,
-        # and this test is where it shows.
-        self.assertNotIn("Restore", checker.SDK_MESSAGE_IDS)
+        for message, _ in TEXT_STEPS:
+            with self.subTest(message):
+                package = GuardedPackage()
+                package.message_ids[message] = NO_MESSAGE_ID
+                self.refused(
+                    package,
+                    f"is registered on the message '{NO_MESSAGE_ID}'",
+                    "It knows ['Create', 'Delete', 'Restore', 'Retrieve', 'Update']",
+                    "SDK_MESSAGE_IDS",
+                    "never guessed",
+                )
+
+    def test_a_step_on_another_message_than_its_own_is_refused(self):
         package = GuardedPackage()
-        with self.assertRaises(checker.PackageError) as refused:
-            checker.read_text_plugin(package.names(), package.solution(), package.customizations())
-        self.assertIn(f"is registered on the message '{MADE_UP_RESTORE_ID}'", str(refused.exception))
-        self.assertIn("SDK_MESSAGE_IDS", str(refused.exception))
-        self.assertIn("never guessed", str(refused.exception))
+        package.message_ids["Restore"] = KNOWN_MESSAGE_IDS["Update"]
+        self.refused(package, "is in the package twice")
 
     def test_a_step_of_a_later_milestone_may_be_there_and_need_not_be(self):
         contract = copy.deepcopy(CONTRACT)
@@ -1691,10 +1692,8 @@ class TheWholePackage(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
 
-    def check(self, path: Path, *, managed: bool = True, published: bool, message_ids=None):
-        return checker.check_package(
-            str(path), "1.2.3.4", "1.2.3", managed=managed, published=published, message_ids=message_ids
-        )
+    def check(self, path: Path, *, managed: bool = True, published: bool):
+        return checker.check_package(str(path), "1.2.3.4", "1.2.3", managed=managed, published=published)
 
     def test_the_package_of_today_is_a_candidate_and_no_release(self):
         path = write_package(self.folder)
@@ -1711,7 +1710,7 @@ class TheWholePackage(unittest.TestCase):
 
         for published in (True, False):
             with self.subTest(published=published):
-                self.assertIsNone(self.check(path, published=published, message_ids=TEST_MESSAGE_IDS))
+                self.assertIsNone(self.check(path, published=published))
 
     def test_a_package_with_the_plug_in_and_no_steps_is_no_package_at_all(self):
         package = GuardedPackage()
@@ -1721,7 +1720,7 @@ class TheWholePackage(unittest.TestCase):
         # Not a candidate either: half a guard is refused in every kind of build.
         for published in (True, False):
             with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
-                self.check(path, published=published, message_ids=TEST_MESSAGE_IDS)
+                self.check(path, published=published)
             self.assertIn("are missing", str(refused.exception))
 
     def test_a_package_with_another_type_is_no_package_at_all(self):
@@ -1733,22 +1732,27 @@ class TheWholePackage(unittest.TestCase):
 
         for published in (True, False):
             with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
-                self.check(path, published=published, message_ids=TEST_MESSAGE_IDS)
+                self.check(path, published=published)
             self.assertIn("declares the plug-in types", str(refused.exception))
 
-    def test_the_lock_cannot_be_opened_with_the_checker_as_committed(self):
-        # The complete plug-in, and the checker's own table of messages.
-        path = GuardedPackage().write(self.folder)
-        with self.assertRaises(checker.PackageError) as refused:
-            self.check(path, published=True)
-        self.assertIn("has no name for", str(refused.exception))
+    def test_the_plug_in_without_the_step_on_restore_is_no_package_at_all(self):
+        # The contract lists it for the first milestone, so leaving it out is a
+        # change of the contract and not something a package can decide.
+        package = GuardedPackage()
+        package.steps.remove(package.step("Restore", 10))
+        path = package.write(self.folder)
+
+        for published in (True, False):
+            with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
+                self.check(path, published=published)
+            self.assertIn("(Restore, stage 10, synchronous)", str(refused.exception))
 
     def test_a_further_file_beside_the_assembly_is_refused(self):
         package = GuardedPackage()
         package.files.append("PluginAssemblies/Other-1/Other.dll")
         path = package.write(self.folder)
         with self.assertRaises(checker.PackageError) as refused:
-            self.check(path, published=False, message_ids=TEST_MESSAGE_IDS)
+            self.check(path, published=False)
         self.assertIn("plug-in content that is not the tool table's", str(refused.exception))
 
     def test_the_unmanaged_package_is_judged_the_same_way(self):
@@ -1945,6 +1949,14 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         checker.tell_the_workflow("dist/b.zip", None, environment)
         self.assertEqual("text-guard=missing\n", self.output.read_text(encoding="utf-8"))
         self.assertIn("`dist/a.zip`: the guard is missing", self.summary.read_text(encoding="utf-8"))
+
+        # A line break in a name or a warning does not end the box.
+        self.summary.unlink()
+        checker.tell_the_workflow("dist/a.zip\n\n# Released", "100%0A of it\r\n| is | missing |", environment)
+        self.assertEqual(
+            "> [!WARNING]\n> **Not for release.** `dist/a.zip # Released`: 100%0A of it | is | missing |\n\n",
+            self.summary.read_text(encoding="utf-8"),
+        )
 
         # Outside a workflow there is nowhere to write to.
         checker.tell_the_workflow("dist/a.zip", "the guard is missing", {})
