@@ -121,7 +121,7 @@
     <value>Ayonto Mention</value>
   </data>
   <data name="MentionControl_Desc_Key" xml:space="preserve">
-    <value>Dataverse-Benutzer mit @ in einer Textspalte erwähnen.</value>
+    <value>Texteditor mit Formatierung für eine Textspalte. In der Spalte steht der Text ohne Formatierung.</value>
   </data>
   <data name="Field_Display_Key" xml:space="preserve">
     <value>Textspalte</value>
@@ -140,6 +140,12 @@
   </data>
   <data name="RecordTable_Desc_Key" xml:space="preserve">
     <value>Logischer Name der Tabelle, zum Beispiel account. Kann ein statischer Wert sein.</value>
+  </data>
+  <data name="MentionMetadata_Display_Key" xml:space="preserve">
+    <value>Spalte für Erwähnungsdaten</value>
+  </data>
+  <data name="MentionMetadata_Desc_Key" xml:space="preserve">
+    <value>Nicht mehr verwendet, leer lassen. Das Steuerelement liest und schreibt diese Spalte seit Version 2.0 nicht mehr.</value>
   </data>
   <data name="MinRows_Display_Key" xml:space="preserve">
     <value>Mindesthöhe in Zeilen</value>

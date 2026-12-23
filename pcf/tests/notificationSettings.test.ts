@@ -219,19 +219,16 @@ describe("what the control does with those settings", () => {
     it("writes only the bound text", () => {
         // The bound outputs are the commit boundary. Adding a configuration
         // surface must not add a second thing that travels with the save.
+        // The companion column of 1.x is still declared, because a property
+        // cannot be taken out of an imported component. That the control gives
+        // no value for it is held where the control is run, in
+        // `MentionControl.test.ts`.
         const bound = properties
-            .filter((attributes) => attributes.usage === "bound")
+            .filter((attributes) => attributes.usage === "bound" && attributes.hidden !== "true")
             .map((attributes) => attributes.name);
 
         expect(bound).toEqual(["field"]);
-    });
-
-    it("no longer binds a companion column", () => {
-        // 2.0 writes nothing into a customer's table but the text of the bound
-        // column. The companion column of 1.x is gone from the manifest, and
-        // with it the second bound output.
-        expect(properties.map((attributes) => attributes.name)).not.toContain("mentionMetadata");
-        expect(manifest).not.toMatch(/<property\b[^>]*mentionMetadata/i);
+        expect(properties.filter((attributes) => attributes.hidden === "true").map((attributes) => attributes.name)).toEqual(["mentionMetadata"]);
     });
 
     it("declares no output property that could carry them off the form", () => {
@@ -267,7 +264,7 @@ describe("the strings a maker reads while configuring them", () => {
 });
 
 describe("the version this adds up to", () => {
-    it("is a major version, because a bound property is gone", () => {
+    it("is a major version, because the companion column is no longer written", () => {
         const declared = /<control\b[^>]*?\bversion="([^"]*)"/.exec(manifest)?.[1];
         expect(declared).toBe(CONTROL_VERSION);
     });

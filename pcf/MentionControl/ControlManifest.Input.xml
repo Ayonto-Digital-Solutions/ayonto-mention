@@ -12,10 +12,9 @@
        and the two can sit on the same form.
        https://learn.microsoft.com/power-apps/developer/component-framework/faq
 
-       2.0.0 takes the bound property mentionMetadata away. The editor writes
-       nothing but the text column into a customer's table any more; a form that
-       was configured with 1.x still names a column for that property and has to
-       be looked at when the component is updated. -->
+       For the same reason nothing is ever taken away here: a property that was
+       in a version somebody imported stays, by its name, its type and its
+       usage. What is no longer used becomes optional and hidden. -->
   <control namespace="Ayonto" constructor="AyontoMentionControl" version="2.0.0" display-name-key="MentionControl_Display_Key" description-key="MentionControl_Desc_Key" control-type="virtual" >
     <!-- This control calls no third-party service. It loads nothing from
          anywhere: an image in the text is not fetched, and a link is opened
@@ -40,6 +39,15 @@
          own metadata (attributes.LogicalName). -->
     <property name="recordId" display-name-key="RecordId_Display_Key" description-key="RecordId_Desc_Key" of-type="SingleLine.Text" usage="input" required="true" />
     <property name="recordTable" display-name-key="RecordTable_Display_Key" description-key="RecordTable_Desc_Key" of-type="SingleLine.Text" usage="input" required="true" />
+
+    <!-- The companion column of 1.x, which carried the mentions out with the
+         record. No longer used: the editor writes nothing but the text column
+         into a customer's table, so the control neither reads this property nor
+         reports a value for it. It stays because a property cannot be removed
+         from a component that has been imported, and forms configured with 1.x
+         name a column for it. Optional, so that a new form does not have to,
+         and hidden, so that nobody is asked. -->
+    <property name="mentionMetadata" display-name-key="MentionMetadata_Display_Key" description-key="MentionMetadata_Desc_Key" of-type="Multiple" usage="bound" required="false" hidden="true" />
 
     <!-- How tall the editor is at its smallest, in rows of text.
 

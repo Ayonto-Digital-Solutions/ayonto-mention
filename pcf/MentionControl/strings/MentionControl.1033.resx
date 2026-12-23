@@ -121,7 +121,7 @@
     <value>Ayonto Mention</value>
   </data>
   <data name="MentionControl_Desc_Key" xml:space="preserve">
-    <value>Mention Dataverse users with @ in a text column.</value>
+    <value>Text editor with formatting for a text column. The column holds the text without its formatting.</value>
   </data>
   <data name="Field_Display_Key" xml:space="preserve">
     <value>Text column</value>
@@ -140,6 +140,12 @@
   </data>
   <data name="RecordTable_Desc_Key" xml:space="preserve">
     <value>Logical name of the table, for example account. Can be a static value.</value>
+  </data>
+  <data name="MentionMetadata_Display_Key" xml:space="preserve">
+    <value>Mention metadata column</value>
+  </data>
+  <data name="MentionMetadata_Desc_Key" xml:space="preserve">
+    <value>No longer used, leave empty. Since version 2.0 the control neither reads nor writes this column.</value>
   </data>
   <data name="MinRows_Display_Key" xml:space="preserve">
     <value>Minimum height in rows</value>
