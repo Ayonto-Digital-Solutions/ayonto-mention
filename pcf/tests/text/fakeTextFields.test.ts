@@ -39,6 +39,21 @@ function hasExpired(scenario: Scenario): boolean {
     );
 }
 
+/**
+ * Whether it matters what somebody may who is neither the caller nor created or
+ * saved the record: the fake lets everybody write.
+ */
+function hangsOnTheRightsOfOthers({ before, caller }: Scenario): boolean {
+    const known = [caller.userId, before.hostRecord?.createdBy, before.hostRecord?.modifiedBy];
+    return before.rows.some(
+        ({ kind, columns }) =>
+            kind === "draft" &&
+            columns !== null &&
+            textIn(columns, COLUMN.recordId) !== "" &&
+            !known.includes(textIn(columns, "ayonto_actoruserid"))
+    );
+}
+
 function isModelled(scenario: Scenario): boolean {
     const { expect: expected } = scenario;
     return (
@@ -47,6 +62,7 @@ function isModelled(scenario: Scenario): boolean {
         scenario.fault === undefined &&
         scenario.follows === undefined &&
         !hasExpired(scenario) &&
+        !hangsOnTheRightsOfOthers(scenario) &&
         (expected.outcome === "done"
             ? expected.result?.withheld !== true
             : expected.outcome === "rejected" && REFUSALS.includes(expected.code))

@@ -60,7 +60,7 @@ export interface ContractReactions {
         readonly "draft.bind": readonly ContractRereadRow[];
         readonly decides: string;
         readonly sessionMarkdown: string;
-        readonly remembered: { readonly what: string; readonly whose: string; readonly until: readonly string[] };
+        readonly remembered: { readonly what: readonly string[]; readonly since: string; readonly until: readonly string[] };
         readonly userText: Readonly<Record<string, unknown>>;
         readonly base: Readonly<Record<string, string>>;
         readonly sequence: string;
@@ -213,7 +213,12 @@ export interface Scenario {
     readonly caller: { readonly userId: string };
     /** What there is before the request, and what of it is another afterwards. */
     readonly before: {
-        readonly hostRecord: { readonly plainText: string; readonly createdBy: string; readonly createdOn: string } | null;
+        readonly hostRecord: {
+            readonly plainText: string;
+            readonly createdBy: string;
+            readonly createdOn: string;
+            readonly modifiedBy: string;
+        } | null;
         readonly rows: readonly ScenarioRow[];
     };
     readonly after?: readonly ScenarioRow[];

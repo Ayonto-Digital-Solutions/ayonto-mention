@@ -1,11 +1,12 @@
 import { applyOutsideChange } from "../../../src/domain/outsideChanges";
 import { canonicalMarkdown, readMarkdown } from "../../../src/domain/plainText";
+import { plainTextHash } from "../../../src/domain/plainTextHash";
 import { COLUMN, LIMITS } from "../../../src/services/text/contract";
 import type { RereadKind, RereadRow } from "../../../src/services/text/contract";
 import type { FakeAnswer } from "../../../src/services/text/fake/fakeTextWebApi";
 import type { TextFieldSnapshot } from "../../../src/textfield/types";
 import { doneAnswer, withResult } from "./contractFiles";
-import { FIELD_CURRENT, NOT_SENT, RECORD, answerAsUsual, input, makeField } from "./harness";
+import { FIELD_CURRENT, NOT_SENT, RECORD, STORED_MARKDOWN, answerAsUsual, input, makeField } from "./harness";
 import type { Bench, FieldUnderTest } from "./harness";
 import { changeAndWait, kindsSince } from "./stage";
 
@@ -19,7 +20,10 @@ export interface SessionFacts {
     readonly baseVersion: number;
     readonly sequence: number;
     readonly markdown: string;
-    /** The Markdown of the drafts right before the n-th: the commit or bind of each had no answer. */
+    /**
+     * What the session has had since B: first the Markdown it read with B, unless B is 0, then that of the
+     * drafts right before the n-th, in the order they were sent.
+     */
     readonly remembered?: readonly string[];
 }
 
@@ -98,17 +102,24 @@ export async function stageReread(on: Bench, facts: SessionFacts, course: Reread
     if (bind && facts.baseVersion !== 0) {
         throw new Error("the draft of a record that is not saved is based on no version");
     }
+    const [asRead = STORED_MARKDOWN, ...drafts] =
+        facts.baseVersion === 0 ? [STORED_MARKDOWN, ...(facts.remembered ?? [])] : (facts.remembered ?? []);
     answerAsUsual(on);
     on.api
-        .answerAlways("field.read", withResult(FIELD_CURRENT, { version: facts.baseVersion }))
+        .answerAlways("field.read", {
+            ...withResult(FIELD_CURRENT, { version: facts.baseVersion, storedHash: plainTextHash(plainTextOf(asRead)) }),
+            outputColumns: { [COLUMN.markdown]: asRead },
+        })
         .answerAlways("draft.bind", doneAnswer("draft.bind"));
     const field = makeField(on);
-    await field.controller.load(input(bind ? { recordId: null, columnText: text } : {}));
-    const remembered = facts.remembered ?? [];
+    await field.controller.load(input(bind ? { recordId: null, columnText: text } : { columnText: plainTextOf(asRead) }));
+    if (!bind) {
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: asRead });
+    }
     let kind = facts.after;
     // The drafts before the n-th hold something else: only the last one is the session's.
     for (let number = 1; number < facts.sequence; number += 1) {
-        const earlier = remembered[number - (facts.sequence - remembered.length)];
+        const earlier = drafts[number - (facts.sequence - drafts.length)];
         await changeAndWait(on, field, earlier ?? `${facts.markdown} (${String(number)})`);
         if (earlier !== undefined) {
             // The form saves it, and neither the request that follows nor the reading after it is answered.

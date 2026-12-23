@@ -219,10 +219,12 @@ describe("the constants of the control against contract.json", () => {
 
         expect(afterReread.decides).toBe("firstLineThatApplies");
         expect(afterReread.sessionMarkdown).toBe("ofDraftN");
-        // What is remembered is more than the file says so far, and is settled: the Markdown as it was read
-        // and every draft that was sent, not only those whose commit had no answer. `textFieldReread.test.ts`
-        // shows it. The names follow with the next state of the contract.
-        expect(afterReread.remembered.until).toEqual(["readShowsVersionAboveBase", "formReload"]);
+        // `textFieldReread.test.ts` shows it on the control.
+        expect(afterReread.remembered).toEqual({
+            what: ["markdownAsRead", "everyDraftSent"],
+            since: "baseVersion",
+            until: ["readShowsVersionAboveBase", "formReload"],
+        });
         expect(afterReread.userText).toEqual({
             rule: "neverLost",
             ifPlainTextDiffers: "carriedOntoReadVersion",
@@ -266,6 +268,8 @@ describe("the constants of the control against contract.json", () => {
             rule: "kept",
             replacedOnlyBy: "foreignVersion",
             asPlainTextBy: ["oversize", "MARKDOWN_TOO_LONG"],
+            // `textFieldUnstored.test.ts` and `textFieldLeft.test.ts` show each of the three.
+            sendAgainWith: ["userChange", "formSaved", "fieldLeft"],
         });
         expect(client.reactions.laterAfter).toBe("retryLaterSeconds");
         expect(client.reactions.lasts).toEqual({
