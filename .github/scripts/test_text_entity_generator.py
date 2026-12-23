@@ -32,6 +32,22 @@ ENTITY = Path("powerplatform/src/Entities/ayonto_Text/Entity.xml")
 RELATIONSHIPS = Path("powerplatform/src/Other/Relationships.xml")
 ROLES = Path("powerplatform/src/Roles")
 
+#: What the table says about itself, as it was decided. Written out here: the
+#: generator is held against the decision, not against its own list.
+TABLE_SWITCHES = (
+    "IsActivity",
+    "IsConnectionsEnabled",
+    "IsDocumentManagementEnabled",
+    "AutoCreateAccessTeams",
+    "IsEnabledForExternalChannels",
+    "IsMSTeamsIntegrationEnabled",
+    "SyncToExternalSearchIndex",
+    "ChangeTrackingEnabled",
+    "CanModifyAuditSettings",
+    "CanEnableSyncToExternalSearchIndex",
+    "CanChangeTrackingBeEnabled",
+)
+
 #: One relationship in the layout the file is committed in.
 RELATIONSHIP = re.compile(r'  <EntityRelationship Name="([^"]*)">.*?</EntityRelationship>\n', re.S)
 
@@ -242,6 +258,105 @@ class TheSourceFollowsTheContract(unittest.TestCase):
         self.assertNotEqual(finished.returncode, 0)
         self.assertIn("ayonto_nosuchcolumn", finished.stderr)
 
+    def refused(self, *expected: str) -> str:
+        self.workspace.write_contract(self.contract)
+        finished = self.workspace.run()
+        self.assertNotEqual(finished.returncode, 0, finished.stdout)
+        for words in expected:
+            self.assertIn(words, finished.stderr)
+        # A message, not the place in the script where something was missed.
+        self.assertNotIn("Traceback", finished.stderr)
+        return finished.stderr
+
+    def written(self) -> list[str]:
+        """Every file below the workspace, as a path relative to it."""
+        return sorted(
+            str(path.relative_to(self.workspace.root)) for path in self.workspace.root.rglob("*") if path.is_file()
+        )
+
+    def test_a_role_file_that_leaves_its_folder_is_refused(self) -> None:
+        before = self.written()
+        for name in (
+            "../Entities/ayonto_Mention/Entity.xml",
+            "sub/Role.xml",
+            "/tmp/Role.xml",
+            "Role.txt",
+            ".xml",
+            "Rolle mit Leerzeichen.xml",
+            "..xml",
+        ):
+            with self.subTest(name=name):
+                self.contract["roles"][0]["file"] = name
+                self.refused(f"the role file {name!r} is no file name this script writes")
+                # Refused before anything was written, the table included.
+                self.assertEqual(before, self.written())
+
+    def test_a_table_name_that_leaves_its_folder_is_refused(self) -> None:
+        before = self.written()
+        for name in ("../ayonto_Mention", "ayonto/Text", "", "ayonto.Text"):
+            with self.subTest(name=name):
+                self.contract["table"]["schemaName"] = name
+                self.refused(f"schemaName {name!r} is no name this script writes a folder for")
+                self.assertEqual(before, self.written())
+
+    def test_a_choice_the_contract_does_not_define_is_said_in_words(self) -> None:
+        self.column("ayonto_Kind")["choice"] = "nosuchchoice"
+        self.refused("has no entry 'nosuchchoice'", "ayonto_text.contract.json")
+
+    def test_a_contract_without_its_choices_is_said_in_words(self) -> None:
+        del self.contract["choices"]
+        self.refused("has no entry 'choices'")
+
+    def test_a_contract_without_its_roles_is_said_in_words(self) -> None:
+        del self.contract["roles"]
+        self.refused("has no entry 'roles'")
+
+    def test_the_switches_of_the_table_are_written_and_not_inherited(self) -> None:
+        # The export this table is derived from, with every switch the other way
+        # round. What it says about itself is not what decides this table.
+        legacy = self.workspace.root / LEGACY
+        export = legacy.read_text(encoding="utf-8")
+        for switch in TABLE_SWITCHES:
+            self.assertEqual(1, len(re.findall(f"<{switch}>[01]</{switch}>", export)), switch)
+            export = re.sub(f"<{switch}>[01]</{switch}>", f"<{switch}>1</{switch}>", export)
+        legacy.write_text(export, encoding="utf-8")
+
+        entity = self.generate().find("./EntityInfo/entity")
+        for switch in TABLE_SWITCHES:
+            self.assertEqual("0", entity.findtext(switch), switch)
+
+    def test_an_export_that_lacks_a_switch_is_refused(self) -> None:
+        legacy = self.workspace.root / LEGACY
+        export = legacy.read_text(encoding="utf-8")
+        legacy.write_text(re.sub("<IsActivity>[01]</IsActivity>", "", export), encoding="utf-8")
+        self.refused("IsActivity")
+
+    def test_an_export_with_a_document_type_is_not_parsed(self) -> None:
+        legacy = self.workspace.root / LEGACY
+        export = legacy.read_text(encoding="utf-8")
+        declaration, _, rest = export.partition("?>")
+        legacy.write_text(
+            f'{declaration}?>\n<!DOCTYPE Entity [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]>{rest}',
+            encoding="utf-8",
+        )
+        self.refused("Entity.xml declares a DOCTYPE or an entity; refusing to parse it")
+        self.assertFalse((self.workspace.root / ENTITY).exists())
+
+    def test_the_ledger_s_generator_does_not_parse_one_either(self) -> None:
+        legacy = self.workspace.root / LEGACY
+        export = legacy.read_text(encoding="utf-8")
+        declaration, _, rest = export.partition("?>")
+        legacy.write_text(f"{declaration}?>\n<!doctype Entity>{rest}", encoding="utf-8")
+        finished = subprocess.run(
+            [sys.executable, str(self.workspace.root / GENERATORS / "generate-mentionevent-entity.py")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertIn("declares a DOCTYPE or an entity; refusing to parse it", finished.stderr)
+        self.assertNotIn("Traceback", finished.stderr)
+
 
 class WhatTheTableSourcePromises(unittest.TestCase):
     """Read off the committed file, not off anybody's expectation of it."""
@@ -365,6 +480,33 @@ class WhatTheTableSourcePromises(unittest.TestCase):
     def test_every_option_set_is_named_after_this_table(self) -> None:
         for node in self.entity.iter("optionset"):
             self.assertTrue(node.get("Name", "").startswith("ayonto_text_"), node.get("Name"))
+
+    def test_every_switch_of_the_table_is_off(self) -> None:
+        for switch in TABLE_SWITCHES:
+            self.assertEqual("0", self.entity.findtext(switch), switch)
+
+    def test_no_column_is_secured(self) -> None:
+        for node in self.entity.iter("attribute"):
+            self.assertEqual("0", node.findtext("IsSecured"), node.get("PhysicalName"))
+
+    def test_an_expiry_stays_a_point_in_time(self) -> None:
+        dates = [node for node in self.custom if node.findtext("Type") == "datetime"]
+        self.assertEqual(
+            ["ayonto_ExpiresOn", "ayonto_SavedOn", "ayonto_StaleSince"],
+            sorted(node.get("PhysicalName") for node in dates),
+        )
+        for node in dates:
+            self.assertEqual("1", node.findtext("Behavior"), node.get("PhysicalName"))
+            self.assertEqual("0", node.findtext("CanChangeDateTimeBehavior"), node.get("PhysicalName"))
+            self.assertEqual("datetime", node.findtext("Format"), node.get("PhysicalName"))
+
+    def test_the_view_shows_what_was_decided_and_fetches_nothing_else(self) -> None:
+        shown = [cell.get("name") for cell in self.root.iter("cell")]
+        self.assertEqual(
+            ["ayonto_name", "ayonto_kind", "ayonto_recordtable", "ayonto_sourcefield", "createdon"], shown
+        )
+        fetched = [node.get("name") for node in self.root.find(".//fetchxml").iter("attribute")]
+        self.assertEqual(sorted(["ayonto_textid", *shown]), sorted(fetched))
 
     def test_the_view_shows_no_content_column(self) -> None:
         shown = {cell.get("name") for cell in self.root.iter("cell")}

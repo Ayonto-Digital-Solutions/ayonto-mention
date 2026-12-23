@@ -18,8 +18,10 @@ contract, so a fixture built from a falsified one is a table source that drifted
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -218,23 +220,70 @@ def audit_flag(value: str | None) -> list[str]:
     return [] if value is None else [f"        <IsAuditEnabled>{value}</IsAuditEnabled>"]
 
 
-def system_attribute_xml(name: str, kind: str, audit: str | None = "0") -> str:
+#: What was decided for the tool table, written out: no activities, no search
+#: index, no change tracking, and three managed properties that keep an
+#: administrator of the target environment from changing that. Not read from
+#: the checker: this is what the checker is held against.
+TEXT_SWITCHES = {
+    "IsActivity": "0",
+    "IsConnectionsEnabled": "0",
+    "IsDocumentManagementEnabled": "0",
+    "AutoCreateAccessTeams": "0",
+    "IsEnabledForExternalChannels": "0",
+    "IsMSTeamsIntegrationEnabled": "0",
+    "SyncToExternalSearchIndex": "0",
+    "ChangeTrackingEnabled": "0",
+    "CanModifyAuditSettings": "0",
+    "CanEnableSyncToExternalSearchIndex": "0",
+    "CanChangeTrackingBeEnabled": "0",
+}
+#: The one column a search may find a row by, and what the one view shows.
+TEXT_SEARCHABLE = {"ayonto_Name"}
+TEXT_VIEW = ["ayonto_name", "ayonto_kind", "ayonto_recordtable", "ayonto_sourcefield", "createdon"]
+
+
+def column_flags(name: str, secured: dict | None, searchable: dict | None) -> list[str]:
+    """Whether a column is secured and searchable; None in a dictionary leaves the line out."""
+    said = {
+        "IsSecured": (secured or {}).get(name, "0"),
+        "IsSearchable": (searchable or {}).get(name, "1" if name in TEXT_SEARCHABLE else "0"),
+    }
+    return [f"        <{tag}>{value}</{tag}>" for tag, value in said.items() if value is not None]
+
+
+def system_attribute_xml(
+    name: str, kind: str, audit: str | None = "0", secured: dict | None = None, searchable: dict | None = None
+) -> str:
     parts = [f'      <attribute PhysicalName="{name}">', f"        <Type>{kind}</Type>"]
     parts.append("        <IsCustomField>0</IsCustomField>")
     parts.extend(audit_flag(audit))
+    parts.extend(column_flags(name, secured, searchable))
     parts.append("      </attribute>")
     return "\n".join(parts)
 
 
-def text_attribute_xml(column: dict, contract: dict, audit: str | None = "0") -> str:
+def text_attribute_xml(
+    column: dict,
+    contract: dict,
+    audit: str | None = "0",
+    secured: dict | None = None,
+    searchable: dict | None = None,
+    dates: dict | None = None,
+) -> str:
     """One column of the tool table, with everything the checker reads of it."""
     kind = column["type"]
     parts = [f'      <attribute PhysicalName="{column["schemaName"]}">', f"        <Type>{kind}</Type>"]
+    parts.extend(column_flags(column["schemaName"], secured, searchable))
     if kind in ("nvarchar", "ntext"):
         parts.append("        <Format>text</Format>")
         parts.append(f'        <MaxLength>{column["maxLength"]}</MaxLength>')
     if kind == "datetime":
         parts.append("        <Format>datetime</Format>")
+        behaviour, changeable = (dates or {}).get(column["schemaName"], ("1", "0"))
+        if behaviour is not None:
+            parts.append(f"        <Behavior>{behaviour}</Behavior>")
+        if changeable is not None:
+            parts.append(f"        <CanChangeDateTimeBehavior>{changeable}</CanChangeDateTimeBehavior>")
     if kind == "int":
         parts.append(f'        <MinValue>{column["minValue"]}</MinValue>')
         parts.append(f'        <MaxValue>{column["maxValue"]}</MaxValue>')
@@ -282,18 +331,28 @@ def text_entity_xml(
     column_audit: dict[str, str | None] | None = None,
     system_columns: list[tuple[str, str]] | None = None,
     extra_attributes: str = "",
+    # Switch to what the table says about it; None leaves the switch out.
+    switches: dict[str, str | None] | None = None,
+    # Column name to what the column says; None leaves the line out.
+    secured: dict[str, str | None] | None = None,
+    searchable: dict[str, str | None] | None = None,
+    # Date column to its Behavior and whether that may be changed.
+    dates: dict[str, tuple[str | None, str | None]] | None = None,
+    view_cells: list[str] | None = None,
+    view_fetch: str | None = None,
 ) -> str:
     said = column_audit or {}
     attributes = "\n".join(
         [
-            text_attribute_xml(column, contract, said.get(column["schemaName"], "0"))
+            text_attribute_xml(column, contract, said.get(column["schemaName"], "0"), secured, searchable, dates)
             for column in contract["columns"]
         ]
         + [
-            system_attribute_xml(name, kind, said.get(name, "0"))
+            system_attribute_xml(name, kind, said.get(name, "0"), secured, searchable)
             for name, kind in (system_columns if system_columns is not None else SYSTEM_COLUMNS)
         ]
     )
+    table_switches = {**TEXT_SWITCHES, **(switches or {})}
     switches = "".join(
         f"      <{tag}>{value}</{tag}>\n"
         for tag, value in (
@@ -301,15 +360,25 @@ def text_entity_xml(
             ("IsAuditEnabled", table_audit),
             ("IsRetrieveAuditEnabled", retrieve_audit),
             ("IsRetrieveMultipleAuditEnabled", retrieve_multiple_audit),
+            *table_switches.items(),
         )
         if value is not None
     )
+    cells = "".join(
+        f'<cell name="{name}" width="100" />' for name in (view_cells if view_cells is not None else TEXT_VIEW)
+    )
+    fetched = view_fetch
+    if fetched is None:
+        fetched = "".join(f'<attribute name="{name}" />' for name in ["ayonto_textid", *TEXT_VIEW])
     declared = "\n".join(
         entity_key_xml(key["logicalName"], key["columns"]) for key in contract["keys"]
     )
     keys = f"      <EntityKeys>\n{declared}\n      </EntityKeys>\n" if declared else ""
     saved = "\n".join(
         "      <savedquery>\n"
+        f'        <layoutxml><grid name="resultset"><row name="result" id="ayonto_textid">{cells}</row></grid></layoutxml>\n'
+        f'        <fetchxml><fetch><entity name="ayonto_text">{fetched}'
+        '<order attribute="createdon" descending="true" /></entity></fetch></fetchxml>\n'
         "        <LocalizedNames>\n"
         f'          <LocalizedName description="{view}" languagecode="1033" />\n'
         "        </LocalizedNames>\n"
@@ -897,6 +966,8 @@ class ToolTableTests(unittest.TestCase):
             "        <Type>lookup</Type>\n"
             "        <IsCustomField>0</IsCustomField>\n"
             "        <IsAuditEnabled>0</IsAuditEnabled>\n"
+            "        <IsSecured>0</IsSecured>\n"
+            "        <IsSearchable>0</IsSearchable>\n"
             "      </attribute>\n"
         )
         self.refused(
@@ -910,6 +981,8 @@ class ToolTableTests(unittest.TestCase):
             '      <attribute PhysicalName="ayonto_Loose">\n'
             "        <Type>nvarchar</Type>\n"
             "        <IsAuditEnabled>0</IsAuditEnabled>\n"
+            "        <IsSecured>0</IsSecured>\n"
+            "        <IsSearchable>0</IsSearchable>\n"
             "      </attribute>\n"
         )
         self.refused("unexpected ['ayonto_Loose']", text_options={"extra_attributes": unsaid})
@@ -1050,6 +1123,159 @@ class ToolTableTests(unittest.TestCase):
 
     def test_rejects_a_table_with_no_view(self) -> None:
         self.refused("ayonto_text", "views", text_options={"views": []})
+
+    # -- what the table says about itself -----------------------------------
+
+    def test_holds_every_switch_of_the_table(self) -> None:
+        for switch in TEXT_SWITCHES:
+            for value in ("1", None):
+                with self.subTest(switch=switch, value=value), tempfile.TemporaryDirectory() as directory:
+                    code, said = run(build_source(Path(directory), text_options={"switches": {switch: value}}))
+                    self.assertEqual(code, 1, said)
+                    self.assertIn("the table's switches are wrong", said)
+                    self.assertIn(f"{switch}={value!r}", said)
+
+    def test_the_committed_table_says_every_switch(self) -> None:
+        entity = (REPOSITORY_SOURCE / "src" / "Entities" / "ayonto_Text" / "Entity.xml").read_text(encoding="utf-8")
+        for switch, value in TEXT_SWITCHES.items():
+            self.assertEqual(1, entity.count(f"<{switch}>{value}</{switch}>"), switch)
+
+    def test_rejects_a_secured_column(self) -> None:
+        for value in ("1", None):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                code, said = run(
+                    build_source(Path(directory), text_options={"secured": {"ayonto_Markdown": value}})
+                )
+                self.assertEqual(code, 1, said)
+                self.assertIn("['ayonto_Markdown'] are secured, or do not say", said)
+
+    def test_rejects_a_secured_column_of_the_platform(self) -> None:
+        self.refused("['OwnerId'] are secured", text_options={"secured": {"OwnerId": "1"}})
+
+    def test_rejects_a_searchable_content_column(self) -> None:
+        self.refused(
+            "the searchable columns are wrong",
+            "'ayonto_Markdown'",
+            text_options={"searchable": {"ayonto_Markdown": "1"}},
+        )
+
+    def test_rejects_a_column_that_does_not_say_whether_it_is_searchable(self) -> None:
+        self.refused("not saying ['ayonto_Result']", text_options={"searchable": {"ayonto_Result": None}})
+
+    def test_rejects_a_primary_name_nobody_can_search_for(self) -> None:
+        self.refused("found []", "expected ['ayonto_Name']", text_options={"searchable": {"ayonto_Name": "0"}})
+
+    def test_rejects_a_primary_name_that_does_not_say(self) -> None:
+        # Unsaid counts as searchable, so the set of searchable columns is the
+        # expected one. It is still not a column that says so.
+        self.refused("not saying ['ayonto_Name']", text_options={"searchable": {"ayonto_Name": None}})
+
+    def test_rejects_a_date_column_that_is_not_a_point_in_time(self) -> None:
+        for behaviour in (("3", "0"), ("1", "1"), (None, "0"), ("1", None)):
+            with self.subTest(behaviour=behaviour), tempfile.TemporaryDirectory() as directory:
+                code, said = run(
+                    build_source(Path(directory), text_options={"dates": {"ayonto_ExpiresOn": behaviour}})
+                )
+                self.assertEqual(code, 1, said)
+                self.assertIn("the date column(s) ['ayonto_ExpiresOn']", said)
+
+    def test_the_contract_has_the_date_column_these_tests_change(self) -> None:
+        dates = [column["schemaName"] for column in CONTRACT["columns"] if column["type"] == "datetime"]
+        self.assertIn("ayonto_ExpiresOn", dates)
+
+    def test_rejects_a_view_that_shows_content(self) -> None:
+        self.refused(
+            "a view shows", "'ayonto_markdown'", text_options={"view_cells": [*TEXT_VIEW, "ayonto_markdown"]}
+        )
+
+    def test_rejects_a_view_in_another_order(self) -> None:
+        self.refused("a view shows", text_options={"view_cells": list(reversed(TEXT_VIEW))})
+
+    def test_rejects_a_view_that_fetches_more_than_it_shows(self) -> None:
+        fetched = "".join(f'<attribute name="{name}" />' for name in ["ayonto_textid", *TEXT_VIEW, "ayonto_result"])
+        self.refused("'ayonto_result'", text_options={"view_fetch": fetched})
+
+    def test_rejects_a_view_that_fetches_everything(self) -> None:
+        columns = "".join(f'<attribute name="{name}" />' for name in ["ayonto_textid", *TEXT_VIEW])
+        for more in ("<all-attributes />", '<link-entity name="systemuser" from="systemuserid" to="ownerid" />'):
+            with self.subTest(more=more), tempfile.TemporaryDirectory() as directory:
+                code, said = run(build_source(Path(directory), text_options={"view_fetch": more + columns}))
+                self.assertEqual(code, 1, said)
+                self.assertIn("without all-attributes", said)
+
+    # -- how the files are read ---------------------------------------------
+
+    def test_rejects_a_file_with_a_document_type(self) -> None:
+        bomb = (
+            '<!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">]>\n'
+        )
+        for path in (
+            "src/Roles/AyontoTextBenutzer.xml",
+            "src/Entities/ayonto_Text/Entity.xml",
+            "src/Other/Solution.xml",
+            "src/Other/Customizations.xml",
+            "src/Other/Relationships.xml",
+        ):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
+                source = build_source(Path(directory))
+                file = source / path
+                written = file.read_text(encoding="utf-8")
+                declaration, _, rest = written.partition("?>\n")
+                file.write_text(f"{declaration}?>\n{bomb}{rest}", encoding="utf-8")
+
+                code, said = run(source)
+                self.assertEqual(code, 1, said)
+                self.assertIn(f"{path} declares a DOCTYPE or an entity", said)
+                self.assertIn("is not parsed", said)
+
+    def test_rejects_an_entity_declaration_in_any_spelling(self) -> None:
+        source = build_source(self.root)
+        file = source / "src" / "Roles" / "AyontoTextVerwaltung.xml"
+        file.write_text(file.read_text(encoding="utf-8").replace("<Role ", "<!entity % x 'y'><Role ", 1), encoding="utf-8")
+
+        code, said = run(source)
+        self.assertEqual(code, 1, said)
+        self.assertIn("AyontoTextVerwaltung.xml declares a DOCTYPE or an entity", said)
+
+    def test_rejects_a_file_that_is_not_utf_8(self) -> None:
+        source = build_source(self.root)
+        file = source / "src" / "Other" / "Relationships.xml"
+        file.write_bytes(file.read_text(encoding="utf-8").encode("utf-16"))
+
+        code, said = run(source)
+        self.assertEqual(code, 1, said)
+        self.assertIn("src/Other/Relationships.xml is not UTF-8", said)
+
+    def test_a_contract_that_lacks_something_is_said_in_words(self) -> None:
+        specification = importlib.util.spec_from_file_location("check_solution_source", CHECKER)
+        checker = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(checker)
+
+        self.assertEqual(["ayonto_text_ak_key"], list(checker.stated_by_the_contract(
+            lambda contract: {key["logicalName"]: key for key in contract["keys"]}
+        )))
+        said = io.StringIO()
+        with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(said):
+            checker.stated_by_the_contract(lambda contract: contract["nosuchentry"])
+        self.assertEqual(1, stopped.exception.code)
+        self.assertIn("::error::", said.getvalue())
+        self.assertIn("ayonto_text.contract.json lacks 'nosuchentry'", said.getvalue())
+
+    def test_accepts_what_a_file_manager_leaves_in_the_roles_folder(self) -> None:
+        source = build_source(self.root)
+        (source / "src" / "Roles" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+
+        code, said = run(source)
+        self.assertEqual(code, 0, said)
+        self.assertIn("roles: 2", said)
+
+    def test_rejects_any_other_file_in_the_roles_folder(self) -> None:
+        source = build_source(self.root)
+        (source / "src" / "Roles" / "notes.txt").write_text("not a role", encoding="utf-8")
+
+        code, said = run(source)
+        self.assertEqual(code, 1, said)
+        self.assertIn("notes.txt", said)
 
     def test_rejects_a_missing_ownership_relationship(self) -> None:
         self.refused(

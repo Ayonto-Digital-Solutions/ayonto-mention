@@ -39,8 +39,13 @@ environment either. What it is, is written down once, outside the solution sourc
 checker and by `tools/powerplatform/generate-text-entity.py`, each in its own code,
 so a generator that maps a column to the wrong shape and a table source edited by
 hand are both caught. What the contract cannot say about itself is stated below
-in so many words: the ownership model, the view, the relationships, that nothing
-of the table is audited, and the two security roles down to each privilege.
+in so many words: the ownership model, the view and what it shows, the
+relationships, the switches of the table, that nothing of it is audited or
+searched, and the two security roles down to each privilege.
+
+Every XML file is read through `read_xml`, which refuses a document type and an
+entity declaration before the parser sees the file. This checker runs on pull
+requests, and the files it reads are the pull request's.
 """
 
 from __future__ import annotations
@@ -61,10 +66,7 @@ ROLE_COMPONENT_TYPE = "20"
 #: The data contract of `ayonto_text`. Not under SOLUTION_SOURCE on purpose: it is
 #: the expectation, not the thing being checked, so a source tree handed in for
 #: checking is still held against the contract this repository carries.
-TEXT_CONTRACT = Path(
-    os.environ.get("TEXT_CONTRACT")
-    or Path(__file__).resolve().parents[2] / "powerplatform" / "contract" / "ayonto_text.contract.json"
-)
+TEXT_CONTRACT = Path(__file__).resolve().parents[2] / "powerplatform" / "contract" / "ayonto_text.contract.json"
 
 SOLUTION_UNIQUE_NAME = "AyontoMention"
 PUBLISHER_UNIQUE_NAME = "Ayonto"
@@ -209,6 +211,17 @@ class Table(NamedTuple):
     #: are not asserted. Without this a column marked as the platform's would be
     #: counted by nothing: not as a column, not as a lookup, not as audited.
     system_columns: frozenset[str] | None = None
+    #: What the table says about itself, switch by switch, exactly. A switch that
+    #: is not there counts as wrong. Empty means none is asserted.
+    switches: dict[str, str] = {}
+    #: The columns that may be found by a search, by physical name, or None where
+    #: that is not asserted. Asserted, every column has to say whether it is
+    #: searchable and that it is not secured.
+    searchable: frozenset[str] | None = None
+    #: What the table's views show, cell by cell in their order, or None where it
+    #: is not asserted. Asserted, a view also fetches these columns and the
+    #: primary key and nothing else.
+    view_columns: tuple[str, ...] | None = None
 
 
 #: The columns Dataverse gives every user-owned table. The primary key is not
@@ -315,7 +328,54 @@ def text_columns(contract: dict) -> dict[str, Column]:
     return columns
 
 
+#: What `ayonto_text` says about itself as a table. Each line is a promise of the
+#: data contract (section 3), and each is a switch the legacy export this table
+#: is derived from happens to carry the right way round. Stated here so that it
+#: is no longer luck: a switch that is missing or says anything else is refused.
+#:
+#: The last three are managed properties. In a managed solution they keep an
+#: administrator of the target environment from switching the thing on.
+TEXT_SWITCHES = {
+    # No activities: e-mails and appointments attached to a row would be copies
+    # of its content outside the table, and a table cannot be turned back.
+    "IsActivity": "0",
+    "IsConnectionsEnabled": "0",
+    "IsDocumentManagementEnabled": "0",
+    "AutoCreateAccessTeams": "0",
+    "IsEnabledForExternalChannels": "0",
+    "IsMSTeamsIntegrationEnabled": "0",
+    # Dataverse search would index the text columns for everybody who may search.
+    "SyncToExternalSearchIndex": "0",
+    # Change tracking is what exports rows to a data lake.
+    "ChangeTrackingEnabled": "0",
+    "CanModifyAuditSettings": "0",
+    "CanEnableSyncToExternalSearchIndex": "0",
+    "CanChangeTrackingBeEnabled": "0",
+}
+
+#: The one column a search may find a row by: the primary name, which holds the
+#: row's key and never content.
+TEXT_SEARCHABLE = frozenset({"ayonto_Name"})
+
+#: What the one view shows. Never a content column: a view is read by whoever
+#: opens the table, with no plug-in in between.
+TEXT_VIEW_COLUMNS = ("ayonto_name", "ayonto_kind", "ayonto_recordtable", "ayonto_sourcefield", "createdon")
+
 _TEXT = read_text_contract()
+
+
+def stated_by_the_contract(read):
+    """Reads something out of the contract, and says so when it is not there."""
+    try:
+        return read(_TEXT)
+    except (KeyError, TypeError) as error:
+        print(
+            f"::error::solution source: the data contract {TEXT_CONTRACT.name} lacks {error} "
+            "(or holds something else where it is expected)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
 
 #: The ownership relationships of the user-owned tool table. The same six the
 #: legacy table has, and no others: every reference this table makes to a host
@@ -398,17 +458,22 @@ EXPECTED_TABLES = (
         ownership_mask="UserOwned",
         ownership="UserOwned",
         columns=None,
-        typed_columns=text_columns(_TEXT),
+        typed_columns=stated_by_the_contract(text_columns),
         views=frozenset({"Active Text Rows"}),
         # One key on the row key. It is what lets the plug-in address a row
         # without a query, and what makes two requests for the same thing meet
         # in the database instead of both writing.
-        alternate_keys={key["logicalName"]: tuple(key["columns"]) for key in _TEXT["keys"]},
+        alternate_keys=stated_by_the_contract(
+            lambda contract: {key["logicalName"]: tuple(key["columns"]) for key in contract["keys"]}
+        ),
         required=True,
         forbidden_substrings=(),
         never_audited=True,
         relationships=TEXT_RELATIONSHIPS,
         system_columns=USER_OWNED_SYSTEM_COLUMNS,
+        switches=TEXT_SWITCHES,
+        searchable=TEXT_SEARCHABLE,
+        view_columns=TEXT_VIEW_COLUMNS,
     ),
 )
 
@@ -484,15 +549,36 @@ def fail(message: str) -> None:
     sys.exit(1)
 
 
+def read_xml(path: Path) -> ET.Element:
+    """Reads one XML file of the solution source, and no other kind of XML.
+
+    The standard library parser fetches nothing from outside, but it expands
+    entities a document declares for itself, and a few nested ones are enough to
+    keep a runner busy for as long as it is allowed to run. Solution XML has no
+    reason to carry a document type, so a file that declares one, or an entity,
+    is not parsed at all. The file has to be UTF-8 for the same reason: in any
+    other encoding the declaration would not be found by looking for it.
+    """
+    where = path.relative_to(ROOT)
+    try:
+        source = path.read_bytes().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        fail(f"{where} is not UTF-8; solution XML is, and nothing else is read here")
+    lowered = source.lower()
+    if "<!doctype" in lowered or "<!entity" in lowered:
+        fail(f"{where} declares a DOCTYPE or an entity; solution XML has neither, and the file is not parsed")
+    try:
+        return ET.fromstring(source)
+    except ET.ParseError as error:
+        fail(f"{where} is not well-formed XML: {error}")
+
+
 def check_xml_well_formed() -> int:
     files = sorted(SRC.rglob("*.xml"))
     if not files:
         fail(f"{SRC} holds no XML at all — is the solution source there?")
     for path in files:
-        try:
-            ET.parse(path)
-        except ET.ParseError as error:
-            fail(f"{path.relative_to(ROOT)} is not well-formed XML: {error}")
+        read_xml(path)
     return len(files)
 
 
@@ -501,7 +587,7 @@ def check_manifest() -> tuple[set[str], set[str]]:
     if not manifest.is_file():
         fail("src/Other/Solution.xml is missing")
 
-    root = ET.parse(manifest).getroot()
+    root = read_xml(manifest)
     section = root.find("SolutionManifest")
     if section is None:
         fail("src/Other/Solution.xml has no SolutionManifest")
@@ -586,7 +672,7 @@ def check_alternate_keys(logical: str, table: Table, columns: set[str]) -> None:
     uniqueness constraint on a table this product writes, which is exactly the kind
     of thing that fails at runtime on somebody else's data.
     """
-    found = read_alternate_keys(ET.parse(SRC / "Entities" / table.folder / "Entity.xml").getroot())
+    found = read_alternate_keys(read_xml(SRC / "Entities" / table.folder / "Entity.xml"))
     if found != table.alternate_keys:
         fail(
             f"{logical}: the alternate keys drifted — found {sorted(found.items())}, "
@@ -621,7 +707,7 @@ def check_table(table: Table, declared: set[str]) -> None:
             "the views belong in <SavedQueries> inside Entity.xml"
         )
 
-    root = ET.parse(entity_file).getroot()
+    root = read_xml(entity_file)
     described = root.find("./EntityInfo/entity")
     if described is None:
         fail(f"Entities/{table.folder}/Entity.xml has no EntityInfo/entity")
@@ -673,6 +759,59 @@ def check_table(table: Table, declared: set[str]) -> None:
             fail(
                 f"{logical}: the column(s) {audited} are audited. No column of this table may "
                 "be, the platform's own included"
+            )
+
+    wrong = sorted(
+        f"{switch}={described.findtext(switch)!r}"
+        for switch, wanted in table.switches.items()
+        if described.findtext(switch) != wanted
+    )
+    if wrong:
+        fail(
+            f"{logical}: the table's switches are wrong — {wrong}, expected "
+            f"{sorted(f'{switch}={wanted}' for switch, wanted in table.switches.items())}. Each of them "
+            "is a promise of the data contract: no activities, no search index, no change tracking, "
+            "and nobody in the target environment who could switch them on"
+        )
+
+    if table.searchable is not None:
+        # A column that does not say counts as secured, and as searchable.
+        secured = sorted(
+            attribute.get("PhysicalName", "") for attribute in every if attribute.findtext("IsSecured") != "0"
+        )
+        if secured:
+            fail(
+                f"{logical}: the column(s) {secured} are secured, or do not say. Column security "
+                "would keep the plug-in's answer from the caller it is meant for"
+            )
+        found_searchable = {
+            attribute.get("PhysicalName", "") for attribute in every if attribute.findtext("IsSearchable") != "0"
+        }
+        unsaid = sorted(
+            attribute.get("PhysicalName", "")
+            for attribute in every
+            if attribute.findtext("IsSearchable") not in ("0", "1")
+        )
+        if unsaid or found_searchable != table.searchable:
+            fail(
+                f"{logical}: the searchable columns are wrong — found {sorted(found_searchable)}, "
+                f"expected {sorted(table.searchable)}, not saying {unsaid}. A search shows what it "
+                "finds to everybody who may read the row, with no plug-in in between"
+            )
+        # The contract counts time in UTC. A date column an administrator may
+        # switch to another behaviour is one whose expiry nobody can rely on.
+        loose = sorted(
+            attribute.get("PhysicalName", "")
+            for attribute in every
+            if attribute.findtext("Type") == "datetime"
+            and attribute.findtext("IsCustomField") == "1"
+            and (attribute.findtext("Behavior"), attribute.findtext("CanChangeDateTimeBehavior")) != ("1", "0")
+        )
+        if loose:
+            fail(
+                f"{logical}: the date column(s) {loose} do not say Behavior 1 with "
+                "CanChangeDateTimeBehavior 0. An expiry is a point in time, stored in UTC, and "
+                "stays one"
             )
 
     if table.system_columns is not None:
@@ -727,6 +866,26 @@ def check_table(table: Table, declared: set[str]) -> None:
             fail(f"{logical}: the table carries the views {sorted(views)}, expected {sorted(table.views)}")
     elif not views:
         fail(f"{logical}: the table carries no view at all — a table exported without one ships without one")
+
+    if table.view_columns is not None:
+        primary_key = next(
+            (attribute.get("PhysicalName", "").lower() for attribute in every if attribute.findtext("Type") == "primarykey"),
+            "",
+        )
+        for query in root.iter("savedquery"):
+            shown = tuple(cell.get("name", "") for cell in query.iter("cell"))
+            fetch = query.find("fetchxml")
+            fetched = sorted(node.get("name", "") for node in fetch.iter("attribute")) if fetch is not None else []
+            joined = fetch is not None and any(
+                node.tag in ("all-attributes", "link-entity") for node in fetch.iter()
+            )
+            if shown != table.view_columns or fetched != sorted({primary_key, *table.view_columns}) or joined:
+                fail(
+                    f"{logical}: a view shows {list(shown)} and fetches {fetched}, expected the cells "
+                    f"{list(table.view_columns)} and the same columns with {primary_key!r} fetched, "
+                    "without all-attributes and without a link to another table. A view is read by "
+                    "whoever opens the table, so it shows no content column"
+                )
 
     print(
         f"  table {logical}: {table.ownership}, {len(columns)} columns, "
@@ -830,7 +989,7 @@ def check_relationships() -> None:
     if not path.is_file():
         fail("src/Other/Relationships.xml is missing")
 
-    nodes = list(ET.parse(path).getroot().iter("EntityRelationship"))
+    nodes = list(read_xml(path).iter("EntityRelationship"))
     names = [node.get("Name", "") for node in nodes]
     found = set(names)
 
@@ -909,7 +1068,7 @@ def check_relationships() -> None:
 
 
 def read_role(path: Path) -> Role:
-    root = ET.parse(path).getroot()
+    root = read_xml(path)
     where = path.relative_to(ROOT)
     if root.tag != "Role":
         fail(f"{where} is not a role: its root element is <{root.tag}>")
@@ -958,7 +1117,9 @@ def check_roles(declared: set[str]) -> None:
     never meant to see — and both pack and import without a word.
     """
     folder = SRC / "Roles"
-    files = sorted(folder.glob("*")) if folder.is_dir() else []
+    # What a file manager leaves behind (`.DS_Store`) is no role and is not
+    # packed as one; everything else in the folder has to be a role file.
+    files = sorted(path for path in folder.glob("*") if not path.name.startswith(".")) if folder.is_dir() else []
     stray = [path.name for path in files if path.suffix != ".xml" or not path.is_file()]
     if stray:
         fail(f"src/Roles holds {stray}, which is not a role file")
@@ -1009,7 +1170,7 @@ def check_customizations() -> None:
     path = SRC / "Other" / "Customizations.xml"
     if not path.is_file():
         fail("src/Other/Customizations.xml is missing")
-    root = ET.parse(path).getroot()
+    root = read_xml(path)
 
     for name in MUST_BE_EMPTY:
         node = root.find(name)

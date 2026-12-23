@@ -30,15 +30,23 @@ ranges, options and requirement levels are substituted:
   * the choice, date-and-time and role shapes are reproduced below, verbatim from
     Microsoft's published solution exports, with their source paths.
 
-Three values differ from the exports on purpose, each in an element the export
-already has:
+A few values are set on purpose rather than taken over, each in an element the
+export already has:
 
   * `IntroducedVersion` is 1.0.0.0 throughout, as everywhere else in this source;
   * `IsAuditEnabled` is 0 on the table and on every column of it, the system
     columns the export audits included. The rows hold copies of business text,
     and the contract promises that nothing of this table reaches the audit log,
     also not on the day somebody switches the table's auditing on;
-  * `IsSearchable` is 0 on every column but the primary name.
+  * `IsSearchable` is 0 on every column but the primary name;
+  * the switches in `TABLE_SWITCHES` are written, not inherited. Most of them
+    read the same in the legacy export, and that is exactly why they are set:
+    the day that export changes, this table does not follow it. Three of them
+    are managed properties and differ from the export: auditing, the external
+    search index and change tracking cannot be switched on in an environment
+    the managed solution is installed in;
+  * `CanChangeDateTimeBehavior` is 0 on the date columns of the contract, so
+    that an expiry stays a point in time.
 
 The primary name keeps what the export gives a primary name: its display mask,
 and `IsSearchable` and `IsRetrievable` at 1.
@@ -88,7 +96,28 @@ VIEW_COLUMNS = (
 )
 
 INTRODUCED_VERSION = "1.0.0.0"
-LANGUAGE = "1033"
+
+#: What the table says about itself, switch by switch. Both checkers state the
+#: same list in their own words, and a test holds the three against each other.
+TABLE_SWITCHES = {
+    "IsActivity": "0",
+    "IsConnectionsEnabled": "0",
+    "IsDocumentManagementEnabled": "0",
+    "AutoCreateAccessTeams": "0",
+    "IsEnabledForExternalChannels": "0",
+    "IsMSTeamsIntegrationEnabled": "0",
+    "SyncToExternalSearchIndex": "0",
+    "ChangeTrackingEnabled": "0",
+    # Managed properties: nobody in the target environment switches these on.
+    "CanModifyAuditSettings": "0",
+    "CanEnableSyncToExternalSearchIndex": "0",
+    "CanChangeTrackingBeEnabled": "0",
+}
+
+#: A name of the contract that becomes a path below the solution source. Letters,
+#: digits and the underscore: no separator, no dot, nothing that leaves the folder.
+SAFE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+SAFE_FILE = re.compile(r"^[A-Za-z0-9_]+\.xml$")
 
 #: The relationships Dataverse gives a user-owned table, as the legacy export
 #: carries them. This table gets the same six under its own name.
@@ -245,6 +274,19 @@ ROLE_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
 ROLE_PRIVILEGE_TEMPLATE = '    <RolePrivilege name={name} level={level} />'
 
 
+def read_xml(source: str, where: str) -> ET.Element:
+    """Parses XML that declares no document type and no entity.
+
+    The standard library parser fetches nothing from outside, but it expands
+    entities a document declares for itself. Solution XML has no reason to carry
+    a document type, so XML that declares one, or an entity, is not parsed.
+    """
+    lowered = source.lower()
+    if "<!doctype" in lowered or "<!entity" in lowered:
+        raise SystemExit(f"{where} declares a DOCTYPE or an entity; refusing to parse it")
+    return ET.fromstring(source)
+
+
 def ledger_templates():
     """The shapes the event ledger's generator already carries, read from it."""
     spec = importlib.util.spec_from_file_location("generate_mentionevent_entity", LEDGER_GENERATOR)
@@ -318,14 +360,14 @@ def build_string(template: ET.Element, column: dict, primary_name: str) -> ET.El
 
 
 def build_whole_number(template: str, column: dict) -> ET.Element:
-    new = ET.fromstring(template)
+    new = read_xml(template, "the whole-number template")
     text(new, "MinValue", str(column["minValue"]))
     text(new, "MaxValue", str(column["maxValue"]))
     return finish(new, column)
 
 
 def build_two_options(template: str, column: dict, table_logical: str) -> ET.Element:
-    new = ET.fromstring(template)
+    new = read_xml(template, "the two-option template")
     text(new, "AppDefaultValue", "1" if column.get("default") else "0")
     option_set = new.find("optionset")
     if option_set is None:
@@ -336,7 +378,7 @@ def build_two_options(template: str, column: dict, table_logical: str) -> ET.Ele
 
 
 def build_choice(column: dict, options: list[dict], table_logical: str) -> ET.Element:
-    new = ET.fromstring(PICKLIST_TEMPLATE)
+    new = read_xml(PICKLIST_TEMPLATE, "the choice template")
     text(new, "IsSearchable", "0")
     option_set = new.find("optionset")
     container = option_set.find("options")
@@ -356,7 +398,11 @@ def build_choice(column: dict, options: list[dict], table_logical: str) -> ET.El
 
 
 def build_date_time(column: dict) -> ET.Element:
-    return finish(ET.fromstring(DATETIME_TEMPLATE), column)
+    new = read_xml(DATETIME_TEMPLATE, "the date-and-time template")
+    # The export lets an administrator change how the column behaves. The
+    # contract counts time in UTC, and an expiry has to stay a point in time.
+    text(new, "CanChangeDateTimeBehavior", "0")
+    return finish(new, column)
 
 
 def build_entity_key(template: str, key: dict) -> ET.Element:
@@ -375,7 +421,7 @@ def build_entity_key(template: str, key: dict) -> ET.Element:
         .replace("KEYCOLUMN", literal(key["columns"][0]))
         .replace("KEYDISPLAY", literal(key["displayName"]))
     )
-    return ET.fromstring(filled)
+    return read_xml(filled, "the alternate-key template")
 
 
 def write_entity(contract: dict) -> tuple[Path, int, int]:
@@ -385,8 +431,8 @@ def write_entity(contract: dict) -> tuple[Path, int, int]:
         raise SystemExit("this derivation copies a user-owned export and can produce nothing else")
     bit_template, int_template, key_template = ledger_templates()
 
-    tree = ET.parse(LEGACY)
-    root = tree.getroot()
+    root = read_xml(LEGACY.read_text(encoding="utf-8-sig"), LEGACY.name)
+    tree = ET.ElementTree(root)
     text(root, "Name", schema)
     # The export repeats the table's display name on this element.
     name = root.find("Name")
@@ -418,6 +464,10 @@ def write_entity(contract: dict) -> tuple[Path, int, int]:
     # The table, and the two switches that would log every read of a row.
     for switch in ("IsAuditEnabled", "IsRetrieveAuditEnabled", "IsRetrieveMultipleAuditEnabled"):
         text(entity, switch, "0")
+    # Written, not inherited: what the legacy export says about itself is not
+    # what decides this table.
+    for switch, value in TABLE_SWITCHES.items():
+        text(entity, switch, value)
 
     attributes = entity.find("attributes")
     templates: dict[str, ET.Element] = {}
@@ -606,8 +656,40 @@ def write_roles(contract: dict) -> list[Path]:
     return written
 
 
+def check_paths(contract: dict) -> None:
+    """Refuses a contract whose names would write outside the folders named above.
+
+    The table's schema name becomes a folder and a role's `file` a file name.
+    Both come from a JSON file, and `../Entities/ayonto_Mention/Entity.xml` is a
+    string like any other.
+    """
+    schema = contract["table"]["schemaName"]
+    if not isinstance(schema, str) or not SAFE_NAME.match(schema):
+        raise SystemExit(f"the table's schemaName {schema!r} is no name this script writes a folder for")
+    for role in contract["roles"]:
+        file = role["file"]
+        if not isinstance(file, str) or not SAFE_FILE.match(file):
+            raise SystemExit(
+                f"the role file {file!r} is no file name this script writes: letters, digits and "
+                "the underscore, ending in .xml"
+            )
+
+
 def main() -> int:
+    try:
+        return generate()
+    except KeyError as error:
+        # A contract that lacks something this derivation reads: say which entry,
+        # not where in this script it was missed.
+        raise SystemExit(
+            f"the data contract {CONTRACT.name} has no entry {error} where this derivation reads "
+            "one — a missing key, or a choice that no entry of `choices` defines"
+        ) from None
+
+
+def generate() -> int:
     contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    check_paths(contract)
     logical = contract["table"]["logicalName"]
 
     target, custom, total = write_entity(contract)

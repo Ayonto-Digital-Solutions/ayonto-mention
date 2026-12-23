@@ -15,14 +15,27 @@ The tool table and its two roles are the exception to that last sentence. What t
 checker says about them decides who may read what, and a built package can only
 ever show the shape that passes. So the shapes that must not pass are built here,
 from the checker's own statement with one thing changed.
+
+The plug-in that guards the tool table is the second exception, for the opposite
+reason: no package of this product has carried it yet. Whether one does is read
+from the package, and what is read decides whether the roles may be released. So
+packages with it, without it and with half of it are built here, in the shape
+solution exports have. And `main()` is run on whole packages as a workflow runs
+it, because a rule that is right and not wired up refuses nothing.
 """
 
 from __future__ import annotations
 
 import copy
 import importlib.util
+import inspect
 import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 CHECKER = Path(__file__).resolve().parent / "check-release-package.py"
@@ -37,6 +50,23 @@ def load_checker():
 
 
 checker = load_checker()
+
+
+def load_by_path(name: str, path: Path):
+    specification = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def load_source_checker():
+    return load_by_path("check_solution_source", CHECKER.parent / "check-solution-source.py")
+
+
+def load_generator():
+    return load_by_path(
+        "generate_text_entity", CHECKER.parents[2] / "tools" / "powerplatform" / "generate-text-entity.py"
+    )
 
 ASSEMBLY = "Ayonto.Mention.Ingest"
 PLUGIN_TYPE = "Ayonto.Mention.Ingest.MentionIngestPlugin"
@@ -362,25 +392,59 @@ def table_xml(
     extra_attributes: str = "",
     keys: dict | None = None,
     views: list[str] | None = None,
+    # Switch to what the table says about it; None leaves the switch out. What
+    # is not named here is said as the checker states it.
+    switches: dict[str, str | None] | None = None,
+    # Column name to what the column says; None leaves the flag out.
+    secured: dict[str, str | None] | None = None,
+    searchable: dict[str, str | None] | None = None,
+    # The product's date columns, each with its Behavior and whether that may
+    # be changed. One by default, so that the passing shape has one.
+    dates: dict[str, tuple[str | None, str | None]] | None = None,
+    # What the view shows and what its query fetches, where that is stated.
+    view_cells: list[str] | None = None,
+    view_fetch: str | None = None,
 ) -> str:
     """The smallest packaged table the checker reads, built from its statement."""
     said = column_audit or {}
     names = sorted(columns if columns is not None else table.columns)
+    if dates is None:
+        dates = {"ayonto_ExpiresOn": ("1", "0")} if "ayonto_ExpiresOn" in names else {}
+
+    def said_of_the_column(name: str) -> str:
+        found = "1" if name in (table.searchable or ()) else "0"
+        return flag("IsSecured", (secured or {}).get(name, "0")) + flag(
+            "IsSearchable", (searchable or {}).get(name, found)
+        )
+
     attributes = ""
     for name in names:
         primary = name.lower() == f"{table.logical}id"
-        kind = "primarykey" if primary else "lookup" if name == lookup_column else "nvarchar"
+        kind = (
+            "primarykey"
+            if primary
+            else "lookup"
+            if name == lookup_column
+            else "datetime"
+            if name in dates
+            else "nvarchar"
+        )
+        behaviour = ""
+        if name in dates:
+            behaviour = flag("Behavior", dates[name][0]) + flag("CanChangeDateTimeBehavior", dates[name][1])
         attributes += (
             f'<attribute PhysicalName="{name}">'
             f"<Type>{kind}</Type>"
             f'<IsCustomField>{"0" if primary else "1"}</IsCustomField>'
             f'{flag("IsAuditEnabled", said.get(name, "0"))}'
+            f"{said_of_the_column(name)}{behaviour}"
             "</attribute>"
         )
     if lookup:
         attributes += (
             f'<attribute PhysicalName="{lookup}"><Type>lookup</Type>'
-            "<IsCustomField>1</IsCustomField><IsAuditEnabled>0</IsAuditEnabled></attribute>"
+            "<IsCustomField>1</IsCustomField><IsAuditEnabled>0</IsAuditEnabled>"
+            f"{said_of_the_column(lookup)}</attribute>"
         )
     # The platform's columns, for every table whose statement lists them.
     platform = system_columns
@@ -389,7 +453,7 @@ def table_xml(
     for name, kind in platform:
         attributes += (
             f'<attribute PhysicalName="{name}"><Type>{kind}</Type><IsCustomField>0</IsCustomField>'
-            f'{flag("IsAuditEnabled", said.get(name, "0"))}</attribute>'
+            f'{flag("IsAuditEnabled", said.get(name, "0"))}{said_of_the_column(name)}</attribute>'
         )
     attributes += extra_attributes
     declared_keys = "".join(
@@ -401,13 +465,22 @@ def table_xml(
     shown = views if views is not None else sorted(table.views or {"Active"})
     # A view's query has <attribute> elements of its own. They are no columns,
     # and a checker that took them for columns would call them audited.
+    stated = list(table.view_columns or ())
+    cells = "".join(f'<cell name="{name}" width="100" />' for name in (view_cells if view_cells is not None else stated))
+    fetched = view_fetch
+    if fetched is None:
+        fetched = "".join(
+            f'<attribute name="{name}" />' for name in ([f"{table.logical}id", *stated] if stated else ["createdon"])
+        )
     saved = "".join(
-        f'<savedquery><LocalizedNames><LocalizedName description="{view}" languagecode="1033" />'
-        '</LocalizedNames><fetchxml><fetch><entity name="x"><attribute name="createdon" />'
-        "</entity></fetch></fetchxml></savedquery>"
+        f'<savedquery><layoutxml><grid name="resultset"><row name="result" id="{table.logical}id">{cells}</row>'
+        f'</grid></layoutxml><LocalizedNames><LocalizedName description="{view}" languagecode="1033" />'
+        f'</LocalizedNames><fetchxml><fetch><entity name="{table.logical}">{fetched}'
+        '<order attribute="createdon" descending="true" /></entity></fetch></fetchxml></savedquery>'
         for view in shown
     )
     owned = table.ownership_mask if ownership == "" else ownership
+    stated_switches = {**table.switches, **(switches or {})}
     return (
         f"<Entity><Name>{table.schema}</Name><EntityInfo><entity Name=\"{table.schema}\">"
         f"<attributes>{attributes}</attributes><EntityKeys>{declared_keys}</EntityKeys>"
@@ -416,6 +489,7 @@ def table_xml(
         f'{flag("IsRetrieveAuditEnabled", retrieve_audit)}'
         f'{flag("IsRetrieveMultipleAuditEnabled", retrieve_multiple_audit)}'
         f'{flag("OwnershipTypeMask", owned)}'
+        f'{"".join(flag(switch, value) for switch, value in stated_switches.items())}'
         f"</entity></EntityInfo><SavedQueries><savedqueries>{saved}</savedqueries></SavedQueries>"
         "</Entity>"
     )
@@ -432,6 +506,9 @@ def package_xml(
     text_relationships: list[tuple] | None = None,
     roles: list[dict] | None = None,
     further_tables: str = "",
+    # Plug-in assemblies and steps, as XML, where the package carries any.
+    assemblies: str = "",
+    steps: str = "",
 ) -> bytes:
     """A customizations.xml as the packer writes it, reduced to what is read."""
     tables = table_xml(checker.LEGACY_TABLE) + table_xml(checker.LEDGER_TABLE)
@@ -448,12 +525,19 @@ def package_xml(
         "<Workflows /><Templates /><EntityMaps /><EntityDataProviders />"
         f"<EntityRelationships>{declared}</EntityRelationships>"
         "<CustomControls><CustomControl><Name>ayonto_Ayonto.AyontoMentionControl</Name>"
-        "</CustomControl></CustomControls><SolutionPluginAssemblies />"
+        f"</CustomControl></CustomControls><SolutionPluginAssemblies>{assemblies}</SolutionPluginAssemblies>"
+        f"<SdkMessageProcessingSteps>{steps}</SdkMessageProcessingSteps>"
         "</ImportExportXml>"
     ).encode("utf-8")
 
 
-def manifest_xml(role_components: list[str] | None = None, tables: list[str] | None = None) -> bytes:
+def manifest_xml(
+    role_components: list[str] | None = None,
+    tables: list[str] | None = None,
+    *,
+    managed: bool = True,
+    further: str = "",
+) -> bytes:
     """A solution.xml with the identity this product has and the given components."""
     declared = "".join(
         f'<RootComponent type="1" schemaName="{logical}" behavior="0" />'
@@ -466,9 +550,10 @@ def manifest_xml(role_components: list[str] | None = None, tables: list[str] | N
         for identifier in (role_components if role_components is not None else [USER_ROLE, ADMIN_ROLE])
     )
     declared += '<RootComponent type="66" schemaName="ayonto_Ayonto.AyontoMentionControl" behavior="0" />'
+    declared += further
     return (
         "<ImportExportXml><SolutionManifest><UniqueName>AyontoMention</UniqueName>"
-        "<Version>1.2.3.4</Version><Managed>1</Managed><Publisher><UniqueName>Ayonto</UniqueName>"
+        f"<Version>1.2.3.4</Version><Managed>{1 if managed else 0}</Managed><Publisher><UniqueName>Ayonto</UniqueName>"
         "<CustomizationPrefix>ayonto</CustomizationPrefix>"
         "<CustomizationOptionValuePrefix>14144</CustomizationOptionValuePrefix></Publisher>"
         f"<RootComponents>{declared}</RootComponents></SolutionManifest></ImportExportXml>"
@@ -508,14 +593,62 @@ class TheStatementsAgree(unittest.TestCase):
         self.assertEqual(asked, stated)
 
     def test_both_checkers_state_the_same_roles(self):
-        path = CHECKER.parent / "check-solution-source.py"
-        specification = importlib.util.spec_from_file_location("check_solution_source", path)
-        source = importlib.util.module_from_spec(specification)
-        specification.loader.exec_module(source)
+        source = load_source_checker()
         self.assertEqual(
             [tuple(role) for role in source.EXPECTED_ROLES],
             [tuple(role) for role in checker.EXPECTED_ROLES],
         )
+
+    def test_both_checkers_and_the_generator_state_the_same_switches(self):
+        source = load_source_checker()
+        self.assertEqual(source.TEXT_SWITCHES, checker.TEXT_SWITCHES)
+        self.assertEqual(load_generator().TABLE_SWITCHES, checker.TEXT_SWITCHES)
+        self.assertEqual(source.TEXT_SEARCHABLE, checker.TEXT_SEARCHABLE)
+        self.assertEqual(source.TEXT_VIEW_COLUMNS, checker.TEXT_VIEW_COLUMNS)
+        self.assertEqual(
+            tuple(name for name, _ in load_generator().VIEW_COLUMNS), checker.TEXT_VIEW_COLUMNS
+        )
+
+    def test_the_switches_are_the_ones_that_were_decided(self):
+        # Written out, not read from the checker: this is the decision the
+        # checkers are held against. Nothing of the table is an activity, is
+        # indexed for search or tracked for export, and the last three keep an
+        # administrator of the target environment from changing that.
+        self.assertEqual(
+            {
+                "IsActivity": "0",
+                "IsConnectionsEnabled": "0",
+                "IsDocumentManagementEnabled": "0",
+                "AutoCreateAccessTeams": "0",
+                "IsEnabledForExternalChannels": "0",
+                "IsMSTeamsIntegrationEnabled": "0",
+                "SyncToExternalSearchIndex": "0",
+                "ChangeTrackingEnabled": "0",
+                "CanModifyAuditSettings": "0",
+                "CanEnableSyncToExternalSearchIndex": "0",
+                "CanChangeTrackingBeEnabled": "0",
+            },
+            checker.TEXT_SWITCHES,
+        )
+        self.assertEqual(frozenset({"ayonto_Name"}), checker.TEXT_SEARCHABLE)
+
+    def test_the_view_shows_no_content_column(self):
+        content = {
+            column["schemaName"].lower()
+            for column in CONTRACT["columns"]
+            if column["type"] == "ntext" or column["schemaName"] in CONTRACT["requestRow"]["contentColumns"]
+        }
+        self.assertTrue(content)
+        self.assertEqual(set(), content & set(checker.TEXT_VIEW_COLUMNS))
+
+    def test_the_steps_the_checker_can_name_are_messages_of_the_contract(self):
+        asked = {step["message"] for step in CONTRACT["steps"]}
+        self.assertLessEqual(set(checker.SDK_MESSAGE_IDS), asked)
+        # One identifier per message, each a GUID.
+        identifiers = list(checker.SDK_MESSAGE_IDS.values())
+        self.assertEqual(len(identifiers), len(set(identifiers)))
+        for identifier in identifiers:
+            self.assertRegex(identifier, r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 class PackagedToolTable(unittest.TestCase):
@@ -609,7 +742,8 @@ class PackagedToolTable(unittest.TestCase):
         # audited as far as the other rules can tell.
         hidden = (
             '<attribute PhysicalName="ayonto_HostAccount"><Type>lookup</Type>'
-            "<IsCustomField>0</IsCustomField><IsAuditEnabled>0</IsAuditEnabled></attribute>"
+            "<IsCustomField>0</IsCustomField><IsAuditEnabled>0</IsAuditEnabled>"
+            "<IsSecured>0</IsSecured><IsSearchable>0</IsSearchable></attribute>"
         )
         self.refused(
             "not the product's own are wrong",
@@ -637,6 +771,95 @@ class PackagedToolTable(unittest.TestCase):
 
     def test_a_table_without_its_key_is_refused(self):
         self.refused("alternate keys are wrong", text=table_xml(checker.TEXT_TABLE, keys={}))
+
+    def test_every_switch_of_the_table_is_held(self):
+        for switch in checker.TEXT_SWITCHES:
+            for value in ("1", None):
+                with self.subTest(switch=switch, value=value):
+                    self.refused(
+                        "switches are wrong",
+                        f"{switch}={value!r}",
+                        text=table_xml(checker.TEXT_TABLE, switches={switch: value}),
+                    )
+
+    def test_a_table_an_administrator_could_start_auditing_is_refused(self):
+        self.refused(
+            "CanModifyAuditSettings='1'",
+            "nobody in the target environment",
+            text=table_xml(checker.TEXT_TABLE, switches={"CanModifyAuditSettings": "1"}),
+        )
+
+    def test_a_secured_column_is_refused(self):
+        for value in ("1", None):
+            with self.subTest(value=value):
+                self.refused(
+                    "['ayonto_Markdown'] are secured, or do not say",
+                    text=table_xml(checker.TEXT_TABLE, secured={"ayonto_Markdown": value}),
+                )
+
+    def test_a_secured_column_of_the_platform_is_refused(self):
+        self.refused(
+            "['OwnerId'] are secured", text=table_xml(checker.TEXT_TABLE, secured={"OwnerId": "1"})
+        )
+
+    def test_a_searchable_content_column_is_refused(self):
+        self.refused(
+            "searchable columns are wrong",
+            "'ayonto_Markdown'",
+            text=table_xml(checker.TEXT_TABLE, searchable={"ayonto_Markdown": "1"}),
+        )
+
+    def test_a_column_that_does_not_say_whether_it_is_searchable_is_refused(self):
+        self.refused(
+            "not saying ['ayonto_Result']",
+            text=table_xml(checker.TEXT_TABLE, searchable={"ayonto_Result": None}),
+        )
+
+    def test_a_primary_name_nobody_can_search_for_is_refused(self):
+        self.refused(
+            "searchable columns are wrong",
+            "found []",
+            text=table_xml(checker.TEXT_TABLE, searchable={"ayonto_Name": "0"}),
+        )
+
+    def test_a_primary_name_that_does_not_say_is_refused(self):
+        # Unsaid counts as searchable, so the set of searchable columns is the
+        # expected one. It is still not a column that says so.
+        self.refused(
+            "not saying ['ayonto_Name']",
+            text=table_xml(checker.TEXT_TABLE, searchable={"ayonto_Name": None}),
+        )
+
+    def test_a_date_column_that_is_not_a_point_in_time_is_refused(self):
+        for behaviour in (("3", "0"), ("1", "1"), (None, "0"), ("1", None)):
+            with self.subTest(behaviour=behaviour):
+                self.refused(
+                    "date column(s) ['ayonto_ExpiresOn']",
+                    text=table_xml(checker.TEXT_TABLE, dates={"ayonto_ExpiresOn": behaviour}),
+                )
+
+    def test_a_view_that_shows_content_is_refused(self):
+        shown = [*checker.TEXT_VIEW_COLUMNS, "ayonto_markdown"]
+        self.refused("a view shows", "'ayonto_markdown'", text=table_xml(checker.TEXT_TABLE, view_cells=shown))
+
+    def test_a_view_that_shows_its_columns_in_another_order_is_refused(self):
+        shown = list(reversed(checker.TEXT_VIEW_COLUMNS))
+        self.refused("a view shows", text=table_xml(checker.TEXT_TABLE, view_cells=shown))
+
+    def test_a_view_that_fetches_more_than_it_shows_is_refused(self):
+        fetched = "".join(
+            f'<attribute name="{name}" />'
+            for name in ("ayonto_textid", *checker.TEXT_VIEW_COLUMNS, "ayonto_result")
+        )
+        self.refused("'ayonto_result'", text=table_xml(checker.TEXT_TABLE, view_fetch=fetched))
+
+    def test_a_view_that_fetches_everything_is_refused(self):
+        for more in ("<all-attributes />", '<link-entity name="systemuser" from="systemuserid" to="ownerid" />'):
+            with self.subTest(more=more):
+                fetched = more + "".join(
+                    f'<attribute name="{name}" />' for name in ("ayonto_textid", *checker.TEXT_VIEW_COLUMNS)
+                )
+                self.refused("without all-attributes", text=table_xml(checker.TEXT_TABLE, view_fetch=fetched))
 
     def test_a_table_without_its_view_is_refused(self):
         self.refused("views", text=table_xml(checker.TEXT_TABLE, views=[]))
@@ -809,61 +1032,452 @@ class PackagedRoles(unittest.TestCase):
         self.refused("1 child(ren)")
 
 
+# --------------------------------------------------------------------------- #
+# The plug-in that guards the tool table
+# --------------------------------------------------------------------------- #
+
+#: Written out, not read from the contract or the checker: these are the names
+#: that were decided for the plug-in package, and the steps of the first
+#: milestone as the data contract's document lists them.
+TEXT_ASSEMBLY = "Ayonto.Mention.Text"
+TEXT_TYPE = "Ayonto.Mention.Text.TextPlugin"
+TEXT_STEPS = (
+    ("Create", 10),
+    ("Create", 20),
+    ("Update", 10),
+    ("Delete", 10),
+    ("Restore", 10),
+    ("Retrieve", 40),
+)
+TEXT_FULL_NAME = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef"
+#: SolutionPackager names the folder after the assembly without its dots and
+#: the assembly's identifier.
+TEXT_ASSEMBLY_FILE = (
+    "PluginAssemblies/AyontoMentionText-0A1B2C3D-0000-4000-8000-00000000000A/AyontoMentionText.dll"
+)
+#: The checker cannot name the message Restore yet. This identifier is made up
+#: for these tests and stands for the one an environment will give.
+MADE_UP_RESTORE_ID = "7e570000-0000-4000-8000-000000000001"
+TEST_MESSAGE_IDS = {**checker.SDK_MESSAGE_IDS, "Restore": MADE_UP_RESTORE_ID}
+
+
+class GuardedPackage:
+    """A package with the plug-in of the tool table, in the shape solution exports have.
+
+    Every attribute is one thing a test changes before it asks for the XML.
+    """
+
+    def __init__(self) -> None:
+        self.full_name = TEXT_FULL_NAME
+        self.file = TEXT_ASSEMBLY_FILE
+        self.files = [TEXT_ASSEMBLY_FILE]
+        self.types = [TEXT_TYPE]
+        self.with_assembly = True
+        #: How often the assembly is declared.
+        self.assembly_count = 1
+        self.steps = [
+            {
+                "id": f"5e9a0000-0000-4000-8000-{index:012d}",
+                "message": message,
+                "stage": str(stage),
+                "mode": "0",
+                "handler": TEXT_TYPE,
+                "assembly": TEXT_FULL_NAME,
+                "entity": "ayonto_text",
+                "filtering": "",
+            }
+            for index, (message, stage) in enumerate(TEXT_STEPS, start=1)
+        ]
+        #: The root components of the plug-in; None declares what is packaged.
+        self.roots: list[str] | None = None
+        self.message_ids = dict(TEST_MESSAGE_IDS)
+
+    def step(self, message: str, stage: int) -> dict:
+        return next(step for step in self.steps if (step["message"], step["stage"]) == (message, str(stage)))
+
+    def names(self) -> list[str]:
+        return sorted(checker.EXPECTED_FILES) + self.files
+
+    def customizations(self, **package) -> bytes:
+        declared_types = "".join(
+            f'<PluginType AssemblyQualifiedName="{name}, {self.full_name}" '
+            f'PluginTypeId="{{6add725f-0000-4000-8000-00000000000{index}}}" Name="{name}">'
+            "<FriendlyName>a name nobody reads</FriendlyName></PluginType>"
+            for index, name in enumerate(self.types)
+        )
+        assembly = (
+            f'<PluginAssembly FullName="{self.full_name}" '
+            'PluginAssemblyId="{0a1b2c3d-0000-4000-8000-00000000000a}" CustomizationLevel="1">'
+            "<IsolationMode>2</IsolationMode><SourceType>0</SourceType>"
+            f"<IntroducedVersion>1.0</IntroducedVersion><FileName>/{self.file}</FileName>"
+            f"<PluginTypes>{declared_types}</PluginTypes></PluginAssembly>"
+        )
+        steps = "".join(
+            f'<SdkMessageProcessingStep Name="{step["handler"]}: {step["message"]} of {step["entity"]}" '
+            f'SdkMessageProcessingStepId="{{{step["id"]}}}">'
+            f'<SdkMessageId>{self.message_ids.get(step["message"], step["message"])}</SdkMessageId>'
+            f'<PluginTypeName>{step["handler"]}, {step["assembly"]}</PluginTypeName>'
+            f'<PrimaryEntity>{step["entity"]}</PrimaryEntity><AsyncAutoDelete>0</AsyncAutoDelete>'
+            f'<FilteringAttributes>{step["filtering"]}</FilteringAttributes>'
+            f'<Mode>{step["mode"]}</Mode><Rank>1</Rank><Stage>{step["stage"]}</Stage>'
+            "<SupportedDeployment>0</SupportedDeployment><SdkMessageProcessingStepImages />"
+            "</SdkMessageProcessingStep>"
+            for step in self.steps
+        )
+        return package_xml(
+            assemblies=assembly * self.assembly_count if self.with_assembly else "", steps=steps, **package
+        )
+
+    def solution(self, *, managed: bool = True) -> bytes:
+        roots = self.roots
+        if roots is None:
+            roots = []
+            if self.with_assembly:
+                roots.append(
+                    '<RootComponent type="91" id="{0a1b2c3d-0000-4000-8000-00000000000a}" '
+                    f'schemaName="{self.full_name}" behavior="0" />'
+                )
+            roots += [f'<RootComponent type="92" id="{{{step["id"]}}}" behavior="0" />' for step in self.steps]
+        return manifest_xml(managed=managed, further="".join(roots))
+
+    def read(self, contract: dict | None = None):
+        return checker.read_text_plugin(
+            self.names(), self.solution(), self.customizations(), contract=contract, message_ids=self.message_ids
+        )
+
+    def write(self, folder: Path, *, managed: bool = True) -> Path:
+        return write_package(
+            folder,
+            self.customizations(),
+            self.solution(managed=managed),
+            further={name: b"MZ" for name in self.files},
+            managed=managed,
+        )
+
+
+def write_package(
+    folder: Path,
+    customizations: bytes | None = None,
+    solution: bytes | None = None,
+    *,
+    further: dict[str, bytes] | None = None,
+    managed: bool = True,
+) -> Path:
+    """A whole package as a file: everything `check_package` opens, and nothing it refuses."""
+    control = "Controls/ayonto_Ayonto.AyontoMentionControl/"
+    files = {
+        "[Content_Types].xml": b"<Types />",
+        "solution.xml": solution if solution is not None else manifest_xml(managed=managed),
+        "customizations.xml": customizations if customizations is not None else package_xml(),
+        control + "ControlManifest.xml": (
+            b'<manifest><control namespace="Ayonto" constructor="AyontoMentionControl" version="1.2.3" /></manifest>'
+        ),
+        control + "bundle.js": b'"use strict";',
+        control + "bundle.js.LICENSE.txt": b"licences",
+        control + "strings/MentionControl.1033.resx": b"<root />",
+        control + "strings/MentionControl.1031.resx": b"<root />",
+        **(further or {}),
+    }
+    path = folder / f"AyontoMention_1.2.3.4{'_managed' if managed else ''}.zip"
+    with zipfile.ZipFile(path, "w") as package:
+        for name, content in files.items():
+            package.writestr(name, content)
+    return path
+
+
+class TheGuardIsReadFromThePackage(unittest.TestCase):
+    """Whether the plug-in is in a package is read from the package, and from nothing else."""
+
+    def refused(self, package: GuardedPackage, *expected: str, contract: dict | None = None) -> str:
+        with self.assertRaises(checker.PackageError) as refused:
+            package.read(contract)
+        self.assertIn("not as the data contract states it", str(refused.exception))
+        for words in expected:
+            self.assertIn(words, str(refused.exception))
+        return str(refused.exception)
+
+    def test_a_package_without_any_of_it_lacks_all_of_it(self):
+        found = checker.read_text_plugin(sorted(checker.EXPECTED_FILES), manifest_xml(), package_xml())
+
+        self.assertEqual(frozenset(), found.paths)
+        self.assertEqual(frozenset(), found.components)
+        self.assertEqual(2 + len(TEXT_STEPS), len(found.missing))
+        said = "; ".join(found.missing)
+        self.assertIn(f"the plug-in assembly '{TEXT_ASSEMBLY}'", said)
+        self.assertIn(f"its plug-in type '{TEXT_TYPE}'", said)
+        for message, stage in TEXT_STEPS:
+            self.assertIn(f"({message}, stage {stage}, synchronous)", said)
+
+    def test_the_complete_plug_in_is_recognised_and_accounted_for(self):
+        package = GuardedPackage()
+        found = package.read()
+
+        self.assertEqual((), found.missing)
+        self.assertEqual(frozenset({TEXT_ASSEMBLY_FILE}), found.paths)
+        self.assertEqual(
+            {("91", TEXT_FULL_NAME)} | {("92", step["id"]) for step in package.steps}, set(found.components)
+        )
+
+    def test_the_assembly_without_its_steps_is_refused(self):
+        package = GuardedPackage()
+        package.steps = []
+        said = self.refused(package, "are missing")
+        for message, stage in TEXT_STEPS:
+            self.assertIn(f"({message}, stage {stage}, synchronous)", said)
+
+    def test_every_step_of_the_first_milestone_is_needed(self):
+        for message, stage in TEXT_STEPS:
+            with self.subTest(message=message, stage=stage):
+                package = GuardedPackage()
+                package.steps.remove(package.step(message, stage))
+                self.refused(package, "are missing", f"({message}, stage {stage}, synchronous)")
+
+    def test_an_assembly_with_another_type_is_refused(self):
+        package = GuardedPackage()
+        package.types = ["Ayonto.Mention.Text.Guard"]
+        self.refused(package, "declares the plug-in types ['Ayonto.Mention.Text.Guard']")
+
+    def test_an_assembly_with_a_second_type_is_refused(self):
+        package = GuardedPackage()
+        package.types = [TEXT_TYPE, "Ayonto.Mention.Text.Other"]
+        self.refused(package, "a type nobody named is a handler nobody reviewed")
+
+    def test_a_step_handled_by_another_type_is_refused(self):
+        package = GuardedPackage()
+        package.step("Create", 10)["handler"] = "Ayonto.Mention.Text.Other"
+        self.refused(package, "is handled by 'Ayonto.Mention.Text.Other'")
+
+    def test_an_unsigned_assembly_is_refused(self):
+        package = GuardedPackage()
+        package.full_name = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+        for step in package.steps:
+            step["assembly"] = package.full_name
+        self.refused(package, "is not signed")
+
+    def test_an_assembly_whose_file_is_not_in_the_package_is_refused(self):
+        package = GuardedPackage()
+        package.files = []
+        self.refused(package, "is no assembly file in the package")
+
+    def test_an_assembly_file_outside_its_folder_is_refused(self):
+        package = GuardedPackage()
+        package.file = "WebResources/AyontoMentionText.dll"
+        package.files = [package.file]
+        self.refused(package, "is no assembly file in the package")
+
+    def test_the_assembly_declared_twice_is_refused(self):
+        package = GuardedPackage()
+        package.assembly_count = 2
+        self.refused(package, "2 assemblies are named 'Ayonto.Mention.Text', expected one")
+
+    def test_an_assembly_file_that_is_no_assembly_is_refused(self):
+        package = GuardedPackage()
+        package.file = TEXT_ASSEMBLY_FILE[: -len(".dll")] + ".exe"
+        package.files = [package.file]
+        self.refused(package, "is no assembly file in the package")
+
+    def test_an_assembly_nobody_declared_and_without_steps_is_refused(self):
+        # Only the assembly, in customizations.xml alone. That is not "no
+        # plug-in in the package", it is a plug-in that guards nothing.
+        package = GuardedPackage()
+        package.steps = []
+        package.roots = []
+        self.refused(package, "are missing")
+
+    def test_a_step_without_an_identifier_is_refused(self):
+        package = GuardedPackage()
+        package.step("Create", 20)["id"] = ""
+        self.refused(package, "has no identifier")
+
+    def test_a_step_that_does_not_say_its_stage_is_refused(self):
+        package = GuardedPackage()
+        package.step("Update", 10)["stage"] = ""
+        self.refused(package, "does not say in which stage it runs")
+
+    def test_steps_without_their_assembly_are_refused(self):
+        package = GuardedPackage()
+        package.with_assembly = False
+        self.refused(package, "0 assemblies are named 'Ayonto.Mention.Text'")
+
+    def test_a_declared_assembly_that_is_not_there_is_refused(self):
+        package = GuardedPackage()
+        package.with_assembly = False
+        package.steps = []
+        package.files = []
+        package.roots = [f'<RootComponent type="91" schemaName="{TEXT_FULL_NAME}" behavior="0" />']
+        self.refused(package, "0 assemblies")
+
+    def test_a_step_on_another_table_is_refused(self):
+        package = GuardedPackage()
+        package.step("Update", 10)["entity"] = "account"
+        self.refused(package, "is registered on 'account', expected 'ayonto_text'")
+
+    def test_a_step_in_another_stage_is_refused(self):
+        package = GuardedPackage()
+        package.step("Retrieve", 40)["stage"] = "20"
+        self.refused(package, "(Retrieve, stage 20, synchronous) is no step of the data contract")
+
+    def test_a_guard_that_runs_later_is_refused(self):
+        package = GuardedPackage()
+        package.step("Delete", 10)["mode"] = "1"
+        self.refused(package, "(Delete, stage 10, asynchronous) is no step of the data contract")
+
+    def test_a_step_that_looks_at_some_columns_only_is_refused(self):
+        package = GuardedPackage()
+        package.step("Update", 10)["filtering"] = "ayonto_markdown,ayonto_result"
+        self.refused(package, "runs only when ayonto_markdown,ayonto_result change")
+
+    def test_a_step_packaged_twice_is_refused(self):
+        package = GuardedPackage()
+        package.steps.append({**package.step("Create", 20), "id": "5e9a0000-0000-4000-8000-000000000099"})
+        self.refused(package, "is in the package twice")
+
+    def test_a_step_the_manifest_does_not_declare_is_refused(self):
+        package = GuardedPackage()
+        kept = package.steps[:-1]
+        package.roots = [
+            f'<RootComponent type="91" schemaName="{TEXT_FULL_NAME}" behavior="0" />',
+            *(f'<RootComponent type="92" id="{{{step["id"]}}}" behavior="0" />' for step in kept),
+        ]
+        self.refused(package, "declares no root component", package.steps[-1]["id"])
+
+    def test_an_assembly_the_manifest_does_not_declare_is_refused(self):
+        package = GuardedPackage()
+        package.roots = [f'<RootComponent type="92" id="{{{step["id"]}}}" behavior="0" />' for step in package.steps]
+        self.refused(package, "declares no root component", "('91',")
+
+    def test_a_step_on_a_message_nobody_can_name_is_refused(self):
+        # The checker's own table, as committed. It has no identifier for
+        # Restore, so the one package that would open the lock is refused until
+        # somebody adds the identifier an environment gave: a deliberate change,
+        # and this test is where it shows.
+        self.assertNotIn("Restore", checker.SDK_MESSAGE_IDS)
+        package = GuardedPackage()
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.read_text_plugin(package.names(), package.solution(), package.customizations())
+        self.assertIn(f"is registered on the message '{MADE_UP_RESTORE_ID}'", str(refused.exception))
+        self.assertIn("SDK_MESSAGE_IDS", str(refused.exception))
+        self.assertIn("never guessed", str(refused.exception))
+
+    def test_a_step_of_a_later_milestone_may_be_there_and_need_not_be(self):
+        contract = copy.deepcopy(CONTRACT)
+        contract["steps"].append(
+            {
+                "name": "delivery",
+                "message": "Update",
+                "stage": 40,
+                "mode": "asynchronous",
+                "table": "ayonto_text",
+                "availableFrom": "M2",
+            }
+        )
+        without = GuardedPackage()
+        self.assertEqual((), without.read(contract).missing)
+
+        with_it = GuardedPackage()
+        with_it.steps.append(
+            {**with_it.step("Update", 10), "id": "5e9a0000-0000-4000-8000-000000000077", "stage": "40", "mode": "1"}
+        )
+        found = with_it.read(contract)
+        self.assertEqual((), found.missing)
+        self.assertIn(("92", "5e9a0000-0000-4000-8000-000000000077"), found.components)
+        # Without the contract saying so, the same step is nobody's.
+        self.refused(with_it, "(Update, stage 40, asynchronous) is no step of the data contract")
+
+    def test_the_names_are_the_contract_s(self):
+        # Another contract, the same package: what was the guard is now somebody
+        # else's assembly, and the guard the contract names is missing.
+        contract = copy.deepcopy(CONTRACT)
+        contract["plugin"]["assembly"] = "Ayonto.Mention.Guard"
+        contract["plugin"]["type"] = "Ayonto.Mention.Guard.GuardPlugin"
+        found = GuardedPackage().read(contract)
+        self.assertIn("the plug-in assembly 'Ayonto.Mention.Guard'", found.missing)
+
+    def test_a_contract_that_names_no_plug_in_is_no_reason_to_release(self):
+        for broken in ("plugin", "steps"):
+            with self.subTest(broken=broken):
+                contract = copy.deepcopy(CONTRACT)
+                del contract[broken]
+                with self.assertRaises(checker.PackageError) as refused:
+                    GuardedPackage().read(contract)
+                self.assertIn("does not say which plug-in guards", str(refused.exception))
+        contract = copy.deepcopy(CONTRACT)
+        contract["steps"] = [step for step in contract["steps"] if step["availableFrom"] != "M1"]
+        with self.assertRaises(checker.PackageError) as refused:
+            GuardedPackage().read(contract)
+        self.assertIn("no step of the first milestone", str(refused.exception))
+
+    def test_the_plug_in_is_not_the_ingest_s_and_passes_its_closed_gate(self):
+        package = GuardedPackage()
+        paths, components = checker.check_plugin(
+            package.names(), package.solution(), package.customizations(), required=False, text=package.read()
+        )
+        self.assertEqual(frozenset({TEXT_ASSEMBLY_FILE}), paths)
+        self.assertEqual(1 + len(TEXT_STEPS), len(components))
+
+    def test_somebody_else_s_step_beside_it_is_refused(self):
+        package = GuardedPackage()
+        found = package.read()
+        foreign = (
+            '<SdkMessageProcessingStep Name="other" SdkMessageProcessingStepId="{11111111-0000-4000-8000-000000000001}">'
+            "<PluginTypeName>Other.Plugin, Other, Version=1.0.0.0</PluginTypeName>"
+            "<PrimaryEntity>ayonto_text</PrimaryEntity></SdkMessageProcessingStep>"
+        )
+        customizations = package.customizations().replace(
+            b"</SdkMessageProcessingSteps>", foreign.encode("utf-8") + b"</SdkMessageProcessingSteps>"
+        )
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.check_plugin(package.names(), package.solution(), customizations, required=False, text=found)
+        self.assertIn("plug-in content that is not the tool table's", str(refused.exception))
+
+
 class RolesNeedTheirGuard(unittest.TestCase):
     """Create on the tool table is only safe behind the plug-in that guards it."""
 
+    MISSING = ("the plug-in assembly 'Ayonto.Mention.Text'", "the step guard (Create, stage 10, synchronous)")
+
     def test_a_published_build_with_the_roles_and_no_guard_is_refused(self):
         with self.assertRaises(checker.PackageError) as refused:
-            checker.check_text_guard(package_xml(), published=True, guarded=False)
+            checker.check_text_guard(package_xml(), True, self.MISSING)
 
-        self.assertIn("TEXT_GUARD_PACKAGED", str(refused.exception))
         self.assertIn("Ayonto Text – Benutzer", str(refused.exception))
         self.assertIn("Ayonto Text – Verwaltung", str(refused.exception))
+        self.assertIn("is not released", str(refused.exception))
+        for missing in self.MISSING:
+            self.assertIn(missing, str(refused.exception))
 
     def test_any_other_build_is_let_through_with_a_warning(self):
         # A candidate has to be importable into a development environment: that
         # is how the table and the roles get proven at all.
-        warning = checker.check_text_guard(package_xml(), published=False, guarded=False)
+        warning = checker.check_text_guard(package_xml(), False, self.MISSING)
 
         self.assertIn("is not released", warning)
+        self.assertIn(self.MISSING[1], warning)
 
     def test_a_guarded_package_is_released_without_a_word(self):
-        self.assertIsNone(
-            checker.check_text_guard(package_xml(), published=True, guarded=True, plugin_packaged=True)
-        )
+        self.assertIsNone(checker.check_text_guard(package_xml(), True, ()))
 
-    def test_the_guard_cannot_be_declared_packaged_while_no_plug_in_may_be(self):
-        # With the plug-in gate closed, every package that carries a plug-in has
-        # already been refused. A switch that says the guard is in there anyway
-        # would release the roles on its word alone.
-        for published in (True, False):
-            with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
-                checker.check_text_guard(
-                    package_xml(), published=published, guarded=True, plugin_packaged=False
-                )
-            self.assertIn("PLUGIN_ASSEMBLY_REQUIRED is False", str(refused.exception))
-
-    def test_the_two_gates_are_closed_together_in_the_committed_checker(self):
-        self.assertFalse(checker.TEXT_GUARD_PACKAGED)
-        self.assertFalse(checker.PLUGIN_ASSEMBLY_REQUIRED)
+    def test_there_is_no_switch_that_says_the_guard_is_there(self):
+        # Whether it is there is read from the package. A default would be a
+        # switch again, and so would a constant.
+        parameters = inspect.signature(checker.check_text_guard).parameters
+        self.assertEqual(["customizations_xml", "published", "missing"], list(parameters))
+        self.assertTrue(all(parameter.default is inspect.Parameter.empty for parameter in parameters.values()))
+        self.assertFalse(hasattr(checker, "TEXT_GUARD_PACKAGED"))
 
     def test_a_package_without_the_roles_needs_no_guard(self):
-        self.assertIsNone(
-            checker.check_text_guard(package_xml(roles=[]), published=True, guarded=False)
-        )
+        self.assertIsNone(checker.check_text_guard(package_xml(roles=[]), True, self.MISSING))
 
     def test_a_single_role_that_may_create_is_enough(self):
         roles = [role for role in stated_roles() if role["id"] == USER_ROLE]
         with self.assertRaises(checker.PackageError):
-            checker.check_text_guard(package_xml(roles=roles), published=True, guarded=False)
+            checker.check_text_guard(package_xml(roles=roles), True, self.MISSING)
 
     def test_a_role_that_may_only_read_needs_no_guard(self):
         roles = stated_roles()
         for role in roles:
             del role["privileges"]["prvCreateayonto_Text"]
-        self.assertIsNone(
-            checker.check_text_guard(package_xml(roles=roles), published=True, guarded=False)
-        )
+        self.assertIsNone(checker.check_text_guard(package_xml(roles=roles), True, self.MISSING))
 
     def test_a_published_build_is_a_pushed_tag_and_nothing_else(self):
         # The condition the publish job of release.yml carries.
@@ -879,10 +1493,338 @@ class RolesNeedTheirGuard(unittest.TestCase):
         ):
             self.assertFalse(checker.is_published_build(environment), environment)
 
-    def test_the_gate_is_closed_in_the_committed_checker(self):
-        # The guard plug-in does not exist yet. Opening this is a deliberate
-        # change that arrives with it.
-        self.assertFalse(checker.TEXT_GUARD_PACKAGED)
+
+class TheWholePackage(unittest.TestCase):
+    """`check_package` on packages as files: the rules above, wired together."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def check(self, path: Path, *, managed: bool = True, published: bool, message_ids=None):
+        return checker.check_package(
+            str(path), "1.2.3.4", "1.2.3", managed=managed, published=published, message_ids=message_ids
+        )
+
+    def test_the_package_of_today_is_a_candidate_and_no_release(self):
+        path = write_package(self.folder)
+
+        warning = self.check(path, published=False)
+        self.assertIn("is not released", warning)
+        self.assertIn("the step restoreBlock (Restore, stage 10, synchronous)", warning)
+        with self.assertRaises(checker.PackageError) as refused:
+            self.check(path, published=True)
+        self.assertIn("not the plug-in that guards the table", str(refused.exception))
+
+    def test_a_package_with_the_complete_plug_in_is_released_without_a_word(self):
+        path = GuardedPackage().write(self.folder)
+
+        for published in (True, False):
+            with self.subTest(published=published):
+                self.assertIsNone(self.check(path, published=published, message_ids=TEST_MESSAGE_IDS))
+
+    def test_a_package_with_the_plug_in_and_no_steps_is_no_package_at_all(self):
+        package = GuardedPackage()
+        package.steps = []
+        path = package.write(self.folder)
+
+        # Not a candidate either: half a guard is refused in every kind of build.
+        for published in (True, False):
+            with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
+                self.check(path, published=published, message_ids=TEST_MESSAGE_IDS)
+            self.assertIn("are missing", str(refused.exception))
+
+    def test_a_package_with_another_type_is_no_package_at_all(self):
+        package = GuardedPackage()
+        package.types = ["Ayonto.Mention.Text.Guard"]
+        for step in package.steps:
+            step["handler"] = "Ayonto.Mention.Text.Guard"
+        path = package.write(self.folder)
+
+        for published in (True, False):
+            with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
+                self.check(path, published=published, message_ids=TEST_MESSAGE_IDS)
+            self.assertIn("declares the plug-in types", str(refused.exception))
+
+    def test_the_lock_cannot_be_opened_with_the_checker_as_committed(self):
+        # The complete plug-in, and the checker's own table of messages.
+        path = GuardedPackage().write(self.folder)
+        with self.assertRaises(checker.PackageError) as refused:
+            self.check(path, published=True)
+        self.assertIn("has no name for", str(refused.exception))
+
+    def test_a_further_file_beside_the_assembly_is_refused(self):
+        package = GuardedPackage()
+        package.files.append("PluginAssemblies/Other-1/Other.dll")
+        path = package.write(self.folder)
+        with self.assertRaises(checker.PackageError) as refused:
+            self.check(path, published=False, message_ids=TEST_MESSAGE_IDS)
+        self.assertIn("plug-in content that is not the tool table's", str(refused.exception))
+
+    def test_the_unmanaged_package_is_judged_the_same_way(self):
+        path = write_package(self.folder, managed=False)
+        self.assertIn("is not released", self.check(path, managed=False, published=False))
+        with self.assertRaises(checker.PackageError):
+            self.check(path, managed=False, published=True)
+
+    def test_a_document_type_is_refused_before_anything_is_parsed(self):
+        bomb = (
+            b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">'
+            b'<!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">]>'
+        )
+        for name, document in (
+            ("customizations.xml", bomb + package_xml()),
+            ("solution.xml", bomb + manifest_xml()),
+        ):
+            with self.subTest(name=name):
+                path = write_package(
+                    self.folder,
+                    customizations=document if name == "customizations.xml" else None,
+                    solution=document if name == "solution.xml" else None,
+                )
+                with self.assertRaises(checker.PackageError) as refused:
+                    self.check(path, published=False)
+                self.assertIn(f"{name} declares a DOCTYPE or an entity", str(refused.exception))
+
+    def test_an_entity_in_the_control_manifest_is_refused(self):
+        manifest = (
+            b'<!DOCTYPE manifest [<!ENTITY v "1.2.3">]><manifest><control namespace="Ayonto" '
+            b'constructor="AyontoMentionControl" version="&v;" /></manifest>'
+        )
+        path = write_package(
+            self.folder, further={"Controls/ayonto_Ayonto.AyontoMentionControl/ControlManifest.xml": manifest}
+        )
+        with self.assertRaises(checker.PackageError) as refused:
+            self.check(path, published=False)
+        self.assertIn("ControlManifest.xml declares a DOCTYPE or an entity", str(refused.exception))
+
+    def test_a_role_with_a_document_type_is_refused(self):
+        # The declaration does not have to be at the top of the file to count,
+        # and it is found in any spelling.
+        document = package_xml().replace(b"<Roles>", b"<!doctype x><Roles>")
+        self.assertIn(b"<!doctype x><Roles>", document)
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.check_customizations(document)
+        self.assertIn("declares a DOCTYPE or an entity", str(refused.exception))
+
+    def test_an_entity_declaration_alone_is_refused_in_any_spelling(self):
+        for declaration in (b"<!ENTITY x 'y'>", b"<!entity % x 'y'>", b"<!Entity x SYSTEM 'file:///etc/passwd'>"):
+            with self.subTest(declaration=declaration), self.assertRaises(checker.PackageError) as refused:
+                checker.parse_xml(b"<ImportExportXml>" + declaration + b"</ImportExportXml>", "customizations.xml")
+            self.assertIn("customizations.xml declares a DOCTYPE or an entity", str(refused.exception))
+
+    def test_xml_that_is_broken_is_said_in_words(self):
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.parse_xml(b"<ImportExportXml><Roles></ImportExportXml>", "customizations.xml")
+        self.assertIn("customizations.xml is not well-formed XML", str(refused.exception))
+
+    def test_xml_that_is_not_utf_8_is_refused(self):
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.parse_xml("<a>ä</a>".encode("utf-16"), "customizations.xml")
+        self.assertIn("is not UTF-8", str(refused.exception))
+
+
+class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
+    """`main()` in a process of its own, with the environment a workflow gives it.
+
+    What decides whether a package is published is two environment variables
+    read deep inside the checker. The tests above hand that decision in; these
+    let the checker read it, the way `release.yml` does.
+    """
+
+    TAG = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF_TYPE": "tag"}
+    PULL_REQUEST = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF_TYPE": "branch"}
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.summary = self.folder / "summary.md"
+        self.output = self.folder / "output.txt"
+
+    def run_checker(self, *arguments: str, environment: dict[str, str]) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(CHECKER), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "GITHUB_STEP_SUMMARY": str(self.summary),
+                "GITHUB_OUTPUT": str(self.output),
+                **environment,
+            },
+        )
+
+    def check(self, managed: bool, environment: dict[str, str]) -> subprocess.CompletedProcess:
+        path = write_package(self.folder, managed=managed)
+        return self.run_checker(
+            str(path),
+            "--version",
+            "1.2.3.4",
+            "--control-version",
+            "1.2.3",
+            "--managed" if managed else "--unmanaged",
+            environment=environment,
+        )
+
+    def test_a_tag_is_refused(self):
+        for managed in (True, False):
+            with self.subTest(managed=managed):
+                finished = self.check(managed, self.TAG)
+
+                self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+                self.assertIn("::error::", finished.stdout)
+                self.assertIn("is not released", finished.stdout)
+                self.assertNotIn("::warning::", finished.stdout)
+
+    def test_a_pull_request_is_let_through_with_a_warning(self):
+        for managed in (True, False):
+            with self.subTest(managed=managed):
+                finished = self.check(managed, self.PULL_REQUEST)
+
+                self.assertEqual(0, finished.returncode, finished.stdout + finished.stderr)
+                self.assertIn("::warning::", finished.stdout)
+                self.assertIn("is not released", finished.stdout)
+                self.assertNotIn("::error::", finished.stdout)
+
+    def test_a_build_on_somebody_s_machine_is_let_through_with_a_warning(self):
+        finished = self.check(True, {})
+
+        self.assertEqual(0, finished.returncode, finished.stdout + finished.stderr)
+        self.assertIn("::warning::", finished.stdout)
+
+    def test_the_warning_is_on_the_run_s_front_page_and_marks_the_artifact(self):
+        self.check(True, self.PULL_REQUEST)
+        self.check(False, self.PULL_REQUEST)
+
+        summary = self.summary.read_text(encoding="utf-8")
+        self.assertEqual(2, summary.count("**Not for release.**"))
+        self.assertIn("_managed.zip", summary)
+        self.assertEqual(["text-guard=missing"] * 2, self.output.read_text(encoding="utf-8").split())
+
+    def test_a_refused_package_marks_nothing(self):
+        self.check(True, self.TAG)
+
+        self.assertFalse(self.summary.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_a_package_that_is_wrong_in_itself_is_refused_in_every_build(self):
+        path = write_package(self.folder, customizations=package_xml(with_text=False))
+        for environment in (self.TAG, self.PULL_REQUEST):
+            with self.subTest(environment=environment):
+                finished = self.run_checker(
+                    str(path), "--version", "1.2.3.4", "--control-version", "1.2.3", "--managed",
+                    environment=environment,
+                )
+                self.assertEqual(1, finished.returncode)
+                self.assertIn("::error::", finished.stdout)
+
+    def test_the_release_page_is_written_from_what_the_checker_states(self):
+        finished = self.run_checker("--describe", environment=self.TAG)
+
+        self.assertEqual(0, finished.returncode, finished.stdout + finished.stderr)
+        said = finished.stdout
+        # Written out here: what a reader of the release page has to be told.
+        self.assertIn("3 Dataverse tables and 2 security roles", said)
+        for table in ("`ayonto_mention`, user-owned", "`ayonto_mentionevent`, organization-owned", "`ayonto_text`, user-owned"):
+            self.assertIn(table, said)
+        self.assertIn("**Ayonto Text – Benutzer**: Create, Delete, Read on `ayonto_text`", said)
+        self.assertIn("**Ayonto Text – Verwaltung**: Create, Delete, Read, Write on `ayonto_text`", said)
+        self.assertIn(f"The plug-in assembly `{TEXT_ASSEMBLY}` guards `ayonto_text`", said)
+        for message, stage in TEXT_STEPS:
+            self.assertIn(f"* {message}, stage {stage}, synchronous", said)
+        self.assertIn("it is not in this package and no step is registered for it", said)
+
+    def test_only_a_warning_is_told_to_the_workflow(self):
+        environment = {"GITHUB_STEP_SUMMARY": str(self.summary), "GITHUB_OUTPUT": str(self.output)}
+
+        # A package without a warning writes nothing, so that it cannot take
+        # back what the other package of the run said.
+        checker.tell_the_workflow("dist/a.zip", None, environment)
+        self.assertFalse(self.summary.exists())
+        self.assertFalse(self.output.exists())
+
+        checker.tell_the_workflow("dist/a.zip", "the guard is missing", environment)
+        checker.tell_the_workflow("dist/b.zip", None, environment)
+        self.assertEqual("text-guard=missing\n", self.output.read_text(encoding="utf-8"))
+        self.assertIn("`dist/a.zip`: the guard is missing", self.summary.read_text(encoding="utf-8"))
+
+        # Outside a workflow there is nowhere to write to.
+        checker.tell_the_workflow("dist/a.zip", "the guard is missing", {})
+
+    def test_a_package_and_its_versions_are_asked_for(self):
+        finished = self.run_checker("--managed", environment={})
+        self.assertEqual(2, finished.returncode)
+        self.assertIn("are required", finished.stderr)
+
+
+class TheCommittedSourceAsAPackage(unittest.TestCase):
+    """What is committed under `powerplatform/src`, read by the package checker.
+
+    Every other test of the table and the roles builds its package from the
+    checker's own statement, so it shows what the checker refuses and not that
+    it accepts what this repository ships. Here the files the packer packs are
+    put together the way it puts them together: the tables into `Entities`, the
+    role files into `Roles`, the relationships into `EntityRelationships`.
+
+    That is this test's reading of SolutionPackager, not SolutionPackager. The
+    packages it really builds are checked by `release.yml`, where the artifact
+    is the fixture; this one says the same thing an hour earlier and without a
+    build.
+    """
+
+    SOURCE = CHECKER.parents[2] / "powerplatform" / "src"
+
+    def inner(self, path: Path) -> str:
+        """A source file without its XML declaration."""
+        return path.read_text(encoding="utf-8-sig").partition("?>")[2]
+
+    def children(self, path: Path) -> str:
+        """What is inside the root element of a source file."""
+        text = self.inner(path)
+        return text[text.index(">") + 1 : text.rindex("</")]
+
+    def packed(self) -> bytes:
+        tables = "".join(self.inner(path) for path in sorted(self.SOURCE.glob("Entities/*/Entity.xml")))
+        roles = "".join(self.inner(path) for path in sorted(self.SOURCE.glob("Roles/*.xml")))
+        text = (self.SOURCE / "Other" / "Customizations.xml").read_text(encoding="utf-8-sig")
+        for empty, filled in (
+            ("<Entities />", f"<Entities>{tables}</Entities>"),
+            ("<Roles />", f"<Roles>{roles}</Roles>"),
+            (
+                "<EntityRelationships />",
+                f"<EntityRelationships>{self.children(self.SOURCE / 'Other' / 'Relationships.xml')}</EntityRelationships>",
+            ),
+            # The code component reaches the package through the project
+            # reference, not through a file under src.
+            (
+                "<CustomControls />",
+                "<CustomControls><CustomControl><Name>ayonto_Ayonto.AyontoMentionControl</Name>"
+                "</CustomControl></CustomControls>",
+            ),
+        ):
+            self.assertEqual(1, text.count(empty), empty)
+            text = text.replace(empty, filled)
+        return text.encode("utf-8")
+
+    def test_the_tables_and_the_roles_are_accepted(self):
+        checker.check_customizations(self.packed())
+
+    def test_it_is_the_committed_table_that_was_read(self):
+        # The same content with one switch of the committed table turned round.
+        packed = self.packed()
+        switch = b"<CanChangeTrackingBeEnabled>0</CanChangeTrackingBeEnabled>"
+        self.assertEqual(1, packed.count(switch))
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.check_customizations(packed.replace(switch, switch.replace(b"0", b"1")))
+        self.assertIn("ayonto_text: the packaged table's switches are wrong", str(refused.exception))
+
+    def test_it_carries_the_roles_and_no_guard(self):
+        found = checker.read_text_plugin(sorted(checker.EXPECTED_FILES), manifest_xml(), self.packed())
+        self.assertTrue(found.missing)
+        self.assertIn("is not released", checker.check_text_guard(self.packed(), False, found.missing))
 
 
 class RoleComponents(unittest.TestCase):
@@ -893,6 +1835,12 @@ class RoleComponents(unittest.TestCase):
 
     def test_the_manifest_as_stated_is_accepted(self):
         self.check(manifest_xml())
+
+    def test_a_step_nobody_accounted_for_is_refused(self):
+        step = "5e9a0000-0000-4000-8000-000000000001"
+        with self.assertRaises(checker.PackageError) as refused:
+            self.check(manifest_xml(further=f'<RootComponent type="92" id="{{{step.upper()}}}" behavior="0" />'))
+        self.assertIn(f"unexpected [('92', '{step}')]", str(refused.exception))
 
     def test_an_undeclared_role_is_refused(self):
         with self.assertRaises(checker.PackageError) as refused:

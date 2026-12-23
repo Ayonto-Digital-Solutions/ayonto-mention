@@ -47,7 +47,7 @@ Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Con
 
 - Die Tabelle gehört Benutzern. Nur so greifen Rechte auf Benutzerebene.
 - Überwachung (Audit) ist für die Tabelle und jede ihrer Spalten aus, auch für die Systemspalten wie Besitzer und Status. Lesezugriffe werden ebenfalls nicht protokolliert. Der externe Suchindex und die Änderungsnachverfolgung sind ebenfalls aus.
-- Alle drei lassen sich in der Zielumgebung nicht einschalten: Die verwalteten Eigenschaften der Tabelle lassen es nicht zu. Je Spalte ist die Überwachung ebenfalls aus und über die verwaltete Eigenschaft der Spalte gesperrt. Inhalte gelangen so weder ins Audit-Protokoll noch in die Suche. Der Preis steht in §13 (F34).
+- Alle drei lassen sich in der Zielumgebung nicht einschalten: Die verwalteten Eigenschaften der Tabelle lassen es nicht zu. Je Spalte ist die Überwachung ebenfalls aus. Eine eigene Sperre je Spalte kennt die Lösungsquelle nicht. Dataverse überwacht eine Spalte aber nur, wenn auch ihre Tabelle überwacht wird, und die Tabelle ist gesperrt. Ob sich die Überwachung einer einzelnen Spalte in der Zielumgebung einschalten lässt, zeigt die Prüfliste. Inhalte gelangen so weder ins Audit-Protokoll noch in die Suche. Der Preis steht in §13 (F34).
 - Es gibt keine Notizen, keine Aktivitäten und keine Beziehungen zu Host-Tabellen.
 - Die vorhandenen Tabellen `ayonto_mention` und `ayonto_mentionevent` bleiben unverändert daneben bestehen.
 
@@ -409,7 +409,9 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | Sperre | `restoreBlock` | Restore | PreValidation (10) | synchron | M1 | jede Wiederherstellung ablehnen |
 | Ergebnis | `result` | Retrieve | PostOperation (40) | synchron | M1 | Leseergebnisse beim Abruf für den Abrufenden berechnen |
 
-- Alle Schritte sind auf `ayonto_text` registriert. Dieselbe Liste steht in `contract.json` unter `steps`. Daraus registriert das Plug-in-Paket, und der Paketprüfer hält das Paket dagegen.
+- Alle Schritte sind auf `ayonto_text` registriert. Dieselbe Liste steht in `contract.json` unter `steps`. Daraus registriert das Plug-in-Paket.
+- Das Plug-in ist die Assembly `Ayonto.Mention.Text`: .NET Framework 4.8, signiert. Ein einziger Plug-in-Typ behandelt alle Schritte: `Ayonto.Mention.Text.TextPlugin`. Beide Namen stehen in `contract.json` unter `plugin`.
+- Der Paketprüfer liest Assembly, Typ und Schritte aus `contract.json` und sucht sie im Paket. Fehlt etwas davon, gilt der Wächter als nicht im Paket, und ein Paket mit den Rollen wird nicht veröffentlicht. Einen Schalter dafür gibt es nicht.
 - Die Schritte laufen im Kontext des aufrufenden Benutzers. Dienstzeilen schreibt das Plug-in über einen eigenen SYSTEM-Zugang.
 - Stufe 10 läuft vor der Rechteprüfung der Plattform, also auch für Benutzer ohne Rolle, und bei direkten Aufrufen außerhalb der Transaktion. Bei einem Aufruf aus fremder Logik oder in einem Änderungssatz von `$batch` läuft sie innerhalb einer Transaktion. Der Wächter verlässt sich auf keines davon.
 - Die Zustellung der Erwähnungen (M2) bekommt einen eigenen, asynchronen Schritt. Nachricht und Filter legt M2 fest (§14).
@@ -1540,7 +1542,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 4. **Verwaltungsseite (M3).** Vorgesehene weitere Anfragearten: `settings.list`, `settings.remove`, `mention.history`, `shares.revoke`. `cleanup.run` erhält in M3 weitere Abschnitte (§8.1). Sie sind noch nicht Teil des Vertrags.
 5. **Bulk-Delete-Job.** Kein Teil der Lösung (F10). Ob zusätzlich einer eingerichtet wird, entscheidet der Auftraggeber. Der Vertrag ist darauf vorbereitet (§8).
 6. **Geschützte Spalten.** Spalten mit Spaltensicherheit oder Maskierung sind in Fassung 1 ausgeschlossen (F27). Eine spätere Fassung kann sie zulassen, wenn sich das Schreibrecht auf die Spalte ohne Nachbau der Spaltensicherheit prüfen lässt.
-7. **Namen im Plug-in-Paket.** Assembly- und Typnamen der Schritte aus §6.2 legt das Plug-in-Paket fest. Sie kommen danach in `contract.json`, damit der Paketprüfer sie im Paket verlangen kann.
+7. **Kennung der Nachricht `Restore`.** Assembly und Typ des Plug-ins stehen fest (§6.2). Ein gepackter Schritt nennt seine Nachricht aber nur als Kennung. Für Create, Update, Delete und Retrieve sind die Kennungen aus veröffentlichten Lösungen belegt, für `Restore` nicht. Sie kommt aus der Umgebung, in der das Plug-in zuerst registriert wird (Prüfliste), in den Paketprüfer. Bis dahin erkennt er den Wächter nicht als vollständig, und kein Paket mit den Rollen wird veröffentlicht.
 8. **Nur in einer Zielumgebung prüfbar:** siehe [`ZIELUMGEBUNG-PRUEFLISTE.md`](ZIELUMGEBUNG-PRUEFLISTE.md).
 9. **Schlüssel der Erwähnung (M2).** `m|{eventId}` bietet keinen Zugriffsweg nach Feld: Die offenen Episoden eines Felds findet nur eine Suche ohne Index. Vorschlag: `m|{table}|{recordId}|{field}|{recipientUserId}|{episode}`, höchstens 344 Zeichen. `eventId` bleibt als Spalte.
 10. **Episodennummer nach Ablauf (M2).** Mit eingestellter Aufbewahrungsfrist verschwinden alte Erwähnungszeilen und mit ihnen die höchste vergebene Nummer. Eine neue Episode bekäme dann eine alte `eventId`. Vorschlag: Der Feldzustand führt je Person die höchste vergebene Nummer.

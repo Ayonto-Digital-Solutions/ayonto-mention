@@ -22,6 +22,13 @@ package carrying a plug-in assembly is refused and the refusal names the gate;
 once it is on, the package has to carry exactly this product's assembly and
 plug-in type and nothing else. See `server/README.md`.
 
+The **plug-in of the tool table** is a second, separate question, and it has no
+switch. Which assembly, which type and which steps guard `ayonto_text` is stated
+in the data contract (`powerplatform/contract/ayonto_text.contract.json`, under
+`plugin` and `steps`), and whether a package carries them is read from the
+package: `read_text_plugin`. A package that has the roles and not all of that is
+never published. See `check_text_guard`.
+
 From v1.1.0 the table is **required**, not merely permitted. Up to v1.0.2 this
 file refused an Entities section outright, because the package was the client
 only and a table appearing in it would have meant something had gone wrong. A
@@ -36,10 +43,12 @@ and anything it cannot read at all is an error.
 Two notes for a reader who greps this file:
 
 * The XML read here is the package this same job has just built, from source in
-  this repository — not input from anywhere else. That is why the standard
-  library parser is used rather than a hardened one: there is no untrusted
-  document to harden against, and a release checker is not the place to add a
-  dependency.
+  this repository. The standard library parser is used because a release checker
+  is not the place to add a dependency. It fetches nothing from outside; what it
+  would still do is expand entities a document declares for itself, and a
+  package has no reason to carry a document type. So `parse_xml` refuses a
+  DOCTYPE and an entity declaration before anything is parsed, and every XML
+  file of the package is read through it.
 * `eval(` appears below as a *string to search for* inside the built bundle. It
   is how a development build is told from a production one; nothing here
   evaluates anything.
@@ -48,9 +57,12 @@ Two notes for a reader who greps this file:
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import sys
 import zipfile
+from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
 
@@ -81,6 +93,8 @@ ENTITY_COMPONENT_TYPE = "1"
 ROLE_COMPONENT_TYPE = "20"
 PLUGIN_TYPE_COMPONENT_TYPE = "90"
 PLUGIN_ASSEMBLY_COMPONENT_TYPE = "91"
+#: An SDK message processing step. Declared by identifier, like a role.
+STEP_COMPONENT_TYPE = "92"
 
 #: Whether the package is expected to carry the server-side ingest assembly.
 #:
@@ -147,6 +161,44 @@ class PackagedTable(NamedTuple):
     #: are not asserted. Without this a column marked as the platform's would be
     #: counted by nothing: not as a column, not as a lookup, not as audited.
     system_columns: frozenset[str] | None = None
+    #: What the table says about itself, switch by switch, exactly. A switch that
+    #: is not there counts as wrong. Empty means none is asserted.
+    switches: dict[str, str] = {}
+    #: The columns that may be found by a search, by physical name, or None where
+    #: that is not asserted. Asserted, every column has to say whether it is
+    #: searchable and that it is not secured.
+    searchable: frozenset[str] | None = None
+    #: What the table's views show, cell by cell in their order, or None where it
+    #: is not asserted. Asserted, a view also fetches these columns and the
+    #: primary key and nothing else.
+    view_columns: tuple[str, ...] | None = None
+
+
+#: What `ayonto_text` says about itself as a table: no activities, no search
+#: index, no change tracking. The source checker states the same list and a test
+#: holds the two together. The last three are managed properties: in a managed
+#: solution they keep an administrator of the target environment from switching
+#: the thing on.
+TEXT_SWITCHES = {
+    "IsActivity": "0",
+    "IsConnectionsEnabled": "0",
+    "IsDocumentManagementEnabled": "0",
+    "AutoCreateAccessTeams": "0",
+    "IsEnabledForExternalChannels": "0",
+    "IsMSTeamsIntegrationEnabled": "0",
+    "SyncToExternalSearchIndex": "0",
+    "ChangeTrackingEnabled": "0",
+    "CanModifyAuditSettings": "0",
+    "CanEnableSyncToExternalSearchIndex": "0",
+    "CanChangeTrackingBeEnabled": "0",
+}
+
+#: The one column a search may find a row by: the primary name, which holds the
+#: row's key and never content.
+TEXT_SEARCHABLE = frozenset({"ayonto_Name"})
+
+#: What the one view shows. Never a content column.
+TEXT_VIEW_COLUMNS = ("ayonto_name", "ayonto_kind", "ayonto_recordtable", "ayonto_sourcefield", "createdon")
 
 
 #: The columns Dataverse gives every user-owned table. The primary key is not
@@ -319,7 +371,8 @@ LEDGER_TABLE = PackagedTable(
 #: Its columns are written out here as names, as for the other tables, and a test
 #: holds this list against `powerplatform/contract/ayonto_text.contract.json`. The
 #: shapes — types, lengths, choice values — are checked where the source is
-#: checked. This file needs no file but the package to do its job.
+#: checked. For the table this file needs nothing but the package; the plug-in
+#: that guards it is the one thing read from the contract (`read_text_plugin`).
 TEXT_TABLE = PackagedTable(
     schema="ayonto_Text",
     logical="ayonto_text",
@@ -377,6 +430,9 @@ TEXT_TABLE = PackagedTable(
     never_audited=True,
     relationships=ownership_relationships("ayonto_text"),
     system_columns=USER_OWNED_SYSTEM_COLUMNS,
+    switches=TEXT_SWITCHES,
+    searchable=TEXT_SEARCHABLE,
+    view_columns=TEXT_VIEW_COLUMNS,
 )
 
 EXPECTED_TABLES = (LEGACY_TABLE, LEDGER_TABLE, TEXT_TABLE)
@@ -430,10 +486,41 @@ EXPECTED_ROLES = (
     ),
 )
 
-#: Whether the package carries the plug-in that guards `ayonto_text`.
+#: The data contract of `ayonto_text`. It names the plug-in that guards the table:
+#: the assembly and the type under `plugin`, the steps under `steps`.
+TEXT_CONTRACT = Path(__file__).resolve().parents[2] / "powerplatform" / "contract" / "ayonto_text.contract.json"
+
+#: The steps without which the plug-in guards nothing: those of the first
+#: milestone. Steps of a later milestone may be in a package and need not be.
+FIRST_MILESTONE = "M1"
+
+#: How a step says when it runs, as the contract calls it.
+STEP_MODES = {"0": "synchronous", "1": "asynchronous"}
+
+#: The identifiers Dataverse gives its messages. A packaged step names its
+#: message by identifier only, so this table is what turns a step back into
+#: "Create" or "Update".
 #:
-#: **Off, because that plug-in is not written yet — and while it is off, a
-#: package with the roles above is not released.**
+#: Each entry is read off published solution exports, never recalled: the same
+#: identifier stands for the same message in exports of unrelated environments
+#: (`SdkMessageProcessingSteps/*.xml` in microsoft/Power-CAT-Tools and
+#: microsoft/Nonprofits for Create and Update; three and four further public
+#: exports for Delete and Retrieve). **Restore is not here.** No public export
+#: was found that registers a step on it, so its identifier has to come from the
+#: environment the plug-in is first registered in
+#: (`sdkmessages?$select=name,sdkmessageid&$filter=name eq 'Restore'`,
+#: `docs/ZIELUMGEBUNG-PRUEFLISTE.md`). Until it is added, a package with the step
+#: on Restore is refused for carrying a step on a message this file cannot name,
+#: and a package without it is refused for lacking the step: the roles stay
+#: unreleased either way, which is the safe direction.
+SDK_MESSAGE_IDS = {
+    "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Delete": "a1bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+}
+
+#: Why a package with the roles needs the plug-in.
 #:
 #: Both roles grant Create on the tool table, because a control asks the plug-in
 #: for something by creating a request row. What keeps the holder of a role from
@@ -443,23 +530,20 @@ EXPECTED_ROLES = (
 #: and a row planted through it would still be lying there when the plug-in
 #: arrives.
 #:
-#: So the gate distinguishes the two things `release.yml` does with a package.
-#: A build that is published is refused. A pull request, a candidate started by
-#: hand and a local build are let through with a warning, because importing such
-#: a package into a development environment is exactly how the table and the
-#: roles get proven (`docs/ZIELUMGEBUNG-PRUEFLISTE.md`).
+#: So `check_text_guard` distinguishes the two things `release.yml` does with a
+#: package. A build that is published is refused. A pull request, a candidate
+#: started by hand and a local build are let through with a warning, because
+#: importing such a package into a development environment is exactly how the
+#: table and the roles get proven (`docs/ZIELUMGEBUNG-PRUEFLISTE.md`).
 #:
-#: Flip this to True in the same change that makes `check_plugin` insist on the
-#: guard's assembly. Until then, taking the roles out of `Solution.xml` and the
-#: contract is the other deliberate way to cut a release.
-#:
-#: The switch cannot be flipped on its own. While `PLUGIN_ASSEMBLY_REQUIRED` is
-#: False, `check_plugin` refuses every package that carries a plug-in, so a True
-#: here would be a claim about something the package cannot contain;
-#: `check_text_guard` refuses that combination. And once both are True, the
-#: change that flips them has to make `check_plugin` look for the guard's steps
-#: on Create and Update of `ayonto_text`, not only for the assembly.
-TEXT_GUARD_PACKAGED = False
+#: There is no switch for this and no second way round it. Whether the guard is
+#: in the package is read from the package. And nothing can be released from
+#: this tree without it, a 1.x correction included: the roles are stated in this
+#: file and in the source checker (`EXPECTED_ROLES`), a test holds both against
+#: the contract, the generator writes the role files and removes none, and the
+#: tool table is a required component. A release branch does not help either —
+#: `release.yml` publishes only a tag whose commit is on main. That is decided:
+#: until the plug-in is packed, no release.
 
 #: The privilege that makes the guard necessary.
 TEXT_CREATE_PRIVILEGE = "prvCreateayonto_Text"
@@ -532,6 +616,36 @@ class PackageError(Exception):
     """Something about the package is wrong enough to stop the release."""
 
 
+def parse_xml(data: bytes, where: str) -> ElementTree.Element:
+    """Parses one XML file of the package, and refuses the kinds no package has.
+
+    A document type or an entity declaration is refused before anything is
+    parsed: the parser would expand what such a file declares for itself. The
+    file has to be UTF-8, because in any other encoding the declaration would not
+    be found by looking for it.
+    """
+    try:
+        source = data.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise PackageError(f"{where} is not UTF-8") from error
+    lowered = source.lower()
+    if "<!doctype" in lowered or "<!entity" in lowered:
+        raise PackageError(
+            f"{where} declares a DOCTYPE or an entity. Solution XML has neither, and the file is not parsed"
+        )
+    try:
+        return ElementTree.fromstring(source)
+    except ElementTree.ParseError as error:
+        raise PackageError(f"{where} is not well-formed XML: {error}") from error
+
+
+def component_key(component: ElementTree.Element) -> str | None:
+    """What a root component is declared by: an identifier for a role and a step, else its schema name."""
+    if component.get("type") in (ROLE_COMPONENT_TYPE, STEP_COMPONENT_TYPE):
+        return component.get("id", "").strip("{}").lower()
+    return component.get("schemaName")
+
+
 def _text(parent: ElementTree.Element, path: str) -> str:
     found = parent.find(path)
     if found is None or found.text is None:
@@ -548,11 +662,12 @@ def check_solution_manifest(
     """The identity the package claims, against the identity it should have.
 
     `plugin_components` is what `check_plugin` decided the package's plug-in content
-    amounts to: empty while the gate is closed, and the assembly plus its plug-in
-    type once it is open. It arrives as an argument rather than being read again
-    here so that one function decides the plug-in question.
+    amounts to: nothing while the package carries no plug-in, the tool table's
+    assembly and steps where it carries them, and the ingest's assembly and type
+    once that gate is open. It arrives as an argument rather than being read
+    again here so that one function decides the plug-in question.
     """
-    root = ElementTree.fromstring(solution_xml)
+    root = parse_xml(solution_xml, "solution.xml")
     manifest = root.find("SolutionManifest")
     if manifest is None:
         raise PackageError("no SolutionManifest in solution.xml")
@@ -599,17 +714,10 @@ def check_solution_manifest(
     # The tables this release installs, plus the code component. Named rather
     # than counted loosely, because "some number of things" is not the check —
     # which things is.
-    # A role is declared by its identifier, everything else by its schema name.
+    # A role and a step are declared by identifier, everything else by its
+    # schema name.
     components = manifest.findall("RootComponents/RootComponent")
-    declared = {
-        (
-            component.get("type"),
-            component.get("id", "").strip("{}").lower()
-            if component.get("type") == ROLE_COMPONENT_TYPE
-            else component.get("schemaName"),
-        )
-        for component in components
-    }
+    declared = {(component.get("type"), component_key(component)) for component in components}
     for schema_name in (LEGACY_CONTROL_SCHEMA_NAME, LEGACY_GROUP_CONTROL_SCHEMA_NAME):
         if (CUSTOM_CONTROL_COMPONENT_TYPE, schema_name) in declared:
             raise PackageError(
@@ -783,6 +891,57 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
                 "table may be, the platform's own included"
             )
 
+    wrong = sorted(
+        f"{switch}={described.findtext(switch)!r}"
+        for switch, wanted in table.switches.items()
+        if described.findtext(switch) != wanted
+    )
+    if wrong:
+        raise PackageError(
+            f"{table.logical}: the packaged table's switches are wrong — {wrong}, expected "
+            f"{sorted(f'{switch}={wanted}' for switch, wanted in table.switches.items())}. Each of "
+            "them is a promise of the data contract: no activities, no search index, no change "
+            "tracking, and nobody in the target environment who could switch them on"
+        )
+
+    if table.searchable is not None:
+        # A column that does not say counts as secured, and as searchable.
+        secured = sorted(
+            attribute.get("PhysicalName", "") for attribute in every if attribute.findtext("IsSecured") != "0"
+        )
+        if secured:
+            raise PackageError(
+                f"{table.logical}: the column(s) {secured} are secured, or do not say. Column "
+                "security would keep the plug-in's answer from the caller it is meant for"
+            )
+        found_searchable = {
+            attribute.get("PhysicalName", "") for attribute in every if attribute.findtext("IsSearchable") != "0"
+        }
+        unsaid = sorted(
+            attribute.get("PhysicalName", "")
+            for attribute in every
+            if attribute.findtext("IsSearchable") not in ("0", "1")
+        )
+        if unsaid or found_searchable != table.searchable:
+            raise PackageError(
+                f"{table.logical}: the searchable columns are wrong — found {sorted(found_searchable)}, "
+                f"expected {sorted(table.searchable)}, not saying {unsaid}. A search shows what it "
+                "finds to everybody who may read the row, with no plug-in in between"
+            )
+        loose = sorted(
+            attribute.get("PhysicalName", "")
+            for attribute in every
+            if attribute.findtext("Type") == "datetime"
+            and attribute.findtext("IsCustomField") == "1"
+            and (attribute.findtext("Behavior"), attribute.findtext("CanChangeDateTimeBehavior")) != ("1", "0")
+        )
+        if loose:
+            raise PackageError(
+                f"{table.logical}: the date column(s) {loose} do not say Behavior 1 with "
+                "CanChangeDateTimeBehavior 0. An expiry is a point in time, stored in UTC, and "
+                "stays one"
+            )
+
     if table.system_columns is not None:
         system = {
             attribute.get("PhysicalName", "")
@@ -868,6 +1027,30 @@ def check_table(table: PackagedTable, entity: ElementTree.Element) -> None:
             f"{table.logical}: the table carries no view at all — a view configured outside "
             "Entity.xml is packed silently into nothing"
         )
+
+    if table.view_columns is not None:
+        primary_key = next(
+            (
+                attribute.get("PhysicalName", "").lower()
+                for attribute in every
+                if attribute.findtext("Type") == "primarykey"
+            ),
+            "",
+        )
+        for query in entity.iter("savedquery"):
+            shown = tuple(cell.get("name", "") for cell in query.iter("cell"))
+            fetch = query.find("fetchxml")
+            fetched = sorted(node.get("name", "") for node in fetch.iter("attribute")) if fetch is not None else []
+            joined = fetch is not None and any(
+                node.tag in ("all-attributes", "link-entity") for node in fetch.iter()
+            )
+            if shown != table.view_columns or fetched != sorted({primary_key, *table.view_columns}) or joined:
+                raise PackageError(
+                    f"{table.logical}: a view shows {list(shown)} and fetches {fetched}, expected the "
+                    f"cells {list(table.view_columns)} and the same columns with {primary_key!r} "
+                    "fetched, without all-attributes and without a link to another table. A view is "
+                    "read by whoever opens the table, so it shows no content column"
+                )
 
 
 def check_roles(root: ElementTree.Element) -> None:
@@ -976,28 +1159,202 @@ def is_published_build(environment=None) -> bool:
     )
 
 
-def check_text_guard(
-    customizations_xml: bytes,
-    published: bool,
-    guarded: bool = TEXT_GUARD_PACKAGED,
-    plugin_packaged: bool = PLUGIN_ASSEMBLY_REQUIRED,
-) -> str | None:
-    """Roles that grant Create on the tool table, without the plug-in that guards it.
+class TextPlugin(NamedTuple):
+    """What a package holds of the plug-in that guards `ayonto_text`."""
 
-    Refuses a published build outright. For every other build it answers with the
-    warning to print, or with None when there is nothing to say.
+    #: The package paths the plug-in accounts for.
+    paths: frozenset[str]
+    #: The root components the manifest then has to declare.
+    components: frozenset[tuple[str, str]]
+    #: What keeps the guard from being in the package, in words. Empty when the
+    #: assembly, its one type and every step of the first milestone are there.
+    missing: tuple[str, ...]
+
+
+def read_text_contract() -> dict:
+    try:
+        return json.loads(TEXT_CONTRACT.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise PackageError(f"the data contract {TEXT_CONTRACT} cannot be read: {error}") from error
+
+
+def assembly_of(full_name: str) -> str:
+    """`Name` out of `Name, Version=..., Culture=..., PublicKeyToken=...`."""
+    return full_name.split(",")[0].strip()
+
+
+def handler_of(qualified: str) -> tuple[str, str]:
+    """Type and assembly out of `Type, Assembly, Version=...`, as a step names its handler."""
+    parts = [part.strip() for part in qualified.split(",")]
+    return parts[0], parts[1] if len(parts) > 1 else ""
+
+
+def step_words(step: dict) -> str:
+    return f"{step['name']} ({step['message']}, stage {step['stage']}, {step['mode']})"
+
+
+def read_text_plugin(
+    names: list[str],
+    solution_xml: bytes,
+    customizations_xml: bytes,
+    contract: dict | None = None,
+    message_ids: dict[str, str] | None = None,
+) -> TextPlugin:
+    """Reads whether the package carries the plug-in the data contract names for `ayonto_text`.
+
+    Three answers. Nothing of it is there: the answer lists what is missing, and
+    `check_text_guard` decides what that means for this build. All of it is
+    there, as the contract states it: nothing is missing. Some of it is there, or
+    something about it differs: that is a wrong package in every kind of build,
+    because half a guard is a guard somebody believes in.
+
+    The shape read is the one solution exports have (see `SDK_MESSAGE_IDS` for
+    the exports looked at): the assembly as `<PluginAssembly FullName=...>` with
+    a `<FileName>` and its types as `<PluginType Name=...>`, each step as an
+    `<SdkMessageProcessingStep>` naming its handler in `<PluginTypeName>`, the
+    table in `<PrimaryEntity>` and the message in `<SdkMessageId>`, and in the
+    manifest a root component of type 91 for the assembly and one of type 92 for
+    every step. No package of this product has carried a plug-in yet, so the
+    first one that does is the proof of this reader, not the other way round.
     """
-    # The switch is a statement about the package, and this is the one case in
-    # which the rest of this file already knows it to be false: with the plug-in
-    # gate closed, `check_plugin` has refused every package that carries one.
-    if guarded and not plugin_packaged:
+    contract = read_text_contract() if contract is None else contract
+    message_ids = SDK_MESSAGE_IDS if message_ids is None else message_ids
+    try:
+        assembly_name = contract["plugin"]["assembly"]
+        type_name = contract["plugin"]["type"]
+        table = contract["table"]["logicalName"]
+        wanted = {
+            (step["message"], int(step["stage"]), step["mode"]): step
+            for step in contract["steps"]
+            if step["table"] == table
+        }
+        first = [key for key, step in wanted.items() if step["availableFrom"] == FIRST_MILESTONE]
+    except (KeyError, TypeError, ValueError) as error:
         raise PackageError(
-            "TEXT_GUARD_PACKAGED is True while PLUGIN_ASSEMBLY_REQUIRED is False: the guard "
-            "is said to be in a package that may carry no plug-in at all. The two are "
-            "flipped together, in the change that packs the guard"
+            f"the data contract does not say which plug-in guards the tool table: {error!r}"
+        ) from error
+    if not first:
+        raise PackageError("the data contract lists no step of the first milestone; there would be no guard to look for")
+
+    customizations = parse_xml(customizations_xml, "customizations.xml")
+    solution = parse_xml(solution_xml, "solution.xml")
+
+    assemblies = [
+        assembly
+        for assembly in customizations.iter("PluginAssembly")
+        if assembly_of(assembly.get("FullName", "")) == assembly_name
+    ]
+    steps = [
+        step
+        for step in customizations.iter("SdkMessageProcessingStep")
+        if handler_of(step.findtext("PluginTypeName") or "")[1] == assembly_name
+    ]
+    declared = {
+        (component.get("type"), component_key(component))
+        for component in solution.iter("RootComponent")
+        if component.get("type") in (PLUGIN_ASSEMBLY_COMPONENT_TYPE, STEP_COMPONENT_TYPE)
+    }
+    declared_assembly = [
+        key for kind, key in declared if kind == PLUGIN_ASSEMBLY_COMPONENT_TYPE and assembly_of(key or "") == assembly_name
+    ]
+
+    if not assemblies and not steps and not declared_assembly:
+        return TextPlugin(
+            frozenset(),
+            frozenset(),
+            (
+                f"the plug-in assembly {assembly_name!r}",
+                f"its plug-in type {type_name!r}",
+                *(f"the step {step_words(wanted[key])}" for key in first),
+            ),
         )
 
-    root = ElementTree.fromstring(customizations_xml)
+    def wrong(what: str) -> PackageError:
+        return PackageError(
+            "the package carries the plug-in of the tool table, but not as the data contract "
+            f"states it: {what}"
+        )
+
+    if len(assemblies) != 1:
+        raise wrong(f"{len(assemblies)} assemblies are named {assembly_name!r}, expected one")
+    assembly = assemblies[0]
+    full_name = assembly.get("FullName", "")
+    if re.search(r"PublicKeyToken=[0-9a-fA-F]{16}\s*$", full_name) is None:
+        raise wrong(
+            f"the assembly is not signed — its full name is {full_name!r}, without a public key token"
+        )
+    file_name = (assembly.findtext("FileName") or "").strip().lstrip("/")
+    lowered = file_name.lower()
+    if not lowered.startswith("pluginassemblies/") or not lowered.endswith(".dll") or file_name not in names:
+        raise wrong(f"the assembly names the file {file_name!r}, which is no assembly file in the package")
+    types = sorted(plugin_type.get("Name", "") for plugin_type in assembly.iter("PluginType"))
+    if types != [type_name]:
+        raise wrong(
+            f"the assembly declares the plug-in types {types}, expected exactly [{type_name!r}] — "
+            "one type handles every step, and a type nobody named is a handler nobody reviewed"
+        )
+
+    by_identifier = {identifier.lower(): message for message, identifier in message_ids.items()}
+    components = {(PLUGIN_ASSEMBLY_COMPONENT_TYPE, full_name)}
+    found: set[tuple[str, int, str]] = set()
+    for step in steps:
+        called = step.get("Name") or "without a name"
+        handler = handler_of(step.findtext("PluginTypeName") or "")[0]
+        if handler != type_name:
+            raise wrong(f"the step {called!r} is handled by {handler!r}, expected {type_name!r}")
+        identifier = step.get("SdkMessageProcessingStepId", "").strip("{}").lower()
+        if not identifier:
+            raise wrong(f"the step {called!r} has no identifier")
+        entity = (step.findtext("PrimaryEntity") or "").strip().lower()
+        if entity != table:
+            raise wrong(f"the step {called!r} is registered on {entity!r}, expected {table!r}")
+        message_id = (step.findtext("SdkMessageId") or "").strip().strip("{}").lower()
+        message = by_identifier.get(message_id)
+        if message is None:
+            raise wrong(
+                f"the step {called!r} is registered on the message {message_id!r}, which this file "
+                f"has no name for. It knows {sorted(message_ids)}. An identifier is added to "
+                "SDK_MESSAGE_IDS from the environment the step was registered in, never guessed"
+            )
+        try:
+            stage = int((step.findtext("Stage") or "").strip())
+        except ValueError:
+            raise wrong(f"the step {called!r} does not say in which stage it runs") from None
+        key = (message, stage, STEP_MODES.get((step.findtext("Mode") or "").strip(), "unknown"))
+        if key not in wanted:
+            raise wrong(
+                f"the step {called!r} ({key[0]}, stage {key[1]}, {key[2]}) is no step of the data contract"
+            )
+        if key in found:
+            raise wrong(f"the step {step_words(wanted[key])} is in the package twice")
+        filtered = (step.findtext("FilteringAttributes") or "").strip()
+        if filtered:
+            raise wrong(
+                f"the step {called!r} runs only when {filtered} change. A guard that looks away "
+                "for every other column is no guard"
+            )
+        found.add(key)
+        components.add((STEP_COMPONENT_TYPE, identifier))
+
+    lacking = [step_words(wanted[key]) for key in first if key not in found]
+    if lacking:
+        raise wrong(f"the step(s) {lacking} are missing")
+    undeclared = sorted(components - declared)
+    if undeclared:
+        raise wrong(f"solution.xml declares no root component for {undeclared}")
+
+    return TextPlugin(frozenset({file_name}), frozenset(components), ())
+
+
+def check_text_guard(customizations_xml: bytes, published: bool, missing: tuple[str, ...]) -> str | None:
+    """Roles that grant Create on the tool table, without the plug-in that guards it.
+
+    `missing` is what `read_text_plugin` found lacking of that plug-in; empty
+    means the guard is in the package. Refuses a published build outright. For
+    every other build it answers with the warning to print, or with None when
+    there is nothing to say.
+    """
+    root = parse_xml(customizations_xml, "customizations.xml")
     granting = sorted(
         role.get("name", "")
         for role in root.findall("Roles/Role")
@@ -1006,14 +1363,14 @@ def check_text_guard(
             for privilege in role.iter("RolePrivilege")
         )
     )
-    if guarded or not granting:
+    if not missing or not granting:
         return None
 
     message = (
         f"the package carries the role(s) {granting}, which grant {TEXT_CREATE_PRIVILEGE!r}, "
         "and not the plug-in that guards the table. Without the guard a holder of the role "
         "can write any row into ayonto_text, not only a request. Such a package is for a "
-        "development environment and is not released: TEXT_GUARD_PACKAGED is still False"
+        f"development environment and is not released. Missing from the package: {'; '.join(missing)}"
     )
     if published:
         raise PackageError(message)
@@ -1025,6 +1382,7 @@ def check_plugin(
     solution_xml: bytes,
     customizations_xml: bytes,
     required: bool = PLUGIN_ASSEMBLY_REQUIRED,
+    text: TextPlugin | None = None,
 ) -> tuple[frozenset[str], frozenset[tuple[str, str]]]:
     """Decides the plug-in question once, for the files, the manifest and the XML.
 
@@ -1041,36 +1399,55 @@ def check_plugin(
     is code that runs with the privileges of whoever registered it, so a package
     that carries one nobody named is a worse surprise than a package that carries
     none.
+
+    The plug-in of the tool table is taken out first: what `read_text_plugin`
+    accounts for is not the ingest's and is not judged by its gate. `text` is
+    that reading, handed in so that the package is read for it once.
     """
+    if text is None:
+        text = read_text_plugin(names, solution_xml, customizations_xml)
     plugin_paths = frozenset(
         name for name in names if name.lower().startswith("pluginassemblies/")
-    )
+    ) - text.paths
 
-    customizations = ElementTree.fromstring(customizations_xml)
-    declared_assemblies = customizations.findall("SolutionPluginAssemblies/PluginAssembly")
+    customizations = parse_xml(customizations_xml, "customizations.xml")
+    text_assemblies = {full_name for kind, full_name in text.components if kind == PLUGIN_ASSEMBLY_COMPONENT_TYPE}
+    text_steps = {identifier for kind, identifier in text.components if kind == STEP_COMPONENT_TYPE}
+    declared_assemblies = [
+        assembly
+        for assembly in customizations.findall("SolutionPluginAssemblies/PluginAssembly")
+        if assembly.get("FullName") not in text_assemblies
+    ]
+    # Wherever the packer puts them: inside an assembly or in a section of their own.
+    other_steps = [
+        step
+        for step in customizations.iter("SdkMessageProcessingStep")
+        if step.get("SdkMessageProcessingStepId", "").strip("{}").lower() not in text_steps
+    ]
 
-    solution = ElementTree.fromstring(solution_xml)
+    solution = parse_xml(solution_xml, "solution.xml")
     manifest = solution.find("SolutionManifest")
     if manifest is None:
         raise PackageError("no SolutionManifest in solution.xml")
     plugin_roots = {
-        (component.get("type"), component.get("schemaName"))
+        (component.get("type"), component_key(component))
         for component in manifest.findall("RootComponents/RootComponent")
-        if component.get("type") in (PLUGIN_ASSEMBLY_COMPONENT_TYPE, PLUGIN_TYPE_COMPONENT_TYPE)
-    }
+        if component.get("type")
+        in (PLUGIN_ASSEMBLY_COMPONENT_TYPE, PLUGIN_TYPE_COMPONENT_TYPE, STEP_COMPONENT_TYPE)
+    } - text.components
 
     if not required:
-        if plugin_paths or declared_assemblies or plugin_roots:
+        if plugin_paths or declared_assemblies or plugin_roots or other_steps:
             raise PackageError(
-                "the package carries plug-in content, and this release is not supposed "
-                f"to: the ingest assembly {PLUGIN_ASSEMBLY_NAME!r} can only be packed "
+                "the package carries plug-in content that is not the tool table's, and this "
+                f"release is not supposed to: the ingest assembly {PLUGIN_ASSEMBLY_NAME!r} can only be packed "
                 "alongside a registration configuration exported from a real "
                 "environment, and PLUGIN_ASSEMBLY_REQUIRED is still False. If the "
                 "registration now exists, that flag and the solution project's "
                 "reference are the deliberate change — not a package that grew an "
                 "assembly on its own"
             )
-        return frozenset(), frozenset()
+        return text.paths, text.components
 
     if not plugin_paths:
         raise PackageError(
@@ -1115,12 +1492,7 @@ def check_plugin(
     # Steps are also solution components and must also be added to an unmanaged
     # solution in order to be distributed" — and the step this ingest needs names a
     # customer's own table, which a reusable base solution must never contain.
-    steps = [
-        step
-        for assembly in declared_assemblies
-        for step in assembly.iter("SdkMessageProcessingStep")
-    ]
-    if steps:
+    if other_steps:
         raise PackageError(
             "the package carries an SDK message processing step. A step names the host "
             "table it is registered against, and that belongs to the host solution — "
@@ -1138,12 +1510,12 @@ def check_plugin(
             f"{sorted(plugin_roots - expected_roots)}"
         )
 
-    return plugin_paths, frozenset(expected_roots)
+    return plugin_paths | text.paths, frozenset(expected_roots) | text.components
 
 
 def check_customizations(customizations_xml: bytes) -> None:
     """One code component, the tables and roles this release installs, and none of the things a server side would add."""
-    root = ElementTree.fromstring(customizations_xml)
+    root = parse_xml(customizations_xml, "customizations.xml")
 
     check_tables(root)
     check_roles(root)
@@ -1176,7 +1548,7 @@ def check_customizations(customizations_xml: bytes) -> None:
 
 def check_control_manifest(manifest_xml: bytes, control_version: str) -> None:
     """The version Dataverse reads to decide whether anything changed."""
-    root = ElementTree.fromstring(manifest_xml)
+    root = parse_xml(manifest_xml, "ControlManifest.xml")
     control = root.find("control")
     if control is None:
         raise PackageError("no control element in the packaged ControlManifest.xml")
@@ -1218,9 +1590,18 @@ def check_bundle(bundle: bytes) -> None:
 
 
 def check_package(
-    path: str, version: str, control_version: str, managed: bool, published: bool | None = None
+    path: str,
+    version: str,
+    control_version: str,
+    managed: bool,
+    published: bool | None = None,
+    message_ids: dict[str, str] | None = None,
 ) -> str | None:
-    """Checks one package. Answers with a warning to print, if there is one."""
+    """Checks one package. Answers with a warning to print, if there is one.
+
+    `message_ids` stands in for `SDK_MESSAGE_IDS` where a test builds a package
+    with a step on a message that table does not name yet.
+    """
     if published is None:
         published = is_published_build()
     try:
@@ -1249,8 +1630,9 @@ def check_package(
 
             solution_xml = package.read("solution.xml")
             customizations_xml = package.read("customizations.xml")
+            guard = read_text_plugin(names, solution_xml, customizations_xml, message_ids=message_ids)
             plugin_paths, plugin_components = check_plugin(
-                names, solution_xml, customizations_xml
+                names, solution_xml, customizations_xml, text=guard
             )
 
             present = set(names)
@@ -1293,24 +1675,101 @@ def check_package(
             # Last, so that a package that is wrong in itself is refused for that
             # reason, and this gate speaks only about a package that is otherwise
             # the one described here.
-            return check_text_guard(customizations_xml, published)
+            return check_text_guard(customizations_xml, published, guard.missing)
     except zipfile.BadZipFile as error:
         raise PackageError(f"not a readable zip archive: {error}") from error
 
 
+def describe(contract: dict | None = None) -> str:
+    """What a released package installs, as the release page says it.
+
+    Written from the statements of this file, which are what a package was held
+    against before it could be released, and from the data contract for the
+    plug-in of the tool table. A released package carries that plug-in, or it
+    would not have been released.
+    """
+    contract = read_text_contract() if contract is None else contract
+    lines = [
+        f"This package installs the Power Apps code component `{CONTROL_SCHEMA_NAME}`, "
+        f"{len(EXPECTED_TABLES)} Dataverse tables and {len(EXPECTED_ROLES)} security roles.",
+        "",
+        "Tables:",
+        "",
+    ]
+    for table in EXPECTED_TABLES:
+        lines.append(f"* `{table.logical}`, {'user' if table.ownership == 'UserOwned' else 'organization'}-owned")
+    lines += ["", "Security roles, each reaching the holder's own rows and no further:", ""]
+    for role in EXPECTED_ROLES:
+        verbs = ", ".join(
+            privilege[len("prv") : -len(TEXT_TABLE.schema)] for privilege in sorted(role.privileges)
+        )
+        lines.append(f"* **{role.name}**: {verbs} on `{TEXT_TABLE.logical}`")
+    table = contract["table"]["logicalName"]
+    steps = [step for step in contract["steps"] if step["table"] == table and step["availableFrom"] == FIRST_MILESTONE]
+    lines += [
+        "",
+        f"The plug-in assembly `{contract['plugin']['assembly']}` guards `{table}` with these steps:",
+        "",
+    ]
+    lines += [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps]
+    lines += [
+        "",
+        "The server-side ingest of mentions is part of this package."
+        if PLUGIN_ASSEMBLY_REQUIRED
+        else "The server-side ingest of mentions is implemented in the repository, but it is not in "
+        "this package and no step is registered for it.",
+    ]
+    return "\n".join(lines)
+
+
+def tell_the_workflow(package: str, warning: str | None, environment=None) -> None:
+    """Says on the run's summary page, and to later steps, that a package is not for release.
+
+    A warning in a log is read by whoever opens the log. The summary is on the
+    run's front page, and the output lets the workflow mark the artifact by name.
+    Both are files GitHub names in the environment; outside a workflow nothing
+    is written. Nothing is written for a package without a warning either, so
+    that one package of a run cannot take back what another one said.
+    """
+    if not warning:
+        return
+    environment = os.environ if environment is None else environment
+    output = environment.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as handle:
+            handle.write("text-guard=missing\n")
+    summary = environment.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write(f"> [!WARNING]\n> **Not for release.** `{package}`: {warning}\n\n")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", help="path to the solution zip")
+    parser.add_argument("package", nargs="?", help="path to the solution zip")
+    parser.add_argument("--version", help="expected solution version, e.g. 1.0.0.0")
+    parser.add_argument("--control-version", help="expected control version, e.g. 1.0.0")
     parser.add_argument(
-        "--version", required=True, help="expected solution version, e.g. 1.0.0.0"
+        "--describe",
+        action="store_true",
+        help="print what a released package installs, for the release page, and check nothing",
     )
-    parser.add_argument(
-        "--control-version", required=True, help="expected control version, e.g. 1.0.0"
-    )
-    state = parser.add_mutually_exclusive_group(required=True)
+    state = parser.add_mutually_exclusive_group()
     state.add_argument("--managed", action="store_true")
     state.add_argument("--unmanaged", action="store_true")
     arguments = parser.parse_args()
+
+    if arguments.describe:
+        try:
+            print(describe())
+        except (PackageError, KeyError) as error:
+            print(f"::error::the release page cannot be written: {error}")
+            return 1
+        return 0
+    if not arguments.package or not arguments.version or not arguments.control_version:
+        parser.error("a package, --version and --control-version are required")
+    if not (arguments.managed or arguments.unmanaged):
+        parser.error("one of --managed and --unmanaged is required")
 
     try:
         warning = check_package(
@@ -1325,6 +1784,7 @@ def main() -> int:
 
     if warning:
         print(f"::warning::{arguments.package}: {warning}")
+    tell_the_workflow(arguments.package, warning)
 
     state_word = "managed" if arguments.managed else "unmanaged"
     print(

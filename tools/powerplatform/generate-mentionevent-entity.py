@@ -280,6 +280,19 @@ ENTITY_KEY_TEMPLATE = """<EntityKeys>
       </EntityKeys>"""
 
 
+def read_xml(source: str, where: str) -> ET.Element:
+    """Parses XML that declares no document type and no entity.
+
+    The standard library parser fetches nothing from outside, but it expands
+    entities a document declares for itself. Solution XML has no reason to carry
+    a document type, so XML that declares one, or an entity, is not parsed.
+    """
+    lowered = source.lower()
+    if "<!doctype" in lowered or "<!entity" in lowered:
+        raise SystemExit(f"{where} declares a DOCTYPE or an entity; refusing to parse it")
+    return ET.fromstring(source)
+
+
 def build_entity_key() -> ET.Element:
     """The alternate key, from the template above with this table's names in it."""
     filled = (
@@ -288,7 +301,7 @@ def build_entity_key() -> ET.Element:
         .replace("KEYCOLUMN", KEY_COLUMN)
         .replace("KEYDISPLAY", KEY_DISPLAY_NAME)
     )
-    return ET.fromstring(filled)
+    return read_xml(filled, "the alternate-key template")
 
 
 def text(parent: ET.Element, tag: str, value: str) -> None:
@@ -341,14 +354,14 @@ def build_from_template(raw: str, column: tuple) -> ET.Element:
         .replace("DISPLAY", display)
         .replace("DESCRIPTION", description)
     )
-    new = ET.fromstring(filled)
+    new = read_xml(filled, "a column template")
     text(new, "RequiredLevel", "required" if required else "none")
     return new
 
 
 def main() -> int:
-    tree = ET.parse(LEGACY)
-    root = tree.getroot()
+    root = read_xml(LEGACY.read_text(encoding="utf-8-sig"), LEGACY.name)
+    tree = ET.ElementTree(root)
     text(root, "Name", SCHEMA)
 
     entity = root.find("./EntityInfo/entity")

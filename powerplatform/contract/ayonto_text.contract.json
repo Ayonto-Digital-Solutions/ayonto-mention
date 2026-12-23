@@ -754,6 +754,12 @@
       "ayonto_content"
     ]
   },
+  "plugin": {
+    "assembly": "Ayonto.Mention.Text",
+    "type": "Ayonto.Mention.Text.TextPlugin",
+    "targetFramework": "net48",
+    "signed": true
+  },
   "steps": [
     {
       "name": "guard",

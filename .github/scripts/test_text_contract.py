@@ -25,22 +25,25 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
 import re
 import unittest
 import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT_PATH = Path(
-    os.environ.get("TEXT_CONTRACT", ROOT / "powerplatform" / "contract" / "ayonto_text.contract.json")
-)
-DOCUMENT_PATH = Path(os.environ.get("TEXT_CONTRACT_DOCUMENT", ROOT / "docs" / "v2-data-contract.de.md"))
+CONTRACT_PATH = ROOT / "powerplatform" / "contract" / "ayonto_text.contract.json"
+DOCUMENT_PATH = ROOT / "docs" / "v2-data-contract.de.md"
 #: The hash vectors of the plain text core, which control and server read in
 #: their own tests. The contract carries an excerpt of them under the same names.
-SHARED_HASH_VECTORS = Path(
-    os.environ.get("PLAIN_TEXT_HASH_VECTORS", ROOT / "testvectors" / "plain-text-hash.json")
-)
+SHARED_HASH_VECTORS = ROOT / "testvectors" / "plain-text-hash.json"
+
+#: The plug-in that carries the steps: one signed assembly for .NET Framework
+#: 4.8 and one type that handles every step. Stated here as well as in the
+#: contract, because the plug-in package builds under these names and the
+#: package checker looks for whatever the contract says. A contract that named
+#: something else would lock every release, or accept another assembly.
+PLUGIN_ASSEMBLY = "Ayonto.Mention.Text"
+PLUGIN_TYPE = "Ayonto.Mention.Text.TextPlugin"
 
 #: The two steps before hashing, in their order. Stated here as well as in the
 #: contract: they are the plain text core's to decide, and a contract that
@@ -490,6 +493,17 @@ def internal_problems(contract: dict) -> list[str]:
     for message, stage in sorted(M1_STEPS - first):
         say(f"the first milestone lacks the step on {message} in stage {stage}")
 
+    # The plug-in that carries them.
+    plugin = contract.get("plugin") or {}
+    if plugin.get("assembly") != PLUGIN_ASSEMBLY:
+        say(f"plugin: the assembly is {plugin.get('assembly')}, and the plug-in package builds {PLUGIN_ASSEMBLY}")
+    if plugin.get("type") != PLUGIN_TYPE:
+        say(f"plugin: the type is {plugin.get('type')}, and every step is handled by {PLUGIN_TYPE}")
+    if plugin.get("targetFramework") != "net48":
+        say("plugin: a Dataverse plug-in is built for .NET Framework 4.8 (net48)")
+    if plugin.get("signed") is not True:
+        say("plugin: the assembly has to be signed")
+
     # How its own writes are told from anybody else's.
     own = contract["ownWrites"]
     if own.get("user") != "SYSTEM" or not re.fullmatch(r"[a-z][a-z0-9_.]*", own.get("sharedVariable", "")):
@@ -915,6 +929,8 @@ def document_problems(contract: dict, text: str) -> list[str]:
     limits = {limit["name"]: limit["value"] for limit in contract["limits"]}
     for value, what in (
         *((wording.format(limits.get(name)), what) for name, wording, what in LIMITS_IN_PROSE),
+        (f"`{(contract.get('plugin') or {}).get('assembly')}`", "the plug-in assembly"),
+        (f"`{(contract.get('plugin') or {}).get('type')}`", "the plug-in type"),
         (f"`{contract['ownWrites']['sharedVariable']}`", "the marker of the plug-in's own writes"),
         (f"`{contract['cleanup']['lockKey']}`", "the key of the lock row"),
         (contract["eventId"]["namespace"], "the namespace of the event id"),
@@ -1283,6 +1299,13 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                     document_problems(broken, self.document), "contract:limits", f"{what} ({wording.format(987)})"
                 )
 
+    def test_another_name_for_the_plug_in(self) -> None:
+        self.broken["plugin"]["assembly"] = "Ayonto.Mention.Guard"
+        self.assertReported(document_problems(self.broken, self.document), "the plug-in assembly (`Ayonto.Mention.Guard`)")
+        self.broken = copy.deepcopy(self.contract)
+        self.broken["plugin"]["type"] = "Ayonto.Mention.Text.Guard"
+        self.assertReported(document_problems(self.broken, self.document), "the plug-in type (`Ayonto.Mention.Text.Guard`)")
+
     def test_another_marker_for_own_writes(self) -> None:
         self.broken["ownWrites"]["sharedVariable"] = "ayonto_text.mine"
         self.assertReported(document_problems(self.broken, self.document), "the marker of the plug-in's own writes")
@@ -1565,6 +1588,13 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "step guard: unknown stage 30": lambda c: c["steps"][0].update(stage=30),
             "step guard: unknown mode batch": lambda c: c["steps"][0].update(mode="batch"),
             "step guard: unknown milestone M0": lambda c: c["steps"][0].update(availableFrom="M0"),
+            "plugin: the assembly is Ayonto.Mention.Ingest": lambda c: c["plugin"].update(assembly="Ayonto.Mention.Ingest"),
+            "plugin: the assembly is None": lambda c: c.pop("plugin"),
+            "plugin: the type is Ayonto.Mention.Text.Guard": lambda c: c["plugin"].update(type="Ayonto.Mention.Text.Guard"),
+            "plugin: a Dataverse plug-in is built for .NET Framework 4.8": lambda c: c["plugin"].update(
+                targetFramework="net8.0"
+            ),
+            "plugin: the assembly has to be signed": lambda c: c["plugin"].update(signed=False),
             "clean-up phase request is defined twice": lambda c: twice(c["cleanup"]["phases"]),
             "clean-up phase request: unknown action archive": lambda c: c["cleanup"]["phases"][0].update(action="archive"),
             "clean-up phase request: unknown milestone M9": lambda c: c["cleanup"]["phases"][0].update(availableFrom="M9"),

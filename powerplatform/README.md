@@ -98,7 +98,7 @@ contract. To change the table, change the document and the contract, run the
 generator and commit all of it; CI fails when the committed source is not what the
 generator produces.
 
-Three properties are deliberate and checked, in the source and in the built package:
+Four properties are deliberate and checked, in the source and in the built package:
 
 - **UserOwned.** Both roles reach the holder's own rows only (`Basic`). A request
   row is visible to whoever wrote it and holds parameters, never content; the
@@ -109,6 +109,14 @@ Three properties are deliberate and checked, in the source and in the built pack
 - **No relationships but ownership.** What a row refers to — table, record, column,
   user — is text, so nothing in a host table changes and the uninstall hangs on
   nothing.
+- **Nothing that copies the rows elsewhere, and nobody who could switch it on.**
+  No activities, no external search index, no change tracking; no column is
+  secured, only the primary name is searchable, and the one view shows no content
+  column. Three managed properties (`CanModifyAuditSettings`,
+  `CanEnableSyncToExternalSearchIndex`, `CanChangeTrackingBeEnabled`) are off, so
+  that an administrator of an environment the managed solution is installed in
+  cannot turn auditing, the search index or change tracking on. The generator
+  writes these switches; it does not inherit them from the export it starts from.
 
 The two roles grant privileges on `ayonto_text` and on nothing else. They do not
 touch `ayonto_mention` or `ayonto_mentionevent`.
@@ -116,11 +124,22 @@ touch `ayonto_mention` or `ayonto_mentionevent`.
 **The roles are not released without the plug-in that guards the table.** Both
 grant Create, because the control asks the plug-in for something by creating a
 request row. That a holder can create nothing *but* a request is the guard's doing,
-and the plug-in is not written yet. `check-release-package.py` therefore refuses a
-published build that carries the roles while `TEXT_GUARD_PACKAGED` is `False`; a
-pull request, a candidate and a local build pass with a warning, so the package
-can be tried in a development environment. Do not assign the roles to ordinary
-users there.
+and the plug-in is not in the package yet. `check-release-package.py` therefore
+refuses a published build that carries the roles without it; a pull request, a
+candidate and a local build pass with a warning, so the package can be tried in a
+development environment. Do not assign the roles to ordinary users there. In a
+workflow run the warning is also on the summary page, and the artifact is named
+`…-NOT-FOR-RELEASE`.
+
+There is no switch for this. Whether the guard is in a package is read from the
+package: the assembly `Ayonto.Mention.Text`, its one plug-in type
+`Ayonto.Mention.Text.TextPlugin` and the steps of the first milestone, as the data
+contract lists them under `plugin` and `steps`. All of it, or the package is not
+released; some of it, or something that differs, and the package is refused in
+every kind of build. One thing has to happen before the first such package can
+pass: a packed step names its message by identifier, and the checker has no
+identifier for `Restore` yet. It comes from the environment the plug-in is first
+registered in and goes into `SDK_MESSAGE_IDS` (see the checklist).
 
 **None of this has been imported anywhere yet.** A local build proves that the
 table, the roles and the key pack; it does not prove that Dataverse accepts them.
