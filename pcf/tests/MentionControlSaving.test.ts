@@ -374,6 +374,75 @@ describe("finding out that the form was saved", () => {
         expect(version()?.markdown).toBe(again.held());
     });
 
+    describe("where the user types on before that was found out, and never saves it", () => {
+        it.each([
+            ["the form stays open for a while", 5000],
+            ["the form is closed right behind the last key", 0],
+        ])("has the saved text there with its formatting: %s", async (_when, wait) => {
+            stored();
+            const told = watchSaved();
+            const form = await Form.open({ recordId: RECORD_A });
+            form.type(" und **fett**");
+            await pass(400);
+            await form.save();
+            await pass(500);
+
+            form.type(" *verworfen*");
+            // The reading was put off, so the control knows nothing of the save yet.
+            expect(told()).toEqual([]);
+            await pass(wait);
+            await form.close();
+            await pass(5000);
+
+            expect(stage.fields.columnOf(RECORD_A)).toBe("Hallo Welt und fett");
+            const again = await Form.open({ recordId: RECORD_A });
+            expect(again.held()).toBe(`${STORED_MARKDOWN} und **fett**`);
+            expect(version()).toMatchObject({ version: 2, markdown: `${STORED_MARKDOWN} und **fett**`, plainHash: plainTextHash("Hallo Welt und fett") });
+            expect(again.values.get("description")).toBe("Hallo Welt und fett");
+        });
+
+        it("goes on from there: what is typed and saved next is the version after it", async () => {
+            stored();
+            const form = await Form.open({ recordId: RECORD_A });
+            form.type(" und **fett**");
+            await pass(400);
+            await form.save();
+            await pass(500);
+            form.type(" *verworfen*");
+            await pass(400);
+            await form.close();
+
+            const again = await Form.open({ recordId: RECORD_A });
+            again.type(" ~~neu~~");
+            await pass(400);
+            await again.save();
+            await pass(1000);
+
+            expect(again.held()).toBe(`${STORED_MARKDOWN} und **fett** ~~neu~~`);
+            expect(version()).toMatchObject({ version: 3, markdown: `${STORED_MARKDOWN} und **fett** ~~neu~~` });
+        });
+
+        it.each([
+            ["the form stays open for a while", 5000],
+            ["the form is closed right behind the last key", 0],
+        ])("the same for the first save of a new record: %s", async (_when, wait) => {
+            const form = await Form.open({ recordId: null });
+            form.type("Neu und **fett**");
+            await pass(400);
+            await form.save(RECORD_A);
+            await pass(500);
+
+            form.type(" *verworfen*");
+            await pass(wait);
+            await form.close();
+            await pass(5000);
+
+            expect(stage.fields.columnOf(RECORD_A)).toBe("Neu und fett");
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe("Neu und **fett**");
+            expect(version()?.markdown).toBe("Neu und **fett**");
+        });
+    });
+
     it("takes what the user types while the column is read for newer than what was saved", async () => {
         stored();
         stage.hostTable.answers = "late";
