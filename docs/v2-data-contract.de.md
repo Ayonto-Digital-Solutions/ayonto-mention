@@ -1,6 +1,6 @@
 # Datenvertrag: Tool-Tabelle `ayonto_text`
 
-Stand: 22.12.2026 · Fassung 1 · gehört zum [Konzept](v2-concept.de.md), Fassung 7
+Stand: 23.12.2026 · Fassung 1 · gehört zum [Konzept](v2-concept.de.md), Fassung 7
 
 Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Control mit dem Plug-in spricht. Control, Plug-in und Verwaltungsseite bauen darauf.
 
@@ -16,14 +16,17 @@ Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Con
 - **Dienstzeile:** jede Zeile, die keine Anfrage ist.
 - **Fassung:** das gültige Markdown eines Felds. Ein **Entwurf** wird durch **Übernehmen** zur Fassung.
 - **Tot:** Eine Zeile ist tot, wenn ihr Ablauf erreicht ist. Tot heißt nicht gelöscht (§8).
+- **Passt:** Ein Markdown, ein Entwurf oder ein Feldzustand passt zu einem Klartext, wenn sein `ayonto_plainhash` der Hash dieses Klartexts ist (§11). Etwas anderes bedeutet „passt“ in diesem Vertrag nicht.
+- **Längengrenze:** `markdownMaxLength` (§9.1). Sie gilt für das Markdown und für den Klartext eines Felds.
+- **Anleitung:** die Hinweise für Administratoren in [`powerplatform/README.md`](../powerplatform/README.md), Abschnitt „Notes for administrators“.
 - **M1, M2, M3:** die Ausbaustufen. M1 liefert formatierten Text, M2 Erwähnungen, M3 Bilder und die Verwaltungsseite.
 
 ## 1. Grundsätze
 
-1. **Eine Tabelle, sieben Zeilenarten.** `ayonto_kind` sagt, welche Spalten einer Zeile gelten.
+1. **Eine Tabelle, acht Zeilenarten.** `ayonto_kind` sagt, welche Spalten einer Zeile gelten.
 2. **Controls legen nur Anfragezeilen an.** Dienstzeilen schreibt allein das Plug-in der Lösung, als SYSTEM.
 3. **Niemand liest fremde Inhalte.** Benutzer sehen nur ihre eigenen Anfragen, und Anfragezeilen enthalten keinen Inhalt. Auch die Verwaltung arbeitet über Anfragen.
-4. **Rechte am Host-Datensatz prüft das Plug-in bei jeder Anfrage und bei jedem Abruf neu,** mit den Rechten dessen, der fragt. Keine Rechteentscheidung und kein Leseergebnis wird gespeichert.
+4. **Rechte am Host-Datensatz prüft das Plug-in bei jeder Anfrage und bei jedem Abruf neu,** mit den Rechten dessen, der fragt. Keine Rechteentscheidung und kein Leseergebnis wird gespeichert. Die eine Ausnahme ist `ayonto_sharestatus` = `denied`: Ob der Auslöser teilen darf, hält die Erwähnungszeile fest, weil die Zustellung später ohne ihn läuft (§13, F16).
 5. **Jede Zeile hat einen eindeutigen Schlüssel.** Doppelte Zeilen verhindert die Tabelle, nicht das Control.
 6. **In den Host-Tabellen entsteht nichts.** `ayonto_text` nennt Tabelle, Datensatz und Spalte als Text, nicht über Beziehungen.
 7. **Der Vertrag hat eine Fassung** (`ayonto_schemaversion`, derzeit `1`). Neue Spalten, neue Auswahlwerte, neue Fehlercodes und neue Felder im Ergebnis ändern sie nicht; Control und Plug-in übergehen, was sie nicht kennen. Eine neue Eingabe einer bestehenden Anfrageart ändert sie: Der Wächter lehnt Spalten ab, die er nicht kennt. Jede andere Änderung erhöht sie.
@@ -43,7 +46,8 @@ Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Con
 | Alternativschlüssel | `ayonto_text_ak_key` über `ayonto_key` |
 
 - Die Tabelle gehört Benutzern. Nur so greifen Rechte auf Benutzerebene.
-- Überwachung (Audit) ist für die Tabelle und jede ihrer Spalten aus, auch für die Systemspalten wie Besitzer und Status. Lesezugriffe werden ebenfalls nicht protokolliert. Inhalte gelangen nicht ins Audit-Protokoll, auch dann nicht, wenn jemand die Überwachung der Tabelle einschaltet.
+- Überwachung (Audit) ist für die Tabelle und jede ihrer Spalten aus, auch für die Systemspalten wie Besitzer und Status. Lesezugriffe werden ebenfalls nicht protokolliert. Der externe Suchindex und die Änderungsnachverfolgung sind ebenfalls aus.
+- Alle drei lassen sich in der Zielumgebung nicht einschalten: Die verwalteten Eigenschaften der Tabelle lassen es nicht zu. Je Spalte ist die Überwachung ebenfalls aus und über die verwaltete Eigenschaft der Spalte gesperrt. Inhalte gelangen so weder ins Audit-Protokoll noch in die Suche. Der Preis steht in §13 (F34).
 - Es gibt keine Notizen, keine Aktivitäten und keine Beziehungen zu Host-Tabellen.
 - Die vorhandenen Tabellen `ayonto_mention` und `ayonto_mentionevent` bleiben unverändert daneben bestehen.
 
@@ -70,11 +74,11 @@ Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Con
 | `ayonto_plainhash` | Text | 64 | nein | SHA-256 des normalisierten Klartexts, zu dem das Markdown gehört (§11). |
 | `ayonto_version` | Ganzzahl | – | nein | Nummer der gültigen Fassung; sie steigt mit jeder Übernahme um 1. Im Entwurf und in der Anfrage: die Version, auf der der Entwurf beruht. |
 | `ayonto_sequence` | Ganzzahl | – | nein | Folgenummer der Speichervorgänge eines Entwurfs (§6.10). |
-| `ayonto_rulesversion` | Ganzzahl | – | nein | Regelversion des Klartext-Kerns, mit der das Markdown geschrieben wurde. |
+| `ayonto_rulesversion` | Ganzzahl | – | nein | Regelversion des Klartext-Kerns, mit der das Markdown geschrieben wurde (§11). |
 | `ayonto_data` | Mehrzeiliger Text | 1048576 | nein | Strukturierte Daten der Zeile als JSON-Objekt. Aufbau je Zeilenart (§5) und Anfrageart (§6.8). |
 | `ayonto_content` | Mehrzeiliger Text | 1048576 | nein | Bilddatei als Base64. |
-| `ayonto_contenthash` | Text | 64 | nein | SHA-256 der Bilddatei. Das ist die Bild-Id. |
-| `ayonto_size` | Ganzzahl | – | nein | Größe der Bilddatei in Bytes. |
+| `ayonto_contenthash` | Text | 64 | nein | SHA-256 der Bilddatei, 64 Hex-Zeichen, klein geschrieben. Das ist die Bild-Id. |
+| `ayonto_size` | Ganzzahl | – | nein | Größe in Bytes: der Bilddatei in einer Bildzeile, von Markdown und Verzeichnis in einem Entwurf, des Tagesverbrauchs in einer Verbrauchszeile. |
 | `ayonto_expireson` | Datum und Uhrzeit | – | nein | Ab diesem Zeitpunkt ist die Zeile tot und darf gelöscht werden (§8). Leer: läuft nicht ab. |
 | `ayonto_savedon` | Datum und Uhrzeit | – | nein | Serverzeit, zu der das Plug-in den Inhalt der Zeile zuletzt geschrieben hat. |
 | `ayonto_stalesince` | Datum und Uhrzeit | – | nein | Serverzeit, seit der die gültige Fassung nicht mehr zum Klartext passt. Leer, solange sie passt. |
@@ -113,6 +117,7 @@ Jeder Wert ist `141440000` plus laufende Nummer. Vorhandene Werte ändern ihre B
 | 141440005 | `image` | Eine Bilddatei eines Felds. |
 | 141440006 | `request` | Kurzlebige Anfrage eines Controls. Gehört dem Aufrufer. |
 | 141440007 | `maintenance` | Stand des Aufräumens. Es gibt genau eine solche Zeile. |
+| 141440008 | `usage` | Was ein Benutzer an einem Tag abgelegt hat. Zählt gegen die Tagesmenge. |
 
 ### 4.2 `ayonto_requestkind`: Anfrageart
 
@@ -174,15 +179,16 @@ Gilt für `ayonto_inappstatus`, `ayonto_emailstatus` und `ayonto_teamsstatus`.
 | Einstellung | `settings` | SYSTEM | `s\|{table}\|{field}` | nie |
 | Feldzustand | `fieldstate` | SYSTEM | `f\|{table}\|{recordId}\|{field}` | nie |
 | Entwurf | `draft` | SYSTEM | `d\|{table}\|{recordId}\|{field}\|{userId}` oder `dn\|{table}\|{draftId}\|{field}\|{userId}` | 24 h nach dem letzten Speichern |
-| Erwähnung | `mention` | SYSTEM | `m\|{eventId}` | nach Ende der Episode und Aufbewahrungsfrist |
+| Erwähnung | `mention` | SYSTEM | `m\|{eventId}` | in der Vorgabe nie; mit eingestellter Aufbewahrungsfrist nach Ende der Episode und Frist |
 | Bild | `image` | SYSTEM | `i\|{table}\|{recordId}\|{field}\|{sha256}` oder `in\|{table}\|{draftId}\|{field}\|{sha256}` | 24 h ohne Verweis aus der gültigen Fassung |
 | Anfrage | `request` | Aufrufer | `r\|{requestId}` | 10 Minuten nach dem Anlegen |
 | Aufräumstand | `maintenance` | SYSTEM | `x\|cleanup` | nie |
+| Verbrauch | `usage` | SYSTEM | `u\|{userId}\|{day}` | 48 h nach Beginn des Tages |
 
 **Schlüssel:**
 - Die Bestandteile stehen in fester Reihenfolge, getrennt durch `|`.
 - Erlaubt sind nur Kleinbuchstaben, Ziffern, `_`, `-` und `|`. Damit ist der Schlüssel unabhängig von Groß- und Kleinschreibung eindeutig und enthält keines der Zeichen, die Dataverse in Schlüsselwerten nicht verträgt.
-- `{userId}` ist der Bearbeiter, `{sha256}` die Bild-Id, `{requestId}` eine vom Control erzeugte UUID und zugleich der Primärschlüssel der Anfragezeile.
+- `{userId}` ist der Bearbeiter, in der Verbrauchszeile der Benutzer, dessen Verbrauch sie zählt. `{sha256}` ist die Bild-Id, `{day}` der Tag in UTC als `jjjjmmtt`, `{requestId}` eine vom Control erzeugte UUID und zugleich der Primärschlüssel der Anfragezeile.
 - Der längste Schlüssel hat 362 Zeichen. Die Spalte fasst 400, der Index bleibt damit unter der Grenze von 900 Bytes.
 - `ayonto_name` trägt denselben Wert wie `ayonto_key`.
 
@@ -199,7 +205,7 @@ Eine Zeile je Host-Tabelle und Host-Spalte. Fehlt sie oder steht darin `enabled:
 | `ayonto_sourcefield` | ja | Host-Spalte. |
 | `ayonto_data` | ja | Einstellungen (§9.2). |
 | `ayonto_version` | ja | Zähler der Änderungen, ab 1. |
-| `ayonto_actoruserid` | ja | Wer die Einstellungen zuletzt gespeichert hat. |
+| `ayonto_actoruserid` | ja | Wer die Einstellungen zuletzt gespeichert hat. Pflicht, weil die Tabelle nicht überwacht wird (§13, F34). |
 | `ayonto_savedon` | ja | Zeitpunkt des letzten Schreibens durch das Plug-in. |
 
 ### 5.2 Feldzustand (`fieldstate`)
@@ -235,6 +241,7 @@ Noch nicht übernommenes Markdown. Höchstens eine Zeile je Datensatz, Spalte un
 | `ayonto_sequence` | ja | Folgenummer des letzten Speicherns. |
 | `ayonto_rulesversion` | ja | Regelversion, mit der das Control das Markdown geschrieben hat. |
 | `ayonto_data` | ja | `{"directory": […]}`: Erwähnungsverzeichnis (§5.3). |
+| `ayonto_size` | ja | Größe von Markdown und `ayonto_data` in Bytes, wie die Tagesmenge sie zählt (§9.3). |
 | `ayonto_savedon` | ja | Serverzeit des letzten `draft.save`. Maßgeblich für die Übernahmeregel (§6.6). |
 | `ayonto_expireson` | ja | Letztes Speichern + 24 h. |
 | `ayonto_recordid` | nein | Gespeicherter Datensatz. Genau eine der beiden Spalten `ayonto_recordid` und `ayonto_draftid` ist gesetzt. |
@@ -250,11 +257,12 @@ Noch nicht übernommenes Markdown. Höchstens eine Zeile je Datensatz, Spalte un
 
 - `name` ist der Text hinter dem `@`, 1 bis 200 Zeichen.
 - Höchstens 200 Einträge, sonst `PROTOCOL_FIELDS`.
+- `ayonto_data` einer `draft.save`-Anfrage ist höchstens 65536 Zeichen lang (`draftDataMaxLength`), sonst `PROTOCOL_FIELDS`. Ein volles Verzeichnis ohne Sonderzeichen hat rund 52000 Zeichen.
 - Zwei Einträge mit gleichem Namen (ohne Rücksicht auf Groß- und Kleinschreibung) und verschiedener `userId` sind unzulässig (`NAME_CONFLICT`).
 
 ### 5.4 Erwähnung (`mention`)
 
-Eine Zeile je Person und Episode (§10). Zusammen sind diese Zeilen der Verlauf aller Erwähnungen.
+Eine Zeile je Person und Episode (§10). Zusammen sind diese Zeilen der Verlauf aller Erwähnungen. In der Vorgabe läuft keine von ihnen ab (§13, F36).
 
 <!-- contract:rowkind mention -->
 | Spalte | Pflicht | Inhalt |
@@ -272,7 +280,7 @@ Eine Zeile je Person und Episode (§10). Zusammen sind diese Zeilen der Verlauf 
 | `ayonto_teamsstatus` | ja | Kanalstatus Teams. |
 | `ayonto_sharestatus` | ja | Stand der Freigabe. |
 | `ayonto_data` | ja | `texts` (verschickte Texte) und `delivery` (Zustelldetails). Den Aufbau legt das Zustellpaket (M2) fest; bis dahin `{}`. |
-| `ayonto_expireson` | nein | Leer, solange die Episode offen oder eine Freigabe vergeben ist. Sonst Ende der Episode + Aufbewahrungsfrist. |
+| `ayonto_expireson` | nein | In der Vorgabe immer leer: Erwähnungen laufen nicht ab. Mit eingestellter Aufbewahrungsfrist: leer, solange die Episode offen oder eine Freigabe vergeben ist, sonst Ende der Episode + Frist. |
 
 ### 5.5 Bild (`image`)
 
@@ -328,9 +336,23 @@ Genau eine Zeile. Sie führt den Stand des Aufräumens und dient ihm als Sperre 
 | `ayonto_data` | ja | Stand des Aufräumens: `runStartedOn`, `runFinishedOn` (`null`, solange der Lauf offen ist), `phase`, `cursor` (§8). |
 | `ayonto_savedon` | ja | Letzter Schreibzugriff eines `cleanup.run`. |
 
+### 5.8 Verbrauch (`usage`)
+
+Eine Zeile je Benutzer und Tag (UTC). Sie zählt, was der Benutzer an diesem Tag mit `draft.save` und, ab M3, mit `image.upload` zusätzlich abgelegt hat (§9.3).
+
+<!-- contract:rowkind usage -->
+| Spalte | Pflicht | Inhalt |
+|---|---|---|
+| `ayonto_actoruserid` | ja | Der Benutzer, dessen Verbrauch die Zeile zählt. |
+| `ayonto_size` | ja | Summe der gezählten Bytes dieses Tages. |
+| `ayonto_savedon` | ja | Letzter Schreibzugriff. |
+| `ayonto_expireson` | ja | Beginn des Tages (UTC) + 48 h. |
+
 ## 6. Anfrage-Protokoll
 
 Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern und löschen. Jede Anfrage ist deshalb eine Zeile.
+
+`context.webAPI` gibt es in modellgesteuerten Apps, nicht in Canvas-Apps, und sein Verhalten ohne Verbindung ist nicht beschrieben. Das Tool setzt deshalb eine modellgesteuerte App mit Verbindung voraus. Überall sonst zeigt das Control den Klartext.
 
 ### 6.1 Ablauf einer Anfrage
 
@@ -340,6 +362,10 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 4. Das Control liest die Zeile: `context.webAPI.retrieveRecord("ayonto_text", requestId, "?$select=ayonto_requeststatus,ayonto_errorcode,ayonto_result")`. Bei `field.read` kommt `ayonto_markdown` dazu, bei `image.read` `ayonto_content`.
 5. **Ergebnis** (Retrieve, Stufe 40): Bei lesenden Anfragen berechnet dieser Schritt das Ergebnis im Moment des Abrufs und setzt es in die Antwort. Gespeichert wird es nicht.
 6. Das Control löscht die Zeile mit `deleteRecord` und wartet nicht auf die Antwort.
+
+**Die erste Anfrage je Feld ist `settings.read`.** Erst wenn sie beantwortet ist und `enabled` wahr ist, sendet das Control Anfragen mit Inhalt (`draft.save`, `image.upload`). Scheitert schon ihr Anlegen – etwa weil dem Benutzer die Rolle fehlt –, zeigt das Control den Klartext, meldet „nicht verfügbar“ und sendet für dieses Feld nichts weiter. So verlässt kein Inhalt den Browser, bevor feststeht, dass die Spalte eingebunden ist und das Plug-in antwortet.
+
+**Die `requestId` ist kein Geheimnis.** Sie steht in der Adresse des Abrufs und damit in Protokollen und Telemetrie der Plattform. Sie ist eine Zufallszahl und trägt keinen Inhalt.
 
 **Zwei Arten von Anfragen** (Spalte „Ergebnis“ in §6.7):
 
@@ -385,7 +411,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 
 - Alle Schritte sind auf `ayonto_text` registriert. Dieselbe Liste steht in `contract.json` unter `steps`. Daraus registriert das Plug-in-Paket, und der Paketprüfer hält das Paket dagegen.
 - Die Schritte laufen im Kontext des aufrufenden Benutzers. Dienstzeilen schreibt das Plug-in über einen eigenen SYSTEM-Zugang.
-- Stufe 10 läuft vor der Rechteprüfung der Plattform, also auch für Benutzer ohne Rolle, und bei direkten Aufrufen außerhalb der Transaktion. Der Wächter verlässt sich auf keines von beidem.
+- Stufe 10 läuft vor der Rechteprüfung der Plattform, also auch für Benutzer ohne Rolle, und bei direkten Aufrufen außerhalb der Transaktion. Bei einem Aufruf aus fremder Logik oder in einem Änderungssatz von `$batch` läuft sie innerhalb einer Transaktion. Der Wächter verlässt sich auf keines davon.
 - Die Zustellung der Erwähnungen (M2) bekommt einen eigenen, asynchronen Schritt. Nachricht und Filter legt M2 fest (§14).
 
 ### 6.3 Regeln für jede Anfragezeile
@@ -446,12 +472,14 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 2. `UserId` und `InitiatingUserId` weichen ab: `PROTOCOL_CALLER`. Das trifft Identitätswechsel und fremde Logik, die im Namen eines anderen läuft.
 3. `ayonto_schemaversion` ist nicht `1`: `PROTOCOL_VERSION`.
 4. `ayonto_kind` ist nicht `request`, oder die Anfrageart ist unbekannt: `PROTOCOL_KIND`.
-5. Positivliste, Pflichtspalten und Formate (§3, §6.3) sind verletzt, oder `ayonto_textid`, `ayonto_key` und `ayonto_name` nennen nicht dieselbe `requestId`: `PROTOCOL_FIELDS`.
+5. Positivliste, Pflichtspalten, Formate oder Längen (§3, §5.3, §6.3) sind verletzt, oder `ayonto_textid`, `ayonto_key` und `ayonto_name` nennen nicht dieselbe `requestId`: `PROTOCOL_FIELDS`.
 6. `ownerid` nennt jemand anderen als den Aufrufer: `PROTOCOL_OWNER`.
 7. Der Aufrufer hat schon 50 nicht abgelaufene Anfragezeilen: `LIMIT_REQUESTS`.
 
 - `LIMIT_REQUESTS` ist eine Bremse, keine harte Schranke. Gezählt wird vor dem Einfügen; parallele Anfragen können die Grenze um wenige Zeilen überschreiten.
 - Tote Zeilen zählen nicht. Wer Zeilen liegen lässt, sperrt sich höchstens 10 Minuten aus.
+- **Pflichtspalten prüft der Wächter selbst.** Die Plattform erzwingt die Pflicht einer Spalte nur in Formularen, nicht über die Web API. Der Wächter verlangt deshalb, dass `ayonto_name`, `ayonto_kind`, `ayonto_key` und `ayonto_schemaversion` gesetzt und nicht leer sind. Ein leerer Schlüssel wäre sonst für den Alternativschlüssel kein Wert, und zwei solche Zeilen könnten nebeneinander bestehen.
+- **Auch der Wächter verwendet nur Aufrufe, die nicht scheitern können** (§6.5). Läuft Stufe 10 in einer Transaktion, ist ein gescheiterter Dienstaufruf dort ebenso wenig abzufangen wie in Stufe 20.
 
 **Schreibschutz (Update, Stufe 10).** Jede Änderung, die kein eigener Schreibvorgang ist, endet mit `PROTOCOL_WRITE`. Das gilt auch für Zuweisen und Statuswechsel.
 
@@ -491,6 +519,7 @@ Alles andere endet mit `PROTOCOL_DELETE`. Die Zeile liest der Schritt per Abfrag
 - **Host-Spalte:** Den Klartext liest das Plug-in mit der Identität des Aufrufers, in der Abfrage von `L`. Als SYSTEM liest es ihn nur beim Aufräumen, wo es ohne Aufrufer handelt (§8).
 - **Kein eingeschränkter Blick:** `U` schließt Spalten mit Spaltensicherheit aus, und Maskierung setzt Spaltensicherheit voraus. Jeder, der `L` besteht, sieht deshalb den vollständigen Wert. Markdown gibt es nur, wenn der Hash über den Wert, den der Aufrufer sieht, zum Feldzustand passt.
 - Voraussetzung für jede Anfrage ist die Rolle „Ayonto Text – Benutzer“ (§7). Ohne sie lässt die Plattform das Anlegen der Anfragezeile nicht zu.
+- **Tabellen der Organisation und Aktivitätstabellen** sind als Host zugelassen. Bei Tabellen der Organisation entscheidet das Privileg über `S` (siehe Tabelle). Ob die Zugriffsabfrage für Aktivitätstabellen antwortet wie für andere, steht in der Prüfliste.
 
 **Kein Verfahren wirft.** Abfragen liefern eine leere Menge, Privileg- und Zugriffsabfragen eine Antwort. Das Plug-in steuert seinen Ablauf nie über gefangene Fehler von Dienstaufrufen.
 
@@ -509,11 +538,13 @@ Alles andere endet mit `PROTOCOL_DELETE`. Die Zeile liest der Schritt per Abfrag
 |---|---|
 | `available` | Die installierte Fassung des Plug-ins beantwortet die Anfrageart schon (§6.7). |
 | `lengthAllowed` | Das Markdown ist nicht länger als `markdownMaxLength` (§9.1). |
+| `plainLengthAllowed` | Vorbedingung der Übernahmeregel (§6.6): Der Klartext in der Host-Spalte ist nicht länger als `markdownMaxLength`. |
 | `directoryUnambiguous` | Das Verzeichnis nennt keine zwei verschiedenen Personen mit demselben Namen (§5.3). |
 | `sequenceNewer` | Es gibt noch keinen Entwurf, oder die Folgenummer ist größer als die gespeicherte. |
 | `draftsWithinLimit` | Den Entwurf gibt es schon, oder der Aufrufer hat weniger als 20 Entwürfe für noch nicht gespeicherte Datensätze. |
+| `dailyBytesWithinLimit` | Mit dem, was diese Anfrage zusätzlich ablegt, bleibt der Aufrufer an diesem Tag innerhalb von `dailyBytesPerUser` (§9.3). |
 | `draftExists` | Der Aufrufer hat für das Feld einen Entwurf, der nicht abgelaufen ist. Bei `draft.bind`: unter der genannten `draftId`. |
-| `hashMatches` | Bedingung 1 der Übernahmeregel (§6.6): Der Hash des Entwurfs ist der Hash des Klartexts in der Host-Spalte. |
+| `hashMatches` | Bedingung 1 der Übernahmeregel (§6.6): Der Entwurf passt zum Klartext in der Host-Spalte. |
 | `adoptionRight` | Bedingung 2 der Übernahmeregel: Der Bearbeiter erfüllt eine der Möglichkeiten (a), (b) oder (c). |
 | `versionCurrent` | Bedingung 3 der Übernahmeregel: Der Feldzustand passt nicht zum Klartext, oder er hat die Version, auf der der Entwurf beruht. |
 | `settingsValid` | Die Einstellungen entsprechen §9.2. |
@@ -534,9 +565,11 @@ Alles andere endet mit `PROTOCOL_DELETE`. Die Zeile liest der Schritt per Abfrag
 
 **Übernehmen** heißt: Ein Entwurf wird zur gültigen Fassung des Felds. Dafür gibt es genau eine Regel. `draft.commit`, `draft.bind` und die nachgeholte Übernahme (§6.9) wenden sie an und fügen nichts hinzu.
 
+**Vorbedingung: die Längengrenze.** Ist der Klartext in der Host-Spalte länger als die Längengrenze, wird nichts übernommen. Über der Grenze gibt es kein Markdown (§11). `draft.commit` lehnt dann mit `MARKDOWN_TOO_LONG` ab, `draft.bind` bindet, ohne zu übernehmen, und die nachgeholte Übernahme tut nichts.
+
 Ein Entwurf wird übernommen, wenn alle drei Bedingungen gelten:
 
-1. **Der Hash passt.** `ayonto_plainhash` des Entwurfs ist der Hash des Klartexts in der Host-Spalte.
+1. **Der Entwurf passt.** `ayonto_plainhash` des Entwurfs ist der Hash des Klartexts in der Host-Spalte.
 2. **Der Bearbeiter darf.** Der Bearbeiter des Entwurfs (`ayonto_actoruserid`) erfüllt eine dieser Möglichkeiten:
 
 <!-- contract:adoption -->
@@ -603,7 +636,7 @@ Ein Entwurf wird übernommen, wenn alle drei Bedingungen gelten:
 
 #### 6.8.1 `settings.read` – Einstellungen lesen
 
-Das Control fragt beim Laden, ob und wie die Spalte das Tool nutzt.
+Das Control fragt beim Laden, ob und wie die Spalte das Tool nutzt. Es ist die erste Anfrage je Feld (§6.1).
 
 <!-- contract:request settings.read -->
 | Richtung | Feld | Pflicht | Bedeutung |
@@ -615,7 +648,7 @@ Das Control fragt beim Laden, ob und wie die Spalte das Tool nutzt.
 | Ergebnis | `mentions` | – | `enabled`, `graceSeconds`, `maxRecipientsPerField`. |
 | Ergebnis | `images` | – | `enabled`, `maxBytes`, `maxPerField`, `allowedHosts`. |
 | Ergebnis | `templates` | – | Vorlagen mit `id`, `name`, `markdown`. |
-| Ergebnis | `limits` | – | `markdownMaxLength`, `directoryMaxEntries`, `imageMaxBytes` aus §9.1. |
+| Ergebnis | `limits` | – | `markdownMaxLength`, `draftDataMaxLength`, `directoryMaxEntries`, `imageMaxBytes` aus §9.1. |
 | Ergebnis | `cleanup` | – | `lastRunOn` (Beginn des letzten Aufräumlaufs oder `null`) und `due` (§8). |
 | Ergebnis | `admin` | – | Ob der Abrufende das Verwaltungsrecht (`V`) hat. |
 | Ergebnis | `settings` | – | Die vollständigen Einstellungen (§9.2). Nur wenn `admin` wahr ist. |
@@ -632,6 +665,7 @@ Ablehnungen: keine.
 **Beim Abruf:**
 - Liest Einstellungszeile und Aufräumstand und berechnet das Ergebnis für den Abrufenden.
 - Benachrichtigungstexte, App-Id und Missbrauchsgrenzen gehen nur an die Verwaltung.
+- Vorlagen, Bild-Hosts und Grenzen gehen an jeden Rolleninhaber, gleich welche Rechte er an der Host-Tabelle hat. Vorlagen dürfen deshalb nichts Vertrauliches enthalten.
 
 #### 6.8.2 `field.read` – Feld lesen
 
@@ -644,7 +678,7 @@ Das Control holt die formatierte Fassung zum Klartext, den es in der gebundenen 
 | Eingabe | `ayonto_recordid` | ja | Host-Datensatz. |
 | Eingabe | `ayonto_sourcefield` | ja | Host-Spalte. |
 | Ausgabespalte | `ayonto_markdown` | – | Markdown der gültigen Fassung. Leer, wenn `state` weder `current` noch `stale` ist und wenn `withheld` wahr ist. |
-| Ergebnis | `state` | – | `current`: Der Klartext, den der Abrufende sieht, passt zur gültigen Fassung. `stale`: Es gibt eine Fassung, aber der Klartext wurde seither außerhalb geändert. `none`: Es gibt keine Fassung. `oversize`: Der Klartext ist länger als `markdownMaxLength`, dazu liefert das Plug-in kein Markdown. Einen Wert, den es nicht kennt, behandelt das Control wie `none`. |
+| Ergebnis | `state` | – | `current`: Die gültige Fassung passt zum Klartext, den der Abrufende sieht. `stale`: Es gibt eine Fassung, sie passt aber nicht; der Klartext wurde außerhalb geändert. `none`: Es gibt keine Fassung, oder sie ist seit mehr als sieben Tagen veraltet und damit tot (§8.1). `oversize`: Der Klartext ist länger als die Längengrenze; dann steht im Ergebnis nur `state`. Einen Wert, den es nicht kennt, behandelt das Control wie `none`. |
 | Ergebnis | `version` | – | Nummer des Feldzustands. Ohne Feldzustand `0`. Auf ihr beruht der nächste Entwurf. |
 | Ergebnis | `rulesVersion` | – | Regelversion des Klartext-Kerns, mit der die Fassung geschrieben wurde. Ohne Feldzustand `0`. |
 | Ergebnis | `storedHash` | – | Hash des Klartexts, den der Abrufende jetzt in der Host-Spalte sieht. |
@@ -669,16 +703,21 @@ Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`.
 **Beim Anlegen:**
 - Holt eine ausstehende Übernahme nach (§6.9).
 - Führt Buch über veraltete Fassungen: Passt der Feldzustand nicht zum Klartext, trägt das Plug-in den Zeitpunkt in `ayonto_stalesince` ein, wenn dort noch keiner steht. Passt er wieder, leert es die Spalte.
+- Ist der Klartext länger als die Längengrenze, holt es nichts nach. Einen Feldzustand mit Markdown behandelt es dann wie eine veraltete Fassung, auch wenn er passt: Es trägt `ayonto_stalesince` ein, wenn dort noch nichts steht.
 - Speichert kein Ergebnis.
 
 **Beim Abruf:**
 - Prüft den Abrufenden in derselben Reihenfolge neu und liest den Klartext mit seiner Identität.
 - Liefert das Markdown bei `current`. Bei `stale` liefert es Markdown und Verzeichnis nur, wenn der Abrufende auch `S` erfüllt. Das alte Markdown kann Text enthalten, der inzwischen aus dem Feld entfernt wurde; wer nur lesen darf, hat darauf kein Recht.
+- Bei `oversize` liefert es weder Markdown noch Verzeichnis.
+- Eine Fassung, die seit mehr als sieben Tagen veraltet ist, liefert es niemandem mehr, auch wenn das Aufräumen sie noch nicht geleert hat. `state` ist dann `none`; `version` nennt weiter die Nummer des Feldzustands.
 - Schreibt nichts.
 
 **Für das Control:**
 - Wer bei `stale` das Markdown erhält, überträgt die Änderungen von außen per Textvergleich hinein (Konzept §2) und legt das Ergebnis mit `draft.save` und `draft.commit` ab. Danach sehen wieder alle die formatierte Fassung.
-- Das Control zeigt das Markdown erst formatiert an, wenn der daraus erzeugte Klartext zum Wert der gebundenen Spalte passt (§11).
+- Das Control zeigt das Markdown erst formatiert an, wenn der daraus erzeugte Klartext denselben Hash hat wie der Wert der gebundenen Spalte (§11).
+- Bei `oversize` bearbeitet das Control das Feld als Klartext und sendet weder `draft.save` noch `draft.commit`. Dasselbe gilt, wenn der Klartext innerhalb der Grenze liegt, sein Markdown aber länger wäre (§11).
+- Weicht `rulesVersion` von der Regelversion des Controls ab, erzeugt es den Klartext aus dem Markdown neu, statt das Markdown an den Klartext anzugleichen.
 
 #### 6.8.3 `draft.save` – Entwurf speichern
 
@@ -693,10 +732,10 @@ Das Control legt das Markdown ab: 300 ms nach der letzten Änderung und beim Ver
 | Eingabe | `ayonto_sourcefield` | ja | Host-Spalte. |
 | Eingabe | `ayonto_plainhash` | ja | Hash des Klartexts, den das Control aus diesem Markdown erzeugt und an die Spalte gegeben hat. |
 | Eingabe | `ayonto_sequence` | ja | Folgenummer dieses Speicherns. Das Control zählt je Entwurf aufwärts, beginnend mit `draftSequence` + 1 aus `field.read`, bei neuen Datensätzen mit 1. |
-| Eingabe | `ayonto_rulesversion` | ja | Regelversion des Klartext-Kerns, mit der das Control das Markdown geschrieben hat. |
+| Eingabe | `ayonto_rulesversion` | ja | Regelversion des Klartext-Kerns, mit der das Control das Markdown geschrieben hat. Derzeit `1` (§11). |
 | Eingabe | `ayonto_version` | nein | Version des Feldzustands, auf der der Entwurf beruht (`version` aus `field.read`). Fehlt sie, beruht er auf keiner. |
-| Eingabe | `ayonto_markdown` | nein | Das Markdown. Fehlt es, gilt leerer Text. |
-| Eingabe | `ayonto_data` | nein | `{"directory": […]}` (§5.3). Fehlt es, ist das Verzeichnis leer. |
+| Eingabe | `ayonto_markdown` | nein | Das Markdown, höchstens `markdownMaxLength` lang. Fehlt es, gilt leerer Text. |
+| Eingabe | `ayonto_data` | nein | `{"directory": […]}` (§5.3), höchstens `draftDataMaxLength` lang. Fehlt es, ist das Verzeichnis leer. |
 | Ergebnis | `matchesStored` | – | Ob der Hash zum gespeicherten Klartext passt. Dann kann sofort `draft.commit` folgen. Mit `ayonto_draftid` immer `false`. |
 | Ergebnis | `expiresOn` | – | Ablauf des Entwurfs. |
 | Ergebnis | `sequence` | – | Die gespeicherte Folgenummer. |
@@ -715,19 +754,25 @@ Das Control legt das Markdown ab: 300 ms nach der letzten Änderung und beim Ver
 | 7 | immer | `directoryUnambiguous` | `NAME_CONFLICT` |
 | 8 | immer | `sequenceNewer` | `DRAFT_OUTDATED` |
 | 9 | mit `ayonto_draftid` | `draftsWithinLimit` | `LIMIT_DRAFTS` |
+| 10 | immer | `dailyBytesWithinLimit` | `LIMIT_DAILY_BYTES` |
 
 <!-- contract:rejections draft.save -->
-Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED`, `MARKDOWN_TOO_LONG`, `NAME_CONFLICT`, `DRAFT_OUTDATED`, `LIMIT_DRAFTS`.
+Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED`, `MARKDOWN_TOO_LONG`, `NAME_CONFLICT`, `DRAFT_OUTDATED`, `LIMIT_DRAFTS`, `LIMIT_DAILY_BYTES`.
 
 **Beim Anlegen:**
 - Legt den Entwurf des Aufrufers an oder ersetzt ihn vollständig. Es gibt einen Entwurf je Datensatz, Spalte und Bearbeiter.
 - Ein toter Entwurf unter demselben Schlüssel gilt als nicht vorhanden und wird überschrieben.
 - Trägt die Serverzeit in `ayonto_savedon` ein und setzt den Ablauf auf jetzt + 24 h.
+- Trägt die Größe in `ayonto_size` ein und zählt, was der Entwurf zusätzlich belegt, in der Verbrauchszeile des Aufrufers (§9.3).
+- Die Länge des Klartexts in der Host-Spalte prüft es nicht: Der Entwurf kann zu einem Text gehören, den das Formular erst noch speichert. Das prüft die Übernahme.
 - Bei `DRAFT_OUTDATED` bleibt der gespeicherte Entwurf, wie er ist. `ayonto_result` nennt dann die gespeicherte Folgenummer: `{"sequence": 7}`.
 - Entwürfe anderer Bearbeiter bleiben unberührt.
 
 **Für das Control:**
 - Erhält das Control `DRAFT_OUTDATED` für seinen jüngsten Stand, hat eine andere Sitzung desselben Benutzers gespeichert. Es sendet seinen Stand einmal erneut, mit der gemeldeten Folgenummer + 1.
+- Nach `MARKDOWN_TOO_LONG` bearbeitet das Control das Feld als Klartext (§11). Nach `LIMIT_DAILY_BYTES` zeigt es einen Hinweis und legt an diesem Tag keine Formatierung mehr ab; der Klartext bleibt bearbeitbar.
+- Ein Entwurf wird nie zurückgegeben: Keine Anfrage liefert das Markdown eines Entwurfs. Wer das Formular schließt, ohne zu speichern, verliert die Formatierung dieser Sitzung.
+- Scheitert das Speichern des Formulars, bleibt der Entwurf liegen und ist nach 24 h tot. Übernommen wird er nicht: Er passt nicht zum gespeicherten Klartext.
 
 #### 6.8.4 `draft.commit` – Übernehmen
 
@@ -750,19 +795,21 @@ Der Entwurf des Aufrufers wird zur gültigen Fassung. Das Control ruft es auf, s
 | 1 | immer | `E` Spalte eingebunden | `COLUMN_NOT_ENABLED` |
 | 2 | immer | `U` Spalte unterstützt | `COLUMN_NOT_SUPPORTED` |
 | 3 | immer | `L` Datensatz lesen | `HOST_NOT_READABLE` |
-| 4 | immer | `draftExists` | `DRAFT_NOT_FOUND` |
-| 5 | immer | `hashMatches` | `HASH_MISMATCH` |
-| 6 | immer | `adoptionRight` | `COMMIT_DENIED` |
-| 7 | immer | `versionCurrent` | `VERSION_CONFLICT` |
+| 4 | immer | `plainLengthAllowed` | `MARKDOWN_TOO_LONG` |
+| 5 | immer | `draftExists` | `DRAFT_NOT_FOUND` |
+| 6 | immer | `hashMatches` | `HASH_MISMATCH` |
+| 7 | immer | `adoptionRight` | `COMMIT_DENIED` |
+| 8 | immer | `versionCurrent` | `VERSION_CONFLICT` |
 
 <!-- contract:rejections draft.commit -->
-Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, `DRAFT_NOT_FOUND`, `HASH_MISMATCH`, `COMMIT_DENIED`, `VERSION_CONFLICT`.
+Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, `MARKDOWN_TOO_LONG`, `DRAFT_NOT_FOUND`, `HASH_MISMATCH`, `COMMIT_DENIED`, `VERSION_CONFLICT`.
 
 **Beim Anlegen:**
-- Wendet die Übernahmeregel (§6.6) auf den Entwurf des Aufrufers an. Die Schritte 5 bis 7 sind ihre drei Bedingungen.
+- Wendet die Übernahmeregel (§6.6) auf den Entwurf des Aufrufers an. Schritt 4 ist ihre Vorbedingung, die Schritte 6 bis 8 sind ihre drei Bedingungen.
 - Übernimmt: neuer Feldzustand mit Version + 1, der Entwurf wird gelöscht.
 
 **Für das Control:**
+- `MARKDOWN_TOO_LONG` heißt hier: Der gespeicherte Klartext ist länger als die Längengrenze. Das Control bearbeitet das Feld als Klartext.
 - Nach `DRAFT_NOT_FOUND`, `HASH_MISMATCH` und `VERSION_CONFLICT` liest das Control mit `field.read` neu. `DRAFT_NOT_FOUND` heißt oft nur: Ein Lesen hat den Entwurf schon übernommen (§6.9).
 
 #### 6.8.5 `draft.bind` – Entwurf binden
@@ -798,7 +845,7 @@ Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, 
 **Beim Anlegen:**
 - Schritt 5 ist Bedingung 2 der Übernahmeregel (§6.6), geprüft für den Aufrufer und seinen Entwurf mit dieser `draftId`.
 - Der Entwurf wird zum Entwurf des Datensatzes: `ayonto_recordid` statt `ayonto_draftid`, neuer Schlüssel. Ein dort vorhandener Entwurf des Aufrufers wird ersetzt.
-- Gelten auch die Bedingungen 1 und 3 der Regel, wird er sofort übernommen (`committed` = `true`). Sonst bleibt er als Entwurf des Datensatzes liegen und läuft ab, wenn ihn keine spätere Übernahme trifft.
+- Gelten auch die Vorbedingung und die Bedingungen 1 und 3 der Regel, wird er sofort übernommen (`committed` = `true`). Sonst bleibt er als Entwurf des Datensatzes liegen und läuft ab, wenn ihn keine spätere Übernahme trifft.
 - Ab M3 gehören auch die Bilder des Aufrufers mit dieser `draftId` zum Datensatz, soweit `images.maxPerField` es zulässt. Die übrigen bleiben zurück und laufen ab.
 
 #### 6.8.6 `mention.register` – Erwähnung anmelden
@@ -889,7 +936,7 @@ Das Control legt ein eingefügtes Bild ab und verweist im Markdown mit `ayonto-i
 | Eingabe | `ayonto_draftid` | eines von beiden | Neuer, noch nicht gespeicherter Datensatz. |
 | Eingabe | `ayonto_sourcefield` | ja | Host-Spalte. |
 | Eingabe | `ayonto_content` | ja | Die Bilddatei als Base64, ohne `data:`-Vorspann. |
-| Ergebnis | `imageId` | – | SHA-256 der Datei. |
+| Ergebnis | `imageId` | – | SHA-256 der Datei: 64 Hex-Zeichen, klein geschrieben. |
 | Ergebnis | `size` | – | Größe in Bytes. |
 | Ergebnis | `mimeType` | – | Vom Plug-in an den ersten Bytes erkannt: `image/png`, `image/jpeg`, `image/gif` oder `image/webp`. |
 | Ergebnis | `outcome` | – | `created`, oder `existing`, wenn dieselbe Datei für das Feld schon vorliegt. |
@@ -911,14 +958,16 @@ Das Control legt ein eingefügtes Bild ab und verweist im Markdown mit `ayonto-i
 | 10 | immer | `imageSizeAllowed` | `IMAGE_TOO_LARGE` |
 | 11 | immer | `imagesWithinLimit` | `LIMIT_IMAGES` |
 | 12 | mit `ayonto_draftid` | `draftImagesWithinLimit` | `LIMIT_DRAFT_IMAGES` |
+| 13 | immer | `dailyBytesWithinLimit` | `LIMIT_DAILY_BYTES` |
 
 <!-- contract:rejections image.upload -->
-Ablehnungen: `NOT_AVAILABLE`, `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED`, `IMAGES_DISABLED`, `IMAGE_INVALID`, `IMAGE_TYPE_NOT_ALLOWED`, `IMAGE_TOO_LARGE`, `LIMIT_IMAGES`, `LIMIT_DRAFT_IMAGES`.
+Ablehnungen: `NOT_AVAILABLE`, `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED`, `IMAGES_DISABLED`, `IMAGE_INVALID`, `IMAGE_TYPE_NOT_ALLOWED`, `IMAGE_TOO_LARGE`, `LIMIT_IMAGES`, `LIMIT_DRAFT_IMAGES`, `LIMIT_DAILY_BYTES`.
 
 **Beim Anlegen:**
 - Legt eine Bildzeile mit Ablauf in 24 h an. Der Ablauf entfällt, sobald eine gültige Fassung auf das Bild verweist (§8).
 - Mit `ayonto_recordid` zählt `LIMIT_IMAGES` die Bilder des Felds. Mit `ayonto_draftid` zählt es die Bilder dieser `draftId` und Spalte, und `LIMIT_DRAFT_IMAGES` begrenzt zusätzlich alle Bilder des Aufrufers für noch nicht gespeicherte Datensätze.
 - SVG und alle anderen Formate sind ausgeschlossen.
+- Zählt die Größe eines neu angelegten Bilds in der Verbrauchszeile des Aufrufers (§9.3).
 
 #### 6.8.9 `image.read` – Bild lesen
 
@@ -989,6 +1038,7 @@ Ablehnungen: `ADMIN_REQUIRED`, `COLUMN_NOT_SUPPORTED`, `SETTINGS_INVALID`.
 - Prüft die Host-Spalte (`U`). Spalten mit Spaltensicherheit lassen sich nicht einbinden.
 - Legt die Einstellungszeile an oder ersetzt ihren Inhalt und trägt den Aufrufer in `ayonto_actoruserid` ein. `enabled: false` schaltet die Spalte ab, ohne Daten zu löschen.
 - An der Host-Tabelle wird nichts registriert.
+- Tabellen der Organisation und Aktivitätstabellen lassen sich einbinden (§6.5).
 - Die gespeicherten Einstellungen liest die Verwaltung mit `settings.read`.
 
 #### 6.8.11 `cleanup.run` – Aufräumen
@@ -1014,7 +1064,7 @@ Ablehnungen: keine.
 
 ### 6.9 Nachgeholte Übernahme
 
-`field.read` holt beim Anlegen nach, was das Control des Speichernden nicht mehr geschafft hat, etwa nach „Speichern und Schließen“. Es wendet dafür nur die Übernahmeregel (§6.6) an:
+`field.read` holt beim Anlegen nach, was das Control des Speichernden nicht mehr geschafft hat, etwa nach „Speichern und Schließen“. Es wendet dafür nur die Übernahmeregel (§6.6) an. Ist der Klartext länger als die Längengrenze, holt es nichts nach (Vorbedingung der Regel). Sonst gilt:
 
 1. Passt der Feldzustand zum Klartext, ist nichts zu tun.
 2. Ist der Klartext leer und der Feldzustand nicht, ersetzt das Plug-in ihn durch die leere Fassung: kein Markdown, leeres Verzeichnis, Version + 1. Was aus dem Feld gelöscht wurde, bleibt so nicht als Kopie liegen.
@@ -1052,6 +1102,10 @@ Es gibt zwei Wege:
 
 Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung: Die Anfrage hat nichts bewirkt. Neue Codes sind deshalb keine neue Fassung des Vertrags (§1 Nr. 7).
 
+**Ablaufverfolgung.** Das Plug-in schreibt nie Inhalte in die Ablaufverfolgung (Trace): kein Markdown, keinen Klartext, keinen Hash, kein Verzeichnis, keine Einstellungen, kein Bild und keine Namen. Erlaubt sind Anfrageart, `requestId`, Code und Dauer.
+
+**Was die Umgebung protokolliert,** bestimmt ihre Einstellung für das Plug-in-Ablaufprotokoll: aus, bei Ausnahmen oder immer. Bei „Ausnahmen“ entsteht ein Eintrag je Ausnahme, also für jeden Verstoß und jedes `INTERNAL`. Bei „Alle“ entsteht einer je Ausführung, auch für Ablehnungen. Einträge überstehen das Zurückrollen und bleiben rund 24 Stunden.
+
 **Ausnahmen:**
 
 <!-- contract:errors guard -->
@@ -1061,7 +1115,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | `PROTOCOL_CALLER` | `UserId` und `InitiatingUserId` weichen ab: Die Zeile wird im Namen eines anderen angelegt. |
 | `PROTOCOL_VERSION` | `ayonto_schemaversion` wird nicht unterstützt. |
 | `PROTOCOL_KIND` | Ein Client will eine Zeile anlegen, die keine Anfrage ist, oder die Anfrageart ist unbekannt. |
-| `PROTOCOL_FIELDS` | Eine Pflichtspalte fehlt, ein Attribut außerhalb der Positivliste ist gesetzt oder ein Wert hat die falsche Form (§6.3). |
+| `PROTOCOL_FIELDS` | Eine Pflichtspalte fehlt oder ist leer, ein Attribut außerhalb der Positivliste ist gesetzt, oder ein Wert hat die falsche Form oder ist zu lang (§6.3). |
 | `PROTOCOL_OWNER` | Die Anfragezeile soll einem anderen als dem Aufrufer gehören. |
 | `PROTOCOL_WRITE` | Ein Client will eine Zeile ändern. |
 | `PROTOCOL_DELETE` | Ein Client will eine Zeile löschen, die weder seine eigene Anfrage noch tot ist. |
@@ -1080,12 +1134,13 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | `HOST_NOT_READABLE` | Den Host-Datensatz gibt es nicht, oder der Aufrufer kann ihn nicht lesen (`L`). Beides ist nicht unterscheidbar. |
 | `HOST_NOT_WRITABLE` | Der Aufrufer kann den Host-Datensatz nicht ändern (`S`). |
 | `HOST_CREATE_DENIED` | Der Aufrufer darf in der Host-Tabelle nichts anlegen (`A`). |
-| `MARKDOWN_TOO_LONG` | Das Markdown ist länger als `markdownMaxLength`. |
+| `MARKDOWN_TOO_LONG` | Das Markdown oder der Klartext in der Host-Spalte ist länger als `markdownMaxLength`. Das Feld wird als Klartext bearbeitet (§11). |
 | `NAME_CONFLICT` | Das Verzeichnis nennt zwei verschiedene Personen mit demselben Namen. |
 | `DRAFT_OUTDATED` | Ein Speichern mit derselben oder einer höheren Folgenummer ist schon abgelegt. Die Anfrage hat nichts geändert. |
 | `LIMIT_DRAFTS` | Der Aufrufer hat zu viele Entwürfe für noch nicht gespeicherte Datensätze (§9.1). |
+| `LIMIT_DAILY_BYTES` | Der Aufrufer hat heute so viel abgelegt, wie ein Benutzer an einem Tag ablegen darf (§9.3). |
 | `DRAFT_NOT_FOUND` | Der Aufrufer hat für dieses Feld keinen Entwurf. |
-| `HASH_MISMATCH` | Der gespeicherte Klartext gehört nicht zum Entwurf. |
+| `HASH_MISMATCH` | Der Entwurf passt nicht zum Klartext in der Host-Spalte. |
 | `COMMIT_DENIED` | Der Aufrufer erfüllt keine Möglichkeit der Übernahmeregel (§6.6). |
 | `VERSION_CONFLICT` | Jemand anderes hat denselben Text inzwischen anders formatiert: Der Feldzustand passt zum Klartext, hat aber eine andere Version als die, auf der der Entwurf beruht. |
 | `BIND_DENIED` | Der Aufrufer erfüllt keine Möglichkeit der Übernahmeregel (§6.6). |
@@ -1102,7 +1157,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | `LIMIT_DRAFT_IMAGES` | Der Aufrufer hat zu viele Bilder für noch nicht gespeicherte Datensätze (§9.1). |
 | `IMAGE_NOT_FOUND` | Dieses Bild gibt es für das Feld nicht, oder es gehört nicht dem Aufrufer (`O`). |
 | `ADMIN_REQUIRED` | Die Anfrage braucht das Verwaltungsrecht (`V`). |
-| `SETTINGS_INVALID` | Die Einstellungen passen nicht zum Vertrag (§9.2). |
+| `SETTINGS_INVALID` | Die Einstellungen entsprechen nicht §9.2. |
 
 ## 7. Rollen und Sichtbarkeit
 
@@ -1123,21 +1178,23 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 2. Eigene Zeilen sind ausschließlich Anfragen. Der Wächter lässt Clients nichts anderes anlegen.
 3. Dienstzeilen gehören SYSTEM. Keine Rolle der Lösung gibt Zugriff darauf.
 4. Ohne Share und Assign kann kein Rolleninhaber eine Zeile weitergeben.
-5. Die Tabelle hat keine Teams als Eigentümer. Über Teammitgliedschaft wird nichts sichtbar.
+5. Keine Zeile gehört einem Team. Das leistet allein der Wächter: Eine Anfragezeile gehört dem Aufrufer (§6.4), Dienstzeilen gehören SYSTEM. Die Tabelle selbst ließe Teams als Eigentümer zu. Über Teammitgliedschaft wird so nichts sichtbar.
 6. **Anfragezeilen enthalten keinen Inhalt.** Eine Anfragezeile verrät, wer wann zu welcher Tabelle, welchem Datensatz und welcher Spalte gefragt hat, dazu Versionsnummern und Zähler. Markdown, Verzeichnis, Erwähnungsliste, Bild und Einstellungen stehen nie darin. Leseergebnisse entstehen erst beim Abruf, und nur für den, der die Zeile angelegt hat (§6.1).
-7. Überwachung ist aus. Inhalte tauchen nicht im Audit-Protokoll auf.
+7. Überwachung ist aus und lässt sich nicht einschalten (§2). Inhalte tauchen nicht im Audit-Protokoll auf.
 8. Der Primärname ist der Schlüssel. Ansichten und Suche zeigen keinen Inhalt.
 
-**Wer Anfragezeilen anderer sieht:** Wo Hierarchiesicherheit eingeschaltet ist, sehen Vorgesetzte die Anfragezeilen ihrer Mitarbeiter, also die Angaben aus Nr. 6, aber keinen Inhalt. Dasselbe gilt für den Empfänger, wenn ein Administrator eine Anfragezeile zuweist oder freigibt. Die Anleitung empfiehlt, `ayonto_text` von der Hierarchiesicherheit auszunehmen. Eine Sicherheitsvoraussetzung ist das nicht (§13, F11).
+**Wer Anfragezeilen anderer sieht:** Wo Hierarchiesicherheit eingeschaltet ist, sehen Vorgesetzte die Anfragezeilen ihrer Mitarbeiter, also die Angaben aus Nr. 6, aber keinen Inhalt. Dasselbe gilt für den Empfänger, wenn ein Administrator eine Anfragezeile zuweist oder freigibt. Direkte Vorgesetzte erhalten über die Hierarchiesicherheit auch Schreibzugriff auf diese Zeilen; ändern können sie trotzdem nichts, der Schreibschutz lässt nur das Plug-in zu (§6.4). Die Anleitung empfiehlt, `ayonto_text` von der Hierarchiesicherheit auszunehmen. Eine Sicherheitsvoraussetzung ist das nicht (§13, F11).
 
 **Wer alles sieht:** Systemadministratoren und jede fremde Rolle mit organisationsweitem Leserecht auf `ayonto_text` lesen alle Zeilen, auch Dienstzeilen mit Markdown. Das lässt sich in Dataverse nicht verhindern und steht in der Anleitung.
 
-**Papierkorb:** Ist der Papierkorb der Umgebung eingeschaltet, liegen gelöschte Zeilen dort bis zu 30 Tage. Je Tabelle lässt er sich nicht abschalten. Wiederherstellen lehnt die Sperre ab (§6.4). Auch das steht in der Anleitung.
+**Spaltensicherheit auf den Inhaltsspalten von `ayonto_text` gibt es bewusst nicht.** Sie verlangte für jeden Benutzer ein Feldsicherheitsprofil und stünde dem Ergebnis-Schritt im Weg, der das Markdown gerade in dieser Spalte ausliefert. Gegen Systemadministratoren hülfe sie nicht.
+
+**Papierkorb:** Ist der Papierkorb der Umgebung eingeschaltet, liegen gelöschte Zeilen dort bis zu 30 Tage; maßgeblich ist die Frist, die in der Umgebung eingestellt ist. So lange zählen sie zum Speicher, und Systemadministratoren können sie dort einsehen, auch gelöschte Dienstzeilen mit Markdown. „Gelöscht“ heißt in diesem Vertrag deshalb nicht „aus der Umgebung entfernt“. Je Tabelle lässt sich der Papierkorb nicht abschalten. Wiederherstellen lehnt die Sperre ab (§6.4). Auch das steht in der Anleitung.
 
 **Die Rollen brauchen den Wächter.** Beide Rollen geben Create, weil das Control seine Anfragen als Zeilen anlegt. Dass ein Rolleninhaber nichts anderes als eine Anfrage anlegen kann, leistet allein der Wächter. Ohne das Plug-in könnte er beliebige Zeilen schreiben, auch unter dem Schlüssel einer Einstellung oder eines Feldzustands. Dagegen gelten zwei Regeln:
 
 - **Rollen nie ohne Wächter ausliefern.** Der Paketprüfer (`.github/scripts/check-release-package.py`) lehnt ein Release ab, das die Rollen enthält, aber den Wächter nicht. Probe-Pakete für eine Entwicklungsumgebung bleiben möglich und tragen eine Warnung.
-- **Das Plug-in traut dem Eigentümer, nicht dem Schlüssel.** Eine Zeile gilt nur dann als Dienstzeile, wenn sie SYSTEM gehört. Eine Zeile mit anderem Eigentümer unter einem Dienstschlüssel behandelt das Plug-in als nicht vorhanden. Schreibt es unter diesem Schlüssel, übernimmt es die Zeile: Eigentümer SYSTEM, alle Spalten ersetzt. Eine vorab untergeschobene Zeile kann so weder gelesen werden noch einen Schlüssel blockieren. Das Aufräumen löscht solche Zeilen (§8).
+- **Das Plug-in traut dem Eigentümer, nicht dem Schlüssel.** Eine Zeile gilt nur dann als Dienstzeile, wenn sie SYSTEM gehört. Eine Zeile mit anderem Eigentümer unter einem Dienstschlüssel behandelt das Plug-in als nicht vorhanden. Schreibt es unter diesem Schlüssel, löscht es die fremde Zeile und legt in derselben Transaktion eine neue an, als SYSTEM. Es weist die fremde Zeile nicht zu: Dass sich eine Zeile dem SYSTEM-Benutzer zuweisen lässt, ist nicht dokumentiert, und der frühere Eigentümer könnte dabei eine Freigabe behalten. Eine vorab untergeschobene Zeile kann so weder gelesen werden noch einen Schlüssel blockieren. Das Aufräumen löscht solche Zeilen (§8).
 
 ## 8. Lebenszyklus und Aufräumen
 
@@ -1146,10 +1203,11 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | Einstellung | `settings.save` | `settings.save` | mit der Lösung. `enabled: false` schaltet nur ab. |
 | Feldzustand | die erste Übernahme | jede Übernahme (Version + 1); das Aufräumen leert veraltete Fassungen | durch das Aufräumen nach dem Löschen des Host-Datensatzes (M3), sonst mit der Lösung |
 | Entwurf | `draft.save` | jedes `draft.save` desselben Bearbeiters, `draft.bind` | bei der Übernahme. Sonst ist er 24 h nach dem letzten Speichern tot. |
-| Erwähnung | `mention.register` | Zustellung, Ende der Episode, Rücknahme der Freigabe | Ende der Episode + Aufbewahrungsfrist. Nie, solange eine Freigabe vergeben ist. |
+| Erwähnung | `mention.register` | Zustellung, Ende der Episode, Rücknahme der Freigabe | In der Vorgabe nie: Der Verlauf bleibt. Mit eingestellter Aufbewahrungsfrist: Ende der Episode + Frist, aber nie, solange eine Freigabe vergeben ist. |
 | Bild | `image.upload` | `draft.bind`, jede Übernahme | 24 h, nachdem keine gültige Fassung mehr darauf verweist |
 | Anfrage | das Control | nichts | Das Control löscht sie sofort. Sonst ist sie nach 10 Minuten tot. |
 | Aufräumstand | das erste `cleanup.run` | jedes `cleanup.run` | mit der Lösung |
+| Verbrauch | die erste zählende Anfrage eines Benutzers an einem Tag | jede weitere zählende Anfrage desselben Benutzers an diesem Tag | 48 h nach Beginn des Tages ist sie tot. |
 
 **Tot ist nicht gelöscht.**
 
@@ -1164,7 +1222,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 1. **Das Control** löscht seine Anfragezeile, sobald es das Ergebnis gelesen hat. Die Ids seiner noch nicht gelöschten Anfragezeilen merkt es sich im Sitzungsspeicher des Browsers und löscht sie beim nächsten Start. Was dabei verloren geht, ist nach 10 Minuten tot und fällt dem Aufräumen zu.
 2. **Die Übernahme** löscht den übernommenen Entwurf (§6.6). Das ist Teil der Anfrage, kein Aufräumen.
 3. **`cleanup.run`** löscht alles Übrige.
-4. **Vor der Deinstallation:** Freigaben zurücknehmen (M3).
+4. **Vor der Deinstallation:** siehe §8.3.
 
 ### 8.1 `cleanup.run`
 
@@ -1186,11 +1244,16 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | Anfragen | `request` | `r` | löschen | M1 | Gelöscht wird, was tot ist. Tot ist hier auch eine Zeile ohne Ablauf, die älter als 10 Minuten ist: Sie wurde ohne Plug-in angelegt. |
 | Entwürfe | `draft` | `d`, `dn` | löschen | M1 | Gelöscht wird, was tot ist, und jede Zeile, die nicht SYSTEM gehört. |
 | Veraltete Fassungen | `stale` | `f` | leeren | M1 | Geleert wird eine Fassung mit Markdown, deren `ayonto_stalesince` älter als 7 Tage ist. Gelöscht wird jede Zeile, die nicht SYSTEM gehört. |
+| Verbrauch | `usage` | `u` | löschen | M1 | Gelöscht wird, was tot ist, und jede Zeile, die nicht SYSTEM gehört. |
 
 - Der Schlüsselbereich ist der Teil des Schlüssels vor dem ersten `|`.
-- Ab M3 kommen dazu: Bilder, Erwähnungen, Zeilen zu gelöschten Host-Datensätzen, Einstellungen zu gelöschten Tabellen oder Spalten und Zeilen außerhalb der bekannten Schlüsselbereiche. Bis dahin bleiben sie liegen.
+- Ab M3 kommen dazu: Bilder, Erwähnungen mit eingestellter Aufbewahrungsfrist, Zeilen zu gelöschten Host-Datensätzen, Einstellungen zu gelöschten Tabellen oder Spalten und Zeilen außerhalb der bekannten Schlüsselbereiche. Bis dahin bleiben sie liegen.
 
-**Leeren einer veralteten Fassung.** Vorher liest das Plug-in den Klartext als SYSTEM; hier handelt es ohne Aufrufer. Passt er wieder zum Feldzustand, nimmt es nur die Markierung zurück. Sonst leert es: kein Markdown, leeres Verzeichnis, Hash des leeren Texts, Version + 1, Bearbeiter SYSTEM, `ayonto_stalesince` leer. Gibt es Tabelle, Spalte oder Datensatz nicht mehr, leert es ebenfalls. Die sieben Tage zählen ab dem ersten Lesen, das die Abweichung bemerkt (§6.8, `field.read`), nicht ab der Änderung von außen.
+**Leeren einer veralteten Fassung.** Vorher liest das Plug-in den Klartext als SYSTEM; hier handelt es ohne Aufrufer. Passt der Feldzustand wieder und ist der Klartext nicht länger als die Längengrenze, nimmt es nur die Markierung zurück. Sonst leert es: kein Markdown, leeres Verzeichnis, Hash des leeren Texts, Version + 1, Bearbeiter SYSTEM, `ayonto_stalesince` leer. Gibt es Tabelle, Spalte oder Datensatz nicht mehr, leert es ebenfalls. Die sieben Tage zählen ab dem ersten Lesen, das die Abweichung bemerkt (§6.8, `field.read`), nicht ab der Änderung von außen.
+
+**Veraltet heißt nach sieben Tagen tot.** Eine Fassung, deren `ayonto_stalesince` älter als 7 Tage ist, liefert `field.read` niemandem mehr, auch wenn das Aufräumen sie noch nicht geleert hat. Der Zustand ist dann `none`. Dasselbe gilt für den Feldzustand eines Felds, dessen Klartext länger als die Längengrenze ist: `field.read` behandelt ihn wie eine veraltete Fassung (§6.8).
+
+**Löschläufe.** Wer Text von außen aus einer Host-Spalte entfernt – per Import, Flow oder Massenänderung –, entfernt nicht die Markdown-Kopie in `ayonto_text`. Sie bleibt, bis jemand das Feld mit dem Control liest: Ein leerer Klartext leert die Fassung sofort (§6.9), jeder andere macht sie veraltet, und nach sieben Tagen ist sie tot. Liest niemand, bleibt die Kopie. Ein Löschlauf, der sichergehen will, sendet deshalb für jeden betroffenen Datensatz ein `field.read` und zum Schluss `cleanup.run`. So steht es auch in der Anleitung.
 
 **Fehler.** Scheitert ein Aufruf, ist alles zurückgerollt, auch der Stand. Der nächste Aufruf macht an derselben Stelle weiter. Das Control wartet nicht auf das Aufräumen, und keine fachliche Anfrage hängt davon ab.
 
@@ -1198,8 +1261,31 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 
 ### 8.2 Was jede Übernahme zusätzlich tut
 
-- **Erwähnungen (ab M2):** Offene Episoden des Felds, deren Empfänger nicht mehr im Verzeichnis steht, werden geschlossen. `ayonto_episodeopen` wird Nein, Kanäle mit `pending` werden `skipped`, der Ablauf wird auf jetzt + Aufbewahrungsfrist gesetzt. Bei `ayonto_sharestatus` = `granted` bleibt der Ablauf leer, bis die Freigabe zurückgenommen ist.
+- **Erwähnungen (ab M2):** Offene Episoden des Felds, deren Empfänger nicht mehr im Verzeichnis steht, werden geschlossen. `ayonto_episodeopen` wird Nein, Kanäle mit `pending` werden `skipped`. Der Ablauf bleibt in der Vorgabe leer. Ist eine Aufbewahrungsfrist eingestellt, wird er auf jetzt + Frist gesetzt; bei `ayonto_sharestatus` = `granted` bleibt er auch dann leer, bis die Freigabe zurückgenommen ist.
 - **Bilder (ab M3):** Das Plug-in sucht im neuen Markdown nach `ayonto-image:<imageId>`. Bilder des Felds, auf die verwiesen wird, verlieren ihren Ablauf. Alle anderen erhalten einen Ablauf in 24 h, wenn sie noch keinen haben.
+
+### 8.3 Was nach der Deinstallation bleibt
+
+Die verwaltete Lösung entfernt, was sie mitgebracht hat. Alles andere bleibt, bis jemand es entfernt.
+
+| Rückstand | verschwindet durch |
+|---|---|
+| Tabelle `ayonto_text` mit allen Zeilen: Markdown, Verzeichnisse, Erwähnungen, Bilder, Einstellungen | die Deinstallation |
+| Plug-in und seine Schritte, Rollen, Ansicht, Verwaltungsseite (M3) | die Deinstallation |
+| Zuweisungen der Rollen an Benutzer und Teams | die Deinstallation mit den Rollen. Ob sie vorher entfernt werden müssen, zeigt die Prüfliste. |
+| Gelöschte Zeilen im Papierkorb der Umgebung | den Ablauf der dort eingestellten Frist, bis zu 30 Tage. Ob die Deinstallation ihn leert, zeigt die Prüfliste. |
+| Freigaben auf Host-Datensätze, die eine Erwähnung vergeben hat (M2) | Zurücknehmen **vor** der Deinstallation, über die Verwaltungsseite. Danach weiß niemand mehr, welche Freigaben vom Tool stammen; sie bleiben, bis jemand sie von Hand entfernt. |
+| Von Hand erweiterte oder weitergegebene Freigaben | nichts. Das Tool kennt nur, was es selbst vergeben hat. |
+| In-App-Benachrichtigungen (M2) | ihren Ablauf, in der Vorgabe nach 14 Tagen |
+| Zugestellte E-Mails und Teams-Nachrichten (M2) | nichts. Sie liegen in Postfächern und Kanälen. |
+| E-Mail-Aktivitäten mit Bezug auf eine Erwähnungszeile (M2) | offen, siehe §14 |
+| Systemaufträge: asynchrone Zustellläufe (M2), der Auftrag für den Index des Alternativschlüssels, ein Löschauftrag eines Administrators samt Verlauf | die Aufbewahrung der Umgebung für Systemaufträge. Einen eigenen Löschauftrag entfernt der Administrator. |
+| Einträge im Plug-in-Ablaufprotokoll | von selbst nach rund 24 Stunden. Sie enthalten keinen Inhalt (§6.12). |
+| Eintrag der Tabelle in der Ausnahmeliste der Hierarchiesicherheit | die Deinstallation mit der Tabelle. Ob ein Rest in der Einstellung bleibt, zeigt die Prüfliste. |
+| Optionale Teams-Solution (M2) | ihre eigene Deinstallation |
+| Bindung des Controls an Spalten auf Host-Formularen | Entfernen **vor** der Deinstallation. Sonst scheitert sie an der Abhängigkeit. |
+| Was Kunden selbst auf `ayonto_text` gebaut haben: Ansichten, Flows, Berichte, Rollen mit Rechten an der Tabelle | Entfernen vor der Deinstallation. Abhängigkeiten halten sie sonst auf. |
+| Der Klartext in den Host-Spalten | nichts. Er bleibt, und das ist der Zweck: Die Daten des Kunden sind ohne das Tool vollständig. |
 
 ## 9. Grenzen und Einstellungen
 
@@ -1208,15 +1294,18 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 <!-- contract:limits -->
 | Grenze | Wert | Einheit | Bedeutung |
 |---|---|---|---|
-| `markdownMaxLength` | 1048576 | Zeichen | Längstes Markdown eines Felds, gezählt in UTF-16-Einheiten. |
+| `markdownMaxLength` | 10000 | Zeichen | Längengrenze: längstes Markdown und längster Klartext eines Felds, gezählt in UTF-16-Einheiten mit `LF` als Zeilenende. Den Wert legt der Klartext-Kern fest (§11). |
 | `jsonMaxLength` | 1048576 | Zeichen | Längstes JSON in `ayonto_data` und `ayonto_result`. |
-| `imageMaxBytes` | 786432 | Bytes | Größte Bilddatei. Ihr Base64 füllt die Inhaltsspalte genau aus. |
+| `draftDataMaxLength` | 65536 | Zeichen | Längstes `ayonto_data` einer `draft.save`-Anfrage (§5.3). |
+| `imageMaxBytes` | 737280 | Bytes | Größte Bilddatei. Ihr Base64 lässt 65536 Zeichen der Inhaltsspalte frei (§12). |
 | `keyMaxLength` | 400 | Zeichen | Längster Schlüssel. |
 | `directoryMaxEntries` | 200 | Einträge | Höchstzahl der Personen in einem Verzeichnis. |
 | `mentionListMaxEntries` | 200 | Einträge | Höchstzahl der Erwähnungen, die `mention.list` liefert. |
 | `openRequestsPerUser` | 50 | Zeilen | Höchstzahl nicht abgelaufener Anfragezeilen je Benutzer. |
 | `unboundDraftsPerUser` | 20 | Zeilen | Höchstzahl der Entwürfe je Benutzer für noch nicht gespeicherte Datensätze. |
 | `unboundImagesPerUser` | 40 | Zeilen | Höchstzahl der Bilder je Benutzer für noch nicht gespeicherte Datensätze. |
+| `dailyBytesPerUser` | 67108864 | Bytes | Tagesmenge: so viel darf ein Benutzer an einem Tag mit `draft.save` und `image.upload` zusammen zusätzlich ablegen (§9.3). |
+| `usageRowTtlHours` | 48 | Stunden | Lebensdauer einer Verbrauchszeile, gerechnet ab Beginn ihres Tages. |
 | `requestTtlMinutes` | 10 | Minuten | Lebensdauer einer Anfragezeile. |
 | `draftTtlHours` | 24 | Stunden | Lebensdauer eines Entwurfs nach dem letzten Speichern. |
 | `unboundImageTtlHours` | 24 | Stunden | Lebensdauer eines Bilds, auf das keine gültige Fassung verweist. |
@@ -1258,15 +1347,15 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 | `mentions.maxPerInitiatorPerHour` | Ganzzahl | 30 | 1 | 500 | Höchstzahl der Erwähnungen je Auslöser und Stunde. |
 | `mentions.cooldownMinutes` | Ganzzahl | 60 | 0 | 10080 | Sperrfrist, bevor dieselbe Person am selben Datensatz erneut benachrichtigt wird. |
 | `mentions.maxRecipientsPerField` | Ganzzahl | 20 | 1 | 200 | Höchstzahl offener Erwähnungen je Feld. |
-| `mentions.retentionDays` | Ganzzahl | 90 | 1 | 3650 | Aufbewahrungsfrist beendeter Erwähnungen in Tagen. |
+| `mentions.retentionDays` | Ganzzahl | 0 | 0 | 3650 | Aufbewahrungsfrist beendeter Erwähnungen in Tagen. `0`: Sie laufen nicht ab. |
 | `images.enabled` | Ja/Nein | nein | – | – | Bilder dürfen hochgeladen werden. |
-| `images.maxBytes` | Ganzzahl | 786432 | 1024 | 786432 | Größte Bilddatei in Bytes. |
+| `images.maxBytes` | Ganzzahl | 737280 | 1024 | 737280 | Größte Bilddatei in Bytes. |
 | `images.maxPerField` | Ganzzahl | 20 | 1 | 100 | Höchstzahl der Bilder je Feld. |
 | `images.allowedHosts` | Liste | leer | – | 50 | Hosts, von denen externe Bilder geladen werden dürfen. |
 | `templates` | Liste | leer | – | 50 | Textvorlagen. |
 
 - **Platzhalter in Texten:** `{{actor}}` (Name des Auslösers), `{{record}}` (Primärname des Datensatzes), `{{table}}` (Anzeigename der Tabelle), `{{field}}` (Anzeigename der Spalte). Kein Platzhalter liefert Text aus dem Feld. Leere Texte ersetzt das Zustellpaket (M2) durch seine Standardtexte.
-- **Vorlagen:** `{"id": "<UUID>", "name": "…", "markdown": "…"}`. `name` hat höchstens 100 Zeichen, `markdown` höchstens 20000.
+- **Vorlagen:** `{"id": "<UUID>", "name": "…", "markdown": "…"}`. `name` hat höchstens 100 Zeichen, `markdown` ist höchstens so lang wie die Längengrenze (§9.1). Vorlagen gehen an jeden Rolleninhaber (§6.8, `settings.read`) und dürfen nichts Vertrauliches enthalten.
 - **Bild-Hosts:** Hostnamen klein geschrieben, ohne Schema, Port und Pfad. Externe Bilder werden nur über `https` geladen.
 - Unbekannte Felder führen zu `SETTINGS_INVALID`.
 
@@ -1275,6 +1364,12 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 - **Anfragen:** höchstens 50 nicht abgelaufene Anfragezeilen je Benutzer (`LIMIT_REQUESTS`, §6.4).
 - **Entwürfe für neue Datensätze:** höchstens 20 je Benutzer (`LIMIT_DRAFTS`).
 - **Bilder für neue Datensätze:** höchstens 40 je Benutzer (`LIMIT_DRAFT_IMAGES`). Ohne diese Grenze könnte jeder, der in einer Host-Tabelle anlegen darf, unter immer neuen `draftId`s beliebig viel ablegen.
+- **Tagesmenge:** höchstens 67108864 Bytes je Benutzer und Tag (UTC), für `draft.save` und, ab M3, `image.upload` zusammen (`LIMIT_DAILY_BYTES`). Entwürfe gibt es je Datensatz; ohne diese Grenze könnte jemand mit Schreibrecht an vielen Datensätzen die Datenbank füllen.
+  - Gezählt wird, was eine Anfrage **zusätzlich** ablegt: bei einem neuen Entwurf seine Größe, bei einem ersetzten nur, was er größer geworden ist, bei einem neu angelegten Bild seine Größe. Ein toter Entwurf zählt als nicht vorhanden.
+  - Größe ist die Zahl der UTF-16-Einheiten mal zwei: bei einem Entwurf von Markdown und `ayonto_data`, bei einem Bild vom Base64. So belegt Text die Datenbank. Die Größe eines Entwurfs steht in `ayonto_size`.
+  - Den Stand führt die Verbrauchszeile (§5.8). Das Plug-in zählt mit einem Schreibzugriff, der die Zeile zuerst sperrt, wie bei der Sperrzeile (§8.1); parallele Anfragen desselben Benutzers warten aufeinander. Fehlt die Zeile, legt die Anfrage sie an.
+  - Die Grenze ist großzügig: Tippen lässt einen Entwurf nur um wenige Zeichen wachsen. Wer sie erreicht, kann den Klartext weiter bearbeiten, an diesem Tag aber keine Formatierung mehr ablegen.
+- **Verzeichnis:** `ayonto_data` einer `draft.save`-Anfrage ist auf 65536 Zeichen begrenzt (§5.3). Die Spalte fasst sechzehnmal so viel.
 - **Erwähnungen:** Höchstzahl je Auslöser und Stunde, Sperrfrist je Datensatz und Empfänger, Höchstzahl offener Erwähnungen je Feld. Der Empfänger muss aktiv und für den Auslöser lesbar sein. Sich selbst kann niemand erwähnen. Gezählt wird an den Erwähnungszeilen, nicht im Control.
 - **Bilder:** Größe und Anzahl je Feld sind begrenzt. Erlaubt sind PNG, JPEG, GIF und WebP. Den Typ erkennt das Plug-in an den Bytes, nicht an einer Angabe des Controls.
 - **Nachrichten** enthalten keinen Auszug aus dem Text.
@@ -1316,24 +1411,48 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 
 ## 11. Klartext-Hash
 
-Der Hash verbindet die beiden Fassungen: Ein Markdown gilt genau für den Klartext, dessen Hash es trägt.
+Der Hash verbindet die beiden Fassungen: Ein Markdown gilt genau für den Klartext, dessen Hash es trägt. Das ist „passt“ (Begriffe).
 
 **Berechnung:** Klartext normalisieren, als UTF-8 kodieren, SHA-256 bilden, als 64 Hex-Zeichen klein schreiben.
 
 **Normalisierung, in dieser Reihenfolge:**
 1. Zeilenenden `CRLF` und `CR` werden zu `LF`.
 2. Ein Surrogat ohne Partner wird zu U+FFFD.
-3. Unicode-Normalform NFC.
 
-Leerzeichen und Zeilenenden am Ende des Texts gehören zum Text und bleiben. Ein leerer oder fehlender Wert ist der leere Text.
+- Mehr geschieht nicht. Insbesondere wird die Unicode-Form nicht angeglichen (kein NFC): Ein zusammengesetztes und ein zerlegtes „ö“ sind zwei Texte mit zwei Hashes.
+- Leerzeichen und Zeilenenden am Ende des Texts gehören zum Text und bleiben.
+- Ein leerer oder fehlender Wert ist der leere Text.
+- Der Hash urteilt nicht. Er rechnet über den Wert, wie er dasteht, auch über Zeichen, die der kanonische Klartext nicht kennt.
 
 **Diese Regeln legt der Klartext-Kern fest, nicht dieser Vertrag.** Maßgeblich sind `testvectors/plain-text-hash.json` und die Beschreibung in `testvectors/plain-text.md`. Control und Plug-in lesen dieselbe Datei in ihren Tests. Der Vertrag übernimmt die Regeln, damit es sie genau einmal gibt.
 
 **Wer rechnet worüber:**
 - Das Control rechnet über den Klartext, den es an die gebundene Spalte gibt.
-- Das Plug-in rechnet über den Wert, der in der Host-Spalte steht.
+- Das Plug-in rechnet über den Wert, der in der Host-Spalte steht. Es beurteilt ihn nicht.
 
-**Der Hash ist eine Abkürzung, kein Beweis.** Das Plug-in kann Markdown nicht in Klartext umrechnen. Deshalb prüft das lesende Control vor dem Anzeigen, dass der Klartext aus dem gelieferten Markdown zum Wert der gebundenen Spalte passt. Passt er nicht, gilt der Klartext.
+**Kanonischer Klartext.** Der Klartext-Kern erzeugt Klartext in genau einer Form:
+
+- `<` und `>` stehen als `‹` und `›`.
+- Das `&` einer Zeichenfolge, die wie eine Entity aussieht (`&name;`, `&#12;`, `&#x1F;`), steht als `＆` (U+FF06).
+- Zeichen, die XML nicht erlaubt, und halbe Surrogatpaare stehen als U+FFFD.
+- Zeilenenden sind `LF`.
+
+Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertrag wiederholt sie nur. Für das Protokoll folgt daraus:
+
+- Ein Spaltenwert, der nicht kanonisch ist – von außen geschrieben oder mit einer älteren Regelversion –, passt zu keinem Markdown, das das Control erzeugt. `field.read` meldet dann `stale` oder `none`.
+- Das Control bringt den Wert in die kanonische Form und schreibt die Spalte neu, wenn sich beide nach dem Angleichen der Zeilenenden unterscheiden (`columnNeedsRewrite` im Klartext-Kern). Erst danach passt ein Entwurf.
+- Das Plug-in schreibt nie in die Host-Spalte.
+
+**Regelversion.** Die Regeln des Klartext-Kerns haben eine Nummer (`PLAIN_TEXT_RULES_VERSION`), derzeit `1`. Das Control sendet sie mit jedem `draft.save`, der Feldzustand führt sie in `ayonto_rulesversion`, und `field.read` liefert sie. Das Plug-in speichert sie nur. Ändert sich später eine Regel, erkennt das Control ältere Fassungen daran.
+
+**Längengrenze.** Markdown und Klartext werden bis zur Längengrenze gelesen: 10000 UTF-16-Einheiten, gezählt mit `LF` als Zeilenende. Den Wert legt der Klartext-Kern fest (`MAX_TEXT_LENGTH`); im Vertrag steht er an genau einer Stelle (`markdownMaxLength`, §9.1), und das Control erhält ihn mit `settings.read`. Über der Grenze gibt es kein Markdown:
+
+- **Klartext länger als die Grenze:** `field.read` meldet `oversize` und liefert nichts. Einen vorhandenen Feldzustand behandelt es wie eine veraltete Fassung (§8.1). `draft.commit` lehnt mit `MARKDOWN_TOO_LONG` ab, und die Übernahmeregel übernimmt nichts (§6.6).
+- **Markdown länger als die Grenze:** `draft.save` lehnt mit `MARKDOWN_TOO_LONG` ab.
+- **Klartext innerhalb der Grenze, sein Markdown aber darüber:** Das stellt nur das Control fest, denn das Plug-in rechnet kein Markdown. Maskierung kann ein Markdown bis auf das Doppelte seines Klartexts verlängern. Das Control behandelt das Feld dann wie bei `oversize`.
+- In allen drei Fällen bearbeitet der Benutzer das Feld als Klartext, ohne Formatierung. Das Control liest über der Grenze nichts ein und sendet weder `draft.save` noch `draft.commit`.
+
+**Der Hash ist eine Abkürzung, kein Beweis.** Das Plug-in kann Markdown nicht in Klartext umrechnen. Deshalb erzeugt das lesende Control vor dem Anzeigen den Klartext aus dem gelieferten Markdown und prüft, dass er denselben Hash hat wie der Wert der gebundenen Spalte. Sonst gilt der Klartext. Diese Prüfung läuft nur bis zur Längengrenze; darüber gibt es kein Markdown.
 
 **Prüfwerte.** Ein Auszug aus `testvectors/plain-text-hash.json` mit denselben Namen. Ein Test hält beide gegeneinander, sobald die Datei im Repository liegt.
 
@@ -1344,22 +1463,27 @@ Leerzeichen und Zeilenenden am Ende des Texts gehören zum Text und bleiben. Ein
 | `line-ends-lf` | `"Erste Zeile\nZweite Zeile\n"` | `e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554` |
 | `line-ends-crlf` | `"Erste Zeile\r\nZweite Zeile\r\n"` | `e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554` |
 | `line-ends-cr` | `"Erste Zeile\rZweite Zeile\r"` | `e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554` |
+| `line-ends-mixed` | `"a\r\r\nb\n\rc"` | `12f8580f598888bc1579dc0ea62275fcf70ffdbefcab8df6b5df8a5bf5c4bb82` |
 | `umlauts-composed` | `"Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel"` | `32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5` |
-| `umlauts-decomposed` | `"Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel"` | `32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5` |
+| `umlauts-decomposed` | `"Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel"` | `62503820ec1be109cef60a00575f38f70a2172eae9e746ecdf83228cfe81b853` |
+| `combining-order` | `"q\u0307\u0323"` | `b210e4a98f0196bd426129be8042a79ca1705ec5776124be4f8c213c1d707fa6` |
+| `hangul` | `"\u1112\u1161\u11ab"` | `006307c2c57247d4f38bbaadbc95e5be2e132365a61452e36ae912f79abfaa96` |
 | `trailing-blanks` | `"a  \nb \n"` | `910fae13908320507297b2f20c8b2fc08e36d692e198daa66f59c136d5382815` |
 | `lone-high-surrogate` | UTF-16-Einheiten `[97, 55357, 122]` | `e8fff752ac049add9f1a7b5b5265741e2b8272d42eca393d65097e5bff0b64e4` |
+| `noncharacter-ffff` | `"a\uffffb"` | `46ffba3ea87983b1b8f44479d275dfd9612040248490ec3612c3d31cbd2631b6` |
 
 ## 12. Größen und Spaltentypen
 
-- **Markdown:** bis 1048576 Zeichen. Das ist die Obergrenze einer mehrzeiligen Textspalte, also hat `ayonto_markdown` genau diese Länge. Das Control prüft die Länge vor dem Speichern (`limits.markdownMaxLength` aus `settings.read`). Ist das Markdown länger, bleibt es beim Klartext, mit Hinweis.
-- **Markdown ist länger als sein Klartext.** Eine Host-Spalte, die bis an ihre eigene Grenze gefüllt ist, lässt sich nicht mehr vollständig formatieren.
-- **Bilder:** `context.webAPI` überträgt nur Spaltenwerte als JSON. Datei- und Bildspalten liefern darüber keine Originaldatei. Bilder stehen deshalb als Base64 in einer mehrzeiligen Textspalte. 1048576 Zeichen Base64 sind 786432 Bytes (768 KiB). Das ist die Obergrenze je Bild. Das Control verkleinert Bilder vor dem Hochladen.
+- **Markdown:** bis zur Längengrenze von 10000 UTF-16-Einheiten (§11). Die Spalte `ayonto_markdown` fasst mit 1048576 Zeichen mehr; die Grenze kommt aus dem Klartext-Kern, nicht aus der Spalte. Das Control prüft die Länge vor dem Speichern (`limits.markdownMaxLength` aus `settings.read`). Ist das Markdown länger, bleibt es beim Klartext, mit Hinweis.
+- **Markdown ist länger als sein Klartext.** Ein Klartext nahe der Längengrenze lässt sich deshalb nicht mehr formatieren (§11).
+- **Bilder:** `context.webAPI` überträgt nur Spaltenwerte als JSON. Datei- und Bildspalten liefern darüber keine Originaldatei. Bilder stehen deshalb als Base64 in einer mehrzeiligen Textspalte. Die Obergrenze je Bild sind 737280 Bytes (720 KiB). Als Base64 sind das 983040 Zeichen; in der Spalte mit 1048576 Zeichen bleiben 65536 frei, für einen Vorspann oder Umbrüche, die ein Client mitschickt. Das Control verkleinert Bilder vor dem Hochladen.
 - **Größere Bilder** brauchen eine Übertragung in Teilen. Das ist nicht Teil von Fassung 1.
 - **JSON** (`ayonto_data`, `ayonto_result`): mehrzeiliger Text mit derselben Obergrenze.
 - **Schlüssel:** einzeiliger Text mit 400 Zeichen, damit der Index unter 900 Bytes bleibt.
 - **Ids** stehen als Text mit 36 Zeichen, nicht als Suchfeld. So entstehen keine Beziehungen zu Host-Tabellen und Benutzern, und eine Spalte kann auf jede Tabelle zeigen.
 - **Zeitpunkt:** `ayonto_expireson` ist Datum und Uhrzeit, gespeichert in UTC.
 - **Kapazität:** Markdown und Bilder belegen Datenbankkapazität der Umgebung, nicht Dateikapazität.
+- **Zeit:** Ein Vorgang samt aller synchronen Schritte muss nach 2 Minuten fertig sein, sonst bricht die Plattform ab und rollt zurück. Microsoft empfiehlt höchstens 2 Sekunden je synchronem Schritt. Daran sind die Stückelung des Aufräumens (§8.1) und die Längengrenze bemessen. Gemessen wird in der Zielumgebung (Prüfliste).
 
 ## 13. Festlegungen über das Konzept hinaus
 
@@ -1367,24 +1491,24 @@ Leerzeichen und Zeilenenden am Ende des Texts gehören zum Text und bleiben. Ein
 
 | Nr. | Art | Festlegung | Grund |
 |---|---|---|---|
-| F1 | Ergänzung | **Der Entwurf ist eine eigene Zeilenart.** Das Konzept führt Entwürfe im Feldzustand. | Mehrere Bearbeiter überschreiben sich nicht. Jeder Entwurf hat seinen eigenen Ablauf. Niemand schreibt bei jedem Tastendruck eine Zeile mit bis zu 1 MB um. |
+| F1 | Ergänzung | **Der Entwurf ist eine eigene Zeilenart.** Das Konzept führt Entwürfe im Feldzustand. | Mehrere Bearbeiter überschreiben sich nicht. Jeder Entwurf hat seinen eigenen Ablauf. Niemand schreibt bei jedem Tastendruck die gültige Fassung um. |
 | F2 | Widerspruch | **Dienstzeilen gehören SYSTEM. Ein Verwaltungsteam gibt es nicht.** Konzept §4: „Alle anderen Zeilen gehören einem Verwaltungsteam.“ | Ein Team ist kein Lösungsbestandteil. Es müsste bei der Einrichtung angelegt werden und bliebe nach der Deinstallation zurück (Konzept §5). Am Schema ändert die Wahl nichts. |
 | F3 | Widerspruch | **Die Verwaltung liest keine Zeilen direkt. Sie arbeitet über Anfragen und ist am Write-Privileg zu erkennen.** Konzept §4 nennt für Einstellungen und Erwähnungen „Verwaltung“ als Betrachter. | Rechte gelten je Tabelle, nicht je Zeilenart. Ein Leserecht für die ganze Organisation würde auch Markdown-Kopien und fremde Anfragen zeigen. Das bräche die Zusage „Lesen nur mit den Rechten des Aufrufers“ (Konzept §6). |
-| F4 | Ergänzung | **Zwei Anfragearten über das Konzept hinaus: `settings.save` und `cleanup.run`.** | Ohne Einstellungszeile lehnt das Plug-in alles ab. Das Einbinden muss möglich sein, bevor die Verwaltungsseite (M3) da ist, sonst lässt sich nichts durchgängig testen. Und ohne Job braucht das Aufräumen einen Aufruf, den jedes Control senden kann (F25). |
+| F4 | Ergänzung | **Sechs Anfragearten über das Konzept hinaus: `settings.read`, `settings.save`, `draft.bind`, `mention.list`, `image.read` und `cleanup.run`.** Das Konzept nennt Lesen, Entwurf speichern, Übernehmen, Erwähnung anmelden und Bild hochladen. | `settings.read`: Das Control muss wissen, ob die Spalte eingebunden ist, bevor es Inhalt sendet. `settings.save`: Ohne Einstellungszeile lehnt das Plug-in alles ab, und das Einbinden muss möglich sein, bevor die Verwaltungsseite (M3) da ist. `draft.bind`: Ein neuer Datensatz hat beim Tippen noch keine Id. `mention.list`: Nach dem Neuladen meldet das Control nichts doppelt an. `image.read`: Bilder liegen in der Tabelle und sind nur über eine Anfrage lesbar. `cleanup.run`: Ohne Job braucht das Aufräumen einen Aufruf, den jedes Control senden kann (F25). |
 | F5 | Lücke | **Eine einzige Übernahmeregel (§6.6):** Der Hash passt, und der Bearbeiter darf den Datensatz ändern, hat ihn zuletzt gespeichert oder hat ihn eben angelegt; die beiden letzten nur, wenn der Entwurf spätestens 120 s danach gespeichert wurde. Konzept §2 verlangt immer `modifiedby`. | Fett, kursiv und andere reine Formatierung ändern den Klartext nicht. Das Formular hat dann nichts zu speichern, `modifiedby` wird nie der Formatierende. Ohne Zeitbezug gälten `modifiedby` und `createdby` dagegen für immer: Wer einen Datensatz vor Jahren angelegt hat, könnte ihm heute eine Fassung geben. |
-| F6 | Lücke | **Der Hash ist kein Beweis. Das lesende Control prüft Markdown gegen Klartext.** | Das Plug-in hat keinen Markdown-Parser. Ohne diese Prüfung könnte jemand mit Schreibrecht ein Markdown ablegen, das etwas anderes zeigt als der Klartext. |
+| F6 | Lücke | **Der Hash ist kein Beweis. Das lesende Control prüft Markdown gegen Klartext.** | Das Plug-in hat keinen Markdown-Parser. Ohne diese Prüfung könnte jemand mit Schreibrecht ein Markdown ablegen, das etwas anderes zeigt als der Klartext. Die Prüfung läuft nur bis zur Längengrenze; darüber gibt es kein Markdown (F37). |
 | F7 | Ergänzung | **Schreibende Anfragen erhalten ihr Ergebnis in PreOperation, mit der Zeile. Leseergebnisse werden nicht gespeichert: Ein Schritt auf Retrieve berechnet sie beim Abruf für den, der die Zeile angelegt hat.** | `createRecord` liefert nur die Id, also braucht es einen zweiten Aufruf. Ein gespeichertes Leseergebnis wäre eine Kopie des Inhalts in einer Zeile, die Vorgesetzte, fremde Rollen und spätere Eigentümer lesen können. Microsoft rät von Schritten auf Retrieve ab, weil sie jeden Abruf verlangsamen. Hier trifft es nur Abrufe einzelner Zeilen von `ayonto_text`, und die macht allein das Control. Ob die Web API berechnete Werte ausliefert, ist nicht dokumentiert (Prüfliste, Ausweichweg in §6.1). |
-| F8 | Ergänzung | **Zwei Fehlerwege:** Ablehnung als Status, Verstoß und unerwarteter Fehler als Ausnahme. | Erwartbare Fälle sollen keine Fehlermeldung der Plattform und keinen Eintrag im Plug-in-Protokoll erzeugen. Verstöße sollen gar keine Zeile hinterlassen. |
+| F8 | Ergänzung | **Zwei Fehlerwege:** Ablehnung als Status, Verstoß und unerwarteter Fehler als Ausnahme. | Erwartbare Fälle sollen keine Fehlermeldung der Plattform erzeugen und keinen Eintrag im Plug-in-Ablaufprotokoll, solange die Umgebung nicht jede Ausführung protokolliert (§6.12). Verstöße sollen gar keine Zeile hinterlassen. |
 | F9 | Ergänzung | **Eine Ablaufspalte für alle Zeilenarten.** | Ein Kriterium statt dreier. Das Plug-in kann tote Zeilen übergehen, ohne Fristen zu kennen, und ein Löschauftrag eines Administrators braucht nur diese eine Bedingung. |
 | F10 | Widerspruch | **Ein Bulk-Delete-Job ist kein Teil der Lösung.** Konzept §4: „Bulk-Delete-Jobs der Lösung“. | Solche Jobs lassen sich in eine Lösung aufnehmen. Nicht dokumentiert ist aber, was bei der Deinstallation mit ihnen geschieht und wie sie in der Lösungsquelle aussehen, und ein Job startet beim Import sofort. Der Vertrag braucht keinen: `cleanup.run` räumt auf (F25). Ein Administrator kann zusätzlich einen eigenen Auftrag anlegen (§8). |
-| F11 | Widerspruch | **Der Ausschluss von der Hierarchiesicherheit ist eine Empfehlung der Anleitung.** Konzept §4 stellt ihn als Eigenschaft der Tabelle dar. | Nach der Dokumentation von Microsoft ist der Ausschluss eine Einstellung der Umgebung, kein Lösungsbestandteil. Eine Sicherheitsvoraussetzung ist er nicht: Anfragezeilen enthalten keinen Inhalt (F7). Ohne Ausschluss sieht ein Vorgesetzter, wer wann zu welchem Datensatz gefragt hat. |
-| F12 | Ergänzung | **Bilder liegen als Base64 in einer Textspalte, höchstens 768 KiB je Bild.** Das Markdown verweist mit `ayonto-image:<imageId>`. | Mit `context.webAPI` ist nichts anderes lesbar (§12). |
+| F11 | Widerspruch | **Der Ausschluss von der Hierarchiesicherheit ist eine Empfehlung der Anleitung.** Konzept §4 stellt ihn als Eigenschaft der Tabelle dar. | Der Ausschluss ist eine Einstellung der Umgebung. Dass er mit einer Lösung wandert, ist nicht dokumentiert. Eine Sicherheitsvoraussetzung ist er nicht: Anfragezeilen enthalten keinen Inhalt (F7). Ohne Ausschluss sieht ein Vorgesetzter, wer wann zu welchem Datensatz gefragt hat. Direkte Vorgesetzte erhalten auch Schreibzugriff; den fängt der Schreibschutz ab (§7). |
+| F12 | Ergänzung | **Bilder liegen als Base64 in einer Textspalte, höchstens 720 KiB je Bild.** Das Markdown verweist mit `ayonto-image:<imageId>`. Die Bild-Id ist der SHA-256 der Datei: 64 Hex-Zeichen, klein geschrieben. | Mit `context.webAPI` ist nichts anderes lesbar (§12). Die Grenze lässt in der Spalte 65536 Zeichen frei. Weil die Id aus der Datei folgt, liegt dieselbe Datei je Feld nur einmal. |
 | F13 | Ergänzung | **`eventId` ist eine UUID Version 5 über Tabelle, Datensatz, Spalte, Empfänger und Episode. Episoden werden an den Erwähnungszeilen gezählt.** | Doppelte Nachrichten verhindert so die Tabelle selbst (Konzept §2). |
 | F14 | Ergänzung | **Eine Erwähnung braucht einen gespeicherten Datensatz.** | Ohne Datensatz gibt es kein Ziel für Link und Rechteprüfung. |
 | F15 | Ergänzung | **Wird eine Erwähnung vor der Zustellung zurückgenommen, entfällt die Zustellung (`skipped`).** | Das ist das „Löschen der Erwähnung“ aus Konzept §6, auf die Tabelle übertragen. |
 | F16 | Ergänzung | **Ob geteilt werden darf, entscheidet sich beim Anmelden mit den Rechten des Auslösers (`denied`).** | Die Zustellung läuft später als SYSTEM und darf alles. |
 | F17 | Ergänzung | **Namensvettern weist auch das Plug-in ab (`NAME_CONFLICT`).** | Die Regel aus Konzept §6 soll nicht nur im Control gelten. |
-| F18 | Ergänzung | **Normalisierung für den Hash wie im Klartext-Kern:** Zeilenenden zu `LF`, einzelne Surrogate zu U+FFFD, dann NFC. Leerraum am Textende bleibt. | Konzept §6 verlangt einen Hash über normalisierten Text, nennt aber die Regeln nicht. Der Klartext-Kern legt sie samt Prüfwerten fest (`testvectors/plain-text-hash.json`). Der Vertrag übernimmt sie, damit Control und Plug-in dieselbe Quelle haben. |
+| F18 | Ergänzung | **Normalisierung für den Hash wie im Klartext-Kern, ohne NFC:** Zeilenenden zu `LF`, einzelne Surrogate zu U+FFFD. Leerraum am Textende bleibt. | Konzept §6 verlangt einen Hash über normalisierten Text, nennt aber die Regeln nicht. Der Klartext-Kern legt sie samt Prüfwerten fest (`testvectors/plain-text-hash.json`). Der Vertrag übernimmt sie, damit Control und Plug-in dieselbe Quelle haben. NFC entfällt: Das Plug-in läuft auf .NET Framework, dort normalisiert Windows und kann vom Browser abweichen oder scheitern. Der Preis: Zusammengesetzte und zerlegte Zeichen sind verschiedene Texte. |
 | F19 | Ergänzung | **Neue Datensätze: Ohne `draft.bind` wird ein Entwurf nur zugeordnet, wenn genau einer passt und sein Bearbeiter den Datensatz eben angelegt hat.** | Das ist „eindeutig zugeordnet“ aus Konzept §2. Bei mehreren Treffern bleibt es beim Klartext. |
 | F20 | Ergänzung | **Verweise auf Tabelle, Datensatz, Spalte und Benutzer sind Text, keine Beziehungen.** | In den Host-Tabellen entsteht nichts, und die Deinstallation hängt an keiner Beziehung. |
 | F21 | Lücke | **Eine veraltete Fassung (`stale`) erhält nur, wer schreiben darf. Ein geleerter Klartext leert auch die Fassung.** Konzept §2 überträgt Änderungen von außen für jeden Betrachter ins Markdown. | Die veraltete Fassung kann Text enthalten, der inzwischen aus dem Feld entfernt wurde. Wer heute nur lesen darf, hat kein Recht auf frühere Inhalte. Der Preis: Nur-Leser sehen nach einer Änderung von außen den Klartext ohne Formatierung, bis jemand mit Schreibrecht den Datensatz öffnet. |
@@ -1400,14 +1524,27 @@ Leerzeichen und Zeilenenden am Ende des Texts gehören zum Text und bleiben. Ein
 | F31 | Ergänzung | **Löschschutz und Sperre gegen Wiederherstellen.** | Eine fremde Rolle mit breitem Löschrecht könnte sonst Dienstzeilen entfernen. Wiederhergestellte Zeilen brächten gelöschte Inhalte und alte Schlüssel zurück. |
 | F32 | Ergänzung | **Bis M2 und M3 beantwortet das Plug-in `mention.*` und `image.*` mit `NOT_AVAILABLE`.** | Der Vertrag beschreibt alle Anfragearten, M1 liefert sieben. Ein fester Code lässt das Control sauber reagieren. |
 | F33 | Ergänzung | **Der Wächter nimmt Anfragen nur vom Benutzer selbst an. Eigene Schreibvorgänge erkennt das Plug-in an SYSTEM-Identität und Markierung, nie an der Tiefe.** | Die Dokumentation von Microsoft untersagt, die Tiefe dafür auszuwerten. Ein Aufruf im Namen eines anderen würde dessen Rechte leihen. Schutzziel sind Rolleninhaber, nicht Administratoren und Anpasser (§6.4). |
+| F34 | Ergänzung | **Überwachung, externer Suchindex und Änderungsnachverfolgung sind aus und lassen sich in der Zielumgebung nicht einschalten.** | Die Zeilen enthalten Kopien von Geschäftstext. Ein Audit-Protokoll, ein Suchindex oder ein Abgleich wäre eine weitere Kopie mit eigenen Leserechten. Der Preis: Die Plattform hält nicht fest, wer eine Zeile geändert hat. Für Einstellungen ist `ayonto_actoruserid` deshalb Pflicht (§5.1); er nennt den letzten, der gespeichert hat, keine Geschichte. |
+| F35 | Ergänzung | **Reine Formatierung berührt den Host-Datensatz nicht.** | Fett oder kursiv ändert den Klartext nicht, also speichert das Formular nichts. `modifiedon` und `modifiedby` bleiben, das Audit-Protokoll des Host-Datensatzes erhält keinen Eintrag, und Logik am Host-Datensatz (Plug-ins, Flows) läuft nicht an. Wer formatiert hat und wann, steht nur im Feldzustand (`ayonto_actoruserid`, `ayonto_savedon`), und nur für die letzte Fassung. |
+| F36 | Widerspruch | **Beendete Erwähnungen laufen in der Vorgabe nicht ab.** Konzept §4 lässt sie nach einer einstellbaren Frist entfernen. | Der Verlauf aller Erwähnungen ist eine harte Bedingung des Auftraggebers. Eine Frist bleibt je Spalte einstellbar (`mentions.retentionDays`). |
+| F37 | Ergänzung | **Eine Längengrenze für Markdown und Klartext, an einer Stelle (§9.1). Darüber gibt es kein Markdown (`oversize`).** | Der Parser braucht bei eigens gebauten Texten Zeit im Quadrat der Länge; dagegen hält nur eine Längengrenze. Den Wert hat der Klartext-Kern gemessen. Ein Feld über der Grenze bleibt als Klartext bearbeitbar. |
+| F38 | Ergänzung | **Tagesmenge je Benutzer und eine eigene Grenze für `ayonto_data` eines Entwurfs.** Dafür gibt es die Zeilenart Verbrauch. | Für `draft.save` genügt Schreibrecht an einem Datensatz, und Entwürfe gibt es je Datensatz. Ohne Tagesmenge könnte ein Rolleninhaber über viele Datensätze die Datenbank füllen. `ayonto_data` fasst 1048576 Zeichen, ein Verzeichnis braucht einen Bruchteil. |
+| F39 | Ergänzung | **Das Plug-in schreibt keine Inhalte in die Ablaufverfolgung.** | Einträge im Ablaufprotokoll überstehen das Zurückrollen, liegen rund einen Tag in einer eigenen Tabelle und sind für Administratoren und Anpasser lesbar. |
+| F40 | Ergänzung | **Das Control arbeitet nur in modellgesteuerten Apps mit Verbindung.** | `context.webAPI` gibt es in Canvas-Apps nicht, und sein Verhalten ohne Verbindung ist nicht beschrieben (§6). |
 
 ## 14. Offene Punkte
 
-1. **E-Mail mit Bezug auf die Erwähnungszeile (M2).** Dafür muss `ayonto_text` Aktivitäten zulassen. Das erzeugt Beziehungen, die in die Lösungsquelle gehören und aus einem echten Export stammen sollten. Fassung 1 enthält sie nicht.
+1. **E-Mail mit Bezug auf die Erwähnungszeile (M2).** Dafür muss `ayonto_text` Aktivitäten zulassen. Das erzeugt Beziehungen, die in die Lösungsquelle gehören und aus einem echten Export stammen sollten. Fassung 1 enthält sie nicht. Die Eigenschaft lässt sich nicht zurücknehmen: Einmal eingeschaltet, bleibt die Tabelle für Aktivitäten offen. Offen ist auch, was mit E-Mails geschieht, die auf eine Erwähnungszeile zeigen, wenn die Tabelle entfernt wird.
 2. **Auslöser der Zustellung (M2).** Ein asynchroner Schritt auf Create würde für jede Anfragezeile einen Systemauftrag erzeugen. Empfehlung: Schritt auf Update, gefiltert auf die Kanalstatus-Spalten.
-3. **Abstimmung mit dem Klartext-Kern.** Die Hash-Regeln sind übernommen (§11). Offen sind zwei Punkte. Verändert Dataverse oder das Formular beim Speichern Leerraum am Textende, passt der Hash danach nicht mehr; das zeigt nur eine Umgebung (Prüfliste). Und das Schema `ayonto-image:` müssen die URL-Prüfung und der Editor zulassen.
+3. **Abstimmung mit dem Klartext-Kern.** Hash-Regeln, Längengrenze und Regelversion sind übernommen (§11). Offen sind zwei Punkte. Verändert Dataverse oder das Formular beim Speichern Leerraum am Textende oder die Unicode-Form, passt danach kein Entwurf mehr; das zeigt nur eine Umgebung (Prüfliste). Und die URL-Prüfung und der Editor müssen genau diese Form zulassen: `ayonto-image:` und danach die Bild-Id, 64 Hex-Zeichen, klein geschrieben (§3). Nichts sonst.
 4. **Verwaltungsseite (M3).** Vorgesehene weitere Anfragearten: `settings.list`, `settings.remove`, `mention.history`, `shares.revoke`. `cleanup.run` erhält in M3 weitere Abschnitte (§8.1). Sie sind noch nicht Teil des Vertrags.
 5. **Bulk-Delete-Job.** Kein Teil der Lösung (F10). Ob zusätzlich einer eingerichtet wird, entscheidet der Auftraggeber. Der Vertrag ist darauf vorbereitet (§8).
 6. **Geschützte Spalten.** Spalten mit Spaltensicherheit oder Maskierung sind in Fassung 1 ausgeschlossen (F27). Eine spätere Fassung kann sie zulassen, wenn sich das Schreibrecht auf die Spalte ohne Nachbau der Spaltensicherheit prüfen lässt.
 7. **Namen im Plug-in-Paket.** Assembly- und Typnamen der Schritte aus §6.2 legt das Plug-in-Paket fest. Sie kommen danach in `contract.json`, damit der Paketprüfer sie im Paket verlangen kann.
 8. **Nur in einer Zielumgebung prüfbar:** siehe [`ZIELUMGEBUNG-PRUEFLISTE.md`](ZIELUMGEBUNG-PRUEFLISTE.md).
+9. **Schlüssel der Erwähnung (M2).** `m|{eventId}` bietet keinen Zugriffsweg nach Feld: Die offenen Episoden eines Felds findet nur eine Suche ohne Index. Vorschlag: `m|{table}|{recordId}|{field}|{recipientUserId}|{episode}`, höchstens 344 Zeichen. `eventId` bleibt als Spalte.
+10. **Episodennummer nach Ablauf (M2).** Mit eingestellter Aufbewahrungsfrist verschwinden alte Erwähnungszeilen und mit ihnen die höchste vergebene Nummer. Eine neue Episode bekäme dann eine alte `eventId`. Vorschlag: Der Feldzustand führt je Person die höchste vergebene Nummer.
+11. **`mention.list` (M2)** liefert jedem, der den Datensatz lesen kann, Empfänger, Auslöser und Kanalstatus. Zu entscheiden: Dem Control genügt die Id des Empfängers.
+12. **Verlauf der Erwähnungen (M3).** Die Zeilen bleiben (F36), sichtbar wird der Verlauf aber erst mit `mention.history`. Bis dahin liest ihn nur, wer die Tabelle direkt lesen darf.
+13. **Zustellung (M2).** Der Kontext eines asynchronen Schritts liegt als Systemauftrag in der Umgebung; er darf keinen Inhalt tragen. SYSTEM hat kein Postfach, die E-Mail braucht einen Absender. Für In-App-Benachrichtigungen sind die nötigen Rechte und die größte Lebensdauer nicht dokumentiert; die Einstellung erlaubt bis 90 Tage.
+14. **Bilder (M3).** `draft.save` muss den Ablauf der Bilder verlängern, auf die sein Markdown verweist; sonst läuft ein Bild ab, während sein Entwurf lebt. Und ein Bild, auf das keine gültige Fassung mehr verweist, bleibt noch 24 h für jeden lesbar, der den Datensatz lesen kann.

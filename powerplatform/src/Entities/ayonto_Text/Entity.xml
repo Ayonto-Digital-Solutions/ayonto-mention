@@ -152,6 +152,14 @@
                   <Description description="State of the clean-up. There is one such row." languagecode="1033" />
                 </Descriptions>
               </option>
+              <option value="141440008" ExternalValue="">
+                <labels>
+                  <label description="Usage" languagecode="1033" />
+                </labels>
+                <Descriptions>
+                  <Description description="Bytes one user stored on one day. Counts against the daily limit." languagecode="1033" />
+                </Descriptions>
+              </option>
             </options>
           </optionset>
           <displaynames>
@@ -977,7 +985,7 @@
             <displayname description="Size" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Size of the image file in bytes." languagecode="1033" />
+            <Description description="Size in bytes: of the image file in an image row, of Markdown and data in a draft, of what a user stored on one day in a usage row." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_ExpiresOn">

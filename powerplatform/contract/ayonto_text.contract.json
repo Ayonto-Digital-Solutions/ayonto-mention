@@ -227,7 +227,7 @@
       "type": "int",
       "required": false,
       "displayName": "Size",
-      "description": "Size of the image file in bytes.",
+      "description": "Size in bytes: of the image file in an image row, of Markdown and data in a draft, of what a user stored on one day in a usage row.",
       "minValue": 0,
       "maxValue": 2147483647
     },
@@ -371,6 +371,12 @@
         "name": "maintenance",
         "label": "Maintenance",
         "description": "State of the clean-up. There is one such row."
+      },
+      {
+        "value": 141440008,
+        "name": "usage",
+        "label": "Usage",
+        "description": "Bytes one user stored on one day. Counts against the daily limit."
       }
     ],
     "ayonto_requestkind": [
@@ -605,6 +611,7 @@
         "ayonto_sequence",
         "ayonto_rulesversion",
         "ayonto_data",
+        "ayonto_size",
         "ayonto_savedon",
         "ayonto_expireson"
       ],
@@ -707,6 +714,21 @@
       ],
       "optional": [],
       "expiry": "never"
+    },
+    {
+      "name": "usage",
+      "owner": "system",
+      "keyFormats": [
+        "u|{userId}|{day}"
+      ],
+      "required": [
+        "ayonto_actoruserid",
+        "ayonto_size",
+        "ayonto_savedon",
+        "ayonto_expireson"
+      ],
+      "optional": [],
+      "expiry": "usageRowTtlHours"
     }
   ],
   "requestRow": {
@@ -854,6 +876,10 @@
       "description": "The Markdown is not longer than markdownMaxLength."
     },
     {
+      "name": "plainLengthAllowed",
+      "description": "The plain text in the host column is not longer than markdownMaxLength."
+    },
+    {
       "name": "directoryUnambiguous",
       "description": "The directory does not name two different people with the same name."
     },
@@ -864,6 +890,10 @@
     {
       "name": "draftsWithinLimit",
       "description": "The draft exists already, or the caller has fewer than unboundDraftsPerUser drafts for unsaved records."
+    },
+    {
+      "name": "dailyBytesWithinLimit",
+      "description": "With this request the caller stays within dailyBytesPerUser for the day."
     },
     {
       "name": "draftExists",
@@ -991,6 +1021,14 @@
           "f"
         ],
         "action": "empty",
+        "availableFrom": "M1"
+      },
+      {
+        "name": "usage",
+        "keyPrefixes": [
+          "u"
+        ],
+        "action": "delete",
         "availableFrom": "M1"
       }
     ]
@@ -1177,6 +1215,11 @@
           "when": "draftId",
           "test": "draftsWithinLimit",
           "rejection": "LIMIT_DRAFTS"
+        },
+        {
+          "when": "always",
+          "test": "dailyBytesWithinLimit",
+          "rejection": "LIMIT_DAILY_BYTES"
         }
       ],
       "outputColumns": [],
@@ -1194,7 +1237,8 @@
         "MARKDOWN_TOO_LONG",
         "NAME_CONFLICT",
         "DRAFT_OUTDATED",
-        "LIMIT_DRAFTS"
+        "LIMIT_DRAFTS",
+        "LIMIT_DAILY_BYTES"
       ]
     },
     {
@@ -1239,6 +1283,11 @@
         },
         {
           "when": "always",
+          "test": "plainLengthAllowed",
+          "rejection": "MARKDOWN_TOO_LONG"
+        },
+        {
+          "when": "always",
           "test": "draftExists",
           "rejection": "DRAFT_NOT_FOUND"
         },
@@ -1266,6 +1315,7 @@
         "COLUMN_NOT_ENABLED",
         "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE",
+        "MARKDOWN_TOO_LONG",
         "DRAFT_NOT_FOUND",
         "HASH_MISMATCH",
         "COMMIT_DENIED",
@@ -1575,6 +1625,11 @@
           "when": "draftId",
           "test": "draftImagesWithinLimit",
           "rejection": "LIMIT_DRAFT_IMAGES"
+        },
+        {
+          "when": "always",
+          "test": "dailyBytesWithinLimit",
+          "rejection": "LIMIT_DAILY_BYTES"
         }
       ],
       "outputColumns": [],
@@ -1596,7 +1651,8 @@
         "IMAGE_TYPE_NOT_ALLOWED",
         "IMAGE_TOO_LARGE",
         "LIMIT_IMAGES",
-        "LIMIT_DRAFT_IMAGES"
+        "LIMIT_DRAFT_IMAGES",
+        "LIMIT_DAILY_BYTES"
       ]
     },
     {
@@ -1814,7 +1870,7 @@
       },
       {
         "code": "MARKDOWN_TOO_LONG",
-        "description": "The Markdown is longer than allowed."
+        "description": "The Markdown, or the plain text in the host column, is longer than allowed."
       },
       {
         "code": "NAME_CONFLICT",
@@ -1827,6 +1883,10 @@
       {
         "code": "LIMIT_DRAFTS",
         "description": "The caller has too many drafts for records that are not saved yet."
+      },
+      {
+        "code": "LIMIT_DAILY_BYTES",
+        "description": "The caller stored as much today as one user may store in a day."
       },
       {
         "code": "DRAFT_NOT_FOUND",
@@ -1953,9 +2013,9 @@
   "limits": [
     {
       "name": "markdownMaxLength",
-      "value": 1048576,
+      "value": 10000,
       "unit": "characters",
-      "description": "Longest Markdown of one field, counted in UTF-16 code units."
+      "description": "Longest Markdown and longest plain text of one field, counted in UTF-16 code units. The plain text core decides the value (MAX_TEXT_LENGTH)."
     },
     {
       "name": "jsonMaxLength",
@@ -1964,10 +2024,16 @@
       "description": "Longest JSON in ayonto_data or ayonto_result."
     },
     {
+      "name": "draftDataMaxLength",
+      "value": 65536,
+      "unit": "characters",
+      "description": "Longest ayonto_data of a draft.save request."
+    },
+    {
       "name": "imageMaxBytes",
-      "value": 786432,
+      "value": 737280,
       "unit": "bytes",
-      "description": "Largest image file. Its base64 form fills the content column completely."
+      "description": "Largest image file. Its base64 form leaves 65536 characters of the content column free."
     },
     {
       "name": "keyMaxLength",
@@ -2004,6 +2070,18 @@
       "value": 40,
       "unit": "rows",
       "description": "Most images one user may have for records that are not saved yet."
+    },
+    {
+      "name": "dailyBytesPerUser",
+      "value": 67108864,
+      "unit": "bytes",
+      "description": "Most bytes one user may store in one day with draft.save and image.upload together."
+    },
+    {
+      "name": "usageRowTtlHours",
+      "value": 48,
+      "unit": "hours",
+      "description": "Lifetime of a usage row, counted from the start of its day."
     },
     {
       "name": "requestTtlMinutes",
@@ -2248,10 +2326,10 @@
     {
       "path": "mentions.retentionDays",
       "type": "integer",
-      "default": 90,
-      "min": 1,
+      "default": 0,
+      "min": 0,
       "max": 3650,
-      "description": "Days a finished mention is kept."
+      "description": "Days a finished mention is kept. 0: it is kept for good."
     },
     {
       "path": "images.enabled",
@@ -2264,9 +2342,9 @@
     {
       "path": "images.maxBytes",
       "type": "integer",
-      "default": 786432,
+      "default": 737280,
       "min": 1024,
-      "max": 786432,
+      "max": 737280,
       "description": "Largest image file in bytes."
     },
     {
@@ -2328,13 +2406,17 @@
       }
     ]
   },
+  "plainText": {
+    "rules": "testvectors/plain-text.md",
+    "rulesVersion": 1,
+    "maxLength": "markdownMaxLength"
+  },
   "plainHash": {
     "algorithm": "sha256",
     "encoding": "utf-8",
     "normalisation": [
       "line-endings-to-lf",
-      "lone-surrogate-to-replacement-character",
-      "unicode-nfc"
+      "lone-surrogate-to-replacement-character"
     ],
     "source": "testvectors/plain-text-hash.json",
     "vectors": [
@@ -2367,6 +2449,13 @@
         "hash": "e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554"
       },
       {
+        "name": "line-ends-mixed",
+        "note": "A lone CR next to a CR LF pair is two line ends, not one.",
+        "text": "a\r\r\nb\n\rc",
+        "normalised": "a\n\nb\n\nc",
+        "hash": "12f8580f598888bc1579dc0ea62275fcf70ffdbefcab8df6b5df8a5bf5c4bb82"
+      },
+      {
         "name": "umlauts-composed",
         "note": "Composed umlauts.",
         "text": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
@@ -2375,10 +2464,24 @@
       },
       {
         "name": "umlauts-decomposed",
-        "note": "Decomposed umlauts give the same hash.",
+        "note": "Decomposed umlauts are another text with another hash: the form is not changed.",
         "text": "Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel",
-        "normalised": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
-        "hash": "32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5"
+        "normalised": "Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel",
+        "hash": "62503820ec1be109cef60a00575f38f70a2172eae9e746ecdf83228cfe81b853"
+      },
+      {
+        "name": "combining-order",
+        "note": "Combining marks stay in the order they were written in.",
+        "text": "q\u0307\u0323",
+        "normalised": "q\u0307\u0323",
+        "hash": "b210e4a98f0196bd426129be8042a79ca1705ec5776124be4f8c213c1d707fa6"
+      },
+      {
+        "name": "hangul",
+        "note": "Decomposed Hangul stays decomposed.",
+        "text": "\u1112\u1161\u11ab",
+        "normalised": "\u1112\u1161\u11ab",
+        "hash": "006307c2c57247d4f38bbaadbc95e5be2e132365a61452e36ae912f79abfaa96"
       },
       {
         "name": "trailing-blanks",
@@ -2397,6 +2500,13 @@
         ],
         "normalised": "a\ufffdz",
         "hash": "e8fff752ac049add9f1a7b5b5265741e2b8272d42eca393d65097e5bff0b64e4"
+      },
+      {
+        "name": "noncharacter-ffff",
+        "note": "U+FFFF is hashed as it stands. The hash does not judge.",
+        "text": "a\uffffb",
+        "normalised": "a\uffffb",
+        "hash": "46ffba3ea87983b1b8f44479d275dfd9612040248490ec3612c3d31cbd2631b6"
       }
     ]
   }

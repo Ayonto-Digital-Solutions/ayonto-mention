@@ -27,7 +27,6 @@ import hashlib
 import json
 import os
 import re
-import unicodedata
 import unittest
 import uuid
 from pathlib import Path
@@ -43,10 +42,18 @@ SHARED_HASH_VECTORS = Path(
     os.environ.get("PLAIN_TEXT_HASH_VECTORS", ROOT / "testvectors" / "plain-text-hash.json")
 )
 
-#: The three steps before hashing, in their order. Stated here as well as in the
+#: The two steps before hashing, in their order. Stated here as well as in the
 #: contract: they are the plain text core's to decide, and a contract that
-#: listed other steps would be describing a hash nobody computes.
-HASH_NORMALISATION = ["line-endings-to-lf", "lone-surrogate-to-replacement-character", "unicode-nfc"]
+#: listed other steps would be describing a hash nobody computes. There is no
+#: Unicode normal form among them: the plug-in runs on .NET Framework, where
+#: Windows does the normalising and may differ from a browser or fail.
+HASH_NORMALISATION = ["line-endings-to-lf", "lone-surrogate-to-replacement-character"]
+
+#: What the plain text core decides and the contract takes over
+#: (`MAX_TEXT_LENGTH`, `PLAIN_TEXT_RULES_VERSION`). Stated, not derived: the
+#: core is TypeScript, and no test here can read it.
+PLAIN_TEXT_MAX_LENGTH = 10000
+PLAIN_TEXT_RULES_VERSION = 1
 
 OPTION_BASE = 141440000
 #: What Dataverse allows, not what the contract happens to use.
@@ -70,6 +77,19 @@ PLACEHOLDER_COLUMNS = {
     "eventId": "ayonto_eventid",
 }
 UUID_LENGTH = 36
+#: Parts of a key that are no column of their own, with their length.
+#: `requestId` only lives in the key, `day` is a UTC day written as yyyymmdd.
+FIXED_PLACEHOLDERS = {"requestId": UUID_LENGTH, "day": 8}
+
+#: An entry of a directory at its longest: the name the document allows, a
+#: user id and the JSON around them.
+DIRECTORY_NAME_LENGTH = 200
+LONGEST_DIRECTORY_ENTRY = len('{"name":"","userId":""},') + DIRECTORY_NAME_LENGTH + UUID_LENGTH
+#: What an image at its largest has to leave free in the content column, for a
+#: prefix or line breaks a client sends along.
+IMAGE_COLUMN_RESERVE = 65536
+#: The requests that add to what a user stores, and so count against the day.
+COUNTED_REQUEST_KINDS = ["draft.save", "image.upload"]
 
 # How the document words what the JSON encodes.
 TYPE_WORDS = {
@@ -122,6 +142,10 @@ LIMITS_IN_PROSE = (
     ("cleanupCallsInARow", "höchstens {} Aufrufe", "how many clean-up calls a control sends in a row"),
     ("staleVersionDays", "älter als {} Tage", "how long a stale version is kept"),
     ("metadataCacheMinutes", "höchstens {} Minuten", "how long metadata is cached"),
+    ("markdownMaxLength", "{} UTF-16-Einheiten", "the length limit"),
+    ("draftDataMaxLength", "höchstens {} Zeichen lang", "the longest data of a draft"),
+    ("dailyBytesPerUser", "höchstens {} Bytes je Benutzer und Tag", "how much one user may store in a day"),
+    ("imageMaxBytes", "je Bild sind {} Bytes", "the largest image"),
 )
 
 #: The requests whose result is worked out when the row is retrieved and never
@@ -146,8 +170,8 @@ def normalise_plain_text(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     # A surrogate without its partner becomes U+FFFD. Written through UTF-16,
     # which is where a surrogate means something.
-    text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
-    return unicodedata.normalize("NFC", text)
+    # Nothing else: the Unicode form stays as it was written.
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
 def plain_hash(text: str) -> str:
@@ -180,7 +204,7 @@ def longest_key(contract: dict) -> int:
             length = len(re.sub(r"\{[^}]*\}", "", key_format))
             for placeholder in re.findall(r"\{([^}]*)\}", key_format):
                 column = PLACEHOLDER_COLUMNS.get(placeholder)
-                length += lengths.get(column, 0) if column else UUID_LENGTH
+                length += lengths.get(column, 0) if column else FIXED_PLACEHOLDERS.get(placeholder, 0)
             longest = max(longest, length)
     return longest
 
@@ -297,7 +321,7 @@ def internal_problems(contract: dict) -> list[str]:
             if set(literal) - alphabet:
                 say(f"row kind {name}: key format {key_format} uses characters outside the key alphabet")
             for placeholder in re.findall(r"\{([^}]*)\}", key_format):
-                if placeholder != "requestId" and placeholder not in PLACEHOLDER_COLUMNS:
+                if placeholder not in FIXED_PLACEHOLDERS and placeholder not in PLACEHOLDER_COLUMNS:
                     say(f"row kind {name}: key format {key_format} has the unknown part {placeholder}")
             prefixes.append(key_format.split("|", 1)[0])
         expiry = kind["expiry"]
@@ -491,7 +515,7 @@ def internal_problems(contract: dict) -> list[str]:
     for prefix in duplicates(swept):
         say(f"clean-up: keys that start with {prefix}| are swept by two phases")
     for kind in contract["rowKinds"]:
-        if kind["name"] in ("request", "draft"):
+        if kind["name"] in ("request", "draft", "usage"):
             for key_format in kind["keyFormats"]:
                 if key_format.split("|", 1)[0] not in swept:
                     say(f"clean-up: nothing sweeps the keys {key_format}, so dead rows of kind {kind['name']} stay for ever")
@@ -532,19 +556,13 @@ def internal_problems(contract: dict) -> list[str]:
     for name, value in limits.items():
         if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
             say(f"limit {name} is not a positive whole number")
-    expected = {
-        "markdownMaxLength": columns.get("ayonto_markdown", {}).get("maxLength"),
-        "keyMaxLength": key_column.get("maxLength"),
-    }
+    expected = {"keyMaxLength": key_column.get("maxLength")}
     for name, value in expected.items():
         if limits.get(name) != value:
             say(f"limit {name} is {limits.get(name)}, but the column holds {value}")
     for column in ("ayonto_data", "ayonto_result"):
         if columns.get(column, {}).get("maxLength") != limits.get("jsonMaxLength"):
             say(f"limit jsonMaxLength does not match the length of {column}")
-    image_bytes = limits.get("imageMaxBytes", 0)
-    if -(-image_bytes // 3) * 4 > columns.get("ayonto_content", {}).get("maxLength", 0):
-        say("an image of imageMaxBytes does not fit ayonto_content as base64")
 
     # Settings.
     for path in duplicates([setting["path"] for setting in contract["settings"]]):
@@ -566,6 +584,60 @@ def internal_problems(contract: dict) -> list[str]:
     for path, limit in (("images.allowedHosts", "allowedHostsMaxEntries"), ("templates", "templatesMaxEntries")):
         if by_path.get(path, {}).get("max") != limits.get(limit):
             say(f"setting {path} and limit {limit} disagree")
+
+    # Length, exhaustion and history.
+    plain_text = contract["plainText"]
+    if plain_text.get("maxLength") != "markdownMaxLength" or "markdownMaxLength" not in limits:
+        say("the plain text rules do not name markdownMaxLength as their length limit")
+    if limits.get("markdownMaxLength", 0) > columns.get("ayonto_markdown", {}).get("maxLength", 0):
+        say("limit markdownMaxLength is more than ayonto_markdown holds")
+    rules_version = plain_text.get("rulesVersion")
+    if not isinstance(rules_version, int) or isinstance(rules_version, bool) or rules_version < 1:
+        say("the plain text rules have no version")
+    for request in contract["requestKinds"]:
+        tests = [entry["test"] for entry in request["order"]]
+        if "hashMatches" in tests and "plainLengthAllowed" not in tests[: tests.index("hashMatches")]:
+            say(f"request {request['name']}: adopts without asking first whether the plain text is within the length limit")
+        if any(item["column"] == "ayonto_markdown" for item in request["input"]) and "lengthAllowed" not in tests:
+            say(f"request {request['name']}: takes Markdown without checking its length")
+    if limits.get("draftDataMaxLength", 0) > limits.get("jsonMaxLength", 0):
+        say("limit draftDataMaxLength is more than ayonto_data holds")
+    full_directory = limits.get("directoryMaxEntries", 0) * LONGEST_DIRECTORY_ENTRY + len('{"directory":[]}')
+    if full_directory > limits.get("draftDataMaxLength", 0):
+        say(f"a full directory has {full_directory} characters and does not fit draftDataMaxLength")
+    free = columns.get("ayonto_content", {}).get("maxLength", 0) - -(-limits.get("imageMaxBytes", 0) // 3) * 4
+    if free < 0:
+        say("an image of imageMaxBytes does not fit ayonto_content as base64")
+    elif free < IMAGE_COLUMN_RESERVE:
+        say(f"an image of imageMaxBytes leaves only {free} characters of ayonto_content free")
+    usage = next((kind for kind in contract["rowKinds"] if kind["name"] == "usage"), None)
+    if usage is None or "dailyBytesPerUser" not in limits:
+        say("nothing counts what a user stores in a day")
+    else:
+        for column in ("ayonto_actoruserid", "ayonto_size", "ayonto_expireson"):
+            if column not in usage["required"]:
+                say(f"row kind usage: {column} is not required, so the row could not be counted or swept")
+        if not all("{userId}" in key_format and "{day}" in key_format for key_format in usage["keyFormats"]):
+            say("row kind usage: the key does not name the user and the day")
+    counted = [
+        request["name"]
+        for request in contract["requestKinds"]
+        if any(entry["test"] == "dailyBytesWithinLimit" for entry in request["order"])
+    ]
+    if counted != COUNTED_REQUEST_KINDS:
+        say(f"the daily amount is counted for {counted}, not for {COUNTED_REQUEST_KINDS}")
+    for request in contract["requestKinds"]:
+        if request["name"] in counted and request["order"][-1]["test"] != "dailyBytesWithinLimit":
+            say(f"request {request['name']}: the daily amount is not the last thing checked, so a rejected request would count")
+    draft = next((kind for kind in contract["rowKinds"] if kind["name"] == "draft"), {})
+    if "ayonto_size" not in draft.get("required", []):
+        say("row kind draft: without ayonto_size nobody knows what a replaced draft adds")
+    stored_settings = next((kind for kind in contract["rowKinds"] if kind["name"] == "settings"), {})
+    if "ayonto_actoruserid" not in stored_settings.get("required", []):
+        say("row kind settings: nobody records who saved them, and the table is not audited")
+    retention = by_path.get("mentions.retentionDays", {})
+    if (retention.get("default"), retention.get("min")) != (0, 0):
+        say("setting mentions.retentionDays: finished mentions have to be kept unless a period is set")
 
     # Published check values.
     identity = contract["eventId"]
@@ -872,11 +944,54 @@ class TheContractIsConsistent(unittest.TestCase):
     def test_the_contract_points_at_its_document(self) -> None:
         self.assertEqual(ROOT / load_contract()["document"], ROOT / "docs" / "v2-data-contract.de.md")
 
-    def test_an_image_of_the_largest_size_fills_the_content_column_exactly(self) -> None:
+    def test_an_image_of_the_largest_size_leaves_room_in_the_content_column(self) -> None:
         contract = load_contract()
         limits = {limit["name"]: limit["value"] for limit in contract["limits"]}
         content = next(c for c in contract["columns"] if c["logicalName"] == "ayonto_content")
-        self.assertEqual(limits["imageMaxBytes"] * 4 // 3, content["maxLength"])
+        self.assertEqual(0, limits["imageMaxBytes"] % 3, "a size that is no multiple of three is padded in base64")
+        self.assertEqual(IMAGE_COLUMN_RESERVE, content["maxLength"] - limits["imageMaxBytes"] * 4 // 3)
+
+    def test_length_and_rules_version_are_the_plain_text_cores(self) -> None:
+        contract = load_contract()
+        limits = {limit["name"]: limit["value"] for limit in contract["limits"]}
+        self.assertEqual(PLAIN_TEXT_MAX_LENGTH, limits["markdownMaxLength"])
+        self.assertEqual(PLAIN_TEXT_RULES_VERSION, contract["plainText"]["rulesVersion"])
+        self.assertEqual("markdownMaxLength", contract["plainText"]["maxLength"])
+        # The limit is told to the control, which reads nothing beyond it.
+        self.assertIn("limits", next(r for r in contract["requestKinds"] if r["name"] == "settings.read")["result"])
+
+    def test_nothing_is_adopted_above_the_length_limit(self) -> None:
+        contract = load_contract()
+        orders = {r["name"]: r["order"] for r in contract["requestKinds"]}
+        too_long = {
+            name: [entry["test"] for entry in order if entry["rejection"] == "MARKDOWN_TOO_LONG"]
+            for name, order in orders.items()
+        }
+        self.assertEqual(
+            {"draft.save": ["lengthAllowed"], "draft.commit": ["plainLengthAllowed"]},
+            {name: tests for name, tests in too_long.items() if tests},
+        )
+        commit = [entry["test"] for entry in orders["draft.commit"]]
+        self.assertEqual(commit.index("L") + 1, commit.index("plainLengthAllowed"))
+
+    def test_the_history_of_mentions_is_kept_by_default(self) -> None:
+        contract = load_contract()
+        retention = next(s for s in contract["settings"] if s["path"] == "mentions.retentionDays")
+        self.assertEqual((0, 0), (retention["default"], retention["min"]))
+        mention = next(kind for kind in contract["rowKinds"] if kind["name"] == "mention")
+        self.assertEqual("retentionDays", mention["expiry"])
+        swept = [prefix for phase in contract["cleanup"]["phases"] for prefix in phase["keyPrefixes"]]
+        self.assertNotIn("m", swept)
+
+    def test_what_a_user_stores_in_a_day_is_counted(self) -> None:
+        contract = load_contract()
+        usage = next(kind for kind in contract["rowKinds"] if kind["name"] == "usage")
+        self.assertEqual(("system", ["u|{userId}|{day}"]), (usage["owner"], usage["keyFormats"]))
+        self.assertEqual("usageRowTtlHours", usage["expiry"])
+        self.assertEqual(
+            COUNTED_REQUEST_KINDS,
+            [r["name"] for r in contract["requestKinds"] if "LIMIT_DAILY_BYTES" in r["rejections"]],
+        )
 
     def test_no_key_can_be_mistaken_for_one_of_another_row_kind(self) -> None:
         prefixes = [f.split("|", 1)[0] for kind in load_contract()["rowKinds"] for f in kind["keyFormats"]]
@@ -963,11 +1078,24 @@ class TheHashIsThePlainTextCores(unittest.TestCase):
             "empty",
             "line-ends-crlf",
             "line-ends-cr",
+            "line-ends-mixed",
+            "umlauts-composed",
             "umlauts-decomposed",
+            "combining-order",
+            "hangul",
             "trailing-blanks",
             "lone-high-surrogate",
+            "noncharacter-ffff",
         ):
             self.assertIn(needed, names)
+
+    def test_the_unicode_form_is_not_changed(self) -> None:
+        """Composed and decomposed are two texts. With NFC they would be one."""
+        self.assertNotEqual(plain_hash("\u00f6"), plain_hash("o\u0308"))
+        vectors = {vector["name"]: vector for vector in self.contract["plainHash"]["vectors"]}
+        self.assertNotEqual(vectors["umlauts-composed"]["hash"], vectors["umlauts-decomposed"]["hash"])
+        for name in ("umlauts-decomposed", "combining-order", "hangul"):
+            self.assertEqual(vectors[name]["text"], vectors[name]["normalised"], name)
 
     def test_blanks_at_the_end_are_part_of_the_text(self) -> None:
         self.assertNotEqual(plain_hash("a"), plain_hash("a "))
@@ -1140,6 +1268,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "cleanupCallsInARow",
                 "staleVersionDays",
                 "metadataCacheMinutes",
+                "markdownMaxLength",
+                "draftDataMaxLength",
+                "dailyBytesPerUser",
+                "imageMaxBytes",
             ],
             [name for name, _, _ in LIMITS_IN_PROSE],
         )
@@ -1255,6 +1387,78 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
     def test_an_image_limit_the_column_cannot_hold(self) -> None:
         next(limit for limit in self.broken["limits"] if limit["name"] == "imageMaxBytes")["value"] = 1000000
         self.assertReported(internal_problems(self.broken), "does not fit ayonto_content")
+
+    def test_a_hash_that_normalises_the_unicode_form_again(self) -> None:
+        self.broken["plainHash"]["normalisation"].append("unicode-nfc")
+        self.assertReported(internal_problems(self.broken), "other steps than the plain text core's")
+        self.broken = copy.deepcopy(self.contract)
+        vectors = {vector["name"]: vector for vector in self.broken["plainHash"]["vectors"]}
+        vectors["umlauts-decomposed"]["hash"] = vectors["umlauts-composed"]["hash"]
+        self.assertReported(internal_problems(self.broken), "'umlauts-decomposed': the hash is wrong")
+
+    def test_every_slip_in_length_exhaustion_and_history(self) -> None:
+        """One broken contract per rule that came with the length limit, the daily amount and the history."""
+
+        def limit(contract: dict, name: str) -> dict:
+            return next(item for item in contract["limits"] if item["name"] == name)
+
+        def kind(contract: dict, name: str) -> dict:
+            return next(item for item in contract["rowKinds"] if item["name"] == name)
+
+        def order(contract: dict, name: str) -> list:
+            return next(r for r in contract["requestKinds"] if r["name"] == name)["order"]
+
+        def without(contract: dict, name: str, test: str) -> None:
+            order(contract, name)[:] = [entry for entry in order(contract, name) if entry["test"] != test]
+
+        def optional(contract: dict, name: str, column: str) -> None:
+            kind(contract, name)["required"].remove(column)
+            kind(contract, name)["optional"].append(column)
+
+        def setting(contract: dict, path: str) -> dict:
+            return next(item for item in contract["settings"] if item["path"] == path)
+
+        slips = {
+            "the plain text rules do not name markdownMaxLength": lambda c: c["plainText"].update(maxLength="jsonMaxLength"),
+            "limit markdownMaxLength is more than ayonto_markdown holds": lambda c: limit(c, "markdownMaxLength").update(
+                value=2000000
+            ),
+            "the plain text rules have no version": lambda c: c["plainText"].update(rulesVersion=0),
+            "draft.commit: adopts without asking first": lambda c: without(c, "draft.commit", "plainLengthAllowed"),
+            "draft.save: takes Markdown without checking its length": lambda c: without(c, "draft.save", "lengthAllowed"),
+            "limit draftDataMaxLength is more than ayonto_data holds": lambda c: limit(c, "draftDataMaxLength").update(
+                value=2000000
+            ),
+            "a full directory has 52016 characters and does not fit draftDataMaxLength": lambda c: limit(
+                c, "draftDataMaxLength"
+            ).update(value=50000),
+            "an image of imageMaxBytes leaves only 0 characters": lambda c: limit(c, "imageMaxBytes").update(value=786432),
+            "nothing counts what a user stores in a day": lambda c: c["limits"].remove(limit(c, "dailyBytesPerUser")),
+            "row kind usage: ayonto_size is not required": lambda c: optional(c, "usage", "ayonto_size"),
+            "row kind usage: the key does not name the user and the day": lambda c: kind(c, "usage").update(
+                keyFormats=["u|{userId}"]
+            ),
+            "row kind usage: key format u|{userId}|{week} has the unknown part week": lambda c: kind(c, "usage").update(
+                keyFormats=["u|{userId}|{week}"]
+            ),
+            "the daily amount is counted for ['image.upload']": lambda c: without(c, "draft.save", "dailyBytesWithinLimit"),
+            "draft.save: the daily amount is not the last thing checked": lambda c: order(c, "draft.save").insert(
+                0, order(c, "draft.save").pop()
+            ),
+            "row kind draft: without ayonto_size": lambda c: optional(c, "draft", "ayonto_size"),
+            "row kind settings: nobody records who saved them": lambda c: optional(c, "settings", "ayonto_actoruserid"),
+            "setting mentions.retentionDays: finished mentions have to be kept": lambda c: setting(
+                c, "mentions.retentionDays"
+            ).update(default=90),
+            "nothing sweeps the keys u|{userId}|{day}": lambda c: c["cleanup"].update(
+                phases=[phase for phase in c["cleanup"]["phases"] if phase["name"] != "usage"]
+            ),
+        }
+        for words, slip in slips.items():
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
 
     def test_a_setting_with_another_default(self) -> None:
         next(s for s in self.broken["settings"] if s["path"] == "mentions.cooldownMinutes")["default"] = 5

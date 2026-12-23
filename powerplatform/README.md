@@ -82,8 +82,9 @@ the server cutover.
 ## The tool table `ayonto_text` (version 2.0)
 
 `ayonto_text` holds what version 2.0 keeps beside the host field: the Markdown
-version of a field, mentions, settings, images, and the short-lived request rows
-the control talks to the plug-in through. What it is, is decided in one place:
+version of a field, mentions, settings, images, a count of what each user stores
+in a day, and the short-lived request rows the control talks to the plug-in
+through. What it is, is decided in one place:
 
 - [`../docs/v2-data-contract.de.md`](../docs/v2-data-contract.de.md) — the contract,
   with the reasons;
@@ -125,6 +126,42 @@ users there.
 table, the roles and the key pack; it does not prove that Dataverse accepts them.
 What only an import can show is listed in
 [`../docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md).
+
+### Notes for administrators
+
+The contract calls this section "die Anleitung". It is what an administrator has
+to know before the table is used.
+
+- **Who reads everything.** System administrators, and every role of the
+  environment that has organisation-wide Read on `ayonto_text`, read all rows,
+  Markdown included. Dataverse offers no way around that. Give no other role
+  access to the table.
+- **Hierarchy security.** Where it is switched on, exclude `ayonto_text` from it.
+  Without the exclusion a manager sees the request rows of their reports: who
+  asked about which record and when, never content. A direct manager also gets
+  write access to those rows; the plug-in refuses every change that is not its
+  own.
+- **Deleted rows.** Where the environment keeps deleted rows, rows deleted from
+  this table lie in its recycle bin for as long as the environment is set to
+  keep them, up to 30 days. They count against storage, and system
+  administrators can look at them. This cannot be switched off for one table.
+  The plug-in refuses every restore.
+- **Removing text from outside.** A flow, an import or a bulk edit that removes
+  text from a host column does not remove the Markdown copy in `ayonto_text`. The
+  copy goes when somebody next reads the field through the control: an empty
+  column empties it at once, any other change marks it stale, and seven days
+  later it is dead and the next clean-up empties it. If nobody reads the field,
+  the copy stays. A deletion run that has to be sure sends `field.read` for every
+  record it changed and `cleanup.run` at the end (contract §8.1).
+- **Formatting leaves the host record alone.** Bold or italic does not change
+  the plain text, so the form saves nothing: no `modifiedon`, no audit entry on
+  the host record, no flow. Who formatted last is in the field state only.
+- **Plug-in trace log.** The plug-in writes no content into it. Whether the
+  environment keeps entries at all is its own setting.
+- **Before uninstalling.** Take back the shares that mentions have granted, take
+  the control off the forms and remove what was built on the table. What stays
+  behind after an uninstall, and what removes it, is listed in the contract
+  (§8.3).
 
 ## Three things the packer will not tell you
 
