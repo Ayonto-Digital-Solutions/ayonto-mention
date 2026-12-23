@@ -50,6 +50,7 @@ requests, and the files it reads are the pull request's.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import sys
@@ -223,9 +224,6 @@ class Table(NamedTuple):
     #: is not asserted. Asserted, a view also fetches these columns and the
     #: primary key and nothing else.
     view_columns: tuple[str, ...] | None = None
-    #: True where a script of this repository writes the table's `Entity.xml`.
-    #: Such a table's folder holds that one file and nothing beside it.
-    generated: bool = False
 
 
 #: The columns Dataverse gives every user-owned table. The primary key is not
@@ -290,16 +288,33 @@ REQUIRED_CASCADES = frozenset(ALLOWED_CASCADES) - {"CascadeArchive"}
 TWO_OPTIONS = ((1, "Yes"), (0, "No"))
 
 
+#: The one entry of a folder that is not the solution's and is passed over: what
+#: the file manager of macOS leaves behind. By its exact name, not by a pattern:
+#: a folder `.forms` beside a table is packed like any other.
+LEFT_BY_A_FILE_MANAGER = ".DS_Store"
+
 #: How a column type of the contract reads in <Format>. Types that are not here
 #: carry no format that is asserted.
 TEXT_FORMATS = {"nvarchar": "text", "ntext": "text", "datetime": "datetime"}
 
 
+def one_line(text: object) -> str:
+    """What is said, without its line breaks.
+
+    A line of a log that begins with `::` is a command to the runner. A name
+    out of the source that carries a line break would otherwise start a line of
+    its own, and could say `::warning::` or anything else there.
+    """
+    return " ".join(str(text).split())
+
+
+@functools.lru_cache(maxsize=None)
 def read_text_contract() -> dict:
+    """The data contract, read once, and not before a run asks for it."""
     try:
         return json.loads(TEXT_CONTRACT.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        print(f"::error::solution source: the data contract {TEXT_CONTRACT} cannot be read: {error}", file=sys.stderr)
+        print(one_line(f"::error::solution source: the data contract {TEXT_CONTRACT} cannot be read: {error}"), file=sys.stderr)
         sys.exit(1)
 
 
@@ -365,17 +380,17 @@ TEXT_SEARCHABLE = frozenset({"ayonto_Name"})
 #: opens the table, with no plug-in in between.
 TEXT_VIEW_COLUMNS = ("ayonto_name", "ayonto_kind", "ayonto_recordtable", "ayonto_sourcefield", "createdon")
 
-_TEXT = read_text_contract()
-
-
 def stated_by_the_contract(read):
     """Reads something out of the contract, and says so when it is not there."""
+    contract = read_text_contract()
     try:
-        return read(_TEXT)
+        return read(contract)
     except (KeyError, TypeError) as error:
         print(
-            f"::error::solution source: the data contract {TEXT_CONTRACT.name} lacks {error} "
-            "(or holds something else where it is expected)",
+            one_line(
+                f"::error::solution source: the data contract {TEXT_CONTRACT.name} lacks {error} "
+                "(or holds something else where it is expected)"
+            ),
             file=sys.stderr,
         )
         sys.exit(1)
@@ -392,96 +407,103 @@ TEXT_RELATIONSHIPS = ownership_relationships("ayonto_text")
 LEGACY_RELATIONSHIPS = ownership_relationships("ayonto_mention")
 
 
-EXPECTED_TABLES = (
-    Table(
-        folder="ayonto_Mention",
-        logical="ayonto_mention",
-        entity_set="ayonto_mentions",
-        # UserOwned, and deliberately not changed. Ownership decides how
-        # row-level security behaves, and changing it here would be redesigning
-        # a table this release is only repackaging. Model and serialization are
-        # the same word for this one; the real export spells it UserOwned.
-        ownership_mask="UserOwned",
-        ownership="UserOwned",
-        columns=LEGACY_COLUMNS,
-        typed_columns=None,
-        views=frozenset({"Active Mentions"}),
-        # None, and asserted rather than left unsaid: this file is a verbatim
-        # export, and a key appearing in it would mean somebody edited it.
-        alternate_keys={},
-        required=True,
-        forbidden_substrings=(),
-        relationships=LEGACY_RELATIONSHIPS,
-    ),
-    Table(
-        folder="ayonto_MentionEvent",
-        logical="ayonto_mentionevent",
-        entity_set="ayonto_mentionevents",
-        # Organization-owned, because a Mention Event is product and system
-        # state written authoritatively by the server. It is not owned by
-        # whoever happened to edit the business record, and record ownership
-        # must never become notification identity or authorization.
-        #
-        # The model is OrganizationOwned; solution XML serializes it as
-        # OrgOwned. v1.1.0.1 shipped the model's name as the raw value and the
-        # real managed import rejected the table with 0x80044150, "Requested
-        # value 'OrganizationOwned' was not found". The raw value is what is
-        # compared here, so that mistake cannot reach a package again.
-        ownership_mask="OrgOwned",
-        ownership="OrganizationOwned",
-        columns=None,
-        typed_columns=LEDGER_COLUMNS,
-        # The default view Dataverse creates with a table is not something this
-        # repository chooses, so the name is not asserted. That there is one is:
-        # a table whose views live outside Entity.xml ships with none.
-        views=None,
-        # The uniqueness the ingest's idempotency rests on, in the database rather
-        # than in the handler. The ingest looks for an existing event and then
-        # creates one, and those are two operations: two asynchronous jobs for the
-        # same episode can both find nothing and both write. A query cannot prevent
-        # that and a constraint can, so `eventId` carries an alternate key.
-        #
-        # One column, because that is already the contract — an event identifier
-        # names one episode for one recipient, so it names one row — and because it
-        # is what turns the documented conflict rule into something the platform
-        # enforces rather than something the handler hopes for.
-        alternate_keys={"ayonto_mentionevent_ak_eventid": ("ayonto_eventid",)},
-        required=True,
-        forbidden_substrings=FORBIDDEN_LEDGER_SUBSTRINGS,
-        generated=True,
-    ),
-    Table(
-        folder="ayonto_Text",
-        logical="ayonto_text",
-        entity_set="ayonto_texts",
-        # User-owned, and that is the security model rather than a default. Both
-        # roles reach only as far as the user's own rows, so a request row is
-        # visible to the one who wrote it and to nobody else, and the rows the
-        # plug-in writes for everybody belong to SYSTEM and are visible to no
-        # role at all. An organization-owned table has no "own rows": whoever may
-        # read it reads every row, and these rows hold copies of business text.
-        ownership_mask="UserOwned",
-        ownership="UserOwned",
-        columns=None,
-        typed_columns=stated_by_the_contract(text_columns),
-        views=frozenset({"Active Text Rows"}),
-        # One key on the row key. It is what lets the plug-in address a row
-        # without a query, and what makes two requests for the same thing meet
-        # in the database instead of both writing.
-        alternate_keys=stated_by_the_contract(
-            lambda contract: {key["logicalName"]: tuple(key["columns"]) for key in contract["keys"]}
+@functools.lru_cache(maxsize=None)
+def expected_tables() -> tuple[Table, ...]:
+    """The tables of this release.
+
+    A function, and not a value of the module, because the third table is read
+    out of the data contract: reading that file is part of a run, so that
+    whatever goes wrong with it ends in one line like everything else.
+    """
+    return (
+        Table(
+            folder="ayonto_Mention",
+            logical="ayonto_mention",
+            entity_set="ayonto_mentions",
+            # UserOwned, and deliberately not changed. Ownership decides how
+            # row-level security behaves, and changing it here would be redesigning
+            # a table this release is only repackaging. Model and serialization are
+            # the same word for this one; the real export spells it UserOwned.
+            ownership_mask="UserOwned",
+            ownership="UserOwned",
+            columns=LEGACY_COLUMNS,
+            typed_columns=None,
+            views=frozenset({"Active Mentions"}),
+            # None, and asserted rather than left unsaid: this file is a verbatim
+            # export, and a key appearing in it would mean somebody edited it.
+            alternate_keys={},
+            required=True,
+            forbidden_substrings=(),
+            relationships=LEGACY_RELATIONSHIPS,
         ),
-        required=True,
-        forbidden_substrings=(),
-        never_audited=True,
-        relationships=TEXT_RELATIONSHIPS,
-        system_columns=USER_OWNED_SYSTEM_COLUMNS,
-        switches=TEXT_SWITCHES,
-        searchable=TEXT_SEARCHABLE,
-        view_columns=TEXT_VIEW_COLUMNS,
-        generated=True,
-    ),
-)
+        Table(
+            folder="ayonto_MentionEvent",
+            logical="ayonto_mentionevent",
+            entity_set="ayonto_mentionevents",
+            # Organization-owned, because a Mention Event is product and system
+            # state written authoritatively by the server. It is not owned by
+            # whoever happened to edit the business record, and record ownership
+            # must never become notification identity or authorization.
+            #
+            # The model is OrganizationOwned; solution XML serializes it as
+            # OrgOwned. v1.1.0.1 shipped the model's name as the raw value and the
+            # real managed import rejected the table with 0x80044150, "Requested
+            # value 'OrganizationOwned' was not found". The raw value is what is
+            # compared here, so that mistake cannot reach a package again.
+            ownership_mask="OrgOwned",
+            ownership="OrganizationOwned",
+            columns=None,
+            typed_columns=LEDGER_COLUMNS,
+            # The default view Dataverse creates with a table is not something this
+            # repository chooses, so the name is not asserted. That there is one is:
+            # a table whose views live outside Entity.xml ships with none.
+            views=None,
+            # The uniqueness the ingest's idempotency rests on, in the database rather
+            # than in the handler. The ingest looks for an existing event and then
+            # creates one, and those are two operations: two asynchronous jobs for the
+            # same episode can both find nothing and both write. A query cannot prevent
+            # that and a constraint can, so `eventId` carries an alternate key.
+            #
+            # One column, because that is already the contract — an event identifier
+            # names one episode for one recipient, so it names one row — and because it
+            # is what turns the documented conflict rule into something the platform
+            # enforces rather than something the handler hopes for.
+            alternate_keys={"ayonto_mentionevent_ak_eventid": ("ayonto_eventid",)},
+            required=True,
+            forbidden_substrings=FORBIDDEN_LEDGER_SUBSTRINGS,
+        ),
+        Table(
+            folder="ayonto_Text",
+            logical="ayonto_text",
+            entity_set="ayonto_texts",
+            # User-owned, and that is the security model rather than a default. Both
+            # roles reach only as far as the user's own rows, so a request row is
+            # visible to the one who wrote it and to nobody else, and the rows the
+            # plug-in writes for everybody belong to SYSTEM and are visible to no
+            # role at all. An organization-owned table has no "own rows": whoever may
+            # read it reads every row, and these rows hold copies of business text.
+            ownership_mask="UserOwned",
+            ownership="UserOwned",
+            columns=None,
+            typed_columns=stated_by_the_contract(text_columns),
+            views=frozenset({"Active Text Rows"}),
+            # One key on the row key. It is what lets the plug-in address a row
+            # without a query, and what makes two requests for the same thing meet
+            # in the database instead of both writing.
+            alternate_keys=stated_by_the_contract(
+                lambda contract: {key["logicalName"]: tuple(key["columns"]) for key in contract["keys"]}
+            ),
+            required=True,
+            forbidden_substrings=(),
+            never_audited=True,
+            relationships=TEXT_RELATIONSHIPS,
+            system_columns=USER_OWNED_SYSTEM_COLUMNS,
+            switches=TEXT_SWITCHES,
+            searchable=TEXT_SEARCHABLE,
+            view_columns=TEXT_VIEW_COLUMNS,
+        ),
+    )
+
 
 #: The only tables our own may point at. Every one of these is a platform table
 #: that Dataverse wires up itself for ownership and auditing. A relationship to
@@ -551,7 +573,8 @@ EXPECTED_ROLES = (
 
 
 def fail(message: str) -> None:
-    print(f"::error::solution source: {message}", file=sys.stderr)
+    """One line, whatever the message quotes out of the source, and exit 1."""
+    print(one_line(f"::error::solution source: {message}"), file=sys.stderr)
     sys.exit(1)
 
 
@@ -622,7 +645,7 @@ def check_manifest() -> tuple[set[str], set[str]]:
         for component in section.iter("RootComponent")
         if component.get("type") == ENTITY_COMPONENT_TYPE
     }
-    for table in EXPECTED_TABLES:
+    for table in expected_tables():
         if table.required and table.logical not in declared:
             fail(
                 f"Solution.xml declares no <RootComponent type=\"1\"> for {table.logical!r} — "
@@ -642,13 +665,13 @@ def check_tables(declared: set[str]) -> None:
     if not entities.is_dir():
         fail("src/Entities does not exist — the tables of this release are supposed to be there")
     folders = sorted(path.name for path in entities.iterdir() if path.is_dir())
-    known = {table.folder: table for table in EXPECTED_TABLES}
+    known = {table.folder: table for table in expected_tables()}
 
     unexpected = [folder for folder in folders if folder not in known]
     if unexpected:
         fail(f"src/Entities holds {unexpected}, which no contract in this file describes")
 
-    for table in EXPECTED_TABLES:
+    for table in expected_tables():
         if table.folder in folders:
             check_table(table, declared)
         elif table.required:
@@ -716,21 +739,21 @@ def check_table(table: Table, declared: set[str]) -> None:
             "the views belong in <SavedQueries> inside Entity.xml"
         )
 
-    # A generated table is its Entity.xml and nothing else. The generator writes
-    # that one file and clears nothing away, the drift check sees only what
-    # changed, and the packer reads folders nobody listed for it: a form put
-    # here by hand would ship without anything having looked at it. Files whose
-    # name begins with a dot are not the solution's and are not counted, as in
-    # the folder of the roles.
-    if table.generated:
-        beside = sorted(
-            path.name for path in folder.iterdir() if path.name != "Entity.xml" and not path.name.startswith(".")
+    # A table of this solution is its Entity.xml and nothing else, the legacy
+    # table included. The packer reads folders nobody listed for it, and no
+    # script of this repository reads a form or a view that travels in one: it
+    # would ship without anything having looked at it. For the two generated
+    # tables there is a second reason: the generator writes that one file and
+    # clears nothing away, and the drift check sees only what a run changed.
+    # The one name passed over is what a file manager leaves behind; anything
+    # else whose name begins with a dot is counted like any other entry.
+    beside = sorted(path.name for path in folder.iterdir() if path.name not in ("Entity.xml", LEFT_BY_A_FILE_MANAGER))
+    if beside:
+        fail(
+            f"Entities/{table.folder} holds {beside} beside Entity.xml — the folder of a table holds that one "
+            "file. A form or a view that travels beside it is read by no script here, and what a generated "
+            "table needs beyond its file goes through the generator"
         )
-        if beside:
-            fail(
-                f"Entities/{table.folder} holds {beside} beside Entity.xml — the table is generated, and its "
-                "folder holds that one file. What a table needs beyond it goes through the generator"
-            )
 
     root = read_xml(entity_file)
     described = root.find("./EntityInfo/entity")
@@ -1026,7 +1049,7 @@ def check_relationships() -> None:
     def lowered(node: ET.Element, tag: str) -> str:
         return (node.findtext(tag) or "").strip().lower()
 
-    for table in EXPECTED_TABLES:
+    for table in expected_tables():
         if not table.relationships:
             continue
         # By the table a relationship is declared on, not by its name: a
@@ -1072,7 +1095,7 @@ def check_relationships() -> None:
                     "delete while rows still point there"
                 )
 
-    ours = {table.logical for table in EXPECTED_TABLES}
+    ours = {table.logical for table in expected_tables()}
     for node in nodes:
         name = node.get("Name", "")
         referencing = lowered(node, "ReferencingEntityName")
@@ -1143,8 +1166,9 @@ def check_roles(declared: set[str]) -> None:
     """
     folder = SRC / "Roles"
     # What a file manager leaves behind (`.DS_Store`) is no role and is not
-    # packed as one; everything else in the folder has to be a role file.
-    files = sorted(path for path in folder.glob("*") if not path.name.startswith(".")) if folder.is_dir() else []
+    # packed as one; everything else in the folder has to be a role file, a
+    # name that begins with a dot too.
+    files = sorted(path for path in folder.iterdir() if path.name != LEFT_BY_A_FILE_MANAGER) if folder.is_dir() else []
     stray = [path.name for path in files if path.suffix != ".xml" or not path.is_file()]
     if stray:
         fail(f"src/Roles holds {stray}, which is not a role file")
@@ -1222,6 +1246,9 @@ def check_customizations() -> None:
 
 
 def main() -> None:
+    # First, and inside the run: the data contract is read here, not when the
+    # file is loaded, so that whatever reading it raises ends like the rest.
+    expected_tables()
     if not SRC.is_dir():
         fail(f"{SRC} does not exist")
     files = check_xml_well_formed()
@@ -1242,7 +1269,7 @@ def unforeseen(error: BaseException) -> str:
     """
     frames = traceback.extract_tb(error.__traceback__)
     where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
-    said = " ".join(str(error).split())
+    said = one_line(error)
     return (
         f"::error::solution source: stopped on something it did not foresee, {type(error).__name__}: {said} "
         f"(raised at {where}). Nothing was accepted. That is a defect of this script, not a verdict on the source"

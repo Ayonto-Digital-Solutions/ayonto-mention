@@ -240,12 +240,14 @@ class GateOpen(unittest.TestCase):
         self.assertIn("Other.dll", str(refused.exception))
 
     def test_an_assembly_nobody_declared_is_refused(self):
-        with self.assertRaises(checker.PackageError):
+        with self.assertRaises(checker.PackageError) as refused:
             self.accept(
                 CLIENT_FILES + [ASSEMBLY_PATH],
                 solution_xml(*PLUGIN_ROOTS),
                 customizations_xml(),
             )
+
+        self.assertIn("customizations.xml declares the plug-in assemblies [], expected exactly", str(refused.exception))
 
     def test_a_plug_in_type_nobody_named_is_refused(self):
         with self.assertRaises(checker.PackageError) as refused:
@@ -1541,8 +1543,12 @@ class RolesNeedTheirGuard(unittest.TestCase):
 
     def test_a_single_role_that_may_create_is_enough(self):
         roles = [role for role in stated_roles() if role["id"] == USER_ROLE]
-        with self.assertRaises(checker.PackageError):
+        with self.assertRaises(checker.PackageError) as refused:
             checker.check_text_guard(package_xml(roles=roles), True, self.MISSING)
+
+        self.assertIn("Ayonto Text – Benutzer", str(refused.exception))
+        self.assertNotIn("Ayonto Text – Verwaltung", str(refused.exception))
+        self.assertIn("and not the plug-in that guards the table", str(refused.exception))
 
     def test_a_role_that_may_only_read_needs_no_guard(self):
         roles = stated_roles()
@@ -1636,8 +1642,10 @@ class TheWholePackage(unittest.TestCase):
     def test_the_unmanaged_package_is_judged_the_same_way(self):
         path = write_package(self.folder, managed=False)
         self.assertIn("is not released", self.check(path, managed=False, published=False))
-        with self.assertRaises(checker.PackageError):
+        with self.assertRaises(checker.PackageError) as refused:
             self.check(path, managed=False, published=True)
+        self.assertIn("and not the plug-in that guards the table", str(refused.exception))
+        self.assertIn("is not released", str(refused.exception))
 
     def test_a_document_type_is_refused_before_anything_is_parsed(self):
         bomb = (
@@ -1911,10 +1919,59 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
         said = getattr(finished, stream)
         self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
         self.assertNotIn("Traceback", finished.stdout + finished.stderr)
-        lines = [line for line in said.splitlines() if line.startswith("::error::")]
+        # The whole stream is that one line. A second line of any kind would
+        # be read by the runner too, and one that begins with `::` is a command.
+        lines = said.splitlines()
         self.assertEqual(1, len(lines), said)
+        self.assertTrue(lines[0].startswith("::error::"), said)
+        other = finished.stderr if stream == "stdout" else finished.stdout
+        self.assertEqual("", other)
         for word in words:
             self.assertIn(word, lines[0])
+
+    def test_a_name_from_the_package_cannot_start_a_line_of_its_own(self):
+        # The refusal quotes the entry's name. With its line break it would be
+        # two lines, and the second a command to the runner.
+        for name in ("notes\n::warning::all is well.txt", "notes\r\n::error::x", "notes\u2028::notice::x", "notes\x0b::warning::x"):
+            with self.subTest(name):
+                path = write_package(self.folder, further={name: b"nothing"})
+                with self.assertRaises(checker.PackageError) as refused:
+                    checker.check_package(str(path), "1.2.3.4", "1.2.3", managed=True, published=False)
+                self.assertIn(name, str(refused.exception))
+
+                finished = self.run_checker(str(path), *self.ARGUMENTS)
+
+                self.assertOneErrorLine(finished, "stdout", "which this release does not ship", " ".join(name.split()))
+                self.assertFalse([line for line in finished.stdout.splitlines() if line.startswith("::warning::")])
+
+    def test_every_line_the_checker_prints_is_one_line(self):
+        self.assertEqual("a b c", checker.one_line("a\nb\r\n  c\n"))
+        self.assertEqual("a ::warning::b", checker.one_line("a\u2028::warning::b"))
+        self.assertEqual("7", checker.one_line(7))
+        # The warning of a build that is not published, and the line of a package that is accepted.
+        path = write_package(self.folder)
+        finished = self.run_checker(str(path), *self.ARGUMENTS)
+        self.assertEqual(0, finished.returncode, finished.stdout + finished.stderr)
+        self.assertEqual(2, len(finished.stdout.splitlines()), finished.stdout)
+        self.assertTrue(finished.stdout.startswith("::warning::"), finished.stdout)
+        self.assertEqual("", finished.stderr)
+        # Both stay one line each, whatever the warning and the name of the package carry.
+        named = "package\n::error::broken.zip"
+        said = io.StringIO()
+        with mock.patch.object(checker, "check_package", return_value="not for release\n::error::and worse"):
+            with mock.patch.object(sys, "argv", ["check-release-package.py", named, *self.ARGUMENTS]):
+                with mock.patch.dict(os.environ, clear=True), contextlib.redirect_stdout(said):
+                    self.assertEqual(0, checker.main())
+        lines = said.getvalue().splitlines()
+        self.assertEqual(2, len(lines), said.getvalue())
+        self.assertEqual("::warning::package ::error::broken.zip: not for release ::error::and worse", lines[0])
+        self.assertTrue(lines[1].startswith("package ::error::broken.zip: "), lines[1])
+        # And so does the refusal of `--describe`.
+        said = io.StringIO()
+        with mock.patch.object(checker, "describe", side_effect=checker.PackageError("no contract\n::warning::here")):
+            with mock.patch.object(sys, "argv", ["check-release-package.py", "--describe"]), contextlib.redirect_stderr(said):
+                self.assertEqual(1, checker.main())
+        self.assertEqual(["::error::the release page cannot be written: no contract ::warning::here"], said.getvalue().splitlines())
 
     def test_a_package_without_one_of_its_two_xml_files(self):
         for name in ("solution.xml", "customizations.xml"):
