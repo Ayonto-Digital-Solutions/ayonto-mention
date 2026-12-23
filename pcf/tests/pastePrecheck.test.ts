@@ -33,6 +33,19 @@ function elementsOf(html: string): number {
     return elements;
 }
 
+/** How many elements the parser puts inside one another at the most. */
+function deepest(html: string): number {
+    let most = 0;
+    for (const element of Array.from(new DOMParser().parseFromString(html, "text/html").querySelectorAll("*"))) {
+        let depth = 0;
+        for (let next: Element | null = element; next !== null; next = next.parentElement) {
+            depth += 1;
+        }
+        most = Math.max(most, depth);
+    }
+    return most;
+}
+
 /** A paragraph behind HTML, or null where the parser makes none. */
 function paragraphBehind(html: string): Element | null {
     const paragraphs = new DOMParser().parseFromString(`${html}<p>a<p>end`, "text/html").querySelectorAll("p");
@@ -536,19 +549,44 @@ describe("what does not get to the parser", () => {
         }
     });
 
-    it.each(ELEMENTS)("knows whether <%s> can be deep in itself, in a page and in a drawing", (name) => {
-        const deepest = (html: string): number => {
-            let most = 0;
-            for (const element of Array.from(new DOMParser().parseFromString(html, "text/html").querySelectorAll("*"))) {
-                let depth = 0;
-                for (let next: Element | null = element; next !== null; next = next.parentElement) {
-                    depth += 1;
-                }
-                most = Math.max(most, depth);
-            }
-            return most;
-        };
+    it("takes the items of two kinds of lists for deep in one another, as they are", () => {
+        const depth = (html: string): number => countMarkup(html).depth;
 
+        for (const [one, other] of [["li", "dd"], ["li", "dt"], ["dd", "li"], ["dt", "li"]]) {
+            const html = `<${one}><${other}>`.repeat(20);
+
+            expect([one, other, deepest(html)]).toEqual([one, other, 42]);
+            // The first of them is one that nothing is counted for.
+            expect([one, other, depth(html)]).toEqual([one, other, 39]);
+            expect([one, other, depth(`<${one}><${other}>a</${other}></${one}>`.repeat(20))]).toEqual([one, other, 2]);
+        }
+        expect(depth("<dt>a<dd>b".repeat(20))).toBe(0);
+        // As deep as it is, however often it comes.
+        expect(depth("<ul><li><dl><dt>a</dt><dd>b</dd></dl></li></ul>".repeat(20))).toBe(4);
+    });
+
+    it("is deep with no two of those that are not counted by themselves", () => {
+        const names = [
+            "area", "base", "br", "col", "colgroup", "dd", "dt", "embed", "hr", "image", "img", "input", "li", "link", "meta", "option",
+            "p", "param", "source", "tbody", "td", "tfoot", "th", "thead", "tr", "track", "wbr",
+        ];
+        const beyond: string[] = [];
+        for (const one of names) {
+            expect(countMarkup(`<${one}>`.repeat(9)).depth).toBe(0);
+            for (const other of names) {
+                for (const around of ["", "<table>", "<svg>"]) {
+                    const html = around + `<${one}><${other}>`.repeat(20);
+                    if (deepest(html) > countMarkup(html).depth + 6) {
+                        beyond.push(html.slice(0, 30));
+                    }
+                }
+            }
+        }
+
+        expect(beyond).toEqual([]);
+    });
+
+    it.each(ELEMENTS)("knows whether <%s> can be deep in itself, in a page and in a drawing", (name) => {
         for (const around of ["", "<div>", "<table>", "<table><tr><td>", "<select>", "<svg>", "<svg><g>", "<math>", "<math><mrow>"]) {
             const html = `${around}${`<${name}>`.repeat(40)}`;
 
@@ -563,6 +601,13 @@ describe("what does not get to the parser", () => {
             expect([name, refused(`<${name}></${name}>`.repeat(MAX_COSTLY))]).toEqual([name, false]);
             expect([name, refused(`<${name}></${name}>`.repeat(MAX_COSTLY + 1))]).toEqual([name, true]);
         }
+        // As many as there are when the browser has copied the option they are in.
+        const copied = (copies: number, films: number): string =>
+            `<select><button>${"<selectedcontent></selectedcontent>".repeat(copies)}</button><option selected>${"<video></video>".repeat(films)}</option></select>`;
+        expect(refused(copied(9, 100))).toBe(false);
+        expect(refused(copied(10, 100))).toBe(true);
+        expect(refused(copied(250, 300))).toBe(true);
+        expect(refused(copied(250, 0))).toBe(false);
         // All of them together, wherever they stand.
         expect(refused("<video></video>".repeat(500) + "<AUDIO></AUDIO>".repeat(400) + "<!--<base>-->".repeat(101))).toBe(true);
         expect(refused("<img><picture></picture>".repeat(5000))).toBe(false);
@@ -623,6 +668,7 @@ describe("what does not get to the parser", () => {
         ["blocks inside one another", "<div>".repeat(51_000)],
         ["cells in a drawing, where the next one does not close them", `<svg>${"<td>".repeat(60_000)}`],
         ["tables inside one another", "<table><td>".repeat(23_000)],
+        ["items of two kinds of lists, which do not close one another", "<li><dd>".repeat(31_900)],
         ["films", "<video></video>".repeat(17_000)],
         ["base addresses", "<base>".repeat(42_000)],
         [
@@ -653,6 +699,7 @@ describe("what does not get to the parser", () => {
     it.each([
         ["paragraphs", `${"<p>a".repeat(20_000)}`],
         ["items of a list", `<ul>${"<li>a".repeat(20_000)}</ul>`],
+        ["names and what they mean", `<dl>${"<dt>a<dd>b".repeat(10_000)}</dl>`],
         ["cells", `<table>${"<tr><td>a<td>b".repeat(10_000)}</table>`],
         ["paragraphs behind a drawing", `<svg><path></path></svg>${"<p>a<br>b".repeat(20_000)}`],
         ["cells behind a formula", `<math><mi>x</mi></math><table>${"<tr><td>a<td>b".repeat(10_000)}</table>`],

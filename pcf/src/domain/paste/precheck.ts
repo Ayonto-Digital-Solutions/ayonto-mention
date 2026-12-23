@@ -96,7 +96,8 @@ export const MAX_DEPTH = 5000;
  * How many tags of `COSTLY` may stand in the HTML. A browser builds the controls
  * of each `video` and `audio` while it parses, which takes a thousand times as
  * long as another element, and looks through the whole document at each `base`. A
- * page has a few of them, if any.
+ * page has a few of them, if any. Those a browser copies with an option
+ * (`COPIES_AN_OPTION`) count once for each copy.
  */
 export const MAX_COSTLY = 1000;
 
@@ -201,13 +202,19 @@ const DRAWINGS: ReadonlySet<string> = new Set(["math", "svg"]);
  * they hold nothing, or the next one ends the one before it. In a drawing or a
  * formula they are the end of it.
  */
-const NEVER_DEEP: ReadonlySet<string> = new Set(["br", "dd", "dt", "embed", "hr", "img", "li", "meta", "p"]);
+const NEVER_DEEP: ReadonlySet<string> = new Set(["br", "embed", "hr", "img", "meta", "p"]);
 
 /** The same, but for a drawing and a formula: there each of them is an element like any other, and stays open. */
 const DEEP_IN_A_DRAWING: ReadonlySet<string> = new Set([
     "area", "base", "col", "image", "input", "link", "param", "source", "track", "wbr",
     "colgroup", "option", "tbody", "td", "tfoot", "th", "thead", "tr",
 ]);
+
+/**
+ * The items of a list, by what ends them: the next one of the same kind. One of
+ * the other kind does not, and stands inside: `<li><dd><li><dd>` is four deep.
+ */
+const ITEMS: ReadonlyMap<string, string> = new Map([["li", "li"], ["dt", "dd"], ["dd", "dd"]]);
 
 /** What was counted in the HTML. */
 export interface MarkupCount {
@@ -330,6 +337,8 @@ export function countMarkup(html: string): MarkupCount {
     /** How many more start tags than end tags there were, by name and of all names. */
     const begun = new Map<string, number>();
     let deep = 0;
+    /** The kind of the last item of a list that began. */
+    let lastItem: string | undefined;
     /** Up to here it may all be a comment or the inside of a tag. */
     let hiddenTo = 0;
     /** Whether every `title` so far ended before the next tag. Behind one that did not, another one may be its text. */
@@ -397,7 +406,10 @@ export function countMarkup(html: string): MarkupCount {
 
         if (!isEnd) {
             costly += COSTLY.has(name) ? 1 : 0;
-            if (!NEVER_DEEP.has(name) && (drawings > 0 || !DEEP_IN_A_DRAWING.has(name))) {
+            const item = ITEMS.get(name);
+            const endsTheLast = item !== undefined && item === (lastItem ?? item);
+            lastItem = item ?? lastItem;
+            if (!endsTheLast && !NEVER_DEEP.has(name) && (drawings > 0 || !DEEP_IN_A_DRAWING.has(name))) {
                 begun.set(name, (begun.get(name) ?? 0) + 1);
                 deep += 1;
                 depth = Math.max(depth, deep);
@@ -491,7 +503,7 @@ export function growsTooFar(html: string): boolean {
         counted.formats > MAX_FORMATS ||
         counted.widest > MAX_ATTRIBUTES ||
         counted.depth > MAX_DEPTH ||
-        counted.costly > MAX_COSTLY ||
+        counted.costly * (1 + counted.copying) > MAX_COSTLY ||
         elements > MAX_ELEMENTS ||
         elements * counted.crossed > MAX_MOVED
     );

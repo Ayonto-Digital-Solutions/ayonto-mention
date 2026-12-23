@@ -377,11 +377,13 @@ the HTML is looked at as text first, and is refused where
 - more than 5,000 elements are open inside one another, going by the number of
   start tags and end tags of each name. Elements that hold nothing do not count,
   nor do those the next one closes (`p`, `li`, `td`, `option` and the like); in a
-  drawing or a formula most of these do;
+  drawing or a formula most of these do, and so does a `dt` or `dd` behind an `li`
+  and the other way round, which do not close one another;
 - more than 1,000 tags of `video`, `audio` and `base` stand in it.
 
 An element that shows the chosen option of a list (`selectedcontent`) counts as
-one more document: the browser copies the option into each of them.
+one more document: the browser copies the option into each of them, and a `video`
+in it as well.
 
 A format counts as closed when its end tag comes with everything inside closed
 in order, and nothing inside but elements that are known to leave nothing open.
