@@ -25,7 +25,7 @@ const CONTROL = path.join(__dirname, "..", "MentionControl");
 const manifest = fs.readFileSync(path.join(CONTROL, "ControlManifest.Input.xml"), "utf8");
 
 /** The version this component ships under, everywhere it is declared. */
-const CONTROL_VERSION = "1.2.0";
+const CONTROL_VERSION = "2.0.0";
 
 /** Where that version is written down. Every one of them, or the release lies. */
 const VERSION_DECLARATIONS = {
@@ -216,25 +216,22 @@ describe("what the control does with those settings", () => {
         expect(offenders).toEqual([]);
     });
 
-    it("still writes only the bound text and its companion metadata", () => {
+    it("writes only the bound text", () => {
         // The bound outputs are the commit boundary. Adding a configuration
-        // surface must not add a third thing that travels with the save.
+        // surface must not add a second thing that travels with the save.
         const bound = properties
             .filter((attributes) => attributes.usage === "bound")
             .map((attributes) => attributes.name);
 
-        expect(bound.sort()).toEqual(["field", "mentionMetadata"]);
+        expect(bound).toEqual(["field"]);
     });
 
-    it("leaves the companion metadata column exactly as it was", () => {
-        const declared = declarationOf("mentionMetadata");
-
-        expect({
-            usage: declared.usage,
-            ofType: declared["of-type"],
-            required: declared.required,
-            default: declared["default-value"] ?? null,
-        }).toEqual({ usage: "bound", ofType: "Multiple", required: "true", default: null });
+    it("no longer binds a companion column", () => {
+        // 2.0 writes nothing into a customer's table but the text of the bound
+        // column. The companion column of 1.x is gone from the manifest, and
+        // with it the second bound output.
+        expect(properties.map((attributes) => attributes.name)).not.toContain("mentionMetadata");
+        expect(manifest).not.toMatch(/<property\b[^>]*mentionMetadata/i);
     });
 
     it("declares no output property that could carry them off the form", () => {
@@ -270,7 +267,7 @@ describe("the strings a maker reads while configuring them", () => {
 });
 
 describe("the version this adds up to", () => {
-    it("is a minor version, because this only adds optional properties", () => {
+    it("is a major version, because a bound property is gone", () => {
         const declared = /<control\b[^>]*?\bversion="([^"]*)"/.exec(manifest)?.[1];
         expect(declared).toBe(CONTROL_VERSION);
     });

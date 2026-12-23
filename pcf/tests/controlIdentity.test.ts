@@ -8,10 +8,10 @@ import { AyontoMentionControl } from "../MentionControl/index";
  *
  * It shares its environments — and its publisher — with the productive legacy
  * mention control, and the two are not versions of one another: this one needs a
- * record id, a table name and a companion column that the legacy contract has no
- * place for. A code component may gain optional properties in a later version but
- * not required ones, so the two have to be two components, and the only thing
- * keeping them apart is the name in the manifest.
+ * record id and a table name that the legacy contract has no place for. A code
+ * component may gain optional properties in a later version but not required
+ * ones, so the two have to be two components, and the only thing keeping them
+ * apart is the name in the manifest.
  *
  * That name is easy to change back by accident — a rename, a merge, a copied
  * block — and the mistake would not show up until an import in a real
@@ -55,14 +55,14 @@ describe("the identity this component ships under", () => {
     });
 
     it("carries the version this release is cut for", () => {
-        expect(attribute("version")).toBe("1.2.0");
+        expect(attribute("version")).toBe("2.0.0");
     });
 
     it("still asks for what the legacy contract has no place for", () => {
         // These are why the two cannot be one component, so a version that
         // quietly dropped them would also quietly remove the reason for the
         // separate name.
-        for (const property of ["recordId", "recordTable", "mentionMetadata"]) {
+        for (const property of ["recordId", "recordTable"]) {
             const declared = new RegExp(
                 `<property\\b[^>]*?\\bname="${property}"[^>]*?\\brequired="true"`
             ).test(manifest);
