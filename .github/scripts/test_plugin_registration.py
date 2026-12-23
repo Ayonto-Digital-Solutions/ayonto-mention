@@ -415,9 +415,11 @@ class TheRegistrationFollowsTheContract(Registration):
         self.refused("did not foresee")
 
     def test_a_manifest_in_another_layout_is_refused(self) -> None:
-        on_one_line = self.workspace.before.replace("    </RootComponents>\n", '<RootComponent type="92" id="{x}" /></RootComponents>\n')
-        self.workspace.write(SOLUTION, on_one_line)
-        self.refused("does not list its root components the way this script reads them")
+        end = "    </RootComponents>\n"
+        for another in ('<RootComponent type="92" id="{x}" />' + end.lstrip(), end.lstrip(), end + end):
+            with self.subTest(another):
+                self.workspace.write(SOLUTION, self.workspace.before.replace(end, another))
+                self.refused("does not list its root components the way this script reads them")
         (self.workspace.root / SOLUTION).unlink()
         finished = self.workspace.run()
         self.assertEqual(finished.returncode, 1)
