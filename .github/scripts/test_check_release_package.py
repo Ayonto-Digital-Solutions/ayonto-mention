@@ -1155,6 +1155,27 @@ class GuardedPackage:
     def names(self) -> list[str]:
         return sorted(checker.EXPECTED_FILES) + self.files
 
+    def step_xml(self, step: dict) -> str:
+        """One step. `further`, `attributes`, `deployment`, `images` and `without` are what a test spoils."""
+        parts = {
+            "SdkMessageId": f'<SdkMessageId>{self.message_ids.get(step["message"], step["message"])}</SdkMessageId>',
+            "PluginTypeName": f'<PluginTypeName>{step["handler"]}, {step["assembly"]}</PluginTypeName>',
+            "PrimaryEntity": f'<PrimaryEntity>{step["entity"]}</PrimaryEntity>',
+            "AsyncAutoDelete": "<AsyncAutoDelete>0</AsyncAutoDelete>",
+            "FilteringAttributes": f'<FilteringAttributes>{step["filtering"]}</FilteringAttributes>',
+            "Mode": f'<Mode>{step["mode"]}</Mode>',
+            "Rank": "<Rank>1</Rank>",
+            "Stage": f'<Stage>{step["stage"]}</Stage>',
+            "SupportedDeployment": step.get("deployment", "<SupportedDeployment>0</SupportedDeployment>"),
+            "Images": step.get("images", "<SdkMessageProcessingStepImages />"),
+        }
+        parts.pop(step.get("without"), None)
+        return (
+            f'<SdkMessageProcessingStep Name="{step["handler"]}: {step["message"]} of {step["entity"]}" '
+            f'SdkMessageProcessingStepId="{{{step["id"]}}}"{step.get("attributes", "")}>'
+            f'{"".join(parts.values())}{step.get("further", "")}</SdkMessageProcessingStep>'
+        )
+
     def customizations(self, **package) -> bytes:
         declared_types = "".join(
             f'<PluginType AssemblyQualifiedName="{name}, {self.full_name}" '
@@ -1169,18 +1190,7 @@ class GuardedPackage:
             f"<IntroducedVersion>1.0</IntroducedVersion><FileName>/{self.file}</FileName>"
             f"<PluginTypes>{declared_types}</PluginTypes></PluginAssembly>"
         )
-        steps = "".join(
-            f'<SdkMessageProcessingStep Name="{step["handler"]}: {step["message"]} of {step["entity"]}" '
-            f'SdkMessageProcessingStepId="{{{step["id"]}}}">'
-            f'<SdkMessageId>{self.message_ids.get(step["message"], step["message"])}</SdkMessageId>'
-            f'<PluginTypeName>{step["handler"]}, {step["assembly"]}</PluginTypeName>'
-            f'<PrimaryEntity>{step["entity"]}</PrimaryEntity><AsyncAutoDelete>0</AsyncAutoDelete>'
-            f'<FilteringAttributes>{step["filtering"]}</FilteringAttributes>'
-            f'<Mode>{step["mode"]}</Mode><Rank>1</Rank><Stage>{step["stage"]}</Stage>'
-            "<SupportedDeployment>0</SupportedDeployment><SdkMessageProcessingStepImages />"
-            "</SdkMessageProcessingStep>"
-            for step in self.steps
-        )
+        steps = "".join(self.step_xml(step) for step in self.steps)
         return package_xml(
             assemblies=assembly * self.assembly_count if self.with_assembly else "", steps=steps, **package
         )
@@ -1402,6 +1412,108 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         package = GuardedPackage()
         package.roots = [f'<RootComponent type="92" id="{{{step["id"]}}}" behavior="0" />' for step in package.steps]
         self.refused(package, "declares no root component", "('91',")
+
+    def test_a_step_as_the_exports_write_it_is_read(self):
+        # Every element the exports looked at carry, with the values they had.
+        package = GuardedPackage()
+        for step in package.steps:
+            step["further"] = (
+                "<PluginTypeId>{6ADD725F-0000-4000-8000-000000000000}</PluginTypeId>"
+                "<Description>what it is for</Description><IntroducedVersion>1.0</IntroducedVersion>"
+                "<InvocationSource>1</InvocationSource><EventHandlerTypeCode>4602</EventHandlerTypeCode>"
+                "<IsCustomizable>1</IsCustomizable><IsHidden>0</IsHidden>"
+                "<ImpersonatingUserIdName></ImpersonatingUserIdName>"
+            )
+        self.assertEqual((), package.read().missing)
+
+    def test_what_nobody_reads_in_a_step_is_refused(self):
+        cases = {
+            "a state": ("<StateCode>1</StateCode>", "carries ['StateCode']"),
+            "a state that says active": ("<StateCode>0</StateCode>", "carries ['StateCode']"),
+            "a status": ("<StatusCode>2</StatusCode>", "carries ['StatusCode']"),
+            "an identity by its id": (
+                "<ImpersonatingUserId>{11111111-0000-4000-8000-000000000001}</ImpersonatingUserId>",
+                "carries ['ImpersonatingUserId']",
+            ),
+            "an identity by its name": (
+                "<ImpersonatingUserIdName>somebody</ImpersonatingUserIdName>",
+                "has 'somebody' as its ImpersonatingUserIdName, expected ''",
+            ),
+            "a configuration": ("<Configuration>off</Configuration>", "carries ['Configuration']"),
+            "a service endpoint": (
+                "<EventHandlerTypeCode>4618</EventHandlerTypeCode>",
+                "has '4618' as its EventHandlerTypeCode, expected '4602'",
+            ),
+            "another type by its id": (
+                "<PluginTypeId>{11111111-0000-4000-8000-000000000001}</PluginTypeId>",
+                "which is not the one the assembly declares",
+            ),
+            "a second stage": ("<Stage>40</Stage>", "carries ['Stage'] more than once"),
+            "a second table": ("<PrimaryEntity>account</PrimaryEntity>", "carries ['PrimaryEntity'] more than once"),
+            "something inside a value": (
+                "<Description><Stage>40</Stage></Description>",
+                "carries something inside <Description>",
+            ),
+            "an attribute of a value": (
+                '<Description nil="true" />',
+                "carries something inside <Description>",
+            ),
+            "a hidden flag nobody knows": ("<IsHidden>2</IsHidden>", "has '2' as its IsHidden, expected '0' or '1'"),
+        }
+        for what, (further, sentence) in cases.items():
+            with self.subTest(what):
+                package = GuardedPackage()
+                package.step("Create", 10)["further"] = further
+                self.refused(package, sentence)
+
+    def test_a_step_for_the_offline_client_is_refused(self):
+        for deployment in ("1", "2", ""):
+            with self.subTest(deployment):
+                package = GuardedPackage()
+                package.step("Create", 10)["deployment"] = f"<SupportedDeployment>{deployment}</SupportedDeployment>"
+                self.refused(package, f"has {deployment!r} as its SupportedDeployment, expected '0'")
+
+    def test_a_step_with_an_image_is_refused(self):
+        for content, sentence in (
+            ("<SdkMessageProcessingStepImage />", "carries something inside <SdkMessageProcessingStepImages>"),
+            ("an image", "has 'an image' as its SdkMessageProcessingStepImages, expected ''"),
+        ):
+            with self.subTest(content):
+                package = GuardedPackage()
+                package.step("Update", 10)["images"] = (
+                    f"<SdkMessageProcessingStepImages>{content}</SdkMessageProcessingStepImages>"
+                )
+                self.refused(package, sentence)
+
+    def test_a_step_that_leaves_out_what_it_guards_is_refused(self):
+        for tag in ("SdkMessageId", "PrimaryEntity", "Mode", "Stage", "SupportedDeployment"):
+            with self.subTest(tag):
+                package = GuardedPackage()
+                package.step("Create", 10)["without"] = tag
+                self.refused(package, f"does not carry ['{tag}']")
+
+    def test_a_step_with_an_attribute_nobody_reads_is_refused(self):
+        package = GuardedPackage()
+        package.step("Create", 10)["attributes"] = ' StateCode="1"'
+        self.refused(package, "carries the attributes ['Name', 'SdkMessageProcessingStepId', 'StateCode']")
+
+    def test_a_step_that_names_another_build_of_the_assembly_is_refused(self):
+        for what, other in {
+            "version": TEXT_FULL_NAME.replace("Version=1.0.0.0", "Version=1.0.0.1"),
+            "culture": TEXT_FULL_NAME.replace("Culture=neutral", "Culture=de"),
+            "token": TEXT_FULL_NAME.replace("0123456789abcdef", "fedcba9876543210"),
+            "nothing but the name": TEXT_ASSEMBLY,
+        }.items():
+            with self.subTest(what):
+                self.assertNotEqual(TEXT_FULL_NAME, other)
+                package = GuardedPackage()
+                package.step("Create", 10)["assembly"] = other
+                self.refused(package, "names its handler as", f"the package carries '{TEXT_FULL_NAME}'")
+
+    def test_blanks_in_the_name_of_the_handler_change_nothing(self):
+        package = GuardedPackage()
+        package.step("Create", 10)["assembly"] = TEXT_FULL_NAME.replace(", ", ",")
+        self.assertEqual((), package.read().missing)
 
     def test_a_step_on_a_message_nobody_can_name_is_refused(self):
         # The checker's own table, as committed. It has no identifier for

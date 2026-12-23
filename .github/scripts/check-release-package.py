@@ -539,6 +539,52 @@ SDK_MESSAGE_IDS = {
     "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
 }
 
+#: What a packaged step consists of. A step is read like a role: what is not
+#: listed here is refused, because nobody has looked at what it does to the guard.
+#:
+#: The names are those of 125 steps in the published solution exports of 24
+#: repositories, looked at on 2026-12-23. `None` stands for a value that is
+#: compared further down or that changes nothing about when, where and as whom
+#: the step runs. Everything else has the values a guard may have:
+#:
+#: * `SupportedDeployment` is 0, the server. A step for the offline client alone
+#:   guards nothing.
+#: * `ImpersonatingUserIdName` is empty, which is how an export writes "in the
+#:   context of the calling user". With a name in it every check of rights would
+#:   be made for somebody else.
+#: * `EventHandlerTypeCode` is 4602, a plug-in type and no service endpoint.
+#: * `SdkMessageProcessingStepImages` is empty: the contract asks for no image.
+#:
+#: Left out on purpose, and so refused: `Configuration`, which the plug-in does
+#: not read; `ImpersonatingUserId`; `PluginTypeExportKey`, which came in place of
+#: the handler's name in the four steps that had it; and any element for the
+#: state. No export carried a state, so a package cannot say that a step is
+#: switched off, and an element that claims to is one nobody has seen. Whether
+#: the steps are active after the import is for `docs/ZIELUMGEBUNG-PRUEFLISTE.md`.
+STEP_ATTRIBUTES = frozenset({"Name", "SdkMessageProcessingStepId"})
+STEP_CHILDREN: dict[str, frozenset[str] | None] = {
+    "SdkMessageId": None,
+    "PluginTypeName": None,
+    "PluginTypeId": None,
+    "PrimaryEntity": None,
+    "FilteringAttributes": None,
+    "Mode": None,
+    "Stage": None,
+    "SupportedDeployment": frozenset({"0"}),
+    "ImpersonatingUserIdName": frozenset({""}),
+    "EventHandlerTypeCode": frozenset({"4602"}),
+    "SdkMessageProcessingStepImages": frozenset({""}),
+    "Description": None,
+    "IntroducedVersion": None,
+    "Rank": None,
+    "AsyncAutoDelete": frozenset({"0", "1"}),
+    "InvocationSource": frozenset({"0", "1"}),
+    "IsCustomizable": frozenset({"0", "1"}),
+    "IsHidden": frozenset({"0", "1"}),
+}
+#: Without one of these a step does not say what it guards.
+STEP_NEEDS = frozenset({"SdkMessageId", "PluginTypeName", "PrimaryEntity", "Mode", "Stage", "SupportedDeployment"})
+
 #: Why a package with the roles needs the plug-in.
 #:
 #: Both roles grant Create on the tool table, because a control asks the plug-in
@@ -1212,6 +1258,29 @@ def step_words(step: dict) -> str:
     return f"{step['name']} ({step['message']}, stage {step['stage']}, {step['mode']})"
 
 
+def unread_in_step(step: ElementTree.Element) -> str | None:
+    """What a packaged step carries, or lacks, that the reader below would pass over."""
+    if set(step.attrib) != STEP_ATTRIBUTES:
+        return f"carries the attributes {sorted(step.attrib)}, expected {sorted(STEP_ATTRIBUTES)}"
+    tags = [child.tag for child in step]
+    stray = sorted(set(tags) - set(STEP_CHILDREN))
+    if stray:
+        return f"carries {stray}, which is no part of a step of this solution"
+    twice = sorted({tag for tag in tags if tags.count(tag) > 1})
+    if twice:
+        return f"carries {twice} more than once, and only the first would be read"
+    lacking = sorted(STEP_NEEDS - set(tags))
+    if lacking:
+        return f"does not carry {lacking}"
+    for child in step:
+        if child.attrib or len(child) > 0:
+            return f"carries something inside <{child.tag}>, where only a value is read"
+        allowed, value = STEP_CHILDREN[child.tag], (child.text or "").strip()
+        if allowed is not None and value not in allowed:
+            return f"has {value!r} as its {child.tag}, expected {' or '.join(map(repr, sorted(allowed)))}"
+    return None
+
+
 def read_text_plugin(
     names: list[str],
     solution_xml: bytes,
@@ -1316,14 +1385,32 @@ def read_text_plugin(
             "one type handles every step, and a type nobody named is a handler nobody reviewed"
         )
 
+    type_id = next(assembly.iter("PluginType")).get("PluginTypeId", "").strip("{}").lower()
+
     by_identifier = {identifier.lower(): message for message, identifier in message_ids.items()}
     components = {(PLUGIN_ASSEMBLY_COMPONENT_TYPE, full_name)}
     found: set[tuple[str, int, str]] = set()
     for step in steps:
         called = step.get("Name") or "without a name"
-        handler = handler_of(step.findtext("PluginTypeName") or "")[0]
+        unread = unread_in_step(step)
+        if unread:
+            raise wrong(f"the step {called!r} {unread}")
+        qualified = step.findtext("PluginTypeName") or ""
+        handler = handler_of(qualified)[0]
         if handler != type_name:
             raise wrong(f"the step {called!r} is handled by {handler!r}, expected {type_name!r}")
+        # Name, version, culture and token: another build of the assembly under
+        # the same name is another handler.
+        if [part.strip() for part in qualified.split(",")[1:]] != [part.strip() for part in full_name.split(",")]:
+            raise wrong(
+                f"the step {called!r} names its handler as {qualified!r}, and the package carries {full_name!r}"
+            )
+        handler_id = step.findtext("PluginTypeId")
+        if handler_id is not None and handler_id.strip().strip("{}").lower() != type_id:
+            raise wrong(
+                f"the step {called!r} names {type_name!r} and points to the type {handler_id!r}, "
+                f"which is not the one the assembly declares ({type_id!r})"
+            )
         identifier = step.get("SdkMessageProcessingStepId", "").strip("{}").lower()
         if not identifier:
             raise wrong(f"the step {called!r} has no identifier")
