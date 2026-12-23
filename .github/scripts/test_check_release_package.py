@@ -685,8 +685,9 @@ class TheStatementsAgree(unittest.TestCase):
         self.assertEqual(set(), content & set(checker.TEXT_VIEW_COLUMNS))
 
     def test_the_steps_the_checker_can_name_are_messages_of_the_contract(self):
-        asked = {step["message"] for step in CONTRACT["steps"]}
-        self.assertLessEqual(set(checker.SDK_MESSAGE_IDS), asked)
+        # Every one of them, and none besides: a message the contract adds is
+        # refused in every package until its identifier has been read somewhere.
+        self.assertEqual({step["message"] for step in CONTRACT["steps"]}, set(checker.SDK_MESSAGE_IDS))
         # Each identifier, digit for digit. A slip in the checker's table would
         # otherwise be carried into every test that takes the table from it.
         self.assertEqual(KNOWN_MESSAGE_IDS, checker.SDK_MESSAGE_IDS)
@@ -1084,7 +1085,7 @@ class PackagedRoles(unittest.TestCase):
 
 #: Written out, not read from the contract or the checker: these are the names
 #: that were decided for the plug-in package, and the steps of the first
-#: milestone as the data contract's document lists them.
+#: milestone the package carries, as the data contract's document lists them.
 TEXT_ASSEMBLY = "Ayonto.Mention.Ingest"
 TEXT_TYPE = "Ayonto.Mention.Ingest.TextRequestPlugin"
 TEXT_STEPS = (
@@ -1092,9 +1093,10 @@ TEXT_STEPS = (
     ("Create", 20),
     ("Update", 10),
     ("Delete", 10),
-    ("Restore", 10),
     ("Retrieve", 40),
 )
+#: The step the contract has and holds back from the package.
+HELD_BACK_STEP = ("Restore", 10)
 TEXT_FULL_NAME = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef"
 #: SolutionPackager names the folder after the assembly without its dots and
 #: the assembly's identifier.
@@ -1103,19 +1105,16 @@ TEXT_ASSEMBLY_FILE = (
 )
 #: The identifiers of the messages the checker can name, written out a second
 #: time on purpose and not taken from the checker. They are the platform's and
-#: the same in every environment. When the one of Restore is known
-#: (`docs/ZIELUMGEBUNG-PRUEFLISTE.md`, 9.1), it is entered here and in the
-#: checker, and `MADE_UP_RESTORE_ID` goes.
+#: the same in every environment. Where each comes from stands in the checker.
 KNOWN_MESSAGE_IDS = {
     "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
     "Delete": "a1bdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
 }
-#: The checker cannot name the message Restore yet. This identifier is made up
-#: for these tests and stands for the one an environment will give.
-MADE_UP_RESTORE_ID = "7e570000-0000-4000-8000-000000000001"
-TEST_MESSAGE_IDS = {**KNOWN_MESSAGE_IDS, "Restore": MADE_UP_RESTORE_ID}
+#: An identifier no message has. It is made up for these tests.
+NO_MESSAGE_ID = "7e570000-0000-4000-8000-000000000001"
 
 
 class GuardedPackage:
@@ -1147,13 +1146,40 @@ class GuardedPackage:
         ]
         #: The root components of the plug-in; None declares what is packaged.
         self.roots: list[str] | None = None
-        self.message_ids = dict(TEST_MESSAGE_IDS)
+        self.message_ids = dict(KNOWN_MESSAGE_IDS)
+
+    def add_step(self, message: str, stage: int) -> None:
+        number = len(self.steps) + 1
+        self.steps.append(
+            {**self.steps[0], "id": f"5e9a0000-0000-4000-8000-{number:012d}", "message": message, "stage": str(stage)}
+        )
 
     def step(self, message: str, stage: int) -> dict:
         return next(step for step in self.steps if (step["message"], step["stage"]) == (message, str(stage)))
 
     def names(self) -> list[str]:
         return sorted(checker.EXPECTED_FILES) + self.files
+
+    def step_xml(self, step: dict) -> str:
+        """One step. `further`, `attributes`, `deployment`, `images` and `without` are what a test spoils."""
+        parts = {
+            "SdkMessageId": f'<SdkMessageId>{self.message_ids.get(step["message"], step["message"])}</SdkMessageId>',
+            "PluginTypeName": f'<PluginTypeName>{step["handler"]}, {step["assembly"]}</PluginTypeName>',
+            "PrimaryEntity": f'<PrimaryEntity>{step["entity"]}</PrimaryEntity>',
+            "AsyncAutoDelete": "<AsyncAutoDelete>0</AsyncAutoDelete>",
+            "FilteringAttributes": f'<FilteringAttributes>{step["filtering"]}</FilteringAttributes>',
+            "Mode": f'<Mode>{step["mode"]}</Mode>',
+            "Rank": "<Rank>1</Rank>",
+            "Stage": f'<Stage>{step["stage"]}</Stage>',
+            "SupportedDeployment": step.get("deployment", "<SupportedDeployment>0</SupportedDeployment>"),
+            "Images": step.get("images", "<SdkMessageProcessingStepImages />"),
+        }
+        parts.pop(step.get("without"), None)
+        return (
+            f'<SdkMessageProcessingStep Name="{step["handler"]}: {step["message"]} of {step["entity"]}" '
+            f'SdkMessageProcessingStepId="{{{step["id"]}}}"{step.get("attributes", "")}>'
+            f'{"".join(parts.values())}{step.get("further", "")}</SdkMessageProcessingStep>'
+        )
 
     def customizations(self, **package) -> bytes:
         declared_types = "".join(
@@ -1169,18 +1195,7 @@ class GuardedPackage:
             f"<IntroducedVersion>1.0</IntroducedVersion><FileName>/{self.file}</FileName>"
             f"<PluginTypes>{declared_types}</PluginTypes></PluginAssembly>"
         )
-        steps = "".join(
-            f'<SdkMessageProcessingStep Name="{step["handler"]}: {step["message"]} of {step["entity"]}" '
-            f'SdkMessageProcessingStepId="{{{step["id"]}}}">'
-            f'<SdkMessageId>{self.message_ids.get(step["message"], step["message"])}</SdkMessageId>'
-            f'<PluginTypeName>{step["handler"]}, {step["assembly"]}</PluginTypeName>'
-            f'<PrimaryEntity>{step["entity"]}</PrimaryEntity><AsyncAutoDelete>0</AsyncAutoDelete>'
-            f'<FilteringAttributes>{step["filtering"]}</FilteringAttributes>'
-            f'<Mode>{step["mode"]}</Mode><Rank>1</Rank><Stage>{step["stage"]}</Stage>'
-            "<SupportedDeployment>0</SupportedDeployment><SdkMessageProcessingStepImages />"
-            "</SdkMessageProcessingStep>"
-            for step in self.steps
-        )
+        steps = "".join(self.step_xml(step) for step in self.steps)
         return package_xml(
             assemblies=assembly * self.assembly_count if self.with_assembly else "", steps=steps, **package
         )
@@ -1198,9 +1213,7 @@ class GuardedPackage:
         return manifest_xml(managed=managed, further="".join(roots))
 
     def read(self, contract: dict | None = None):
-        return checker.read_text_plugin(
-            self.names(), self.solution(), self.customizations(), contract=contract, message_ids=self.message_ids
-        )
+        return checker.read_text_plugin(self.names(), self.solution(), self.customizations(), contract=contract)
 
     def write(self, folder: Path, *, managed: bool = True) -> Path:
         return write_package(
@@ -1403,18 +1416,125 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         package.roots = [f'<RootComponent type="92" id="{{{step["id"]}}}" behavior="0" />' for step in package.steps]
         self.refused(package, "declares no root component", "('91',")
 
-    def test_a_step_on_a_message_nobody_can_name_is_refused(self):
-        # The checker's own table, as committed. It has no identifier for
-        # Restore, so the one package that would open the lock is refused until
-        # somebody adds the identifier an environment gave: a deliberate change,
-        # and this test is where it shows.
-        self.assertNotIn("Restore", checker.SDK_MESSAGE_IDS)
+    def test_a_step_as_the_exports_write_it_is_read(self):
+        # Every element the exports looked at carry, with the values they had.
         package = GuardedPackage()
-        with self.assertRaises(checker.PackageError) as refused:
-            checker.read_text_plugin(package.names(), package.solution(), package.customizations())
-        self.assertIn(f"is registered on the message '{MADE_UP_RESTORE_ID}'", str(refused.exception))
-        self.assertIn("SDK_MESSAGE_IDS", str(refused.exception))
-        self.assertIn("never guessed", str(refused.exception))
+        for step in package.steps:
+            step["further"] = (
+                "<PluginTypeId>{6ADD725F-0000-4000-8000-000000000000}</PluginTypeId>"
+                "<Description>what it is for</Description><IntroducedVersion>1.0</IntroducedVersion>"
+                "<InvocationSource>1</InvocationSource><EventHandlerTypeCode>4602</EventHandlerTypeCode>"
+                "<IsCustomizable>1</IsCustomizable><IsHidden>0</IsHidden>"
+                "<ImpersonatingUserIdName></ImpersonatingUserIdName>"
+            )
+        self.assertEqual((), package.read().missing)
+
+    def test_what_nobody_reads_in_a_step_is_refused(self):
+        cases = {
+            "a state": ("<StateCode>1</StateCode>", "carries ['StateCode']"),
+            "a state that says active": ("<StateCode>0</StateCode>", "carries ['StateCode']"),
+            "a status": ("<StatusCode>2</StatusCode>", "carries ['StatusCode']"),
+            "an identity by its id": (
+                "<ImpersonatingUserId>{11111111-0000-4000-8000-000000000001}</ImpersonatingUserId>",
+                "carries ['ImpersonatingUserId']",
+            ),
+            "an identity by its name": (
+                "<ImpersonatingUserIdName>somebody</ImpersonatingUserIdName>",
+                "has 'somebody' as its ImpersonatingUserIdName, expected ''",
+            ),
+            "a configuration": ("<Configuration>off</Configuration>", "carries ['Configuration']"),
+            "a service endpoint": (
+                "<EventHandlerTypeCode>4618</EventHandlerTypeCode>",
+                "has '4618' as its EventHandlerTypeCode, expected '4602'",
+            ),
+            "another type by its id": (
+                "<PluginTypeId>{11111111-0000-4000-8000-000000000001}</PluginTypeId>",
+                "which is not the one the assembly declares",
+            ),
+            "a second stage": ("<Stage>40</Stage>", "carries ['Stage'] more than once"),
+            "a second table": ("<PrimaryEntity>account</PrimaryEntity>", "carries ['PrimaryEntity'] more than once"),
+            "something inside a value": (
+                "<Description><Stage>40</Stage></Description>",
+                "carries something inside <Description>",
+            ),
+            "an attribute of a value": (
+                '<Description nil="true" />',
+                "carries something inside <Description>",
+            ),
+            "a hidden flag nobody knows": ("<IsHidden>2</IsHidden>", "has '2' as its IsHidden, expected '0' or '1'"),
+        }
+        for what, (further, sentence) in cases.items():
+            with self.subTest(what):
+                package = GuardedPackage()
+                package.step("Create", 10)["further"] = further
+                self.refused(package, sentence)
+
+    def test_a_step_for_the_offline_client_is_refused(self):
+        for deployment in ("1", "2", ""):
+            with self.subTest(deployment):
+                package = GuardedPackage()
+                package.step("Create", 10)["deployment"] = f"<SupportedDeployment>{deployment}</SupportedDeployment>"
+                self.refused(package, f"has {deployment!r} as its SupportedDeployment, expected '0'")
+
+    def test_a_step_with_an_image_is_refused(self):
+        for content, sentence in (
+            ("<SdkMessageProcessingStepImage />", "carries something inside <SdkMessageProcessingStepImages>"),
+            ("an image", "has 'an image' as its SdkMessageProcessingStepImages, expected ''"),
+        ):
+            with self.subTest(content):
+                package = GuardedPackage()
+                package.step("Update", 10)["images"] = (
+                    f"<SdkMessageProcessingStepImages>{content}</SdkMessageProcessingStepImages>"
+                )
+                self.refused(package, sentence)
+
+    def test_a_step_that_leaves_out_what_it_guards_is_refused(self):
+        for tag in ("SdkMessageId", "PrimaryEntity", "Mode", "Stage", "SupportedDeployment"):
+            with self.subTest(tag):
+                package = GuardedPackage()
+                package.step("Create", 10)["without"] = tag
+                self.refused(package, f"does not carry ['{tag}']")
+
+    def test_a_step_with_an_attribute_nobody_reads_is_refused(self):
+        package = GuardedPackage()
+        package.step("Create", 10)["attributes"] = ' StateCode="1"'
+        self.refused(package, "carries the attributes ['Name', 'SdkMessageProcessingStepId', 'StateCode']")
+
+    def test_a_step_that_names_another_build_of_the_assembly_is_refused(self):
+        for what, other in {
+            "version": TEXT_FULL_NAME.replace("Version=1.0.0.0", "Version=1.0.0.1"),
+            "culture": TEXT_FULL_NAME.replace("Culture=neutral", "Culture=de"),
+            "token": TEXT_FULL_NAME.replace("0123456789abcdef", "fedcba9876543210"),
+            "nothing but the name": TEXT_ASSEMBLY,
+        }.items():
+            with self.subTest(what):
+                self.assertNotEqual(TEXT_FULL_NAME, other)
+                package = GuardedPackage()
+                package.step("Create", 10)["assembly"] = other
+                self.refused(package, "names its handler as", f"the package carries '{TEXT_FULL_NAME}'")
+
+    def test_blanks_in_the_name_of_the_handler_change_nothing(self):
+        package = GuardedPackage()
+        package.step("Create", 10)["assembly"] = TEXT_FULL_NAME.replace(", ", ",")
+        self.assertEqual((), package.read().missing)
+
+    def test_a_step_on_a_message_nobody_can_name_is_refused(self):
+        for message, _ in TEXT_STEPS:
+            with self.subTest(message):
+                package = GuardedPackage()
+                package.message_ids[message] = NO_MESSAGE_ID
+                self.refused(
+                    package,
+                    f"is registered on the message '{NO_MESSAGE_ID}'",
+                    "It knows ['Create', 'Delete', 'Restore', 'Retrieve', 'Update']",
+                    "SDK_MESSAGE_IDS",
+                    "never guessed",
+                )
+
+    def test_a_step_on_another_message_than_its_own_is_refused(self):
+        package = GuardedPackage()
+        package.message_ids["Delete"] = KNOWN_MESSAGE_IDS["Update"]
+        self.refused(package, "is in the package twice")
 
     def test_a_step_of_a_later_milestone_may_be_there_and_need_not_be(self):
         contract = copy.deepcopy(CONTRACT)
@@ -1440,6 +1560,37 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         self.assertIn(("92", "5e9a0000-0000-4000-8000-000000000077"), found.components)
         # Without the contract saying so, the same step is nobody's.
         self.refused(with_it, "(Update, stage 40, asynchronous) is no step of the data contract")
+
+    def test_a_step_the_contract_holds_back_is_refused_and_not_asked_for(self):
+        said = "the step restoreBlock (Restore, stage 10, synchronous) is in the package, and the contract holds it back"
+        without = GuardedPackage()
+        self.assertEqual((), without.read().missing)
+
+        with_it = GuardedPackage()
+        with_it.add_step(*HELD_BACK_STEP)
+        self.refused(with_it, said, "the whole import fails")
+
+        # The contract decides, not this file: once it says so, the step is needed like every other.
+        contract = copy.deepcopy(CONTRACT)
+        del next(step for step in contract["steps"] if step["name"] == "restoreBlock")["packaged"]
+        self.assertEqual((), with_it.read(contract).missing)
+        self.refused(without, "are missing", "(Restore, stage 10, synchronous)", contract=contract)
+
+        # A step of a later milestone can be held back as well.
+        next(step for step in contract["steps"] if step["name"] == "restoreBlock").update(packaged=False, availableFrom="M2")
+        self.refused(with_it, said, contract=contract)
+
+    def test_a_contract_that_half_holds_a_step_back_is_a_mistake(self):
+        contract = copy.deepcopy(CONTRACT)
+        for value in ("false", 0, None):
+            with self.subTest(value=value):
+                next(step for step in contract["steps"] if step["name"] == "restoreBlock")["packaged"] = value
+                with self.assertRaises(checker.PackageError) as refused:
+                    GuardedPackage().read(contract)
+                self.assertIn("does not say which plug-in guards the tool table", str(refused.exception))
+                with self.assertRaises(checker.PackageError) as refused:
+                    checker.describe(contract)
+                self.assertIn("does not say which plug-in guards the tool table", str(refused.exception))
 
     def test_the_names_are_the_contract_s(self):
         # Another contract, the same package: what was the guard is now somebody
@@ -1579,17 +1730,16 @@ class TheWholePackage(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
 
-    def check(self, path: Path, *, managed: bool = True, published: bool, message_ids=None):
-        return checker.check_package(
-            str(path), "1.2.3.4", "1.2.3", managed=managed, published=published, message_ids=message_ids
-        )
+    def check(self, path: Path, *, managed: bool = True, published: bool):
+        return checker.check_package(str(path), "1.2.3.4", "1.2.3", managed=managed, published=published)
 
     def test_the_package_of_today_is_a_candidate_and_no_release(self):
         path = write_package(self.folder)
 
         warning = self.check(path, published=False)
         self.assertIn("is not released", warning)
-        self.assertIn("the step restoreBlock (Restore, stage 10, synchronous)", warning)
+        self.assertIn("the step result (Retrieve, stage 40, synchronous)", warning)
+        self.assertNotIn("restoreBlock", warning)
         with self.assertRaises(checker.PackageError) as refused:
             self.check(path, published=True)
         self.assertIn("not the plug-in that guards the table", str(refused.exception))
@@ -1599,7 +1749,7 @@ class TheWholePackage(unittest.TestCase):
 
         for published in (True, False):
             with self.subTest(published=published):
-                self.assertIsNone(self.check(path, published=published, message_ids=TEST_MESSAGE_IDS))
+                self.assertIsNone(self.check(path, published=published))
 
     def test_a_package_with_the_plug_in_and_no_steps_is_no_package_at_all(self):
         package = GuardedPackage()
@@ -1609,7 +1759,7 @@ class TheWholePackage(unittest.TestCase):
         # Not a candidate either: half a guard is refused in every kind of build.
         for published in (True, False):
             with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
-                self.check(path, published=published, message_ids=TEST_MESSAGE_IDS)
+                self.check(path, published=published)
             self.assertIn("are missing", str(refused.exception))
 
     def test_a_package_with_another_type_is_no_package_at_all(self):
@@ -1621,22 +1771,27 @@ class TheWholePackage(unittest.TestCase):
 
         for published in (True, False):
             with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
-                self.check(path, published=published, message_ids=TEST_MESSAGE_IDS)
+                self.check(path, published=published)
             self.assertIn("declares the plug-in types", str(refused.exception))
 
-    def test_the_lock_cannot_be_opened_with_the_checker_as_committed(self):
-        # The complete plug-in, and the checker's own table of messages.
-        path = GuardedPackage().write(self.folder)
-        with self.assertRaises(checker.PackageError) as refused:
-            self.check(path, published=True)
-        self.assertIn("has no name for", str(refused.exception))
+    def test_the_plug_in_with_the_step_on_restore_is_no_package_at_all(self):
+        # The contract holds it back, so packing it is a change of the contract
+        # and not something a package can decide.
+        package = GuardedPackage()
+        package.add_step(*HELD_BACK_STEP)
+        path = package.write(self.folder)
+
+        for published in (True, False):
+            with self.subTest(published=published), self.assertRaises(checker.PackageError) as refused:
+                self.check(path, published=published)
+            self.assertIn("(Restore, stage 10, synchronous)", str(refused.exception))
 
     def test_a_further_file_beside_the_assembly_is_refused(self):
         package = GuardedPackage()
         package.files.append("PluginAssemblies/Other-1/Other.dll")
         path = package.write(self.folder)
         with self.assertRaises(checker.PackageError) as refused:
-            self.check(path, published=False, message_ids=TEST_MESSAGE_IDS)
+            self.check(path, published=False)
         self.assertIn("plug-in content that is not the tool table's", str(refused.exception))
 
     def test_the_unmanaged_package_is_judged_the_same_way(self):
@@ -1817,6 +1972,8 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         self.assertIn(f"The plug-in assembly `{TEXT_ASSEMBLY}` guards `ayonto_text`", said)
         for message, stage in TEXT_STEPS:
             self.assertIn(f"* {message}, stage {stage}, synchronous", said)
+        self.assertEqual(len(TEXT_STEPS), said.count(", stage "))
+        self.assertIn("Not guarded yet: Restore.", said)
         self.assertIn("The same assembly holds the server-side ingest of mentions", said)
         self.assertIn("registers no plug-in type and no step for it", said)
 
@@ -1833,6 +1990,14 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         checker.tell_the_workflow("dist/b.zip", None, environment)
         self.assertEqual("text-guard=missing\n", self.output.read_text(encoding="utf-8"))
         self.assertIn("`dist/a.zip`: the guard is missing", self.summary.read_text(encoding="utf-8"))
+
+        # A line break in a name or a warning does not end the box.
+        self.summary.unlink()
+        checker.tell_the_workflow("dist/a.zip\n\n# Released", "100%0A of it\r\n| is | missing |", environment)
+        self.assertEqual(
+            "> [!WARNING]\n> **Not for release.** `dist/a.zip # Released`: 100%0A of it | is | missing |\n\n",
+            self.summary.read_text(encoding="utf-8"),
+        )
 
         # Outside a workflow there is nowhere to write to.
         checker.tell_the_workflow("dist/a.zip", "the guard is missing", {})

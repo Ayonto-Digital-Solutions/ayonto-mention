@@ -134,12 +134,15 @@ workflow run the warning is also on the summary page, and the artifact is named
 There is no switch for this. Whether the guard is in a package is read from the
 package: the assembly `Ayonto.Mention.Ingest`, in it the plug-in type
 `Ayonto.Mention.Ingest.TextRequestPlugin` and the steps of the first milestone, as the data
-contract lists them under `plugin` and `steps`. All of it, or the package is not
+contract lists them under `plugin` and `steps`. A step the contract marks with
+`packaged: false` is held back: it is not asked for, and a package that carries it
+is refused. Today that is the step on Restore. All of the rest, or the package is not
 released; some of it, or something that differs, and the package is refused in
-every kind of build. One thing has to happen before the first such package can
-pass: a packed step names its message by identifier, and the checker has no
-identifier for `Restore` yet. It comes from the environment the plug-in is first
-registered in and goes into `SDK_MESSAGE_IDS` (see the checklist).
+every kind of build. A packed step names its message by identifier; the checker
+holds the identifiers of the five messages in `SDK_MESSAGE_IDS` and refuses a step
+on any other. It reads a step as strictly as a role: an element it does not know,
+another identity than the calling user's or another build of the assembly is
+refused.
 
 **None of this has been imported anywhere yet.** A local build proves that the
 table, the roles and the key pack; it does not prove that Dataverse accepts them.
@@ -164,7 +167,16 @@ to know before the table is used.
   this table lie in its recycle bin for as long as the environment is set to
   keep them, up to 30 days. They count against storage, and system
   administrators can look at them. This cannot be switched off for one table.
-  The plug-in refuses every restore.
+- **Restoring deleted rows is not blocked yet.** The plug-in refuses every
+  restore, but the step that would call it is not in the package: whether an
+  environment offers the message `Restore` for this table while the solution that
+  brings the table is being imported is not documented, and if it does not, the
+  whole import fails (contract §6.2). Until the step ships, whoever may restore
+  rows in the environment can bring back deleted rows of `ayonto_text`. Do not
+  restore any: a restored row brings back text its author has deleted. Nothing
+  wrong is shown because of it, since a version is shown only where it fits the
+  text in the host column. Checklist 11.1 says how to find out whether the step
+  can ship.
 - **Removing text from outside.** A flow, an import or a bulk edit that removes
   text from a host column does not remove the Markdown copy in `ayonto_text`. The
   copy goes when somebody next reads the field through the control: an empty

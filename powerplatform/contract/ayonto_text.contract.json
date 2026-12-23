@@ -741,6 +741,12 @@
       "ayonto_requestkind"
     ],
     "ownerColumn": "ownerid",
+    "toleratedDefaults": [
+      {
+        "column": "ayonto_episodeopen",
+        "value": false
+      }
+    ],
     "pluginColumns": [
       "ayonto_requeststatus",
       "ayonto_errorcode",
@@ -829,7 +835,8 @@
       "stage": 10,
       "mode": "synchronous",
       "table": "ayonto_text",
-      "availableFrom": "M1"
+      "availableFrom": "M1",
+      "packaged": false
     },
     {
       "name": "result",
@@ -851,7 +858,7 @@
       "code": "U",
       "name": "supported",
       "description": "The host table is a standard table that has the columns createdby, createdon, modifiedby and modifiedon, and the host column is a plain text column without column security.",
-      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met; a table that does not exist gives an empty result, not an error. Kept for at most metadataCacheMinutes; asked without the cache by every request kind in uncachedSupportCheck, which change a service row because of the host value or the settings. Because of U the query of L cannot fail for a column that is missing."
+      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met; a table that does not exist gives an empty result, not an error. Kept for at most metadataCacheMinutes; asked without the cache by every request kind in uncachedSupportCheck, which change a service row because of the host value or the settings. The result step asks it without the cache for the request kinds in resultStep.uncachedSupportCheck. Because of U the query of L cannot fail for a column that is missing."
     },
     {
       "code": "L",
@@ -888,6 +895,12 @@
       "name": "no version yet",
       "description": "No field state row exists yet for the host record and column.",
       "procedure": "Query for the field state row by its key, as SYSTEM."
+    },
+    {
+      "code": "K",
+      "name": "no version of this text",
+      "description": "No field state row exists for the host record and column, or its hash is not the hash of the plain text in the host column.",
+      "procedure": "Query for the field state row by its key, as SYSTEM, and the plain text from the row the query of L returned."
     },
     {
       "code": "O",
@@ -1031,7 +1044,8 @@
       {
         "name": "b",
         "checks": [
-          "M"
+          "M",
+          "K"
         ],
         "savedWithinGraceOf": "modifiedon"
       },
@@ -1047,7 +1061,11 @@
   },
   "ownWrites": {
     "user": "SYSTEM",
-    "sharedVariable": "ayonto_text.own_write"
+    "sharedVariable": "ayonto_text.own_write",
+    "markedIn": [
+      "guard",
+      "processing"
+    ]
   },
   "serviceRows": {
     "genuine": {
@@ -1088,7 +1106,10 @@
     "onRejection": {
       "status": "rejected",
       "result": "empty"
-    }
+    },
+    "uncachedSupportCheck": [
+      "field.read"
+    ]
   },
   "clock": {
     "source": "pluginUtc",
@@ -1198,6 +1219,11 @@
         "asPlainTextBy": [
           "oversize",
           "MARKDOWN_TOO_LONG"
+        ],
+        "sendAgainWith": [
+          "userChange",
+          "formSaved",
+          "fieldLeft"
         ]
       },
       "kinds": [
@@ -1493,8 +1519,11 @@
         ],
         "sessionMarkdown": "ofDraftN",
         "remembered": {
-          "what": "markdownOfEachDraft",
-          "whose": "commitOrBindFailed",
+          "what": [
+            "markdownAsRead",
+            "everyDraftSent"
+          ],
+          "since": "baseVersion",
           "until": [
             "readShowsVersionAboveBase",
             "formReload"
@@ -3303,13 +3332,13 @@
       "name": "cleanupIntervalMinutes",
       "value": 60,
       "unit": "minutes",
-      "description": "Shortest time between the starts of two clean-up runs."
+      "description": "Shortest time between the starts of two clean-up runs, in either direction."
     },
     {
       "name": "cleanupDueHours",
       "value": 24,
       "unit": "hours",
-      "description": "Age of the last clean-up run from which the control asks for the next."
+      "description": "Distance of the start of the last clean-up run from now, in either direction, from which the next one is due."
     },
     {
       "name": "cleanupCallsInARow",
@@ -3321,13 +3350,13 @@
       "name": "cleanupCallGapSeconds",
       "value": 10,
       "unit": "seconds",
-      "description": "Shortest time between the starts of two cleanup.run calls that do work. A call that comes sooner is skipped; the control waits this long before its next."
+      "description": "Shortest time between the starts of two cleanup.run calls that do work, in either direction. A call that comes sooner is skipped; the control waits this long before its next."
     },
     {
       "name": "cleanupOverdueDays",
       "value": 7,
       "unit": "days",
-      "description": "Age of the last finished clean-up run from which settings.read tells the administration that it is overdue. While no run has finished: age of the settings row."
+      "description": "Distance of the end of the last finished clean-up run from now, in either direction, from which settings.read tells the administration that it is overdue. While no run has finished: distance of the creation of the settings row."
     },
     {
       "name": "adoptionCandidates",

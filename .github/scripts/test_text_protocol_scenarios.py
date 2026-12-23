@@ -13,8 +13,8 @@ values, codes, the fields of every result case, the reaction of the control,
 hashes, sizes, and that the file covers what the contract says it covers. Where
 the state before a request settles what follows, the test works it out: the
 code the guard ends a request with, the result of `settings.read`, the state of
-`field.read`, the version after `draft.commit`, what a request leaves in other
-rows. The check is a function that returns what is wrong, so the last class can
+`field.read`, whether a draft may be adopted, the version after `draft.commit`,
+what a request leaves in other rows. The check is a function that returns what is wrong, so the last class can
 spoil a copy of the file and prove that each kind of mistake is reported.
 """
 
@@ -144,6 +144,20 @@ def key_pattern(key_format: str) -> str:
     return "".join(KEY_PARTS[part[1:-1]] if part.startswith("{") else re.escape(part) for part in re.split(r"(\{[A-Za-z0-9]+\})", key_format))
 
 
+def apart(now: datetime, text: str) -> timedelta:
+    """How far a stored time is from the time of the request, whichever of the two is the later one (section 8.1).
+
+    A call that waited at the lock reads times its predecessor wrote after it had
+    taken its own: they lie a little ahead, and the answer is still `skipped`.
+    """
+    return abs(now - moment(text))
+
+
+def same(left, right) -> bool:
+    """Equal as JSON writes it: in Python `False == 0`, in the file they are not the same."""
+    return json.dumps(left) == json.dumps(right)
+
+
 def plain_text_of(markdown: str) -> str:
     """The plain text of a Markdown of the scenario file.
 
@@ -251,11 +265,11 @@ def expected_settings_result(contract: dict, scenario: dict) -> dict:
     started, finished = state["runStartedOn"], state["lastFinishedOn"]
     cleanup = {
         "lastRunOn": started,
-        "due": started is None or state["runOpen"] or now - moment(started) > timedelta(hours=limit["cleanupDueHours"]),
+        "due": started is None or state["runOpen"] or apart(now, started) >= timedelta(hours=limit["cleanupDueHours"]),
     }
     if admin:
         since = finished if finished is not None else (row["columns"].get("createdon") if row else None)
-        cleanup["overdue"] = since is not None and now - moment(since) > timedelta(days=limit["cleanupOverdueDays"])
+        cleanup["overdue"] = since is not None and apart(now, since) >= timedelta(days=limit["cleanupOverdueDays"])
     result = {
         "enabled": bool(row) and stored["enabled"] is True and scenario["before"]["columnSupported"] is True,
         "version": row["columns"]["ayonto_version"] if row else 0,
@@ -278,62 +292,106 @@ def expected_settings_result(contract: dict, scenario: dict) -> dict:
     return result
 
 
-def expected_read(contract: dict, scenario: dict):
-    """State, version and editor `field.read` answers, by `fieldStateRank` (section 6.8).
+def field_state_of(scenario: dict):
+    """The columns of the genuine field state row of the field a request names, or None."""
+    columns = scenario["request"]["columns"]
+    key = "|".join(["f", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]])
+    return next((row["columns"] for row in scenario["before"]["rows"] if row["key"] == key and row["genuine"]), None)
 
-    None where the read may adopt a draft: then the adoption rule decides, and
-    the state before alone does not say (section 6.9, steps 3 and 4).
+
+def alternatives_met(contract: dict, scenario: dict, draft: dict) -> list[str]:
+    """The names of the alternatives of the adoption rule the editor of a draft meets (section 6.6, condition 2)."""
+    limit = {entry["name"]: entry["value"] for entry in contract["limits"]}
+    record, caller, editor = scenario["before"]["hostRecord"], scenario["caller"], draft["ayonto_actoruserid"]
+    state = field_state_of(scenario)
+    holds = {
+        # A scenario gives rights to its caller alone.
+        "S": editor == caller["userId"] and caller["hostRead"] and caller["hostWrite"],
+        "M": record["modifiedBy"] == editor,
+        "K": state is None or state["ayonto_plainhash"] != plain_hash(record["plainText"]),
+        "N": state is None,
+        "C": record["createdBy"] == editor,
+    }
+    at = {"modifiedon": record["modifiedOn"], "createdon": record["createdOn"]}
+    grace = timedelta(seconds=limit[contract["adoption"]["grace"]])
+    met = []
+    for alternative in contract["adoption"]["alternatives"]:
+        if [code for code in alternative["checks"] if code not in holds]:
+            raise ValueError(f"alternative {alternative['name']} of the adoption rule asks {alternative['checks']}, and this check does not know them all")
+        within = alternative["savedWithinGraceOf"]
+        if all(holds[code] for code in alternative["checks"]) and (
+                within is None or moment(draft["ayonto_savedon"]) <= moment(at[within]) + grace):
+            met.append(alternative["name"])
+    return met
+
+
+def late_adoption(contract: dict, scenario: dict):
+    """The key and the columns of the draft a `field.read` adopts, or None (section 6.9, steps 3 and 4).
+
+    Only for a plain text within the length limit that the field state does not fit.
     """
+    limit = {entry["name"]: entry["value"] for entry in contract["limits"]}
+    before, now = scenario["before"], moment(scenario["now"])
+    columns, record = scenario["request"]["columns"], before["hostRecord"]
+    fitting = [(row["key"], row["columns"]) for row in before["rows"] if row["kind"] == "draft" and row["genuine"]
+               and moment(row["columns"]["ayonto_expireson"]) > now and row["columns"]["ayonto_plainhash"] == plain_hash(record["plainText"])]
+    bound = "|".join(["d", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]]) + "|"
+    # Step 3: the drafts to this record and this column, the one saved last first.
+    latest = sorted((entry for entry in fitting if entry[0].startswith(bound)), key=lambda entry: entry[1]["ayonto_savedon"], reverse=True)
+    adopted = next((entry for entry in latest[:limit["adoptionCandidates"]] if alternatives_met(contract, scenario, entry[1])), None)
+    if adopted is not None or field_state_of(scenario) is not None or record["plainText"] == "":
+        return adopted
+    # Step 4: a draft that fits and that step 3 did not adopt does not stand in the way of the creator's.
+    creators = [entry for entry in fitting if (parts := entry[0].split("|"))[0] == "dn" and len(parts) == 5
+                and [parts[1], parts[2], parts[4]] == [record["createdBy"], columns["ayonto_recordtable"], columns["ayonto_sourcefield"]]]
+    of_creator = next(entry["name"] for entry in contract["adoption"]["alternatives"] if "C" in entry["checks"])
+    return creators[0] if len(creators) == 1 and of_creator in alternatives_met(contract, scenario, creators[0][1]) else None
+
+
+def expected_read(contract: dict, scenario: dict):
+    """What `field.read` answers and adopts: state (by `fieldStateRank`, section 6.8), version, editor, the
+    number of the caller's own draft, and the draft it adopted as key and columns, or None (section 6.9)."""
     limit = {entry["name"]: entry["value"] for entry in contract["limits"]}
     before, now = scenario["before"], moment(scenario["now"])
     plain = before["hostRecord"]["plainText"].replace("\r\n", "\n").replace("\r", "\n")
     columns = scenario["request"]["columns"]
-    key = "|".join(["f", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]])
-    state = next((row["columns"] for row in before["rows"] if row["key"] == key and row["genuine"]), None)
+    state = field_state_of(scenario)
     too_long = units(plain) > limit["markdownMaxLength"]
     fits = state is not None and state["ayonto_plainhash"] == plain_hash(plain)
     has_markdown = state is not None and bool(state.get("ayonto_markdown"))
     version = state["ayonto_version"] if state else 0
     actor = state["ayonto_actoruserid"] if state else None
+    adopted = None
     if not too_long and not fits:
-        # Step 3 looks at the drafts to this record and this column, step 4, without a field state,
-        # at those the creator of the record saved under a draftId for this column.
-        bound = "|".join(["d", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]]) + "|"
-
-        def of_this_field(row_key: str) -> bool:
-            parts = row_key.split("|")
-            return row_key.startswith(bound) or (
-                state is None and len(parts) == 5
-                and [parts[0], parts[1], parts[2], parts[4]]
-                == ["dn", before["hostRecord"]["createdBy"], columns["ayonto_recordtable"], columns["ayonto_sourcefield"]])
-
-        alive = [row["columns"] for row in before["rows"] if row["kind"] == "draft" and row["genuine"] and of_this_field(row["key"])
-                 and moment(row["columns"]["ayonto_expireson"]) > now]
-        if [draft for draft in alive if draft["ayonto_plainhash"] == plain_hash(plain)]:
-            return None
         if has_markdown and plain == "":
             # Step 2: the read replaces the version by the empty one, and that one fits the empty text.
             fits, has_markdown, version, actor = True, False, version + 1, SYSTEM
+        elif (adopted := late_adoption(contract, scenario)) is not None:
+            fits, has_markdown, version, actor = True, bool(adopted[1].get("ayonto_markdown")), version + 1, adopted[1]["ayonto_actoruserid"]
+    own_key = "|".join(["d", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"], scenario["caller"]["userId"]])
+    sequence = next((row["columns"]["ayonto_sequence"] for row in before["rows"] if row["key"] == own_key and row["genuine"]
+                     and moment(row["columns"]["ayonto_expireson"]) > now and (adopted is None or adopted[0] != own_key)), 0)
     stale_since = state.get("ayonto_stalesince") if state else None
     holds = {
         "plainTooLong": too_long,
-        "noFieldState": state is None,
+        "noFieldState": state is None and adopted is None,
         "matches": fits,
         "emptyFieldState": not has_markdown,
         "staleTooLong": stale_since is not None and now - moment(stale_since) > timedelta(days=limit["staleVersionDays"]),
         "otherwise": True,
     }
     name = next(entry["state"] for entry in contract["fieldStateRank"] if holds[entry["when"]])
-    return name, version, actor
+    return name, version, actor, sequence, adopted
 
 
 def expected_cleanup(contract: dict, scenario: dict):
     """What a `cleanup.run` that works does, by the state before and the time (section 8.1).
 
     Returns the keys it deletes, the keys it empties, the state it leaves in
-    the lock row and its answer. Raises ValueError where a phase stops at its
-    share with nothing left behind it: whether it is through then, the
-    contract does not lay down, and a scenario must not hang on it.
+    the lock row and its answer. The two shares of a phase end it differently.
+    A query that fills the share of rows to look at leaves the phase open, even
+    with nothing behind it: the call cannot know. The share of rows to change
+    stops it only at a further row that would have to be changed.
     """
     limit = {entry["name"]: entry["value"] for entry in contract["limits"]}
     cleanup = contract["cleanup"]
@@ -375,20 +433,16 @@ def expected_cleanup(contract: dict, scenario: dict):
         if phase["action"] == "empty":
             # The query of this phase asks for versions with Markdown and for planted rows alone.
             rows = [row for row in rows if row["columns"].get("ayonto_markdown") or row["genuine"] is False]
-        looked = changed = 0
-        through = True
-        for row in rows:
-            if looked == look_share or changed == change_share:
-                through = False
-                break
-            looked += 1
-            cursor = row["key"]
+        changed = 0
+        through = len(rows) < look_share
+        for row in rows[:look_share]:
             if dead(row, phase["when"]):
+                if changed == change_share:
+                    through = False
+                    break
                 changed += 1
                 (emptied if phase["action"] == "empty" and row["genuine"] else deleted).append(row["key"])
-        if through and rows and (looked == look_share or changed == change_share):
-            raise ValueError(f"the phase {phase['name']} stops at its share with nothing left behind it: "
-                             "whether it is through then is not laid down, so name one row more or one less")
+            cursor = row["key"]
         if through:
             del cursors[phase["name"]]
         else:
@@ -419,6 +473,8 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
     client_columns = request_row["clientColumns"]
     rejected_with = request_row["storedResult"]["rejectedWith"]
     writes = request_row["rejectionWrites"]["exceptions"]
+    tolerated = request_row["toleratedDefaults"]
+    directory_fields = ["name", "userId"]
     reactions = contract["client"]["reactions"]
     after_reread = reactions["afterReread"]
     not_sent = reactions["notSentInM1"]
@@ -547,6 +603,25 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             return isinstance(value, str) and bool(re.fullmatch(r"[0-9a-f]{64}", value))
         return isinstance(value, str)
 
+    def is_directory(value: dict) -> bool:
+        """Whether the data of a draft is what the guard lets through: the directory and nothing else (sections 5.3 and 6.4)."""
+        entries = value.get("directory")
+        return list(value) == ["directory"] and isinstance(entries, list) and len(entries) <= limit["directoryMaxEntries"] and not [
+            entry for entry in entries if not isinstance(entry, dict) or sorted(entry) != directory_fields
+            or not isinstance(entry["name"], str) or not 1 <= units(entry["name"]) <= 200 or not is_identifier(entry["userId"])]
+
+    def unknown_settings(value: dict, path: str = "") -> list[str]:
+        """The names in the data of `settings.save` section 9.2 does not have. A name with a dot is none of them: a dot parts the names of nested objects."""
+        known = [setting["path"] for setting in contract["settings"]]
+        found = []
+        for name, held in value.items():
+            here = path + name
+            if "." in name or not [entry for entry in known if entry == here or entry.startswith(here + ".")]:
+                found.append(here)
+            elif here not in known and isinstance(held, dict):
+                found += unknown_settings(held, here + ".")
+        return found
+
     def field_of(scenario: dict):
         columns = scenario["request"]["columns"]
         return columns.get("ayonto_recordtable"), columns.get("ayonto_sourcefield")
@@ -625,6 +700,13 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             say(f"{name}: a session has {SESSION_FIELDS}: the request the control reads after and how it ended ({SESSION_FIRST}), "
                 "the version and number of its draft, its Markdown, and the other Markdown it remembers, each once")
             return
+        if session is not None:
+            # What was read with the version the draft rests on, and then each earlier draft (client.reactions.afterReread.remembered).
+            read_first = 1 if session["baseVersion"] > 0 else 0
+            if not read_first <= len(session["remembered"]) <= read_first + session["sequence"] - 1:
+                say(f"{name}: a session remembers the Markdown it read with its base version, if there is one, and that of its earlier drafts: "
+                    f"{read_first} to {read_first + session['sequence'] - 1} here, not {len(session['remembered'])}")
+                return
         if session is not None and kind["name"] != "field.read":
             say(f"{name}: a session makes a field.read the reread after {session['after']}; {kind['name']} is no read")
             return
@@ -663,7 +745,8 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 usual = {"ayonto_kind": next(value for value, row_kind in choices["ayonto_kind"].items() if row_kind == "request"),
                          "ayonto_schemaversion": contract["schemaVersion"], "ownerid": caller["userId"]}
                 wrong = (value in [entry["value"] for entry in every_kind.values()] if column == "ayonto_requestkind" else value == usual[column])
-                if wrong or (column == "ownerid" and not is_identifier(value)) or (column != "ownerid" and not is_number(value, 0)):
+                # null is a column that was not sent. An owner may be missing; of the others each is required.
+                if wrong or (column == "ownerid" and not is_identifier(value)) or (column != "ownerid" and value is not None and not is_number(value, 0)):
                     say(f"{name}: {column} in a request is there to break the protocol: it names another value than the one who runs the scenario sets")
                     unreadable = True
             elif column in client_columns:
@@ -671,10 +754,15 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             elif column in JSON_COLUMNS and not isinstance(value, dict):
                 say(f"{name}: the request gives {column} as an object")
                 unreadable = True
+            elif [entry for entry in tolerated if entry["column"] == column and same(entry["value"], value)]:
+                # The platform may fill in this default before the guard runs: it counts as not sent (section 6.3).
+                continue
             elif column not in needs:
                 breaks.append(f"{kind['name']} does not take the column {column}")
             elif column not in JSON_COLUMNS and not has_form(column, value):
                 breaks.append(f"{column} does not have the form or the range of section 3")
+            elif column in JSON_COLUMNS and kind["name"] == "draft.save" and not is_directory(value):
+                breaks.append(f"{column} of draft.save holds the directory and nothing else")
         missing = [column for column, need in needs.items() if need == "required" and column not in columns]
         either = [column for column, need in needs.items() if need == "oneOf"]
         if missing:
@@ -759,9 +847,9 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
         if fault is not None:
             causes[FAULTS[fault]] = f"the fault {fault}"
         if "ayonto_schemaversion" in columns:
-            causes["PROTOCOL_VERSION"] = "the schema version is not the one of the contract"
+            causes["PROTOCOL_VERSION"] = "the schema version is missing or not the one of the contract"
         if "ayonto_kind" in columns or "ayonto_requestkind" in columns:
-            causes["PROTOCOL_KIND"] = "the row is no request, or its request kind is unknown"
+            causes["PROTOCOL_KIND"] = "the row is no request, or its request kind is missing or unknown"
         if breaks:
             causes["PROTOCOL_FIELDS"] = breaks[0]
         if "ownerid" in columns:
@@ -906,7 +994,9 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
         # A rejection has written nothing, but for the one that locks the usage row first.
         if outcome == "rejected" and not web_only:
             wrote = writes.get(code)
-            locked = [row for row in after or [] if wrote and row["kind"] == wrote["row"] and row["columns"] is not None]
+            # The row that is locked is the caller's own of the day, not one of another user or another day.
+            own = f"u|{caller['userId']}|{now.strftime('%Y%m%d')}"
+            locked = [row for row in after or [] if wrote and row["kind"] == wrote["row"] and row["key"] == own and row["columns"] is not None]
             if wrote and (len(locked) != 1 or [column for column in wrote["columns"] if locked[0]["columns"].get(column) != stamp(now)]):
                 say(f"{name}: {code} is the rejection that has written: after names the {wrote['row']} row with {wrote['columns']} at the time of the request")
             for row in after or []:
@@ -915,6 +1005,21 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                     held = {column: value for column, value in held.items() if column not in wrote["columns"]}
                 if not unchanged(row["key"], held):
                     say(f"{name}: a rejection writes nothing besides its own row (requestRow.rejectionWrites): {row['key']} is not as it was")
+
+        # Whether the editor of the draft may, by the adoption rule (section 6.6): what is adopted, and what is denied for it.
+        denied = {"draft.commit": "COMMIT_DENIED", "draft.bind": "BIND_DENIED"}.get(kind["name"])
+        if denied and (outcome == "done" or code == denied):
+            draft_key = ("|".join(["d", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"], caller["userId"]])
+                         if kind["name"] == "draft.commit" else
+                         "|".join(["dn", caller["userId"], columns["ayonto_recordtable"], columns["ayonto_draftid"], columns["ayonto_sourcefield"]]))
+            draft = was.get(draft_key)
+            if draft is None or not draft["genuine"] or moment(draft["columns"]["ayonto_expireson"]) <= now or record is None:
+                say(f"{name}: {code or 'done'} needs a living draft {draft_key} and a host record: without them the request ends before the adoption rule")
+                return
+            met = alternatives_met(contract, scenario, draft["columns"])
+            if bool(met) != (outcome == "done"):
+                say(f"{name}: by the adoption rule the caller meets {met or 'no alternative'}: {kind['name']} ends with {'done' if met else denied} (section 6.6)")
+                return
 
         # What a result says, worked out from the state before.
         if outcome != "done":
@@ -936,19 +1041,26 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 return
             if (result["state"] == "oversize") != (units(plain.replace("\r\n", "\n").replace("\r", "\n")) > limit["markdownMaxLength"]):
                 say(f"{name}: oversize is the state of a plain text longer than {limit['markdownMaxLength']}, and of no other")
-            read = expected_read(contract, scenario)
-            if read is not None:
-                state, version, actor = read
-                if result["state"] != state or result.get("version", version) != version or result.get("actorUserId", actor) != actor:
-                    say(f"{name}: by the state before, field.read answers {state} with version {version} and the editor {actor} (fieldStateRank)")
-                state_key = "|".join(["f", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]])
-                held = (was.get(state_key) or {}).get("columns") or {}
-                if "ayonto_markdown" in output and version == held.get("ayonto_version") and output["ayonto_markdown"] != held.get("ayonto_markdown"):
-                    say(f"{name}: a field.read that leaves the version as it is delivers the Markdown the field state holds")
-                marks = (state in ("stale", "oversize") and was.get(state_key, {}).get("genuine") is True
-                         and bool(held.get("ayonto_markdown")) and held.get("ayonto_stalesince") is None)
-                if marks and not web_only and (left_rows.get(state_key) or {}).get("ayonto_stalesince") != stamp(now):
-                    say(f"{name}: the first read that finds the version stale marks it: after names ayonto_stalesince at the time of the request")
+            state, version, actor, sequence, adopted = expected_read(contract, scenario)
+            if result["state"] != state or result.get("version", version) != version or result.get("actorUserId", actor) != actor:
+                say(f"{name}: by the state before, field.read answers {state} with version {version} and the editor {actor} (fieldStateRank)")
+            if result.get("draftSequence", sequence) != sequence:
+                say(f"{name}: draftSequence is the number of the caller's own living draft to this field, and 0 without one: {sequence}")
+            state_key = "|".join(["f", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]])
+            held = (was.get(state_key) or {}).get("columns") or {}
+            if "ayonto_markdown" in output and adopted is not None and output["ayonto_markdown"] != (adopted[1].get("ayonto_markdown") or ""):
+                say(f"{name}: a field.read that adopts a draft delivers the Markdown of that draft: {adopted[0]}")
+            if "ayonto_markdown" in output and version == held.get("ayonto_version") and output["ayonto_markdown"] != held.get("ayonto_markdown"):
+                say(f"{name}: a field.read that leaves the version as it is delivers the Markdown the field state holds")
+            marks = (state in ("stale", "oversize") and was.get(state_key, {}).get("genuine") is True
+                     and bool(held.get("ayonto_markdown")) and held.get("ayonto_stalesince") is None)
+            if marks and not web_only and (left_rows.get(state_key) or {}).get("ayonto_stalesince") != stamp(now):
+                say(f"{name}: the first read that finds the version stale marks it: after names ayonto_stalesince at the time of the request")
+            gone = sorted(key for key, row in left_rows.items() if row is None and key in was)
+            if not web_only and (gone != ([adopted[0]] if adopted else [])
+                                 or (adopted is not None and (left_rows.get(state_key) or {}).get("ayonto_version") != version)):
+                say(f"{name}: by the state before, field.read adopts {adopted[0] if adopted else 'no draft'}: after names the draft it adopted as gone, "
+                    "with the field state it became, and no other row as gone (section 6.9)")
         if kind["name"] == "draft.save":
             fits = record is not None and columns["ayonto_plainhash"] == plain_hash(record["plainText"])
             if (result["expiresOn"], result["sequence"], result["matchesStored"]) != (
@@ -991,6 +1103,13 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             if result["bound"] is not True or result["images"] != 0 or (result["committed"] is True) != (result["version"] > 0):
                 say(f"{name}: draft.bind answers bound, no images before M3, and a version exactly if it adopted")
             unbound_key = "|".join(["dn", caller["userId"], columns["ayonto_recordtable"], columns["ayonto_draftid"], columns["ayonto_sourcefield"]])
+            state, own = field_state_of(scenario), was[unbound_key]["columns"]
+            plain = record["plainText"].replace("\r\n", "\n").replace("\r", "\n")
+            fits = own["ayonto_plainhash"] == plain_hash(plain)
+            current = state is None or state["ayonto_plainhash"] != plain_hash(plain) or state["ayonto_version"] == own.get("ayonto_version")
+            version = (state["ayonto_version"] if state else 0) + 1 if fits and current and units(plain) <= limit["markdownMaxLength"] else 0
+            if result["version"] != version:
+                say(f"{name}: draft.bind adopts exactly if the other conditions of the adoption rule hold as well, and answers the version {version}")
             if not web_only and left_rows.get(unbound_key, 0) is not None:
                 say(f"{name}: a bound draft no longer runs under its draftId: after names {unbound_key} as gone")
         if kind["name"] == "settings.save":
@@ -1000,6 +1119,8 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             settings_key = f"s|{columns['ayonto_recordtable']}|{columns['ayonto_sourcefield']}"
             if (left_rows.get(settings_key) or {}).get("ayonto_version") != result["version"]:
                 say(f"{name}: after names the settings row that was saved, with its counter")
+            if unknown := unknown_settings(columns["ayonto_data"]):
+                say(f"{name}: section 9.2 has no setting {unknown[0]}: settings.save ends with SETTINGS_INVALID")
         if kind["name"] == "cleanup.run":
             counts = [result["deleted"], result["emptied"]]
             if (result["state"] not in ("running", "finished", "skipped") or [n for n in counts if not is_number(n, 0)]
@@ -1015,12 +1136,12 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 return
             rests = lock is not None and (
                 (not lock["runOpen"] and lock["runStartedOn"] is not None
-                 and now - moment(lock["runStartedOn"]) < timedelta(minutes=limit["cleanupIntervalMinutes"]))
-                or (lock["lastCallOn"] is not None and now - moment(lock["lastCallOn"]) < timedelta(seconds=limit["cleanupCallGapSeconds"]))
+                 and apart(now, lock["runStartedOn"]) < timedelta(minutes=limit["cleanupIntervalMinutes"]))
+                or (lock["lastCallOn"] is not None and apart(now, lock["lastCallOn"]) < timedelta(seconds=limit["cleanupCallGapSeconds"]))
             )
             if rests != (result["state"] == "skipped"):
-                say(f"{name}: cleanup.run is skipped exactly if no run is open and the last began less than {limit['cleanupIntervalMinutes']} minutes ago, "
-                    f"or the last call that worked began less than {limit['cleanupCallGapSeconds']} s ago")
+                say(f"{name}: cleanup.run is skipped exactly if no run is open and the last began less than {limit['cleanupIntervalMinutes']} minutes away, "
+                    f"or the last call that worked began less than {limit['cleanupCallGapSeconds']} s away, in either direction")
             if web_only:
                 return
             if rests:
@@ -1034,11 +1155,7 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 say(f"{name}: after names the lock row and every row the call deleted or emptied: {len(deleted)} deleted and {len(emptied)} emptied are named")
                 return
             # The same, worked out from the state before and the time: which rows are dead, how far the shares reach, what the run is at.
-            try:
-                dead, cleared, state_left, answer = expected_cleanup(contract, scenario)
-            except ValueError as error:
-                say(f"{name}: {error}")
-                return
+            dead, cleared, state_left, answer = expected_cleanup(contract, scenario)
             if (sorted(deleted), sorted(emptied), left_rows[lock_key].get("ayonto_data"), result["state"]) != (sorted(dead), sorted(cleared), state_left, answer):
                 say(f"{name}: by the state before and the time, cleanup.run deletes {sorted(dead)}, empties {sorted(cleared)}, "
                     f"answers {answer} and leaves the state {state_left} in the lock row (section 8.1)")
@@ -1084,19 +1201,15 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
     # (client.storeOnLoad.ownDraft), and the draft.save that follows carries the next number, which is the first.
     own_draft = contract["client"]["storeOnLoad"]["ownDraft"]
 
-    def exactly(left, right) -> bool:
-        """Equal as JSON writes it: in Python `False == 0`, in the file they are not the same."""
-        return json.dumps(left) == json.dumps(right)
-
     chains = [
         (stale, save, commit, current)
         for stale in by_kind["field.read"]
         if answered(stale, "state") == "stale"
-        and exactly(answered(stale, own_draft["field"]), own_draft["is"])
+        and same(answered(stale, own_draft["field"]), own_draft["is"])
         for save in by_kind["draft.save"]
         if continues(stale, save) and save["caller"] == stale["caller"]
         and asked(save, "ayonto_plainhash") == answered(stale, "storedHash") and asked(save, "ayonto_version") == answered(stale, "version")
-        and exactly(asked(save, "ayonto_sequence"), own_draft["is"] + 1)
+        and same(asked(save, "ayonto_sequence"), own_draft["is"] + 1)
         for commit in by_kind["draft.commit"]
         if continues(save, commit) and commit["caller"] == save["caller"] and asked(commit, "ayonto_sequence") == asked(save, "ayonto_sequence")
         for current in by_kind["field.read"]
@@ -1277,8 +1390,13 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(remembered=None)),
             (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(remembered=[7])),
             (form, lambda d: s(d, "reread-commit-not-adopted")["session"].pop("remembered")),
-            (form, lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=["**Hallo** *Welt*", "**Hallo** *Welt*"])),
+            (form, lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=["**Hallo** Welt", "**Hallo** Welt"])),
             (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(remembered=["**Hallo** *Welt*"])),
+            # The Markdown read with the base version comes first, and then no more than the drafts before this one.
+            ("1 to 2 here, not 0", lambda d: s(d, "reread-commit-not-adopted")["session"].update(remembered=[])),
+            ("1 to 2 here, not 3", lambda d: s(d, "reread-commit-second-window")["session"]["remembered"].append("Hallo neue Welt")),
+            ("0 to 1 here, not 2", lambda d: s(d, "reread-bind-not-bound")["session"].update(remembered=["**Hallo**", "Hallo"])),
+            ("1 to 1 here, not 2", lambda d: s(d, "reread-commit-second-window")["session"].update(sequence=1)),
             ("draft.commit is no read", lambda d: s(d, "reread-commit-not-adopted")["request"].update(kind="draft.commit")),
             ("the expectation has", lambda d: s(d, "reread-commit-not-adopted")["expect"].pop("afterReread")),
             ("the expectation has", lambda d: s(d, "reread-commit-not-adopted")["expect"].pop("then")),
@@ -1295,7 +1413,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             # The formatting of the session must not be lost: the own draft is still there.
             (words + " notAdopted", lambda d: s(d, "reread-commit-not-adopted")["expect"].update(afterReread="noOwnDraft")),
             (words + " noOwnDraft", lambda d: s(d, "reread-commit-not-adopted")["session"].update(sequence=3)),
-            (words + " foreignVersion", lambda d: s(d, "reread-commit-not-adopted")["session"].update(baseVersion=4)),
+            (words + " foreignVersion", lambda d: s(d, "reread-commit-not-adopted")["session"].update(baseVersion=4, remembered=["Hallo Welt"])),
             (words + " foreignVersion", lambda d: s(d, "reread-commit-own-adopted")["session"].update(markdown="**Hallo**")),
             (words + " otherState", lambda d: s(d, "reread-commit-other-state")["expect"].update(afterReread="notAdopted")),
             (words + " notBound", lambda d: s(d, "reread-bind-not-bound")["expect"].update(afterReread="bound")),
@@ -1308,12 +1426,17 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (words + " foreignVersion", lambda d: s(d, "reread-commit-same-markdown-of-other")["session"].update(markdown="**Hallo**")),
             # An earlier draft of the session whose answer was lost is no foreign version.
             (words + " ownEarlierAdopted", lambda d: s(d, "reread-commit-own-earlier-adopted")["expect"].update(afterReread="foreignVersion")),
-            (words + " foreignVersion", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=[])),
+            (words + " foreignVersion", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=["**Hallo** Welt"])),
             (words + " foreignVersion", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=["**Hallo**"])),
+            # The same for a draft whose request went through, and for the Markdown the session read with its base version.
+            (words + " foreignVersion", lambda d: s(d, "reread-commit-second-window")["session"].update(remembered=["**Hallo** Welt"])),
+            (words + " foreignVersion", lambda d: s(d, "reread-commit-version-as-read")["session"].update(remembered=["**Hallo**"])),
+            (words + " ownEarlierAdopted", lambda d: s(d, "reread-commit-version-as-read")["expect"].update(afterReread="foreignVersion")),
             (words + " ownEarlierAdopted", lambda d: s(d, "reread-bind-own-earlier-adopted")["expect"].update(afterReread="ownAdopted")),
             (words + " foreignVersion", lambda d: s(d, "reread-bind-own-earlier-adopted")["session"].update(remembered=[])),
             # What the session holds now comes first: the line that keeps on, not the one that saves again.
-            (words + " ownAdopted", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(markdown="**Hallo** *Welt*", remembered=[])),
+            (words + " ownAdopted", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(
+                markdown="**Hallo** *Welt*", remembered=["**Hallo** Welt"])),
             # A text that is too long has a line of its own; a version that is withheld has not.
             (words + " oversize", lambda d: s(d, "reread-commit-oversize")["expect"].update(afterReread="otherState")),
             (words + " oversize", lambda d: s(d, "reread-bind-oversize")["expect"].update(afterReread="otherState")),
@@ -1326,7 +1449,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.assertEqual(other["session"]["markdown"], other["expect"]["outputColumns"]["ayonto_markdown"])
         self.assertGreater(other["expect"]["result"]["version"], other["session"]["baseVersion"])
         # The scenarios for an earlier draft remember a Markdown the session no longer holds, and that one is delivered.
-        for name in ("reread-commit-own-earlier-adopted", "reread-bind-own-earlier-adopted"):
+        for name in ("reread-commit-own-earlier-adopted", "reread-bind-own-earlier-adopted", "reread-commit-second-window", "reread-commit-version-as-read"):
             earlier = s(self.document, name)
             self.assertIn(earlier["expect"]["outputColumns"]["ayonto_markdown"], earlier["session"]["remembered"], name)
             self.assertNotEqual(earlier["expect"]["outputColumns"]["ayonto_markdown"], earlier["session"]["markdown"], name)
@@ -1500,6 +1623,52 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("ownerid " + words, lambda d: s(d, "exception-protocol-owner")["request"]["columns"].update(ownerid="somebody")),
         ])
         self.assertEqual(own, self.scenario(self.document, "exception-protocol-owner")["caller"]["userId"])
+        # Without a version or a kind the request breaks the protocol, too. Whose row it is the platform says if the request does not.
+        ends = "the creation of this request ends with "
+        self.assertAllReported([
+            ("ownerid " + words, lambda d: s(d, "exception-protocol-owner")["request"]["columns"].update(ownerid=None)),
+            (ends + "PROTOCOL_VERSION", lambda d: s(d, "draft-save")["request"]["columns"].update(ayonto_schemaversion=None)),
+            (ends + "PROTOCOL_KIND", lambda d: s(d, "draft-save")["request"]["columns"].update(ayonto_requestkind=None)),
+        ])
+
+    def test_a_default_the_platform_filled_in(self):
+        """Section 6.3: one value of one column counts as not sent. `requestRow.toleratedDefaults` names it."""
+        s = self.scenario
+        refused = "ends with PROTOCOL_FIELDS, as an exception: draft.save does not take the column "
+        self.assertAllReported([
+            (refused + "ayonto_episodeopen", lambda d: s(d, "draft-save-platform-default")["request"]["columns"].update(ayonto_episodeopen=True)),
+            # 0 is not false.
+            (refused + "ayonto_episodeopen", lambda d: s(d, "draft-save-platform-default")["request"]["columns"].update(ayonto_episodeopen=0)),
+            (refused + "ayonto_size", lambda d: s(d, "draft-save-platform-default")["request"]["columns"].update(ayonto_size=0)),
+            ("nothing in the scenario makes the creation of the request end with PROTOCOL_FIELDS",
+             lambda d: s(d, "exception-platform-column-set")["request"]["columns"].update(ayonto_episodeopen=False)),
+        ])
+        contract = copy.deepcopy(self.contract)
+        contract["requestRow"]["toleratedDefaults"] = []
+        self.assertEqual(["draft-save-platform-default"], [problem.split(":")[0] for problem in scenario_problems(contract, self.document) if refused in problem])
+
+    def test_the_directory_a_draft_brings(self):
+        """Sections 5.3 and 6.4: exactly `directory`, a list of entries with exactly `name` and `userId`."""
+        words = "ayonto_data of draft.save holds the directory and nothing else"
+        entry = {"name": "Erika Muster", "userId": self.OTHER}
+        slips = [{}, {"directory": {}}, {"directory": [], "more": 1}, {"directory": [{"name": "Erika Muster"}]}, {"directory": [{**entry, "name": ""}]},
+                 {"directory": [{**entry, "name": "x" * 201}]}, {"directory": [{**entry, "userId": "somebody"}]}, {"directory": [{**entry, "more": 1}]},
+                 {"directory": ["Erika Muster"]}, {"directory": [entry] * 201}]
+        self.assertAllReported([
+            (words, lambda d, data=data: self.scenario(d, "draft-save-text-changed")["request"]["columns"].update(ayonto_data=data)) for data in slips
+        ])
+        self.assertReported(lambda d: self.scenario(d, "exception-directory-missing")["request"]["columns"].update(ayonto_data={"directory": [entry] * 200}),
+                            "nothing in the scenario makes the creation of the request end with PROTOCOL_FIELDS")
+
+    def test_a_setting_there_is_none_of(self):
+        words = "section 9.2 has no setting "
+        spoil = lambda data: lambda d: self.scenario(d, "settings-save-enable")["request"]["columns"].update(ayonto_data=data)
+        self.assertAllReported([
+            # A name with a dot is not the nested form.
+            (words + "mentions.enabled", spoil({"enabled": True, "mentions.enabled": True})),
+            (words + "colour", spoil({"enabled": True, "colour": "red"})),
+            (words + "mentions.colour", spoil({"enabled": True, "mentions": {"colour": "red"}})),
+        ])
 
     def test_the_code_the_creation_of_a_request_ends_with(self):
         s = self.scenario
@@ -1751,10 +1920,83 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (words + "current with version 6 and the editor SYSTEM", lambda d: s(d, "field-read-emptied-text")["expect"]["result"].update(version=5)),
             (words + "none with version 0", lambda d: s(d, "reread-bind-not-bound")["expect"]["result"].update(version=1)),
         ])
-        # A draft that fits the text may be adopted by the read: then the state before alone does not say.
-        for name in ("field-read-catches-up", "field-read-binds-creators-draft"):
-            self.assertIsNone(expected_read(self.contract, self.scenario(self.document, name)), name)
-        self.assertEqual(("stale", 5, self.OTHER), expected_read(self.contract, self.scenario(self.document, "field-read-stale")))
+        self.assertEqual(("stale", 5, self.OTHER, 0, None), expected_read(self.contract, self.scenario(self.document, "field-read-stale")))
+
+    def test_the_draft_a_read_adopts(self):
+        """Section 6.9, steps 3 and 4: which draft, by which alternative of the adoption rule, and what is left of it."""
+        s, row = self.scenario, self.row
+        words = "by the state before, field.read answers "
+        third = "44444444-4444-4444-8444-444444444444"
+
+        def host_record(name, **changes):
+            return lambda d: s(d, name)["before"]["hostRecord"].update(changes)
+
+        def spoil_draft(name, user, **columns):
+            def spoil(document):
+                held = next(held for held in s(document, name)["before"]["rows"] if held["kind"] == "draft" and held["columns"]["ayonto_actoruserid"] == user)
+                held["columns"].update(columns)
+            return spoil
+
+        self.assertAllReported([
+            # Alternative b: the editor saved the record last, and the draft is no later than the grace after that.
+            (words + "stale with version 5", host_record("field-read-catches-up", modifiedBy=third)),
+            (words + "stale with version 5", host_record("field-read-catches-up", modifiedOn="2026-12-22T19:17:39Z")),
+            (words + "current with version 6 and the editor 22222222", lambda d: s(d, "field-read-catches-up")["expect"]["result"].update(version=5)),
+            (words + "current with version 6 and the editor 22222222", lambda d: s(d, "field-read-catches-up")["expect"]["result"].update(actorUserId=third)),
+            # A draft that has expired is not there.
+            (words + "stale with version 5", spoil_draft(
+                "field-read-catches-up", self.OTHER, ayonto_savedon="2026-12-21T19:19:40Z", ayonto_expireson="2026-12-22T19:19:40Z")),
+            # Alternative c: the creator of the record, for the draft that waits under a draftId.
+            (words + "none with version 0", host_record("field-read-binds-creators-draft", createdBy=third)),
+            (words + "none with version 0", host_record("field-read-binds-creators-draft", createdOn="2026-12-22T19:27:19Z", modifiedOn="2026-12-22T19:27:19Z")),
+            # A draft of somebody else that fits is no hit: without a right it does not stand in the way, and with one it comes first.
+            (words + "current with version 1 and the editor 44444444", lambda d: s(d, "field-read-binds-creators-draft-beside-other")["before"]["hostRecord"].update(
+                modifiedBy=third)),
+            ("delivers the Markdown of that draft", lambda d: s(d, "field-read-catches-up")["expect"]["outputColumns"].update(ayonto_markdown="**Hallo** Welt")),
+            ("field.read adopts d|account|", lambda d: s(d, "field-read-catches-up").update(after=s(d, "field-read-catches-up")["after"][:1])),
+            ("field.read adopts d|account|", lambda d: row(s(d, "field-read-catches-up"), "fieldstate", "after")["columns"].pop("ayonto_version")),
+            ("field.read adopts dn|22222222", lambda d: s(d, "field-read-binds-creators-draft-beside-other")["after"].append(
+                {"kind": "draft", "key": f"d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|{third}", "genuine": None, "columns": None})),
+            ("field.read adopts no draft", lambda d: s(d, "field-read-expired-own-draft")["after"][0].update(genuine=None, columns=None)),
+            # The number of the own draft: of a living one, and of the caller's.
+            ("draftSequence is the number of the caller's own living draft", lambda d: s(d, "field-read-expired-own-draft")["expect"]["result"].update(draftSequence=4)),
+            ("draftSequence is the number of the caller's own living draft", lambda d: s(d, "field-read-current-own-draft")["expect"]["result"].update(draftSequence=0)),
+            ("draftSequence is the number of the caller's own living draft", lambda d: s(d, "reread-bind-not-bound")["expect"]["result"].update(draftSequence=2)),
+        ])
+
+    def test_who_may_adopt_a_draft(self):
+        """Section 6.6, condition 2, for draft.commit and draft.bind. The rule is read from the contract."""
+        s = self.scenario
+        words = "by the adoption rule the caller meets "
+        far = "2026-12-22T19:00:00Z"
+        self.assertAllReported([
+            (words + "['a']: draft.commit ends with done", lambda d: s(d, "draft-commit-denied")["caller"].update(hostWrite=True)),
+            (words + "['b']: draft.commit ends with done", lambda d: s(d, "draft-commit-denied")["before"]["hostRecord"].update(
+                modifiedBy="11111111-1111-4111-8111-111111111111")),
+            (words + "no alternative: draft.commit ends with COMMIT_DENIED", lambda d: s(d, "draft-commit-by-last-modifier")["before"]["hostRecord"].update(
+                modifiedBy=self.OTHER)),
+            (words + "no alternative: draft.commit ends with COMMIT_DENIED", lambda d: s(d, "draft-commit-by-last-modifier")["before"]["hostRecord"].update(modifiedOn=far)),
+            # A version of the very text of the record: whoever may not write does not replace it, not even who saved the record last.
+            (words + "['b']: draft.commit ends with done", lambda d: self.row(s(d, "draft-commit-denied-version-fits"), "fieldstate")["columns"].update(
+                ayonto_markdown="Hallo", ayonto_plainhash=plain_hash("Hallo"))),
+            (words + "['b', 'c']: draft.bind ends with done", lambda d: self.row(s(d, "draft-bind-denied-version-fits"), "fieldstate").update(genuine=False)),
+            (words + "['a']: draft.bind ends with done", lambda d: s(d, "draft-bind-denied-version-fits")["caller"].update(hostWrite=True)),
+            (words + "no alternative: draft.bind ends with BIND_DENIED", lambda d: s(d, "draft-bind-committed")["before"]["hostRecord"].update(
+                createdBy=self.OTHER, modifiedBy=self.OTHER)),
+            ("without them the request ends before the adoption rule", lambda d: s(d, "draft-commit-denied")["before"].update(
+                rows=[held for held in s(d, "draft-commit-denied")["before"]["rows"] if held["kind"] != "draft"])),
+            ("draft.bind adopts exactly if the other conditions of the adoption rule hold as well, and answers the version 1",
+             lambda d: s(d, "draft-bind-committed")["expect"]["result"].update(committed=False, version=0)),
+            ("draft.bind adopts exactly if the other conditions of the adoption rule hold as well, and answers the version 0",
+             lambda d: s(d, "draft-bind-not-committed")["expect"]["result"].update(committed=True, version=1)),
+        ])
+        # Without the part that looks at the text of the version, whoever created the record would replace what somebody else stored.
+        contract = copy.deepcopy(self.contract)
+        next(entry for entry in contract["adoption"]["alternatives"] if entry["name"] == "b")["checks"].remove("K")
+        found = [problem.split(":")[0] for problem in scenario_problems(contract, self.document) if words + "['b']" in problem]
+        self.assertEqual(["draft-commit-denied-version-fits", "draft-bind-denied-version-fits"], found)
+        next(entry for entry in contract["adoption"]["alternatives"] if entry["name"] == "b")["checks"].append("Q")
+        self.assertTrue([problem for problem in scenario_problems(contract, self.document) if "this check does not know them all" in problem])
 
     def with_a_fitting_draft(self, name: str, **changes) -> dict:
         """The scenario `name` with a living draft that fits the text of its host record; `changes` say where the draft belongs."""
@@ -1776,11 +2018,17 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
     def test_only_a_draft_of_this_field_can_be_adopted_by_the_read(self):
         """Section 6.9, steps 3 and 4: the drafts to this record and this column, and without a field state those of the creator under a draftId."""
-        stale = ("stale", 5, self.OTHER)
+        stale = ("stale", 5, self.OTHER, 0, None)
         new, creator = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", self.OTHER
         self.assertEqual(creator, self.scenario(self.document, "field-read-stale")["before"]["hostRecord"]["createdBy"])
-        # A draft to this record and this column: the read may adopt it.
-        self.assertIsNone(expected_read(self.contract, self.with_a_fitting_draft("field-read-stale")))
+
+        def read(scenario):
+            return expected_read(self.contract, scenario)[:3]
+
+        # A draft to this record and this column: the read adopts it, if it is from before the record was saved.
+        early = {"ayonto_savedon": "2026-12-22T18:29:00Z"}
+        self.assertEqual(("current", 6, self.OTHER), read(self.with_a_fitting_draft("field-read-stale", **early)))
+        self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale")))
         # A draft to another column, to another record or to another table is none of this field.
         self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale", ayonto_sourcefield="name")))
         self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale", ayonto_recordid=new)))
@@ -1788,15 +2036,24 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         # With a field state, a draft under a draftId is not looked at, the creator's neither.
         self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale", ayonto_draftid=new)))
         # Without one, the creator's draft under a draftId for this column is; another user's and another column's are not.
-        none = ("none", 0, None)
+        none = ("none", 0, None, 0, None)
+        created = {"ayonto_savedon": self.scenario(self.document, "field-read-none")["before"]["hostRecord"]["createdOn"]}
         self.assertEqual(none, expected_read(self.contract, self.scenario(self.document, "field-read-none")))
-        self.assertIsNone(expected_read(self.contract, self.with_a_fitting_draft("field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator)))
+        self.assertEqual(("current", 1, creator), read(self.with_a_fitting_draft("field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, **created)))
+        self.assertEqual(none, expected_read(self.contract, self.with_a_fitting_draft("field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator)))
         self.assertEqual(none, expected_read(self.contract, self.with_a_fitting_draft(
-            "field-read-none", ayonto_draftid=new, ayonto_actoruserid="33333333-3333-4333-8333-333333333333")))
+            "field-read-none", ayonto_draftid=new, ayonto_actoruserid="33333333-3333-4333-8333-333333333333", **created)))
         self.assertEqual(none, expected_read(self.contract, self.with_a_fitting_draft(
-            "field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, ayonto_sourcefield="name")))
+            "field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, ayonto_sourcefield="name", **created)))
         self.assertEqual(none, expected_read(self.contract, self.with_a_fitting_draft(
-            "field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, ayonto_recordtable="contact")))
+            "field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, ayonto_recordtable="contact", **created)))
+        # Two drafts of the creator that both fit: none is chosen.
+        twice = self.with_a_fitting_draft("field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, **created)
+        second = copy.deepcopy(twice["before"]["rows"][-1])
+        second["columns"]["ayonto_draftid"] = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        second["key"] = second["key"].replace(new, second["columns"]["ayonto_draftid"])
+        twice["before"]["rows"].append(second)
+        self.assertEqual(none, expected_read(self.contract, twice))
 
         # The same through the file: beside a draft of another column, a wrong answer of the read is still found.
         def problems_with(version):
@@ -1900,6 +2157,12 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (words, lambda d: row(s(d, "cleanup-run-continues"), "maintenance")["columns"]["ayonto_data"].update(lastCallOn="2026-12-22T19:29:55Z")),
             (words, lambda d: row(s(d, "cleanup-run-skipped-recent-call"), "maintenance")["columns"]["ayonto_data"].update(lastCallOn="2026-12-22T19:29:50Z")),
             (words, lambda d: row(s(d, "cleanup-run-skipped"), "maintenance")["columns"]["ayonto_data"].update(runStartedOn="2026-12-22T18:30:00Z")),
+            # The distance counts, whichever time is the later one: a few seconds ahead is too soon, an hour ahead is not.
+            (words, lambda d: s(d, "cleanup-run-skipped-just-ahead")["expect"]["result"].update(state="finished")),
+            (words, lambda d: row(s(d, "cleanup-run-skipped-just-ahead"), "maintenance")["columns"]["ayonto_data"].update(
+                runStartedOn="2026-12-22T20:30:00Z", lastCallOn="2026-12-22T19:30:10Z")),
+            (words, lambda d: row(s(d, "cleanup-run-start-far-ahead"), "maintenance")["columns"]["ayonto_data"].update(runStartedOn="2026-12-22T20:29:59Z")),
+            (words, lambda d: row(s(d, "cleanup-run-start-far-ahead"), "maintenance")["columns"]["ayonto_data"].update(lastCallOn="2026-12-22T19:30:09Z")),
             # A planted lock row counts as none.
             (words, lambda d: row(s(d, "cleanup-run-skipped"), "maintenance").update(genuine=False)),
             (words, lambda d: s(d, "cleanup-run-first-call")["expect"]["result"].update(state="skipped", deleted=0, emptied=0)),
@@ -1918,11 +2181,6 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
         def state(document, name: str, where: str = "before") -> dict:
             return row(s(document, name), "maintenance", where)["columns"]["ayonto_data"]
-
-        def without_the_last_request(document):
-            scenario = s(document, "cleanup-run-running")
-            last = scenario["before"]["rows"].pop()["key"]
-            scenario["after"] = [held for held in scenario["after"] if held["key"] != last]
 
         self.assertAllReported([
             # Which rows are dead. A draft and a request that have expired go, whether after names them or not; one that lives stays.
@@ -1951,8 +2209,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (words, lambda d: state(d, "cleanup-run-continues", "after").update(lastFinishedOn=None)),
             # A planted lock row says nothing about a run: the call begins one of its own.
             (words, lambda d: row(s(d, "cleanup-run-continues"), "maintenance").update(genuine=False)),
-            # Whether a phase is through when its share is used up and nothing is left behind it, the contract does not say.
-            ("the phase request stops at its share with nothing left behind it", without_the_last_request),
+            # A phase that deleted exactly its share is through if nothing is left that would have to go.
+            (words, lambda d: s(d, "cleanup-run-share-just-enough")["expect"]["result"].update(state="running")),
+            (words, lambda d: state(d, "cleanup-run-share-just-enough", "after").update(runOpen=True)),
             ("the lock row holds the state of the run as", lambda d: state(d, "cleanup-run-continues").pop("cursors")),
             ("the lock row holds the state of the run as", lambda d: state(d, "cleanup-run-continues").update(runOpen="yes")),
         ])
@@ -1962,7 +2221,29 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         phases = [phase for phase in self.contract["cleanup"]["phases"] if phase["availableFrom"] == MILESTONE]
         self.assertEqual(limit["cleanupRowsPerCall"] // len(phases) + 1, len([held for held in running["before"]["rows"] if held["kind"] == "request"]))
         deleted, emptied, left, answer = expected_cleanup(self.contract, running)
-        self.assertEqual((limit["cleanupRowsPerCall"] // len(phases), [], "running", ["request"]), (len(deleted), emptied, answer, list(left["cursors"])))
+        share = limit["cleanupRowsPerCall"] // len(phases)
+        self.assertEqual((share, [], "running", ["request"]), (len(deleted), emptied, answer, list(left["cursors"])))
+
+        # The two shares end a phase differently (section 8.1). A row that stays, behind a share that is used up, holds nothing up.
+        def with_requests(*lives: bool) -> dict:
+            scenario = copy.deepcopy(running)
+            scenario["before"]["rows"] = [
+                {"kind": "request", "key": f"r|00000000-0000-4000-8000-{number:012d}", "genuine": True,
+                 "columns": {"ayonto_requestkind": 1, "ayonto_requeststatus": 2, "ayonto_expireson": "2026-12-22T19:35:00Z" if alive else "2026-12-22T19:29:00Z"}}
+                for number, alive in enumerate(lives, 1)]
+            return scenario
+
+        def ends(*lives: bool):
+            deleted, _, left, answer = expected_cleanup(self.contract, with_requests(*lives))
+            return len(deleted), answer, left["cursors"].get("request", "")[-4:]
+
+        self.assertEqual((share, "finished", ""), ends(*[False] * share, *[True] * 5))
+        self.assertEqual((share, "running", f"{share + 5:04d}"), ends(*[False] * share, *[True] * 5, False))
+        # A query that comes back full does not say whether there is more: the next call finds out.
+        look = limit["cleanupScanRowsPerCall"] // len(phases)
+        self.assertEqual((0, "finished", ""), ends(*[True] * (look - 1)))
+        self.assertEqual((0, "running", f"{look:04d}"), ends(*[True] * look))
+        self.assertEqual((0, "running", f"{look:04d}"), ends(*[True] * look, False))
 
     def test_a_rejection_writes_nothing_but_for_the_one_that_locks(self):
         s, row = self.scenario, self.row
@@ -1976,6 +2257,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (nothing, lambda d: row(s(d, "draft-save-limit-daily-bytes"), "usage", "after")["columns"].update(ayonto_size=67108924)),
             (locked, lambda d: row(s(d, "draft-save-limit-daily-bytes"), "usage", "after")["columns"].update(ayonto_savedon="2026-12-22T19:28:00Z")),
             (locked, lambda d: s(d, "draft-save-limit-daily-bytes").pop("after")),
+            # The row that is locked is the caller's own of the day.
+            (locked, lambda d: s(d, "draft-save-limit-daily-bytes")["after"].pop(0)),
+            (nothing, lambda d: s(d, "draft-save-limit-daily-bytes")["after"][1]["columns"].update(ayonto_savedon="2026-12-22T19:30:00Z")),
+            (nothing, lambda d: s(d, "draft-save-limit-daily-bytes")["after"][2]["columns"].update(ayonto_savedon="2026-12-22T19:30:00Z")),
         ])
 
     def test_every_part_of_what_settings_read_answers(self):
@@ -1996,6 +2281,12 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             lambda d: s(d, "settings-read-unsupported-column")["expect"]["result"].update(enabled=True),
             lambda d: s(d, "settings-read-due-after-a-day")["expect"]["result"]["cleanup"].update(due=False),
             lambda d: s(d, "settings-read-overdue-after-last-run")["expect"]["result"]["cleanup"].update(overdue=False),
+            # Both limits are part of what they limit, and the distance counts, not the age.
+            lambda d: s(d, "settings-read-not-due-before-a-day")["expect"]["result"]["cleanup"].update(due=True),
+            lambda d: s(d, "settings-read-due-start-ahead")["expect"]["result"]["cleanup"].update(due=False),
+            lambda d: s(d, "settings-read-overdue-without-run")["expect"]["result"]["cleanup"].update(overdue=False),
+            lambda d: self.row(s(d, "settings-read-overdue-without-run"), "settings")["columns"].update(createdon="2026-12-15T19:30:01Z"),
+            lambda d: self.row(s(d, "settings-read-overdue-after-last-run"), "maintenance")["columns"]["ayonto_data"].update(lastFinishedOn="2026-12-29T19:29:59Z"),
             lambda d: s(d, "field-off-other-field-still-sends")["expect"]["result"].update(enabled=True),
         ]
         for number, spoil in enumerate(slips):
@@ -2203,7 +2494,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("there is no scenario for override draft.bind", lambda c: reactions(c)["overrides"].append(
                 {"request": "draft.bind", "classes": ["plainText"], "reaction": "nothing"})),
             ("there is no scenario for rereadOutcome draft.commit newLine", lambda c: lines(c, "draft.commit").insert(
-                0, {"name": "newLine", "when": ["current", "versionIsBase", "markdownIsRemembered"], "markdown": "kept", "then": "continue", "hint": "none"})),
+                0, {"name": "newLine", "when": ["current", "oversize"], "markdown": "kept", "then": "continue", "hint": "none"})),
             ("after this reread the control is at noOwnDraft", lambda c: lines(c, "draft.commit").remove(line(c, "draft.commit", "notAdopted"))),
             # Without the line for an earlier draft of the session, its adoption reads as a foreign version, and the formatting is lost.
             ("reread-commit-own-earlier-adopted: after this reread the control is at foreignVersion",
