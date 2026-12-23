@@ -518,9 +518,27 @@ A few rules decide more than their size suggests:
   not follow — nested too deep, a name used twice — is `SETTINGS_INVALID`, like any
   other object that does not conform to §9.2. A member name with a dot in it is
   never a path.
-- **A rejection writes nothing but the request row.** The one exception is the lock
-  write on the usage row that precedes `LIMIT_DAILY_BYTES`. The one rejection that
-  stores a result is `DRAFT_OUTDATED`, which names the stored sequence number.
+- **A rejection writes nothing but the request row.** The one exception is the one
+  the contract names (`requestRow.rejectionWrites`): the lock write on the usage row
+  precedes the check of the daily amount, so after `LIMIT_DAILY_BYTES` that row
+  carries the time of the request in `ayonto_savedon`. Amount and expiry are as they
+  were, and no row is created. The one rejection that stores a result is
+  `DRAFT_OUTDATED`, which names the stored sequence number. An exception has written
+  nothing at all.
+- **The Markdown is stored and delivered character for character.** No line end is
+  made alike, no blank trimmed and no Unicode form changed: not when a draft is
+  saved, not when it becomes a version by `draft.commit`, `draft.bind` or the late
+  adoption, and not when `field.read` delivers it. The length is counted on a copy.
+  The control compares what it reads with what it sent.
+- **`field.read` says whose version it delivers.** Every answer that carries the
+  Markdown names the version, the user who adopted it (`actorUserId`) and the number
+  of the reader's own draft that is not expired (`draftSequence`, `0` for none). By
+  these three and the Markdown the control tells its own adoption from somebody
+  else's and from one that did not take effect (contract §6.1).
+- **A code of an exception leaves only at the messages the contract lists for it**
+  (`errors.guard[].raisedOn`): the codes of the guard and of the request limit at
+  `Create`, `PROTOCOL_WRITE`, `PROTOCOL_DELETE` and `PROTOCOL_RESTORE` at their own
+  message, `CONCURRENT_UPDATE` at `Create`, and `INTERNAL` at every one of the five.
 - **Errors have one form:** `AYONTO_TEXT|<CODE>|<sentence of the contract>`, for
   `PROTOCOL_FIELDS` followed by the logical column name in parentheses. The expected
   conflict at a service row is `CONCURRENT_UPDATE`; everything else unexpected is
@@ -563,13 +581,39 @@ transport, the error object of a response, the column selection as the Web API
 honours it — is not modelled here. The server-side half of a lost answer is: the
 second create under the same key fails, and one read finds the row.
 
+**The shared scenarios.** `TextProtocolScenarioTests` runs every scenario of
+`testvectors/text-protocol.json` that names the organization service, 101 of the 130
+at the fourth state of the contract, and knows none of them by name. A scenario with
+`transport`, `follows` or `session` belongs to the model of the Web API alone; a
+test fails if any other passes this runner by, if a scenario carries a field the
+contract does not list, or if it ends in a way this model cannot show.
+
+- The runner sets the six fixed columns and chooses the request id. A column under
+  `requestMayOverride` that the scenario names itself replaces the runner's value;
+  that is how the violations of the protocol come about. The word `SYSTEM` stands
+  for the id the model gives that user.
+- A `fault` is something on the server that the state before does not show. For
+  `serviceCallFails` the runner lets **each** service call of the request fail in
+  turn, for `rowChangedSinceRead` it changes the row before **each** write that
+  names a row version; the code has to be the same every time, and nothing may be
+  left behind.
+- `after` is complete for rows. Of a row it names, the named columns are compared;
+  every row it does not name must be untouched, not removed, and no row may have
+  come. For a rejection the runner additionally holds what was written against
+  `requestRow.rejectionWrites`, column by column.
+
+One violation the file cannot express, because the runner chooses the request id:
+id, `ayonto_key` and `ayonto_name` that do not name the same request. It has a test
+of its own in `TextGuardTests`.
+
 | | |
 |---|---|
-| `TextProtocolScenarioTests` | Every scenario of `testvectors/text-protocol.json`, and a test that none is left out |
+| `TextProtocolScenarioTests` | Every scenario of `testvectors/text-protocol.json` that names the organization service, with its faults and its state after, and a test that none is left out |
 | `TextContractTests` | The constants against `ayonto_text.contract.json` |
 | `PlainTextTests` | Every vector of `testvectors/plain-text-hash.json` including the lone surrogates, the length rule, and the source checks: no normalisation, no file access, no depth |
-| `TextGuardTests`, `TextRejectionTests` | The guard in its order, the protection steps, own writes, and every rejection of every request kind with the order of the checks |
+| `TextGuardTests`, `TextRejectionTests` | The guard in its order, the protection steps, own writes, id, key and name that must name one request, the codes of an exception per message, and every rejection of every request kind with the order of the checks |
 | `TextAdoptionTests`, `TextResultStepTests`, `TextSettingsTests`, `TextLimitTests` | The adoption rule with its time limits, the result step, settings, the limits against misuse |
+| `TextOwnAdoptionTests` | What `field.read` tells of an adoption: version, editor and the own draft's number in every case that delivers Markdown, and the Markdown character for character through save, commit, bind and the late adoption |
 | `TextPlantedRowTests` | Rows somebody else put under a service key |
 | `TextConcurrencyTests` | Two requests at one row: who waits, who loses, and with which code |
 | `TextCleanupTests` | The clean-up run: lock, quotas, cursors, stale versions, failures in the middle |
@@ -688,6 +732,10 @@ tests model and cannot confirm.
   of the privilege.
 - That a text with a lone surrogate — in Markdown, in a name of the directory — is
   handed to the plug-in and stored as it was sent.
+- That the platform itself hands back a text of `ayonto_markdown` as it was written:
+  no line end made alike, no blank at either end removed, no Unicode form changed,
+  on the way in through the Web API and on the way out. The plug-in changes none of
+  them, and the control compares character for character.
 - That `Like` and `GreaterThan` on `ayonto_key`, and the order by it, behave under
   the database's collation as the ordinal comparison of the model does, and that
   `[_]` in a pattern is a literal underscore.

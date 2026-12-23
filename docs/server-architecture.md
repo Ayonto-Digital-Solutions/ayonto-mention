@@ -1071,6 +1071,14 @@ A reading request still does work at stage 20 where a service row has to change 
 `field.read` adopts a draft late, or notes that a version no longer belongs to the
 field. What it returns is computed at stage 40 all the same.
 
+What a request leaves behind is settled before it runs. A request that was worked
+on wrote the rows its kind writes, in one fixed order. A rejection wrote nothing but
+its own row, with the one exception the contract names: the request that meets the
+daily amount had to write the usage row to queue at it before it could read the
+amount, so that row carries the time of the request and nothing else of it. An
+exception wrote nothing at all, and each of its codes leaves only at the messages
+the contract lists for that code.
+
 ### One type, in the assembly that was already there
 
 The contract fixes it: one signed net48 assembly for the product, and one plug-in
@@ -1155,6 +1163,15 @@ version, and the loser gets `CONCURRENT_UPDATE`, which the control answers by as
 again. A row that was read without a row version is not written under none: the
 request ends as `INTERNAL`. Every request touches service rows in one fixed order,
 so two of them cannot wait for each other.
+
+**The Markdown is nobody's to touch.** It is stored and delivered character for
+character: no line end is made alike, no blank trimmed, no Unicode form changed —
+on the way into a draft, from a draft into a version, from the draft of an unsaved
+record to that of the saved one, and out again. Only the length is counted on a
+copy with like line ends. The control compares what it reads with what it sent, and
+decides by that, the version number and the editor's id whether its own adoption
+took effect; so every answer that delivers Markdown names all of them, and the
+number of the reader's own draft.
 
 **Nothing it traces or reports is content.** An error is a code and the contract's
 sentence for it. A trace line is the step, the kind and id of the request, the code
