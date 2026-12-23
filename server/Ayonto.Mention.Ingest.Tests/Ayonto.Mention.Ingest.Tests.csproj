@@ -57,4 +57,19 @@
                       LogicalName="IngestSource.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!--
+    What the tests of the 2.0 request plug-in are held against: the contract, the
+    shared scenarios and the hash vectors, read where they lie in the repository.
+    Embedded for the same reason as the sources above: a test must not depend on
+    the folder it is run from.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\powerplatform\contract\ayonto_text.contract.json"
+                      LogicalName="TextData.ayonto_text.contract.json" />
+    <EmbeddedResource Include="..\..\testvectors\text-protocol.json"
+                      LogicalName="TextData.text-protocol.json" />
+    <EmbeddedResource Include="..\..\testvectors\plain-text-hash.json"
+                      LogicalName="TextData.plain-text-hash.json" />
+  </ItemGroup>
+
 </Project>

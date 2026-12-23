@@ -15,6 +15,13 @@ rather than a flow, why the host registers it, what the server may and may not
 believe — is in [`../docs/server-architecture.md`](../docs/server-architecture.md).
 This file is about the code and about what still has to happen in an environment.
 
+**Since 2.0 the assembly carries a second plug-in type**,
+`Ayonto.Mention.Ingest.TextRequestPlugin`: the request plug-in of the tool table
+`ayonto_text`. It shares the assembly with the ingest and nothing else — no class,
+no table, no registration. It has [its own section](#20-the-request-plug-in-of-ayonto_text)
+at the end of this file; everything before that section is about the ingest and is
+not changed by it.
+
 ## What is built, and what is not
 
 | | |
@@ -283,11 +290,20 @@ workflow refuses to allow.
    `powerplatform/src/`, unchanged.
 4. Raise the `cdsproj` to `net48` and add the project reference with
    `pac solution add-reference --path ../server/Ayonto.Mention.Ingest`.
-5. Flip `PLUGIN_ASSEMBLY_REQUIRED` to `True` in
-   `.github/scripts/check-release-package.py`. The expectation is already written
-   there in full: exactly this assembly, exactly one plug-in type, and no SDK
-   message processing step — a step names a host table, and this solution is
-   reusable.
+5. Rewrite what `.github/scripts/check-release-package.py` expects of the assembly,
+   and set `PLUGIN_ASSEMBLY_REQUIRED` to `True` in the same change. The flag alone
+   no longer opens anything. The expectation behind it was written for an assembly
+   that is the ingest's alone: exactly this assembly, exactly one plug-in type, and
+   no SDK message processing step. That is not the assembly any more. Since 2.0 it
+   also carries the request plug-in of the tool table, `TextRequestPlugin`, as a
+   second type, and that type has steps — on the product's own table `ayonto_text`,
+   never on a host table. The checker already reads that plug-in on its own, against
+   the data contract, and refuses an open gate for a package that carries it. What
+   the shared assembly is expected to declare — both types, and steps for one of
+   them only — is written together with the entry of assembly and steps into the
+   solution source, which is outside this directory. What stays true for the ingest:
+   it brings no step, because a step of the ingest names a host table, and this
+   solution is reusable.
 6. Then, and only then, the solution version becomes a minor one: the package
    carries a server component for the first time.
 
@@ -405,3 +421,429 @@ Code and tests cannot answer any of these:
 
 Until those have run, this is an implementation of a decision — not a working
 notification pipeline.
+
+## 2.0: the request plug-in of `ayonto_text`
+
+`Ayonto.Mention.Ingest.TextRequestPlugin` is the server side of the tool table
+`ayonto_text`. A control never writes content into that table and never reads
+content from it directly. It creates a **request row**; the plug-in checks and
+carries out the request inside the transaction of that create; the control reads
+the answer from the row it created. Every other write to the table is refused.
+
+The contract it implements is
+[`../docs/v2-data-contract.de.md`](../docs/v2-data-contract.de.md), with its
+machine-readable form in `powerplatform/contract/ayonto_text.contract.json`. Why it
+is built the way it is, is in
+[`../docs/server-architecture.md`](../docs/server-architecture.md#20-the-request-plug-in).
+
+### What is built, and what is not
+
+| | |
+|---|---|
+| The six steps of the contract: guard, processing, write protection, delete protection, restore block, result | **implemented, unit-tested** |
+| The request kinds of the first milestone: `settings.read`, `settings.save`, `field.read`, `draft.save`, `draft.bind`, `draft.commit`, `cleanup.run` | **implemented, unit-tested** |
+| `mention.register`, `mention.list`, `image.upload`, `image.read` | **not built.** The guard checks their form like any other request, the processing step answers `NOT_AVAILABLE` |
+| Assembly and steps in the solution source | **not entered.** What a registration needs is [below](#the-registration) |
+| A run in a Dataverse environment | **none** |
+
+Nothing of it has run on the platform. The tests prove the rules against a model
+of the organization service; [what only an environment can
+answer](#what-must-still-be-proven-in-an-environment-for-the-request-plug-in) is
+listed at the end.
+
+### The steps
+
+One type serves all of them. Which step a call is, the plug-in reads from message,
+stage, mode and table, and **a registration the contract does not list fails** with
+`INTERNAL`, whatever table it sits on: a step somebody registered by hand can do
+nothing, least of all something the checks of the right step would have refused.
+
+| Step | Message | Stage | What it does |
+|---|---|---|---|
+| `guard` | `Create` | 10 | Before the platform checks rights, and for a direct call outside the transaction; it relies on neither. Lets a create through only if it is a well-formed request of the caller, in the order of §6.4: key index active, caller is the initiating user, schema version, request kind, columns and their form, owner, at most 50 open requests. Then marks the writes to come as the plug-in's own |
+| `processing` | `Create` | 20 | Inside the transaction. Checks caller, form and the request limit again, carries the request out, writes status, code and result into the row that is about to be stored, empties its content columns, sets its expiry |
+| `writeProtection` | `Update` | 10 | Refuses every update that is not the plug-in's own (`PROTOCOL_WRITE`) |
+| `deleteProtection` | `Delete` | 10 | Lets through the plug-in's own deletes, the caller's own request row, and rows whose expiry is reached (`PROTOCOL_DELETE` otherwise) |
+| `restoreBlock` | `Restore` | 10 | Refuses always (`PROTOCOL_RESTORE`) |
+| `result` | `Retrieve` | 40 | Works out the answer of a reading request (`settings.read`, `field.read`) at every retrieve, for the user who created the row and nobody else, and never for a row whose expiry is reached. It honours the column selection of the retrieve and stores nothing |
+
+**An own write is recognised by two things together and never by depth:** the call
+runs as SYSTEM, and a context above it — any ancestor, not only the nearest — is a
+step on `ayonto_text` that set the shared variable `ayonto_text.own_write`. A user
+cannot produce either from outside.
+
+The variable is set twice, by the guard once a request has passed it and by the
+processing step before it writes. Microsoft documents that a variable from
+PreValidation is there for the later stages of a `Create`, in the shared variables of
+the parent context; whether a variable shows below the step that is still running, it
+does not say. With both, a request works either way. The guard sets it for no row
+SYSTEM sends: the processing step would find the marker above itself, together with
+SYSTEM as the user, and take the request for one of the plug-in's own writes. So if a
+variable of the running step does not show below it, a request that writes and is sent
+as SYSTEM ends with `INTERNAL`. The control never sends as SYSTEM.
+
+### The shape of the code
+
+Only the first two rows reference the SDK. They are named under `SdkBound` in
+`Ayonto.Mention.Core.csproj`; everything else compiles a second time without the
+SDK and is what the tests run against.
+
+| | |
+|---|---|
+| `TextRequestPlugin` | `IPlugin`. Takes the execution context apart, hands the steps a call without any SDK type, carries back what they changed, turns their one kind of exception into the platform's. Reads the clock, once per step, in UTC — nothing else does |
+| `TextRequests/Platform/` | The SDK adapters behind the ports: rows of the tool table as SYSTEM, host records as the caller or as SYSTEM, rights, metadata, and the conversion of values. They hand the platform's words on — an error code, a table type, a format name, a privilege name — and what those words mean is decided in the ports, where the tests reach it |
+| `TextRequests/Steps/` | `TextRequestSteps` decides which step a call is and what an exception becomes. `Guard` holds the checks of §6.3 and §6.4. `StepCall` is the call, the own-write rule, the error text and the trace line |
+| `TextRequests/Requests/` | One class per request kind, the adoption rule (§6.6 and §6.9), the service rows and the rights building blocks (§6.5), the clean-up run (§8.1) |
+| `TextRequests/Ports/` | The four small interfaces through which the logic reaches the platform — rows, host records, rights, metadata — and the cache that keeps metadata for five minutes at most. Also what the platform's answers mean: which fault of which write is the expected conflict (`RowConflicts`), and what makes a table and a column supported (`HostColumn.From`) |
+| `TextRequests/Text/` | Length and hash of plain text, the keys, a strict reader and writer for the JSON in `ayonto_data` and `ayonto_result`, and the check whether a text is a JSON object by the grammar alone |
+| `TextRequests/Contract/` | The constants of the contract as code |
+
+A few rules decide more than their size suggests:
+
+- **Constants are code; the contract is the test.** The plug-in reads no file at run
+  time. `TextContractTests` reads `ayonto_text.contract.json` and fails on every
+  single value that differs — columns, choice values, limits, codes, request kinds
+  with their inputs, settings, steps, searches, clean-up phases, key formats. It
+  compares values, not their spelling.
+- **There is no parser on the server.** Plain text is never derived from Markdown.
+  What ties a version to a field is the hash of the field's plain text (§11), and
+  the hash changes no Unicode form: no source of the plug-in calls a normalisation,
+  and a test reads the sources to keep it that way.
+- **Length** is counted after `\r\n` and a lone `\r` became `\n`, as
+  `string.Length`, the same for Markdown and for the host's plain text.
+- **A service row is genuine only if SYSTEM owns it and SYSTEM created it.** Any
+  other row under a service key is treated as absent when read, and is deleted and
+  created anew as SYSTEM in the same operation when written. The lock row of the
+  clean-up and the usage row of a user are written first and read afterwards, so
+  that two requests queue at the row instead of overwriting each other; every
+  request keeps the write order of `serviceRows.writeOrder`.
+- **Every other write to a service row names the row version it read.** Every query
+  reads `versionnumber` along, and it stands in where the row version property of a
+  delivered row is empty. A row that came with neither is not written at all: the
+  request ends as `INTERNAL`, rather than overwrite unseen what another request did in
+  between.
+- **The clean-up empties only what it decided on.** Right before it empties a version
+  it reads the row again. If the row has another row version than the one the search
+  delivered, or is gone, it is left alone: not counted, not an error, and nothing of
+  the share of changes. What lies there by then may be the version somebody has just
+  adopted, and emptying cannot be taken back. The next run looks at it anew.
+- **The clean-up deletes planted rows in any case of their key.** The database finds a
+  key without regard to case, and the plug-in writes none with a capital letter. A row
+  that is not SYSTEM's own is deleted although its key begins with `F|` instead of
+  `f|`; one of SYSTEM's counts only under the exact beginning.
+- **The times of the clean-up are distances, before now or after it.** Too soon is what
+  lies less than the limit away in either direction, due is a run that began at least 24
+  hours away, overdue one that finished at least 7 days away. A call reads the clock
+  before it waits at the lock, so the one it waited for lies moments ahead of it: that
+  was just now, and the answer is `skipped`. And if the clock was set back by more, the
+  clean-up does not stand still until it has caught up.
+- **Who saved the record last has a right to the text, not to its formatting.**
+  Possibility (b) of the adoption rule holds only while no version belongs to the plain
+  text (building block `K`). Where one does, the draft changes the formatting alone,
+  perhaps somebody else's, and only write access at that moment counts. Without it the
+  creator of a record, who is also the last to have saved it, could replace the version
+  of somebody who may write. A draft for a text that was changed is adopted by (b) as
+  before, also if the save itself took the write access away.
+- **The guard tolerates one default.** `ayonto_episodeopen` with the value `false`
+  counts as not sent. A yes/no column cannot be without a default, and whether the
+  platform enters it before stage 10 or later, Microsoft does not say. `true` there is a
+  violation like any other column off the list, and so is `false` in any other column.
+- **The retrieve of a `field.read` asks the metadata past the cache**, like its create.
+  A column that was secured a moment ago comes back empty for a user without the right
+  to it; with the remembered answer the version would look like one of an older text and
+  be delivered to anybody with write access. The retrieve of a `settings.read` holds
+  nothing of the field and uses the cache.
+- **A hit of the late adoption is a draft that was adopted** (§6.9 no. 4). A draft at
+  the record that fits the text and that the rule does not let through is none: with no
+  field state there, the draft of the record's creator is looked for all the same.
+  Possibility (c) stays the only way in for that one.
+- **A write of the plug-in is recognised by SYSTEM and the marker, never by depth.**
+  The contexts above a write are read from the nearest upwards and only as long as
+  they belong to the tool table; a context of another table ends the search.
+- **Settings that are a JSON object are judged as settings.** The guard refuses what
+  is no JSON object by the grammar with `PROTOCOL_FIELDS`; an object the reader does
+  not follow — nested too deep, a name used twice — is `SETTINGS_INVALID`, like any
+  other object that does not conform to §9.2. A member name with a dot in it is
+  never a path.
+- **A rejection writes nothing but the request row.** The one exception is the one
+  the contract names (`requestRow.rejectionWrites`): the lock write on the usage row
+  precedes the check of the daily amount, so after `LIMIT_DAILY_BYTES` that row
+  carries the time of the request in `ayonto_savedon`. Amount and expiry are as they
+  were, and no row is created. The one rejection that stores a result is
+  `DRAFT_OUTDATED`, which names the stored sequence number. An exception has written
+  nothing at all.
+- **The Markdown is stored and delivered character for character.** No line end is
+  made alike, no blank trimmed and no Unicode form changed: not when a draft is
+  saved, not when it becomes a version by `draft.commit`, `draft.bind` or the late
+  adoption, and not when `field.read` delivers it. The length is counted without
+  changing the text. The one text that does not stay a text is the empty one: a
+  column holds a text or nothing, so an empty Markdown is stored and delivered as
+  no value. A Markdown of blanks alone stays what it is. The control compares what
+  it reads with what it sent.
+- **`field.read` says whose version it delivers.** Every answer that carries the
+  Markdown names the version, the editor whose draft became that version
+  (`actorUserId`: not the reader whose request happened to trigger a late adoption,
+  and SYSTEM for the version of an emptied field) and the number of the reader's
+  own draft that is not expired (`draftSequence`, `0` for none, also for a draft
+  that is expired or that SYSTEM did not create). A read that adopts nothing leaves
+  every draft as it is. By these three and the Markdown the control tells its own
+  adoption from somebody else's and from one that did not take effect (contract
+  §6.1).
+- **A code of an exception leaves only at the messages the contract lists for it**
+  (`errors.guard[].raisedOn`): the codes of the guard and of the request limit at
+  `Create`, `PROTOCOL_WRITE`, `PROTOCOL_DELETE` and `PROTOCOL_RESTORE` at their own
+  message, `CONCURRENT_UPDATE` at `Create`, and `INTERNAL` at every one of the five.
+- **Errors have one form:** `AYONTO_TEXT|<CODE>|<sentence of the contract>`, for
+  `PROTOCOL_FIELDS` followed by the logical column name in parentheses. The expected
+  conflict at a service row is `CONCURRENT_UPDATE`; everything else unexpected is
+  `INTERNAL`.
+- **The trace carries no content.** A line names the step, the request kind, the id
+  of the request row, the code and the duration, and for `INTERNAL` the type name of
+  the exception — never its text, never Markdown, plain text or a name, and no id of
+  a row that is not a request.
+
+### The model of the organization service, and the tests
+
+The tests are in `Ayonto.Mention.Ingest.Tests/TextRequests/` and use no SDK type,
+so they run in both test projects: on Windows against the assembly that ships, and
+anywhere against the SDK-free build.
+
+```
+dotnet test server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj -c Release --filter "FullyQualifiedName~Tests.Text."
+```
+
+`Fake/FakePlatform` is a model of the organization service as far as the matrix in
+§6.13 of the contract assigns points to it: service calls that fail and doom the
+transaction, a clock the test sets, the plug-in switched off, results computed at
+every retrieve, a second create under one key failing, the request limit, the error
+form, host records with rights, rows with owner, creator and shares, the searches
+with their index and upper limit, the clean-up run, and the write and delete guard.
+Every one of those points has a test, and `FakePlatformTests` holds the list and
+fails if a point loses its test. The model runs the real steps for every write,
+including the plug-in's own, so the own-write rule runs in every test that writes.
+
+What the model cannot know it has a switch for. Where the platform promises nothing,
+the plug-in has to work with either answer, and every kind of request runs in every
+combination of them:
+
+- `SharedVariablesAreCopied`: the contexts below a running step see its shared
+  variables as they were when it began, or as they are;
+- `DeliversRowVersions`: a query leaves the row version property empty, or fills it;
+- `EntersDefaultsBeforeTheGuard`: the guard finds the default of `ayonto_episodeopen` in
+  every row, or in none.
+
+A host column that is secured is empty in the model for every user who is not among its
+`Readers`, and full for SYSTEM.
+
+For the other switches a test shows what depends on the answer. With
+`ProcessesAllRowsBeforeStoring` (a call with several rows stores none before all are
+processed) the request limit gives way by the size of one call. Without
+`DeliversVersionNumbers` as well as without `DeliversRowVersions` the checked writes
+end as `INTERNAL`.
+
+What the matrix assigns to the model of the Web API — a lost or late answer as a
+transport, the error object of a response, the column selection as the Web API
+honours it — is not modelled here. The server-side half of a lost answer is: the
+second create under the same key fails, and one read finds the row.
+
+**The shared scenarios.** `TextProtocolScenarioTests` runs every scenario of
+`testvectors/text-protocol.json` that names the organization service, 101 of the 130
+at the fourth state of the contract, and knows none of them by name. A scenario with
+`transport`, `follows` or `session` belongs to the model of the Web API alone; a
+test fails if any other passes this runner by, if it ends in a way this model
+cannot show, or if the file, a scenario or a part of one (`caller`, `request`,
+`before`, `hostRecord`, a row, `expect`, `session`, an entry of `leftOut`) carries
+a field the contract does not list for it or lacks one it lists. The latter holds
+for all 130 scenarios, not only for the ones that run here.
+
+- The runner sets the six fixed columns and chooses the request id. A column under
+  `requestMayOverride` that the scenario names itself replaces the runner's value;
+  that is how the violations of the protocol come about. The word `SYSTEM` stands
+  for the id the model gives that user.
+- A `fault` is something on the server that the state before does not show. For
+  `serviceCallFails` the runner lets **each** service call of the request fail in
+  turn. For `rowChangedSinceRead` it lets another request get in before **each**
+  write, in each way a row can have changed since it was read: written or deleted
+  before a write that names a row version, created before a create under the key
+  the request found free. The code has to be the same every time, and nothing of
+  the request may be left behind. The one scenario with this fault that runs here
+  changes and deletes rows but creates none; the race for a free key is shown in
+  `TextConcurrencyTests`.
+- `after` is complete for rows. Of a row it names, the named columns are compared;
+  every row it does not name must be untouched, not removed, and no row may have
+  come. For a rejection the runner additionally holds what was written against
+  `requestRow.rejectionWrites`, column by column: at most one row, of the kind the
+  contract names, the caller's own (for the usage row: of the day of the request),
+  and a time written there is the time of the request.
+- What the format has no word for, the runner cannot arrange: a request row of
+  somebody else (every request row of `before` belongs to the caller), a user who
+  is not active, and a second row of the same kind that a rejection must leave
+  alone. These have tests of their own in `TextGuardTests`, `TextAdoptionTests` and
+  `TextLimitTests`. A row that `after` names is compared in the named columns only,
+  as the contract says; that a read that adopts nothing leaves the reader's draft
+  untouched in every column is shown in `TextOwnAdoptionTests`.
+
+One violation the file cannot express, because the runner chooses the request id:
+id, `ayonto_key` and `ayonto_name` that do not name the same request. It has a test
+of its own in `TextGuardTests`.
+
+| | |
+|---|---|
+| `TextProtocolScenarioTests` | Every scenario of `testvectors/text-protocol.json` that names the organization service, with its faults and its state after, and a test that none is left out |
+| `TextContractTests` | The constants against `ayonto_text.contract.json` |
+| `PlainTextTests` | Every vector of `testvectors/plain-text-hash.json` including the lone surrogates, the length rule, and the source checks: no normalisation, no file access, no depth |
+| `TextGuardTests`, `TextRejectionTests` | The guard in its order, the protection steps, own writes, id, key and name that must name one request, the codes of an exception per message, and every rejection of every request kind with the order of the checks |
+| `TextAdoptionTests`, `TextResultStepTests`, `TextSettingsTests`, `TextLimitTests` | The adoption rule with its time limits, the result step, settings, the limits against misuse |
+| `TextOwnAdoptionTests` | What `field.read` tells of an adoption: version, editor and the own draft's number in every case that delivers Markdown; that an expired or planted draft is none and that a read that adopts nothing changes no draft; and the Markdown character for character through save, overwrite, commit, both kinds of bind and both late adoptions, with blanks alone, half a character, and the empty text as the one exception |
+| `TextPlantedRowTests` | Rows somebody else put under a service key |
+| `TextConcurrencyTests` | Two requests at one row: who waits, who loses, and with which code; and that the clean-up empties no version that became valid while it worked |
+| `TextCleanupTests` | The clean-up run: lock, quotas, cursors, stale versions, failures in the middle |
+| `TextAccessPathTests` | The exact list of calls each request kind makes, which kinds ask the metadata past the cache, that every search uses an index and an upper limit, and the `_` in a key that must not act as a wildcard |
+| `TextTraceTests` | The form of the trace line and of the error text, and that neither carries content |
+| `TextClockTests` | The one clock: whole seconds, read by the shell alone, that nothing but the shell, the steps and the row adapter catches an exception, and that the adapters decide nothing the contract decides |
+| `TextHostColumnTests` | Building block `U` as it is read from the metadata: table type, data provider, the four system columns, column type, rich text, column security, ownership, and a privilege the metadata do not name |
+| `TextJsonObjectSyntaxTests` | The grammar check the guard uses for settings, also for texts nested far deeper than any stack |
+| `TextPlatformAssumptionTests` | Which fault is the expected conflict for which write, that every kind of request works in every combination of what the platform leaves open, that one default of one column is tolerated and nothing else, and what the plug-in does behind each other switch |
+| `FakePlatformTests` | The model itself, point by point |
+
+No test reads the clock. Time is a parameter of the steps, and the model's clock
+moves only when a test moves it.
+
+### The registration
+
+The steps belong to the **product's** solution, unlike the ingest's: they name the
+product's own table and no host table. Entering them into the solution source is
+not done here; these are the values it needs.
+
+| | |
+|---|---|
+| Assembly | `Ayonto.Mention.Ingest`, version `1.0.0.0`, culture neutral, public key token `0e66244ba4f12435` — the same assembly and identity as the ingest, pinned by `AssemblyIdentityTests` |
+| Plug-in type | `Ayonto.Mention.Ingest.TextRequestPlugin` |
+| Primary entity of every step | `ayonto_text` |
+| Execution mode | **synchronous**, every step |
+| Filtering attributes, images, configuration | **none** |
+| Run in user's context | **Calling User**, no impersonation. With a fixed user here, the user of the call is never the one who started it, and every request ends with `PROTOCOL_CALLER` |
+| Deployment | server only (`SupportedDeployment` 0), step active |
+
+| Step | Message | Stage |
+|---|---|---|
+| `guard` | `Create` | 10, PreValidation |
+| `processing` | `Create` | 20, PreOperation |
+| `writeProtection` | `Update` | 10, PreValidation |
+| `deleteProtection` | `Delete` | 10, PreValidation |
+| `restoreBlock` | `Restore` | 10, PreValidation |
+| `result` | `Retrieve` | 40, PostOperation |
+
+Exactly these six. The plug-in refuses any other combination, and `TextContractTests`
+keeps the six equal to the `steps` of the contract. The steps carry no
+configuration: the type accepts the two configuration strings the platform passes
+and ignores them.
+
+**Register `restoreBlock` last.** Whether there is a message filter for `Restore` on a
+new table, Microsoft does not say. The five other steps do not depend on it.
+
+**Two findings of the Solution Checker are intended.** It reports a step on `Retrieve`
+and an `Update` step without filtering attributes, both as "Medium". The answer of a
+reading request is worked out at every retrieve and stored nowhere, and the write
+protection has to see every update, whatever column it names.
+
+**The first check in an environment**, in this order, because each step tells which
+assumption fails if it does:
+
+1. The index of the alternate key `ayonto_text_ak_key` is active. Until then every
+   request ends with `KEY_INDEX_INACTIVE`.
+2. `settings.read`. It shows what `Target` contains at stage 10, and that values worked
+   out at stage 40 reach the caller.
+3. `draft.save`. It shows that the plug-in recognises its own writes.
+4. A second `draft.save` to the same draft, with a higher sequence number. It shows
+   that the rows come with a row version.
+
+### What is deliberately missing
+
+- **The request kinds of the later milestones**, `mention.register`,
+  `mention.list`, `image.upload` and `image.read`. Their constants are in the code
+  because the contract test covers the whole contract; their logic is not.
+- **Any reading of the contract file at run time**, any configuration of a step, any
+  setting outside the tool table.
+- **A parser.** The server does not know Markdown.
+- **A change to the ingest.** `MentionIngestPlugin` and what belongs to it is not
+  touched, not rebuilt, and not registered by this.
+- **A second assembly, a dependent assembly, a merged DLL.** One signed net48
+  assembly, as before.
+- **The entry in the solution source** and the package checker's expectation for it.
+
+### What must still be proven in an environment for the request plug-in
+
+The classes under `TextRequests/Platform/` and `TextRequestPlugin` itself are
+covered by compilation only. No local test can tell whether one of them reads the
+platform correctly, and each line below is an assumption about Dataverse that the
+tests model and cannot confirm.
+
+- **What `Target` contains at stage 10 of a `Create`.** The guard treats every
+  attribute it finds as sent by the caller, but for an owner that is the caller and the
+  one tolerated default. If the platform adds other attributes of its own before
+  PreValidation — a state, a currency — the positive list refuses every request, or has
+  to name them. This is the first thing to look at in an environment, because everything
+  else waits behind it.
+- **Creating a row under the key of a deleted one while the recycle bin is on.**
+  Service rows and drafts are deleted and created again under the same alternate
+  key. If a deleted row still holds its key, the second create fails. This is the
+  second.
+- **That the marker the guard sets at stage 10 shows in the contexts of the writes the
+  processing step makes.** The documentation says so for `Create`: the context of
+  PreValidation is a parent of the later stages, with its shared variables. If neither
+  this one nor the marker the processing step sets itself is visible there, the guard
+  refuses every write of the plug-in and every request that writes ends as `INTERNAL`
+  — nothing wrong is stored, and nothing works. This is the third.
+- That the chain of `ParentContext` reaches from a step of the plug-in's own write
+  up to the step that made it, with nothing but contexts of the tool table between
+  the two.
+- **Whether a call with several rows stores each row before it processes the next.**
+  The second count of the request limit, in the processing step, sees the rows of
+  its own call only then. If all rows are processed first, one call passes the limit
+  by its own size less one.
+- That `context.UserId` of a call the plug-in makes as SYSTEM equals the id
+  `WhoAmI` returns on the SYSTEM service, and that `CreateOrganizationService(null)`
+  is that service.
+- That an update and a delete with `ConcurrencyBehavior.IfRowVersionMatches` are
+  honoured inside a plug-in, and that the faults mapped to the expected conflict are
+  the ones the platform raises: `0x80060882` for a version mismatch, `0x80040217`
+  for a row that is gone, `0x80060892` and `0x80040237` for a key that is taken.
+- That every row a query on the tool table delivers carries its `RowVersion`, or at
+  least the value of `versionnumber` it was asked for, and that a write accepts the one
+  in place of the other. A row with neither is not written, and the request ends as
+  `INTERNAL`.
+- That a query may ask for 5000 rows in one page (`TopCount`), which the scan of the
+  clean-up does.
+- That a plain update of a row makes a second transaction wait at that row, which is
+  what "written lockingly" relies on.
+- That `RetrieveUserPrivilegeByPrivilegeName` answers "no" with an empty list and
+  not with a fault, and `RetrievePrincipalAccess` answers for a record the principal
+  cannot see without failing.
+- That `RetrieveMetadataChanges` answers a table or column that does not exist with
+  an empty result, and which `TableType` values a standard, an activity, a virtual
+  and an elastic table report. Only `Standard` and `Activity` without a data provider
+  count as supported.
+- That the same query never answers with an empty result for a table or column that
+  exists — under load, during a solution import. The clean-up takes "not there" for
+  "no longer supported" and empties the versions of that column.
+- That `IsSecured` and `IsValidForRead` are filled in for a text column. A column
+  for which either is unknown counts as not supported.
+- Which `OwnershipType` values occur beside user-or-team and organization, and that
+  `RetrievePrincipalAccess` answers for them. Only `OrganizationOwned` goes the way
+  of the privilege.
+- That a text with a lone surrogate — in Markdown, in a name of the directory — is
+  handed to the plug-in and stored as it was sent.
+- That the platform itself hands back a text of `ayonto_markdown` as it was written:
+  no line end made alike, no blank at either end removed, no Unicode form changed,
+  on the way in through the Web API and on the way out. The plug-in changes none of
+  them, and the control compares character for character.
+- That `Like` and `GreaterThan` on `ayonto_key`, and the order by it, behave under
+  the database's collation as the ordinal comparison of the model does, and that
+  `[_]` in a pattern is a literal underscore.
+- That a `Retrieve` at stage 40 carries the row in `BusinessEntity` and the selection
+  in `ColumnSet`, and that an attribute set there reaches the caller although the
+  column has no stored value.
+- That a query as the calling user on a host table returns nothing, rather than a
+  fault, for a record that user may not read, and delivers a secured column without a
+  value to a user without the right to it.

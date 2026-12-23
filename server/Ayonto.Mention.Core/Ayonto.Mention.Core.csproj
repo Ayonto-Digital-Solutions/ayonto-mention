@@ -55,6 +55,13 @@
     <SdkBound Include="..\Ayonto.Mention.Ingest\Dataverse\**\*.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest\Ledger\MentionEventLedger.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest\Recipients\SystemUserDirectory.cs" />
+    <!--
+      2.0, the request plug-in of the tool table: the class the platform loads and
+      the adapters that carry its calls to the SDK. Everything that decides anything
+      lies beside them in TextRequests and is compiled here.
+    -->
+    <SdkBound Include="..\Ayonto.Mention.Ingest\TextRequestPlugin.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest\TextRequests\Platform\**\*.cs" />
 
     <Compile Include="..\Ayonto.Mention.Ingest\**\*.cs"
              Exclude="..\Ayonto.Mention.Ingest\bin\**;..\Ayonto.Mention.Ingest\obj\**;@(SdkBound)"
