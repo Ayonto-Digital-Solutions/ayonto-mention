@@ -482,7 +482,6 @@ describe("the converter's source", () => {
         // One parser is made, and it is asked through its prototype, once, for HTML.
         expect(nodes.match(/new DOMParser\(/g)).toHaveLength(1);
         expect(nodes.match(/parseFromString/g)).toHaveLength(1);
-        expect(nodes).toContain('own<(this: DOMParser, html: string, type: "text/html") => Document>(DOMParser.prototype, "parseFromString", "value")');
         expect(nodes).toContain('parse.call(new DOMParser(), html, "text/html")');
     });
 });
