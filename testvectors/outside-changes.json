@@ -444,7 +444,7 @@
     },
     {
       "name": "link-address-removed",
-      "note": "The address removed: the link cannot be kept, its paragraph takes the text.",
+      "note": "The address removed: the link cannot be kept and becomes text. Nothing around it does.",
       "markdown": "Vorab **wichtig**.\n\nSiehe [Handbuch](https://example.com).",
       "plainText": "Vorab wichtig.\n\nSiehe Handbuch.",
       "result": {
@@ -453,7 +453,7 @@
         "outcome": "partly",
         "reason": null,
         "unformatted": [
-          [16, 31]
+          [22, 30]
         ],
         "joined": []
       }
@@ -1087,7 +1087,7 @@
     },
     {
       "name": "address-that-is-its-own-text-edited",
-      "note": "A link whose text is its address shows it once. Another address in its place must not become the text of a link that still points to the old one: the paragraph takes the text.",
+      "note": "A link whose text is its address shows it once. Another address in its place must not become the text of a link that still points to the old one: the link becomes text.",
       "markdown": "Vorab **wichtig**.\n\nSiehe [https://example.com/a](https://example.com/a).",
       "plainText": "Vorab wichtig.\n\nSiehe https://example.com/b.",
       "result": {
@@ -1096,14 +1096,14 @@
         "outcome": "partly",
         "reason": null,
         "unformatted": [
-          [16, 44]
+          [22, 43]
         ],
         "joined": []
       }
     },
     {
       "name": "mail-address-of-a-link-edited",
-      "note": "A mail link shows its address once. Another address typed over it is not made the text of a link that still writes to the old one: the paragraph takes the text.",
+      "note": "A mail link shows its address once. Another address typed over it is not made the text of a link that still writes to the old one: the link becomes text.",
       "markdown": "Vorab **wichtig**.\n\nMail an [name@example.com](mailto:name@example.com).",
       "plainText": "Vorab wichtig.\n\nMail an nome@example.com.",
       "result": {
@@ -1112,7 +1112,7 @@
         "outcome": "partly",
         "reason": null,
         "unformatted": [
-          [16, 41]
+          [24, 40]
         ],
         "joined": []
       }
@@ -1128,7 +1128,7 @@
         "outcome": "partly",
         "reason": null,
         "unformatted": [
-          [16, 38]
+          [22, 37]
         ],
         "joined": []
       }
@@ -1144,7 +1144,7 @@
         "outcome": "partly",
         "reason": null,
         "unformatted": [
-          [16, 44]
+          [24, 43]
         ],
         "joined": []
       }
@@ -1160,7 +1160,7 @@
         "outcome": "partly",
         "reason": null,
         "unformatted": [
-          [16, 46]
+          [22, 45]
         ],
         "joined": []
       }
@@ -1187,6 +1187,161 @@
       "result": {
         "markdown": "Mail an [name@example.com](mailto:name@example.com) oder anrufen.",
         "plainText": "Mail an name@example.com oder anrufen.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "slash-behind-the-address-of-a-link",
+      "note": "A sign that ends no sentence makes another address as well: the link would read \"/a/\" and open \"/a\".",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [https://example.com/a](https://example.com/a).",
+      "plainText": "Vorab wichtig.\n\nSiehe https://example.com/a/.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe https://example.com/a/.",
+        "plainText": "Vorab wichtig.\n\nSiehe https://example.com/a/.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 44]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "accent-behind-the-address-of-a-link",
+      "note": "So does an accent that goes on the last letter as a character of its own.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [www.example.com/cafe](https://www.example.com/cafe).",
+      "plainText": "Vorab wichtig.\n\nSiehe www.example.com/cafe\u0301.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe www.example.com/cafe\u0301.",
+        "plainText": "Vorab wichtig.\n\nSiehe www.example.com/cafe\u0301.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 43]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-a-table-edited",
+      "note": "Only the link becomes text. The table, the other link and the bold words stay.",
+      "markdown": "| Name | Mail |\n| --- | --- |\n| **A** | [m@example.com](mailto:m@example.com) |\n| **B** | [n@example.com](mailto:n@example.com) |",
+      "plainText": "Name\tMail\nA\tk@example.com\nB\tn@example.com",
+      "result": {
+        "markdown": "| Name | Mail |\n| --- | --- |\n| **A** | k@example.com |\n| **B** | [n@example.com](mailto:n@example.com) |",
+        "plainText": "Name\tMail\nA\tk@example.com\nB\tn@example.com",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [12, 25]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "two-addresses-in-a-row-edited",
+      "note": "Each cell is changed in itself, and the row keeps its cells.",
+      "markdown": "| Name | Mail | Web |\n| --- | --- | --- |\n| **A** | [m@example.com](mailto:m@example.com) | [www.example.com](https://www.example.com/) |",
+      "plainText": "Name\tMail\tWeb\nA\tk@example.com\twww.example.org",
+      "result": {
+        "markdown": "| Name | Mail | Web |\n| --- | --- | --- |\n| **A** | k@example.com | www.example.org |",
+        "plainText": "Name\tMail\tWeb\nA\tk@example.com\twww.example.org",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [16, 29],
+          [30, 45]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-a-list-edited",
+      "note": "The same in a list.",
+      "markdown": "- **a** [m@example.com](mailto:m@example.com)\n- *b*",
+      "plainText": "• a k@example.com\n• b",
+      "result": {
+        "markdown": "- **a** k@example.com\n- *b*",
+        "plainText": "• a k@example.com\n• b",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [4, 17]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-a-formatted-paragraph-edited",
+      "note": "The same in a paragraph that has other formatting.",
+      "markdown": "Siehe **heute** [www.example.com](https://www.example.com/) und *morgen*.",
+      "plainText": "Siehe heute www.example.org und morgen.",
+      "result": {
+        "markdown": "Siehe **heute** www.example.org und *morgen*.",
+        "plainText": "Siehe heute www.example.org und morgen.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [12, 27]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-of-a-link-by-reference-removed",
+      "note": "The address a link by reference shows was removed. The link becomes text, its definition stays.",
+      "markdown": "Siehe **heute** [Handbuch][r].\n\n[r]: https://example.com",
+      "plainText": "Siehe heute Handbuch.\n\n[r]: https://example.com",
+      "result": {
+        "markdown": "Siehe **heute** Handbuch.\n\n[r]: https://example.com",
+        "plainText": "Siehe heute Handbuch.\n\n[r]: https://example.com",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [12, 20]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-with-a-colon-in-front-of-a-mail-link",
+      "note": "A word with a colon is no part of a mail address. The link stays.",
+      "markdown": "Kontakt [name@example.com](mailto:name@example.com)",
+      "plainText": "Kontakt E-Mail:name@example.com",
+      "result": {
+        "markdown": "Kontakt E-Mail:[name@example.com](mailto:name@example.com)",
+        "plainText": "Kontakt E-Mail:name@example.com",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "dash-behind-the-address-of-a-link",
+      "note": "A dash without a blank ends an address too.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/) hier.",
+      "plainText": "Siehe www.example.com–hier.",
+      "result": {
+        "markdown": "Siehe [www.example.com](https://www.example.com/)–hier.",
+        "plainText": "Siehe www.example.com–hier.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "brackets-around-the-address-of-a-link",
+      "note": "Brackets typed around a link that shows its address once stand around the link.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/).",
+      "plainText": "Siehe (www.example.com).",
+      "result": {
+        "markdown": "Siehe ([www.example.com](https://www.example.com/)).",
+        "plainText": "Siehe (www.example.com).",
         "outcome": "carried",
         "reason": null,
         "unformatted": [],
