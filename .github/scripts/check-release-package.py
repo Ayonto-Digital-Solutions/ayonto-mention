@@ -1814,6 +1814,16 @@ def one_line(text: object) -> str:
     return " ".join(str(text).split())
 
 
+def command_line(text: object) -> str:
+    """One line that is a command to the runner, with its percent signs written out.
+
+    The runner turns `%0A` in the text of a command back into a line break, so a
+    name that carries those three characters would come out as two lines after
+    all. `%25` is how a percent sign is written there.
+    """
+    return one_line(text).replace("%", "%25")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", nargs="?", help="path to the solution zip")
@@ -1835,7 +1845,7 @@ def main() -> int:
         except PackageError as error:
             # To stderr. The workflow sends what this prints into the notes of
             # the release, and an error line in a notes file is read by nobody.
-            print(one_line(f"::error::the release page cannot be written: {error}"), file=sys.stderr)
+            print(command_line(f"::error::the release page cannot be written: {error}"), file=sys.stderr)
             return 1
         return 0
     if not arguments.package or not arguments.version or not arguments.control_version:
@@ -1851,11 +1861,11 @@ def main() -> int:
             managed=arguments.managed,
         )
     except (PackageError, OSError) as error:
-        print(one_line(f"::error::{arguments.package}: {error}"))
+        print(command_line(f"::error::{arguments.package}: {error}"))
         return 1
 
     if warning:
-        print(one_line(f"::warning::{arguments.package}: {warning}"))
+        print(command_line(f"::warning::{arguments.package}: {warning}"))
     tell_the_workflow(arguments.package, warning)
 
     state_word = "managed" if arguments.managed else "unmanaged"
@@ -1877,9 +1887,8 @@ def unforeseen(error: BaseException) -> str:
     """
     frames = traceback.extract_tb(error.__traceback__)
     where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
-    said = one_line(error)
-    return (
-        f"::error::check-release-package: stopped on something it did not foresee, {type(error).__name__}: {said} "
+    return command_line(
+        f"::error::check-release-package: stopped on something it did not foresee, {type(error).__name__}: {error} "
         f"(raised at {where}). Nothing was accepted. That is a defect of this script, not a verdict on the package"
     )
 

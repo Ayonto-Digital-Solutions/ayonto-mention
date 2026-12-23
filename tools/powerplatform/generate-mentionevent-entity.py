@@ -534,6 +534,15 @@ def main() -> int:
     return 0
 
 
+def command_line(text: object) -> str:
+    """One line that is a command to the runner of a workflow.
+
+    A line break would start a line of its own. The runner also turns `%0A` in
+    the text of a command back into one, so a percent sign is written `%25`.
+    """
+    return " ".join(str(text).split()).replace("%", "%25")
+
+
 def unforeseen(error: BaseException) -> str:
     """One line for whatever nothing above expected.
 
@@ -543,9 +552,8 @@ def unforeseen(error: BaseException) -> str:
     """
     frames = traceback.extract_tb(error.__traceback__)
     where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
-    said = " ".join(str(error).split())
-    return (
-        f"::error::generate-mentionevent-entity: stopped on something it did not foresee, {type(error).__name__}: {said} "
+    return command_line(
+        f"::error::generate-mentionevent-entity: stopped on something it did not foresee, {type(error).__name__}: {error} "
         f"(raised at {where}). Whatever it had written by then is not to be trusted. That is a defect of this script"
     )
 
@@ -562,9 +570,9 @@ def run() -> int:
     except SystemExit as stop:
         if not isinstance(stop.code, str):
             raise
-        print(f"::error::generate-mentionevent-entity: {' '.join(stop.code.split())}", file=sys.stderr)
+        print(command_line(f"::error::generate-mentionevent-entity: {stop.code}"), file=sys.stderr)
     except (OSError, UnicodeDecodeError) as error:
-        print(f"::error::generate-mentionevent-entity: a file it reads or writes cannot be used: {' '.join(str(error).split())}", file=sys.stderr)
+        print(command_line(f"::error::generate-mentionevent-entity: a file it reads or writes cannot be used: {error}"), file=sys.stderr)
     except Exception as error:  # noqa: BLE001 - nothing gets past as a stack trace
         print(unforeseen(error), file=sys.stderr)
     return 1

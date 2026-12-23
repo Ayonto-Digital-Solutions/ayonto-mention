@@ -308,13 +308,32 @@ def one_line(text: object) -> str:
     return " ".join(str(text).split())
 
 
+def command_line(text: object) -> str:
+    """One line that is a command to the runner, with its percent signs written out.
+
+    The runner turns `%0A` in the text of a command back into a line break, so a
+    name that carries those three characters would come out as two lines after
+    all. `%25` is how a percent sign is written there.
+    """
+    return one_line(text).replace("%", "%25")
+
+
+def left_by_a_file_manager(entry: Path) -> bool:
+    """Whether an entry is the one file a file manager leaves behind.
+
+    An ordinary file of that name, and nothing else: a folder called `.DS_Store`
+    can hold a form or a view like any other, and a link can lead to one.
+    """
+    return entry.name == LEFT_BY_A_FILE_MANAGER and entry.is_file() and not entry.is_symlink()
+
+
 @functools.lru_cache(maxsize=None)
 def read_text_contract() -> dict:
     """The data contract, read once, and not before a run asks for it."""
     try:
         return json.loads(TEXT_CONTRACT.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        print(one_line(f"::error::solution source: the data contract {TEXT_CONTRACT} cannot be read: {error}"), file=sys.stderr)
+        print(command_line(f"::error::solution source: the data contract {TEXT_CONTRACT} cannot be read: {error}"), file=sys.stderr)
         sys.exit(1)
 
 
@@ -387,7 +406,7 @@ def stated_by_the_contract(read):
         return read(contract)
     except (KeyError, TypeError) as error:
         print(
-            one_line(
+            command_line(
                 f"::error::solution source: the data contract {TEXT_CONTRACT.name} lacks {error} "
                 "(or holds something else where it is expected)"
             ),
@@ -574,7 +593,7 @@ EXPECTED_ROLES = (
 
 def fail(message: str) -> None:
     """One line, whatever the message quotes out of the source, and exit 1."""
-    print(one_line(f"::error::solution source: {message}"), file=sys.stderr)
+    print(command_line(f"::error::solution source: {message}"), file=sys.stderr)
     sys.exit(1)
 
 
@@ -745,9 +764,9 @@ def check_table(table: Table, declared: set[str]) -> None:
     # would ship without anything having looked at it. For the two generated
     # tables there is a second reason: the generator writes that one file and
     # clears nothing away, and the drift check sees only what a run changed.
-    # The one name passed over is what a file manager leaves behind; anything
-    # else whose name begins with a dot is counted like any other entry.
-    beside = sorted(path.name for path in folder.iterdir() if path.name not in ("Entity.xml", LEFT_BY_A_FILE_MANAGER))
+    # The one entry passed over is the file a file manager leaves behind;
+    # anything else whose name begins with a dot is counted like any other.
+    beside = sorted(path.name for path in folder.iterdir() if path.name != "Entity.xml" and not left_by_a_file_manager(path))
     if beside:
         fail(
             f"Entities/{table.folder} holds {beside} beside Entity.xml — the folder of a table holds that one "
@@ -1165,10 +1184,10 @@ def check_roles(declared: set[str]) -> None:
     never meant to see — and both pack and import without a word.
     """
     folder = SRC / "Roles"
-    # What a file manager leaves behind (`.DS_Store`) is no role and is not
+    # The file a file manager leaves behind (`.DS_Store`) is no role and is not
     # packed as one; everything else in the folder has to be a role file, a
     # name that begins with a dot too.
-    files = sorted(path for path in folder.iterdir() if path.name != LEFT_BY_A_FILE_MANAGER) if folder.is_dir() else []
+    files = sorted(path for path in folder.iterdir() if not left_by_a_file_manager(path)) if folder.is_dir() else []
     stray = [path.name for path in files if path.suffix != ".xml" or not path.is_file()]
     if stray:
         fail(f"src/Roles holds {stray}, which is not a role file")
@@ -1269,9 +1288,8 @@ def unforeseen(error: BaseException) -> str:
     """
     frames = traceback.extract_tb(error.__traceback__)
     where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
-    said = one_line(error)
-    return (
-        f"::error::solution source: stopped on something it did not foresee, {type(error).__name__}: {said} "
+    return command_line(
+        f"::error::solution source: stopped on something it did not foresee, {type(error).__name__}: {error} "
         f"(raised at {where}). Nothing was accepted. That is a defect of this script, not a verdict on the source"
     )
 

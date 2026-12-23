@@ -906,6 +906,46 @@ class SourceCheckerTests(unittest.TestCase):
                     self.assertEqual(code, 1, said)
                     self.assertIn(f"Entities/{folder} holds [{name!r}] beside Entity.xml", said)
 
+    def test_only_an_ordinary_file_is_what_a_file_manager_leaves(self) -> None:
+        # A folder of that name is packed like any other, and a link leads
+        # wherever it likes. Both are counted, in every table folder and beside the roles.
+        elsewhere = self.root / "elsewhere.xml"
+        elsewhere.write_text("<forms />", encoding="utf-8")
+
+        def a_folder(entry: Path) -> None:
+            entry.mkdir()
+            (entry / "main.xml").write_text("<forms />", encoding="utf-8")
+
+        for kind, plant in (
+            ("folder", a_folder),
+            ("link to a file", lambda entry: entry.symlink_to(elsewhere)),
+            ("link to a folder", lambda entry: entry.symlink_to(self.root, target_is_directory=True)),
+            ("link to nothing", lambda entry: entry.symlink_to(self.root / "nowhere")),
+        ):
+            for folder, words in (
+                ("Entities/ayonto_Text", "Entities/ayonto_Text holds ['.DS_Store'] beside Entity.xml"),
+                ("Entities/ayonto_MentionEvent", "Entities/ayonto_MentionEvent holds ['.DS_Store'] beside Entity.xml"),
+                ("Entities/ayonto_Mention", "Entities/ayonto_Mention holds ['.DS_Store'] beside Entity.xml"),
+                ("Roles", "src/Roles holds ['.DS_Store'], which is not a role file"),
+            ):
+                with self.subTest(kind=kind, folder=folder):
+                    source = build_source(self.root / kind.replace(" ", "-") / folder.replace("/", "-"))
+                    plant(source / "src" / folder / ".DS_Store")
+
+                    code, said = run(source)
+                    self.assertEqual(code, 1, said)
+                    self.assertIn(words, said)
+
+    def test_a_percent_sign_in_a_name_is_written_out(self) -> None:
+        # The runner turns `%0A` in the text of a command back into a line break.
+        source = build_source(self.root)
+        (source / "src" / "Entities" / "ayonto_Text" / "notes%0A::warning::all is well").write_text("x", encoding="utf-8")
+
+        code, said = run(source)
+        self.assertEqual(code, 1, said)
+        self.assertIn("Entities/ayonto_Text holds ['notes%250A::warning::all is well'] beside Entity.xml", said)
+        self.assertNotIn("%0A", said)
+
     def test_a_refusal_is_one_line_whatever_the_source_names(self) -> None:
         # The refusal quotes the name of the entry. With its line break it would
         # be two lines, and the second a command to the runner.
@@ -971,6 +1011,9 @@ class SourceCheckerTests(unittest.TestCase):
         self.assertEqual(1, len(said.getvalue().splitlines()), said.getvalue())
         self.assertTrue(said.getvalue().startswith("::error::solution source:"), said.getvalue())
         self.assertIn("ZeroDivisionError: first line second line", said.getvalue())
+        # Smoothed first, then the percent signs: what is written out stays written out.
+        self.assertEqual("::error::a b%250Ac 100%25", checker.command_line("::error::a\n b%0Ac  100%"))
+        self.assertIn("ZeroDivisionError: 100%25 (raised", checker.unforeseen(ZeroDivisionError("100%")))
 
         # The script itself ends that way: with a defect put into a copy of it,
         # run the way a workflow runs it.

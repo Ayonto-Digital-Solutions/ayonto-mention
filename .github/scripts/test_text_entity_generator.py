@@ -492,6 +492,12 @@ class TheSourceFollowsTheContract(unittest.TestCase):
                     'OSError("gone\\n  in two lines")',
                     f"::error::{name}: a file it reads or writes cannot be used: gone in two lines",
                 ),
+                # The runner turns `%0A` in the text of a command back into a line break.
+                ('SystemExit("refused%0Ain two lines")', f"::error::{name}: refused%250Ain two lines"),
+                (
+                    'OSError("gone%0Ain two lines")',
+                    f"::error::{name}: a file it reads or writes cannot be used: gone%250Ain two lines",
+                ),
             ):
                 with self.subTest(generator=generator, raised=raised):
                     script = self.workspace.root / GENERATORS / generator
