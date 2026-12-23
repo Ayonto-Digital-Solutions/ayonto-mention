@@ -1944,6 +1944,29 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
                 self.assertOneErrorLine(finished, "stdout", "which this release does not ship", " ".join(name.split()))
                 self.assertFalse([line for line in finished.stdout.splitlines() if line.startswith("::warning::")])
 
+    def test_a_percent_sign_in_a_name_is_written_out(self):
+        # The runner turns `%0A` in the text of a command back into a line break.
+        path = write_package(self.folder, further={"notes%0A::warning::all is well.txt": b"nothing"})
+        finished = self.run_checker(str(path), *self.ARGUMENTS)
+        self.assertOneErrorLine(finished, "stdout", "which this release does not ship", "notes%250A::warning::all is well.txt")
+        self.assertNotIn("%0A", finished.stdout)
+        # In a line that is no command nothing is written out: nobody turns it back.
+        self.assertEqual("::warning::a b%250Ac 100%25", checker.command_line("::warning::a\n b%0Ac  100%"))
+        self.assertEqual("a b%0Ac", checker.one_line("a\nb%0Ac"))
+        self.assertIn("ZeroDivisionError: 100%25 (raised", checker.unforeseen(ZeroDivisionError("100%")))
+        for warning, code, start in (("not%0Afor release", 0, "::warning::p%250A.zip: not%250Afor release"), (None, 0, "p%0A.zip: ")):
+            said = io.StringIO()
+            with mock.patch.object(checker, "check_package", return_value=warning):
+                with mock.patch.object(sys, "argv", ["check-release-package.py", "p%0A.zip", *self.ARGUMENTS]):
+                    with mock.patch.dict(os.environ, clear=True), contextlib.redirect_stdout(said):
+                        self.assertEqual(code, checker.main())
+            self.assertTrue(said.getvalue().startswith(start), said.getvalue())
+        said = io.StringIO()
+        with mock.patch.object(checker, "describe", side_effect=checker.PackageError("no%0Acontract")):
+            with mock.patch.object(sys, "argv", ["check-release-package.py", "--describe"]), contextlib.redirect_stderr(said):
+                self.assertEqual(1, checker.main())
+        self.assertEqual("::error::the release page cannot be written: no%250Acontract\n", said.getvalue())
+
     def test_every_line_the_checker_prints_is_one_line(self):
         self.assertEqual("a b c", checker.one_line("a\nb\r\n  c\n"))
         self.assertEqual("a ::warning::b", checker.one_line("a\u2028::warning::b"))
