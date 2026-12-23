@@ -112,9 +112,18 @@ stand there
   is `name@example.com`, and `[www.example.com](http://www.example.com/)` is
   `www.example.com`.
 
+Compared is what the plain text shows of the link's text, not what is typed in
+the Markdown. `[**www.example.com**](https://www.example.com)` and
+`[www\.example.com](https://www.example.com)` are `www.example.com`. But
+`[_info_@example.com](mailto:_info_@example.com)` shows `info@example.com`, which
+is another address than the one it opens, so that one stands behind it.
+
 Everything else is another text, and the address stands behind it: another case,
-other escapes, markup inside the text, a start or a `/` that the text has and
-the address has not. The text is compared as it is typed in the Markdown.
+a start or a `/` that the text has and the address has not, the number of a
+footnote. A text with an `@` in front of its first `/`, or without any `/`,
+reads as a mail address, and only `mailto:` may be missing from it:
+`[name@example.com](https://name@example.com/)` opens a page, and is
+`name@example.com (https://name@example.com/)`.
 
 The rule is the same for a link by reference. A text that is its address is not
 capitalized in a level 1 heading, like any address.
@@ -243,8 +252,29 @@ plain text from then on.
 No change makes a link read as another address than the one it opens. Where the
 text of a link is its address, a change that makes another address of it is not
 made in the link, nor right in front of it or behind it: `vorname@example.com`
-does not become a link to `name@example.com` with three letters in front. What
-the change touched takes the text instead.
+does not become a link to `name@example.com` with three letters in front. The
+link becomes text instead.
+
+An address goes on with letters, digits, the marks on them, and
+`/ _ - = % & # + ~ @`, read by code points. The signs that end a sentence, as
+`.`, `,`, `:`, `?` and `)`, belong to it only when one of those follows them. A
+blank, a quotation mark, an angle bracket, a `|` or a dash (`–`, `—`) ends it,
+and a mail address also a comma, a semicolon, a bracket or a word with a colon
+in front of it: `E-Mail:name@example.com` still shows `name@example.com`. What
+stood that way before the change stays.
+
+A link that cannot stay one — its address was removed or changed into another,
+or half of the signs around it is gone — is the first to give up its
+formatting, and alone. The rest of its paragraph, its table or its list keeps
+everything. Only where that does not give the right text does the block become
+text, and then the whole document. `result.unformatted` names the address the
+link left behind, as far as it reads.
+
+Each line that differs is one change, from the first character that differs to
+the last. In a line with as many tabs as before, a row of a table, each cell is
+one. And the text of a link that still stands in the new line, not as a part of
+another address, is not part of the change: brackets put around it stand around
+the link.
 
 A line is in `result.joined` when it belongs to a table, a quote, a hint block
 or a list now and did not belong to a block of that kind before. A list with
@@ -285,7 +315,8 @@ made the same way, and a reader should know which is which:
   lists and quotes, tables and code inside quotes and lists, lines that join a
   block or go from a block of one kind into one of another, line ends inside
   tables and code, an address on the line below its link, links with an address
-  in their text or as their text, the capital of a character reference in a
+  in their text or as their text, links that become text on their own, two
+  cells of one row, the capital of a character reference in a
   level 1 heading, and the `reason` and `joined` of every older case — were
   written from the rules, positions counted by hand, and then compared with the
   implementation. A few nested cases were looked at in the implementation's
