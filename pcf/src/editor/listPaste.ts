@@ -22,7 +22,7 @@ import type { SyntaxNode, Tree } from "@lezer/common";
 
 import { LINE_PREFIX, MAX_TEXT_LENGTH } from "../domain/plainText";
 import { markdownLanguage } from "./language";
-import { isList, keepsSurroundings } from "./surroundings";
+import { isList, keepsSurroundings, maskedStart, startsText } from "./surroundings";
 
 /** Where pasted Markdown goes: the change that puts it there, and the end of it. */
 export interface Placed {
@@ -147,6 +147,8 @@ interface Insertion {
     readonly before: string;
     readonly list: string;
     readonly after: string;
+    /** What is left of a line that is split, and follows the list as text. */
+    readonly rest?: string;
     /** The entries the list was written from. */
     readonly entries: readonly Entry[];
 }
@@ -185,6 +187,7 @@ function insideItem(doc: Text, tree: Tree, item: SyntaxNode, mark: SyntaxNode, c
         before: `\n${prefix}`,
         list,
         after: `\n${prefix}${marker} ${box === "" ? "" : `${box} `}`,
+        rest: behind.trimStart(),
         entries,
     };
 }
@@ -230,7 +233,7 @@ function besideList(doc: Text, tree: Tree, kind: string, caret: number, entries:
  * whatever the others say, and the field shows them as they are written. An
  * entry whose number gets longer or shorter takes its lines along.
  */
-export function renumbered(doc: Text, tree: Tree, position: number): ChangeSpec[] {
+function renumbered(doc: Text, tree: Tree, position: number): ChangeSpec[] {
     const line = doc.lineAt(position).number;
     const start = itemsAround(tree, doc, "OrderedList", line).find((item) => markerOf(item) >= position);
     const list = start?.parent ?? null;
@@ -251,13 +254,17 @@ export function renumbered(doc: Text, tree: Tree, position: number): ChangeSpec[
             continue;
         }
         changes.push({ from: mark.from, to: mark.to, insert: wanted });
-        const column = prefixOf(doc, item).length;
+        const prefix = prefixOf(doc, item);
+        const column = prefix.length;
         const wider = wanted.length - old.length;
         const last = lastLineOf(doc, item);
         for (let next = doc.lineAt(item.from).number + 1; wider !== 0 && next <= last; next++) {
             const { from, text } = doc.line(next);
-            if (text.trim() === "" || text.slice(column, column + old.length + 1).trim() !== "") {
-                // Blank, or a line that goes on without the indent.
+            const front = text.slice(0, column);
+            const behind = text.slice(column);
+            const inside = LINE_PREFIX.test(front) && quoteDepth(front) === quoteDepth(prefix);
+            if (!inside || behind.trim() === "" || behind.slice(0, old.length + 1).trim() !== "") {
+                // Blank, or a line that goes on without the indent or without the mark of the quote.
                 continue;
             }
             changes.push(
@@ -302,16 +309,98 @@ function parse(text: string): Tree {
     return markdownLanguage.parser.parse(text);
 }
 
+/** Every node of a document in its order and its place in the others, wherever it stands. */
+function structure(tree: Tree): string {
+    const parts: string[] = [];
+    tree.iterate({
+        enter: ({ name }) => {
+            parts.push(name, "(");
+        },
+        leave: () => {
+            parts.push(")");
+        },
+    });
+    return parts.join(" ");
+}
+
+/** A document whose numbers say what they count to, and what it took. */
+export interface Counted {
+    readonly numbers: ChangeSet;
+    readonly doc: Text;
+    readonly tree: Tree;
+}
+
+/** Has the lists at the given positions count on from there; null when anything would read differently then. */
+export function countOn(doc: Text, tree: Tree, positions: readonly number[]): Counted | null {
+    const numbers = ChangeSet.of(positions.flatMap((position) => renumbered(doc, tree, position)), doc.length);
+    if (numbers.empty) {
+        return { numbers, doc, tree };
+    }
+    const result = numbers.apply(doc);
+    const after = parse(result.toString());
+    return structure(after) === structure(tree) ? { numbers, doc: result, tree: after } : null;
+}
+
+/** Markdown from a clipboard, and what the parser makes of it on its own. */
+export interface Pasted {
+    readonly markdown: string;
+    readonly tree: Tree;
+}
+
+/**
+ * Puts an insertion into a document. Null when anything around it or in it
+ * would not be there what it is. `masked` writes the rest of a split line so
+ * that it stays text.
+ */
+function put(doc: Text, tree: Tree, kind: string, pasted: Pasted, insertion: Insertion, masked: boolean): Placed | "too-long" | null {
+    const { before, list, entries, rest = "" } = insertion;
+    const start = masked ? maskedStart(rest) : { length: 0, text: "" };
+    const after = insertion.after + start.text;
+    const replaced = { from: insertion.from, to: insertion.to + start.length };
+    const changes = ChangeSet.of({ ...replaced, insert: Text.of((before + list + after).split("\n")) }, doc.length);
+    const joined = changes.apply(doc);
+    if (joined.length > MAX_TEXT_LENGTH) {
+        return "too-long";
+    }
+    const joinedTree = parse(joined.toString());
+    const from = insertion.from + before.length;
+    const end = from + list.length + after.length;
+    if (!keepsSurroundings(tree, replaced, joinedTree, { from: insertion.from, to: end })) {
+        return null;
+    }
+    if (rest !== "" && !startsText(joinedTree, end - start.text.length)) {
+        return null;
+    }
+    const counted = countOn(joined, joinedTree, [from]);
+    if (counted === null) {
+        return null;
+    }
+
+    // The entries have to be there what they are on their own.
+    const { numbers, doc: result } = counted;
+    const alone = Text.of((pasted.markdown === "" ? written(entries, "1.", "") : pasted.markdown).split("\n"));
+    const original = (pasted.markdown === "" ? parse(alone.toString()) : pasted.tree).topNode.firstChild;
+    const first = numbers.mapPos(from, -1);
+    const there = itemsAround(counted.tree, result, kind, result.lineAt(first).number).find((candidate) => markerOf(candidate) === first);
+    if (there?.parent == null || original === null) {
+        return null;
+    }
+    const siblings = itemsOf(there.parent).filter((sibling) => markerOf(sibling) >= first);
+    const same = outlines(siblings.slice(0, entries.length), result, prefixOf(result, there).length) === outlines(itemsOf(original), alone, 0);
+    return same ? { changes: changes.compose(numbers), caret: numbers.mapPos(from + list.length, -1) } : null;
+}
+
 /**
  * The change that puts a pasted list into the list it lands in or next to.
+ * `original` is the tree of the document as it is.
  *
  * "elsewhere" when there is no such list, or when what is pasted is more than a
  * list; "too-long" when the field would be longer than a formatted field may be;
  * null when an entry would not be there what it is on its own.
  */
-export function placedInList(state: EditorState, markdown: string): Placed | "elsewhere" | "too-long" | null {
-    const pasted = parse(markdown).topNode.firstChild;
-    if (pasted?.nextSibling !== null || !isList(pasted.name)) {
+export function placedInList(state: EditorState, pasted: Pasted, original: Tree): Placed | "elsewhere" | "too-long" | null {
+    const pastedList = pasted.tree.topNode.firstChild;
+    if (pastedList?.nextSibling !== null || !isList(pastedList.name)) {
         return "elsewhere";
     }
 
@@ -319,53 +408,22 @@ export function placedInList(state: EditorState, markdown: string): Placed | "el
     const { from: caret, to } = state.selection.main;
     const cut = state.changes({ from: caret, to });
     const doc = cut.apply(state.doc);
-    const tree = parse(doc.toString());
-    const entries = entriesOf(markdown, pasted);
-    const around = itemsAround(tree, doc, pasted.name, doc.lineAt(caret).number);
+    const tree = cut.empty ? original : parse(doc.toString());
+    const entries = entriesOf(pasted.markdown, pastedList);
+    const around = itemsAround(tree, doc, pastedList.name, doc.lineAt(caret).number);
     const item = around[around.length - 1];
     const mark = item?.getChild("ListMark") ?? null;
     const insertion =
         item === undefined || mark === null
-            ? besideList(doc, tree, pasted.name, caret, entries)
+            ? besideList(doc, tree, pastedList.name, caret, entries)
             : insideItem(doc, tree, item, mark, caret, entries);
     if (insertion === null) {
         return "elsewhere";
     }
-
-    const { before, list, after } = insertion;
-    const put = ChangeSet.of({ from: insertion.from, to: insertion.to, insert: Text.of((before + list + after).split("\n")) }, doc.length);
-    const joined = put.apply(doc);
-    if (joined.length > MAX_TEXT_LENGTH) {
-        return "too-long";
-    }
-    const joinedTree = parse(joined.toString());
-    const end = insertion.from + (before + list + after).length;
-    if (!keepsSurroundings(tree, insertion, joinedTree, { from: insertion.from, to: end })) {
-        return null;
-    }
-    const start = insertion.from + before.length;
-    const numbers = ChangeSet.of(renumbered(joined, joinedTree, start), joined.length);
-    const result = numbers.apply(joined);
-
-    // The entries have to be there what they are on their own.
-    const alone = Text.of((insertion.entries === entries ? markdown : written(insertion.entries, "1.", "")).split("\n"));
-    const original = parse(alone.toString()).topNode.firstChild;
-    const first = numbers.mapPos(start, -1);
-    const there = itemsAround(numbers.empty ? joinedTree : parse(result.toString()), result, pasted.name, result.lineAt(first).number).find(
-        (candidate) => markerOf(candidate) === first,
-    );
-    if (there?.parent == null || original === null) {
-        return null;
-    }
-    const siblings = itemsOf(there.parent).filter((sibling) => markerOf(sibling) >= first);
-    if (
-        outlines(siblings.slice(0, entries.length), result, prefixOf(result, there).length) !==
-        outlines(itemsOf(original), alone, 0)
-    ) {
-        return null;
-    }
-    return {
-        changes: cut.compose(put).compose(numbers),
-        caret: numbers.mapPos(start + list.length, -1),
-    };
+    // An entry that got the box of the one it went into is held against itself as it is written then.
+    const source = insertion.entries === entries ? pasted : { markdown: "", tree: pasted.tree };
+    const place =
+        put(doc, tree, pastedList.name, source, insertion, false) ??
+        (insertion.rest === undefined ? null : put(doc, tree, pastedList.name, source, insertion, true));
+    return place === null || place === "too-long" ? place : { changes: cut.compose(place.changes), caret: place.caret };
 }

@@ -1,7 +1,9 @@
 /**
  * What a paste must leave alone: everything around it.
  */
-import type { NodeType, Tree } from "@lezer/common";
+import type { NodeType, SyntaxNode, Tree } from "@lezer/common";
+
+import type { PlainTextProjection } from "../domain/plainText";
 
 export function isList(name: string): boolean {
     return name === "BulletList" || name === "OrderedList";
@@ -21,10 +23,19 @@ function mayGrow(type: NodeType): boolean {
     return type.is("Block") || type.name === "TableCell";
 }
 
+/** A block that is one thing and holds no others: a heading, a rule, code, a table. */
+function isWhole(type: NodeType): boolean {
+    return type.is("Block") && !mayChange(type.name) && type.name !== "Blockquote" && type.name !== "Task";
+}
+
 /** What is around a stretch: the nodes that have to stay, and those that can stand for them. */
 interface Surroundings {
     readonly nodes: ReadonlySet<string>;
     readonly offered: ReadonlySet<string>;
+    /** The whole blocks that reach out of the stretch, by the end that is outside of it. */
+    readonly reaching: ReadonlySet<string>;
+    /** Those that lie outside of it. */
+    readonly outside: ReadonlySet<string>;
 }
 
 /**
@@ -37,6 +48,8 @@ interface Surroundings {
 function surroundings(tree: Tree, from: number, to: number): Surroundings {
     const nodes = new Set<string>();
     const offered = new Set<string>();
+    const reaching = new Set<string>();
+    const outside = new Set<string>();
     const size = tree.length;
     let depth = 0;
     tree.iterate({
@@ -50,6 +63,16 @@ function surroundings(tree: Tree, from: number, to: number): Surroundings {
             // The mark of a quote in front of a list is in the list or not, by where that list starts.
             const node = name === "QuoteMark" ? name : `${name} ${depth.toString()}`;
             const grows = mayGrow(type);
+            if (isWhole(type)) {
+                const keys = [
+                    ...(start < from ? [`${name} from ${start.toString()}`] : []),
+                    ...(end > to ? [`${name} to -${(size - end).toString()}`] : []),
+                ];
+                keys.forEach((key) => reaching.add(key));
+                if (end <= from || start >= to) {
+                    keys.forEach((key) => outside.add(key));
+                }
+            }
             if (start < from) {
                 const opened = `${node} from ${start.toString()}`;
                 const whole = `${opened} to ${end.toString()}`;
@@ -79,7 +102,7 @@ function surroundings(tree: Tree, from: number, to: number): Surroundings {
             }
         },
     });
-    return { nodes, offered };
+    return { nodes, offered, reaching, outside };
 }
 
 /** A stretch of a document. */
@@ -90,10 +113,78 @@ export interface Stretch {
 
 /**
  * True when everything around a stretch still reads as it did before the
- * stretch was replaced. New nodes may appear, the halves of what was split;
- * none of the old ones may be gone.
+ * stretch was replaced. None of the nodes may be gone. New ones may appear, the
+ * halves of what was split, but no heading, no rule, no code and no table: that
+ * would be text turned into one, or an indent that lost the entry it was in.
  */
 export function keepsSurroundings(before: Tree, replaced: Stretch, after: Tree, inserted: Stretch): boolean {
-    const { offered } = surroundings(after, inserted.from, inserted.to);
-    return [...surroundings(before, replaced.from, replaced.to).nodes].every((node) => offered.has(node));
+    const was = surroundings(before, replaced.from, replaced.to);
+    const is = surroundings(after, inserted.from, inserted.to);
+    return [...was.nodes].every((node) => is.offered.has(node)) && [...is.outside].every((block) => was.reaching.has(block));
+}
+
+/** The innermost block a position is in, or in front of. */
+function blockAt(tree: Tree, position: number): SyntaxNode | null {
+    let node: SyntaxNode | null = tree.resolveInner(position, 1);
+    while (node !== null && !node.type.is("Block")) {
+        node = node.parent;
+    }
+    return node;
+}
+
+/** True for a position with text of the same paragraph or heading in front of it. */
+export function insideText(tree: Tree, position: number): boolean {
+    const block = blockAt(tree, position);
+    return block !== null && /^(Paragraph|Task|ATXHeading\d|SetextHeading\d)$/.test(block.name) && block.from < position;
+}
+
+/** True where a paragraph starts, or the words of a task. */
+export function startsText(tree: Tree, position: number): boolean {
+    const block = blockAt(tree, position);
+    if (block?.name === "Task") {
+        return (block.getChild("TaskMarker")?.to ?? position) < position;
+    }
+    return block?.name === "Paragraph" && block.from === position;
+}
+
+/** The start of a text, and what to write for it. */
+export interface Masked {
+    readonly length: number;
+    readonly text: string;
+}
+
+/**
+ * How to write a text that comes to stand at the start of a line, so that it
+ * stays text: "# " would be a heading there, "1. " an entry, and four blanks
+ * code. The blanks go, and the first sign gets a backslash.
+ */
+export function maskedStart(text: string): Masked {
+    const [blanks] = /^[ \t]*/.exec(text) ?? [""];
+    const [digits] = /^\d{1,9}(?=[.)])/.exec(text.slice(blanks.length)) ?? [""];
+    const sign = text.slice(blanks.length + digits.length, blanks.length + digits.length + 1);
+    return { length: blanks.length + digits.length, text: /^[!-/:-@[-`{-~]$/.test(sign) ? `${digits}\\` : digits };
+}
+
+/**
+ * True when a plain text still has every character that was text outside of a
+ * stretch of the Markdown, in the same order. Bullets, numbers and addresses
+ * are not text: they are written for the Markdown they stand for. Blanks and
+ * line breaks do not count.
+ */
+export function keepsText(before: PlainTextProjection, replaced: Stretch, after: string): boolean {
+    let at = 0;
+    for (const { kind, plainFrom, plainTo, sourceFrom } of before.segments) {
+        for (let index = plainFrom; kind === "text" && index < plainTo; index++) {
+            const source = sourceFrom + index - plainFrom;
+            const character = before.text.charAt(index);
+            if ((replaced.from <= source && source < replaced.to) || character.trim() === "") {
+                continue;
+            }
+            at = after.indexOf(character, at) + 1;
+            if (at === 0) {
+                return false;
+            }
+        }
+    }
+    return true;
 }

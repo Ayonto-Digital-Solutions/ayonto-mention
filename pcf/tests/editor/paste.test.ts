@@ -8,6 +8,7 @@ import type { EditorContent } from "../../src/editor/content";
 import { editorNotice, fieldReading } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
 import { MAX_PASTE_HTML_LENGTH } from "../../src/editor/limits";
+import * as listPaste from "../../src/editor/listPaste";
 import { docOf, mount, paste, unmountAll } from "./support";
 import type { SetupOverrides } from "./support";
 
@@ -175,7 +176,8 @@ describe("a paste that comes to nothing", () => {
     const picture = '<img src="https://example.com/x.png">';
 
     it.each([
-        ["a picture without a word for it", { "text/html": `<style>p {}</style>` }],
+        ["a picture whose address is not allowed, without a word for it", { "text/html": '<img src="data:image/png;base64,AAAA" alt="">' }],
+        ["a style sheet and nothing it is for", { "text/html": "<style>p {}</style>" }],
         ["nothing but a file", {}],
         ["HTML that shows nothing, and an empty text", { "text/html": "<p></p>", "text/plain": "" }],
     ])("says so, and leaves what is selected: %s", (_what, data) => {
@@ -310,6 +312,22 @@ describe("where pasted Markdown is put", () => {
         expect(view.state.field(fieldReading).kind).toBe("formatted");
     });
 
+    it.each([
+        ["a heading", "vorn # hinten", 5, "\\# hinten"],
+        ["a bullet", "vorn - hinten", 5, "\\- hinten"],
+        ["a number", "vorn 1. hinten", 5, "1\\. hinten"],
+        ["a quote", "vorn > hinten", 5, "\\> hinten"],
+        ["code", "vorn     hinten", 4, "hinten"],
+    ])("leaves the rest of a line it splits the text it was, and not %s", (_what, doc, caret, rest) => {
+        const { view, notices } = mountNoting(doc);
+        view.dispatch({ selection: { anchor: caret } });
+
+        paste(view, block);
+
+        expect(docOf(view)).toBe(`${doc.slice(0, caret)}\n\n# Titel\n\nAbsatz\n\n${rest}`);
+        expect(notices).toEqual([]);
+    });
+
     it("leaves the caret behind what was pasted, not behind the lines added for it", () => {
         const view = pasteAt("vornach", 3, block);
 
@@ -403,6 +421,41 @@ describe("content too large to be converted", () => {
 
         expect(docOf(view)).toBe("bleibt");
         // Not that it was pasted as plain text: nothing was.
+        expect(notices).toEqual(["paste-failed"]);
+    });
+});
+
+describe("content whose placing fails", () => {
+    const list = { "text/plain": "nur Text", "text/html": "<ul><li>neu</li></ul>" };
+
+    it("is pasted as the clipboard's text, and a notice says so", () => {
+        jest.spyOn(listPaste, "placedInList").mockImplementation(() => {
+            throw new RangeError("Invalid change range");
+        });
+        const { view, notices } = mountNoting("- eins");
+        view.dispatch({ selection: { anchor: 6 } });
+
+        const taken = paste(view, list);
+
+        expect(taken).toBe(true);
+        expect(docOf(view)).toBe("- einsnur Text");
+        expect(notices).toEqual(["paste-failed"]);
+    });
+
+    it("is pasted as text too when a letter that was there would be gone", () => {
+        jest.spyOn(listPaste, "placedInList").mockImplementation((state) => ({
+            changes: state.changes([
+                { from: 0, to: 1 },
+                { from: 4, insert: " neu" },
+            ]),
+            caret: 7,
+        }));
+        const { view, notices } = mountNoting("Text");
+        view.dispatch({ selection: { anchor: 4 } });
+
+        paste(view, list);
+
+        expect(docOf(view)).toBe("Textnur Text");
         expect(notices).toEqual(["paste-failed"]);
     });
 });

@@ -18,7 +18,7 @@
  * code nothing is formatted, and the clipboard's plain text goes in as it is.
  */
 import { syntaxTree } from "@codemirror/language";
-import { ChangeSet, Text } from "@codemirror/state";
+import { Text } from "@codemirror/state";
 import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
@@ -30,10 +30,11 @@ import { editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
 import { markdownLanguage } from "./language";
 import { MAX_PASTE_HTML_LENGTH } from "./limits";
-import { placedInList, renumbered } from "./listPaste";
+import { countOn, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
 import { isLocked } from "./lock";
-import { isList, keepsSurroundings } from "./surroundings";
+import { insideText, isList, keepsSurroundings, keepsText, maskedStart, startsText } from "./surroundings";
+import type { Masked } from "./surroundings";
 import { insideCode } from "./treeReading";
 
 /**
@@ -92,35 +93,42 @@ function ownLines(state: EditorState, from: number, to: number): readonly [strin
  * field may be.
  */
 function placed(state: EditorState, markdown: string): Placed | "too-long" | null {
-    const inList = placedInList(state, markdown);
+    const { parser } = markdownLanguage;
+    const { doc } = state;
+    const alone = parser.parse(markdown);
+    const original = parser.parse(doc.toString());
+    const inList = placedInList(state, { markdown, tree: alone }, original);
     if (inList !== "elsewhere") {
         return inList;
     }
 
     const { from, to } = state.selection.main;
-    const { doc } = state;
-    const { parser } = markdownLanguage;
-    const alone = parser.parse(markdown);
     const blocks = alone.topNode.firstChild;
     const inline = blocks?.name === "Paragraph" && blocks.nextSibling === null;
     const wanted = shape(alone, 0, markdown.length, inline);
-    const original = parser.parse(doc.toString());
 
     const spaced = (text: string): string => (text === "" || /\s/.test(text) ? "" : " ");
     const [above, below] = ownLines(state, from, to);
-    const placings: (readonly [string, string])[] = inline
-        ? [
-              ["", ""],
-              [spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1))],
-              [above, below],
-          ]
-        : [[above, below]];
+    // Text behind the selection that comes to stand at the start of a line has to stay text.
+    const rest = below === "\n\n" && insideText(original, to) ? maskedStart(doc.sliceString(to, doc.lineAt(to).to)) : null;
+    const nothing: Masked = { length: 0, text: "" };
+    const placings: (readonly [string, string, Masked])[] = [
+        ...(inline
+            ? ([
+                  ["", "", nothing],
+                  [spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1)), nothing],
+              ] as const)
+            : []),
+        [above, below, nothing],
+        ...(rest === null ? [] : [[above, below, rest] as const]),
+    ];
 
     let tooLong = false;
-    for (const [before, after] of placings) {
+    for (const [before, after, masked] of placings) {
         const start = from + before.length;
         const end = start + markdown.length;
-        const changes = state.changes({ from, to, insert: Text.of((before + markdown + after).split("\n")) });
+        const replaced = { from, to: to + masked.length };
+        const changes = state.changes({ ...replaced, insert: Text.of((before + markdown + after + masked.text).split("\n")) });
         if (changes.newLength > MAX_TEXT_LENGTH) {
             // Not parsed at that length, so there is nothing to hold it against.
             tooLong = true;
@@ -128,20 +136,54 @@ function placed(state: EditorState, markdown: string): Placed | "too-long" | nul
         }
         const text = changes.apply(doc);
         const tree = parser.parse(text.toString());
+        const behind = end + after.length;
         if (
-            shape(tree, start, end, inline) === wanted &&
-            keepsSurroundings(original, { from, to }, tree, { from, to: end + after.length })
+            shape(tree, start, end, inline) !== wanted ||
+            !keepsSurroundings(original, replaced, tree, { from, to: behind + masked.text.length }) ||
+            (rest !== null && after === below && !startsText(tree, behind))
         ) {
-            // A numbered list at either end may have joined one that was there.
-            const ends = new Set([alone.topNode.firstChild, alone.topNode.lastChild].map((block) => block?.from ?? 0));
-            const numbers = ChangeSet.of(
-                [...ends].flatMap((block) => renumbered(text, tree, start + block)),
-                text.length,
-            );
-            return { changes: changes.compose(numbers), caret: numbers.mapPos(end, -1) };
+            continue;
+        }
+        // A numbered list at either end may have joined one that was there.
+        const ends = new Set([alone.topNode.firstChild, alone.topNode.lastChild].map((block) => start + (block?.from ?? 0)));
+        const counted = countOn(text, tree, [...ends]);
+        if (counted !== null) {
+            return { changes: changes.compose(counted.numbers), caret: counted.numbers.mapPos(end, -1) };
         }
     }
     return tooLong ? "too-long" : null;
+}
+
+/** The change that pastes Markdown in place of the selection, or the notice that says why there is none. */
+function placement(state: EditorState, markdown: string): Placed | EditorNotice {
+    // Markdown can be many times the size of the HTML it was made from. What
+    // is longer than a field may be on its own is not looked at any further.
+    if (markdown.length > MAX_TEXT_LENGTH) {
+        return "paste-over-limit";
+    }
+    const place = placed(state, markdown);
+    if (place === null || place === "too-long") {
+        // Nowhere here does it stay what it is, or the field has no room for it.
+        return place === null ? "paste-failed" : "paste-over-limit";
+    }
+    const before = state.field(fieldReading);
+    const after = state.facet(fieldReader)(place.changes.apply(state.doc).toString(), null);
+    if (after.kind === "plain") {
+        // With it the field would lose its formatting, and the Markdown just made would stand there as text.
+        return after.reason === "too-long" ? "paste-over-limit" : "paste-failed";
+    }
+    // Whatever was done to make room for it, no word that was there may be gone.
+    const kept = before.kind === "formatted" && keepsText(before.projection, state.selection.main, after.plainText);
+    return kept ? place : "paste-failed";
+}
+
+/** The same, for whatever comes from a clipboard: what fails on it is no reason to paste nothing. */
+function safely<T>(attempt: () => T): T | "paste-failed" {
+    try {
+        return attempt();
+    } catch {
+        return "paste-failed";
+    }
 }
 
 /**
@@ -153,6 +195,16 @@ function insert(view: EditorView, text: string, notice: EditorNotice | null): vo
     view.dispatch({
         ...(text === "" ? {} : view.state.replaceSelection(text)),
         effects: told === null ? [] : [editorNotice.of(told)],
+        userEvent: "input.paste",
+        scrollIntoView: true,
+    });
+}
+
+/** Pastes what was placed. */
+function put(view: EditorView, place: Placed): void {
+    view.dispatch({
+        changes: place.changes,
+        selection: { anchor: place.caret },
         userEvent: "input.paste",
         scrollIntoView: true,
     });
@@ -188,16 +240,16 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
         event.preventDefault();
         return true;
     }
+    const inCode = (): boolean => insideCode(syntaxTree(view.state), view.state.selection.main.from, view.state.selection.main.to);
     const html = clipboard.getData("text/html");
     const copied = clipboard.getData("text/plain");
-    const { from, to } = view.state.selection.main;
     const asText = html === "" || view.state.field(fieldReading).kind !== "formatted";
     if (asText && (copied !== "" || clipboard.getData("text/uri-list") !== "")) {
         return false;
     }
     event.preventDefault();
     const text = copied === "" ? textOf(html) : copied;
-    if (asText || insideCode(syntaxTree(view.state), from, to)) {
+    if (asText || inCode()) {
         insert(view, text, null);
         return true;
     }
@@ -205,43 +257,17 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
         insert(view, text, "paste-too-large");
         return true;
     }
-    let markdown: string;
-    try {
-        markdown = pasteToMarkdown(html);
-    } catch {
-        insert(view, text, "paste-failed");
-        return true;
-    }
-    if (markdown === "") {
+    const markdown = safely(() => ({ text: pasteToMarkdown(html) }));
+    if (markdown !== "paste-failed" && markdown.text === "") {
         insert(view, text, null);
         return true;
     }
-    // Markdown can be many times the size of the HTML it was made from. What
-    // is longer than a field may be on its own is not looked at any further.
-    if (markdown.length > MAX_TEXT_LENGTH) {
-        insert(view, text, "paste-over-limit");
+    const place = markdown === "paste-failed" ? markdown : safely(() => placement(view.state, markdown.text));
+    if (typeof place === "string") {
+        insert(view, text, place);
         return true;
     }
-
-    const { state } = view;
-    const place = placed(state, markdown);
-    if (place === null || place === "too-long") {
-        // Nowhere here does it stay what it is, or the field has no room for it.
-        insert(view, text, place === null ? "paste-failed" : "paste-over-limit");
-        return true;
-    }
-    const after = state.facet(fieldReader)(place.changes.apply(state.doc).toString(), null);
-    if (after.kind === "plain") {
-        // With it the field would lose its formatting, and the Markdown just made would stand there as text.
-        insert(view, text, after.reason === "too-long" ? "paste-over-limit" : "paste-failed");
-        return true;
-    }
-    view.dispatch({
-        changes: place.changes,
-        selection: { anchor: place.caret },
-        userEvent: "input.paste",
-        scrollIntoView: true,
-    });
+    put(view, place);
     return true;
 }
 
