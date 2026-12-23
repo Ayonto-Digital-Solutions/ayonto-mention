@@ -16,6 +16,9 @@
  *   - in the middle of the text of an entry: between its two halves;
  *   - anywhere else in an entry: below it, and below all that belongs to it;
  *   - on a line next to a list: at that end of the list.
+ *
+ * Any other block that is pasted into an entry without text becomes what that
+ * entry holds, with every line of it indented to belong there.
  */
 import { ChangeSet, Text } from "@codemirror/state";
 import type { ChangeSpec, EditorState } from "@codemirror/state";
@@ -167,6 +170,28 @@ function startOf(doc: Text, mark: SyntaxNode): { readonly box: string; readonly 
 function isAllOf(doc: Text, item: SyntaxNode, mark: SyntaxNode, from: number, to: number): boolean {
     const line = doc.lineAt(mark.from);
     return from === startOf(doc, mark).textFrom && to <= line.to && doc.sliceString(to, line.to).trim() === "" && lastLineOf(doc, item) === line.number;
+}
+
+/** The innermost entry a line belongs to, in a list of either kind, and its mark. */
+function entryAt(tree: Tree, doc: Text, line: number): { readonly item: SyntaxNode; readonly mark: SyntaxNode; readonly kind: string } | null {
+    const [found] = ["BulletList", "OrderedList"]
+        .flatMap((kind) => itemsAround(tree, doc, kind, line).map((item) => ({ item, kind })))
+        .sort((a, b) => b.item.from - a.item.from || a.item.to - b.item.to);
+    const mark = found?.item.getChild("ListMark") ?? null;
+    return found === undefined || mark === null ? null : { ...found, mark };
+}
+
+/** True where a stretch starts right behind the mark of an entry, and takes the rest of the line with it: nothing is left behind that mark. */
+export function isBehindMark({ doc }: EditorState, tree: Tree, from: number, to: number): boolean {
+    const line = doc.lineAt(from);
+    const mark = entryAt(tree, doc, line.number)?.mark;
+    return (
+        mark !== undefined &&
+        line.from <= mark.from &&
+        mark.to <= from &&
+        /^[ \t]*(?:\[[ xX]\][ \t]*)?$/.test(doc.sliceString(mark.to, from)) &&
+        doc.sliceString(to, doc.lineAt(to).to).trim() === ""
+    );
 }
 
 /** Puts the entries into the entry the caret is in, or in place of `all` its text. */
@@ -323,17 +348,12 @@ function parse(text: string): Tree {
     return markdownLanguage.parser.parse(text);
 }
 
-/** Every node of a document in its order and its place in the others, wherever it stands. */
-function structure(tree: Tree): string {
+/** Every node below one in its order and its place in the others, wherever it stands. */
+function structure(top: SyntaxNode): string {
     const parts: string[] = [];
-    tree.iterate({
-        enter: ({ name }) => {
-            parts.push(name, "(");
-        },
-        leave: () => {
-            parts.push(")");
-        },
-    });
+    for (let child = top.firstChild; child !== null; child = child.nextSibling) {
+        parts.push(`${child.name}(${structure(child)})`);
+    }
     return parts.join(" ");
 }
 
@@ -355,7 +375,7 @@ export function countOn(doc: Text, tree: Tree, positions: readonly number[]): Co
     if (!numbers.empty) {
         const result = numbers.apply(doc);
         const after = parse(result.toString());
-        if (structure(after) === structure(tree)) {
+        if (structure(after.topNode) === structure(tree.topNode)) {
             return { numbers, doc: result, tree: after };
         }
     }
@@ -450,4 +470,29 @@ export function placedInList(state: EditorState, pasted: Pasted, original: Tree)
         put(doc, tree, pastedList.name, source, insertion, false) ??
         (insertion.rest === undefined ? null : put(doc, tree, pastedList.name, source, insertion, true));
     return place === null || place === "too-long" ? place : { ...place, changes: cut.compose(place.changes) };
+}
+
+/**
+ * The change that makes pasted Markdown what an entry holds that has no text,
+ * or whose text is selected: every line of it is indented to belong there. Null
+ * where there is no such entry, and where the Markdown would not be there what
+ * it is on its own; "too-long" as above.
+ */
+export function placedInEntry(state: EditorState, pasted: Pasted, original: Tree): Placed | "too-long" | null {
+    const { doc } = state;
+    const { from, to } = state.selection.main;
+    const entry = entryAt(original, doc, doc.lineAt(from).number);
+    if (entry === null || !isBehindMark(state, original, from, to) || startOf(doc, entry.mark).box !== "") {
+        // Behind the box of a task there are words, and no blocks.
+        return null;
+    }
+    const { item, mark, kind } = entry;
+    const entries = [{ lines: pasted.markdown.split("\n"), apart: false }];
+    const held = parse(written(entries, "1.", "")).topNode.firstChild?.getChild("ListItem") ?? null;
+    if (held === null || structure(held) !== `ListMark() ${structure(pasted.tree.topNode)}`) {
+        return null;
+    }
+    const list = written(entries, doc.sliceString(mark.from, mark.to), prefixOf(doc, item));
+    const insertion = { from: mark.from, to: doc.lineAt(to).to, before: "", list, after: "", entries };
+    return put(doc, original, kind, { markdown: "", tree: pasted.tree }, insertion, false);
 }

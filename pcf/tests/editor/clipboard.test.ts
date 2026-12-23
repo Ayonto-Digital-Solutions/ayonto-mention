@@ -444,6 +444,107 @@ describe("an entry that was just begun, right below a paragraph", () => {
     });
 });
 
+describe("a block that comes behind the mark of an entry without text", () => {
+    /** A copy, by its Markdown, and its text. */
+    const COPIES = {
+        bullets: ["- a\n- b", "• a\n• b"],
+        numbers: ["1. a\n2. b", "1. a\n2. b"],
+        code: ["```\neins\n```", "eins"],
+        quote: ["> a\n> b", "a\nb"],
+    } as const;
+
+    const PLACES: readonly (readonly [string, string, keyof typeof COPIES, string])[] = [
+        // Entries of a list of the same kind become entries of that list.
+        ["a bullet just begun", "Zutaten:\n- |", "bullets", "Zutaten:\n- a\n- b"],
+        ["a number just begun", "Schritte:\n1. |", "numbers", "Schritte:\n1. a\n2. b"],
+        ["the last bullet of a list", "- eins\n- |", "bullets", "- eins\n- a\n- b"],
+        ["the last number of a list", "1. eins\n2. |", "numbers", "1. eins\n2. a\n3. b"],
+        ["a bullet in the middle", "- eins\n- |\n- zwei", "bullets", "- eins\n- a\n- b\n- zwei"],
+        ["a bullet alone in the field", "- |", "bullets", "- a\n- b"],
+        ["a number alone in the field", "1. |", "numbers", "1. a\n2. b"],
+        ["a bullet with blanks behind it", "- eins\n- |  ", "bullets", "- eins\n- a\n- b"],
+        // A list of the other kind, code and a quote are what the entry holds.
+        ["a number just begun", "Schritte:\n1. |", "bullets", "Schritte:\n1. - a\n   - b"],
+        ["a bullet just begun", "Zutaten:\n- |", "numbers", "Zutaten:\n- 1. a\n  2. b"],
+        ["a bullet just begun", "Zutaten:\n- |", "code", "Zutaten:\n- ```\n  eins\n  ```"],
+        ["a number just begun", "Schritte:\n1. |", "code", "Schritte:\n1. ```\n   eins\n   ```"],
+        ["the last bullet of a list", "- eins\n- |", "code", "- eins\n- ```\n  eins\n  ```"],
+        ["the last number of a list", "1. eins\n2. |", "code", "1. eins\n2. ```\n   eins\n   ```"],
+        ["a bullet in a quote", "> Zutaten:\n> - |", "code", "> Zutaten:\n> - ```\n>   eins\n>   ```"],
+        ["a bullet just begun", "Zutaten:\n- |", "quote", "Zutaten:\n- > a\n  > b"],
+        // Behind the box of a task there are words, and no blocks.
+        ["a task", "- [ ] |", "code", "- [ ] \n\n```\neins\n```"],
+    ];
+
+    it.each(PLACES.flatMap((place) => [[...place, "pasted"] as const, [...place, "dropped"] as const]))(
+        "stays whole: %s, %j, %s, %j, %s",
+        (_where, marked, kind, expected, how) => {
+            const [markdown, text] = COPIES[kind];
+            const at = marked.indexOf("|");
+            const { view, notices } = field(marked.replace("|", ""));
+            select(view, at);
+
+            const data = { "text/plain": text, [MARKDOWN_TYPE]: markdown };
+            if (how === "pasted") {
+                paste(view, data);
+            } else {
+                dropAt(view, at, transfer(data));
+            }
+
+            expect(docOf(view)).toBe(expected);
+            expect(notices).toEqual([]);
+        },
+    );
+
+    it.each([
+        ["<ul>", "Zutaten:\n- |", "<ul><li>a</li><li>b</li></ul>", "Zutaten:\n- a\n- b"],
+        ["<ul>", "Schritte:\n1. |", "<ul><li>a</li><li>b</li></ul>", "Schritte:\n1. - a\n   - b"],
+        ["<ol>", "Zutaten:\n- |", "<ol><li>a</li><li>b</li></ol>", "Zutaten:\n- 1. a\n  2. b"],
+        ["<ol>", "Schritte:\n1. |", "<ol><li>a</li><li>b</li></ol>", "Schritte:\n1. a\n2. b"],
+    ])("stays whole when it is HTML: %s, %j", (_what, marked, html, expected) => {
+        const { view, notices } = field(marked.replace("|", ""));
+        select(view, marked.indexOf("|"));
+
+        paste(view, { "text/plain": "a\nb", "text/html": html });
+
+        expect(docOf(view)).toBe(expected);
+        expect(notices).toEqual([]);
+    });
+
+    it.each([
+        ["all its text", "- |eins|\n- zwei", "- a\n- b\n- zwei"],
+        ["all its text and the entry below", "Zutaten:\n- |eins\n- zwei|", "Zutaten:\n- a\n- b"],
+    ])("stays whole in place of what is selected: %s", (_what, marked, expected) => {
+        const [front = "", chosen = "", behind = ""] = marked.split("|");
+        const { view, notices } = field(front + chosen + behind);
+        select(view, front.length, front.length + chosen.length);
+
+        paste(view, { "text/plain": COPIES.bullets[1], [MARKDOWN_TYPE]: COPIES.bullets[0] });
+
+        expect(docOf(view)).toBe(expected);
+        expect(notices).toEqual([]);
+    });
+
+    it("goes on as it was copied where it starts with the words of an entry", () => {
+        const { view } = field("Zutaten:\n- ");
+        select(view, docOf(view).length);
+
+        paste(view, { "text/plain": "a\n• b", [MARKDOWN_TYPE]: "a\n- b" });
+
+        expect(docOf(view)).toBe("Zutaten:\n- a\n- b");
+    });
+
+    it("leaves a line across the page alone that is written with the marks of a list", () => {
+        const { view, notices } = field("Text\n\n* * * ");
+        select(view, docOf(view).length);
+
+        paste(view, { "text/plain": "fett", [MARKDOWN_TYPE]: "**fett**" });
+
+        expect(docOf(view)).toBe("Text\n\n* * * \n\n**fett**");
+        expect(notices).toEqual([]);
+    });
+});
+
 describe("a column without formatting never gets Markdown", () => {
     it.each(["copy", "cut"] as const)("from a paste at the limit after a %s", async (how) => {
         const { view, notices } = fullField(FETT);
