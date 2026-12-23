@@ -46,6 +46,10 @@ SHARED_HASH_VECTORS = ROOT / "testvectors" / "plain-text-hash.json"
 #: something else would lock every release, or accept another assembly.
 PLUGIN_ASSEMBLY = "Ayonto.Mention.Ingest"
 PLUGIN_TYPE = "Ayonto.Mention.Ingest.TextRequestPlugin"
+#: What the assembly is registered under besides its name. The project file and
+#: the key decide both; `test_plugin_registration.py` holds the contract to them.
+PLUGIN_VERSION = "1.0.0.0"
+PLUGIN_TOKEN = "0e66244ba4f12435"
 
 #: When the step on Retrieve works a result out. Stated, not derived: a
 #: condition that silently went missing would hand a result to somebody who did
@@ -949,6 +953,10 @@ def internal_problems(contract: dict) -> list[str]:
         say(f"plugin: the assembly is {plugin.get('assembly')}, and the plug-in package builds {PLUGIN_ASSEMBLY}")
     if plugin.get("type") != PLUGIN_TYPE:
         say(f"plugin: the type is {plugin.get('type')}, and every step is handled by {PLUGIN_TYPE}")
+    if plugin.get("version") != PLUGIN_VERSION:
+        say(f"plugin: the assembly has the version {plugin.get('version')}, and an update replaces only {PLUGIN_VERSION}")
+    if plugin.get("publicKeyToken") != PLUGIN_TOKEN:
+        say(f"plugin: the public key token is {plugin.get('publicKeyToken')}, and the assembly is signed as {PLUGIN_TOKEN}")
     if plugin.get("targetFramework") != "net48":
         say("plugin: a Dataverse plug-in is built for .NET Framework 4.8 (net48)")
     if plugin.get("signed") is not True:
@@ -2144,6 +2152,8 @@ def document_problems(contract: dict, text: str) -> list[str]:
         *((marker, wording.format(limits.get(name)), what) for name, marker, wording, what in LIMITS_IN_PROSE),
         ("says plugin", f"`{(contract.get('plugin') or {}).get('assembly')}`", "the plug-in assembly"),
         ("says plugin", f"`{(contract.get('plugin') or {}).get('type')}`", "the plug-in type"),
+        ("says plugin", f"Version={(contract.get('plugin') or {}).get('version')},", "the version of the plug-in assembly"),
+        ("says plugin", f"PublicKeyToken={(contract.get('plugin') or {}).get('publicKeyToken')}", "the token of the plug-in assembly"),
         ("says own writes", f"`{contract['ownWrites']['sharedVariable']}`", "the marker of the plug-in's own writes"),
         ("says planted rows", f"`{contract['cleanup']['lockKey']}`", "the key of the lock row"),
         ("says event id", contract["eventId"]["namespace"], "the namespace of the event id"),
@@ -3248,6 +3258,8 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "plugin: the assembly is Ayonto.Mention.Text": lambda c: c["plugin"].update(assembly="Ayonto.Mention.Text"),
             "plugin: the assembly is None": lambda c: c.pop("plugin"),
             "plugin: the type is Ayonto.Mention.Ingest.Guard": lambda c: c["plugin"].update(type="Ayonto.Mention.Ingest.Guard"),
+            "plugin: the assembly has the version 1.0.0.1": lambda c: c["plugin"].update(version="1.0.0.1"),
+            "plugin: the public key token is None": lambda c: c["plugin"].pop("publicKeyToken"),
             "plugin: a Dataverse plug-in is built for .NET Framework 4.8": lambda c: c["plugin"].update(
                 targetFramework="net8.0"
             ),

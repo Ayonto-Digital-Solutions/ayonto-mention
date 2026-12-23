@@ -154,6 +154,11 @@ const LINK_TEXT_PIECES: readonly (readonly [markdown: string, shown: string])[] 
     ["https://example.org/a_b_c?d=1&e=2", "https://example.org/a_b_c?d=1&e=2"],
     ["<https://example.org/x>", "https://example.org/x"],
     ["name@example.com", "name@example.com"],
+    ["_info_@example.com", "info@example.com"],
+    ["\\_info\\_@example.com", "_info_@example.com"],
+    ["example.com/x/__init__.py", "example.com/x/init.py"],
+    ["example.com/x/\\_\\_init\\_\\_.py", "example.com/x/__init__.py"],
+    ["www\\.example.org", "www.example.org"],
     ["mailto:name@example.com", "mailto:name@example.com"],
     ["(Klammer)", "(Klammer)"],
     ["\\[eckig\\]", "[eckig]"],
@@ -178,6 +183,9 @@ const LINK_DESTINATIONS: readonly (readonly [markdown: string, address: string])
     ["(https://example.com/a(b))", "https://example.com/a(b)"],
     ["(<https://example.com/a b>)", "https://example.com/a b"],
     ["(mailto:name@example.com)", "mailto:name@example.com"],
+    ["(mailto:_info_@example.com)", "mailto:_info_@example.com"],
+    ["(https://example.com/x/__init__.py)", "https://example.com/x/__init__.py"],
+    ["(https://name@example.com/)", "https://name@example.com/"],
     ["(www.example.org)", "www.example.org"],
     ["(http://www.example.org/)", "http://www.example.org/"],
     ['(https://example.com/ "www.example.net")', "https://example.com/"],
@@ -191,11 +199,13 @@ export const LINK_DEFINITION = "[r]: https://example.com/r";
 
 /**
  * The texts that name an address so that it need not stand behind them: as it
- * is, without its start, and either without the slash at its end. Worked out
- * from the address, where the code goes from the text.
+ * is, without its start, and either without the slash at its end. The page
+ * "https://name@example.com/" is not named without its start, which would be a
+ * mail address. Worked out from the address, where the code goes from the text.
  */
 export function namesOf(address: string): string[] {
-    const names = [address, address.replace(/^(?:mailto:|https?:\/\/)/, "")];
+    const withoutStart = address.replace(/^https?:\/\/(?![^/]*@)|^mailto:/, "");
+    const names = [address, withoutStart];
     return address === "" ? [] : [...names, ...names.map((name) => name.replace(/\/$/, ""))];
 }
 
@@ -206,7 +216,7 @@ export interface RandomLink {
     readonly address: string;
     /** What the plain text shows for it, written down piece by piece and not derived from the Markdown. */
     readonly shown: string;
-    /** True when the link's text names its address, which is shown once then. */
+    /** True when what is shown of the link's text names its address, which is shown once then. */
     readonly shownOnce: boolean;
 }
 
@@ -223,11 +233,14 @@ export function randomLink(next: () => number): RandomLink {
     }
     const [destination, address] = LINK_DESTINATIONS[Math.floor(next() * LINK_DESTINATIONS.length)] ?? ["", ""];
     const names = namesOf(address);
-    if (names.length > 0 && next() < 0.15) {
-        text = shownText = pick(next, names);
+    if (names.length > 0 && next() < 0.2) {
+        // Written so that it shows as it is. What reads as an address on its
+        // own does; in anything else an underscore is markup until escaped.
+        shownText = pick(next, names);
+        text = /^(?:https?:|mailto:|www\.)/.test(shownText) ? shownText : shownText.replace(/_/g, "\\_");
     }
     const behindText = `[${text}]`.length;
-    const shownOnce = names.includes(text);
+    const shownOnce = names.includes(shownText);
     const shownAddress = address === "" || shownOnce ? "" : ` (${address})`;
     return {
         markdown: `[${text}]${destination}`,

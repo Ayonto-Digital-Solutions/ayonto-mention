@@ -9,8 +9,9 @@
   workflow remembers to hand it, and it was handed one project reference.
 
   From v1.1.0 the solution is source in this repository, so what ships is what
-  can be read here: the table under src/, and the code component through the
-  project reference below.
+  can be read here: the tables, the roles and the registration of the plug-in
+  under src/, and the code component and the plug-in assembly through the project
+  references below.
 
   The project is named AyontoMentionSolution rather than AyontoMention because a
   solution project may not share its name with a component project it references
@@ -28,9 +29,13 @@
 
   <PropertyGroup>
     <ProjectGuid>7b1f2c84-6a3d-4e51-9c08-2d4f6b8a1e30</ProjectGuid>
-    <TargetFrameworkVersion>v4.6.2</TargetFrameworkVersion>
+    <!--
+      Nothing of this project is compiled. The framework is the one of the plug-in
+      it references: a project for an older one may not reference it.
+    -->
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <!--Remove TargetFramework when this is available in 16.1-->
-    <TargetFramework>net462</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
     <SolutionRootPath>src</SolutionRootPath>
   </PropertyGroup>
@@ -44,8 +49,15 @@
     <SolutionPackageType>Both</SolutionPackageType>
   </PropertyGroup>
 
+  <!--
+    An exact version, like the one of the control and the one of the plug-in. How
+    the packer finds the assembly for its registration, and under which name it
+    puts the file into the package, is its own behaviour and documented nowhere.
+    This is the version the packages were built and checked with; a newer one is
+    taken on purpose and checked the same way.
+  -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.PowerApps.MSBuild.Solution" Version="1.*" />
+    <PackageReference Include="Microsoft.PowerApps.MSBuild.Solution" Version="1.52.1" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.0" PrivateAssets="All" />
   </ItemGroup>
 
@@ -60,6 +72,18 @@
   -->
   <ItemGroup>
     <ProjectReference Include="..\pcf\AyontoMention.pcfproj" />
+  </ItemGroup>
+
+  <!--
+    The plug-in assembly, referenced for the same reason: it is built from the
+    source beside it with every package, and never committed. The packer looks for
+    a *.dll.data.xml under src/PluginAssemblies that names the assembly it was
+    given by its full name, puts the assembly beside it, and stops when there is
+    none. That registration is generated from the data contract by
+    tools/powerplatform/generate-plugin-registration.py.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\server\Ayonto.Mention.Ingest\Ayonto.Mention.Ingest.csproj" />
   </ItemGroup>
 
   <ItemGroup>

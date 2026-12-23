@@ -1116,7 +1116,7 @@
       "name": "link-text-is-its-address-in-bold",
       "rule": "link",
       "markdown": "[**www.a.example**](https://www.a.example)",
-      "plainText": "www.a.example (https://www.a.example)"
+      "plainText": "www.a.example"
     },
     {
       "name": "link-text-is-its-address-in-another-case",
@@ -1159,6 +1159,48 @@
       "rule": "heading",
       "markdown": "# Siehe [example.com/Pfad](https://example.com/Pfad)",
       "plainText": "SIEHE example.com/Pfad"
+    },
+    {
+      "name": "link-text-shows-another-mail-address",
+      "rule": "link",
+      "markdown": "[_info_@example.com](mailto:_info_@example.com)",
+      "plainText": "info@example.com (mailto:_info_@example.com)"
+    },
+    {
+      "name": "link-text-shows-another-path",
+      "rule": "link",
+      "markdown": "[example.com/x/__init__.py](https://example.com/x/__init__.py)",
+      "plainText": "example.com/x/init.py (https://example.com/x/__init__.py)"
+    },
+    {
+      "name": "link-text-is-its-address-escaped",
+      "rule": "link",
+      "markdown": "[\\_info\\_@example.com](mailto:_info_@example.com)",
+      "plainText": "_info_@example.com"
+    },
+    {
+      "name": "link-reference-text-shows-another-address",
+      "rule": "link",
+      "markdown": "[_info_@example.com][r]\n\n[r]: mailto:_info_@example.com",
+      "plainText": "info@example.com (mailto:_info_@example.com)\n\n[r]: mailto:_info_@example.com"
+    },
+    {
+      "name": "link-text-is-a-mail-address-and-opens-a-page",
+      "rule": "link",
+      "markdown": "[name@example.com](https://name@example.com/)",
+      "plainText": "name@example.com (https://name@example.com/)"
+    },
+    {
+      "name": "link-text-is-an-address-with-a-name-behind-its-slash",
+      "rule": "link",
+      "markdown": "[example.com/@name](https://example.com/@name)",
+      "plainText": "example.com/@name"
+    },
+    {
+      "name": "link-reference-nobody-defined-over-two-lines-of-a-quote",
+      "rule": "link",
+      "markdown": "> Siehe [Handbuch][das\n> Kapitel].",
+      "plainText": "│ Siehe [Handbuch][das\n│ Kapitel]."
     }
   ]
 }

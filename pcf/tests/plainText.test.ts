@@ -555,6 +555,13 @@ describe("projectMarkdown", () => {
             // With the Markdown next to it, so that a failure names its case.
             expect({ markdown, plainText: projection.text }).toEqual({ markdown, plainText });
             expectSoundMapping(markdown, projection);
+            const at = markdown.length - behind.length - link.markdown.replace(/\n/g, `\n${further?.[0] ?? ""}`).length;
+            const known = projection.links.find((candidate) => candidate.from === at);
+            expect({ markdown, link: known && [known.target, projection.text.slice(known.plainFrom, known.plainTo)] }).toEqual({
+                markdown,
+                link: link.address === "" ? undefined : [link.address, link.shown.replace(/\n/g, `\n${further?.[1] ?? ""}`)],
+            });
+            expect(known === undefined || (known.shown === "text") === link.shownOnce).toBe(true);
 
             reached.address += /www\.|@|https:/.test(link.markdown.slice(0, link.markdown.lastIndexOf("]"))) ? 1 : 0;
             reached.once += link.shownOnce ? 1 : 0;
@@ -566,6 +573,39 @@ describe("projectMarkdown", () => {
         expect(reached.address).toBeGreaterThan(1000);
         expect(Math.min(reached.once, reached.nowhere, reached.reference, reached.twoLines)).toBeGreaterThan(50);
     }, LOOP_TIMEOUT_MS);
+
+    it("lists the links that have an address, with what the plain text shows of them", () => {
+        const markdown = [
+            "[Text](https://example.com/a) [**www.example.com**](https://www.example.com/) [](<https://example.com/b c>)",
+            "<name@example.com> [Text][r] [Text]() [Text][fehlt] https://example.com/nackt ![Bild](https://example.com/bild)",
+            "[r]: https://example.com/r",
+            "Note[^1]\n\n[^1]: [example.org](https://example.org)",
+        ].join("\n\n");
+        const { links, text } = projectMarkdown(markdown);
+
+        expect(links.map((link) => [link.shown, link.target, text.slice(link.plainFrom, link.plainTo)])).toEqual([
+            ["both", "https://example.com/a", "Text (https://example.com/a)"],
+            ["text", "https://www.example.com/", "www.example.com"],
+            ["address", "https://example.com/b c", "https://example.com/b c"],
+            ["address", "name@example.com", "name@example.com"],
+            ["both", "https://example.com/r", "Text (https://example.com/r)"],
+            ["text", "https://example.org", "example.org"],
+        ]);
+        expect(links.map((link) => markdown.slice(link.from, link.to))).toEqual([
+            "[Text](https://example.com/a)",
+            "[**www.example.com**](https://www.example.com/)",
+            "[](<https://example.com/b c>)",
+            "<name@example.com>",
+            "[Text][r]",
+            "[example.org](https://example.org)",
+        ]);
+    });
+
+    it("does not take a text with a footnote in it for the address", () => {
+        expect(toPlainText("[example.com/[^1]](https://example.com/[^1])\n\n[^1]: Note")).toBe(
+            "example.com/[1] (https://example.com/[^1])\n\n[1] Note",
+        );
+    });
 
     it("accounts for every character on random documents, and hides no text in a mark", () => {
         const next = seededRandom(1);

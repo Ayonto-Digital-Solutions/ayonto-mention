@@ -5,7 +5,8 @@
  * so that the same can be done to its Markdown. The comparison works on lines
  * first, because that is how such changes come: a line appended, a line removed,
  * a word corrected. Inside the lines that differ it then narrows each change to
- * the characters that really did.
+ * the characters that really did, and in the row of a table, whose cells stand
+ * between tabs, cell by cell.
  *
  * Pure text in, positions out. No Markdown, no DOM.
  */
@@ -115,8 +116,8 @@ function splitsPair(text: string, position: number): boolean {
     return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
 }
 
-/** One change that turns `before` into `after`, narrowed to the characters that differ. */
-function narrow(before: string, after: string, offset: number): TextChange | null {
+/** One change that turns `before` into `after`, narrowed to the characters that differ. Null for equal texts. */
+export function narrowChange(before: string, after: string, offset: number): TextChange | null {
     if (before === after) {
         return null;
     }
@@ -143,6 +144,31 @@ function narrow(before: string, after: string, offset: number): TextChange | nul
         to: offset + before.length - suffix,
         insert: after.slice(prefix, after.length - suffix),
     };
+}
+
+/**
+ * The changes that turn one line into another. With as many tabs in both, each
+ * cell changed in itself: two addresses corrected in one row of a table are two
+ * changes, and the border between their cells is none.
+ */
+function narrowLine(before: string, after: string, offset: number): TextChange[] {
+    const oldCells = before.split("\t");
+    const newCells = after.split("\t");
+    const pairs: (readonly [string, string])[] =
+        oldCells.length === newCells.length
+            ? oldCells.map((cell, index) => [cell, newCells[index] ?? ""] as const)
+            : [[before, after]];
+
+    const changes: TextChange[] = [];
+    let position = offset;
+    for (const [oldCell, newCell] of pairs) {
+        const change = narrowChange(oldCell, newCell, position);
+        if (change !== null) {
+            changes.push(change);
+        }
+        position += oldCell.length + 1;
+    }
+    return changes;
 }
 
 /**
@@ -192,18 +218,17 @@ export function diffText(before: string, after: string): TextChange[] {
         if (oldCount === newCount) {
             // The same number of lines: each one changed in itself.
             for (let index = 0; index < oldCount; index++) {
-                const change = narrow(
-                    oldLines[hunk.oldFrom + index] ?? "",
-                    newLines[hunk.newFrom + index] ?? "",
-                    startOf(hunk.oldFrom + index),
+                changes.push(
+                    ...narrowLine(
+                        oldLines[hunk.oldFrom + index] ?? "",
+                        newLines[hunk.newFrom + index] ?? "",
+                        startOf(hunk.oldFrom + index),
+                    ),
                 );
-                if (change !== null) {
-                    changes.push(change);
-                }
             }
             continue;
         }
-        const change = narrow(
+        const change = narrowChange(
             oldLines.slice(hunk.oldFrom, hunk.oldTo).join(""),
             newLines.slice(hunk.newFrom, hunk.newTo).join(""),
             startOf(hunk.oldFrom),

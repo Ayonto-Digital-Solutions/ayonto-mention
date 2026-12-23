@@ -40,6 +40,66 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(TextColumns.Owner, File["requestRow"]["ownerColumn"].AsString());
         }
 
+        /// <summary>
+        /// Which steps mark the plug-in's own writes is no constant of the code, it is what
+        /// they do. So every step is run with a call it lets through, and the marks are
+        /// counted. The restore block lets nothing through, and refuses before it could mark.
+        /// </summary>
+        [Fact]
+        public void the_steps_that_mark_the_own_writes_are_those_of_the_contract()
+        {
+            var marking = new List<string>();
+            foreach (StepSpec step in StepSpecs.All)
+            {
+                var world = new TextWorld();
+                FakeRow row = world.Settings("{\"enabled\":true}");
+                TextAnswer answer = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+                bool changesARow = step.Name == StepSpecs.WriteProtection || step.Name == StepSpecs.DeleteProtection;
+
+                StepCall call = FakePlatform.Call(step.Message, step.Stage, changesARow ? FakePlatform.SystemUserId : TextWorld.Caller);
+                if (step.Name == StepSpecs.Result)
+                {
+                    call.Delivered = new RowValues();
+                    call.DeliveredId = answer.Id;
+                }
+                else if (step.Message == "Create")
+                {
+                    call.Target = world.SaveDraft(TextWorld.Markdown, TextWorld.Plain);
+                }
+                else
+                {
+                    call.TargetId = row.Id;
+                    call.Target = new RowValues().Set(TextColumns.Data, "{}");
+                    call.Ancestors = new[] { new AncestorStep(TextColumns.Table, true) };
+                }
+
+                bool refused = false;
+                int marks = 0;
+                call.MarkOwnWrites = () => marks++;
+                world.Platform.AsPlugin(TextWorld.Caller, services =>
+                {
+                    try
+                    {
+                        Assert.Null(TextRequestSteps.Run(call, services, world.Now).Code);
+                    }
+                    catch (TextProtocolException)
+                    {
+                        refused = true;
+                    }
+
+                    return true;
+                });
+
+                Assert.True(refused == (step.Name == StepSpecs.RestoreBlock), step.Name + (refused ? " refused the call" : " let the call through"));
+                if (marks > 0)
+                {
+                    marking.Add(step.Name);
+                }
+            }
+
+            Assert.Equal(File["ownWrites"]["markedIn"].Strings(), marking);
+        }
+
         [Fact]
         public void every_column_has_the_name_type_and_range_of_the_contract()
         {
