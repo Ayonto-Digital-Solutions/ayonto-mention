@@ -378,7 +378,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 5. **Ergebnis** (Retrieve, Stufe 40): Bei lesenden Anfragen berechnet dieser Schritt das Ergebnis im Moment des Abrufs und setzt es in die Antwort. Gespeichert wird es nicht.
 6. Das Control löscht die Zeile mit `deleteRecord` und wartet nicht auf die Antwort. Die Ids seiner offenen Anfragen hält es nur im Speicher der Instanz (siehe „Offene Anfragen“).
 
-**Die erste Anfrage je Feld ist `settings.read`.** Erst wenn sie beantwortet ist und `enabled` wahr ist, sendet das Control Anfragen mit Inhalt (`draft.save`, `image.upload`). Scheitert sie oder ist ihr Ergebnis unvollständig – etwa weil dem Benutzer die Rolle fehlt –, ist `settings.read` nicht verfügbar: Das Control zeigt den Klartext, meldet „nicht verfügbar“ und sendet auf dieser Seite nichts weiter, für kein Feld (siehe „Reaktion des Controls“). So verlässt kein Inhalt den Browser, bevor feststeht, dass die Spalte eingebunden ist und das Plug-in antwortet.
+**Die erste Anfrage je Feld ist `settings.read`.** Erst wenn sie beantwortet ist und `enabled` wahr ist, sendet das Control Anfragen mit Inhalt (`draft.save`, `image.upload`). Scheitert sie, wird sie abgelehnt oder ist ihr Ergebnis unvollständig – etwa weil dem Benutzer die Rolle fehlt –, ist `settings.read` nicht verfügbar: Das Control zeigt den Klartext, meldet „nicht verfügbar“ und sendet für dieses Feld nichts weiter, bis das Formular neu geladen wird (Feld aus, siehe „Reaktion des Controls“). Andere Felder und andere Formulare sind nicht betroffen; das nächste Laden fragt neu. So verlässt kein Inhalt den Browser, bevor feststeht, dass die Spalte eingebunden ist und das Plug-in antwortet.
 
 **Die `requestId` ist kein Geheimnis.** Sie steht in der Adresse des Abrufs und damit in Protokollen und Telemetrie der Plattform. Sie ist eine Zufallszahl und trägt keinen Inhalt.
 
@@ -443,6 +443,8 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | `cleanupSequence.needsEnabledColumn` | `false` | `cleanup.run` hängt allein an `due`, nicht daran, ob die Spalte eingebunden ist. |
 | `overdue` | `notEvaluatedBeforeM3` | `overdue` wertet das Control vor M3 nicht aus (§8.1). |
 
+- Keine Wiederholung in diesem Sinn ist die eine Anfrage, die das Control nach dem erneuten Lesen noch einmal sendet (siehe „Nach dem erneuten Lesen“). Sie ist eine neue Anfrage mit neuer `requestId` und folgt auf ein Lesen, das zeigt, dass die erste nicht gewirkt hat.
+
 **Ablauf im Control:**
 
 1. **Anlegen** (`createRecord`).
@@ -463,6 +465,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 - Dieselbe `requestId` wirkt höchstens einmal. Primärschlüssel und Alternativschlüssel lassen keine zweite Zeile zu, und eine Anfragezeile löscht nur die Instanz, die sie angelegt hat.
 - **`cleanup.run` ist die Ausnahme: Es wird nie wiederholt.** Bleibt der Erfolg von `createRecord` aus, gleich warum, tut das Control für das Aufräumen nichts weiter – kein Lesen, kein neues Anlegen. Nach gelungenem Anlegen liest es wie bei jeder Anfrage.
 - **Gescheitert** heißt: Diese eine Anfrage hat kein Ergebnis. Was das Control dann tut, steht unter „Reaktion des Controls“.
+- **„Nicht verfügbar“** heißt in diesem Ablauf dasselbe: Die Anfrage ist gescheitert, und es gilt die Zeile ihrer Anfrageart in der Tabelle „Gescheitert ist“.
 
 **Reaktion des Controls.** Was das Control nach einer gescheiterten und nach einer abgelehnten Anfrage tut, ist festgelegt. Es steht auch in `contract.json` (`client.reactions`).
 
@@ -471,23 +474,30 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 |---|---|---|
 | `failedMeans` | `thisRequestOnly` | „Gescheitert“ gilt für die eine Anfrage, nie dauerhaft für das Feld. |
 | `effectAfterFailed` | `unknown` | Ob eine gescheiterte Anfrage gewirkt hat, weiß das Control nicht. |
-| `markdownOfSession` | `kept` | Das Markdown der Sitzung behält das Control, auch nach einer gescheiterten Anfrage. |
-| `pageOff` | `settingsReadUnavailable`, `pluginInactive`, `KEY_INDEX_INACTIVE`, `PROTOCOL_VERSION` | Nur in diesen Fällen sendet das Control nichts weiter, und dann für die ganze Seite. |
+| `markdownOfSession.rule` | `kept` | Das Markdown der Sitzung behält das Control, auch nach einer gescheiterten Anfrage. |
+| `markdownOfSession.replacedOnlyBy` | `foreignVersion` | Die eine Ausnahme: Nach dem erneuten Lesen ersetzt die neuere Fassung eines anderen das Markdown der Sitzung (siehe „Nach dem erneuten Lesen“). |
+| `kinds` | `settings.read`, `field.read`, `draft.save`, `draft.commit`, `draft.bind`, `cleanup.run` | Die Anfragearten, die das Control in M1 sendet. Für sie gelten die Klassen und die Abweichungen. |
+| `notSentInM1` | `settings.save` | Sendet das Control in M1 nicht. Für diese Anfrageart gilt hier nur die Zeile nach „gescheitert“; alles Weitere legt die Verwaltungsseite in M3 fest. |
+| `pageOff` | `pluginInactive`, `KEY_INDEX_INACTIVE`, `PROTOCOL_VERSION` | Nur in diesen Fällen sendet das Control auf der ganzen Seite nichts weiter. |
+| `lasts.pageOff` | `untilPageReload` | „Seite aus“ gilt, bis die Seite im Browser neu geladen wird. |
+| `lasts.fieldOff` | `untilFormReload` | „Feld aus“ gilt für das eine Feld, bis das Formular neu geladen wird. |
+| `lasts.noDraft` | `untilFormReload` | „Kein Entwurf“ gilt für das eine Feld, bis das Formular neu geladen wird. |
 | `laterAfter` | `retryLaterSeconds` | Die Grenze, die die Wartezeit der Klasse `later` nennt (§9.1). |
 | `default` | `keepAndHint` | Reaktion auf jeden Code, den keine Klasse nennt. |
 
-- **„Gescheitert“ gilt für die eine Anfrage, nie dauerhaft für das Feld.** Das Control verwirft das Markdown der Sitzung nicht, weil eine Anfrage gescheitert ist. Der Nutzer arbeitet mit Formatierung weiter, und das Control zeigt den Hinweis, dass die Formatierung gerade nicht gespeichert wird.
+- **„Gescheitert“ gilt für die eine Anfrage, nie dauerhaft für das Feld.** Das Control verwirft das Markdown der Sitzung nicht, weil eine Anfrage gescheitert ist. Der Nutzer arbeitet mit Formatierung weiter, und das Control zeigt den Hinweis, dass die Formatierung gerade nicht gespeichert wird. Ersetzt wird das Markdown der Sitzung nur an einer Stelle: wenn das erneute Lesen eine neuere Fassung findet, die nicht die der Sitzung ist (`foreignVersion`, siehe „Nach dem erneuten Lesen“).
+- **Für welche Anfragearten das gilt.** Klassen und Abweichungen gelten für die sechs Anfragearten, die das Control in M1 sendet (`kinds`). `settings.save` sendet es in M1 nicht: Dafür steht hier nur die Zeile nach „gescheitert“, und alles Weitere legt die Verwaltungsseite in M3 fest.
 - **„Gescheitert“ sagt nichts über die Wirkung.** Nach der Zeitgrenze läuft der Aufruf auf dem Server weiter; ein `draft.commit` kann also gewirkt haben. Deshalb steht je Anfrageart fest, was folgt:
 
 <!-- contract:reactions failed -->
 | Gescheitert ist | Reaktion | Was das Control tut |
 |---|---|---|
-| `settings.read` | `pageOff` | Seite aus: `settings.read` ist nicht verfügbar. Das Control zeigt den Klartext und sendet auf dieser Seite nichts weiter. |
+| `settings.read` | `fieldOff` | Feld aus: `settings.read` ist nicht verfügbar. Das Control zeigt den Klartext und sendet für dieses Feld nichts weiter, bis das Formular neu geladen wird. Andere Felder und andere Formulare sind nicht betroffen. |
 | `field.read` | `plainTextUntilReload` | Klartext für dieses Feld und ein Hinweis. Erneut liest das Control erst mit dem nächsten Laden. |
 | `draft.save` | `keepAndSendWithNextChange` | Das Control behält seinen Stand und sendet ihn mit der nächsten Änderung erneut. |
-| `draft.commit` | `rereadOnce` | Nicht wiederholen: Die Anfrage kann gewirkt haben. Das Control liest einmal mit `field.read` neu; dessen Zustand entscheidet. |
-| `draft.bind` | `rereadOnce` | Nicht wiederholen: Die Anfrage kann gewirkt haben. Das Control liest einmal mit `field.read` neu; dessen Zustand entscheidet. |
-| `settings.save` | `rereadSettingsOnce` | Nicht wiederholen. Die Verwaltung liest einmal mit `settings.read` neu; `version` zeigt, ob gespeichert wurde. |
+| `draft.commit` | `rereadOnce` | Nicht wiederholen: Die Anfrage kann gewirkt haben. Das Control liest einmal mit `field.read` neu; was dann gilt, steht unter „Nach dem erneuten Lesen“. |
+| `draft.bind` | `rereadOnce` | Nicht wiederholen: Die Anfrage kann gewirkt haben. Das Control liest einmal mit `field.read` neu; was dann gilt, steht unter „Nach dem erneuten Lesen“. |
+| `settings.save` | `rereadSettingsOnce` | Nicht wiederholen. Die Verwaltung liest einmal mit `settings.read` neu; `version` zeigt, ob gespeichert wurde. Das Control sendet `settings.save` in M1 nicht. |
 | `cleanup.run` | `nothing` | Nichts. `cleanup.run` wird nie wiederholt. |
 
 - **Nach einer Ablehnung entscheidet der Code.** Die Klassen:
@@ -495,11 +505,11 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 <!-- contract:reactions classes -->
 | Klasse | Codes | Was das Control tut |
 |---|---|---|
-| `fieldOff` | `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE` | **Feld aus.** Das Control zeigt den Klartext und sendet für dieses Feld auf dieser Seite nichts weiter. |
+| `fieldOff` | `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE` | **Feld aus.** Das Control zeigt den Klartext und sendet für dieses Feld nichts weiter, bis das Formular neu geladen wird. |
 | `noDraft` | `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED` | **Kein Entwurf.** Das Feld bleibt nutzbar. Das Control sendet für dieses Feld kein weiteres `draft.save` und zeigt den Hinweis, dass die Formatierung nicht gespeichert wird. |
 | `later` | `LIMIT_DRAFTS`, `LIMIT_REQUESTS`, `LIMIT_DAILY_BYTES` | **Später wieder.** Das Control behält seinen Stand und sendet frühestens nach 60 s erneut, und nur mit einer neuen Änderung. |
-| `rereadOnce` | `COMMIT_DENIED`, `BIND_DENIED`, `VERSION_CONFLICT`, `HASH_MISMATCH`, `DRAFT_NOT_FOUND` | **Nicht wiederholen, neu lesen.** Das Control liest einmal mit `field.read`; dessen Zustand entscheidet. Nach `settings.save` liest die Verwaltung mit `settings.read`. |
-| `pageOff` | `KEY_INDEX_INACTIVE`, `PROTOCOL_VERSION` | **Seite aus.** Das Control zeigt den Klartext und sendet auf dieser Seite nichts weiter, für kein Feld. |
+| `rereadOnce` | `COMMIT_DENIED`, `BIND_DENIED`, `VERSION_CONFLICT`, `HASH_MISMATCH`, `DRAFT_NOT_FOUND` | **Nicht wiederholen, neu lesen.** Das Control liest einmal mit `field.read`; was dann gilt, steht unter „Nach dem erneuten Lesen“. |
+| `pageOff` | `KEY_INDEX_INACTIVE`, `PROTOCOL_VERSION` | **Seite aus.** Das Control zeigt den Klartext und sendet auf dieser Seite nichts weiter, für kein Feld, bis sie neu geladen wird. |
 | `resendOnce` | `DRAFT_OUTDATED` | **Einmal neu senden.** Eine andere Sitzung desselben Benutzers hat gespeichert. Das Control sendet seinen Stand einmal erneut, mit der gemeldeten Folgenummer + 1 (§6.8). |
 | `plainText` | `MARKDOWN_TOO_LONG` | **Als Klartext.** Das Control bearbeitet das Feld als Klartext (§11). |
 | `retryOnce` | `INTERNAL`, `CONCURRENT_UPDATE` | **Einmal wiederholen.** Es ist nichts geschehen. Das Control wiederholt die Anfrage einmal (siehe „Wiederholung“); scheitert auch das, ist sie gescheitert. |
@@ -510,14 +520,57 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 <!-- contract:reactions overrides -->
 | Anfrageart | Statt der Klassen | Reaktion | Warum |
 |---|---|---|---|
-| `settings.read` | `fieldOff`, `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `pageOff` | Jede Ablehnung und jeder Fehler heißt hier „nicht verfügbar“ und schaltet die Seite aus. Nur die eine Wiederholung nach `INTERNAL` und `CONCURRENT_UPDATE` bleibt. |
+| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `fieldOff` | `settings.read` ist die erste Anfrage des Felds: Es gibt noch keinen Stand, den das Control behalten könnte. Jede Ablehnung heißt hier „nicht verfügbar“ und schaltet das Feld aus. Die eine Wiederholung nach `INTERNAL` und `CONCURRENT_UPDATE` bleibt, und „Seite aus“ gilt auch hier. |
 | `field.read` | `later`, `default` | `plainTextUntilReload` | Ein Lesen hat keinen Stand, den das Control behalten und später senden könnte. Es gilt die Zeile für das gescheiterte `field.read`. |
 | `cleanup.run` | `fieldOff`, `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `retryOnce`, `default` | `nothing` | Das Aufräumen wird nie wiederholt und zeigt keinen Hinweis. Nur „Seite aus“ gilt auch hier. |
 
-- **„Sendet nichts weiter“** gibt es nur in den Fällen unter `pageOff`, und dann für die ganze Seite, bis sie neu geladen wird: `settings.read` ist nicht verfügbar (`settingsReadUnavailable`), das Plug-in ist nicht aktiv (`pluginInactive`), oder eine Anfrage endet mit `KEY_INDEX_INACTIVE` oder `PROTOCOL_VERSION`. Das Control zeigt dann in jedem Feld den Klartext und sendet auch kein `cleanup.run` mehr. Den Merker dafür teilen sich die Instanzen im Speicher des Moduls.
-- **„Feld aus“ und „Kein Entwurf“** gelten für das eine Feld, bis das Formular neu geladen wird.
-- **Nach dem erneuten Lesen** (`rereadOnce`) gilt, was `field.read` liefert, wie beim Laden des Felds (§6.8). Bei `current` gilt die gelesene Fassung: Das Control zeigt sie, und auf ihrer Version beruht der nächste Entwurf. Bei jedem anderen Zustand behält es das Markdown der Sitzung, und die nächste Änderung sendet wieder `draft.save`. Scheitert dieses Lesen, gilt die Zeile für `field.read`.
+- **„Seite aus“** gibt es nur in den drei Fällen unter `pageOff`: Das Plug-in ist nicht aktiv (`pluginInactive`), oder eine Anfrage endet mit `KEY_INDEX_INACTIVE` oder `PROTOCOL_VERSION`. Alle drei sind feste Zustände der Umgebung, an denen ein neuer Versuch nichts ändert. Das Control zeigt dann in jedem Feld den Klartext und sendet nichts weiter, auch kein `cleanup.run`, bis die Seite im Browser neu geladen wird. Den Merker dafür teilen sich die Instanzen im Speicher des Moduls (Prüfliste 7.25).
+- **`settings.read` nicht verfügbar** heißt „Feld aus“, nicht „Seite aus“. Nicht verfügbar ist es, wenn die Anfrage gescheitert ist – auch nach der einen Wiederholung –, wenn ihr Ergebnis unvollständig ist oder wenn sie abgelehnt wurde, gleich mit welchem Code außer den beiden unter `pageOff`. Das Control zeigt für dieses Feld den Klartext und sendet dafür nichts weiter, bis das Formular neu geladen wird. Andere Felder und andere Formulare sind nicht betroffen; das nächste Laden fragt neu. Weil `settings.read` die erste Anfrage des Felds ist, gibt es dann noch kein Markdown der Sitzung. Eine einzelne überschrittene Zeitgrenze schaltet so nie mehr ab als ein Feld.
+- **„Feld aus“ und „Kein Entwurf“** gelten für das eine Feld, bis das Formular neu geladen wird (`lasts`).
 - **`oversize`** ist keine Ablehnung und führt zu keinem erneuten Lesen (§6.8, `field.read`).
+
+**Nach dem erneuten Lesen.** Nach einem gescheiterten `draft.commit` oder `draft.bind` und nach den Codes der Klasse `rereadOnce` liest das Control einmal mit `field.read`. Was dann gilt, entscheidet das Ergebnis; es steht auch in `contract.json` (`client.reactions.afterReread`). B ist die Version, auf der der Entwurf der Sitzung beruht (`0`, wenn er auf keiner beruht). n ist seine Folgenummer. Das Markdown der Sitzung ist hier das, das sie mit dem Entwurf n gespeichert hat, verglichen Zeichen für Zeichen. Die erste Zeile, die zutrifft, entscheidet.
+
+Nach `draft.commit`:
+
+<!-- contract:reactions reread draft.commit -->
+| Nr. | Ausgang | `field.read` liefert | Das heißt | Markdown der Sitzung | Danach | Hinweis |
+|---|---|---|---|---|---|---|
+| 1 | `ownAdopted` | `state` ist `current` und `version` ist größer als B und `actorUserId` ist der Benutzer selbst und das gelieferte Markdown gleicht dem der Sitzung | Die eigene Übernahme hat gewirkt. | behalten | Der nächste Entwurf beruht auf der gelesenen Version. | – |
+| 2 | `foreignVersion` | `state` ist `current` und `version` ist größer als B | Es gibt eine neuere Fassung, und sie ist nicht die dieser Sitzung. | **ersetzt** durch die gelesene Fassung | Die gelesene Fassung gilt: Das Control zeigt sie, und der nächste Entwurf beruht auf ihrer Version. Die Formatierung dieser Sitzung ist nicht übernommen; der Nutzer formatiert erneut. | Die Formatierung wurde inzwischen von jemand anderem geändert; die eigene dieser Sitzung ist nicht übernommen. |
+| 3 | `notAdopted` | `state` ist `current` und `version` ist gleich B und `draftSequence` ist gleich n | Die Übernahme hat nicht gewirkt; der eigene Entwurf liegt noch da. | behalten | Das Control sendet dieselbe Anfrageart **einmal** erneut, als neue Anfrage. | – |
+| 4 | `noOwnDraft` | `state` ist `current` und `version` ist gleich B | Die Fassung ist die alte, und es gibt keinen eigenen Entwurf mit der Nummer n. | behalten | Die nächste Änderung sendet wieder `draft.save`. | Die Formatierung ist nicht gespeichert. |
+| 5 | `otherState` | alles andere | Jeder andere Zustand. | behalten | Die nächste Änderung sendet wieder `draft.save`. | Die Formatierung ist nicht gespeichert. |
+
+Nach `draft.bind`:
+
+<!-- contract:reactions reread draft.bind -->
+| Nr. | Ausgang | `field.read` liefert | Das heißt | Markdown der Sitzung | Danach | Hinweis |
+|---|---|---|---|---|---|---|
+| 1 | `ownAdopted` | `state` ist `current` und `version` ist größer als B und `actorUserId` ist der Benutzer selbst und das gelieferte Markdown gleicht dem der Sitzung | Die eigene Übernahme hat gewirkt. | behalten | Der nächste Entwurf beruht auf der gelesenen Version. | – |
+| 2 | `foreignVersion` | `state` ist `current` und `version` ist größer als B | Es gibt eine neuere Fassung, und sie ist nicht die dieser Sitzung. | **ersetzt** durch die gelesene Fassung | Die gelesene Fassung gilt: Das Control zeigt sie, und der nächste Entwurf beruht auf ihrer Version. Die Formatierung dieser Sitzung ist nicht übernommen; der Nutzer formatiert erneut. | Die Formatierung wurde inzwischen von jemand anderem geändert; die eigene dieser Sitzung ist nicht übernommen. |
+| 3 | `bound` | `draftSequence` ist gleich n | Der Entwurf hängt am Datensatz, ist aber nicht übernommen. | behalten | Die nächste Änderung sendet wieder `draft.save`. | Die Formatierung ist nicht gespeichert. |
+| 4 | `notBound` | das Ergebnis nennt `draftSequence`, und sie ist nicht n | Der Entwurf hängt nicht am Datensatz. | behalten | Das Control sendet dieselbe Anfrageart **einmal** erneut, als neue Anfrage. | – |
+| 5 | `otherState` | alles andere | Jeder andere Zustand. | behalten | Die nächste Änderung sendet wieder `draft.save`. | Die Formatierung ist nicht gespeichert. |
+
+Für beide gilt:
+
+<!-- contract:reactions reread -->
+| Regel | Wert | Bedeutung |
+|---|---|---|
+| `onceMore.times` | `1` | So oft sendet das Control nach dem erneuten Lesen dieselbe Anfrageart noch einmal. |
+| `onceMore.thenReread` | `false` | Danach liest es nicht noch einmal, gleich wie die zweite Anfrage ausgeht. |
+| `onceMore.ifItFails` | `keepAndHint` | Scheitert die zweite Anfrage oder wird sie abgelehnt, gilt die Vorgabe: Markdown behalten, Hinweis; die nächste Änderung sendet wieder `draft.save`. |
+| `rereadFailed` | `keepAndHint` | Scheitert das erneute Lesen oder wird es abgelehnt, gilt die Vorgabe: Markdown behalten, Hinweis. Kein Klartext. |
+| `classesThatApply` | `fieldOff`, `pageOff`, `retryOnce` | Nur diese Klassen gelten für das erneute Lesen und für die zweite Anfrage weiter. Jede andere Ablehnung fällt unter die Vorgabe. |
+| `automaticMerge` | `notInM1` | Das Control überträgt die Formatierung der Sitzung nicht selbst auf eine fremde Fassung. |
+
+- **Warum `notAdopted`.** Scheitert das `draft.commit` einer reinen Formatierungsänderung, ohne gewirkt zu haben, bliebe die Formatierung der Sitzung sonst liegen: Der Klartext ist derselbe, das Lesen liefert `current` mit der alten Version, und die gelesene Fassung ist die alte. Der eigene Entwurf mit der Nummer n zeigt, dass die Übernahme noch aussteht.
+- **Die zweite Anfrage** ist eine neue Anfrage mit neuer `requestId`. Es gibt sie je erneutem Lesen einmal. Scheitert sie oder wird sie abgelehnt, liest das Control nicht noch einmal: Markdown behalten, Hinweis, die nächste Änderung sendet wieder `draft.save`.
+- **Fremde neuere Fassung.** Nur hier ersetzt das Control das Markdown der Sitzung. Es zeigt die gelesene Fassung und den Hinweis, dass die Formatierung inzwischen von jemand anderem geändert wurde und die eigene dieser Sitzung nicht übernommen ist. In M1 überträgt es nichts selbst; der Nutzer formatiert erneut. Dieselbe Zeile gilt, wenn die neuere Fassung aus einer anderen Sitzung desselben Benutzers stammt: Maßgeblich ist, dass ihr Markdown nicht das dieser Sitzung ist.
+- **`draft.bind`.** Ob der Entwurf am Datensatz hängt, liest das Control an `draftSequence`: Sie nennt die Folgenummer des eigenen Entwurfs zu diesem Datensatz. Ist sie n, ist der Entwurf gebunden, aber nicht übernommen; er bleibt liegen, bis eine Übernahme ihn trifft oder er abläuft (§6.8). Nennt das Ergebnis eine andere Zahl, hängt er nicht am Datensatz. Ob es ihn unter der `draftId` noch gibt, zeigt `field.read` nicht. Das sagt das zweite `draft.bind`: Gibt es ihn nicht mehr, antwortet es mit `DRAFT_NOT_FOUND`. Das erneute Lesen kann Bindung und Übernahme auch selbst nachholen (§6.9 Nr. 4); dann gilt `ownAdopted`.
+- **Ergebnis ohne `draftSequence`.** Bei `oversize` und bei einer zurückgehaltenen Fassung nennt das Ergebnis `draftSequence` nicht. Dann gilt `otherState`, und bei `oversize` zusätzlich §6.8: Das Control bearbeitet das Feld als Klartext.
+- **Scheitert das erneute Lesen** oder wird es abgelehnt, behält das Control das Markdown der Sitzung und zeigt den Hinweis. Es zeigt keinen Klartext: Die Zeile `field.read` → `plainTextUntilReload` gilt nur für das Lesen beim Laden des Felds. Von den Klassen gelten nur die unter `classesThatApply` weiter: „Feld aus“ und „Seite aus“, dazu die eine Wiederholung nach `INTERNAL` und `CONCURRENT_UPDATE`, die zum Ablauf jeder Anfrage gehört.
 
 **Plug-in nicht aktiv.** Eine gelesene Anfragezeile ohne `ayonto_requeststatus` wurde nicht bearbeitet; ihre Eingaben stehen ungeleert darin. Das Control löscht die Zeile, zeigt den Klartext, meldet „nicht verfügbar“ und sendet auf dieser Seite nichts weiter (Seite aus). Weil `settings.read` die erste Anfrage ist und keinen Inhalt trägt, hat bis dahin kein Inhalt den Browser verlassen.
 
@@ -723,6 +776,7 @@ Was Attrappen davon nachbilden, steht in §6.13.
 `field.read`, `draft.commit`, `draft.bind`, `settings.save`, `cleanup.run`
 
 - Die Nachfrage ist der Schritt `U` ihrer Prüfreihenfolge, keine zweite Prüfung. Ist `U` nicht erfüllt, lehnen sie mit `COLUMN_NOT_SUPPORTED` ab und ändern nichts.
+- `settings.save` fragt `U` nur, wenn die Spalte nach dem Speichern eingebunden ist (`enabled: true`). Abschalten geht immer, auch wenn die Spalte `U` nicht mehr erfüllt (§6.8).
 - `cleanup.run` hat keine Prüfreihenfolge. Es fragt je Tabelle und Spalte, bevor es einen Feldzustand anfasst (§8.1).
 - Alle anderen Anfragearten und der Ergebnis-Schritt fragen mit Zwischenspeicher. `draft.save` gehört dazu: Es ändert nur den Entwurf des Aufrufers, und die Übernahme fragt neu.
 
@@ -841,7 +895,7 @@ Ein Entwurf wird übernommen, wenn alle drei Bedingungen gelten:
 | Wie zuvor, aber inzwischen hat jemand anderes eine andere Spalte gespeichert, und der Bearbeiter darf den Datensatz nicht mehr ändern. | Keine Fassung. (a) scheitert an `S`, (b) an `M`. Das Feld zeigt Klartext, bis jemand mit Schreibrecht es bearbeitet. |
 | Neuer Datensatz. Der Anleger darf anlegen, aber nicht ändern. Nach dem ersten Speichern folgt `draft.bind`. | Gebunden und übernommen nach (c). |
 | Altdatensatz ohne Fassung. Der Anleger von damals darf nur noch lesen. Er speichert unter einer `draftId` einen Entwurf mit dem Hash des heutigen Klartexts und sendet `draft.bind` oder `field.read`. | Keine Fassung. (a) scheitert an `S`, (b) an `M` oder an der Frist, (c) an der Frist: Der Entwurf entstand lange nach `createdon`. `draft.bind` antwortet `BIND_DENIED`, `field.read` übernimmt nichts. |
-| Zwei Bearbeiter öffnen Fassung 5 und formatieren verschiedene Wörter. A übernimmt zuerst, es entsteht Fassung 6. | B erhält `VERSION_CONFLICT`. Sein Control liest neu und überträgt seine Änderung auf Fassung 6. |
+| Zwei Bearbeiter öffnen Fassung 5 und formatieren verschiedene Wörter. A übernimmt zuerst, es entsteht Fassung 6. | B erhält `VERSION_CONFLICT`. Sein Control liest neu, zeigt Fassung 6 und den Hinweis, dass die Formatierung inzwischen von jemand anderem geändert wurde und seine eigene nicht übernommen ist. B formatiert erneut (§6.1, „Nach dem erneuten Lesen“). |
 | Zwei Bearbeiter öffnen Fassung 5. A ändert den Text und speichert das Formular. B formatiert noch den alten Text. | B erhält `HASH_MISMATCH`: Sein Entwurf gehört zu einem Klartext, den es nicht mehr gibt. |
 
 ### 6.7 Anfragearten im Überblick
@@ -993,10 +1047,35 @@ Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`.
 - Beim Anlegen gilt dieselbe Reihenfolge, nach der nachgeholten Übernahme (§6.9). In Zeile 1 holt das Plug-in nichts nach und trägt `ayonto_stalesince` ein, wenn der Feldzustand Markdown hat und dort noch nichts steht. In Zeile 3 leert es `ayonto_stalesince`. In Zeile 6 trägt es `ayonto_stalesince` ein, wenn dort noch nichts steht. In den Zeilen 2, 4 und 5 ändert es nichts.
 
 **Für das Control:**
-- Wer bei `stale` das Markdown erhält, überträgt die Änderungen von außen per Textvergleich hinein (Konzept §2) und legt das Ergebnis mit `draft.save` und `draft.commit` ab. Danach sehen wieder alle die formatierte Fassung.
+- Wer bei `stale` das Markdown erhält, überträgt die Änderungen von außen per Textvergleich hinein (Konzept §2). Wann das Control das Ergebnis von sich aus ablegt, steht unter „Ablegen beim Laden“.
 - Das Control zeigt das Markdown erst formatiert an, wenn der daraus erzeugte Klartext denselben Hash hat wie der Wert der gebundenen Spalte (§11).
 - Bei `oversize` bearbeitet das Control das Feld als Klartext und sendet weder `draft.save` noch `draft.commit`. Es liest deshalb auch nicht erneut. Kürzt der Nutzer den Text unter die Längengrenze, geht es weiter wie beim Zustand `none`. Weil das Ergebnis bei `oversize` nur `state` trägt, nennt der erste Entwurf danach keine Basisversion, und das Control zählt die Folgenummer ab 1; eine höhere gespeicherte meldet `DRAFT_OUTDATED` (siehe `draft.save`). Dasselbe gilt, wenn der Klartext innerhalb der Grenze liegt, sein Markdown aber länger wäre (§11).
 - Weicht `rulesVersion` von der Regelversion des Controls ab, erzeugt es den Klartext aus dem Markdown neu, statt das Markdown an den Klartext anzugleichen.
+
+**Ablegen beim Laden.** Das übertragene Ergebnis legt das Control beim Laden von sich aus mit `draft.save` und `draft.commit` ab, genau dann, wenn alle sechs Bedingungen gelten:
+
+1. `field.read` meldet `stale` und hat das Markdown geliefert: `withheld` ist falsch (`staleWithMarkdown`).
+2. Der Kern meldet für das Übertragen `carried` oder `partly` (`carriedOrPartly`).
+3. Die Spalte muss dafür nicht zurückgeschrieben werden: Ihr Wert ist schon der Klartext des Ergebnisses (`columnNeedsNoRewrite`).
+4. Der Hash des Klartexts aus dem Ergebnis ist der Hash der Spalte (§11) (`resultHashIsColumnHash`).
+5. Das Feld ist beschreibbar (`fieldWritable`).
+6. `settings.read` ist beantwortet, und `enabled` ist wahr (`settingsEnabled`).
+
+<!-- contract:client storeonload -->
+| Regel | Wert | Bedeutung |
+|---|---|---|
+| `requests` | `draft.save`, `draft.commit` | Mit diesen beiden Anfragen legt das Control ab, in dieser Reihenfolge. |
+| `when` | `staleWithMarkdown`, `carriedOrPartly`, `columnNeedsNoRewrite`, `resultHashIsColumnHash`, `fieldWritable`, `settingsEnabled` | Alle sechs Bedingungen gelten (siehe oben). |
+| `coreOutcomes.stored` | `carried`, `partly` | Nur bei diesen Meldungen des Kerns legt das Control von sich aus ab. |
+| `coreOutcomes.neverWithoutUserChange` | `replaced`, `unchanged` | Bei diesen Meldungen nie, bevor der Benutzer etwas geändert hat. |
+| `atMost` | `oncePerLoadAndField` | Höchstens einmal je Laden und Feld. |
+| `otherwise` | `versionStaysStale` | Legt das Control nicht ab, bleibt die Fassung veraltet, bis der Benutzer etwas ändert. |
+| `staleLimit` | `staleVersionDays` | Für eine Fassung, die deshalb veraltet bleibt, gilt weiter diese Frist (§9.1). |
+
+- **Nie ohne Änderung des Benutzers** legt das Control ab, wenn der Kern `replaced` meldet, gleich aus welchem Grund, oder `unchanged`. Was der Benutzer nicht ausgelöst hat, darf Formatierung erhalten, aber nie ersetzen. Die Fassung bleibt dann veraltet, und für sie gilt weiter die Frist von sieben Tagen (`staleVersionDays`, §8.1): Danach liefert `field.read` sie niemandem mehr.
+- **Höchstens einmal je Laden und Feld.** Wird eine der beiden Anfragen abgelehnt oder scheitert sie, gilt die Reaktion aus §6.1, mit dem, was sie selbst noch sendet. Ein zweites Ablegen von sich aus gibt es in diesem Laden nicht; die nächste Änderung des Benutzers legt wie sonst ab.
+- Gelingt beides, sehen wieder alle die formatierte Fassung: Das nächste `field.read` meldet `current`. Die gemeinsamen Szenarien enthalten diese Kette (§6.13, `staleToCurrentChain`).
+- Die Meldungen `unchanged`, `carried`, `partly` und `replaced` sind die des Kerns für das Übertragen (`applyOutsideChange`). Was sie bedeuten, legt der Kern fest, nicht dieser Vertrag.
 
 #### 6.8.3 `draft.save` – Entwurf speichern
 
@@ -1099,7 +1178,7 @@ Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, 
 **Für das Control:**
 - Nach `DRAFT_OUTDATED` hat eine andere Sitzung desselben Benutzers später gespeichert. Das Control sendet seinen Stand einmal erneut mit `draft.save` (gemeldete Folgenummer + 1) und danach `draft.commit`. Wird das wieder abgelehnt, gibt es diesen Stand auf und versucht es mit der nächsten Änderung wieder.
 - `MARKDOWN_TOO_LONG` heißt hier: Der gespeicherte Klartext ist länger als die Längengrenze. Das Control bearbeitet das Feld als Klartext.
-- Nach `DRAFT_NOT_FOUND`, `HASH_MISMATCH`, `VERSION_CONFLICT` und `COMMIT_DENIED` wiederholt das Control nicht und liest einmal mit `field.read` neu (§6.1). `DRAFT_NOT_FOUND` heißt oft nur: Ein Lesen hat den Entwurf schon übernommen (§6.9).
+- Nach `DRAFT_NOT_FOUND`, `HASH_MISMATCH`, `VERSION_CONFLICT` und `COMMIT_DENIED` wiederholt das Control nicht und liest einmal mit `field.read` neu. Was danach gilt, steht in §6.1 unter „Nach dem erneuten Lesen“. `DRAFT_NOT_FOUND` heißt oft nur: Ein Lesen hat den Entwurf schon übernommen (§6.9).
 
 #### 6.8.5 `draft.bind` – Entwurf binden
 
@@ -1142,7 +1221,7 @@ Ablehnungen: `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOST_NOT_READABLE`, 
 - Reihenfolge der Schreibzugriffe (§6.10): erst der Feldzustand, wenn übernommen wird, dann die Entwürfe – der des Datensatzes (`d|…`) vor dem mit `draftId` (`dn|…`).
 
 **Für das Control:**
-- Nach `BIND_DENIED` und `DRAFT_NOT_FOUND` wiederholt das Control nicht und liest einmal mit `field.read` neu (§6.1).
+- Nach `BIND_DENIED` und `DRAFT_NOT_FOUND` wiederholt das Control nicht und liest einmal mit `field.read` neu. Was danach gilt, steht in §6.1 unter „Nach dem erneuten Lesen“.
 
 #### 6.8.6 `mention.register` – Erwähnung anmelden
 
@@ -1423,10 +1502,23 @@ Einen Status „Fehler“ gibt es nicht. Ein unerwarteter Fehler ist eine Ausnah
 Es gibt zwei Wege:
 
 <!-- contract:says exception -->
-- **Ablehnung:** ein erwartbarer Fall. Die Zeile entsteht mit `ayonto_requeststatus` = `rejected` und dem Code in `ayonto_errorcode`. Außer der Anfragezeile wurde nichts geschrieben.
+- **Ablehnung:** ein erwartbarer Fall. Die Zeile entsteht mit `ayonto_requeststatus` = `rejected` und dem Code in `ayonto_errorcode`. Außer der Anfragezeile wurde nichts geschrieben, mit einer Ausnahme (siehe „Was eine Ablehnung geschrieben hat“).
 - **Ausnahme:** ein Verstoß gegen das Protokoll oder ein unerwarteter Fehler. Der Aufruf schlägt fehl, es entsteht keine Zeile. Die Meldung des Plug-ins ist `AYONTO_TEXT|<CODE>|<detail>`.
 
 Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung: Die Anfrage hat nichts bewirkt. Neue Codes sind deshalb keine neue Fassung des Vertrags (§1 Nr. 7).
+
+**Was eine Ablehnung geschrieben hat.** Eine Ablehnung rollt nichts zurück. Was das Plug-in vor ihr geschrieben hat, bleibt:
+
+<!-- contract:requestrow rejectionwrites -->
+| Regel | Wert | Bedeutung |
+|---|---|---|
+| `otherwise` | `nothing` | Eine Ablehnung hat außer der Anfragezeile nichts geschrieben. |
+| `exceptions.LIMIT_DAILY_BYTES.row` | `usage` | Die eine Ausnahme: Die Verbrauchszeile des Aufrufers ist angefasst. Ihr Sperrschreibzugriff liegt vor der Prüfung der Tagesmenge (§9.3). |
+| `exceptions.LIMIT_DAILY_BYTES.columns` | `ayonto_savedon` | Nur diese Spalte ist geschrieben, mit der Plug-in-Zeit. Verbrauch und Ablauf bleiben, wie sie waren. |
+
+- **`LIMIT_DAILY_BYTES`:** Der Sperrschreibzugriff auf die Verbrauchszeile (§9.3, Schritt 2) liegt vor der Prüfung der Tagesmenge (Schritt 3). Bei dieser Ablehnung hat das Plug-in deshalb `ayonto_savedon` der Verbrauchszeile auf die Plug-in-Zeit gesetzt. Verbrauch (`ayonto_size`) und Ablauf bleiben, wie sie waren.
+- **Der Ablauf der Verbrauchszeile ändert sich dadurch nicht.** Er hängt am Tag der Zeile – Beginn des Tages (UTC) + 48 h (§5.8) –, nicht an `ayonto_savedon`. Eine abgelehnte Anfrage hält die Zeile also nicht länger am Leben.
+- **Angelegt oder ersetzt wird dabei nichts.** Ein einzelner Entwurf und ein einzelnes Bild sind kleiner als die Tagesmenge. Fehlt die Verbrauchszeile oder ist sie untergeschoben, beginnt der Verbrauch bei 0, und die Grenze greift nicht. Greift sie, gab es die echte Zeile schon.
 
 **Form der Meldung:**
 
@@ -1443,20 +1535,20 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 **Ausnahmen:**
 
 <!-- contract:errors guard -->
-| Code | Bedeutung |
-|---|---|
-| `KEY_INDEX_INACTIVE` | Der Index des Alternativschlüssels ist nicht aktiv. Bis er es ist, wird nichts angenommen (§6.4). |
-| `PROTOCOL_CALLER` | `UserId` und `InitiatingUserId` weichen ab: Die Zeile wird im Namen eines anderen angelegt. |
-| `PROTOCOL_VERSION` | `ayonto_schemaversion` wird nicht unterstützt. |
-| `PROTOCOL_KIND` | Ein Client will eine Zeile anlegen, die keine Anfrage ist, oder die Anfrageart ist unbekannt. |
-| `PROTOCOL_FIELDS` | Eine Pflichtspalte fehlt oder ist leer, ein Attribut außerhalb der Positivliste ist gesetzt, oder ein Wert hat die falsche Form oder ist zu lang (§6.3). |
-| `PROTOCOL_OWNER` | Die Anfragezeile soll einem anderen als dem Aufrufer gehören. |
-| `PROTOCOL_WRITE` | Ein Client will eine Zeile ändern. |
-| `PROTOCOL_DELETE` | Ein Client will eine Zeile löschen, die weder seine eigene Anfrage noch tot ist. |
-| `PROTOCOL_RESTORE` | Jemand will eine gelöschte Zeile wiederherstellen. |
-| `LIMIT_REQUESTS` | Der Aufrufer hat zu viele nicht abgelaufene Anfragezeilen (§9.1). Gezählt wird im Wächter und noch einmal in der Bearbeitung (§6.4). |
-| `CONCURRENT_UPDATE` | Eine andere Anfrage hat dieselbe Dienstzeile zur selben Zeit geändert oder angelegt (§6.10). Alles, was die Anfrage getan hat, ist zurückgerollt. Das Control wiederholt einmal, außer bei `cleanup.run` (§6.1). |
-| `INTERNAL` | Unerwarteter Fehler. Alles, was die Anfrage getan hat, ist zurückgerollt. Das Control wiederholt einmal, außer bei `cleanup.run` (§6.1). |
+| Code | Bedeutung | Bei Nachricht |
+|---|---|---|
+| `KEY_INDEX_INACTIVE` | Der Index des Alternativschlüssels ist nicht aktiv. Bis er es ist, wird nichts angenommen (§6.4). | `Create` |
+| `PROTOCOL_CALLER` | `UserId` und `InitiatingUserId` weichen ab: Die Zeile wird im Namen eines anderen angelegt. | `Create` |
+| `PROTOCOL_VERSION` | `ayonto_schemaversion` wird nicht unterstützt. | `Create` |
+| `PROTOCOL_KIND` | Ein Client will eine Zeile anlegen, die keine Anfrage ist, oder die Anfrageart ist unbekannt. | `Create` |
+| `PROTOCOL_FIELDS` | Eine Pflichtspalte fehlt oder ist leer, ein Attribut außerhalb der Positivliste ist gesetzt, oder ein Wert hat die falsche Form oder ist zu lang (§6.3). | `Create` |
+| `PROTOCOL_OWNER` | Die Anfragezeile soll einem anderen als dem Aufrufer gehören. | `Create` |
+| `PROTOCOL_WRITE` | Ein Client will eine Zeile ändern. | `Update` |
+| `PROTOCOL_DELETE` | Ein Client will eine Zeile löschen, die weder seine eigene Anfrage noch tot ist. | `Delete` |
+| `PROTOCOL_RESTORE` | Jemand will eine gelöschte Zeile wiederherstellen. | `Restore` |
+| `LIMIT_REQUESTS` | Der Aufrufer hat zu viele nicht abgelaufene Anfragezeilen (§9.1). Gezählt wird im Wächter und noch einmal in der Bearbeitung (§6.4). | `Create` |
+| `CONCURRENT_UPDATE` | Eine andere Anfrage hat dieselbe Dienstzeile zur selben Zeit geändert oder angelegt (§6.10). Alles, was die Anfrage getan hat, ist zurückgerollt. Das Control wiederholt einmal, außer bei `cleanup.run` (§6.1). | `Create` |
+| `INTERNAL` | Unerwarteter Fehler. Alles, was die Anfrage getan hat, ist zurückgerollt. Das Control wiederholt einmal, außer bei `cleanup.run` (§6.1). | `Create`, `Update`, `Delete`, `Restore`, `Retrieve` |
 
 **Ablehnungen:**
 
@@ -1516,7 +1608,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 1. **Gescheiterte Dienstaufrufe.** Nach dem ersten gescheiterten Dienstaufruf scheitert jeder weitere Aufruf derselben Anfrage. Die Anfrage endet als Ausnahme: `createRecord` meldet einen Fehler, es gibt keine Zeile und keine Wirkung. Der Code ist `CONCURRENT_UPDATE`, wenn eine Dienstzeile sich seit dem Lesen geändert hat, inzwischen gelöscht ist oder ihr Schlüssel inzwischen vergeben ist, sonst `INTERNAL`. Gescheiterte Aufrufe sind unter anderem: ein Einzelabruf auf einen fehlenden oder nicht lesbaren Datensatz (`INTERNAL`), das Löschen einer fehlenden Dienstzeile (`CONCURRENT_UPDATE`, auch bei der Sperrzeile), das Anlegen unter einem vergebenen Schlüssel und das Ändern einer Zeile, die sich seit dem Lesen geändert hat (beide `CONCURRENT_UPDATE`, §6.5).
 2. **Einstellbare Uhr.** Kein Test liest die Systemuhr. Die Attrappe führt die Plug-in-Zeit und stellt sie auf Anweisung vor. So werden Abläufe, Fristen und die Zeitgrenze des Controls geprüft.
 3. **Betriebsart „Plug-in nicht aktiv“.** `createRecord` speichert die Zeile, wie sie gesendet wurde: ohne Status, Eingaben ungeleert. `retrieveRecord` liefert sie so.
-4. **Berechnung bei jedem Abruf und nur für den Anleger.** Eine lesende Anfrage rechnet die Attrappe bei jedem `retrieveRecord` neu, mit dem Stand in diesem Moment und nach den sechs Bedingungen aus §6.1. Ein anderer Benutzer und jeder Abruf einer toten Zeile erhalten die gespeicherte Zeile ohne Ergebnis.
+4. **Berechnung bei jedem Abruf und nur für den Anleger.** Eine lesende Anfrage rechnet die Attrappe bei jedem `retrieveRecord` neu, mit dem Stand in diesem Moment und nach den sechs Bedingungen aus §6.1. Ein anderer Benutzer und jeder Abruf einer toten Zeile erhalten die gespeicherte Zeile ohne Ergebnis. Die Attrappe der Web-API rechnet nicht selbst: „Bei jedem Abruf“ heißt für sie, dass sie das Ergebnis des Szenarios bei jedem Abruf liefert, nur dem Anleger und nur, solange die Zeile lebt.
 5. **Zweites Anlegen derselben `requestId` scheitert,** als Fehler ohne Code des Plug-ins.
 6. **`LIMIT_REQUESTS`.** Die Attrappe zählt die nicht abgelaufenen Anfragezeilen des Aufrufers und lehnt die nächste über der Grenze ab, als Ausnahme. Sie nimmt auch mehrere Zeilen in einem Aufruf an; die Zählung der Bearbeitung sieht dann die Zeilen desselben Aufrufs, und eine Ablehnung nimmt alle zurück (§6.4).
 7. **Form der Fehlermeldung.** Eine Ausnahme des Plug-ins kommt als Fehler an, dessen Text `AYONTO_TEXT|<CODE>|<detail>` enthält, nicht notwendig am Anfang (§6.12). Ein Transportfehler trägt diesen Text nicht. Die Attrappe kann einen Aufruf auch unbeantwortet lassen oder verspätet beantworten.
@@ -1557,32 +1649,50 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 <!-- contract:scenario format -->
 | Regel | Wert | Bedeutung |
 |---|---|---|
-| `file` | `contract`, `schemaVersion`, `description`, `scenarios` | Felder der Datei. `contract` und `schemaVersion` nennen diesen Vertrag. |
+| `file` | `contract`, `schemaVersion`, `description`, `leftOut`, `scenarios` | Felder der Datei. `contract` und `schemaVersion` nennen diesen Vertrag. |
+| `leftOut` | `item`, `reason` | Felder eines Eintrags der Liste dessen, was bewusst fehlt: was, und warum. |
 | `scenario` | `id`, `runs`, `now`, `caller`, `request`, `before`, `expect` | Pflichtfelder eines Szenarios. |
-| `scenarioOptional` | `note`, `transport`, `after` | Weitere Felder eines Szenarios. Andere gibt es nicht. |
-| `runs` | `organizationService`, `webApi` | Welche Attrappe das Szenario ausführt. Was nur eine der beiden betrifft, nennt nur sie. Ein Szenario mit `transport` führt allein die Attrappe der Web-API aus. |
+| `scenarioOptional` | `note`, `transport`, `fault`, `follows`, `session`, `after` | Weitere Felder eines Szenarios. Andere gibt es nicht. |
+| `runs` | `organizationService`, `webApi` | Welche Attrappe das Szenario ausführt. Was nur eine der beiden betrifft, nennt nur sie. Ein Szenario mit `transport`, `follows` oder `session` führt allein die Attrappe der Web-API aus, eines für `settings.save` allein die des Organisationsdienstes. |
 | `caller` | `userId`, `admin`, `hostRead`, `hostWrite`, `hostCreate` | Der Aufrufer: seine Id, ob er das Verwaltungsrecht (`V`) hat, und seine Rechte am Host-Datensatz (`L`, `S`) und an der Host-Tabelle (`A`). |
 | `request` | `kind`, `columns` | Die Anfrage: Anfrageart und die Spalten, die das Control über die sechs festen Spalten der Anfragezeile hinaus sendet (§6.3). |
+| `requestMayOverride` | `ayonto_kind`, `ayonto_schemaversion`, `ayonto_requestkind`, `ownerid` | Nennt `request.columns` eine dieser Spalten, gilt der genannte Wert statt dessen, den der Ausführende selbst setzt. So entstehen die Verstöße gegen das Protokoll. |
 | `before` | `columnSupported`, `hostRecord`, `rows` | Der Vorzustand: ob die Host-Spalten des Szenarios `U` erfüllen, der Host-Datensatz, den die Anfrage nennt, oder `null`, wenn es keinen gibt, und die Zeilen in `ayonto_text`. |
 | `hostRecord` | `plainText`, `createdBy`, `createdOn`, `modifiedBy`, `modifiedOn` | Felder des Host-Datensatzes. |
-| `row` | `kind`, `key`, `genuine`, `columns` | Felder einer Zeile im Vorzustand und in `after`. `genuine` falsch heißt untergeschoben (§6.4). In `after` zählen nur die genannten Spalten; `columns` und `genuine` gleich `null` heißt: Unter dem Schlüssel gibt es keine Zeile. |
+| `row` | `kind`, `key`, `genuine`, `columns` | Felder einer Zeile im Vorzustand und in `after`. Bei einer Dienstzeile heißt `genuine` wahr: echt, also Eigentümer und Anleger SYSTEM; falsch heißt untergeschoben (§6.4). Eine Anfragezeile ist keine Dienstzeile und gehört ihrem Anleger; bei ihr steht immer `true`, und der Wert sagt nichts. In `after` zählen nur die genannten Spalten; `columns` und `genuine` gleich `null` heißt: Unter dem Schlüssel gibt es keine Zeile. |
 | `expect` | `outcome`, `code`, `result`, `outputColumns`, `reaction` | Die erwartete Anfragezeile oder der erwartete Fehler, und die Reaktion des Controls nach `client.reactions`. |
-| `outcomes` | `done`, `rejected`, `exception`, `failed` | `done` und `rejected` sind der Status der Zeile. `exception`: `createRecord` scheitert mit dem Code, und es gibt keine Zeile. `failed`: Das Control erhält kein Ergebnis. |
-| `transports` | `answerLost`, `unanswered`, `pluginInactive` | Störungen, die nur die Attrappe der Web-API nachbildet: Die Antwort auf das erste Anlegen geht verloren; die Anfrage bleibt über die Zeitgrenze hinaus unbeantwortet; das Plug-in ist nicht aktiv. |
-| `covers` | `everyResultCaseOfM1`, `everyRejectionOfM1`, `withoutSettingsRow`, `answerLost`, `unanswered`, `pluginInactive` | Was die Datei mindestens enthält; ihr Test prüft es. |
+| `expectWithSession` | `afterReread` | Kommt in `expect` dazu, wenn das Szenario `session` trägt: der Ausgang des erneuten Lesens nach `client.reactions.afterReread`. |
+| `outcomes` | `done`, `rejected`, `exception`, `failed`, `notSent` | `done` und `rejected` sind der Status der Zeile. `exception`: `createRecord` scheitert mit dem Code, und es gibt keine Zeile. `failed`: Das Control erhält kein Ergebnis. `notSent`: Das Control sendet die Anfrage nicht. |
+| `transports` | `answerLost`, `unanswered`, `pluginInactive`, `retryFails` | Störungen, die nur die Attrappe der Web-API nachbildet: Die Antwort auf das erste Anlegen geht verloren; die Anfrage bleibt über die Zeitgrenze hinaus unbeantwortet; das Plug-in ist nicht aktiv; auch die eine Wiederholung nach `INTERNAL` oder `CONCURRENT_UPDATE` endet mit dem Code aus `fault`. |
+| `faults.keyIndexInactive` | `KEY_INDEX_INACTIVE` | Der Index des Alternativschlüssels ist nicht aktiv. |
+| `faults.otherInitiatingUser` | `PROTOCOL_CALLER` | `InitiatingUserId` nennt jemand anderen als `UserId`. |
+| `faults.serviceCallFails` | `INTERNAL` | Ein Dienstaufruf der Bearbeitung scheitert (Punkt 1 der Regel für Attrappen). |
+| `faults.rowChangedSinceRead` | `CONCURRENT_UPDATE` | Eine Dienstzeile hat sich seit dem Lesen geändert (Punkt 1). |
+| `session` | `after`, `baseVersion`, `sequence`, `markdown` | Felder von `session`: die Anfrageart, nach der das Control erneut liest, die Version B, auf der der Entwurf der Sitzung beruht (`0`: keine), seine Folgenummer n und das Markdown der Sitzung. |
+| `system` | `SYSTEM` | Dieses Wort steht überall dort, wo die Id des Benutzers SYSTEM stünde; sie ist in jeder Umgebung eine andere. Wer ein Szenario ausführt, setzt seine ein. |
+| `covers` | `everyResultCaseOfM1`, `everyRejectionOfM1`, `withoutSettingsRow`, `answerLost`, `unanswered`, `pluginInactive`, `everyReactionClass`, `everyOverride`, `everyAfterFailed`, `everyPageOffCase`, `everyCodeOfCreate`, `everyRereadOutcome`, `staleToCurrentChain` | Was die Datei mindestens enthält; ihr Test prüft es. |
 
 - `expect.result` ist das Objekt aus `ayonto_result`, mit genau den Feldern des Ergebnisfalls (§6.8). Bei `rejected` ist es leer; nur `DRAFT_OUTDATED` nennt `sequence`. Bei `exception` und `failed` ist es `null`.
 - `expect.outputColumns` nennt die Ausgabespalten der Zeile mit ihrem Wert, etwa `ayonto_markdown` bei `field.read`. Liefert die Zeile keine, ist es leer.
-- `expect.reaction` ist bei `done` `null`, nach einem Code die Klasse aus §6.1 oder die Vorgabe `keepAndHint`, bei `failed` die Reaktion der Anfrageart. Die Abweichungen je Anfrageart gelten (§6.1): Für `settings.read` ist es nach jedem Code und jedem Scheitern `pageOff`. Mit `transport` gleich `pluginInactive` ist es `pageOff`, gleich für welche Anfrageart.
-- **Mit `transport`** nennt `expect`, was das Control am Ende in der Hand hat. Bei `answerLost` ist das die Zeile, die das eine Lesen nach dem gescheiterten zweiten Anlegen findet (§6.1). Bei `unanswered` und `pluginInactive` ist es nichts: `failed`.
+- `expect.reaction` ist bei `done` `null`, nach einem Code die Klasse aus §6.1 oder die Vorgabe `keepAndHint`, bei `failed` die Reaktion der Anfrageart. Die Abweichungen je Anfrageart gelten (§6.1): Für `settings.read` ist es nach jedem Scheitern und nach jedem Code `fieldOff`, außer nach denen der Klassen `pageOff` und `retryOnce`. Mit `transport` gleich `pluginInactive` ist es `pageOff`, gleich für welche Anfrageart. Szenarien für `settings.save` tragen `null`: Das Control sendet es in M1 nicht.
+- **Mit `transport`** nennt `expect`, was das Control am Ende in der Hand hat. Bei `answerLost` ist das die Zeile, die das eine Lesen direkt nach dem Transportfehler findet (§6.1, Wiederholung); ein zweites Anlegen gibt es dabei nicht. Bei `unanswered` und `pluginInactive` ist es nichts: `failed`. Bei `retryFails` endet auch das zweite Anlegen mit dem Code aus `fault`, und die Anfrage ist gescheitert: `failed`.
+- **`fault`** nennt, was auf dem Server geschieht und der Vorzustand nicht zeigt. Die Anfrage endet dann als Ausnahme mit dem Code, den `faults` dazu nennt. Welcher Dienstaufruf bei `serviceCallFails` scheitert und welche Zeile sich bei `rowChangedSinceRead` ändert, wählt, wer das Szenario ausführt; nach Punkt 1 ist das Ergebnis dasselbe.
+- **Verstöße gegen das Protokoll** entstehen aus der Anfrage selbst: aus einer Spalte unter `requestMayOverride`, aus einer Spalte, die die Anfrageart nicht kennt, aus einer fehlenden Pflichtspalte oder aus einem Wert, der Form oder Wertebereich aus §3 nicht hat, etwa einem Wert unter `1` in `ayonto_sequence` oder `ayonto_version`. Der Test der Datei rechnet den Code nach der Reihenfolge des Wächters nach (§6.4): Wo zwei Verstöße zusammentreffen, gilt der frühere. Ein Szenario mit `PROTOCOL_FIELDS` bricht die Form also wirklich; sonst weist der Test es zurück. Nicht ausdrücken lässt sich der Verstoß, dass Id, `ayonto_key` und `ayonto_name` nicht dieselbe `requestId` nennen: Die wählt, wer das Szenario ausführt.
+- **`follows`** nennt ein Szenario, das auf derselben Seite vorher lief. Hat es die Seite ausgeschaltet, sendet das Control die Anfrage nicht: `notSent`, mit der Reaktion `pageOff`. Hat es nur sein Feld ausgeschaltet, gilt das für dasselbe Feld; ein anderes Feld sendet wie sonst.
+- **`session`** macht aus einem `field.read` das erneute Lesen nach der Anfrage, die `session.after` nennt. `expect.afterReread` nennt den Ausgang nach §6.1; hat das Lesen kein Ergebnis, ist es `null`. `expect.reaction` folgt dann den Regeln für das erneute Lesen: die Vorgabe, außer für die Klassen unter `classesThatApply`.
 - **Wer ein Szenario ausführt,** setzt die sechs festen Spalten der Anfragezeile selbst (§6.3) und wählt die `requestId`. `request.columns` nennt nur, was dazukommt.
 - **Werte.** `kind` nennt Anfrageart und Zeilenart mit ihrem Namen; in Spalten stehen Auswahlwerte als Zahl (§4). Zeiten sind UTC nach ISO 8601, `now` ist die Plug-in-Zeit der Anfrage. `ayonto_data` steht als JSON-Objekt, in der Anfrage wie in Zeilen. Wer das Szenario ausführt, schreibt es ohne Leerraum und in der Reihenfolge der Datei in die Spalte und vergleicht den Inhalt, nicht die Zeichenfolge. Die Szenarien verwenden darin nur ASCII-Zeichen, die kein JSON-Schreiber maskiert; so ist die Größe eines Entwurfs (§9.3) für beide Seiten dieselbe.
 - **Leere Spalten.** Eine Spalte, die eine Zeile im Vorzustand nicht nennt, ist leer. In `after` heißt der Wert `null`: Die Spalte ist leer.
-- **Wem die Zeilen gehören.** Eine Dienstzeile mit `genuine` wahr gehört SYSTEM und wurde von SYSTEM angelegt. Eine untergeschobene gehört dem Aufrufer. Anfragezeilen im Vorzustand gehören dem Aufrufer und sind bearbeitet.
-- **`createdon`.** Eine Einstellungszeile im Vorzustand nennt zusätzlich `createdon`, die eine Systemspalte in den Szenarien: An ihr hängt `overdue` (§8.1).
+- **`after` ist vollständig für Zeilen.** Jede Zeile, die die Anfrage anlegt, ändert oder löscht, steht in `after`. Nicht genannte Zeilen sind unverändert; fehlt `after`, hat die Anfrage außer ihrer eigenen Zeile nichts geschrieben. Spalten, die eine genannte Zeile nicht nennt, sind ungeprüft. Die eigene Anfragezeile steht nie in `after`; für sie gilt `expect`.
+- **Kein `after`** trägt ein Szenario, das als Ausnahme endet – alles ist zurückgerollt –, und eines, das nur die Attrappe der Web-API ausführt: Sie hat keinen Zustand, mit dem sie es vergliche. Bei `unanswered` weiß auch niemand, ob die Anfrage gewirkt hat.
+- **Wem die Zeilen gehören.** Eine Dienstzeile mit `genuine` wahr gehört SYSTEM und wurde von SYSTEM angelegt. Eine untergeschobene gehört dem Aufrufer. Anfragezeilen im Vorzustand gehören dem Aufrufer. Sie sind bearbeitet und tragen Status und Ablauf, oder sie sind entstanden, als das Plug-in nicht aktiv war: Dann tragen sie keines von beiden und nennen `createdon` (§8.1, „ohne Ablauf“).
+- **`createdon`** ist die eine Systemspalte in den Szenarien. Eine Einstellungszeile im Vorzustand nennt sie, weil an ihr `overdue` hängt (§8.1), und eine Anfragezeile ohne Status und Ablauf, weil das Aufräumen sie nach ihrem Alter löscht.
 - **Andere Benutzer.** Jeden Benutzer, den ein Szenario nennt, gibt es, und er ist aktiv. Rechte am Host-Datensatz hat nur der Aufrufer, und nur die unter `caller` genannten. Für einen anderen Bearbeiter gilt `S` also als nicht erfüllt; `M` und `C` ergeben sich aus dem Host-Datensatz.
 - **`cleanup.run`** nennt keinen Datensatz. `hostRecord` gleich `null` heißt dort: Die Datensätze, auf die Feldzustände zeigen, gibt es nicht mehr.
-- **Der Test der Datei** (`.github/scripts/test_text_protocol_scenarios.py`) hält sie gegen `contract.json`: Anfragearten, Spalten, Codes, Pflichtfelder je Ergebnisfall, Reaktionen, Hashes, Größen und die Abdeckung unter `covers`. Das Ergebnis von `settings.read` rechnet er aus dem Vorzustand nach.
+- **Was bewusst fehlt,** steht in `leftOut`, je Eintrag mit Grund. Der Test der Datei verlangt für jede Klasse, die Vorgabe, jede Abweichung, jede Zeile nach „gescheitert“, jeden Fall von `pageOff`, jeden Ausgang des erneuten Lesens und jeden Code der Tabelle „Ausnahmen“ (§6.12) ein Szenario oder einen Eintrag in dieser Liste. Fehlen darf nur, was keine Anfrage als Ausgang haben kann: ein Code, den der Wächter nicht beim Anlegen wirft (Spalte „Bei Nachricht“, §6.12), und die Zeile nach „gescheitert“ einer Anfrageart, die das Control in M1 nicht sendet. Jeden anderen Eintrag weist der Test zurück, auch einen, den der Vertrag nicht kennt. Die Liste ergibt sich damit ganz aus dem Vertrag.
+- **Eine Reaktion, die eine weitere Anfrage sendet** (`retryOnce`, `resendOnce`, `rereadOnce`), prüft, wer ein Szenario ausführt, daran, dass genau diese eine Anfrage folgt. Was sie ergibt, ist ein anderes Szenario: `retryFails` für die Wiederholung, die ebenfalls scheitert, `session` für das erneute Lesen.
+- **Die Kette von `stale` zu `current`** (`staleToCurrentChain`). Vier Szenarien, von denen jedes mit dem Zustand beginnt, den das vorige hinterlässt: Ein `field.read` meldet `stale` und liefert das Markdown, ein `draft.save` legt das übertragene Ergebnis ab, ein `draft.commit` übernimmt es, und ein `field.read` meldet `current` mit diesem Markdown (§6.8, „Ablegen beim Laden“). Der Test der Datei sucht die Kette und vergleicht die Zustände Zeile für Zeile.
+- **Der Test der Datei** (`.github/scripts/test_text_protocol_scenarios.py`) hält sie gegen `contract.json`: Anfragearten, Spalten, Auswahlwerte, Codes, Pflichtfelder je Ergebnisfall, Reaktionen, Hashes, Größen und die Abdeckung unter `covers`. Aus dem Vorzustand rechnet er nach: das Ergebnis von `settings.read`; Zustand, Version und Bearbeiter von `field.read`, außer wo ein passender Entwurf eine nachgeholte Übernahme auslösen kann; die neue Version nach `draft.commit` und `settings.save`; den Code, mit dem das Anlegen endet; ob `cleanup.run` ruht, und die Zahl der Zeilen, die es löscht und leert; den Ausgang des erneuten Lesens. An `after` prüft er, was eine Anfrage in anderen Zeilen hinterlässt: die Verbrauchszeile nach einem Entwurf, der wächst, den Vermerk `ayonto_stalesince` nach dem ersten Lesen einer veralteten Fassung, die Sperrzeile des Aufräumens, und dass eine Ablehnung außer in dem einen Fall aus §6.12 nichts geschrieben hat.
 
 ## 7. Rollen und Sichtbarkeit
 
@@ -1772,14 +1882,14 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 - Ein geleerter Feldzustand, der nicht zum Klartext passt, gilt beim Lesen als `none` (§6.8) und kommt im Aufräumen nicht wieder an die Reihe.
 - Die sieben Tage zählen ab dem ersten Lesen, das die Abweichung bemerkt (§6.8, `field.read`), nicht ab der Änderung von außen.
 
-**Nachträglich geschützte Spalte.** Erhält eine eingebundene Spalte später Spaltensicherheit oder ein anderes Format, erfüllt sie `U` nicht mehr. Jede Anfrage lehnt dann mit `COLUMN_NOT_SUPPORTED` ab, und kein `field.read` markiert ihre Fassungen mehr als veraltet. Das Aufräumen leert sie deshalb selbst, im nächsten Lauf und ohne die sieben Tage.
+**Nachträglich geschützte Spalte.** Erhält eine eingebundene Spalte später Spaltensicherheit oder ein anderes Format, erfüllt sie `U` nicht mehr. Solange sie eingebunden ist, lehnen die Anfragen mit Datensatz dann mit `COLUMN_NOT_SUPPORTED` ab. Ist sie abgeschaltet – damit beginnt die Reihenfolge unten –, antworten sie mit `COLUMN_NOT_ENABLED`: `E` steht in jeder Prüfreihenfolge vor `U`. `settings.read` lehnt in keinem der beiden Fälle ab; es meldet `enabled` falsch. Kein `field.read` markiert die Fassungen der Spalte mehr als veraltet. Das Aufräumen leert sie deshalb selbst, im nächsten Lauf und ohne die sieben Tage.
 
 - Bis dieser Lauf durch den Abschnitt `stale` ist, liegen die Markdown-Kopien des jetzt geschützten Texts weiter in `ayonto_text`. **Dieses Zeitfenster wird hingenommen.** Die mitgelieferten Rollen lesen nur eigene Zeilen und sehen keine Dienstzeile. Betroffen ist allein, wer die Tool-Tabelle organisationsweit lesen darf (§7).
 - Das Control stößt einen Lauf erst an, wenn der letzte vor mehr als 24 h begann, und nur, wenn jemand ein Formular mit dem Control öffnet. So lange können die Kopien liegen. Von Hand gesendet beginnt `cleanup.run` einen Lauf schon, wenn der letzte vor mindestens 60 Minuten begann.
 - **Die Reihenfolge, die das Fenster klein hält:** erst die Spalte abschalten (`settings.save` mit `enabled: false`; danach entstehen keine neuen Fassungen und Entwürfe), dann die Spalte schützen, dann `cleanup.run` von Hand senden, bis die Antwort `finished` lautet. Das Rezept für beide Anfragen steht in der Anleitung.
 - Abschalten allein leert nichts (§8), und ein Lauf unmittelbar vor dem Schützen hilft nicht: Er findet nichts zu leeren, und der nächste Lauf beginnt frühestens 60 Minuten nach ihm.
 - Dass ein Lauf durch ist, zeigt `settings.read`: `lastRunOn` liegt nach dem Schützen, und `due` ist falsch. Wie lange es vom Schützen bis zum Leeren dauert, misst die Prüfliste (7.7).
-- Entwürfe zu dieser Spalte sind nach 24 h tot.
+- **Entwürfe bleiben bis zu 24 h.** Der Lauf leert Fassungen, keine Entwürfe: Ein Entwurf zu dieser Spalte lebt, bis sein Ablauf erreicht ist, höchstens 24 h nach dem letzten Speichern, und fällt erst danach einem weiteren Lauf zu. **Auch das wird hingenommen.** Ein Entwurf enthält, was sein Bearbeiter selbst geschrieben hat, und ist seiner: Sein Schlüssel nennt ihn, und keine Anfrageart gibt einen Entwurf zurück (§6.8). Nach dem Abschalten entstehen keine neuen. Wer auch die Entwürfe entfernt haben will, sendet `cleanup.run` nach Ablauf der 24 h noch einmal von Hand. Die Prüfliste prüft Fassungen und Entwürfe (7.7).
 
 **Nach sieben Tagen wird eine veraltete Fassung nicht mehr geliefert.** Eine Fassung, deren `ayonto_stalesince` älter als 7 Tage ist, liefert `field.read` niemandem mehr, auch wenn das Aufräumen sie noch nicht geleert hat. Der Zustand ist dann `none`. „Tot“ heißt sie in diesem Vertrag nicht: Tot ist nur eine Zeile, deren Ablauf erreicht ist (§8), und ein Feldzustand hat keinen Ablauf. Dasselbe gilt für den Feldzustand eines Felds, dessen Klartext länger als die Längengrenze ist: `field.read` behandelt ihn wie eine veraltete Fassung (§6.8).
 
@@ -1902,6 +2012,18 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 - **Vorlagen:** `{"id": "<UUID>", "name": "…", "markdown": "…"}`. `name` hat 1 bis 100 UTF-16-Einheiten. `markdown` ist höchstens so lang wie die Längengrenze (§9.1), gezählt wie sie: nach dem Angleichen der Zeilenenden (§11). Vorlagen gehen an jeden Rolleninhaber (§6.8, `settings.read`) und dürfen nichts Vertrauliches enthalten.
 - **Bild-Hosts:** Hostnamen klein geschrieben, ohne Schema, Port und Pfad. Je Eintrag 1 bis 253 Zeichen aus `a` bis `z`, `0` bis `9`, `-` und `.` (`allowedHostMaxLength`); internationale Namen stehen in ihrer ASCII-Form. Alles andere ist `SETTINGS_INVALID`. Externe Bilder werden nur über `https` geladen.
 - Unbekannte Felder führen zu `SETTINGS_INVALID`.
+
+**Was `settings.read` liefert.** Die Teile des Ergebnisses und woher ihre Werte kommen (§6.8). Der Vertrag führt sie unter `resultParts` der Anfrageart:
+
+<!-- contract:settingsread parts -->
+| Regel | Wert | Bedeutung |
+|---|---|---|
+| `mentions` | `enabled`, `graceSeconds`, `maxRecipientsPerField` | Diese Einstellungen unter `mentions` (§9.2). |
+| `images` | `enabled`, `maxBytes`, `maxPerField`, `allowedHosts` | Diese Einstellungen unter `images` (§9.2). |
+| `templates` | `stored` | Die gespeicherten Vorlagen, jede mit `id`, `name` und `markdown`. |
+| `limits` | `markdownMaxLength`, `draftDataMaxLength`, `directoryMaxEntries`, `imageMaxBytes` | Diese Grenzen aus §9.1, jede mit ihrem Wert. |
+| `cleanup` | `cleanup.reported` | Die Felder aus `cleanup.reported` (§8.1). |
+| `settings` | `storedWithoutTemplates` | Die gespeicherten Einstellungen ohne `templates`. |
 
 **Ohne Einstellungszeile.** Für eine Spalte ohne echte Einstellungszeile gelten die Vorgaben der Tabelle, und `settings.read` liefert sie (§6.8):
 

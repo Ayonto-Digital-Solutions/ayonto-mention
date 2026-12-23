@@ -1801,6 +1801,19 @@ def tell_the_workflow(package: str, warning: str | None, environment=None) -> No
             handle.write(f"> [!WARNING]\n> **Not for release.** `{package}`: {warning}\n\n")
 
 
+def one_line(text: object) -> str:
+    """What is said, without its line breaks.
+
+    A line of a log that begins with `::` is a command to the runner. A refusal
+    quotes names out of the package, and a name with a line break in it would
+    otherwise start a line of its own and could say `::warning::` there, or
+    anything else. So every line this script says about a package is made one
+    line first. What `--describe` prints is a page, and it comes from this file
+    and the contract alone.
+    """
+    return " ".join(str(text).split())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", nargs="?", help="path to the solution zip")
@@ -1822,7 +1835,7 @@ def main() -> int:
         except PackageError as error:
             # To stderr. The workflow sends what this prints into the notes of
             # the release, and an error line in a notes file is read by nobody.
-            print(f"::error::the release page cannot be written: {error}", file=sys.stderr)
+            print(one_line(f"::error::the release page cannot be written: {error}"), file=sys.stderr)
             return 1
         return 0
     if not arguments.package or not arguments.version or not arguments.control_version:
@@ -1838,17 +1851,19 @@ def main() -> int:
             managed=arguments.managed,
         )
     except (PackageError, OSError) as error:
-        print(f"::error::{arguments.package}: {error}")
+        print(one_line(f"::error::{arguments.package}: {error}"))
         return 1
 
     if warning:
-        print(f"::warning::{arguments.package}: {warning}")
+        print(one_line(f"::warning::{arguments.package}: {warning}"))
     tell_the_workflow(arguments.package, warning)
 
     state_word = "managed" if arguments.managed else "unmanaged"
     print(
-        f"{arguments.package}: {SOLUTION_UNIQUE_NAME} {arguments.version} "
-        f"({state_word}), control {CONTROL_SCHEMA_NAME} {arguments.control_version}"
+        one_line(
+            f"{arguments.package}: {SOLUTION_UNIQUE_NAME} {arguments.version} "
+            f"({state_word}), control {CONTROL_SCHEMA_NAME} {arguments.control_version}"
+        )
     )
     return 0
 
@@ -1862,7 +1877,7 @@ def unforeseen(error: BaseException) -> str:
     """
     frames = traceback.extract_tb(error.__traceback__)
     where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
-    said = " ".join(str(error).split())
+    said = one_line(error)
     return (
         f"::error::check-release-package: stopped on something it did not foresee, {type(error).__name__}: {said} "
         f"(raised at {where}). Nothing was accepted. That is a defect of this script, not a verdict on the package"

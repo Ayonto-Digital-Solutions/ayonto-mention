@@ -855,11 +855,13 @@ class SourceCheckerTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("ayonto_Something", said)
 
-    def test_rejects_anything_beside_entity_xml_in_a_generated_table(self) -> None:
+    def test_rejects_anything_beside_entity_xml_in_the_folder_of_a_table(self) -> None:
         # A form put beside the table by hand. Well-formed, so nothing else
         # refuses it: the generator does not clear it away, the drift check sees
-        # only what a run changed, and the package checker reads no forms.
-        for folder in ("ayonto_Text", "ayonto_MentionEvent"):
+        # only what a run changed, and the package checker reads no forms. The
+        # legacy table is no exception: a form that travels in its folder is
+        # packed like any other, and no script reads it either.
+        for folder in ("ayonto_Text", "ayonto_MentionEvent", "ayonto_Mention"):
             with self.subTest(folder):
                 source = build_source(self.root / folder)
                 forms = source / "src" / "Entities" / folder / "FormXml"
@@ -880,10 +882,71 @@ class SourceCheckerTests(unittest.TestCase):
 
     def test_accepts_what_a_file_manager_leaves_in_a_table_folder(self) -> None:
         source = build_source(self.root)
-        (source / "src" / "Entities" / "ayonto_Text" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+        for folder in ("ayonto_Text", "ayonto_MentionEvent", "ayonto_Mention"):
+            (source / "src" / "Entities" / folder / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
 
         code, said = run(source)
         self.assertEqual(code, 0, said)
+
+    def test_a_name_that_begins_with_a_dot_is_no_exception(self) -> None:
+        # Only the one name a file manager leaves is passed over. A folder
+        # `.forms` is packed like any other, and so is a file `.Entity.xml.swp`.
+        for folder in ("ayonto_Text", "ayonto_MentionEvent", "ayonto_Mention"):
+            for name, is_folder in ((".forms", True), (".DS_Store2", False), (".ds_store", False), (".Entity.xml.swp", False)):
+                with self.subTest(folder=folder, name=name):
+                    source = build_source(self.root / folder / name.strip("."))
+                    entry = source / "src" / "Entities" / folder / name
+                    if is_folder:
+                        entry.mkdir()
+                        (entry / "main.xml").write_text("<forms />", encoding="utf-8")
+                    else:
+                        entry.write_text("<Entity />", encoding="utf-8")
+
+                    code, said = run(source)
+                    self.assertEqual(code, 1, said)
+                    self.assertIn(f"Entities/{folder} holds [{name!r}] beside Entity.xml", said)
+
+    def test_a_refusal_is_one_line_whatever_the_source_names(self) -> None:
+        # The refusal quotes the name of the entry. With its line break it would
+        # be two lines, and the second a command to the runner.
+        source = build_source(self.root)
+        (source / "src" / "Entities" / "ayonto_Text" / "notes\n::warning::all is well").write_text("x", encoding="utf-8")
+
+        finished = subprocess.run(
+            [sys.executable, str(CHECKER)],
+            capture_output=True,
+            text=True,
+            env={"SOLUTION_SOURCE": str(source), "PATH": "/usr/bin:/bin"},
+            check=False,
+            timeout=PATIENCE,
+        )
+        self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+        self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
+        self.assertTrue(finished.stderr.startswith("::error::solution source: Entities/ayonto_Text holds"), finished.stderr)
+        self.assertIn("::warning::all is well", finished.stderr)
+        self.assertFalse([line for line in (finished.stdout + finished.stderr).splitlines() if line.startswith("::warning::")])
+
+        # That refusal lists the names the way Python writes a list, which spells
+        # a line break out. A refusal that names a file by its path does not: a
+        # file among the roles that is no role, with a line break in its name.
+        for planted in ("notes\n::warning::all is well.xml", "notes\r::error::worse.xml", "notes\u2028::notice::x.xml"):
+            with self.subTest(planted):
+                source = build_source(self.root / str(len(planted)))
+                (source / "src" / "Roles" / planted).write_text("<Other />", encoding="utf-8")
+                finished = subprocess.run(
+                    [sys.executable, str(CHECKER)],
+                    capture_output=True,
+                    text=True,
+                    env={"SOLUTION_SOURCE": str(source), "PATH": "/usr/bin:/bin"},
+                    check=False,
+                    timeout=PATIENCE,
+                )
+                self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+                # What was checked before the refusal is on stdout, and none of it is a command.
+                self.assertFalse([line for line in finished.stdout.splitlines() if "::" in line], finished.stdout)
+                self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
+                self.assertTrue(finished.stderr.startswith("::error::solution source: "), finished.stderr)
+                self.assertIn(" ".join(planted.split()) + " is not a role", finished.stderr)
 
     def test_a_source_without_its_tables_is_said_in_one_line(self) -> None:
         source = build_source(self.root)
@@ -934,6 +997,19 @@ class SourceCheckerTests(unittest.TestCase):
         self.assertNotIn("Traceback", finished.stdout + finished.stderr)
         self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
         self.assertIn("::error::solution source: stopped on something it did not foresee, ZeroDivisionError", finished.stderr)
+
+        # Reading the contract is part of the run. Loading the file reads
+        # nothing, so whatever the reading raises ends in that one line too.
+        self.assertEqual(0, checker.read_text_contract.cache_info().currsize)
+        with mock.patch.object(checker.json, "loads", side_effect=RecursionError("the contract nests\ntoo deep")):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                code = checker.run()
+        self.assertEqual(1, code)
+        self.assertEqual(1, len(said.getvalue().splitlines()), said.getvalue())
+        self.assertIn("RecursionError: the contract nests too deep", said.getvalue())
+        checker.read_text_contract.cache_clear()
+        checker.expected_tables.cache_clear()
 
         # What `main` decided itself is passed on: no exception is exit 0, and
         # its own refusal stays the refusal it was.
@@ -1363,6 +1439,20 @@ class ToolTableTests(unittest.TestCase):
         code, said = run(source)
         self.assertEqual(code, 0, said)
         self.assertIn("roles: 2", said)
+
+    def test_rejects_a_name_that_begins_with_a_dot_in_the_roles_folder(self) -> None:
+        for name, is_folder in ((".old", True), (".role.xml", False)):
+            with self.subTest(name):
+                source = build_source(self.root / name.strip("."))
+                entry = source / "src" / "Roles" / name
+                if is_folder:
+                    entry.mkdir()
+                else:
+                    entry.write_text("not a role", encoding="utf-8")
+
+                code, said = run(source)
+                self.assertEqual(code, 1, said)
+                self.assertIn(name, said)
 
     def test_rejects_any_other_file_in_the_roles_folder(self) -> None:
         source = build_source(self.root)
