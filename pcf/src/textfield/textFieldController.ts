@@ -37,7 +37,6 @@ import {
     canonicalPlainText,
     columnNeedsRewrite,
     readMarkdown,
-    toPlainText,
     withinLengthLimit,
 } from "../domain/plainText";
 import type { MarkdownReading } from "../domain/plainText";
@@ -210,6 +209,12 @@ interface Session {
     markdown: string | null;
     /** The value of the column as far as the controller knows it. */
     columnText: string;
+    /**
+     * True when `columnText` is newer than the Markdown: an editor that cannot
+     * read its own Markdown any more, because it is too long, say, reports what
+     * it holds as plain text.
+     */
+    textIsNewer: boolean;
     /** Version of the field state the next draft is based on; 0 when none is known. */
     baseVersion: number;
     /** The last sequence number that was used or reported. It only ever counts up. */
@@ -712,12 +717,14 @@ export class TextFieldController {
         const held = this.heldOf(before, isNew);
         // What the user made of the text since is newer than what the form held when it asked for the reading.
         const columnText = same !== null && changedSince ? this.textOf(same) : (input.columnText ?? "");
-        // What the user typed before that reading was through, where it is what the form holds now, and what
-        // they typed since into a field that has no formatting: a change of theirs, not one from outside.
+        // What the user typed before that reading was through, or without formatting, where it is what the form
+        // holds now, and what they typed since into a field that has no formatting: a change of theirs, not one
+        // from outside.
         const typed =
             same !== null &&
             ((changedSince && same.markdown === null) ||
-                (same.changedWhileLoading && canonicalPlainText(same.columnText) === canonicalPlainText(columnText)));
+                ((same.changedWhileLoading || same.textIsNewer) &&
+                    canonicalPlainText(same.columnText) === canonicalPlainText(columnText)));
         const session: Session = {
             column,
             before,
@@ -727,6 +734,7 @@ export class TextFieldController {
             settingsKnown: kept?.settingsKnown ?? false,
             markdown: null,
             columnText,
+            textIsNewer: false,
             baseVersion: 0,
             sequence: unsaved?.sequence ?? 0,
             directory: [],
@@ -1032,8 +1040,8 @@ export class TextFieldController {
 
     /**
      * Shows Markdown of the user that cannot be read back, because it is too
-     * long, say, where the column holds the very text of it. Nothing else
-     * wrote the column, so nothing takes the place of that Markdown: it goes on
+     * long, say, where the column holds it as it is written. Nothing else wrote
+     * the column, so nothing takes the place of that Markdown: it goes on
      * waiting until it can be stored.
      *
      * @returns False when it can be read back, or the column holds another text.
@@ -1223,6 +1231,7 @@ export class TextFieldController {
         }
         session.markdown = result.markdown;
         session.columnText = result.plainText;
+        session.textIsNewer = false;
         this.publish({
             state: session.readOnly ? "readOnly" : "formatted",
             markdown: result.markdown,
@@ -1300,6 +1309,7 @@ export class TextFieldController {
         session.touched = true;
         session.unstored = true;
         session.markdown = markdown;
+        session.textIsNewer = false;
         // The snapshot follows the editor without a word: nobody needs to be told what they just typed.
         this.note({ markdown });
         if (!withinLengthLimit(markdown)) {
@@ -1334,10 +1344,10 @@ export class TextFieldController {
             return;
         }
         const canonical = canonicalMarkdown(markdown);
-        // Markdown that is too long, or cannot be read back, has a text all the same.
-        const plainText = this.core.readMarkdown(canonical).projection?.text ?? toPlainText(canonical);
+        const plainText = this.core.readMarkdown(canonical).projection?.text ?? canonicalPlainText(canonical);
         if (before !== null && before.markdown !== null) {
             before.markdown = markdown;
+            before.textIsNewer = false;
             before.touched = true;
             before.dirty = true;
             before.unstored = true;
@@ -1353,6 +1363,7 @@ export class TextFieldController {
         }
         session.touched = true;
         session.columnText = plainText;
+        session.textIsNewer = true;
         this.note({ plainText });
         if (this.current.state === "loading") {
             // Typed before the field was read: the user's change, not one from outside.
@@ -1528,7 +1539,7 @@ export class TextFieldController {
         session.directory = before.directory;
         session.dirty = before.dirty;
         session.unstored = before.unstored;
-        if (session.changedWhileLoading && this.textOf(before) !== canonicalPlainText(session.columnText)) {
+        if (session.changedWhileLoading && this.textInMarkdown(before.markdown) !== canonicalPlainText(session.columnText)) {
             // They typed plain text. It is brought into the Markdown, as the reading would have done.
             session.dirty = true;
             session.unstored = true;
@@ -1737,9 +1748,11 @@ export class TextFieldController {
             }
             return;
         }
-        // What was read back is the plain text that belongs to this Markdown.
-        session.columnText = text.plainText;
-        this.note({ plainText: text.plainText });
+        if (!session.textIsNewer) {
+            // What was read back is the plain text that belongs to this Markdown.
+            session.columnText = text.plainText;
+            this.note({ plainText: text.plainText });
+        }
         await this.storeText(epoch, session, text, attempt);
     }
 
@@ -2370,7 +2383,7 @@ export class TextFieldController {
         const quiet = !session.touched;
         let own: string | null = session.columnText;
         if (!quiet) {
-            own = this.plainTextOfSession(session);
+            own = session.textIsNewer ? session.columnText : this.plainTextOfSession(session);
             if (own === null) {
                 // The Markdown as it stands cannot be read back, so its text cannot be carried over.
                 // It stays the user's, and is stored with their next change that can be read back.
@@ -2423,21 +2436,22 @@ export class TextFieldController {
         }
     }
 
-    /** The text of the user as it stands: that of the Markdown, or what they typed where there is none. */
+    /** The text of the user as it stands: that of the Markdown, or what they typed where that is newer. */
     private textOf(session: Session): string {
-        return (session.markdown === null ? null : this.textInMarkdown(session.markdown)) ?? session.columnText;
+        const { markdown, textIsNewer, columnText } = session;
+        return markdown === null || textIsNewer ? columnText : (this.textInMarkdown(markdown) ?? columnText);
     }
 
     /**
-     * The text that Markdown has, also when it is too long to be the
-     * formatting of the field; null when not even that can be told. As a rule
-     * nothing is read over the limit, because it can take long. So this is
-     * asked only once such Markdown is given up, or compared with the column.
+     * The text Markdown has; null when the core fails. Markdown that is too
+     * long, or cannot be read back, is no formatting of the field: its text is
+     * the Markdown as it is written, as it is in the editor. Nothing is read
+     * over the limit, because that can take very long.
      */
     private textInMarkdown(markdown: string): string | null {
         try {
             const canonical = canonicalMarkdown(markdown);
-            return this.core.readMarkdown(canonical).projection?.text ?? toPlainText(canonical);
+            return this.core.readMarkdown(canonical).projection?.text ?? canonicalPlainText(canonical);
         } catch {
             return null;
         }
@@ -2538,16 +2552,12 @@ export class TextFieldController {
 
     /**
      * Drops the Markdown of the session and answers with the plain text the
-     * field goes on with: that of the Markdown as it stood, so that nothing the
-     * user typed is lost with the formatting; the plain text that was known
-     * before where that cannot be told.
+     * field goes on with: that of the user as it stands, so that nothing they
+     * typed is lost with the formatting.
      */
     private giveUpFormatting(session: Session): string {
-        const text = session.markdown === null ? null : this.textInMarkdown(session.markdown);
+        const text = this.textOf(session);
         session.markdown = null;
-        if (text === null) {
-            return this.current.plainText;
-        }
         session.columnText = text;
         return text;
     }

@@ -2,6 +2,7 @@ import { applyOutsideChange } from "../../src/domain/outsideChanges";
 import { columnNeedsRewrite, readMarkdown } from "../../src/domain/plainText";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
+import { withResult } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
     FIELD_OVERSIZE,
@@ -21,16 +22,16 @@ import { EDITED, EDITED_TEXT, changeAndWait, draftRequests } from "./support/sta
 /**
  * A text can be longer than a field with formatting may be. Nothing is stored
  * for it then, and it is the user's all the same: neither the text before it
- * nor a plain copy of its formatting takes its place.
+ * nor a copy without its characters takes its place. It is not read, so its
+ * text is what is written there. An editor that does not report such Markdown
+ * reports that text instead.
  */
 
 const LATE: FakeFault = { takesEffect: true, answer: "late", delayMilliseconds: 1000 };
 const SAVED = { recordId: RECORD, columnText: EDITED_TEXT };
 /** Too long as Markdown and as plain text. */
-const LONG_TEXT = `Hallo ${"x".repeat(LIMITS.markdownMaxLength)}`;
 const LONG = `**Hallo** ${"x".repeat(LIMITS.markdownMaxLength)}`;
 /** Too long as Markdown only. */
-const HEAVY_TEXT = `Hallo ${"x".repeat(LIMITS.markdownMaxLength - 8)}`;
 const HEAVY = `**Hallo** ${"x".repeat(LIMITS.markdownMaxLength - 8)}`;
 
 describe("Markdown that is too long", () => {
@@ -61,7 +62,7 @@ describe("Markdown that is too long", () => {
         expect(field.controller.snapshot).toMatchObject({
             state: "tooLong",
             markdown: LONG,
-            plainText: LONG_TEXT,
+            plainText: LONG,
             hints: [],
         });
         field.controller.leave();
@@ -79,7 +80,7 @@ describe("Markdown that is too long", () => {
         field.controller.change({ markdown: LONG });
         await on.clock.advance(5000);
 
-        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: LONG, plainText: LONG_TEXT, hints: [] });
+        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: LONG, plainText: LONG, hints: [] });
     });
 
     it("keeps its formatting when the field is only read again, and is stored once it is short enough", async () => {
@@ -88,12 +89,12 @@ describe("Markdown that is too long", () => {
         expect(field.controller.snapshot.state).toBe("tooLong");
         const { revision } = field.controller.snapshot;
 
-        await field.controller.opened(input({ columnText: HEAVY_TEXT }));
+        await field.controller.opened(input({ columnText: HEAVY }));
 
         expect(field.controller.snapshot).toMatchObject({
             state: "tooLong",
             markdown: HEAVY,
-            plainText: HEAVY_TEXT,
+            plainText: HEAVY,
             rewriteColumn: false,
             hints: [],
             commitPending: false,
@@ -110,10 +111,10 @@ describe("Markdown that is too long", () => {
         const on = bench();
         const field = await loadedWith(on, HEAVY);
 
-        await field.controller.opened(input({ columnText: HEAVY_TEXT, readOnly: true }));
+        await field.controller.opened(input({ columnText: HEAVY, readOnly: true }));
         expect(field.controller.snapshot).toMatchObject({ state: "readOnly", markdown: HEAVY, rewriteColumn: false });
 
-        await field.controller.opened(input({ columnText: HEAVY_TEXT }));
+        await field.controller.opened(input({ columnText: HEAVY }));
         expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: HEAVY, rewriteColumn: false });
     });
 
@@ -145,7 +146,7 @@ describe("Markdown that is too long", () => {
         async function readingLongText(on: Bench): Promise<FieldUnderTest> {
             const field = await loadedWith(on, LONG);
             on.api.answer("field.read", FIELD_OVERSIZE).fault("createRecord", LATE, 1, "field.read");
-            void field.controller.opened(input({ columnText: LONG_TEXT }));
+            void field.controller.opened(input({ columnText: LONG }));
             await on.clock.settle();
             expect(field.controller.snapshot.state).toBe("loading");
             return field;
@@ -206,9 +207,9 @@ describe("Markdown that is too long", () => {
 
     it("does not have the column written while it is too long", async () => {
         const on = bench();
-        const field = await loadedWith(on, `${HEAVY} \\<`);
+        const field = await loadedWith(on, `${HEAVY} ‹`);
         // The same text in another form: a field that is formatted would have it rewritten.
-        const columnText = `${HEAVY_TEXT} <`;
+        const columnText = `${HEAVY} <`;
         expect(columnNeedsRewrite(columnText)).toBe(true);
 
         await field.controller.opened(input({ columnText }));
@@ -237,7 +238,7 @@ describe("Markdown that is too long", () => {
             field.controller.change({ markdown: LONG });
             await on.clock.advance(5000);
 
-            expect(field.controller.snapshot).toMatchObject({ state: "plainText", markdown: null, plainText: LONG_TEXT });
+            expect(field.controller.snapshot).toMatchObject({ state: "plainText", markdown: null, plainText: LONG });
         });
 
         it("and the field is read again after that", async () => {
@@ -254,7 +255,7 @@ describe("Markdown that is too long", () => {
             field.controller.change({ markdown: LONG });
             await on.clock.advance(5000);
 
-            expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: LONG_TEXT });
+            expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: LONG });
         });
 
         it("because a reading says so", async () => {
@@ -270,7 +271,7 @@ describe("Markdown that is too long", () => {
             field.controller.change({ markdown: LONG });
             await on.clock.advance(5000);
 
-            expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: LONG_TEXT });
+            expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: LONG });
         });
 
         it("because the field is off", async () => {
@@ -282,7 +283,7 @@ describe("Markdown that is too long", () => {
             field.controller.change({ markdown: LONG });
             await on.clock.advance(5000);
 
-            expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null, plainText: LONG_TEXT });
+            expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null, plainText: LONG });
         });
 
         it("because another field turned the page off", async () => {
@@ -293,7 +294,7 @@ describe("Markdown that is too long", () => {
 
             await other.controller.load(input({ recordId: OTHER_RECORD }));
 
-            expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null, plainText: LONG_TEXT });
+            expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null, plainText: LONG });
         });
     });
 
@@ -316,5 +317,112 @@ describe("Markdown that is too long", () => {
         await field.controller.opened(input({ recordId: OTHER_RECORD, columnText: STORED_TEXT }));
 
         expect(field.controller.snapshot).toMatchObject({ state: "formatted", plainText: STORED_TEXT });
+    });
+});
+
+describe("a text the editor reports as plain text because it cannot read its Markdown", () => {
+    const bench = useBench();
+    const LONGER = `${LONG} und mehr`;
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    it.each([
+        ["after shorter Markdown", (field: FieldUnderTest) => field.controller.change({ markdown: EDITED })],
+        ["after Markdown that is too long", (field: FieldUnderTest) => field.controller.change({ markdown: LONG })],
+    ])("stays the user's when a reading waited for a save: %s", async (_what, before) => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, EDITED);
+        on.api.fault("createRecord", LATE, 1, "draft.commit");
+        void field.controller.saved(SAVED);
+        before(field);
+        void field.controller.opened(input({ columnText: field.controller.snapshot.markdown }));
+        await on.clock.advance(500);
+
+        field.controller.change({ plainText: LONGER });
+        await on.clock.advance(5000);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: LONGER });
+        expect(field.controller.snapshot.hints).toEqual([]);
+    });
+
+    it("stays the user's when the page is turned off", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, LONG);
+        field.controller.change({ plainText: LONGER });
+        const other = makeField(on);
+        on.api.answer("settings.read", rejected("KEY_INDEX_INACTIVE"));
+
+        await other.controller.load(input({ recordId: OTHER_RECORD }));
+
+        expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null, plainText: LONGER });
+    });
+
+    it("stays the user's while the last Markdown that could be read is stored", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        field.controller.change({ markdown: EDITED });
+        field.controller.change({ plainText: LONG });
+
+        await on.clock.advance(300);
+
+        expect(on.api.sent("draft.save").map((row) => row[COLUMN.markdown])).toEqual([EDITED]);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", plainText: LONG });
+        const mark = on.api.calls.length;
+        // The form saved the long text: what is stored has another one, so nothing becomes the version.
+        await field.controller.saved({ recordId: RECORD, columnText: null });
+        expect(draftRequests(on, mark)).toEqual([]);
+    });
+
+    it("stays the user's when somebody else's version is found after a commit", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, EDITED);
+        on.api
+            .fault("createRecord", LATE, 1, "draft.commit")
+            .answer("draft.commit", rejected("VERSION_CONFLICT"))
+            .answer("field.read", {
+                ...withResult(FIELD_CURRENT, { version: 9 }),
+                outputColumns: { [COLUMN.markdown]: "*Hallo* Welt" },
+            });
+        void field.controller.saved(SAVED);
+        await on.clock.settle();
+
+        field.controller.change({ plainText: "Hallo liebe Welt" });
+        await on.clock.advance(5000);
+
+        expect(field.controller.snapshot).toMatchObject({ markdown: "*Hallo* liebe Welt", plainText: "Hallo liebe Welt" });
+    });
+
+    it("is no change from outside when the field is read again, and has its formatting once it is read", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        field.controller.change({ plainText: "Hallo liebe Welt" });
+
+        await field.controller.opened(input({ columnText: "Hallo liebe Welt" }));
+        expect(field.controller.snapshot).toMatchObject({
+            state: "formatted",
+            markdown: "**Hallo** liebe Welt",
+            plainText: "Hallo liebe Welt",
+            hints: [],
+        });
+        await on.clock.advance(300);
+        expect(on.api.sent("draft.save").map((row) => row[COLUMN.markdown])).toEqual(["**Hallo** liebe Welt"]);
+    });
+
+    it("gives way to the Markdown the editor reports next", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        field.controller.change({ plainText: LONG });
+
+        await changeAndWait(on, field, EDITED);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: EDITED, plainText: EDITED_TEXT });
+        const mark = on.api.calls.length;
+        await field.controller.saved(SAVED);
+        expect(draftRequests(on, mark)).toEqual([["draft.commit", 1, 5, undefined]]);
     });
 });

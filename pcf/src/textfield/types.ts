@@ -152,9 +152,12 @@ export interface TextFieldInput {
 
 /**
  * A change the user made. An editor with formatting reports its Markdown, one
- * that edits plain text reports the text. While the state is `formatted` only
- * Markdown counts; a plain text that is reported then is noted and nothing
- * else.
+ * that edits plain text reports the text. So does an editor with formatting
+ * that cannot read its own Markdown any more, because it is too long, say: it
+ * reports what it holds, as it is written. While the state is `formatted` such
+ * a text is the user's newest one and is never set back. Nothing is stored for
+ * it; the last Markdown is brought in line with it when the field is read
+ * again, and gives way to the next Markdown that is reported.
  */
 export type TextFieldEdit = { readonly markdown: string } | { readonly plainText: string };
 

@@ -44,7 +44,7 @@ const controller = new TextFieldController({
 | --- | --- | --- |
 | `load(input)` | The form was loaded or shows another record. | Drops everything known about the field, asks for the settings, reads the field, brings the Markdown in line with the column. What the user changed and what the form saved is still sent for the field before, see "Leaving a field"; nothing else that was begun for it is carried out. |
 | `opened(input)` | The same form read its data again. | Reads the field again. The settings, "field off" and "no draft" stay as they are. A change that is waiting is stored first, and what `saved` began is carried out first. What the user made of the Markdown and is not the valid version yet stays, see "Reading a field again". |
-| `change({ markdown })` / `change({ plainText })` | The user changed the text. | Notes the text. With formatting, stores it as a draft 300 ms after the last change. |
+| `change({ markdown })` / `change({ plainText })` | The user changed the text. | Notes the text. With formatting, stores it as a draft 300 ms after the last change. An editor with formatting that cannot read its Markdown any more, because it is too long, reports what it holds as plain text: that is the newest text of the user until it reports Markdown again. |
 | `leave()` | The user left the field. | Stores a change that is waiting at once. |
 | `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. Without an id, or with that of another record, it does nothing. |
 | `dispose()` | The control is destroyed. | Stops timers, discards answers that still arrive, calls the listener no more. What the user changed and what the form saved is still sent, see "Leaving a field". |
@@ -174,9 +174,10 @@ The editor stays usable in `loading`, and every change it reports counts:
   what it reports is the user's newest state: it stays after the reading by the
   rules of "Reading a field again", also when only the formatting changed. It
   takes over what the snapshot shows once `revision` counted up.
-- Markdown that is too long or cannot be read back counts with its text the
-  first time. When the field is read again it stays the user's Markdown, as any
-  other, as long as the column holds its text.
+- Markdown that is too long or cannot be read back counts as it is written the
+  first time: nothing is read over the limit. When the field is read again it
+  stays the user's Markdown, as any other, as long as the column holds it as it
+  is written.
 - Where the version that is read has the user's text already, nothing is stored
   for what they typed meanwhile. A version of somebody else stays theirs, and the
   hint `otherVersion` stays with it.
@@ -232,8 +233,8 @@ yet: a change no draft has stored, and a draft the form has not saved the text
 of. Nowhere else could it be read. It is brought in line with the column as the
 form holds it now, and the hint `notStored` stays where it was given, as does
 `outsideChange` while its Markdown is not the valid version. Markdown that is too long
-cannot be brought in line: it stays when the column holds its text, and gives
-way to the text of the column otherwise. What then holds depends on the version
+cannot be brought in line: it stays when the column holds it as it is written,
+and gives way to the text of the column otherwise. What then holds depends on the version
 that is read:
 
 - It is the version the session is based on, or there is none: the Markdown
