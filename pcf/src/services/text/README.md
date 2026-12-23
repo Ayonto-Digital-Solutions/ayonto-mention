@@ -17,10 +17,10 @@ against the file.
 
 | File | What it is |
 | --- | --- |
-| `contract.ts` | The values of the contract the control needs: columns, request kinds with their inputs and result cases, limits, the table of reactions. |
+| `contract.ts` | The values of the contract the control needs: columns, request kinds with their inputs and result cases, limits, the table of reactions, the table for the reading after a commit that was not done. |
 | `webApi.ts` | The three calls of `context.webAPI` the control uses, and the scheduler (timers and a clock) that tests replace. |
 | `transport.ts` | One request from the first call to its outcome: create, read, evaluate, delete, with the time limit and the one retry. |
-| `reactions.ts` | What follows an outcome, looked up in the contract's table. Nothing is decided there. |
+| `reactions.ts` | What follows an outcome, and which row a reading falls under, looked up in the contract's tables. Nothing is decided there. |
 | `requests.ts` | What goes into the row of each request kind, and what its result means. |
 | `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, the start of the last clean-up sequence. |
 | `cleanup.ts` | The sequence of `cleanup.run` calls of a page. |
@@ -71,9 +71,9 @@ The controller never writes the column. `snapshot.rewriteColumn` tells the
 editor to write `snapshot.plainText` into it. It stays `true` until `saved`
 reports the column in its canonical form, or the field is loaded again.
 
-The option `userId` is taken and normalized, and has no effect yet. It is for
-telling the user's own commit from somebody else's after a field was read
-again, which follows with the contract's block on that reading.
+The option `userId` is taken and normalized, and has no effect: whether a
+version that is read again is the session's own is told by its Markdown alone,
+whoever stored it (see "After the field was read again").
 
 ### Snapshot
 
@@ -83,7 +83,7 @@ again, which follows with the contract's block on that reading.
 | `markdown` | The Markdown of the field, or `null` without formatting. |
 | `plainText` | The plain text the controller holds for the column. |
 | `rewriteColumn` | The column holds the text in another form; the editor is to write it. |
-| `revision` | Counts up when the controller itself replaced the Markdown: after loading, after reading again, and when a plain text that was too long became short enough. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
+| `revision` | Counts up when the controller itself replaced the Markdown: after loading, after reading again, when somebody else's newer version took its place, and when a plain text that was too long became short enough. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
 | `hints` | What the user should be told, as data. At most one hint of a kind. |
 
 ### States
@@ -107,9 +107,9 @@ opened and saved.
 | Kind | Meaning |
 | --- | --- |
 | `outsideChange` | The text was changed outside the editor, and the Markdown was brought in line with it. Carries `outcome`, `reason`, `unformatted` and `joined` as the plain text core returned them, and `stored`: `false` means "brought in line, held and shown in this session only", `true` means "brought in line and stored" — that Markdown is the valid version of the field by now. |
-| `notStored` | The formatting is not being stored at the moment. Carries the contract's name of the reaction and the plug-in's code; both are `null` when the control held the Markdown back itself. |
+| `notStored` | The formatting is not being stored at the moment. Carries the contract's name of the reaction and the plug-in's code; both are `null` when the control held the Markdown back itself. Not given while the user has not changed the field since it was read, see "Storing a change from outside"; it is given with their first change then. |
 | `unavailable` | The tool does not answer, for the field or for the page (`scope`). |
-| `otherVersion` | Somebody else stored a newer version, and it replaced the Markdown of this session. Not given yet: it follows with the contract's block on the reading after a commit that was refused. |
+| `otherVersion` | Somebody else stored a newer version, and it replaced the formatting of this session. The text is still the user's. It stays until the Markdown of the session has become the valid version, or the field is read anew. |
 | `error` | Something failed that should not have. Plain text until the field is loaded again. |
 
 ## Flow
@@ -154,19 +154,27 @@ true:
   own for the field, from another window say, that this one would replace.
 
 It is tried once for each loading of the form (`load`); reading again
-(`opened`) does not try a second time. It runs inside the task of the reading,
+(`opened`) does not try a second time. One attempt is one draft and one commit,
+each with the transport's one repetition of the same request, and nothing
+else: no draft with a higher number after `DRAFT_OUTDATED`, no commit that is
+sent once more after the field was read again, and none when the form is saved
+later. It runs inside the task of the reading,
 so two controls of the same field store once: the second one reads after the
 first is through and finds the valid version. What is shown does not wait for
 it, and the hint `outsideChange` says `stored: false` until the commit went
 through.
 
-A draft with a higher sequence number is never sent after it: neither a
-rejected `draft.save` nor a rejected `draft.commit` is followed by the one
-resend of `DRAFT_OUTDATED`. What remains is the transport's one repetition of
-the same request, and the one reading after a commit that was refused or
-failed. Every other rejection is followed by the reaction of the table below,
-and by no new attempt. A change the user makes meanwhile goes first: its draft
-follows in the same queue with the next number, and only it is committed.
+Nobody asked for this, so while the user has not changed the field no hint
+says that formatting is not stored or was not taken over (`notStored`,
+`otherVersion`), whatever became of the draft, the commit or the reading after
+it. `outsideChange` with `stored: false` is what they see. What the reaction
+does holds all the same: "no draft", "later", "field off", "page off"; and a
+state of the field is shown as ever. A newer version of somebody else that the
+reading finds is simply shown, as loading would have shown it. With the first
+change of the user the hint that was held back is given.
+
+A change the user makes meanwhile goes first: its draft follows in the same
+queue with the next number, and only it is committed.
 
 ### Draft
 
@@ -219,7 +227,7 @@ controller:
 | `noDraft` | The field stays as it is, no further `draft.save` for it. |
 | `later` | Not before 60 s, and then only with a new change. |
 | `resendOnce` | The draft is sent once more with the reported sequence number + 1, and the commit after it if the commit was refused. A second rejection ends it. Not for the draft that loading stored unasked: that one is never sent again. |
-| `rereadOnce` | The request is not repeated; the field is read once. |
+| `rereadOnce` | The field is read once, and what it shows decides, see below. No hint before that. |
 | `plainText` | Plain text until the field is loaded again. |
 | `retryOnce` | The transport creates the request once more under the same id. |
 | `keepAndHint`, `keepAndSendWithNextChange` | The state is kept, a hint is shown, the next change sends. |
@@ -227,7 +235,42 @@ controller:
 | `nothing` | Nothing. |
 
 A request without a result says nothing about the others: the Markdown of the
-session stays, and only what the table names follows.
+session stays, and only what the table names follows. A `settings.read` that is
+not answered, or refused, turns off its own field and no other.
+
+### After the field was read again
+
+A commit or a bind that was not done can have taken effect all the same. The
+control reads the field once and looks up what holds (`rereadRowFor`). B is
+the version the draft is based on, n its sequence number; "the Markdown" is the
+one stored with the draft n, compared character by character. The first row that
+fits decides:
+
+| Row | The reading shows | What the control does |
+| --- | --- | --- |
+| `ownAdopted` | A current version above B with the Markdown, whoever stored it. | It is the valid version. No hint. |
+| `ownEarlier` | A current version above B with the Markdown of an earlier draft of this session whose commit or bind had no answer. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule. No hint. |
+| `foreignVersion` | Any other current version above B. | It takes the place of the formatting, with the hint `otherVersion`. The text stays the user's: when it differs, `applyOutsideChange` carries it into the version that was read, and the result goes on as a change of the user. |
+| `notAdopted` (commit) | The version B, current, and the draft n. | The same request once more, as a new one, for the draft n — only when the first one had no answer. After a code: `notStored`. |
+| `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change stores. |
+| `bound` (bind) | The draft n at the record, not committed. | The same. |
+| `notBound` (bind) | Another sequence number. | The bind once more, as for `notAdopted`. |
+| `oversize` | The column is too long. | As when the field is loaded so: `tooLong`, nothing is stored. |
+| `otherState` | Anything else, a withheld version too. | The Markdown stays, `notStored`; the next change stores. |
+
+Whatever the row, a version the reading names is what the next draft is based
+on, and the sequence number counts on. The control remembers the Markdown of
+every draft whose commit or bind had no answer, until a version above its base
+was seen or the form is loaded anew.
+
+Nothing is read after the second request. For the reading and for that request
+only "field off" and "page off" go on applying, and a row that comes back
+without a status is "page off" there too. Every other rejection, and no answer
+at all, leaves the Markdown with the hint `notStored`; never plain text.
+
+When the Markdown of the session cannot be read back at that moment, its text
+is not known and nothing can be carried over: it stays, with `notStored`, on
+top of the version that was read.
 
 ### Errors
 
@@ -247,5 +290,6 @@ fails, the limit of open requests, the form of an error and the field that
 carries it, `$select`, and the guards against changing and deleting rows.
 
 `tests/text/scenarios.test.ts` runs every scenario of the shared file that
-names the fake of the Web API, through the transport and through the
-controller, and fails when one is left out.
+names the fake of the Web API through the controller, and every one that is a
+single request through the transport as well. It fails when one is left out,
+and knows none of them by name.
