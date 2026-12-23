@@ -11,6 +11,7 @@ import {
     FIELD_NONE,
     FIELD_OVERSIZE,
     FIELD_STALE,
+    FIELD_WITHHELD,
     NOT_SENT,
     OTHER_USER,
     RECORD,
@@ -312,9 +313,10 @@ describe("a change no draft has stored, when the field is read again", () => {
         const field = await withUnstored(on);
         on.api.answer("field.read", FIELD_OVERSIZE);
 
-        await field.controller.opened(input({ columnText: EDITED_TEXT }));
+        const columnText = `${EDITED_TEXT} ${"x".repeat(LIMITS.markdownMaxLength)}`;
+        await field.controller.opened(input({ columnText }));
 
-        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, hints: [] });
+        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: columnText, hints: [] });
     });
 
     it("does not outlive the form: a field that is loaded anew shows what is stored", async () => {
@@ -491,6 +493,32 @@ describe("a stored draft the form has not saved the text of, when the field is r
         await field.controller.opened(input({ columnText: plainTextOf(own) }));
         expect(field.controller.snapshot.markdown).toBe(own);
         expect(hintKinds(field)).toEqual(["notStored"]);
+    });
+
+    it.each([
+        ["is the version by now", (markdown: string) => versionRead(markdown, { version: 6, draftSequence: 2 }), "formatted"],
+        ["is not handed over any more", () => FIELD_WITHHELD, "readOnly"],
+    ])("does not say of a change from outside that only this session has it, when its Markdown %s", async (_what, answer, state) => {
+        const on = bench();
+        const field = await withDraft(on);
+        const text = `${EDITED_TEXT} heute`;
+        on.api.answer("field.read", versionRead(STORED_MARKDOWN, { draftSequence: 1 }));
+        await field.controller.opened(input({ columnText: text }));
+        field.controller.leave();
+        await on.clock.settle();
+        const markdown = String(field.controller.snapshot.markdown);
+        expect(hintKinds(field)).toEqual(["outsideChange"]);
+
+        on.api
+            .answer("field.read", answer(markdown))
+            .fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 1000 }, 1, "field.read");
+        void field.controller.opened(input({ columnText: text }));
+        await on.clock.settle();
+        field.controller.change({ markdown: `${markdown} **neu**` });
+        await on.clock.advance(1000);
+
+        expect(field.controller.snapshot.state).toBe(state);
+        expect(hintKinds(field)).not.toContain("outsideChange");
     });
 
     it("is the version when the reading caught its commit up: nothing is outstanding any more", async () => {
