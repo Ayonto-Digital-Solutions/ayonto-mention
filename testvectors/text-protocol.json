@@ -2,6 +2,12 @@
   "contract": "ayonto_text",
   "schemaVersion": 1,
   "description": "Scenarios of the ayonto_text request protocol: a request, the state before it, and the row or the error that is expected. The tests of the plug-in and the tests of the control run this one file. The format is laid down in docs/v2-data-contract.de.md, section 6.13.",
+  "leftOut": [
+    {"item": "afterFailed settings.save", "reason": "The control does not send settings.save in M1. Its scenarios run at the organization service alone, and a request that stays unanswered is a scenario of the Web API fake."},
+    {"item": "code PROTOCOL_WRITE", "reason": "Raised on Update of a row, not when a request is created: no request ends with it. The tests of the guard cover it."},
+    {"item": "code PROTOCOL_DELETE", "reason": "Raised on Delete of a row, not when a request is created: no request ends with it. The tests of the guard cover it."},
+    {"item": "code PROTOCOL_RESTORE", "reason": "Raised on Restore of a row, not when a request is created: no request ends with it. The tests of the guard cover it."}
+  ],
   "scenarios": [
     {
       "id": "settings-read-enabled",
@@ -359,6 +365,48 @@
       ]
     },
     {
+      "id": "field-read-emptied-text",
+      "note": "The text was deleted outside. The plug-in replaces the version by the empty one, so that no copy of the deleted text stays: no Markdown, version 6, editor SYSTEM. The empty field state fits the empty text and is current.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T18:30:00Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 6, "rulesVersion": 1, "storedHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "actorUserId": "SYSTEM", "modifiedOn": "2026-12-22T19:30:00Z", "directory": [], "withheld": false, "draftSequence": 0}, "outputColumns": {"ayonto_markdown": null}, "reaction": null},
+      "after": [
+        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 6, "ayonto_markdown": null, "ayonto_plainhash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "ayonto_rulesversion": 1, "ayonto_actoruserid": "SYSTEM", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_stalesince": null}}
+      ]
+    },
+    {
+      "id": "field-read-binds-creators-draft",
+      "note": "Save and close on a new record: the creator saved the record, their control never sent draft.bind. There is no field state, and exactly one draft with a draftId of the creator fits the text and is from within 120 s of the creation: the read binds it and adopts it.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-12-22T19:29:30Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T19:29:30Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "draft", "key": "dn|22222222-2222-4222-8222-222222222222|account|bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_draftid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "ayonto_sourcefield": "description", "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:20Z", "ayonto_expireson": "2026-12-23T19:29:20Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 1, "rulesVersion": 1, "storedHash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "actorUserId": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T19:30:00Z", "directory": [], "withheld": false, "draftSequence": 0}, "outputColumns": {"ayonto_markdown": "**Hallo** Welt"}, "reaction": null},
+      "after": [
+        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 1, "ayonto_markdown": "**Hallo** Welt", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_stalesince": null}},
+        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|22222222-2222-4222-8222-222222222222", "genuine": null, "columns": null},
+        {"kind": "draft", "key": "dn|22222222-2222-4222-8222-222222222222|account|bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb|description", "genuine": null, "columns": null}
+      ]
+    },
+    {
       "id": "field-read-not-enabled",
       "note": "The column is switched off.",
       "runs": ["organizationService", "webApi"],
@@ -450,7 +498,29 @@
       },
       "expect": {"outcome": "done", "code": null, "result": {"matchesStored": false, "expiresOn": "2026-12-23T19:30:00Z", "sequence": 1}, "outputColumns": {}, "reaction": null},
       "after": [
+        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}},
         {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** neue Welt", "ayonto_data": {"directory": []}, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-23T19:30:00Z"}}
+      ]
+    },
+    {
+      "id": "draft-save-without-data",
+      "note": "The request names no ayonto_data. The plug-in stores the empty directory and counts its 16 characters.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"matchesStored": true, "expiresOn": "2026-12-23T19:30:00Z", "sequence": 1}, "outputColumns": {}, "reaction": null},
+      "after": [
+        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}},
+        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-23T19:30:00Z"}}
       ]
     },
     {
@@ -518,7 +588,7 @@
       },
       "expect": {"outcome": "done", "code": null, "result": {"matchesStored": true, "expiresOn": "2026-12-23T19:30:00Z", "sequence": 1}, "outputColumns": {}, "reaction": null},
       "after": [
-        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_size": 564}},
+        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_size": 564, "ayonto_savedon": "2026-12-22T19:30:00Z"}},
         {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-23T19:30:00Z"}}
       ]
     },
@@ -538,7 +608,7 @@
       },
       "expect": {"outcome": "done", "code": null, "result": {"matchesStored": false, "expiresOn": "2026-12-23T19:30:00Z", "sequence": 1}, "outputColumns": {}, "reaction": null},
       "after": [
-        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_size": 64}},
+        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}},
         {"kind": "draft", "key": "dn|11111111-1111-4111-8111-111111111111|account|bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_draftid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-23T19:30:00Z"}}
       ]
     },
@@ -714,7 +784,7 @@
     },
     {
       "id": "draft-save-limit-daily-bytes",
-      "note": "The daily amount is used up; anything that grows is refused until the day changes (UTC).",
+      "note": "The daily amount is used up; anything that grows is refused until the day changes (UTC). The one rejection that has written: the usage row is written to lock it before the amount is read, so its ayonto_savedon is the time of this request. Amount and expiry stay, and no draft is created.",
       "runs": ["organizationService", "webApi"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
@@ -730,7 +800,7 @@
       },
       "expect": {"outcome": "rejected", "code": "LIMIT_DAILY_BYTES", "result": {}, "outputColumns": {}, "reaction": "later"},
       "after": [
-        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_size": 67108864}}
+        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_size": 67108864, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}}
       ]
     },
     {
@@ -1094,7 +1164,7 @@
       },
       "expect": {"outcome": "done", "code": null, "result": {"bound": true, "committed": false, "version": 0, "images": 0}, "outputColumns": {}, "reaction": null},
       "after": [
-        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:20Z", "ayonto_expireson": "2026-12-23T19:29:20Z", "ayonto_markdown": "**Hallo** Welt", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}},
+        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:20Z", "ayonto_expireson": "2026-12-23T19:29:20Z", "ayonto_markdown": "**Hallo** Welt", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_draftid": null}},
         {"kind": "draft", "key": "dn|11111111-1111-4111-8111-111111111111|account|bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb|description", "genuine": null, "columns": null},
         {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": null, "columns": null}
       ]
@@ -1188,7 +1258,7 @@
     {
       "id": "settings-save-enable",
       "note": "Taking a column in. What the request leaves out is stored with its default.",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true}}},
@@ -1205,7 +1275,7 @@
     {
       "id": "settings-save-change",
       "note": "The complete settings replace the stored ones: the template of the old row is gone, because the request does not name it.",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": true, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3}},
@@ -1224,7 +1294,7 @@
     {
       "id": "settings-save-disable-protected-column",
       "note": "Switching off always works, also for a column that is no longer supported.",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": false}}},
@@ -1261,7 +1331,7 @@
     },
     {
       "id": "settings-save-admin-required",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true}}},
@@ -1270,7 +1340,7 @@
         "hostRecord": null,
         "rows": []
       },
-      "expect": {"outcome": "rejected", "code": "ADMIN_REQUIRED", "result": {}, "outputColumns": {}, "reaction": "keepAndHint"},
+      "expect": {"outcome": "rejected", "code": "ADMIN_REQUIRED", "result": {}, "outputColumns": {}, "reaction": null},
       "after": [
         {"kind": "settings", "key": "s|account|description", "genuine": null, "columns": null}
       ]
@@ -1278,7 +1348,7 @@
     {
       "id": "settings-save-not-supported",
       "note": "A column with column security cannot be taken in.",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true}}},
@@ -1287,12 +1357,12 @@
         "hostRecord": null,
         "rows": []
       },
-      "expect": {"outcome": "rejected", "code": "COLUMN_NOT_SUPPORTED", "result": {}, "outputColumns": {}, "reaction": "fieldOff"}
+      "expect": {"outcome": "rejected", "code": "COLUMN_NOT_SUPPORTED", "result": {}, "outputColumns": {}, "reaction": null}
     },
     {
       "id": "settings-save-invalid-value",
       "note": "graceSeconds is at most 60.",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"graceSeconds": 61}}}},
@@ -1301,12 +1371,12 @@
         "hostRecord": null,
         "rows": []
       },
-      "expect": {"outcome": "rejected", "code": "SETTINGS_INVALID", "result": {}, "outputColumns": {}, "reaction": "keepAndHint"}
+      "expect": {"outcome": "rejected", "code": "SETTINGS_INVALID", "result": {}, "outputColumns": {}, "reaction": null}
     },
     {
       "id": "settings-save-unknown-field",
       "note": "A field the settings do not know.",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "colour": "red"}}},
@@ -1315,12 +1385,12 @@
         "hostRecord": null,
         "rows": []
       },
-      "expect": {"outcome": "rejected", "code": "SETTINGS_INVALID", "result": {}, "outputColumns": {}, "reaction": "keepAndHint"}
+      "expect": {"outcome": "rejected", "code": "SETTINGS_INVALID", "result": {}, "outputColumns": {}, "reaction": null}
     },
     {
       "id": "settings-save-version-conflict",
       "note": "Somebody else has saved since the settings were read.",
-      "runs": ["organizationService", "webApi"],
+      "runs": ["organizationService"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
       "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": true, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 2}},
@@ -1331,7 +1401,7 @@
           {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}}
         ]
       },
-      "expect": {"outcome": "rejected", "code": "VERSION_CONFLICT", "result": {}, "outputColumns": {}, "reaction": "rereadOnce"},
+      "expect": {"outcome": "rejected", "code": "VERSION_CONFLICT", "result": {}, "outputColumns": {}, "reaction": null},
       "after": [
         {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_version": 3}}
       ]
@@ -1360,7 +1430,7 @@
       "after": [
         {"kind": "maintenance", "key": "x|cleanup", "genuine": true, "columns": {"ayonto_data": {"runStartedOn": "2026-12-22T19:30:00Z", "runOpen": false, "cursors": {}, "lastCallOn": "2026-12-22T19:30:00Z", "lastFinishedOn": "2026-12-22T19:30:00Z"}, "ayonto_savedon": "2026-12-22T19:30:00Z"}},
         {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261219", "genuine": null, "columns": null},
-        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 6, "ayonto_markdown": null, "ayonto_plainhash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_stalesince": null}},
+        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 6, "ayonto_markdown": null, "ayonto_plainhash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "ayonto_rulesversion": 1, "ayonto_actoruserid": "SYSTEM", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_stalesince": null}},
         {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|22222222-2222-4222-8222-222222222222", "genuine": null, "columns": null},
         {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_sequence": 4}},
         {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000001", "genuine": null, "columns": null},
@@ -1369,7 +1439,7 @@
     },
     {
       "id": "cleanup-run-skipped",
-      "note": "The last run began less than 60 minutes ago. The call writes nothing, not even the lock.",
+      "note": "The last run began less than 60 minutes ago (rule a). The call writes nothing, not even the lock.",
       "runs": ["organizationService", "webApi"],
       "now": "2026-12-22T19:30:00Z",
       "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
@@ -1456,6 +1526,54 @@
       "after": [
         {"kind": "maintenance", "key": "x|cleanup", "genuine": true, "columns": {"ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_data": {"runStartedOn": "2026-12-22T19:30:00Z", "runOpen": true, "cursors": {"request": "r|00000000-0000-4000-8000-000000000050"}, "lastCallOn": "2026-12-22T19:30:00Z", "lastFinishedOn": null}}},
         {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000001", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000002", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000003", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000004", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000005", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000006", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000007", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000008", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000009", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000010", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000011", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000012", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000013", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000014", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000015", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000016", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000017", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000018", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000019", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000020", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000021", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000022", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000023", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000024", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000025", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000026", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000027", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000028", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000029", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000030", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000031", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000032", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000033", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000034", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000035", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000036", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000037", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000038", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000039", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000040", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000041", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000042", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000043", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000044", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000045", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000046", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000047", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000048", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000049", "genuine": null, "columns": null},
         {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000050", "genuine": null, "columns": null},
         {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000051", "genuine": true, "columns": {"ayonto_expireson": "2026-12-22T19:29:00Z"}}
       ]
@@ -1482,6 +1600,27 @@
       ]
     },
     {
+      "id": "cleanup-run-skipped-recent-call",
+      "note": "The same open run, but the last call that worked began less than 10 s ago (rule b): another form is at it. The call writes nothing.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "cleanup.run", "columns": {}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "maintenance", "key": "x|cleanup", "genuine": true, "columns": {"ayonto_data": {"runStartedOn": "2026-12-22T19:29:00Z", "runOpen": true, "cursors": {"request": "r|00000000-0000-4000-8000-000000000050"}, "lastCallOn": "2026-12-22T19:29:55Z", "lastFinishedOn": null}, "ayonto_savedon": "2026-12-22T19:29:55Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000051", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:29:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "skipped", "deleted": 0, "emptied": 0}, "outputColumns": {}, "reaction": null},
+      "after": [
+        {"kind": "maintenance", "key": "x|cleanup", "genuine": true, "columns": {"ayonto_data": {"runStartedOn": "2026-12-22T19:29:00Z", "runOpen": true, "cursors": {"request": "r|00000000-0000-4000-8000-000000000050"}, "lastCallOn": "2026-12-22T19:29:55Z", "lastFinishedOn": null}, "ayonto_savedon": "2026-12-22T19:29:55Z"}},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000051", "genuine": true, "columns": {"ayonto_expireson": "2026-12-22T19:29:00Z"}}
+      ]
+    },
+    {
       "id": "cleanup-run-protected-column",
       "note": "The column got column security: its version is emptied at once, without the seven days.",
       "runs": ["organizationService", "webApi"],
@@ -1498,7 +1637,57 @@
       },
       "expect": {"outcome": "done", "code": null, "result": {"state": "finished", "deleted": 0, "emptied": 1}, "outputColumns": {}, "reaction": null},
       "after": [
-        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 6, "ayonto_markdown": null, "ayonto_plainhash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_stalesince": null}}
+        {"kind": "maintenance", "key": "x|cleanup", "genuine": true, "columns": {"ayonto_data": {"runStartedOn": "2026-12-22T19:30:00Z", "runOpen": false, "cursors": {}, "lastCallOn": "2026-12-22T19:30:00Z", "lastFinishedOn": "2026-12-22T19:30:00Z"}, "ayonto_savedon": "2026-12-22T19:30:00Z"}},
+        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 6, "ayonto_markdown": null, "ayonto_plainhash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "ayonto_rulesversion": 1, "ayonto_actoruserid": "SYSTEM", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_stalesince": null}}
+      ]
+    },
+    {
+      "id": "cleanup-run-request-without-expiry",
+      "note": "Two request rows without status and expiry: they were created while no plug-in was active. The one that is older than 10 minutes is dead; the other may still be a request the platform is about to work on.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "cleanup.run", "columns": {}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000001", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "createdon": "2026-12-22T19:19:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000002", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "createdon": "2026-12-22T19:25:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "finished", "deleted": 1, "emptied": 0}, "outputColumns": {}, "reaction": null},
+      "after": [
+        {"kind": "maintenance", "key": "x|cleanup", "genuine": true, "columns": {"ayonto_data": {"runStartedOn": "2026-12-22T19:30:00Z", "runOpen": false, "cursors": {}, "lastCallOn": "2026-12-22T19:30:00Z", "lastFinishedOn": "2026-12-22T19:30:00Z"}, "ayonto_savedon": "2026-12-22T19:30:00Z"}},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000001", "genuine": null, "columns": null},
+        {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000002", "genuine": true, "columns": {"ayonto_requestkind": 141440002}}
+      ]
+    },
+    {
+      "id": "cleanup-run-planted-rows",
+      "note": "Planted rows under the keys of a usage row, a field state and a draft, none of them expired: each is deleted, the field state too, not emptied. A genuine row that is alive stays.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "cleanup.run", "columns": {}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": false, "columns": {"ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 900, "ayonto_savedon": "2026-12-22T18:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": false, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": false, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "usage", "key": "u|22222222-2222-4222-8222-222222222222|20261222", "genuine": true, "columns": {"ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_size": 100, "ayonto_savedon": "2026-12-22T18:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "finished", "deleted": 3, "emptied": 0}, "outputColumns": {}, "reaction": null},
+      "after": [
+        {"kind": "maintenance", "key": "x|cleanup", "genuine": true, "columns": {"ayonto_data": {"runStartedOn": "2026-12-22T19:30:00Z", "runOpen": false, "cursors": {}, "lastCallOn": "2026-12-22T19:30:00Z", "lastFinishedOn": "2026-12-22T19:30:00Z"}, "ayonto_savedon": "2026-12-22T19:30:00Z"}},
+        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": null, "columns": null},
+        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": null, "columns": null},
+        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": null, "columns": null},
+        {"kind": "usage", "key": "u|22222222-2222-4222-8222-222222222222|20261222", "genuine": true, "columns": {"ayonto_size": 100}}
       ]
     },
     {
@@ -1603,15 +1792,334 @@
           {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** neue Welt", "ayonto_version": 5}}
         ]
       },
-      "expect": {"outcome": "exception", "code": "PROTOCOL_FIELDS", "result": null, "outputColumns": {}, "reaction": "keepAndHint"},
-      "after": [
-        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 5}},
-        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_sequence": 2}}
-      ]
+      "expect": {"outcome": "exception", "code": "PROTOCOL_FIELDS", "result": null, "outputColumns": {}, "reaction": "keepAndHint"}
+    },
+    {
+      "id": "exception-required-column-missing",
+      "note": "field.read without a record id. For the first read of a field a code no class names means plain text, as every other failure of it.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "PROTOCOL_FIELDS", "result": null, "outputColumns": {}, "reaction": "plainTextUntilReload"}
+    },
+    {
+      "id": "settings-read-limit-requests",
+      "note": "settings.read is the first request of a field: whatever refuses it, the field is off until the form is loaded again. Other fields are not touched.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "settings.read", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000001", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000002", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000003", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000004", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000005", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000006", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000007", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000008", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000009", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000010", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000011", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000012", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000013", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000014", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000015", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000016", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000017", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000018", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000019", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000020", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000021", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000022", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000023", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000024", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000025", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000026", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000027", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000028", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000029", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000030", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000031", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000032", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000033", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000034", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000035", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000036", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000037", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000038", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000039", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000040", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000041", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000042", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000043", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000044", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000045", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000046", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000047", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000048", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000049", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000050", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "LIMIT_REQUESTS", "result": null, "outputColumns": {}, "reaction": "fieldOff"}
+    },
+    {
+      "id": "field-read-limit-requests",
+      "note": "The first read of a field has no state to keep and nothing to send later: plain text until the form is loaded again.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000001", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000002", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000003", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000004", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000005", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000006", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000007", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000008", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000009", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000010", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000011", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000012", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000013", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000014", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000015", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000016", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000017", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000018", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000019", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000020", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000021", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000022", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000023", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000024", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000025", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000026", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000027", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000028", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000029", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000030", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000031", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000032", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000033", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000034", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000035", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000036", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000037", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000038", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000039", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000040", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000041", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000042", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000043", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000044", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000045", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000046", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000047", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000048", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000049", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000050", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "LIMIT_REQUESTS", "result": null, "outputColumns": {}, "reaction": "plainTextUntilReload"}
+    },
+    {
+      "id": "exception-key-index-inactive",
+      "note": "The index of the alternate key is not active: nothing is accepted. A fixed state of the environment, so the page is off.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "fault": "keyIndexInactive",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "settings.read", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "KEY_INDEX_INACTIVE", "result": null, "outputColumns": {}, "reaction": "pageOff"}
+    },
+    {
+      "id": "exception-protocol-caller",
+      "note": "The row is created on behalf of another user. For settings.read every code but those of the page and the one retry turns the field off.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "fault": "otherInitiatingUser",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "settings.read", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "PROTOCOL_CALLER", "result": null, "outputColumns": {}, "reaction": "fieldOff"}
+    },
+    {
+      "id": "exception-protocol-version",
+      "note": "A control of a later schema version meets this plug-in. A new attempt changes nothing: the page is off, whatever the request kind.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}, "ayonto_schemaversion": 2}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "PROTOCOL_VERSION", "result": null, "outputColumns": {}, "reaction": "pageOff"}
+    },
+    {
+      "id": "exception-later-version-unknown-kind",
+      "note": "A later control sends a request kind this plug-in does not know. The version is looked at before the kind: the page is off, and no hint about an unknown request.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}, "ayonto_schemaversion": 2, "ayonto_requestkind": 141440012}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "PROTOCOL_VERSION", "result": null, "outputColumns": {}, "reaction": "pageOff"}
+    },
+    {
+      "id": "exception-protocol-kind",
+      "note": "A client tries to create a draft row itself. Only requests may be created.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}, "ayonto_kind": 141440003}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "PROTOCOL_KIND", "result": null, "outputColumns": {}, "reaction": "keepAndHint"}
+    },
+    {
+      "id": "exception-unknown-request-kind",
+      "note": "A request kind the plug-in does not know, with a column draft.save does not take. The kind is looked at before the columns are.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}, "ayonto_requestkind": 141440012, "ayonto_recipientuserid": "22222222-2222-4222-8222-222222222222"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "PROTOCOL_KIND", "result": null, "outputColumns": {}, "reaction": "keepAndHint"}
+    },
+    {
+      "id": "exception-protocol-owner",
+      "note": "The request row is meant for another owner than the caller.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ownerid": "22222222-2222-4222-8222-222222222222"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "PROTOCOL_OWNER", "result": null, "outputColumns": {}, "reaction": "plainTextUntilReload"}
+    },
+    {
+      "id": "exception-internal",
+      "note": "A service call fails while the request is worked on: everything is rolled back, and the control sends the request once more.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "fault": "serviceCallFails",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "INTERNAL", "result": null, "outputColumns": {}, "reaction": "retryOnce"}
+    },
+    {
+      "id": "exception-concurrent-update",
+      "note": "Another request changed the field state between reading and writing. Nothing is adopted, and the control sends the request once more.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "fault": "rowChangedSinceRead",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.commit", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_version": 5, "ayonto_sequence": 2}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:57Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** neue Welt", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "CONCURRENT_UPDATE", "result": null, "outputColumns": {}, "reaction": "retryOnce"}
+    },
+    {
+      "id": "cleanup-run-internal",
+      "note": "The clean-up is never sent again, whatever the code. State and cursor stay as they were.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "fault": "serviceCallFails",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "cleanup.run", "columns": {}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": [
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|22222222-2222-4222-8222-222222222222", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-21T13:30:00Z", "ayonto_expireson": "2026-12-22T13:30:00Z", "ayonto_markdown": "**Hallo** Welt", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "INTERNAL", "result": null, "outputColumns": {}, "reaction": "nothing"}
     },
     {
       "id": "transport-answer-lost",
-      "note": "The answer to createRecord is lost. The second create fails without a code of the plug-in, the control reads once and finds the row done.",
+      "note": "The answer to createRecord is lost. The one read right after the transport error finds the row done, and there is no second create.",
       "runs": ["webApi"],
       "now": "2026-12-22T19:30:00Z",
       "transport": "answerLost",
@@ -1628,6 +2136,68 @@
       "expect": {"outcome": "done", "code": null, "result": {"matchesStored": true, "expiresOn": "2026-12-23T19:30:00Z", "sequence": 1}, "outputColumns": {}, "reaction": null}
     },
     {
+      "id": "stored-on-load-draft-save",
+      "note": "Follows field-read-stale: the control carried the change from outside into the Markdown, the result has the hash of the column, and it stores it without the user having changed anything (contract 6.8, what is stored on load).",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** neue Welt", "ayonto_data": {"directory": []}}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T18:30:00Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt", "ayonto_stalesince": "2026-12-22T19:30:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"matchesStored": true, "expiresOn": "2026-12-23T19:30:00Z", "sequence": 1}, "outputColumns": {}, "reaction": null},
+      "after": [
+        {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}},
+        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** neue Welt", "ayonto_data": {"directory": []}, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-23T19:30:00Z"}}
+      ]
+    },
+    {
+      "id": "stored-on-load-draft-commit",
+      "note": "Follows stored-on-load-draft-save. The field state does not fit the text, so the version counts as current, and the caller may write: the draft becomes version 6.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.commit", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_version": 5, "ayonto_sequence": 1}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T18:30:00Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt", "ayonto_stalesince": "2026-12-22T19:30:00Z"}},
+          {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-23T19:30:00Z", "ayonto_markdown": "**Hallo** neue Welt", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"version": 6}, "outputColumns": {}, "reaction": null},
+      "after": [
+        {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_version": 6, "ayonto_markdown": "**Hallo** neue Welt", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_rulesversion": 1, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_stalesince": null}},
+        {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": null, "columns": null}
+      ]
+    },
+    {
+      "id": "stored-on-load-read-current",
+      "note": "Follows stored-on-load-draft-commit. Everybody who reads the field gets the formatted version again.",
+      "runs": ["organizationService", "webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T18:30:00Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_version": 6, "ayonto_rulesversion": 1, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_markdown": "**Hallo** neue Welt"}},
+          {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": true, "columns": {"ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:30:00Z", "ayonto_expireson": "2026-12-24T00:00:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 6, "rulesVersion": 1, "storedHash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "actorUserId": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:30:00Z", "directory": [], "withheld": false, "draftSequence": 0}, "outputColumns": {"ayonto_markdown": "**Hallo** neue Welt"}, "reaction": null}
+    },
+    {
       "id": "transport-unanswered-settings-read",
       "note": "No answer within 30 s. What the request did on the server is unknown.",
       "runs": ["webApi"],
@@ -1640,7 +2210,7 @@
         "hostRecord": null,
         "rows": []
       },
-      "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "pageOff"}
+      "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "fieldOff"}
     },
     {
       "id": "transport-unanswered-field-read",
@@ -1703,21 +2273,6 @@
       "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "rereadOnce"}
     },
     {
-      "id": "transport-unanswered-settings-save",
-      "note": "No answer within 30 s. What the request did on the server is unknown.",
-      "runs": ["webApi"],
-      "now": "2026-12-22T19:30:00Z",
-      "transport": "unanswered",
-      "caller": {"userId": "33333333-3333-4333-8333-333333333333", "admin": true, "hostRead": false, "hostWrite": false, "hostCreate": false},
-      "request": {"kind": "settings.save", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true}}},
-      "before": {
-        "columnSupported": true,
-        "hostRecord": null,
-        "rows": []
-      },
-      "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "rereadSettingsOnce"}
-    },
-    {
       "id": "transport-unanswered-cleanup-run",
       "note": "No answer within 30 s. What the request did on the server is unknown.",
       "runs": ["webApi"],
@@ -1731,6 +2286,45 @@
         "rows": []
       },
       "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "nothing"}
+    },
+    {
+      "id": "transport-retry-fails-draft-save",
+      "note": "The one retry after INTERNAL ends with INTERNAL too. The request has failed; there is no third attempt.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "transport": "retryFails",
+      "fault": "serviceCallFails",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.save", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 1, "ayonto_rulesversion": 1, "ayonto_version": 5, "ayonto_markdown": "**Hallo** *Welt*", "ayonto_data": {"directory": []}}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "keepAndSendWithNextChange"}
+    },
+    {
+      "id": "transport-retry-fails-draft-commit",
+      "note": "The one retry after CONCURRENT_UPDATE ends the same way. The request has failed, and the control reads the field once.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "transport": "retryFails",
+      "fault": "rowChangedSinceRead",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "draft.commit", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_version": 5, "ayonto_sequence": 2}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:57Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 70, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** neue Welt", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "rereadOnce"}
     },
     {
       "id": "transport-plugin-inactive",
@@ -1761,6 +2355,369 @@
         "rows": []
       },
       "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "pageOff"}
+    },
+    {
+      "id": "page-off-other-field-sends-nothing",
+      "note": "The page is off: a second field of the same page does not even ask for its settings.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "follows": "exception-key-index-inactive",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "settings.read", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "name"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": []
+      },
+      "expect": {"outcome": "notSent", "code": null, "result": null, "outputColumns": {}, "reaction": "pageOff"}
+    },
+    {
+      "id": "page-off-no-cleanup",
+      "note": "The page is off: the clean-up is not sent either.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "follows": "exception-protocol-version",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "cleanup.run", "columns": {}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": []
+      },
+      "expect": {"outcome": "notSent", "code": null, "result": null, "outputColumns": {}, "reaction": "pageOff"}
+    },
+    {
+      "id": "page-off-after-plugin-inactive",
+      "note": "The plug-in is not active: nothing is sent until the page is loaded again.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "follows": "transport-plugin-inactive",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": []
+      },
+      "expect": {"outcome": "notSent", "code": null, "result": null, "outputColumns": {}, "reaction": "pageOff"}
+    },
+    {
+      "id": "field-off-same-field-sends-nothing",
+      "note": "settings.read stayed unanswered, so this field is off: it shows the plain text and sends nothing until the form is loaded again.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "follows": "transport-unanswered-settings-read",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": []
+      },
+      "expect": {"outcome": "notSent", "code": null, "result": null, "outputColumns": {}, "reaction": "fieldOff"}
+    },
+    {
+      "id": "field-off-other-field-still-sends",
+      "note": "Only the one field is off. Another field of the same form asks for its settings as usual; here its column is not taken in.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "follows": "transport-unanswered-settings-read",
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": false, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "settings.read", "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "name"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": []
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"enabled": false, "version": 0, "mentions": {"enabled": false, "graceSeconds": 5, "maxRecipientsPerField": 20}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": [], "limits": {"markdownMaxLength": 10000, "draftDataMaxLength": 65536, "directoryMaxEntries": 200, "imageMaxBytes": 737280}, "cleanup": {"lastRunOn": null, "due": true}, "admin": false}, "outputColumns": {}, "reaction": null}
+    },
+    {
+      "id": "reread-commit-not-adopted",
+      "note": "Formatting only, and draft.commit failed without effect: the field state still has version 5, and the own draft number 2 is there. A read adopts nothing while the field state fits the text. The control keeps its Markdown and sends draft.commit once more.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** *Welt*", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 5, "rulesVersion": 1, "storedHash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "actorUserId": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:30:00Z", "directory": [], "withheld": false, "draftSequence": 2}, "outputColumns": {"ayonto_markdown": "**Hallo** Welt"}, "reaction": null, "afterReread": "notAdopted"}
+    },
+    {
+      "id": "reread-commit-own-adopted",
+      "note": "The same, but draft.commit had worked and only its answer was lost: version 6 is the caller's and holds the Markdown of the session.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 6, "ayonto_rulesversion": 1, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:29:58Z", "ayonto_markdown": "**Hallo** *Welt*"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 6, "rulesVersion": 1, "storedHash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "actorUserId": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:58Z", "directory": [], "withheld": false, "draftSequence": 0}, "outputColumns": {"ayonto_markdown": "**Hallo** *Welt*"}, "reaction": null, "afterReread": "ownAdopted"}
+    },
+    {
+      "id": "reread-commit-foreign-version",
+      "note": "Somebody else formatted the same text first. The read version counts: the control shows it and says that the own formatting of this session was not taken over. Nothing is merged in M1.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 6, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:29:40Z", "ayonto_markdown": "**Hallo** *Welt*, ~~alt~~ und `neu`"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** *Welt*", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 6, "rulesVersion": 1, "storedHash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "actorUserId": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T19:29:40Z", "directory": [], "withheld": false, "draftSequence": 2}, "outputColumns": {"ayonto_markdown": "**Hallo** *Welt*, ~~alt~~ und `neu`"}, "reaction": null, "afterReread": "foreignVersion"}
+    },
+    {
+      "id": "reread-commit-no-own-draft",
+      "note": "Version 5 still, and the own draft is gone. Nothing to send again: the Markdown stays, and the next change saves a draft.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 5, "rulesVersion": 1, "storedHash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "actorUserId": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:30:00Z", "directory": [], "withheld": false, "draftSequence": 0}, "outputColumns": {"ayonto_markdown": "**Hallo** Welt"}, "reaction": null, "afterReread": "noOwnDraft"}
+    },
+    {
+      "id": "reread-commit-other-state",
+      "note": "The text was changed outside in the meantime: the state is stale, not current. The Markdown of the session stays.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T18:30:00Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** *Welt*", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "stale", "version": 5, "rulesVersion": 1, "storedHash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "actorUserId": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:30:00Z", "directory": [], "withheld": false, "draftSequence": 2}, "outputColumns": {"ayonto_markdown": "**Hallo** Welt"}, "reaction": null, "afterReread": "otherState"}
+    },
+    {
+      "id": "reread-bind-own-adopted",
+      "note": "draft.bind had worked: version 1 is the caller's and holds the Markdown of the session.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.bind", "baseVersion": 0, "sequence": 2, "markdown": "**Hallo** Welt"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "11111111-1111-4111-8111-111111111111", "createdOn": "2026-12-22T19:29:30Z", "modifiedBy": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:30Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 1, "ayonto_rulesversion": 1, "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:29:58Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 1, "rulesVersion": 1, "storedHash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "actorUserId": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:58Z", "directory": [], "withheld": false, "draftSequence": 0}, "outputColumns": {"ayonto_markdown": "**Hallo** Welt"}, "reaction": null, "afterReread": "ownAdopted"}
+    },
+    {
+      "id": "reread-bind-foreign-version",
+      "note": "Somebody else has formatted the new record first. The read version counts.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.bind", "baseVersion": 0, "sequence": 2, "markdown": "**Hallo** Welt"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "11111111-1111-4111-8111-111111111111", "createdOn": "2026-12-22T19:29:30Z", "modifiedBy": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:30Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 1, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-22T19:29:58Z", "ayonto_markdown": "**Hallo** *Welt*"}},
+          {"kind": "draft", "key": "dn|11111111-1111-4111-8111-111111111111|account|bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_draftid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:20Z", "ayonto_expireson": "2026-12-23T19:29:20Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "current", "version": 1, "rulesVersion": 1, "storedHash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "actorUserId": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-22T19:29:58Z", "directory": [], "withheld": false, "draftSequence": 0}, "outputColumns": {"ayonto_markdown": "**Hallo** *Welt*"}, "reaction": null, "afterReread": "foreignVersion"}
+    },
+    {
+      "id": "reread-bind-bound",
+      "note": "draftSequence is the number of the caller's draft to this record: the draft is bound, but was not adopted. The Markdown stays, and the next change saves a draft.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.bind", "baseVersion": 0, "sequence": 2, "markdown": "**Hallo** Welt"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "11111111-1111-4111-8111-111111111111", "createdOn": "2026-12-22T19:29:30Z", "modifiedBy": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:30Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:20Z", "ayonto_expireson": "2026-12-23T19:29:20Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "none", "version": 0, "storedHash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "draftSequence": 2}, "outputColumns": {}, "reaction": null, "afterReread": "bound"}
+    },
+    {
+      "id": "reread-bind-not-bound",
+      "note": "No draft of the caller to this record: draft.bind did not work, the draft still runs under its draftId. The control sends draft.bind once more.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.bind", "baseVersion": 0, "sequence": 2, "markdown": "**Hallo** Welt"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo neue Welt", "createdBy": "11111111-1111-4111-8111-111111111111", "createdOn": "2026-12-22T19:29:30Z", "modifiedBy": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:30Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "draft", "key": "dn|11111111-1111-4111-8111-111111111111|account|bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_draftid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:20Z", "ayonto_expireson": "2026-12-23T19:29:20Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "none", "version": 0, "storedHash": "edc796206c68f6d87fa1c925148a7d0aff10ddae5ded8b2ac3fe54c796ed213c", "draftSequence": 0}, "outputColumns": {}, "reaction": null, "afterReread": "notBound"}
+    },
+    {
+      "id": "reread-bind-other-state",
+      "note": "A result without draftSequence says nothing about the draft. The Markdown of the session stays.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.bind", "baseVersion": 0, "sequence": 2, "markdown": "**Hallo** Welt"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": false, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "createdBy": "11111111-1111-4111-8111-111111111111", "createdOn": "2026-12-22T19:29:30Z", "modifiedBy": "11111111-1111-4111-8111-111111111111", "modifiedOn": "2026-12-22T19:29:30Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "draft", "key": "dn|11111111-1111-4111-8111-111111111111|account|bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_draftid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 60, "ayonto_savedon": "2026-12-22T19:29:20Z", "ayonto_expireson": "2026-12-23T19:29:20Z", "ayonto_markdown": "**Hallo** Welt"}}
+        ]
+      },
+      "expect": {"outcome": "done", "code": null, "result": {"state": "oversize"}, "outputColumns": {}, "reaction": null, "afterReread": "otherState"}
+    },
+    {
+      "id": "reread-unanswered",
+      "note": "The reread fails too. The control keeps the Markdown of the session and shows a hint; it does not fall back to plain text, as it would after a failed first read.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "transport": "unanswered",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": null,
+        "rows": []
+      },
+      "expect": {"outcome": "failed", "code": null, "result": null, "outputColumns": {}, "reaction": "keepAndHint", "afterReread": null}
+    },
+    {
+      "id": "reread-limit-requests",
+      "note": "The reread is refused. At the first read this code means plain text; here the Markdown of the session stays.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": true, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** *Welt*", "ayonto_version": 5}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000001", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000002", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000003", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000004", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000005", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000006", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000007", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000008", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000009", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000010", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000011", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000012", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000013", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000014", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000015", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000016", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000017", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000018", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000019", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000020", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000021", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000022", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000023", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000024", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000025", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000026", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000027", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000028", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000029", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000030", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000031", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000032", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000033", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000034", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000035", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000036", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000037", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000038", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000039", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000040", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000041", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000042", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000043", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000044", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000045", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000046", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000047", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000048", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000049", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}},
+          {"kind": "request", "key": "r|00000000-0000-4000-8000-000000000050", "genuine": true, "columns": {"ayonto_requestkind": 141440002, "ayonto_requeststatus": 141440002, "ayonto_expireson": "2026-12-22T19:35:00Z"}}
+        ]
+      },
+      "expect": {"outcome": "exception", "code": "LIMIT_REQUESTS", "result": null, "outputColumns": {}, "reaction": "keepAndHint", "afterReread": null}
+    },
+    {
+      "id": "reread-column-switched-off",
+      "note": "The column was switched off in the meantime. Field off applies after a reread as well.",
+      "runs": ["webApi"],
+      "now": "2026-12-22T19:30:00Z",
+      "session": {"after": "draft.commit", "baseVersion": 5, "sequence": 2, "markdown": "**Hallo** *Welt*"},
+      "caller": {"userId": "11111111-1111-4111-8111-111111111111", "admin": false, "hostRead": true, "hostWrite": true, "hostCreate": false},
+      "request": {"kind": "field.read", "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description"}},
+      "before": {
+        "columnSupported": true,
+        "hostRecord": {"plainText": "Hallo Welt", "createdBy": "22222222-2222-4222-8222-222222222222", "createdOn": "2026-11-22T19:30:00Z", "modifiedBy": "22222222-2222-4222-8222-222222222222", "modifiedOn": "2026-12-19T19:29:55Z"},
+        "rows": [
+          {"kind": "settings", "key": "s|account|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_sourcefield": "description", "ayonto_data": {"enabled": false, "mentions": {"enabled": false, "graceSeconds": 5, "appId": "", "inApp": {"enabled": true, "title": "", "body": "", "expiryDays": 14}, "email": {"enabled": false, "subject": "", "body": "", "linkText": ""}, "teams": {"enabled": false, "title": "", "body": "", "linkText": ""}, "share": {"enabled": false}, "maxPerInitiatorPerHour": 30, "cooldownMinutes": 60, "maxRecipientsPerField": 20, "retentionDays": 0}, "images": {"enabled": false, "maxBytes": 737280, "maxPerField": 20, "allowedHosts": []}, "templates": []}, "ayonto_version": 3, "ayonto_actoruserid": "33333333-3333-4333-8333-333333333333", "ayonto_savedon": "2026-12-02T19:30:00Z", "createdon": "2026-12-01T19:30:00Z"}},
+          {"kind": "fieldstate", "key": "f|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_version": 5, "ayonto_rulesversion": 1, "ayonto_actoruserid": "22222222-2222-4222-8222-222222222222", "ayonto_data": {"directory": []}, "ayonto_savedon": "2026-12-19T19:30:00Z", "ayonto_markdown": "**Hallo** Welt"}},
+          {"kind": "draft", "key": "d|account|aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|description|11111111-1111-4111-8111-111111111111", "genuine": true, "columns": {"ayonto_recordtable": "account", "ayonto_recordid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ayonto_sourcefield": "description", "ayonto_actoruserid": "11111111-1111-4111-8111-111111111111", "ayonto_plainhash": "2d2da19605a34e037dbe82173f98a992a530a5fdd53dad882f570d4ba204ef30", "ayonto_sequence": 2, "ayonto_rulesversion": 1, "ayonto_data": {"directory": []}, "ayonto_size": 64, "ayonto_savedon": "2026-12-22T19:29:55Z", "ayonto_expireson": "2026-12-23T19:29:55Z", "ayonto_markdown": "**Hallo** *Welt*", "ayonto_version": 5}}
+        ]
+      },
+      "expect": {"outcome": "rejected", "code": "COLUMN_NOT_ENABLED", "result": {}, "outputColumns": {}, "reaction": "fieldOff", "afterReread": null}
     }
   ]
 }

@@ -169,8 +169,8 @@ to know before the table is used.
   text from a host column does not remove the Markdown copy in `ayonto_text`. The
   copy goes when somebody next reads the field through the control: an empty
   column empties it at once, any other change marks it stale, and seven days
-  later it is dead and the next clean-up empties it. If nobody reads the field,
-  the copy stays. A deletion run that has to be sure sends `field.read` for every
+  later it is no longer shown and the next clean-up empties it. If nobody reads
+  the field, the copy stays. A deletion run that has to be sure sends `field.read` for every
   record it changed and `cleanup.run` at the end (contract §8.1).
 - **Protecting a column later.** A column that gets column security after it
   was taken in no longer qualifies. Every request for it is refused from then
@@ -179,8 +179,11 @@ to know before the table is used.
   roles of the solution read only their own rows and no service row, so the
   copies are read only by somebody who may read the whole table. Keep it short
   by going in this order:
-  1. Switch the column off (`settings.save` with `enabled: false`). No new
-     versions and drafts arrive after that.
+  1. Switch the column off: read the settings, set `enabled` to false and
+     send everything back ("Switch a column off" in the recipe below). No new
+     versions and drafts arrive after that. From then on every request about
+     a record of the column is answered with `COLUMN_NOT_ENABLED`;
+     `settings.read` still answers, with `enabled` as false.
   2. Protect the column.
   3. Send `cleanup.run` by hand until the answer is `finished` (recipe below).
 
@@ -190,15 +193,22 @@ to know before the table is used.
   a run only when the last one began more than 24 hours ago, and only when
   somebody opens a form with it. That a run has gone through shows in
   `settings.read`: a `lastRunOn` later than the change, and `due` as false
-  (contract §8.1). Drafts for the column are dead 24 hours after they were
-  saved.
+  (contract §8.1).
+
+  **Drafts stay for up to 24 hours.** The run by hand empties the versions and
+  deletes no draft that has not expired. A draft of the column keeps its
+  Markdown until 24 hours after it was saved, and goes with the first run
+  after that: one more run, by hand or by the control. That is accepted. A
+  draft holds what its owner wrote themselves, and it is theirs: no role of
+  the solution reads another person's draft (contract §8.1, checklist 7.7).
 - **Clean-up that does not get through.** If the last finished run is older than
   seven days, `settings.read` tells the administration so (`overdue`). The same
   holds when no run has ever finished and the settings row of the column asked
   about is older than seven days: a clean-up whose every call fails never
   starts a run. In M1 nothing shows `overdue` on a page; read it by hand
-  (recipe below). Dead rows then pile up: expired requests, expired drafts,
-  stale copies. A call that fails is an exception. With the plug-in trace log
+  (recipe below). Then nothing clears away what has run out: expired requests
+  and expired drafts stay as dead rows, and versions that went stale keep
+  their Markdown. A call that fails is an exception. With the plug-in trace log
   of the environment set to "Exception" or "All", its entry names the code
   and, for `INTERNAL`, the type name of the exception, never content. Until the
   cause is fixed, a bulk-delete job of your own on "`ayonto_expireson` is in
@@ -279,9 +289,29 @@ defaults. To change one value later, read first and send everything back,
 `templates` included, with `ayonto_version` set to the `version` that was read;
 `VERSION_CONFLICT` then says that somebody else saved in between. Without the
 administration role the answer is `ADMIN_REQUIRED`; for a column with column
-security it is `COLUMN_NOT_SUPPORTED`. `{ enabled: false }` switches a column
-off and deletes nothing; that works for a column that is no longer supported,
-too.
+security it is `COLUMN_NOT_SUPPORTED`.
+
+**Switch a column off** (read, change `enabled`, send everything back):
+
+```js
+const target = { ayonto_recordtable: "account", ayonto_sourcefield: "description" };
+const read = await ayontoRequest(141440001, target);
+const settings = read.result.settings;       // complete, but for the templates
+settings.templates = read.result.templates;
+settings.enabled = false;
+await ayontoRequest(141440010, Object.assign({
+  ayonto_version: read.result.version,
+  ayonto_data: JSON.stringify(settings),
+}, target));
+// { status: 141440002, code: null, result: { version: 2 } }
+```
+
+`ayonto_data` is never a partial update. `{ enabled: false }` alone would
+switch the column off as well, and put every other setting back to its
+default: templates, hosts for images and the texts of the notifications would
+be gone. Switching off deletes no row, and it works for a column that is no
+longer supported, too: the column security is asked about only when `enabled`
+is true.
 
 **Read the settings** (`settings.read`, 141440001):
 
@@ -314,8 +344,12 @@ A call that fails changed nothing.
 
 What else can come back:
 
-- A refused request is a rejected promise. Its message contains
-  `AYONTO_TEXT|<CODE>|<detail>` (contract §6.12).
+- A request the plug-in rejects comes back like any other: `status`
+  141440003 and the reason in `code`. The helper returns it, and no promise
+  is rejected.
+- Only an exception is a rejected promise: the guard of the table refused the
+  row, or the plug-in failed. Nothing was stored then, and the message
+  contains `AYONTO_TEXT|<CODE>|<detail>` (contract §6.12).
 - `status` without a value means the plug-in is not active: the row was stored
   as it was sent, and nothing was done.
 - The helper deletes its request row. A row that is left behind is dead after

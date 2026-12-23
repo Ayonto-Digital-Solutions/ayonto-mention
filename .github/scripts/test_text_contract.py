@@ -225,6 +225,14 @@ LIMITS_IN_PROSE = (
     ("allowedHostMaxLength", "says settings values", "1 bis {} Zeichen aus", "the longest host images may come from"),
     ("allowedHostsMaxEntries", "on retrieve settings.read", "höchstens {} Einträge zu je", "how many hosts images may come from"),
     ("jsonMaxLength", "on retrieve settings.read", "unter den {} Zeichen der Spalte", "what the result of settings.read has to fit into"),
+    ("openRequestsPerUser", "says quotas", "höchstens {} nicht abgelaufene Anfragezeilen", "how many open requests one user may have"),
+    ("unboundDraftsPerUser", "says quotas", "höchstens {} je Benutzer (`LIMIT_DRAFTS`)", "how many drafts for new records one user may have"),
+    ("unboundImagesPerUser", "says quotas", "höchstens {} je Benutzer (`LIMIT_DRAFT_IMAGES`)", "how many images for new records one user may have"),
+    ("draftTtlHours", "rowkind draft", "Letztes Speichern + {} h", "how long a draft lives"),
+    ("unboundImageTtlHours", "rowkind image", "Zeitpunkt + {} h", "how long an image without a reference lives"),
+    ("usageRowTtlHours", "rowkind usage", "(UTC) + {} h", "how long a usage row lives"),
+    ("directoryMaxEntries", "says directory", "Höchstens {} Einträge", "how many entries a directory has"),
+    ("keyMaxLength", "says sizes", "einzeiliger Text mit {} Zeichen", "the length of the key column"),
 )
 #: A letter or a digit. A value stated in prose has none of them right before or
 #: right after it.
@@ -237,9 +245,18 @@ COMPUTED_REQUEST_KINDS = ["settings.read", "field.read", "mention.list", "image.
 #: What the control does after a request failed or was rejected (document §6.1).
 #: Stated here a second time: the control is built against exactly this, and a
 #: class that silently lost a code would change what users see.
-PAGE_OFF = ["settingsReadUnavailable", "pluginInactive", "KEY_INDEX_INACTIVE", "PROTOCOL_VERSION"]
+#:
+#: The page goes off after three fixed states of the environment and after
+#: nothing else. A single timeout of settings.read used to do it as well, and
+#: then every field of every form was dead until the browser reloaded.
+PAGE_OFF = ["pluginInactive", "KEY_INDEX_INACTIVE", "PROTOCOL_VERSION"]
+#: The kinds the control sends in M1, and the one it leaves to the administration page.
+CONTROL_KINDS = ["settings.read", "field.read", "draft.save", "draft.commit", "draft.bind", "cleanup.run"]
+NOT_SENT_IN_M1 = ["settings.save"]
+REACTION_LASTS = {"pageOff": "untilPageReload", "fieldOff": "untilFormReload", "noDraft": "untilFormReload"}
+MARKDOWN_OF_SESSION = {"rule": "kept", "replacedOnlyBy": "foreignVersion"}
 AFTER_FAILED = {
-    "settings.read": "pageOff",
+    "settings.read": "fieldOff",
     "field.read": "plainTextUntilReload",
     "draft.save": "keepAndSendWithNextChange",
     "draft.commit": "rereadOnce",
@@ -257,20 +274,94 @@ REACTION_CLASSES = {
     "plainText": ["MARKDOWN_TOO_LONG"],
     "retryOnce": ["INTERNAL", "CONCURRENT_UPDATE"],
 }
+#: What follows the one reread after draft.commit and draft.bind: name, what
+#: field.read delivers, what happens to the Markdown of the session, what the
+#: control does then, and the hint. The first line that applies decides.
+#: Without these lines a commit of a mere formatting change that failed without
+#: effect lost the formatting of the session: the reread found the old version.
+AFTER_REREAD = {
+    "draft.commit": [
+        ("ownAdopted", ["current", "versionAboveBase", "actorIsCaller", "markdownIsTheSessions"], "kept", "continue", "none"),
+        ("foreignVersion", ["current", "versionAboveBase"], "replaced", "showReadVersion", "changedByOther"),
+        ("notAdopted", ["current", "versionIsBase", "draftSequenceIsOwn"], "kept", "sendOnceMore", "none"),
+        ("noOwnDraft", ["current", "versionIsBase"], "kept", "saveWithNextChange", "notSaved"),
+        ("otherState", [], "kept", "saveWithNextChange", "notSaved"),
+    ],
+    "draft.bind": [
+        ("ownAdopted", ["current", "versionAboveBase", "actorIsCaller", "markdownIsTheSessions"], "kept", "continue", "none"),
+        ("foreignVersion", ["current", "versionAboveBase"], "replaced", "showReadVersion", "changedByOther"),
+        ("bound", ["draftSequenceIsOwn"], "kept", "saveWithNextChange", "notSaved"),
+        ("notBound", ["draftSequenceIsOther"], "kept", "sendOnceMore", "none"),
+        ("otherState", [], "kept", "saveWithNextChange", "notSaved"),
+    ],
+}
+REREAD_RULES = {
+    "onceMore": {"times": 1, "thenReread": False, "ifItFails": "keepAndHint"},
+    "rereadFailed": "keepAndHint",
+    "classesThatApply": ["fieldOff", "pageOff", "retryOnce"],
+    "automaticMerge": "notInM1",
+}
+REREAD_MARKDOWN_WORDS = {"kept": "behalten", "replaced": "ersetzt"}
+#: When the control stores what it carried over while loading, without the user having changed anything.
+STORE_ON_LOAD = {
+    "requests": ["draft.save", "draft.commit"],
+    "when": ["staleWithMarkdown", "carriedOrPartly", "columnNeedsNoRewrite", "resultHashIsColumnHash", "fieldWritable", "settingsEnabled"],
+    "coreOutcomes": {"stored": ["carried", "partly"], "neverWithoutUserChange": ["replaced", "unchanged"]},
+    "atMost": "oncePerLoadAndField",
+    "otherwise": "versionStaysStale",
+    "staleLimit": "staleVersionDays",
+}
+#: What the core says about carrying a change from outside into the Markdown (`applyOutsideChange`).
+CORE_OUTCOMES = ["unchanged", "carried", "partly", "replaced"]
 #: When a control starts a sequence of clean-up calls.
 CLEANUP_SEQUENCE = {
     "remembered": "startOfLastSequence",
     "keptIn": "module",
     "startsWhen": ["due", "intervalPassed"],
     "interval": "cleanupIntervalMinutes",
-    "needsEnabledColumn": "false",
+    "needsEnabledColumn": False,
 }
 #: From when a clean-up counts as overdue.
 CLEANUP_OVERDUE = {
     "after": "cleanupOverdueDays",
     "since": "lastFinishedOn",
     "withoutFinishedRun": "settingsRowCreatedOn",
-    "withoutSettingsRow": "false",
+    "withoutSettingsRow": False,
+}
+#: What a rejection has written besides its request row: nothing, but for the
+#: usage row, whose locking write comes before the daily amount is checked.
+REJECTION_WRITES = {
+    "otherwise": "nothing",
+    "exceptions": {"LIMIT_DAILY_BYTES": {"row": "usage", "columns": ["ayonto_savedon"]}},
+}
+#: What settings.read delivers without a settings row, and the parts of its
+#: result with where their values come from. The control and both fakes are
+#: built against these names.
+WITHOUT_SETTINGS_ROW = {"enabled": False, "version": 0, "values": "defaults"}
+SETTINGS_READ_PARTS = {
+    "mentions": ["enabled", "graceSeconds", "maxRecipientsPerField"],
+    "images": ["enabled", "maxBytes", "maxPerField", "allowedHosts"],
+    "templates": "stored",
+    "limits": ["markdownMaxLength", "draftDataMaxLength", "directoryMaxEntries", "imageMaxBytes"],
+    "cleanup": "cleanup.reported",
+    "settings": "storedWithoutTemplates",
+}
+#: The message a call can end with each exception code on. Only Create is a
+#: request: a code that is raised on another message is no outcome of one.
+EVERY_MESSAGE = ["Create", "Update", "Delete", "Restore", "Retrieve"]
+RAISED_ON = {
+    "KEY_INDEX_INACTIVE": ["Create"],
+    "PROTOCOL_CALLER": ["Create"],
+    "PROTOCOL_VERSION": ["Create"],
+    "PROTOCOL_KIND": ["Create"],
+    "PROTOCOL_FIELDS": ["Create"],
+    "PROTOCOL_OWNER": ["Create"],
+    "PROTOCOL_WRITE": ["Update"],
+    "PROTOCOL_DELETE": ["Delete"],
+    "PROTOCOL_RESTORE": ["Restore"],
+    "LIMIT_REQUESTS": ["Create"],
+    "CONCURRENT_UPDATE": ["Create"],
+    "INTERNAL": EVERY_MESSAGE,
 }
 #: The rows a request writes before it reads them, and the order of all writes.
 LOCKING_ROWS = ["maintenance", "usage"]
@@ -304,20 +395,61 @@ FAKE_POINTS = [
 ]
 FAKE_WORDS = {"yes": "ja", "no": "nein", "singleRow": "nur einzelne Zeilen"}
 SCENARIO_FORMAT = {
-    "file": ["contract", "schemaVersion", "description", "scenarios"],
+    "file": ["contract", "schemaVersion", "description", "leftOut", "scenarios"],
+    "leftOut": ["item", "reason"],
     "scenario": ["id", "runs", "now", "caller", "request", "before", "expect"],
-    "scenarioOptional": ["note", "transport", "after"],
+    "scenarioOptional": ["note", "transport", "fault", "follows", "session", "after"],
     "runs": ["organizationService", "webApi"],
     "caller": ["userId", "admin", "hostRead", "hostWrite", "hostCreate"],
     "request": ["kind", "columns"],
+    "requestMayOverride": ["ayonto_kind", "ayonto_schemaversion", "ayonto_requestkind", "ownerid"],
     "before": ["columnSupported", "hostRecord", "rows"],
     "hostRecord": ["plainText", "createdBy", "createdOn", "modifiedBy", "modifiedOn"],
     "row": ["kind", "key", "genuine", "columns"],
     "expect": ["outcome", "code", "result", "outputColumns", "reaction"],
-    "outcomes": ["done", "rejected", "exception", "failed"],
-    "transports": ["answerLost", "unanswered", "pluginInactive"],
-    "covers": ["everyResultCaseOfM1", "everyRejectionOfM1", "withoutSettingsRow", "answerLost", "unanswered", "pluginInactive"],
+    "expectWithSession": ["afterReread"],
+    "outcomes": ["done", "rejected", "exception", "failed", "notSent"],
+    "transports": ["answerLost", "unanswered", "pluginInactive", "retryFails"],
+    "faults": {
+        "keyIndexInactive": "KEY_INDEX_INACTIVE",
+        "otherInitiatingUser": "PROTOCOL_CALLER",
+        "serviceCallFails": "INTERNAL",
+        "rowChangedSinceRead": "CONCURRENT_UPDATE",
+    },
+    "session": ["after", "baseVersion", "sequence", "markdown"],
+    "system": "SYSTEM",
+    "covers": [
+        "everyResultCaseOfM1",
+        "everyRejectionOfM1",
+        "withoutSettingsRow",
+        "answerLost",
+        "unanswered",
+        "pluginInactive",
+        "everyReactionClass",
+        "everyOverride",
+        "everyAfterFailed",
+        "everyPageOffCase",
+        "everyCodeOfCreate",
+        "everyRereadOutcome",
+        "staleToCurrentChain",
+    ],
 }
+
+
+def same(left, right) -> bool:
+    """Equal as JSON writes it. In Python `False == 0` and `True == 1`; in the contract they are not the same."""
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
+def disguised_values(value, path: str = "") -> list[str]:
+    """Where the contract writes a truth value or a number as a string."""
+    if isinstance(value, dict):
+        return [found for key, item in value.items() for found in disguised_values(item, f"{path}.{key}" if path else key)]
+    if isinstance(value, list):
+        return [found for index, item in enumerate(value) for found in disguised_values(item, f"{path}[{index}]")]
+    if isinstance(value, str) and re.fullmatch(r"true|false|-?[0-9]+", value):
+        return [path]
+    return []
 
 
 def load_contract() -> dict:
@@ -930,8 +1062,14 @@ def internal_problems(contract: dict) -> list[str]:
     known_codes = exception_codes + rejection_codes
     limit_units = {limit["name"]: limit.get("unit") for limit in contract["limits"]}
     m1_kinds = [request["name"] for request in contract["requestKinds"] if request["availableFrom"] == "M1"]
-    if (reactions.get("failedMeans"), reactions.get("markdownOfSession")) != ("thisRequestOnly", "kept"):
+    if reactions.get("failedMeans") != "thisRequestOnly" or reactions.get("markdownOfSession") != MARKDOWN_OF_SESSION:
         say("reactions: failed is said of one request, never of the field for good, and the Markdown of the session stays")
+    if reactions.get("kinds") != CONTROL_KINDS or reactions.get("notSentInM1") != NOT_SENT_IN_M1:
+        say(f"reactions: in M1 the control sends {CONTROL_KINDS} and leaves {NOT_SENT_IN_M1} to the administration page")
+    if sorted((reactions.get("kinds") or []) + (reactions.get("notSentInM1") or [])) != sorted(m1_kinds):
+        say("reactions: the kinds the control sends and the ones it does not send are together the kinds of M1")
+    if reactions.get("lasts") != REACTION_LASTS:
+        say(f"reactions: how long a switched-off page or field stays off is {REACTION_LASTS}")
     if reactions.get("effectAfterFailed") != "unknown":
         say("reactions: a request that failed may have worked all the same, the control cannot know")
     if reactions.get("pageOff") != PAGE_OFF:
@@ -952,6 +1090,8 @@ def internal_problems(contract: dict) -> list[str]:
                 say(f"reactions: {code} in class {name} is no code of this contract")
     if sorted(classes.get("retryOnce", [])) != sorted(code for code in client.get("retryAfter", []) if code in known_codes):
         say("reactions: what is tried once more is what the retry rule names, and nothing else")
+    if classes.get("pageOff") != [case for case in reactions.get("pageOff") or [] if case in known_codes]:
+        say("reactions: a code turns the page off exactly when pageOff names it")
     if limit_units.get(reactions.get("laterAfter")) != "seconds":
         say("reactions: how long the class later waits is a limit in seconds")
     if reactions.get("default") != "keepAndHint":
@@ -967,8 +1107,11 @@ def internal_problems(contract: dict) -> list[str]:
         entry = overrides.get(name) or {}
         return set(entry.get("classes") or []), entry.get("reaction")
 
-    if overridden("settings.read") != (every_class - {"pageOff", "retryOnce"}, "pageOff"):
-        say("reactions: after settings.read every code turns the page off, but for the one retry")
+    for name in overrides:
+        if name not in (reactions.get("kinds") or []):
+            say(f"reactions: the override for {name} is for a kind the control does not send in M1")
+    if overridden("settings.read") != (every_class - {"fieldOff", "pageOff", "retryOnce"}, after_failed.get("settings.read")):
+        say("reactions: after settings.read every code turns the field off, but for those that turn the page off and the one retry")
     if overridden("field.read") != ({"later", "default"}, after_failed.get("field.read")):
         say("reactions: field.read has no state to keep, so later and the default mean what a failed field.read means")
     if overridden("cleanup.run") != (every_class - {"pageOff"}, "nothing"):
@@ -976,12 +1119,49 @@ def internal_problems(contract: dict) -> list[str]:
     if sorted(overrides) != ["cleanup.run", "field.read", "settings.read"]:
         say("reactions: settings.read, field.read and cleanup.run are the kinds that react in their own way")
 
+    # What follows the one reread.
+    after_reread = reactions.get("afterReread") or {}
+    reread_lines = {name: lines for name, lines in after_reread.items() if isinstance(lines, list) and name not in REREAD_RULES}
+    if sorted(reread_lines) != sorted(name for name, reaction in after_failed.items() if reaction == "rereadOnce"):
+        say("reactions: afterReread has lines for every kind that is followed by a reread, and for no other")
+    for name, lines in reread_lines.items():
+        found = [tuple(line.get(key) for key in ("name", "when", "markdown", "then", "hint")) for line in lines]
+        if found != AFTER_REREAD.get(name):
+            say(f"reactions: after the reread that follows {name} the lines are {AFTER_REREAD.get(name)}")
+        for outcome in duplicates([line.get("name") for line in lines]):
+            say(f"reactions: after the reread that follows {name} the outcome {outcome} stands twice")
+        if not lines or lines[-1].get("when"):
+            say(f"reactions: the last line after the reread that follows {name} takes whatever is left, without a condition")
+        for index, line in enumerate(lines):
+            if any(set(earlier.get("when") or []) <= set(line.get("when") or []) for earlier in lines[:index]):
+                say(f"reactions: after the reread that follows {name}, {line.get('name')} can never apply: an earlier line takes it first")
+            if (line.get("markdown") == "replaced") != (line.get("name") == MARKDOWN_OF_SESSION["replacedOnlyBy"]):
+                say(f"reactions: the Markdown of the session is replaced by {MARKDOWN_OF_SESSION['replacedOnlyBy']} alone ({name})")
+    if not same({key: after_reread.get(key) for key in REREAD_RULES}, REREAD_RULES):
+        say(f"reactions: the reread and the request that is sent once more follow {REREAD_RULES}")
+    for word in after_reread.get("classesThatApply") or []:
+        if word not in classes:
+            say(f"reactions: {word}, which still applies after a reread, is no class")
+
+    # What the control stores on load, unasked.
+    store = client.get("storeOnLoad")
+    if not same(store, STORE_ON_LOAD):
+        say(f"client: what the control stores on load follows {STORE_ON_LOAD}")
+    else:
+        outcomes = store["coreOutcomes"]
+        if sorted(outcomes["stored"] + outcomes["neverWithoutUserChange"]) != sorted(CORE_OUTCOMES):
+            say(f"client: every outcome of the core is either stored on load or never stored without a change of the user: {CORE_OUTCOMES}")
+        if [name for name in store["requests"] if name not in (reactions.get("kinds") or [])]:
+            say("client: what is stored on load is stored with requests the control sends in M1")
+        if limit_units.get(store["staleLimit"]) != "days":
+            say("client: the limit for a version that stays stale is one of the limits, in days")
+
     # When the control starts cleaning up, and from when a clean-up is overdue.
-    if client.get("cleanupSequence") != CLEANUP_SEQUENCE:
+    if not same(client.get("cleanupSequence"), CLEANUP_SEQUENCE):
         say(f"client: a sequence of clean-up calls follows {CLEANUP_SEQUENCE}")
     if client.get("overdue") != "notEvaluatedBeforeM3":
         say("client: the control does not look at overdue before M3, the administration reads it by hand")
-    if cleanup.get("overdue") != CLEANUP_OVERDUE:
+    if not same(cleanup.get("overdue"), CLEANUP_OVERDUE):
         say(f"clean-up: overdue follows {CLEANUP_OVERDUE}")
     if (cleanup.get("overdue") or {}).get("since") not in [field.get("name") for field in cleanup.get("state") or []]:
         say("clean-up: overdue counts from a time the lock row keeps")
@@ -1049,8 +1229,49 @@ def internal_problems(contract: dict) -> list[str]:
 
     # settings.read for a column without a settings row, and a result that fits.
     settings_read = next((request for request in contract["requestKinds"] if request["name"] == "settings.read"), {})
-    if settings_read.get("withoutSettingsRow") != {"enabled": "false", "version": "0", "values": "defaults"}:
+    if not same(settings_read.get("withoutSettingsRow"), WITHOUT_SETTINGS_ROW):
         say("settings.read: without a settings row it delivers every field: not enabled, version 0, the defaults")
+    parts = settings_read.get("resultParts") or {}
+    if parts != SETTINGS_READ_PARTS:
+        say(f"settings.read: the parts of its result are {SETTINGS_READ_PARTS}")
+    setting_paths = [setting["path"] for setting in contract["settings"]]
+    for part, names in parts.items():
+        if part not in (settings_read.get("result") or []):
+            say(f"settings.read: {part} is a part of the result that is no field of it")
+        if part == "limits":
+            for name in names:
+                if name not in limit_values:
+                    say(f"settings.read: the limit {name} it delivers is no limit of this contract")
+        elif isinstance(names, list):
+            for name in names:
+                if f"{part}.{name}" not in setting_paths:
+                    say(f"settings.read: {part}.{name}, which it delivers, is no setting of this contract")
+    if parts.get("cleanup") == "cleanup.reported" and not (cleanup.get("reported") or {}).get("all"):
+        say("settings.read: its part cleanup is what the clean-up reports, and that is missing")
+
+    # What a rejection has written.
+    rejection_writes = contract["requestRow"].get("rejectionWrites") or {}
+    if rejection_writes != REJECTION_WRITES:
+        say(f"request row: what a rejection has written besides its own row is {REJECTION_WRITES}")
+    for code, written_row in (rejection_writes.get("exceptions") or {}).items():
+        if code not in rejection_codes:
+            say(f"request row: {code}, which is said to have written, is no rejection")
+        if written_row.get("row") not in ((contract.get("serviceRows") or {}).get("writtenLocking") or []):
+            say(f"request row: {code} can only have written a row that is written locking, before its limit is checked")
+        kind_columns = next(
+            (kind["required"] + kind["optional"] for kind in contract["rowKinds"] if kind["name"] == written_row.get("row")), []
+        )
+        for column in written_row.get("columns") or []:
+            if column not in kind_columns:
+                say(f"request row: {code} is said to write {column}, which a {written_row.get('row')} row does not have")
+    largest_draft = 2 * (limit_values.get("markdownMaxLength", 0) + limit_values.get("draftDataMaxLength", 0))
+    largest_image = 2 * (-(-limit_values.get("imageMaxBytes", 0) // 3) * 4)
+    if max(largest_draft, largest_image) >= limit_values.get("dailyBytesPerUser", 0):
+        say("limits: one draft or one image alone stays below the daily amount, or its rejection would create the usage row")
+
+    # No truth value and no number in disguise.
+    for path in disguised_values(contract):
+        say(f"{path}: a truth value or a number is written as such, not as a string")
     for setting in contract["settings"]:
         if setting.get("default") is None:
             say(f"setting {setting['path']}: it has no default, so settings.read has nothing to deliver without a row")
@@ -1074,8 +1295,28 @@ def internal_problems(contract: dict) -> list[str]:
         say(f"fakes: a scenario has the form {SCENARIO_FORMAT}")
     statuses = [option["name"] for option in choices.get("ayonto_requeststatus", [])]
     for outcome in (fakes.get("scenarioFormat") or {}).get("outcomes") or []:
-        if outcome not in statuses and outcome not in ("exception", "failed"):
-            say(f"fakes: the outcome {outcome} is neither a status of a request row nor exception or failed")
+        if outcome not in statuses and outcome not in ("exception", "failed", "notSent"):
+            say(f"fakes: the outcome {outcome} is neither a status of a request row nor exception, failed or notSent")
+    for fault, code in ((fakes.get("scenarioFormat") or {}).get("faults") or {}).items():
+        if "Create" not in RAISED_ON.get(code, []):
+            say(f"fakes: the fault {fault} ends in {code}, which is no code a request can end on")
+    request_columns = contract["requestRow"]["clientColumns"] + [contract["requestRow"]["ownerColumn"]]
+    for column in (fakes.get("scenarioFormat") or {}).get("requestMayOverride") or []:
+        if column not in request_columns:
+            say(f"fakes: {column}, which a scenario may set, is no column the one who runs it sets")
+
+    # Which message an exception code is raised on.
+    raised_on = {error["code"]: error.get("raisedOn") for error in contract["errors"]["guard"]}
+    if raised_on != RAISED_ON:
+        say(f"errors: the messages the exception codes are raised on are {RAISED_ON}")
+    on_create = [code for code, messages in raised_on.items() if "Create" in (messages or [])]
+    if sorted(on_create) != sorted(contract["errors"]["guardOrder"] + classes.get("retryOnce", [])):
+        say("errors: a request ends on the codes of the guard's order and on the two that mean nothing happened, and on no other")
+    step_messages = {step["message"] for step in contract["steps"]}
+    for code, messages in raised_on.items():
+        for message in messages or ["nothing"]:
+            if message not in step_messages:
+                say(f"errors: {code} is raised on {message}, which no step is registered on")
 
     # Errors.
     all_codes = [error["code"] for error in contract["errors"]["guard"]] + rejection_codes
@@ -1460,23 +1701,41 @@ def document_problems(contract: dict, text: str) -> list[str]:
             if isinstance(item, dict):
                 rows += flat(item, f"{prefix}{key}.")
             else:
-                rows.append([prefix + key, [str(entry) for entry in (item if isinstance(item, list) else [item])]])
+                rows.append([prefix + key, [written(entry) for entry in (item if isinstance(item, list) else [item])]])
         return rows
+
+    def written(entry) -> str:
+        """A value as the contract file writes it: `false`, not `False`."""
+        return json.dumps(entry) if isinstance(entry, bool) else str(entry)
 
     for marker, facts in (
         ("servicerows", contract.get("serviceRows") or {}),
         ("resultstep rejection", {"onRejection": (contract.get("resultStep") or {}).get("onRejection") or {}}),
         ("requestrow result", contract["requestRow"].get("storedResult") or {}),
         ("clock", contract.get("clock") or {}),
-        ("client", {key: item for key, item in (contract.get("client") or {}).items() if key != "reactions"}),
+        ("client", {key: item for key, item in (contract.get("client") or {}).items() if key not in ("reactions", "storeOnLoad")}),
+        ("client storeonload", (contract.get("client") or {}).get("storeOnLoad") or {}),
         (
             "reactions",
             {
                 key: item
                 for key, item in ((contract.get("client") or {}).get("reactions") or {}).items()
-                if key not in ("afterFailed", "classes", "overrides")
+                if key not in ("afterFailed", "classes", "overrides", "afterReread")
             },
         ),
+        (
+            "reactions reread",
+            {
+                key: item
+                for key, item in (((contract.get("client") or {}).get("reactions") or {}).get("afterReread") or {}).items()
+                if not isinstance(item, list) or key in REREAD_RULES
+            },
+        ),
+        (
+            "settingsread parts",
+            next((r.get("resultParts") or {} for r in contract["requestKinds"] if r["name"] == "settings.read"), {}),
+        ),
+        ("requestrow rejectionwrites", contract["requestRow"].get("rejectionWrites") or {}),
         ("cleanup overdue", contract["cleanup"].get("overdue") or {}),
         (
             "settingsread norow",
@@ -1511,6 +1770,16 @@ def document_problems(contract: dict, text: str) -> list[str]:
         [[entry["request"], entry["classes"], entry["reaction"]] for entry in reactions.get("overrides") or []],
         lambda row: [first_code(row[0]), code_spans(row[1]), first_code(row[2])],
     )
+    for name, lines in (reactions.get("afterReread") or {}).items():
+        if isinstance(lines, list) and name not in REREAD_RULES:
+            compare(
+                f"reactions reread {name}",
+                [
+                    [str(number), line.get("name"), REREAD_MARKDOWN_WORDS.get(line.get("markdown"))]
+                    for number, line in enumerate(lines, 1)
+                ],
+                lambda row: [row[0], first_code(row[1]), "ersetzt" if "ersetzt" in row[4] else row[4]],
+            )
     compare(
         "adoption rule",
         [["Vorbedingung", contract["adoption"].get("precondition")]]
@@ -1563,12 +1832,16 @@ def document_problems(contract: dict, text: str) -> list[str]:
                 lambda row: [code_spans(row[0]), code_spans(row[1]), code_spans(row[2])],
             )
 
-    for group in ("guard", "rejection"):
-        compare(
-            f"errors {group}",
-            [[error["code"]] for error in contract["errors"][group]],
-            lambda row: [first_code(row[0])],
-        )
+    compare(
+        "errors guard",
+        [[error["code"], error.get("raisedOn") or []] for error in contract["errors"]["guard"]],
+        lambda row: [first_code(row[0]), code_spans(row[2])],
+    )
+    compare(
+        "errors rejection",
+        [[error["code"]] for error in contract["errors"]["rejection"]],
+        lambda row: [first_code(row[0])],
+    )
 
     def role_row(role: dict) -> list[str]:
         granted = {grant["privilege"]: grant["depth"] for grant in role["privileges"]}
@@ -2232,6 +2505,14 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "allowedHostMaxLength",
                 "allowedHostsMaxEntries",
                 "jsonMaxLength",
+                "openRequestsPerUser",
+                "unboundDraftsPerUser",
+                "unboundImagesPerUser",
+                "draftTtlHours",
+                "unboundImageTtlHours",
+                "usageRowTtlHours",
+                "directoryMaxEntries",
+                "keyMaxLength",
             ],
             [name for name, _, _, _ in LIMITS_IN_PROSE],
         )
@@ -2912,7 +3193,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "the override for field.read names the unknown class soon": lambda c: named(
                 reactions(c)["overrides"], "field.read", "request"
             )["classes"].append("soon"),
-            "after settings.read every code turns the page off": lambda c: named(
+            "after settings.read every code turns the field off": lambda c: named(
                 reactions(c)["overrides"], "settings.read", "request"
             ).update(reaction="nothing"),
             "field.read has no state to keep": lambda c: named(reactions(c)["overrides"], "field.read", "request")[
@@ -2982,13 +3263,13 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
     def test_a_document_that_states_the_third_rework_another_way(self) -> None:
         for marker, old, new in (
-            ("reactions", "| `markdownOfSession` | `kept` |", "| `markdownOfSession` | `dropped` |"),
+            ("reactions", "| `markdownOfSession.rule` | `kept` |", "| `markdownOfSession.rule` | `dropped` |"),
             ("reactions failed", "| `draft.commit` | `rereadOnce` |", "| `draft.commit` | `retryOnce` |"),
             ("reactions classes", "| `noDraft` | `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED` |", "| `noDraft` | `HOST_NOT_WRITABLE` |"),
             ("reactions overrides", "| `field.read` | `later`, `default` |", "| `field.read` | `later` |"),
             ("adoption rule", "| 2 | `adoptionRight` |", "| 2 | `versionCurrent` |"),
             ("fakes", "| `selectHonoured` | nein | ja |", "| `selectHonoured` | ja | ja |"),
-            ("scenario format", "| `outcomes` | `done`, `rejected`, `exception`, `failed` |", "| `outcomes` | `done`, `rejected` |"),
+            ("scenario format", "| `outcomes` | `done`, `rejected`, `exception`, `failed`, `notSent` |", "| `outcomes` | `done`, `rejected` |"),
             ("cleanup overdue", "| `withoutSettingsRow` | `false` |", "| `withoutSettingsRow` | `true` |"),
             ("settingsread norow", "| `version` | `0` | Der Zähler ohne Zeile.", "| `version` | `1` | Der Zähler ohne Zeile."),
             ("plaintext counted", "| `unit` | `utf16CodeUnits` |", "| `unit` | `characters` |"),
@@ -3000,6 +3281,227 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             with self.subTest(marker):
                 self.assertEqual(1, self.document.count(old), old)
                 self.assertReported(document_problems(self.contract, self.document.replace(old, new)), f"contract:{marker}")
+
+    def test_every_slip_in_what_the_fourth_rework_settled(self) -> None:
+        """One broken contract per rule the fourth rework added, each with the words it has to draw."""
+
+        def request(contract: dict, name: str) -> dict:
+            return next(r for r in contract["requestKinds"] if r["name"] == name)
+
+        def limit_entry(contract: dict, name: str) -> dict:
+            return next(entry for entry in contract["limits"] if entry["name"] == name)
+
+        def reactions(contract: dict) -> dict:
+            return contract["client"]["reactions"]
+
+        def reread(contract: dict) -> dict:
+            return contract["client"]["reactions"]["afterReread"]
+
+        def named(items: list, name: str, key: str = "name") -> dict:
+            return next(entry for entry in items if entry[key] == name)
+
+        def format_of(contract: dict) -> dict:
+            return contract["fakes"]["scenarioFormat"]
+
+        def writes(contract: dict) -> dict:
+            return contract["requestRow"]["rejectionWrites"]
+
+        def swap_commit_lines(contract: dict) -> None:
+            lines = reread(contract)["draft.commit"]
+            lines[2], lines[3] = lines[3], lines[2]
+
+        slips = {
+            "and the Markdown of the session stays": lambda c: reactions(c)["markdownOfSession"].pop("replacedOnlyBy"),
+            "in M1 the control sends": lambda c: reactions(c)["kinds"].remove("cleanup.run"),
+            "are together the kinds of M1": lambda c: reactions(c)["notSentInM1"].clear(),
+            "how long a switched-off page or field stays off": lambda c: reactions(c)["lasts"].update(fieldOff="untilPageReload"),
+            # One timeout of settings.read must not switch every field of every form off.
+            "the control stops sending after": lambda c: reactions(c)["pageOff"].insert(0, "settingsReadUnavailable"),
+            "what follows a failed request is": lambda c: named(reactions(c)["afterFailed"], "settings.read", "request").update(
+                reaction="pageOff"
+            ),
+            "a code turns the page off exactly when pageOff names it": lambda c: named(reactions(c)["classes"], "pageOff")[
+                "codes"
+            ].reverse(),
+            "the override for settings.save is for a kind the control does not send": lambda c: reactions(c)["overrides"].append(
+                {"request": "settings.save", "classes": ["later"], "reaction": "nothing"}
+            ),
+            "after settings.read every code turns the field off": lambda c: named(
+                reactions(c)["overrides"], "settings.read", "request"
+            ).update(reaction="pageOff"),
+            "afterReread has lines for every kind that is followed by a reread": lambda c: reread(c).pop("draft.bind"),
+            # The line that keeps a formatting change alive whose commit failed without effect.
+            "after the reread that follows draft.commit the lines are": lambda c: named(reread(c)["draft.commit"], "notAdopted").update(
+                then="saveWithNextChange"
+            ),
+            "after the reread that follows draft.bind the lines are": lambda c: reread(c)["draft.bind"].pop(2),
+            "the outcome ownAdopted stands twice": lambda c: reread(c)["draft.commit"][1].update(name="ownAdopted"),
+            "takes whatever is left, without a condition": lambda c: reread(c)["draft.bind"][-1].update(when=["current"]),
+            "notAdopted can never apply": swap_commit_lines,
+            "is replaced by foreignVersion alone (draft.commit)": lambda c: reread(c)["draft.commit"][-1].update(markdown="replaced"),
+            "the reread and the request that is sent once more follow": lambda c: reread(c).update(rereadFailed="plainTextUntilReload"),
+            "soon, which still applies after a reread, is no class": lambda c: reread(c)["classesThatApply"].append("soon"),
+            "settings.read: the parts of its result are": lambda c: request(c, "settings.read")["resultParts"]["limits"].pop(),
+            "extras is a part of the result that is no field of it": lambda c: request(c, "settings.read")["resultParts"].update(
+                extras="stored"
+            ),
+            "the limit nope it delivers is no limit": lambda c: request(c, "settings.read")["resultParts"]["limits"].append("nope"),
+            "mentions.nope, which it delivers, is no setting": lambda c: request(c, "settings.read")["resultParts"][
+                "mentions"
+            ].append("nope"),
+            "its part cleanup is what the clean-up reports": lambda c: c["cleanup"]["reported"].update(all=[]),
+            "what a rejection has written besides its own row is": lambda c: writes(c).update(otherwise="everything"),
+            "NOPE, which is said to have written, is no rejection": lambda c: writes(c)["exceptions"].update(
+                NOPE={"row": "usage", "columns": ["ayonto_savedon"]}
+            ),
+            "can only have written a row that is written locking": lambda c: writes(c)["exceptions"]["LIMIT_DAILY_BYTES"].update(
+                row="draft"
+            ),
+            "is said to write ayonto_markdown, which a usage row does not have": lambda c: writes(c)["exceptions"][
+                "LIMIT_DAILY_BYTES"
+            ]["columns"].append("ayonto_markdown"),
+            "one draft or one image alone stays below the daily amount": lambda c: limit_entry(c, "dailyBytesPerUser").update(
+                value=151072
+            ),
+            "client.extra: a truth value or a number is written as such": lambda c: c["client"].update(extra="false"),
+            "fakes.points[0].point: a truth value or a number is written as such": lambda c: c["fakes"]["points"][0].update(point="1"),
+            "the outcome ok is neither a status of a request row nor exception, failed or notSent": lambda c: format_of(c)[
+                "outcomes"
+            ].append("ok"),
+            "the fault keyIndexInactive ends in PROTOCOL_WRITE": lambda c: format_of(c)["faults"].update(
+                keyIndexInactive="PROTOCOL_WRITE"
+            ),
+            "ayonto_markdown, which a scenario may set, is no column": lambda c: format_of(c)["requestMayOverride"].append(
+                "ayonto_markdown"
+            ),
+            "the messages the exception codes are raised on are": lambda c: named(
+                c["errors"]["guard"], "PROTOCOL_WRITE", "code"
+            ).update(raisedOn=["Create"]),
+            "a request ends on the codes of the guard's order": lambda c: named(c["errors"]["guard"], "PROTOCOL_DELETE", "code")[
+                "raisedOn"
+            ].append("Create"),
+            "INTERNAL is raised on Merge, which no step is registered on": lambda c: named(c["errors"]["guard"], "INTERNAL", "code")[
+                "raisedOn"
+            ].append("Merge"),
+        }
+        for words, slip in slips.items():
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+
+    def test_what_the_control_stores_on_load(self) -> None:
+        """J8b: the block of its own under `client`, and each rule that holds it."""
+        follows = "client: what the control stores on load follows"
+
+        def store(contract: dict) -> dict:
+            return contract["client"]["storeOnLoad"]
+
+        for words, slip in (
+            (follows, lambda c: c["client"].pop("storeOnLoad")),
+            (follows, lambda c: store(c)["when"].remove("fieldWritable")),
+            (follows, lambda c: store(c)["when"].remove("settingsEnabled")),
+            (follows, lambda c: store(c)["when"].reverse()),
+            (follows, lambda c: store(c)["requests"].reverse()),
+            # Never without a change of the user: what replaces formatting, and what changes nothing.
+            (follows, lambda c: store(c)["coreOutcomes"]["stored"].append("replaced")),
+            (follows, lambda c: store(c)["coreOutcomes"]["neverWithoutUserChange"].remove("unchanged")),
+            (follows, lambda c: store(c).update(atMost="oncePerChange")),
+            (follows, lambda c: store(c).update(staleLimit="cleanupOverdueDays")),
+            (follows, lambda c: store(c).update(otherwise="versionIsEmptied")),
+        ):
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+        # The rules behind the statement, each with the statement moved along so that only the rule can speak.
+        for words, change in (
+            ("every outcome of the core is either stored on load or never stored", lambda: CORE_OUTCOMES.append("merged")),
+            ("stored with requests the control sends in M1", lambda: self.contract["client"]["reactions"]["kinds"].remove("draft.commit")),
+            ("the limit for a version that stays stale is one of the limits, in days", lambda: STORE_ON_LOAD.update(staleLimit="staleDays")),
+            ("the limit for a version that stays stale is one of the limits, in days", lambda: STORE_ON_LOAD.update(staleLimit="draftTtlHours")),
+        ):
+            with self.subTest(words):
+                kept = (copy.deepcopy(self.contract), list(CORE_OUTCOMES), dict(STORE_ON_LOAD))
+                try:
+                    change()
+                    broken = copy.deepcopy(self.contract)
+                    broken["client"]["storeOnLoad"] = copy.deepcopy(STORE_ON_LOAD)
+                    self.assertReported(internal_problems(broken), words)
+                finally:
+                    self.contract.clear()
+                    self.contract.update(kept[0])
+                    CORE_OUTCOMES[:] = kept[1]
+                    STORE_ON_LOAD.clear()
+                    STORE_ON_LOAD.update(kept[2])
+        self.assertEqual([], internal_problems(self.contract))
+
+    def test_false_and_zero_are_not_the_same_value(self) -> None:
+        # In Python `False == 0`, so a plain comparison let the one stand for the other.
+        for words, slip in (
+            ("a sequence of clean-up calls follows", lambda c: c["client"]["cleanupSequence"].update(needsEnabledColumn=0)),
+            ("clean-up: overdue follows", lambda c: c["cleanup"]["overdue"].update(withoutSettingsRow=0)),
+            (
+                "without a settings row it delivers every field",
+                lambda c: next(r for r in c["requestKinds"] if r["name"] == "settings.read")["withoutSettingsRow"].update(
+                    enabled=0, version=False
+                ),
+            ),
+            (
+                "the reread and the request that is sent once more follow",
+                lambda c: c["client"]["reactions"]["afterReread"]["onceMore"].update(times=True, thenReread=0),
+            ),
+        ):
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+
+    def test_a_document_that_states_the_fourth_rework_another_way(self) -> None:
+        for marker, old, new in (
+            (
+                "reactions",
+                "| `pageOff` | `pluginInactive`, `KEY_INDEX_INACTIVE`, `PROTOCOL_VERSION` |",
+                "| `pageOff` | `settingsReadUnavailable`, `pluginInactive`, `KEY_INDEX_INACTIVE`, `PROTOCOL_VERSION` |",
+            ),
+            ("reactions failed", "| `settings.read` | `fieldOff` |", "| `settings.read` | `pageOff` |"),
+            (
+                "reactions overrides",
+                "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `fieldOff` |",
+                "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `pageOff` |",
+            ),
+            ("reactions reread draft.commit", "| 3 | `notAdopted` |", "| 3 | `noOwnDraft` |"),
+            ("reactions reread draft.bind", "| 4 | `notBound` |", "| 4 | `unbound` |"),
+            ("reactions reread", "| `onceMore.thenReread` | `false` |", "| `onceMore.thenReread` | `true` |"),
+            ("reactions reread", "| `rereadFailed` | `keepAndHint` |", "| `rereadFailed` | `plainTextUntilReload` |"),
+            (
+                "settingsread parts",
+                "| `limits` | `markdownMaxLength`, `draftDataMaxLength`, `directoryMaxEntries`, `imageMaxBytes` |",
+                "| `limits` | `markdownMaxLength` |",
+            ),
+            (
+                "requestrow rejectionwrites",
+                "| `exceptions.LIMIT_DAILY_BYTES.columns` | `ayonto_savedon` |",
+                "| `exceptions.LIMIT_DAILY_BYTES.columns` | `ayonto_size` |",
+            ),
+            ("errors guard", "| `Update` |", "| `Create` |"),
+            ("scenario format", "| `faults.serviceCallFails` | `INTERNAL` |", "| `faults.serviceCallFails` | `CONCURRENT_UPDATE` |"),
+            ("scenario format", "| `system` | `SYSTEM` |", "| `system` | `00000000-0000-0000-0000-000000000000` |"),
+            # J8b: what the control stores on load.
+            ("client storeonload", "| `coreOutcomes.stored` | `carried`, `partly` |", "| `coreOutcomes.stored` | `carried`, `partly`, `replaced` |"),
+            ("client storeonload", "| `atMost` | `oncePerLoadAndField` |", "| `atMost` | `oncePerChange` |"),
+            ("client storeonload", "`resultHashIsColumnHash`, `fieldWritable`, `settingsEnabled` |", "`fieldWritable`, `settingsEnabled` |"),
+            # A truth value the way Python prints it is not the way the contract file writes it.
+            ("client", "| `cleanupSequence.needsEnabledColumn` | `false` |", "| `cleanupSequence.needsEnabledColumn` | `False` |"),
+        ):
+            with self.subTest(marker=marker, old=old):
+                self.assertEqual(1, self.document.count(old), old)
+                self.assertReported(document_problems(self.contract, self.document.replace(old, new)), f"contract:{marker}")
+        # The table of the reread says what happens to the Markdown of the session.
+        replaced = "| 2 | `foreignVersion` | `state` ist `current` und `version` ist größer als B | "
+        self.assertEqual(2, self.document.count(replaced))
+        document = self.document.replace("**ersetzt** durch die gelesene Fassung", "behalten", 1)
+        self.assertReported(document_problems(self.contract, document), "contract:reactions reread draft.commit")
 
     def test_values_the_sentences_repeat(self) -> None:
         self.broken["eventId"]["nameFormat"] = "ayonto_text|2|{table}|{recordId}"
