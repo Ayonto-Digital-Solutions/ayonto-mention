@@ -349,7 +349,7 @@ export type RereadKind = "draft.commit" | "draft.bind";
  * `versionAboveBase`:       its version is greater than B.
  * `versionIsBase`:          its version is B.
  * `markdownIsTheSessions`:  its Markdown is the Markdown of the session.
- * `markdownIsAnEarlierOwn`: its Markdown is that of an earlier draft of the
+ * `markdownIsRemembered`:   its Markdown is that of an earlier draft of the
  *                           session whose commit or bind ended without an answer.
  * `draftSequenceIsOwn`:     it names the sequence number n.
  * `draftSequenceIsOther`:   it names a sequence number, and not n.
@@ -360,7 +360,7 @@ export type RereadCondition =
     | "versionAboveBase"
     | "versionIsBase"
     | "markdownIsTheSessions"
-    | "markdownIsAnEarlierOwn"
+    | "markdownIsRemembered"
     | "draftSequenceIsOwn"
     | "draftSequenceIsOther"
     | "oversize";
@@ -368,7 +368,7 @@ export type RereadCondition =
 /** The names of the rows: what the reading means. */
 export type RereadOutcome =
     | "ownAdopted"
-    | "ownEarlier"
+    | "ownEarlierAdopted"
     | "foreignVersion"
     | "notAdopted"
     | "noOwnDraft"
@@ -382,9 +382,15 @@ export interface RereadRow {
     /** All of these hold. A row without conditions always fits. */
     readonly when: readonly RereadCondition[];
     /** What becomes of the Markdown of the session. */
-    readonly markdown: "kept" | "replaced" | "givenUp";
-    readonly then: "continue" | "saveAgain" | "showReadVersion" | "sendOnceMore" | "saveWithNextChange" | "asWhenLoaded";
-    readonly hint: "none" | "changedByOther" | "notSaved";
+    readonly markdown: "kept" | "replaced" | "plainText";
+    readonly then:
+        | "continue"
+        | "saveAgainOnReadVersion"
+        | "showReadVersion"
+        | "sendOnceMore"
+        | "saveWithNextChange"
+        | "asOversizeOnLoad";
+    readonly hint: "none" | "changedByOther" | "notSaved" | "asOnLoad";
 }
 
 const REREAD_OWN_ADOPTED: RereadRow = {
@@ -394,11 +400,11 @@ const REREAD_OWN_ADOPTED: RereadRow = {
     then: "continue",
     hint: "none",
 };
-const REREAD_OWN_EARLIER: RereadRow = {
-    name: "ownEarlier",
-    when: ["current", "versionAboveBase", "markdownIsAnEarlierOwn"],
+const REREAD_OWN_EARLIER_ADOPTED: RereadRow = {
+    name: "ownEarlierAdopted",
+    when: ["current", "versionAboveBase", "markdownIsRemembered"],
     markdown: "kept",
-    then: "saveAgain",
+    then: "saveAgainOnReadVersion",
     hint: "none",
 };
 const REREAD_FOREIGN_VERSION: RereadRow = {
@@ -411,9 +417,9 @@ const REREAD_FOREIGN_VERSION: RereadRow = {
 const REREAD_OVERSIZE: RereadRow = {
     name: "oversize",
     when: ["oversize"],
-    markdown: "givenUp",
-    then: "asWhenLoaded",
-    hint: "none",
+    markdown: "plainText",
+    then: "asOversizeOnLoad",
+    hint: "asOnLoad",
 };
 /** The row every table ends with: whatever no row before it names. */
 export const REREAD_OTHER_STATE: RereadRow = {
@@ -431,7 +437,7 @@ export const REREAD_OTHER_STATE: RereadRow = {
 export const AFTER_REREAD: Readonly<Record<RereadKind, readonly RereadRow[]>> = {
     "draft.commit": [
         REREAD_OWN_ADOPTED,
-        REREAD_OWN_EARLIER,
+        REREAD_OWN_EARLIER_ADOPTED,
         REREAD_FOREIGN_VERSION,
         {
             name: "notAdopted",
@@ -446,7 +452,7 @@ export const AFTER_REREAD: Readonly<Record<RereadKind, readonly RereadRow[]>> = 
     ],
     "draft.bind": [
         REREAD_OWN_ADOPTED,
-        REREAD_OWN_EARLIER,
+        REREAD_OWN_EARLIER_ADOPTED,
         REREAD_FOREIGN_VERSION,
         { name: "bound", when: ["draftSequenceIsOwn"], markdown: "kept", then: "saveWithNextChange", hint: "notSaved" },
         { name: "notBound", when: ["draftSequenceIsOther"], markdown: "kept", then: "sendOnceMore", hint: "none" },

@@ -1880,7 +1880,7 @@ export class TextFieldController {
                 baseVersion: draft.baseVersion,
                 sequence: draft.sequence,
                 markdown: draft.markdown,
-                unknownOutcome: session.unknownOutcome.map((entry) => entry.markdown),
+                remembered: session.unknownOutcome.map((entry) => entry.markdown),
             },
             reading
         );
@@ -1921,7 +1921,7 @@ export class TextFieldController {
                 }
                 this.publish({ hints: this.hintsOnceCommitted(session, draft.markdown) });
                 return;
-            case "saveAgain":
+            case "saveAgainOnReadVersion":
                 if (reading.state !== "version") {
                     return;
                 }
@@ -1975,7 +1975,7 @@ export class TextFieldController {
                 }
                 this.showNotStored(session, "keepAndSendWithNextChange", first.firstCode);
                 return;
-            case "asWhenLoaded":
+            case "asOversizeOnLoad":
                 this.showOversize(session);
                 return;
         }

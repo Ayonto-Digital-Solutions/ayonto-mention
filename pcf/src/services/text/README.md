@@ -343,7 +343,7 @@ fits decides:
 | Row | The reading shows | What the control does |
 | --- | --- | --- |
 | `ownAdopted` | A current version above B with the Markdown, whoever stored it. | It is the valid version. No hint. |
-| `ownEarlier` | A current version above B with the Markdown of an earlier draft of this session whose commit or bind had no answer. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule; the draft before it is not committed any more. No hint. |
+| `ownEarlierAdopted` | A current version above B with the Markdown of an earlier draft of this session whose commit or bind had no answer. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule; the draft before it is not committed any more. No hint. |
 | `foreignVersion` | Any other current version above B. | It takes the place of the formatting, with the hint `otherVersion`. The text stays the user's: when it differs, `applyOutsideChange` carries it into the version that was read, and the result goes on as a change of the user. |
 | `notAdopted` (commit) | The version B, current, and the draft n. | The same request once more, as a new one, for the draft n — only when the first one had no answer. After a code: `notStored`. |
 | `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change stores. Until then nothing is outstanding. |

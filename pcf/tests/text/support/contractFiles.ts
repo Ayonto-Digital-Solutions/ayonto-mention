@@ -41,15 +41,29 @@ export interface ContractRereadRow {
 export interface ContractReactions {
     readonly failedMeans: string;
     readonly effectAfterFailed: string;
-    readonly markdownOfSession: { readonly rule: string; readonly replacedOnlyBy: string };
+    readonly markdownOfSession: { readonly rule: string; readonly replacedOnlyBy: string; readonly asPlainTextBy: readonly string[] };
     readonly kinds: readonly string[];
     readonly notSentInM1: readonly string[];
     readonly lasts: Readonly<Record<string, string>>;
     readonly afterReread: {
         readonly "draft.commit": readonly ContractRereadRow[];
         readonly "draft.bind": readonly ContractRereadRow[];
-        readonly onceMore: { readonly times: number; readonly thenReread: boolean; readonly ifItFails: string };
+        readonly decides: string;
+        readonly sessionMarkdown: string;
+        readonly remembered: { readonly what: string; readonly whose: string; readonly until: readonly string[] };
+        readonly userText: Readonly<Record<string, unknown>>;
+        readonly base: Readonly<Record<string, string>>;
+        readonly sequence: string;
+        readonly onceMore: {
+            readonly times: number;
+            readonly onlyAfter: string;
+            readonly afterRejection: { readonly then: string; readonly hint: string };
+            readonly thenReread: boolean;
+            readonly ifItFails: string;
+        };
+        readonly afterDraftSave: { readonly lines: string; readonly onceMore: boolean };
         readonly rereadFailed: string;
+        readonly pluginInactive: string;
         readonly classesThatApply: readonly string[];
         readonly automaticMerge: string;
     };
@@ -98,14 +112,8 @@ export interface Contract {
             readonly needsEnabledColumn: boolean;
         };
         readonly overdue: string;
-        readonly storeOnLoad: {
-            readonly requests: readonly string[];
-            readonly when: readonly string[];
-            readonly coreOutcomes: { readonly stored: readonly string[]; readonly neverWithoutUserChange: readonly string[] };
-            readonly atMost: string;
-            readonly otherwise: string;
-            readonly staleLimit: string;
-        };
+        /** Compared as a whole (`contract.test.ts`): nothing in it is read one by one. */
+        readonly storeOnLoad: Readonly<Record<string, unknown>>;
         readonly reactions: ContractReactions;
     };
     readonly fakes: {
@@ -120,6 +128,8 @@ export interface Contract {
             readonly requestMayOverride: readonly string[];
             readonly outcomes: readonly string[];
             readonly transports: readonly string[];
+            /** How the request a session reads its field again for can have ended. */
+            readonly sessionFirst: readonly string[];
             /** The code each fault of the plug-in ends a request with. */
             readonly faults: Readonly<Record<string, string>>;
         };
@@ -162,9 +172,13 @@ export type ScenarioTransport = "answerLost" | "unanswered" | "pluginInactive" |
 /** What a session knows when it reads the field again: the request that was not done, and its draft. */
 export interface ScenarioSession {
     readonly after: string;
+    /** Whether the request that was not done had no result, or was refused with a code. */
+    readonly first: "failed" | "rejected";
     readonly baseVersion: number;
     readonly sequence: number;
     readonly markdown: string;
+    /** The Markdown of the earlier drafts whose commit or bind had no result, in their order. */
+    readonly remembered: readonly string[];
 }
 
 export interface Scenario {
@@ -190,6 +204,9 @@ export interface Scenario {
         readonly reaction: string | null;
         /** The row of the table the reading falls under; null when there is no reading. Only with `session`. */
         readonly afterReread?: string | null;
+        /** What the control does then, and what it says: the row's, seen together with how the first request ended. */
+        readonly then?: string | null;
+        readonly hint?: string | null;
     };
 }
 

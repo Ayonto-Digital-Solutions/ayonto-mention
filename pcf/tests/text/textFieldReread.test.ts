@@ -31,7 +31,7 @@ import {
     useBench,
 } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
-import { expectRow, failOnce, plainTextOf, stageReread } from "./support/reread";
+import { DENIED, expectRow, failOnce, plainTextOf, stageReread } from "./support/reread";
 import type { SessionFacts } from "./support/reread";
 import { LONGEST_REQUEST, changeAndWait, kindsSince } from "./support/stage";
 
@@ -52,9 +52,6 @@ const FACTS: Readonly<Record<RereadKind, SessionFacts>> = {
     "draft.bind": { after: "draft.bind", baseVersion: 0, sequence: 2, markdown: OWN },
 };
 const COMMIT = FACTS["draft.commit"];
-
-/** The code each kind is refused with when the plug-in will not do it. */
-const DENIED: Readonly<Record<RereadKind, string>> = { "draft.commit": "COMMIT_DENIED", "draft.bind": "BIND_DENIED" };
 
 /** A valid version that belongs to its text, as a reading shows it. */
 function versionRead(markdown: string, change: Readonly<Record<string, unknown>> = {}): FakeAnswer {
@@ -197,7 +194,7 @@ const CASES: readonly Case[] = [
 ];
 
 /** The row that needs a chain of its own to come about: it has tests of its own below. */
-const BY_A_CHAIN = "ownEarlier";
+const BY_A_CHAIN = "ownEarlierAdopted";
 
 describe("every row of the table", () => {
     const bench = useBench();
@@ -218,7 +215,7 @@ describe("every row of the table", () => {
                 throw new Error("the reading of the case cannot be read");
             }
 
-            expect(rereadRowFor({ ...FACTS[each.after], unknownOutcome: [] }, reading).name).toBe(each.row);
+            expect(rereadRowFor({ ...FACTS[each.after], remembered: [] }, reading).name).toBe(each.row);
         }
     );
 
@@ -254,8 +251,8 @@ describe("every row of the table", () => {
             throw new Error("the reading cannot be read");
         }
 
-        expect(rereadRowFor({ ...FACTS["draft.bind"], unknownOutcome: [FOREIGN] }, reading).name).toBe(BY_A_CHAIN);
-        expect(rereadRowFor({ ...FACTS["draft.bind"], unknownOutcome: [] }, reading).name).toBe("foreignVersion");
+        expect(rereadRowFor({ ...FACTS["draft.bind"], remembered: [FOREIGN] }, reading).name).toBe(BY_A_CHAIN);
+        expect(rereadRowFor({ ...FACTS["draft.bind"], remembered: [] }, reading).name).toBe("foreignVersion");
     });
 });
 

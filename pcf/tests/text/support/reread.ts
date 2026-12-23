@@ -19,6 +19,28 @@ export interface SessionFacts {
     readonly baseVersion: number;
     readonly sequence: number;
     readonly markdown: string;
+    /** The Markdown of the drafts right before the n-th: the commit or bind of each had no answer. */
+    readonly remembered?: readonly string[];
+}
+
+/** The code each kind is refused with when the plug-in will not do it. */
+export const DENIED: Readonly<Record<RereadKind, string>> = { "draft.commit": "COMMIT_DENIED", "draft.bind": "BIND_DENIED" };
+
+/** What the control does after a reading, and what it says. */
+export interface WhatFollows {
+    readonly then: RereadRow["then"];
+    readonly hint: RereadRow["hint"];
+}
+
+/**
+ * What follows from a row, seen together with how the first request ended.
+ * One that was refused with a code would be refused again: it is not sent
+ * once more, and that is said.
+ */
+export function whatFollows(row: RereadRow, unanswered: boolean): WhatFollows {
+    return row.then === "sendOnceMore" && !unanswered
+        ? { then: "saveWithNextChange", hint: "notSaved" }
+        : { then: row.then, hint: row.hint };
 }
 
 /** A control whose commit or bind was not done and that has read its field again. */
@@ -26,6 +48,12 @@ export interface RereadStage {
     readonly on: Bench;
     readonly field: FieldUnderTest;
     readonly facts: SessionFacts;
+    /**
+     * The request that was not done, as the control sends it. A draft is bound
+     * once: with the first bind the field is the record's, and so are the
+     * drafts after it. What the form saves then is committed.
+     */
+    readonly kind: RereadKind;
     /** How many calls the fake had seen before the request went out that was not done. */
     readonly mark: number;
     /** What the control showed before that request. */
@@ -76,16 +104,29 @@ export async function stageReread(on: Bench, facts: SessionFacts, course: Reread
         .answerAlways("draft.bind", doneAnswer("draft.bind"));
     const field = makeField(on);
     await field.controller.load(input(bind ? { recordId: null, columnText: text } : {}));
+    const remembered = facts.remembered ?? [];
+    let kind = facts.after;
     // The drafts before the n-th hold something else: only the last one is the session's.
     for (let number = 1; number < facts.sequence; number += 1) {
-        await changeAndWait(on, field, `${facts.markdown} (${String(number)})`);
+        const earlier = remembered[number - (facts.sequence - remembered.length)];
+        await changeAndWait(on, field, earlier ?? `${facts.markdown} (${String(number)})`);
+        if (earlier !== undefined) {
+            // The form saves it, and neither the request that follows nor the reading after it is answered.
+            failOnce(on, kind);
+            failOnce(on, "field.read");
+            const sent = on.api.calls.length;
+            await field.controller.saved({ recordId: RECORD, columnText: plainTextOf(earlier) });
+            await on.clock.settle();
+            expect(kindsSince(on, sent)).toEqual([kind, "field.read"]);
+            kind = "draft.commit";
+        }
     }
     await changeAndWait(on, field, facts.markdown);
 
     if (course.first === "unanswered") {
-        failOnce(on, facts.after);
+        failOnce(on, kind);
     } else {
-        on.api.answer(facts.after, course.first);
+        on.api.answer(kind, course.first);
     }
     course.arrange(on);
     const mark = on.api.calls.length;
@@ -94,7 +135,7 @@ export async function stageReread(on: Bench, facts: SessionFacts, course: Reread
     course.meanwhile?.(field);
     await on.clock.advance(course.wait ?? 0);
     await on.clock.settle();
-    return { on, field, facts, mark, before };
+    return { on, field, facts, kind, mark, before };
 }
 
 export interface RowDetail {
@@ -112,20 +153,17 @@ export interface RowDetail {
  * (`markdown`, `then`, `hint`), not by their names.
  */
 export async function expectRow(staged: RereadStage, row: RereadRow, detail: RowDetail): Promise<void> {
-    const { on, field, facts, mark, before } = staged;
+    const { on, field, facts, kind: sent, mark, before } = staged;
     const snapshot = field.controller.snapshot;
     const atOnce = kindsSince(on, mark);
     const read = detail.reading.result ?? {};
     // A reading that names a version names the base of the next draft. One that hands nothing out does not.
     const readVersion = typeof read.version === "number" && read.withheld !== true ? read.version : null;
     const merged = applyOutsideChange(detail.reading.outputColumns?.[COLUMN.markdown] ?? "", plainTextOf(facts.markdown));
-    // One that was refused with a code would be refused again: it is not sent once more, and that is said.
-    const refusedBefore = row.then === "sendOnceMore" && !detail.unanswered;
-    const then = refusedBefore ? "saveWithNextChange" : row.then;
-    const hint = refusedBefore ? "notSaved" : row.hint;
+    const { then, hint } = whatFollows(row, detail.unanswered);
 
     // The request that was not done, and the one reading after it.
-    expect(atOnce.slice(0, 2)).toEqual([facts.after, "field.read"]);
+    expect(atOnce.slice(0, 2)).toEqual([sent, "field.read"]);
     expect(atOnce.filter((kind) => kind === "field.read")).toHaveLength(1);
     expect(on.page.off).toBeNull();
 
@@ -143,7 +181,7 @@ export async function expectRow(staged: RereadStage, row: RereadRow, detail: Row
             });
             expect(merged.plainText).toBe(plainTextOf(facts.markdown));
             break;
-        case "givenUp":
+        case "plainText":
             expect(snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: plainTextOf(facts.markdown) });
             break;
     }
@@ -151,6 +189,8 @@ export async function expectRow(staged: RereadStage, row: RereadRow, detail: Row
     const said = snapshot.hints.filter((each) => each.kind === "notStored" || each.kind === "otherVersion");
     switch (hint) {
         case "none":
+        case "asOnLoad":
+            // A column that is too long is a state of the field, when it is loaded so as well: no hint of these.
             expect(said).toEqual([]);
             break;
         case "changedByOther":
@@ -165,22 +205,22 @@ export async function expectRow(staged: RereadStage, row: RereadRow, detail: Row
     switch (then) {
         case "continue":
         case "saveWithNextChange":
-        case "asWhenLoaded":
+        case "asOversizeOnLoad":
             // Nothing is sent by itself, whatever time passes.
             await on.clock.advance(LIMITS.retryLaterSeconds * 1000);
-            expect(kindsSince(on, mark)).toEqual([facts.after, "field.read"]);
+            expect(kindsSince(on, mark)).toEqual([sent, "field.read"]);
             break;
         case "sendOnceMore": {
             // The same request once more, as a new one, for the same draft; and nothing is read after it.
-            const requests = on.api.callsOf("createRecord", facts.after);
+            const requests = on.api.callsOf("createRecord", sent);
             const first = requests.find((call) => on.api.calls.indexOf(call) >= mark);
             const second = last(requests);
-            expect(atOnce).toEqual([facts.after, "field.read", facts.after]);
+            expect(atOnce).toEqual([sent, "field.read", sent]);
             expect(second?.id).not.toBe(first?.id);
             for (const column of [COLUMN.sequence, COLUMN.version, COLUMN.draftId, COLUMN.recordId]) {
                 expect(second?.row?.[column]).toEqual(first?.row?.[column]);
             }
-            if (facts.after === "draft.commit") {
+            if (sent === "draft.commit") {
                 expect(second?.row).toMatchObject({ [COLUMN.sequence]: facts.sequence, [COLUMN.version]: facts.baseVersion });
             }
             await on.clock.advance(LIMITS.retryLaterSeconds * 1000);
@@ -199,9 +239,22 @@ export async function expectRow(staged: RereadStage, row: RereadRow, detail: Row
             }
             break;
         }
-        case "saveAgain":
-            // It takes a chain of requests to come here, which no stage of this helper sets up.
-            throw new Error("the row that stores once more is checked with the chain that leads to it");
+        case "saveAgainOnReadVersion": {
+            // The Markdown of the session, once more as a draft on top of the version that was read, and committed.
+            const number = facts.sequence + 1;
+            expect(atOnce).toEqual([sent, "field.read", "draft.save", "draft.commit"]);
+            expect(last(on.api.sent("draft.save"))).toMatchObject({
+                [COLUMN.markdown]: facts.markdown,
+                [COLUMN.sequence]: number,
+                [COLUMN.version]: readVersion,
+            });
+            expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.sequence]: number, [COLUMN.version]: readVersion });
+            await on.clock.advance(LIMITS.retryLaterSeconds * 1000);
+            expect(kindsSince(on, mark)).toEqual(atOnce);
+            // The version that commit made is what the next draft is based on.
+            based = null;
+            break;
+        }
     }
 
     if (field.controller.snapshot.state !== "formatted") {

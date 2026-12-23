@@ -40,42 +40,6 @@ import {
     REQUEST_TTL_MINUTES,
 } from "../../src/services/text/fake/fakeTextWebApi";
 import { choiceValue, contract, contractKind, limit, scenarioFile, scenarios } from "./support/contractFiles";
-import type { ContractRereadRow } from "./support/contractFiles";
-
-/**
- * Where the order for this package runs ahead of the file. The table that
- * says what holds after the field was read again was decided on in three
- * points that the file takes over with its next state; until then the control
- * follows the decision. Each point is made on the rows of the file here, so
- * that everything else in them is still held against the file.
- *
- * 1. Whether a newer version is the session's own is told by its Markdown
- *    alone, whoever stored it.
- * 2. A newer version whose Markdown is that of an earlier draft of the session
- *    whose commit ended without an answer is the session's own as well.
- * 3. A reading that says the column is too long has a row of its own.
- */
-function aheadOfTheFile(rows: readonly ContractRereadRow[]): ContractRereadRow[] {
-    const ahead: ContractRereadRow[] = [];
-    for (const row of rows) {
-        if (row.name === "ownAdopted") {
-            ahead.push({ ...row, when: row.when.filter((condition) => condition !== "actorIsCaller") });
-            ahead.push({
-                name: "ownEarlier",
-                when: ["current", "versionAboveBase", "markdownIsAnEarlierOwn"],
-                markdown: "kept",
-                then: "saveAgain",
-                hint: "none",
-            });
-        } else if (row.name === "otherState") {
-            ahead.push({ name: "oversize", when: ["oversize"], markdown: "givenUp", then: "asWhenLoaded", hint: "none" });
-            ahead.push(row);
-        } else {
-            ahead.push(row);
-        }
-    }
-    return ahead;
-}
 
 /**
  * The contract does not go into the bundle, so every value the control takes
@@ -221,19 +185,8 @@ describe("the constants of the control against contract.json", () => {
     });
 
     describe.each(Object.keys(AFTER_REREAD) as RereadKind[])("what holds after the field was read again, after %s", (kind) => {
-        const theirs = contract.client.reactions.afterReread[kind];
-
-        it("is the table of the file, row by row and in its order, with the three points decided ahead of it", () => {
-            expect(AFTER_REREAD[kind]).toEqual(aheadOfTheFile(theirs));
-        });
-
-        it("still differs from the file in these three points only: once the file has them, its names are taken", () => {
-            const names = theirs.map((row) => row.name);
-
-            expect(theirs.find((row) => row.name === "ownAdopted")?.when).toContain("actorIsCaller");
-            expect(names).not.toContain("ownEarlier");
-            expect(names).not.toContain("oversize");
-            expect(theirs.flatMap((row) => row.when)).not.toContain("markdownIsAnEarlierOwn");
+        it("is the table of the file, row by row and in its order", () => {
+            expect(AFTER_REREAD[kind]).toEqual(contract.client.reactions.afterReread[kind]);
         });
 
         it("ends with a row that always fits", () => {
@@ -245,13 +198,41 @@ describe("the constants of the control against contract.json", () => {
         const { afterReread } = contract.client.reactions;
 
         expect(Object.keys(AFTER_REREAD)).toEqual(Object.keys(afterReread).filter((key) => key.includes(".")));
-        expect(afterReread.onceMore).toEqual({ times: 1, thenReread: false, ifItFails: REREAD_FAILED_REACTION });
         expect(afterReread.rereadFailed).toBe(REREAD_FAILED_REACTION);
+        expect(afterReread.pluginInactive).toBe(PLUGIN_INACTIVE_REACTION);
         expect(afterReread.classesThatApply).toEqual(REREAD_CLASSES);
-        expect(afterReread.automaticMerge).toBe("notInM1");
         for (const name of REREAD_CLASSES) {
             expect(REACTION_CLASSES.map((entry) => entry.name)).toContain(name);
         }
+        expect(afterReread.onceMore).toEqual({
+            times: 1,
+            onlyAfter: "failed",
+            afterRejection: { then: "saveWithNextChange", hint: "notSaved" },
+            thenReread: false,
+            ifItFails: REREAD_FAILED_REACTION,
+        });
+        expect(afterReread.afterDraftSave).toEqual({ lines: "draft.commit", onceMore: false });
+    });
+
+    it("what the control goes by when it compares the reading, and what becomes of the user's text", () => {
+        const { afterReread } = contract.client.reactions;
+
+        expect(afterReread.decides).toBe("firstLineThatApplies");
+        expect(afterReread.sessionMarkdown).toBe("ofDraftN");
+        expect(afterReread.remembered).toEqual({
+            what: "markdownOfEachDraft",
+            whose: "commitOrBindFailed",
+            until: ["readShowsVersionAboveBase", "formReload"],
+        });
+        expect(afterReread.userText).toEqual({
+            rule: "neverLost",
+            ifPlainTextDiffers: "carriedOntoReadVersion",
+            with: "textComparisonOfLoad",
+            ifPlainTextUnknown: { markdown: "kept", then: "saveWithNextChange", hint: "notSaved" },
+        });
+        expect(afterReread.base).toEqual({ ifNamed: "versionOfResult", otherwise: "unchanged" });
+        expect(afterReread.sequence).toBe("goesOn");
+        expect(afterReread.automaticMerge).toBe("notInM1");
     });
 
     it("the request kinds that answer some classes with a reaction of their own", () => {
@@ -282,7 +263,11 @@ describe("the constants of the control against contract.json", () => {
         });
         expect(client.reactions.failedMeans).toBe("thisRequestOnly");
         expect(client.reactions.effectAfterFailed).toBe("unknown");
-        expect(client.reactions.markdownOfSession).toEqual({ rule: "kept", replacedOnlyBy: "foreignVersion" });
+        expect(client.reactions.markdownOfSession).toEqual({
+            rule: "kept",
+            replacedOnlyBy: "foreignVersion",
+            asPlainTextBy: ["oversize", "MARKDOWN_TOO_LONG"],
+        });
         expect(client.reactions.laterAfter).toBe("retryLaterSeconds");
         expect(client.reactions.lasts).toEqual({
             pageOff: "untilPageReload",
@@ -291,21 +276,37 @@ describe("the constants of the control against contract.json", () => {
         });
     });
 
-    it("when loading stores a change from outside unasked", () => {
-        // The control asks one thing more than the file names so far: that the user has no draft
-        // of their own for the field, which this one would replace (`textFieldOutsideStore.test.ts`).
+    it("when loading stores a change from outside unasked, and how it goes on", () => {
+        // `textFieldOutsideStore.test.ts` shows each of these rules on the control.
         expect(contract.client.storeOnLoad).toEqual({
             requests: ["draft.save", "draft.commit"],
             when: [
                 "staleWithMarkdown",
                 "carriedOrPartly",
                 "columnNeedsNoRewrite",
-                "resultHashIsColumnHash",
+                "hashesAgree",
                 "fieldWritable",
                 "settingsEnabled",
+                "noLivingOwnDraft",
             ],
+            hashes: ["storedHash", "columnAsSeen", "plainTextOfResult"],
+            ownDraft: { field: "draftSequence", is: 0 },
             coreOutcomes: { stored: ["carried", "partly"], neverWithoutUserChange: ["replaced", "unchanged"] },
-            atMost: "oncePerLoadAndField",
+            atMost: "oneAttemptPerFormLoadAndField",
+            commitFollows: { after: "draft.save", resultField: "matchesStored", is: true },
+            attempt: { eachRequest: 1, repeatedBy: "retryAfter" },
+            notApplied: ["resendOnce", "onceMore"],
+            instead: "givesUpThisState",
+            stillApplied: ["retryAfter", "rereadOnce", "afterReread"],
+            withoutUserChange: {
+                until: "firstUserChange",
+                hintsOfUnsavedFormatting: "none",
+                silences: ["afterReread", "rereadFailed", "later", "noDraft", "keepAndSendWithNextChange", "keepAndHint"],
+                effectOfReactions: "asAlways",
+                statesOfField: "shownAsAlways",
+                readCounts: "asOnLoad",
+                storesAgain: false,
+            },
             otherwise: "versionStaysStale",
             staleLimit: "staleVersionDays",
         });

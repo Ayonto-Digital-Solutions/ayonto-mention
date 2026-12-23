@@ -24,9 +24,9 @@ import {
     webApiScenarios,
 } from "./support/contractFiles";
 import type { Scenario, ScenarioSession } from "./support/contractFiles";
-import { ANSWER_LOST, RECORD, UNANSWERED, bench, exception, input, makeField, useBench } from "./support/harness";
+import { ANSWER_LOST, RECORD, UNANSWERED, bench, exception, input, makeField, rejected, useBench } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
-import { expectRow, stageReread } from "./support/reread";
+import { DENIED, expectRow, stageReread, whatFollows } from "./support/reread";
 import type { SessionFacts } from "./support/reread";
 import { EDITED, EDITED_TEXT, LONGEST_REQUEST, expectReaction, kindsSince, stage } from "./support/stage";
 import type { Staged } from "./support/stage";
@@ -135,19 +135,13 @@ function factsOf(session: ScenarioSession): SessionFacts {
     return { ...session, after: session.after as RereadKind };
 }
 
-/**
- * The name the control has for the row a scenario names. It is ahead of the
- * file in one point (`contract.test.ts` holds the table against the file and
- * says when this ends): a reading that says the column is too long has a row
- * of its own, which the file still counts among every other state.
- */
-function rowNamed(scenario: Scenario): string | null {
-    const named = scenario.expect.afterReread ?? null;
-    return named === "otherState" && scenario.expect.result?.state === "oversize" ? "oversize" : named;
+/** How the first request ended, in the terms of the helpers. */
+function endedUnanswered(session: ScenarioSession): boolean {
+    return session.first === "failed";
 }
 
 function rowOf(scenario: Scenario, facts: SessionFacts): RereadRow | null {
-    const named = rowNamed(scenario);
+    const named = scenario.expect.afterReread ?? null;
     if (named === null) {
         return null;
     }
@@ -183,6 +177,8 @@ describe("the file of the shared scenarios", () => {
         // `expectedOutcome` and `arrange` have a branch for each of these, and fail for any other.
         expect(format.outcomes).toEqual(["done", "rejected", "exception", "failed", "notSent"]);
         expect(format.transports).toEqual(["answerLost", "unanswered", "pluginInactive", "retryFails"]);
+        // The first request of a session: `endedUnanswered` knows these two.
+        expect(format.sessionFirst).toEqual(["failed", "rejected"]);
     });
 
     it("states an outcome the format knows, with a code exactly where the plug-in answered with one", () => {
@@ -212,10 +208,14 @@ describe("the file of the shared scenarios", () => {
 
     it("names the row of a reading exactly where a session reads its field again and gets an answer", () => {
         for (const scenario of mine) {
-            const named = scenario.expect.afterReread ?? null;
+            const { afterReread, then, hint } = scenario.expect;
             const read = scenario.session !== undefined && scenario.expect.outcome === "done";
 
-            expect({ id: scenario.id, named: named !== null }).toEqual({ id: scenario.id, named: read });
+            // The row, what the control does then, and what it says: all three, or none of them.
+            expect({ id: scenario.id, named: [afterReread, then, hint].map((each) => (each ?? null) !== null) }).toEqual({
+                id: scenario.id,
+                named: [read, read, read],
+            });
             if (scenario.session !== undefined) {
                 expect({ id: scenario.id, kind: scenario.request.kind }).toEqual({ id: scenario.id, kind: "field.read" });
             }
@@ -226,6 +226,10 @@ describe("the file of the shared scenarios", () => {
         expect(mine.filter((scenario) => scenario.session !== undefined).length).toBeGreaterThan(0);
         expect(mine.filter((scenario) => scenario.follows !== undefined).length).toBeGreaterThan(0);
         expect(mine.filter((scenario) => scenario.fault !== undefined).length).toBeGreaterThan(0);
+        expect(mine.filter((scenario) => (scenario.session?.remembered ?? []).length > 0).length).toBeGreaterThan(0);
+        for (const first of format.sessionFirst) {
+            expect({ first, used: mine.some((scenario) => scenario.session?.first === first) }).toEqual({ first, used: true });
+        }
         for (const transport of format.transports) {
             expect({ transport, used: mine.some((scenario) => scenario.transport === transport) }).toEqual({ transport, used: true });
         }
@@ -265,7 +269,12 @@ describe("every shared scenario that is one request, through the transport", () 
             const reading = readOutcome(ended, readField).value;
 
             expect(reactionAfterReread(ended)).toBe(scenario.expect.reaction);
-            expect(reading === null ? null : rereadRowFor({ ...facts, unknownOutcome: [] }, reading).name).toBe(rowNamed(scenario));
+            const row = reading === null ? null : rereadRowFor({ ...facts, remembered: scenario.session.remembered }, reading);
+            expect(row?.name ?? null).toBe(scenario.expect.afterReread);
+            if (row !== null) {
+                const { then, hint } = scenario.expect;
+                expect(whatFollows(row, endedUnanswered(scenario.session))).toEqual({ then, hint });
+            }
         } else if (isRetried(scenario)) {
             // The reaction to such a code is the retry itself, which the transport made.
             expect(reactionToCode(kind, scenario.expect.code ?? "")).toBe(scenario.expect.reaction);
@@ -389,14 +398,17 @@ async function expectFollowing(staged: Staged, scenario: Scenario): Promise<void
 
 /**
  * A scenario with a session: the control is brought to where the session
- * stands, its commit or bind stays without an answer, and the reading that
+ * stands, its commit or bind ends as the session says, and the reading that
  * follows finds what the scenario says.
  */
 async function expectReread(on: Bench, scenario: Scenario, session: ScenarioSession): Promise<void> {
     const facts = factsOf(session);
     const row = rowOf(scenario, facts);
+    const unanswered = endedUnanswered(session);
+    // The file says that the request was refused, not with which code: any that has the field read again will do.
+    const code = unanswered ? null : DENIED[facts.after];
     const staged = await stageReread(on, facts, {
-        first: "unanswered",
+        first: code === null ? "unanswered" : rejected(code),
         arrange: (page) => arrange(page, scenario),
         wait: waitOf(scenario),
     });
@@ -405,22 +417,22 @@ async function expectReread(on: Bench, scenario: Scenario, session: ScenarioSess
 
     expect(readings[0]?.row).toMatchObject(requestColumns(scenario));
     if (row !== null) {
-        await expectRow(staged, row, { reading: answerOf(scenario), unanswered: true, firstCode: null });
+        await expectRow(staged, row, { reading: answerOf(scenario), unanswered, firstCode: code });
         return;
     }
     // The reading itself was not done. Nothing is read or sent again by itself.
-    const { code, reaction } = scenario.expect;
-    expect(kindsSince(on, mark)).toEqual([facts.after, "field.read"]);
+    const { reaction } = scenario.expect;
+    expect(kindsSince(on, mark)).toEqual([staged.kind, "field.read"]);
     switch (reaction) {
         case "keepAndHint":
             expect(on.page.off).toBeNull();
             expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: facts.markdown });
-            expect(field.controller.snapshot.hints).toContainEqual({ kind: "notStored", reaction, code });
+            expect(field.controller.snapshot.hints).toContainEqual({ kind: "notStored", reaction, code: scenario.expect.code });
             return;
         case "fieldOff":
             expect(on.page.off).toBeNull();
             expect(field.controller.snapshot).toMatchObject({ state: "unavailable", markdown: null });
-            expect(field.controller.snapshot.hints).toContainEqual({ kind: "unavailable", scope: "field", code });
+            expect(field.controller.snapshot.hints).toContainEqual({ kind: "unavailable", scope: "field", code: scenario.expect.code });
             return;
         case "pageOff":
             expect(on.page.off).not.toBeNull();

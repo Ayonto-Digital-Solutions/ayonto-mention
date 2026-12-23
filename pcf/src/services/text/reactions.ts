@@ -118,7 +118,7 @@ export interface RereadFacts {
     /** The Markdown that was stored with the draft n. */
     readonly markdown: string;
     /** The Markdown of earlier drafts whose commit or bind ended without an answer. */
-    readonly unknownOutcome: readonly string[];
+    readonly remembered: readonly string[];
 }
 
 function holds(condition: RereadCondition, facts: RereadFacts, reading: FieldReading): boolean {
@@ -133,8 +133,8 @@ function holds(condition: RereadCondition, facts: RereadFacts, reading: FieldRea
             return counted && reading.baseVersion === facts.baseVersion;
         case "markdownIsTheSessions":
             return versioned && reading.markdown === facts.markdown;
-        case "markdownIsAnEarlierOwn":
-            return versioned && facts.unknownOutcome.includes(reading.markdown);
+        case "markdownIsRemembered":
+            return versioned && facts.remembered.includes(reading.markdown);
         case "draftSequenceIsOwn":
             return counted && reading.draftSequence === facts.sequence;
         case "draftSequenceIsOther":
