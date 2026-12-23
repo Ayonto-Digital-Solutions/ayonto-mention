@@ -497,10 +497,9 @@ describe("making the draft the valid version", () => {
         const field = await loadedField(on);
 
         expect(await savedAndSettled(on, field, { recordId: RECORD, columnText: "Wie gespeichert" })).toEqual([]);
-        // What the form saved is what the column holds now.
-        expect(field.controller.snapshot.plainText).toBe("Wie gespeichert");
         expect(await savedAndSettled(on, field, { recordId: "", columnText: null })).toEqual([]);
-        expect(field.controller.snapshot.plainText).toBe("Wie gespeichert");
+        // A text that something else wrote comes with `opened`, not with the report of a save.
+        expect(field.controller.snapshot).toMatchObject({ plainText: STORED_TEXT, markdown: STORED_MARKDOWN });
     });
 
     it("does not commit for a record the field does not show", async () => {

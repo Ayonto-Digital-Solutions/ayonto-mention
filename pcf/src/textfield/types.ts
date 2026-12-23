@@ -157,6 +157,10 @@ export type TextFieldEdit = { readonly markdown: string } | { readonly plainText
 export interface TextFieldSaved {
     /** Id of the record; for a new record this is the first time it is known. */
     readonly recordId: string;
-    /** The value of the bound column as it was saved. */
+    /**
+     * The value of the bound column as it was saved. An empty column is the
+     * empty text here; null says that the value is not known. Then the text
+     * the user had made at that moment is taken for the saved one.
+     */
     readonly columnText: string | null;
 }

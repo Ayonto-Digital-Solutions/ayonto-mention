@@ -64,6 +64,11 @@ A change that is held back for a later time (reaction `later`) is not sent by
 After the first save of a record that was new, `saved` has to be called with
 the id of the record before `opened` names that record: it is `saved` that
 binds the draft.
+`saved` may come late. Its `columnText` says which text the form saved, and is
+never taken for the text of the field: what the user typed since stays. A text
+that something else wrote into the column is reported with `opened`. An empty
+column is reported to `saved` as the empty text; `null` says that the text is
+not known, and then it is taken to be the one the user had made at that moment.
 
 The promise of `load` and `opened` is fulfilled when the reading is through,
 which includes storing a change from outside where that is done unasked (see

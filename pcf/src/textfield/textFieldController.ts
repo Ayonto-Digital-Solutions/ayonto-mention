@@ -564,7 +564,7 @@ export class TextFieldController {
         // The column and the change that is waiting are taken in now: what the user types from here on is newer.
         const save: SaveToFollow = {
             recordId,
-            savedHash: this.takeSavedColumn(session, info.columnText),
+            savedHash: this.takeSavedColumn(info.columnText),
             waiting: this.waitingChange(session),
         };
         session.saveToFollow = save;
@@ -668,7 +668,10 @@ export class TextFieldController {
                 ? before
                 : null;
         // What the user typed before that reading was through, where it is what the form holds now.
-        const typed = same !== null && same.changedWhileLoading && same.columnText === input.columnText;
+        const typed =
+            same !== null &&
+            same.changedWhileLoading &&
+            canonicalPlainText(same.columnText) === canonicalPlainText(input.columnText ?? "");
         const session: Session = {
             column,
             before,
@@ -1622,13 +1625,16 @@ export class TextFieldController {
         this.publish({ hints: this.hintsOnceCommitted(session, stored.markdown) });
     }
 
-    /** Takes in the column as the form saved it, and answers with its hash; null when it is not known. */
-    private takeSavedColumn(session: Session, columnText: string | null): string | null {
+    /**
+     * Takes in what the form says about the column it saved, and answers with
+     * the hash of that text; null when it is not known. The text itself is not
+     * taken over: the report can come late, and what the user typed since is
+     * newer. A text that something else wrote comes with `opened`.
+     */
+    private takeSavedColumn(columnText: string | null): string | null {
         if (typeof columnText !== "string") {
             return null;
         }
-        session.columnText = columnText;
-        this.note({ plainText: columnText });
         // The column was saved in the form its plain text has: nothing is left to rewrite.
         if (this.current.rewriteColumn && !columnNeedsRewrite(columnText)) {
             this.publish({ rewriteColumn: false });
