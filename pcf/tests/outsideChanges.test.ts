@@ -1,3 +1,4 @@
+import { markdownParser } from "../src/domain/markdownSyntax";
 import { applyOutsideChange } from "../src/domain/outsideChanges";
 import type { OutsideChangeLimits, OutsideChangeResult } from "../src/domain/outsideChanges";
 import * as plainTextModule from "../src/domain/plainText";
@@ -14,7 +15,7 @@ import {
 import type { MarkdownReading, PlainTextProjection } from "../src/domain/plainText";
 import { diffText } from "../src/domain/textDiff";
 import type { TextChange } from "../src/domain/textDiff";
-import { LOOP_TIMEOUT_MS, randomEdit, randomMarkdown, seededRandom } from "./support/randomText";
+import { LINK_DEFINITION, LOOP_TIMEOUT_MS, namesOf, randomEdit, randomLink, randomMarkdown, seededRandom } from "./support/randomText";
 import { outsideChangeVectors } from "./support/testVectors";
 
 /**
@@ -208,6 +209,25 @@ function longParagraphDocument(): { markdown: string; plainText: string } {
 function footnoteDocument(): { markdown: string; plainText: string } {
     const markdown = "# Titel\n\nEin **Satz**[^a] und noch einer[^b].\n\n[^a]: Erste\n[^b]: Zweite";
     return { markdown, plainText: `${toPlainText(markdown)}\nAngehängt` };
+}
+
+/**
+ * The address the one link in a document opens, null when there is none left.
+ * Read off the syntax tree, where the address of a link is its last one. An
+ * address in the text is a link to itself and not looked for.
+ */
+function openedBy(markdown: string): string | null {
+    let opened: string | null = null;
+    markdownParser.parse(markdown).iterate({
+        enter: ({ name, node }) => {
+            if (name === "Link" || name === "Autolink") {
+                const address = node.getChildren("URL").pop();
+                const byReference = node.getChild("LinkLabel") !== null || address === undefined;
+                opened = byReference ? "https://example.com/r" : markdown.slice(address.from, address.to).replace(/^<|>$/g, "");
+            }
+        },
+    });
+    return opened;
 }
 
 describe("the shared outside change vectors", () => {
@@ -1183,6 +1203,159 @@ describe("applyOutsideChange", () => {
 
         expect(result).toMatchObject({ markdown: "- Einkauf\n\n  [x] Milch\n\n  [ ] Brot", outcome: "carried" });
     });
+
+    it("keeps a link when the text around it or its address changes, whatever stands in its text", () => {
+        const next = seededRandom(32);
+        const kinds = [0, 0, 0];
+
+        for (let run = 0; run < 2000; run++) {
+            const link = randomLink(next);
+            const definition = `\n\n${LINK_DEFINITION}`;
+            const markdown = `Vor ${link.markdown} nach.${definition}`;
+            const plainText = `Vor ${link.shown} nach.${definition}`;
+            const kind = Math.floor(next() * 3);
+            let changed = [markdown, plainText];
+
+            if (kind === 0) {
+                changed = [markdown, plainText].map((text) => `Neu: ${text}`);
+            } else if (kind === 1) {
+                changed = [markdown, plainText].map((text) => text.replace(` nach.${definition}`, ` nach. Danke.${definition}`));
+            } else if (link.addressFrom !== -1 && !link.shownOnce) {
+                // One more sign at the end of the address the link points to.
+                const inMarkdown = "Vor ".length + link.addressFrom + link.address.length;
+                const inPlainText = "Vor ".length + link.shown.length - 1;
+                changed = [
+                    `${markdown.slice(0, inMarkdown)}7${markdown.slice(inMarkdown)}`,
+                    `${plainText.slice(0, inPlainText)}7${plainText.slice(inPlainText)}`,
+                ];
+            } else {
+                continue;
+            }
+            const result = applyOutsideChange(markdown, changed[1] ?? "", STILL);
+
+            expect({ from: markdown, to: result.markdown, outcome: result.outcome }).toEqual({
+                from: markdown,
+                to: changed[0],
+                outcome: "carried",
+            });
+            kinds[kind] = (kinds[kind] ?? 0) + 1;
+        }
+        expect(Math.min(...kinds)).toBeGreaterThan(300);
+    }, LOOP_TIMEOUT_MS);
+
+    it("never lets a link show another address than the one it points to", () => {
+        // Shown once because the text is the address: typed over in the column,
+        // the new address must not end up as the text of a link to the old one.
+        for (const [text, address, other] of [
+            ["https://example.com/a", "https://example.com/a", "https://example.com/b"],
+            ["www.example.org", "www.example.org", "www.example.net"],
+            ["name@example.com", "mailto:name@example.com", "nome@example.com"],
+            ["name@example.com", "mailto:name@example.com", "vorname@example.com"],
+            ["name@example.com", "mailto:name@example.com", "vor.name@example.com"],
+            ["name@example.com", "mailto:name@example.com", "name@example.com.example"],
+            ["www.example.com", "http://www.example.com/", "www.example.com/neu"],
+            ["www.example.com", "http://www.example.com/", "www.example.com:8080"],
+            ["www.example.com", "http://www.example.com/", "https://www.example.com"],
+            ["https://example.com/a", "https://example.com/a", "https://example.com/a(b)"],
+            ["https://example.com/a", "https://example.com/a", "https://example.com/a,b"],
+        ] as const) {
+            const markdown = `Siehe [${text}](${address}).`;
+            const plainText = `Siehe ${other}.`;
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expect(toPlainText(markdown)).toBe(`Siehe ${text}.`);
+            expect(result.markdown).toBe(plainText);
+            expect(result.outcome).toBe("replaced");
+        }
+    });
+
+    it("keeps a link when what is added next to it does not belong to its address", () => {
+        for (const [before, after] of [
+            ["Siehe www.example.com.", "Siehe www.example.com!"],
+            ["Siehe www.example.com.", "Siehe www.example.com, www.example.org."],
+            ["Siehe www.example.com.", "Siehe www.example.com (neu)."],
+            ["Siehe name@example.com.", "Siehe name@example.com,nome@example.com."],
+            ["Siehe name@example.com.", "Siehe post@example.org;name@example.com."],
+            ["Siehe name@example.com.", "Siehe name@example.com(neu)."],
+            ["Siehe www.example.com.", "Siehe „www.example.com“."],
+            ["Siehe www.example.com.", "Siehe jetzt www.example.com."],
+        ] as const) {
+            const markdown = before
+                .replace("www.example.com", "[$&](https://$&/)")
+                .replace("name@example.com", "[$&](mailto:$&)");
+            const result = applyOutsideChange(markdown, after, STILL);
+
+            expect(result.outcome).toBe("carried");
+            expect(toPlainText(result.markdown)).toBe(after);
+        }
+    });
+
+    it("leaves a link alone that somebody wrote next to a word, when the change is somewhere else", () => {
+        const markdown = "Die [www.example.com](https://www.example.com/)-Seite und vor[name@example.com](mailto:name@example.com).";
+
+        for (const [from, to] of [["-Seite", "-Seiten"], ["Die", "Neue"], ["und", "oder"], [").", "). Danke."]] as const) {
+            const changed = markdown.replace(from, to);
+            const result = applyOutsideChange(markdown, toPlainText(changed), STILL);
+
+            expect(result.markdown).toBe(changed);
+            expect(result.outcome).toBe("carried");
+        }
+    });
+
+    it("never leaves a link that reads as another address than the one it opens, on random changes", () => {
+        const links: readonly (readonly [markdown: string, shown: string])[] = [
+            ["[name@example.com](mailto:name@example.com)", "name@example.com"],
+            ["[www.example.com](https://www.example.com/)", "www.example.com"],
+            ['[www.example.com](http://www.example.com "Titel")', "www.example.com"],
+            ["[https://example.com](https://example.com/)", "https://example.com"],
+            ["[example.com/a](<https://example.com/a>)", "example.com/a"],
+            ["[example.com/r][r]", "example.com/r"],
+            ["[](https://example.com/a)", "https://example.com/a"],
+            ["<name@example.com>", "name@example.com"],
+            ["<https://example.com/a>", "https://example.com/a"],
+        ];
+        const pieces = ["a", "7", ".example", "-neu", "/neu", "/", "vor", "vor.", "x@", "https://", "http://", "mailto:", ":80", "?x=1", "#b", "!", "_", ",b", "(b)"];
+        // What a reader takes for the address: without the signs around it.
+        const read = (text: string): string => text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+        const next = seededRandom(33);
+        const reached = { kept: 0, givenUp: 0 };
+
+        for (let run = 0; run < 4000; run++) {
+            const [link, shown] = links[Math.floor(next() * links.length)] ?? ["", ""];
+            let address = shown;
+            for (let edits = 1 + Math.floor(next() * 2); edits > 0; edits--) {
+                // At the ends more often than anywhere else.
+                const place = next();
+                const at = place < 0.3 ? 0 : place < 0.6 ? address.length : Math.floor(next() * address.length);
+                const piece = pieces[Math.floor(next() * pieces.length)] ?? "";
+                address = address.slice(0, at) + piece + address.slice(at + (next() < 0.3 ? 1 + Math.floor(next() * 4) : 0));
+            }
+            const definition = `\n\n${LINK_DEFINITION}`;
+            const markdown = `Vor ${link} **nach**.${definition}`;
+            const plainText = `Vor ${address} nach.${definition}`;
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expectSoundResult(markdown, plainText, result);
+            const opens = openedBy(result.markdown);
+            if (opens === null) {
+                reached.givenUp++;
+                continue;
+            }
+            reached.kept++;
+            // With the texts next to it, so that a failure names its case.
+            // A comma or a bracket is no part of a mail address, but may be one of any other.
+            const seen = opens.includes("@") && !opens.includes("/") ? address.split(/[,()]/) : [address];
+            const same = seen.map(read).some((part) => namesOf(opens).map(read).includes(part));
+            expect({ markdown, plainText, result: result.markdown, same }).toEqual({
+                markdown,
+                plainText,
+                result: result.markdown,
+                same: true,
+            });
+        }
+        // The run is only worth something if links are kept and given up.
+        expect(Math.min(reached.kept, reached.givenUp)).toBeGreaterThan(200);
+    }, LOOP_TIMEOUT_MS);
 
     it("lands on the plain text whatever was done to it, on random documents", () => {
         const next = seededRandom(4);
