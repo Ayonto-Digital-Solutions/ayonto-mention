@@ -7,9 +7,10 @@ using Xunit;
 namespace Ayonto.Mention.Ingest.Tests.Text
 {
     /// <summary>
-    /// The adoption rule (contract §6.6) and the three ways that apply it: `draft.commit`,
-    /// `draft.bind` and the late adoption of `field.read` (§6.9). There is one rule, and
-    /// every branch of it is walked here on each way that can reach it.
+    /// The adoption rule (contract §6.6) and the four ways that apply it: `draft.commit`,
+    /// `draft.bind`, `draft.save` for the draft it replaces (§6.8.3) and the late adoption
+    /// of `field.read` (§6.9). There is one rule, and every branch of it is walked here on
+    /// each way that can reach it.
     /// </summary>
     public sealed class TextAdoptionTests
     {
@@ -63,6 +64,255 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             Assert.Equal(new[] { "rows.create fieldstate", "rows.delete draft" }, writes);
+        }
+
+        // ---- draft.save: the draft it replaces ---------------------------------------------
+
+        private const string Typed = "Hallo Welt mehr";
+        private const string TypedMarkdown = "**Hallo** Welt *mehr*";
+
+        /// <summary>
+        /// The user has saved the form, and the draft of that text still lies there because
+        /// no `draft.commit` came in time. Version 5 belongs to the text before.
+        /// </summary>
+        private static TextWorld SavedAndNotCommitted(int? baseVersion = 5)
+        {
+            var world = new TextWorld();
+            world.FieldState("Fassung 5", "der Text davor", 5);
+            world.SaveHost(TextWorld.Plain, TextWorld.Caller, world.Now.AddSeconds(-2));
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, sequence: 3, baseVersion: baseVersion);
+            return world;
+        }
+
+        [Fact]
+        public void save_the_draft_of_the_saved_text_becomes_the_version_before_it_is_replaced()
+        {
+            var world = SavedAndNotCommitted();
+            Guid draft = world.DraftRow(TextWorld.Caller).Id;
+
+            Guid id = world.Platform.Create(TextWorld.Caller, world.SaveDraft(TypedMarkdown, Typed, 4, 5));
+            var writes = new List<string>();
+            foreach (string call in world.Platform.LastCalls)
+            {
+                if (!call.StartsWith("rows.query", StringComparison.Ordinal) && call.StartsWith("rows.", StringComparison.Ordinal))
+                {
+                    writes.Add(call.Substring(0, call.IndexOf(' ', 12)));
+                }
+            }
+
+            // Usage, field state, draft (§6.10), and nothing is deleted in between.
+            Assert.Equal(
+                new[] { "rows.create usage", "rows.update usage", "rows.update fieldstate", "rows.update draft" },
+                writes);
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 6);
+
+            // The new draft lies in the row of the old one, on the version the request named.
+            FakeRow row = world.DraftRow(TextWorld.Caller);
+            Assert.Equal(draft, row.Id);
+            Assert.Equal(TypedMarkdown, row.Values.Text(TextColumns.Markdown));
+            Assert.Equal(PlainText.Hash(Typed), row.Values.Text(TextColumns.PlainHash));
+            Assert.Equal(4, row.Values.Number(TextColumns.Sequence));
+            Assert.Equal(5, row.Values.Number(TextColumns.Version));
+
+            // The answer is the one of every other save: it does not tell of the adoption.
+            var answer = new TextAnswer(id, world.Platform.Retrieve(TextWorld.Caller, id));
+            answer.AssertDone();
+            Assert.Equal(
+                "{\"matchesStored\":false,\"expiresOn\":\"2026-12-23T19:30:00Z\",\"sequence\":4}",
+                answer.ResultText);
+        }
+
+        [Fact]
+        public void save_the_first_version_of_a_field_arises_the_same_way()
+        {
+            var world = new TextWorld();
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+            world.Send(TextWorld.Caller, world.SaveDraft(TypedMarkdown, Typed, 2)).AssertDone();
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            Assert.Equal(TypedMarkdown, world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+        }
+
+        [Fact]
+        public void save_a_formatting_that_was_not_committed_yet_becomes_the_next_version_of_the_same_text()
+        {
+            var world = new TextWorld();
+            world.FieldState("Fassung 5", TextWorld.Plain, 5);
+            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 5);
+            world.Send(TextWorld.Caller, world.SaveDraft(TypedMarkdown, Typed, 2, 5)).AssertDone();
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 6);
+        }
+
+        [Fact]
+        public void save_adopts_nothing_where_the_rule_or_the_new_draft_says_no()
+        {
+            Action<string, TextWorld, string, bool> stays = (what, world, plain, readsTheFieldState) =>
+            {
+                FakeRow state = world.FieldStateRow();
+                string version = state.Version;
+                world.Platform.Create(TextWorld.Caller, world.SaveDraft("neu", plain, 9, 5));
+                Assert.True(version == world.FieldStateRow().Version, what + ": the field state was written");
+                Assert.True(world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown) == "neu", what + ": the draft was not saved");
+                bool read = false;
+                foreach (string call in world.Platform.LastCalls)
+                {
+                    read |= call.StartsWith("rows.query by key f|", StringComparison.Ordinal);
+                }
+
+                Assert.True(read == readsTheFieldState, what + (read ? ": the field state was read" : ": the field state was not read"));
+            };
+
+            // The new draft fits as well: `draft.commit` follows and takes the newer one.
+            stays("the new one fits", SavedAndNotCommitted(), TextWorld.Plain, false);
+
+            // The old one stands for a text the column does not hold.
+            var typing = SavedAndNotCommitted();
+            typing.SaveHost("der Text davor", TextWorld.Caller, typing.Now.AddMinutes(-5));
+            stays("the old one does not fit", typing, Typed, false);
+
+            // Somebody else has adopted a version of the same text in the meantime.
+            var overtaken = new TextWorld();
+            overtaken.FieldState("*Hallo* Welt", TextWorld.Plain, 6, actor: TextWorld.Other);
+            overtaken.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 5);
+            stays("the version is not current", overtaken, Typed, true);
+
+            // Above the limit there is no Markdown.
+            string longText = new string('x', TextLimits.MarkdownMaxLength + 1);
+            var tooLong = SavedAndNotCommitted();
+            tooLong.SaveHost(longText, TextWorld.Caller, tooLong.Now);
+            tooLong.DraftRow(TextWorld.Caller).Values[TextColumns.PlainHash] = PlainText.Hash(longText);
+            stays("the plain text is too long", tooLong, Typed, false);
+
+            // A dead draft and a planted one are none.
+            var dead = SavedAndNotCommitted();
+            dead.DraftRow(TextWorld.Caller).Values[TextColumns.ExpiresOn] = dead.Now;
+            stays("the old one is dead", dead, Typed, false);
+            var planted = new TextWorld();
+            planted.FieldState("Fassung 5", "der Text davor", 5);
+            planted.Draft(TextWorld.Caller, "<script>", TextWorld.Plain, owner: TextWorld.Caller);
+            stays("the old one is planted", planted, Typed, false);
+
+            // The draft of somebody else is not this request's to adopt.
+            var other = new TextWorld();
+            other.FieldState("Fassung 5", "der Text davor", 5);
+            other.Draft(TextWorld.Other, TextWorld.Markdown, TextWorld.Plain, baseVersion: 5);
+            stays("the draft of somebody else", other, Typed, false);
+            Assert.NotNull(other.DraftRow(TextWorld.Other));
+        }
+
+        [Fact]
+        public void save_a_rejected_request_adopts_nothing()
+        {
+            Action<TextWorld, RowValues, string> rejected = (world, request, code) =>
+            {
+                string state = world.FieldStateRow().Version;
+                string draft = world.DraftRow(TextWorld.Caller).Version;
+                world.Send(TextWorld.Caller, request).AssertRejected(code);
+                Assert.True(state == world.FieldStateRow().Version, code + ": the field state was written");
+                Assert.True(draft == world.DraftRow(TextWorld.Caller).Version, code + ": the draft was written");
+            };
+
+            var outdated = SavedAndNotCommitted();
+            rejected(outdated, outdated.SaveDraft(TypedMarkdown, Typed, 3, 5), TextErrors.DraftOutdated);
+
+            var full = SavedAndNotCommitted();
+            full.Usage(TextWorld.Caller, TextLimits.DailyBytesPerUser);
+            rejected(full, full.SaveDraft(TypedMarkdown, Typed, 4, 5), TextErrors.LimitDailyBytes);
+
+            var tooLong = SavedAndNotCommitted();
+            string longText = new string('x', TextLimits.MarkdownMaxLength + 1);
+            rejected(tooLong, tooLong.SaveDraft(longText, longText, 4, 5), TextErrors.MarkdownTooLong);
+
+            // Who may no longer write cannot save, although (b) of the rule would hold for him.
+            var readOnly = SavedAndNotCommitted();
+            readOnly.GrantHost(TextWorld.Caller, true, false, false);
+            rejected(readOnly, readOnly.SaveDraft(TypedMarkdown, Typed, 4, 5), TextErrors.HostNotWritable);
+        }
+
+        [Fact]
+        public void save_asks_the_support_of_the_column_anew_before_it_adopts()
+        {
+            // The field was emptied and saved; the draft of the empty text still lies there.
+            // The column is secured now, but the cache still says that it is supported. For
+            // a user without the right to it the column looks empty in any case.
+            var world = new TextWorld();
+            world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead)).AssertDone();
+            world.FieldState("**geschützt**", "geschützt", 5);
+            world.Draft(TextWorld.Caller, null, string.Empty, baseVersion: 5);
+            world.SaveHost(null, TextWorld.Caller, world.Now);
+            world.Account.Columns[TextWorld.Field].Secured = true;
+            string state = world.FieldStateRow().Version;
+
+            // The save itself goes on as before, with the remembered answer.
+            world.Send(TextWorld.Caller, world.SaveDraft("neu", "neu", 2, 5)).AssertDone();
+            Assert.Equal(state, world.FieldStateRow().Version);
+            Assert.Equal("neu", world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+        }
+
+        [Fact]
+        public void save_the_new_draft_is_adopted_later_although_it_names_the_version_before()
+        {
+            var world = SavedAndNotCommitted();
+            world.Send(TextWorld.Caller, world.SaveDraft(TypedMarkdown, Typed, 4, 5)).AssertDone();
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 6);
+
+            // The form is saved with the new text: version 6 does not belong to it, so only the hash decides.
+            world.SaveHost(Typed, TextWorld.Caller, world.Now);
+            TextAnswer commit = world.Send(TextWorld.Caller, world.Commit(baseVersion: 5, sequence: 4));
+            commit.AssertDone();
+            Assert.Equal(7, commit.Result["version"].AsInt());
+            AssertAdopted(world, TextWorld.Caller, TypedMarkdown, Typed, 7);
+            Assert.Null(world.DraftRow(TextWorld.Caller));
+        }
+
+        [Fact]
+        public void save_a_text_that_was_saved_again_and_again_leaves_a_version_each_time()
+        {
+            // The control never comes to commit: every save takes over the one before.
+            var world = SavedAndNotCommitted();
+            world.Send(TextWorld.Caller, world.SaveDraft(TypedMarkdown, Typed, 4, 5)).AssertDone();
+            world.SaveHost(Typed, TextWorld.Caller, world.Now);
+            world.Send(TextWorld.Caller, world.SaveDraft("drei", "drei", 5, 5)).AssertDone();
+            AssertAdopted(world, TextWorld.Caller, TypedMarkdown, Typed, 7);
+        }
+
+        [Theory]
+        [InlineData("*Hallo* Welt")]
+        [InlineData(TextWorld.Markdown)]
+        public void save_back_at_the_saved_text_the_commit_meets_the_version_of_the_adoption(string markdown)
+        {
+            var world = SavedAndNotCommitted();
+            world.Send(TextWorld.Caller, world.SaveDraft(TypedMarkdown, Typed, 4, 5)).AssertDone();
+
+            // The user takes back what he typed; the control still names version 5.
+            TextAnswer back = world.Send(TextWorld.Caller, world.SaveDraft(markdown, TextWorld.Plain, 5, 5));
+            back.AssertDone();
+            Assert.True(back.Result["matchesStored"].AsBool());
+            AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 6);
+            world.Send(TextWorld.Caller, world.Commit(baseVersion: 5, sequence: 5)).AssertRejected(TextErrors.VersionConflict);
+
+            // The read that follows (§6.1) delivers the Markdown this session sent before, and
+            // that is how it knows the version as its own.
+            TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            read.AssertDone();
+            Assert.Equal("current", read.Result["state"].AsString());
+            Assert.Equal(6, read.Result["version"].AsInt());
+            Assert.Equal(5, read.Result["draftSequence"].AsInt());
+            Assert.Equal(TextWorld.Markdown, read.Row.Text(TextColumns.Markdown));
+
+            // On that version it goes through.
+            world.Send(TextWorld.Caller, world.SaveDraft(markdown, TextWorld.Plain, 6, 6)).AssertDone();
+            world.Send(TextWorld.Caller, world.Commit(baseVersion: 6, sequence: 6)).AssertDone();
+            AssertAdopted(world, TextWorld.Caller, markdown, TextWorld.Plain, 7);
+        }
+
+        [Fact]
+        public void save_a_draft_for_an_unsaved_record_is_replaced_as_before()
+        {
+            var world = new TextWorld();
+            world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+            world.Send(TextWorld.Caller, world.SaveUnboundDraft(TypedMarkdown, Typed, sequence: 2)).AssertDone();
+            Assert.Null(world.FieldStateRow());
+            Assert.Equal(TypedMarkdown, world.UnboundDraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
         }
 
         [Fact]

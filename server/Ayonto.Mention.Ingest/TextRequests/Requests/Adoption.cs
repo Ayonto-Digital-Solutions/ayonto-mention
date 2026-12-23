@@ -4,8 +4,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
 {
     /// <summary>
     /// The adoption rule (contract §6.6): the one place that decides when a draft becomes
-    /// the valid version of a field. `draft.commit`, `draft.bind` and the adoption that
-    /// `field.read` catches up on all come here; none of them has a rule of its own.
+    /// the valid version of a field. `draft.commit`, `draft.bind`, `draft.save` for the
+    /// draft it replaces and the adoption that `field.read` catches up on all come here;
+    /// none of them has a rule of its own.
     /// </summary>
     internal static class Adoption
     {
@@ -128,12 +129,50 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>
+        /// The whole rule for the draft that a `draft.save` is about to replace (§6.8.3).
+        /// Its text may have been saved without a `draft.commit` that followed in time, and
+        /// once it is overwritten nothing could catch up on it.
+        ///
+        /// What costs no call is asked first, so that a save while somebody types reads
+        /// nothing in addition. `U` is asked without the cache, like everywhere a service
+        /// row changes because of the host value (§6.5).
+        /// </summary>
+        public static bool AllowsReplaced(
+            RequestContext request,
+            FieldChecks checks,
+            TextRow draft,
+            out TextRow fieldStateFound)
+        {
+            fieldStateFound = null;
+            if (!PlainLengthAllowed(checks.Record) || !HashMatches(draft, checks.Record))
+            {
+                return false;
+            }
+
+            fieldStateFound = request.Rows.Find(
+                TextKeys.FieldState(request.Table, request.RecordId, request.Field),
+                FieldStateColumns);
+            TextRow fieldState = request.Rows.Genuine(fieldStateFound);
+            return VersionCurrent(draft, fieldState, checks.Record)
+                && checks.Supported(true)
+                && EditorMay(checks, draft, fieldState);
+        }
+
+        /// <summary>
         /// Adopts: replaces the field state by the draft's content with the next version
         /// number, then deletes the draft. Always in this order. Returns the new version.
         /// </summary>
         public static int Adopt(RequestContext request, TextRow fieldStateFound, TextRow draft)
         {
-            int version = WriteFieldState(
+            int version = WriteFieldState(request, fieldStateFound, draft);
+            request.Rows.Delete(draft);
+            return version;
+        }
+
+        /// <summary>Writes the content of a draft as the new version of the field state. What becomes of the draft is the caller's.</summary>
+        public static int WriteFieldState(RequestContext request, TextRow fieldStateFound, TextRow draft)
+        {
+            return WriteFieldState(
                 request,
                 fieldStateFound,
                 draft.Values.Text(TextColumns.Markdown),
@@ -141,8 +180,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 draft.Values.Text(TextColumns.Data),
                 draft.Values.Number(TextColumns.RulesVersion) ?? TextRules.RulesVersion,
                 draft.Values.Text(TextColumns.ActorUserId));
-            request.Rows.Delete(draft);
-            return version;
         }
 
         /// <summary>Writes a new version of the field state. A planted row under the key counts as none.</summary>

@@ -6,6 +6,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
     /// <summary>`draft.save`: stores the caller's Markdown as his draft (contract §6.8.3).</summary>
     internal static class DraftSave
     {
+        /// <summary>What a draft of a record that is not saved yet is asked for before it is replaced.</summary>
+        private static readonly string[] UnboundColumns =
+        {
+            TextColumns.Sequence,
+            TextColumns.Size,
+            TextColumns.ExpiresOn,
+        };
+
         public static RequestOutcome Run(RequestContext request)
         {
             RowValues input = request.Request;
@@ -16,7 +24,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return RequestOutcome.Rejected(TextErrors.ColumnNotEnabled);
             }
 
-            // With the cache: this changes only the caller's own draft, and the adoption asks anew.
+            // With the cache: the draft is the caller's own, and what adopts asks anew.
             if (!checks.Supported(false))
             {
                 return RequestOutcome.Rejected(TextErrors.ColumnNotSupported);
@@ -55,7 +63,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             string key = forRecord
                 ? TextKeys.Draft(request.Table, request.RecordId, request.Field, request.Caller)
                 : TextKeys.UnboundDraft(request.Caller, request.Table, request.DraftId, request.Field);
-            TextRow found = request.Rows.Find(key, TextColumns.Sequence, TextColumns.Size, TextColumns.ExpiresOn);
+            TextRow found = request.Rows.Find(key, forRecord ? Adoption.DraftColumns : UnboundColumns);
 
             // A dead draft under the same key counts as none and is overwritten.
             TextRow live = Adoption.Live(request, found);
@@ -72,6 +80,17 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return RequestOutcome.Rejected(TextErrors.LimitDrafts);
             }
 
+            // With a draft id there is no stored plain text to compare with.
+            bool matches = forRecord
+                && PlainText.HashFits(input.Text(TextColumns.PlainHash), checks.Record.PlainText);
+
+            // Decided before the first write, written after the last rejection (§6.10).
+            TextRow fieldStateFound = null;
+            bool adoptsReplaced = forRecord
+                && !matches
+                && live != null
+                && Adoption.AllowsReplaced(request, checks, live, out fieldStateFound);
+
             // What the draft takes up: UTF-16 units of what is stored, times two.
             long sizeExact = ((long)markdown.Length + data.Length) * 2;
             int size = sizeExact > int.MaxValue ? int.MaxValue : (int)sizeExact;
@@ -79,6 +98,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
             if (growth > 0 && !CountUsage(request, growth))
             {
                 return RequestOutcome.Rejected(TextErrors.LimitDailyBytes);
+            }
+
+            // The field state, then the draft: it is overwritten below and never deleted.
+            if (adoptsReplaced)
+            {
+                Adoption.WriteFieldState(request, fieldStateFound, live);
             }
 
             DateTime expires = request.Now.AddHours(TextLimits.DraftTtlHours);
@@ -98,10 +123,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 .Set(TextColumns.SavedOn, request.Now)
                 .Set(TextColumns.ExpiresOn, expires);
             request.Rows.Write(found, RowKinds.Draft, key, values);
-
-            // With a draft id there is no stored plain text to compare with.
-            bool matches = forRecord
-                && PlainText.HashFits(input.Text(TextColumns.PlainHash), checks.Record.PlainText);
             return RequestOutcome.Done(new JsonText()
                 .BeginObject()
                 .Member("matchesStored", matches)
@@ -274,14 +295,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             int version = 0;
             if (commit)
             {
-                version = Adoption.WriteFieldState(
-                    request,
-                    fieldStateFound,
-                    unbound.Values.Text(TextColumns.Markdown),
-                    unbound.Values.Text(TextColumns.PlainHash),
-                    unbound.Values.Text(TextColumns.Data),
-                    unbound.Values.Number(TextColumns.RulesVersion) ?? TextRules.RulesVersion,
-                    unbound.Values.Text(TextColumns.ActorUserId));
+                version = Adoption.WriteFieldState(request, fieldStateFound, unbound);
 
                 // A draft of the caller that lies there is deleted, whatever its number.
                 TextRow replaced = request.Rows.Genuine(boundFound);

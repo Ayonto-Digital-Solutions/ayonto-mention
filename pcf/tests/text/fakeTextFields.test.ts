@@ -152,6 +152,7 @@ describe("the fake with versions", () => {
             fields.save(field.recordId, hostRecord.plainText, hostRecord.createdBy, timeOf(hostRecord.createdOn));
         }
         rows.forEach((row) => put(fields, row));
+        const versionsBefore = fields.versionsOf(field);
 
         await api.createRecord("ayonto_text", requestRow(scenario.request.kind as RequestKind, REQUEST_ID, columns));
         const answer = await api.retrieveRecord("ayonto_text", REQUEST_ID);
@@ -167,6 +168,10 @@ describe("the fake with versions", () => {
         }
         for (const [column, value] of Object.entries(outputColumns)) {
             expect(answer[column] ?? null).toBe(value);
+        }
+        if (scenario.runs.includes("organizationService") && !(scenario.after ?? []).some(({ kind }) => kind === "fieldstate")) {
+            // What `after` does not name is as it was: no version came about unseen.
+            expect(fields.versionsOf(field)).toEqual(versionsBefore);
         }
         for (const { kind, key, columns: wanted } of scenario.after ?? []) {
             if (kind !== "fieldstate" && kind !== "draft") {

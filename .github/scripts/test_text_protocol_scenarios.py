@@ -14,7 +14,7 @@ hashes, sizes, and that the file covers what the contract says it covers. Where
 the state before a request settles what follows, the test works it out: the
 code the guard ends a request with, the result of `settings.read`, the state of
 `field.read`, whether a draft may be adopted, the version after `draft.commit`,
-what a request leaves in other rows. The check is a function that returns what is wrong, so the last class can
+what becomes of the draft a `draft.save` replaces, what a request leaves in other rows. The check is a function that returns what is wrong, so the last class can
 spoil a copy of the file and prove that each kind of mistake is reported.
 """
 
@@ -346,6 +346,36 @@ def late_adoption(contract: dict, scenario: dict):
                 and [parts[1], parts[2], parts[4]] == [record["createdBy"], columns["ayonto_recordtable"], columns["ayonto_sourcefield"]]]
     of_creator = next(entry["name"] for entry in contract["adoption"]["alternatives"] if "C" in entry["checks"])
     return creators[0] if len(creators) == 1 and of_creator in alternatives_met(contract, scenario, creators[0][1]) else None
+
+
+def adopted_by_save(contract: dict, scenario: dict, replaced: dict):
+    """What a `draft.save` leaves of the living draft it replaces: the columns of the field state it becomes, or
+    None (section 6.8.3).
+
+    Only for a saved record, only if the new draft does not belong to the stored text, and only by the whole
+    adoption rule (section 6.6).
+    """
+    limit = {entry["name"]: entry["value"] for entry in contract["limits"]}
+    columns, record = scenario["request"]["columns"], scenario["before"]["hostRecord"]
+    if "ayonto_recordid" not in columns or record is None:
+        return None
+    plain = record["plainText"].replace("\r\n", "\n").replace("\r", "\n")
+    stored, state = plain_hash(plain), field_state_of(scenario)
+    allowed = (
+        columns["ayonto_plainhash"] != stored
+        and units(plain) <= limit["markdownMaxLength"]
+        and replaced["ayonto_plainhash"] == stored
+        and bool(alternatives_met(contract, scenario, replaced))
+        and (state is None or state["ayonto_plainhash"] != stored or state["ayonto_version"] == replaced.get("ayonto_version")))
+    if not allowed:
+        return None
+    return {
+        "ayonto_version": (state["ayonto_version"] if state else 0) + 1,
+        "ayonto_markdown": replaced.get("ayonto_markdown"),
+        **{column: replaced[column] for column in ("ayonto_plainhash", "ayonto_rulesversion", "ayonto_actoruserid", "ayonto_data")},
+        "ayonto_savedon": scenario["now"],
+        "ayonto_stalesince": None,
+    }
 
 
 def expected_read(contract: dict, scenario: dict):
@@ -1088,6 +1118,14 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 say(f"{name}: the draft grows by {growth}: after names the usage row with {amount + growth} and the time of the request")
             if growth <= 0 and usage_key in left_rows and not unchanged(usage_key, counted):
                 say(f"{name}: a draft that does not grow leaves the usage row as it was")
+            # What it replaces becomes the version first, or the field state is not touched.
+            state_key = "|".join(["f", columns["ayonto_recordtable"], columns.get("ayonto_recordid", ""), columns["ayonto_sourcefield"]])
+            becomes = adopted_by_save(contract, scenario, replaced["columns"]) if alive else None
+            if becomes is not None and left_rows.get(state_key) != becomes:
+                say(f"{name}: the replaced draft belongs to the stored text and the new one does not: after names the field state it becomes, "
+                    f"with version {becomes['ayonto_version']} (section 6.8.3)")
+            if becomes is None and state_key in left_rows and not unchanged(state_key, left_rows[state_key]):
+                say(f"{name}: this draft.save adopts nothing, and the field state stays as it was (section 6.8.3)")
         if kind["name"] == "draft.commit":
             state_key = "|".join(["f", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]])
             draft_key = "|".join(["d", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"], caller["userId"]])
@@ -1568,7 +1606,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         # A lost answer to a rejection is a scenario of its own right, and it is one for the control alone.
         self.assertEqual(
             ["coverage: draft.save rejects with DRAFT_OUTDATED at 1 step(s) and needs a scenario for each"],
-            problems_after(lambda d: self.lose_the_answer(d, lambda s: s["id"] == "draft-save-outdated")))
+            problems_after(lambda d: self.lose_the_answer(d, lambda s: outdated(s) and s["request"]["kind"] == "draft.save")))
         self.assertIn("coverage: there is no scenario for class resendOnce, and leftOut does not name it",
                       problems_after(lambda d: self.lose_the_answer(d, outdated)))
         self.assertEqual(
@@ -2150,6 +2188,36 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         ])
         self.assertEqual(70, 2 * (units("**Hallo** neue Welt") + units(compact(EMPTY_DATA))))
 
+    def test_what_becomes_of_the_draft_a_save_replaces(self):
+        s, row = self.scenario, self.row
+        becomes = "after names the field state it becomes, with version "
+        nothing = "this draft.save adopts nothing"
+        name = "draft-save-adopts-replaced"
+
+        def adopts_as_well(other):
+            """Puts the adoption of the one scenario that adopts into one that does not."""
+            def spoil(document):
+                s(document, other)["after"].append(copy.deepcopy(row(s(document, name), "fieldstate", "after")))
+            return spoil
+
+        self.assertAllReported([
+            (becomes + "6", lambda d: s(d, name)["after"].remove(row(s(d, name), "fieldstate", "after"))),
+            (becomes + "6", lambda d: row(s(d, name), "fieldstate", "after")["columns"].update(ayonto_version=7)),
+            (becomes + "6", lambda d: row(s(d, name), "fieldstate", "after")["columns"].update(ayonto_savedon="2026-12-22T19:29:55Z")),
+            (becomes + "6", lambda d: row(s(d, name), "fieldstate", "after")["columns"].pop("ayonto_stalesince")),
+            (becomes + "1", lambda d: s(d, name)["before"]["rows"].remove(row(s(d, name), "fieldstate"))),
+            (nothing, adopts_as_well("draft-save-replaced-new-one-fits")),
+            (nothing, adopts_as_well("draft-save-replaced-does-not-fit")),
+            (nothing, adopts_as_well("draft-save-replaced-version-moved-on")),
+            (nothing, adopts_as_well("draft-save-replaced-plain-too-long")),
+            # Without a living draft under the key there is nothing to adopt.
+            (nothing, lambda d: row(s(d, name), "draft").update(genuine=False)),
+            (nothing, lambda d: row(s(d, name), "draft")["columns"].update(
+                ayonto_savedon="2026-12-21T19:30:00Z", ayonto_expireson="2026-12-22T19:30:00Z")),
+            # The one thing that decides in the scenario where somebody else was first.
+            (becomes + "7", lambda d: row(s(d, "draft-save-replaced-version-moved-on"), "draft")["columns"].update(ayonto_version=6)),
+        ])
+
     def test_when_the_clean_up_rests(self):
         s, row = self.scenario, self.row
         words = "cleanup.run is skipped exactly if"
@@ -2312,7 +2380,8 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             # A reread shows a result case to the control, but no fake of the organization service runs it.
             "field.read has no scenario for its result case 5": without(lambda s: s["id"] == "field-read-oversize"),
             "draft.save rejects with NAME_CONFLICT": without(lambda s: s["expect"]["code"] == "NAME_CONFLICT"),
-            "draft.commit rejects with VERSION_CONFLICT at 2 step(s)": without(lambda s: s["id"] == "draft-commit-version-moved-on"),
+            "draft.commit rejects with VERSION_CONFLICT at 2 step(s)": without(
+                lambda s: s["id"] in ("draft-commit-version-moved-on", "draft-commit-back-at-adopted-text")),
             "draft.bind has no scenario that stays unanswered": without(lambda s: s["id"] == "transport-unanswered-draft-bind"),
             "field.read has no scenario that stays unanswered": without(lambda s: s["id"] == "transport-unanswered-field-read"),
             "without a settings row is missing for admin = True": without(lambda s: s["id"] == "settings-read-without-row-admin"),

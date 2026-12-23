@@ -68,6 +68,35 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
             },
             {
+                // Somebody types: the draft that is replaced belongs to no saved text.
+                "draft.save over a draft",
+                new[]
+                {
+                    Guard, Processing, E, U, L,
+                    "rights.access account",
+                    DraftByKey,
+                    "rows.update draft d|account|{record}|description|{caller} if version",
+                    "--",
+                    RowOfTheRequest,
+                }
+            },
+            {
+                // The draft that is replaced belongs to the saved text: the adoption rule
+                // reads the field state, asks the metadata anew and the right to write.
+                "draft.save over the draft of the saved text",
+                new[]
+                {
+                    Guard, Processing, E, U, L,
+                    "rights.access account",
+                    DraftByKey, FieldStateByKey, U,
+                    "rights.access account",
+                    "rows.create fieldstate f|account|{record}|description",
+                    "rows.update draft d|account|{record}|description|{caller} if version",
+                    "--",
+                    RowOfTheRequest,
+                }
+            },
+            {
                 "draft.save for an unsaved record",
                 new[]
                 {
@@ -178,6 +207,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     break;
                 case "draft.save":
                     request = world.SaveDraft(TextWorld.Markdown, TextWorld.Plain);
+                    break;
+                case "draft.save over a draft":
+                    world.Draft(TextWorld.Caller, TextWorld.Markdown, "Hallo Wel");
+                    request = world.SaveDraft("Hallo Welten", "Hallo Welten", 2);
+                    break;
+                case "draft.save over the draft of the saved text":
+                    world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+                    request = world.SaveDraft("Hallo Welten", "Hallo Welten", 2);
                     break;
                 case "draft.save for an unsaved record":
                     request = world.SaveUnboundDraft(TextWorld.Markdown, TextWorld.Plain);
