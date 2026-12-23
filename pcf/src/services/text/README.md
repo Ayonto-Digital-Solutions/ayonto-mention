@@ -42,11 +42,11 @@ const controller = new TextFieldController({
 
 | Call | When | What it does |
 | --- | --- | --- |
-| `load(input)` | The form was loaded or shows another record. | Drops everything known about the field, asks for the settings, reads the field, brings the Markdown in line with the column. |
-| `opened(input)` | The same form read its data again. | Reads the field again. The settings, "field off" and "no draft" stay as they are. |
+| `load(input)` | The form was loaded or shows another record. | Drops everything known about the field, asks for the settings, reads the field, brings the Markdown in line with the column. What was begun for the field before is not carried out. |
+| `opened(input)` | The same form read its data again. | Reads the field again. The settings, "field off" and "no draft" stay as they are. A change that is waiting is stored first, and what `saved` began is carried out first. |
 | `change({ markdown })` / `change({ plainText })` | The user changed the text. | Notes the text. With formatting, stores it as a draft 300 ms after the last change. |
 | `leave()` | The user left the field. | Stores a change that is waiting at once. |
-| `saved({ recordId, columnText })` | The form saved the record. | Binds the draft of a record that was new, then commits the draft. |
+| `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. |
 | `dispose()` | The control is destroyed. | Stops timers, discards answers that still arrive, calls the listener no more. |
 | `snapshot` | Any time. | What the editor is to show right now. |
 | `whenIdle()` | Tests. | Fulfilled when nothing the controller began is waiting or under way. |
@@ -54,8 +54,24 @@ const controller = new TextFieldController({
 No call throws, and no promise is rejected. `load`, `opened` and `saved` return
 promises the editor need not wait for.
 
+The editor reports what happens as it happens. `saved` and `opened` may follow
+each other at once: the commit is sent before the field is read again. When
+`opened` is called again while it waits, the last call is the one that reads.
+After the first save of a record that was new, `saved` has to be called with
+the id of the record before `opened` names that record: it is `saved` that
+binds the draft.
+
+The promise of `load` and `opened` is fulfilled when the reading is through,
+which includes storing a change from outside where that is done unasked (see
+"Loading"). The snapshot leaves `loading` before that.
+
 The controller never writes the column. `snapshot.rewriteColumn` tells the
-editor to write `snapshot.plainText` into it.
+editor to write `snapshot.plainText` into it. It stays `true` until `saved`
+reports the column in its canonical form, or the field is loaded again.
+
+The option `userId` is taken and normalized, and has no effect yet. It is for
+telling the user's own commit from somebody else's after a field was read
+again, which follows with the contract's block on that reading.
 
 ### Snapshot
 
@@ -65,7 +81,7 @@ editor to write `snapshot.plainText` into it.
 | `markdown` | The Markdown of the field, or `null` without formatting. |
 | `plainText` | The plain text the controller holds for the column. |
 | `rewriteColumn` | The column holds the text in another form; the editor is to write it. |
-| `revision` | Counts up when the controller itself replaced the Markdown. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
+| `revision` | Counts up when the controller itself replaced the Markdown: after loading, after reading again, and when a plain text that was too long became short enough. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
 | `hints` | What the user should be told, as data. At most one hint of a kind. |
 
 ### States
@@ -88,10 +104,10 @@ opened and saved.
 
 | Kind | Meaning |
 | --- | --- |
-| `outsideChange` | The text was changed outside the editor. Carries `outcome`, `reason`, `unformatted` and `joined` as the plain text core returned them. |
+| `outsideChange` | The text was changed outside the editor, and the Markdown was brought in line with it. Carries `outcome`, `reason`, `unformatted` and `joined` as the plain text core returned them, and `stored`: `false` means "brought in line, held and shown in this session only", `true` means "brought in line and stored" — that Markdown is the valid version of the field by now. |
 | `notStored` | The formatting is not being stored at the moment. Carries the contract's name of the reaction and the plug-in's code; both are `null` when the control held the Markdown back itself. |
 | `unavailable` | The tool does not answer, for the field or for the page (`scope`). |
-| `otherVersion` | Somebody else stored a newer version, and it replaced the Markdown of this session. |
+| `otherVersion` | Somebody else stored a newer version, and it replaced the Markdown of this session. Not given yet: it follows with the contract's block on the reading after a commit that was refused. |
 | `error` | Something failed that should not have. Plain text until the field is loaded again. |
 
 ## Flow
@@ -113,8 +129,42 @@ opened and saved.
    Markdown is not the field's formatting: `too-long` ends in `tooLong`,
    `limit` and `unreadable` in `plainText` for this loading.
 
-Loading writes nothing. What the reconciliation changed is stored with the next
-change the user makes, never without one.
+5. A change the user makes while the field is loading is the user's change:
+   it is not reported as one from outside, and it is stored as a draft a moment
+   after the field was read.
+
+#### Storing a change from outside when the field is loaded
+
+What the reconciliation brought in line is stored with the next change the user
+makes. Without one it is stored at once, by `draft.save` and `draft.commit`,
+only where that can keep formatting and never replace it — when all of this is
+true:
+
+- the state of the field is `stale`, and its Markdown was handed over;
+- the reconciliation says `carried` or `partly`. `replaced`, for whatever
+  reason, and `unchanged` are never stored without a change of the user;
+- the column needs no rewriting (`columnNeedsRewrite` is false);
+- one hash, three times: the `storedHash` of the result, the hash of the text
+  the form holds for the column, and the hash of the plain text of the Markdown
+  that was brought in line;
+- the field may be written, and `settings.read` was answered with `enabled`;
+- the `draftSequence` of this `field.read` is 0: the user has no draft of their
+  own for the field, from another window say, that this one would replace.
+
+It is tried once for each loading of the form (`load`); reading again
+(`opened`) does not try a second time. It runs inside the task of the reading,
+so two controls of the same field store once: the second one reads after the
+first is through and finds the valid version. What is shown does not wait for
+it, and the hint `outsideChange` says `stored: false` until the commit went
+through.
+
+A draft with a higher sequence number is never sent after it: neither a
+rejected `draft.save` nor a rejected `draft.commit` is followed by the one
+resend of `DRAFT_OUTDATED`. What remains is the transport's one repetition of
+the same request, and the one reading after a commit that was refused or
+failed. Every other rejection is followed by the reaction of the table below,
+and by no new attempt. A change the user makes meanwhile goes first: its draft
+follows in the same queue with the next number, and only it is committed.
 
 ### Draft
 
@@ -133,9 +183,19 @@ instead of the record, count from 1 and name no base version.
 `draft.commit` follows a draft at once when the plug-in says that only the
 formatting changed (`matchesStored`), and otherwise when the form has saved the
 record. It names the version and the sequence number of the draft. After it the
-next draft is based on the new version. When the form saves a record that was
-new, a change that is still waiting goes out under the preliminary id, and
-`draft.bind` moves the draft to the record.
+next draft is based on the new version.
+
+When the form saves while a newer change is waiting, and the draft that is
+stored belongs to the text the form saved, that draft is committed first and
+the newer state is stored after it, as an ordinary draft. Otherwise the newest
+state is stored first and then committed.
+
+When the form saves a record that was new, a change that is still waiting goes
+out under the preliminary id, and `draft.bind` moves the draft to the record
+and makes it the valid version; no `draft.commit` follows. Two controls of the
+same field bind one after the other. A record that is read again before its
+first save keeps its preliminary id, its sequence number, its formatting and
+the draft that is to be bound.
 
 ### Requests of one field, and of one page
 
@@ -152,11 +212,11 @@ controller:
 
 | Reaction | What the control does |
 | --- | --- |
-| `pageOff` | Plain text in every field, nothing more is sent on this page, no clean-up either. |
+| `pageOff` | Plain text in every field, nothing more is sent on this page, no clean-up either. Requests of other fields that are under way end where they stand. |
 | `fieldOff` | Plain text, nothing more is sent for this field until the form is loaded again. |
 | `noDraft` | The field stays as it is, no further `draft.save` for it. |
 | `later` | Not before 60 s, and then only with a new change. |
-| `resendOnce` | The draft is sent once more with the reported sequence number + 1, and the commit after it if the commit was refused. A second rejection ends it. |
+| `resendOnce` | The draft is sent once more with the reported sequence number + 1, and the commit after it if the commit was refused. A second rejection ends it. Not for the draft that loading stored unasked: that one is never sent again. |
 | `rereadOnce` | The request is not repeated; the field is read once. |
 | `plainText` | Plain text until the field is loaded again. |
 | `retryOnce` | The transport creates the request once more under the same id. |
@@ -170,8 +230,8 @@ session stays, and only what the table names follows.
 ### Errors
 
 Every throw of the plain text core, every failed request and every throw of the
-editor's own listener is caught. The worst that follows is plain text with the
-hint `error`.
+editor's own listener is caught, and so is a platform that cannot give an id.
+The worst that follows is plain text with the hint `error`.
 
 ## The fake of the Web API
 
