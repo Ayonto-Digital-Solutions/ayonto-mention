@@ -49,8 +49,15 @@
     <SolutionPackageType>Both</SolutionPackageType>
   </PropertyGroup>
 
+  <!--
+    An exact version, like the one of the control and the one of the plug-in. How
+    the packer finds the assembly for its registration, and under which name it
+    puts the file into the package, is its own behaviour and documented nowhere.
+    This is the version the packages were built and checked with; a newer one is
+    taken on purpose and checked the same way.
+  -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.PowerApps.MSBuild.Solution" Version="1.*" />
+    <PackageReference Include="Microsoft.PowerApps.MSBuild.Solution" Version="1.52.1" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.0" PrivateAssets="All" />
   </ItemGroup>
 

@@ -29,7 +29,7 @@ not changed by it.
 | The ingest pipeline, to the point of creating an event row | **implemented, unit-tested** |
 | `ayonto_EventId` uniqueness, so two concurrent jobs cannot write one event twice | **in the solution source** as an alternate key; **not yet imported anywhere** |
 | Strong-named assembly, which registering a standalone assembly requires | **done**, and the identity is pinned by a test |
-| Packaging the assembly into the `AyontoMention` solution | **blocked by a Microsoft tooling defect** — see below, with the exact error |
+| Packaging the assembly into the `AyontoMention` solution | **done** — the assembly is built into every package, see [Packaging](#packaging); **not yet imported anywhere** |
 | Registering the two steps on a host table | **host-owned**, and nothing here can do it |
 | Dispatcher, e-mail, Teams, in-app, per-channel delivery state | **not started** |
 
@@ -99,7 +99,8 @@ Microsoft: *"If you don't use the dependent assemblies capability, you must sign
 assemblies before you register them with Dataverse"*, and the route this assembly is
 on is the standalone one — the solution project's tooling knows `PluginAssemblies`
 and their registration configuration, and nothing about plug-in packages. Without a
-strong name, step one of the packaging path below could not even be attempted.
+strong name the assembly could not be registered at all, and the package checker
+refuses a package whose assembly carries no signature.
 
 `Ayonto.Mention.Ingest.snk` is therefore committed, and it is **not a secret**. A
 strong name is an identity, not an authentication: anybody can generate a key and
@@ -250,11 +251,13 @@ The assembly itself is never committed. Three checks hold them together:
 `check-solution-source.py` compares the source with the contract,
 `test_plugin_registration.py` compares the contract with this project's version and
 key, and `check-release-package.py` opens the assembly in the package and compares the
-name it carries with the one it is registered under.
+name it carries with the one it is registered under, and asks for its signature.
 
 **The assembly version stays `1.0.0.0`.** It is part of the full name, and so of the
 registration and of every step. The number that says which release this is, is the
-solution version.
+solution version. That an update replaces the assembly while its own version stays
+the same is an assumption until an environment has shown it (checkpoint 9.5 of
+[`docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md)).
 
 ### What the ingest still needs
 
@@ -398,7 +401,7 @@ is built the way it is, is in
 | The six steps of the contract: guard, processing, write protection, delete protection, restore block, result | **implemented, unit-tested** |
 | The request kinds of the first milestone: `settings.read`, `settings.save`, `field.read`, `draft.save`, `draft.bind`, `draft.commit`, `cleanup.run` | **implemented, unit-tested** |
 | `mention.register`, `mention.list`, `image.upload`, `image.read` | **not built.** The guard checks their form like any other request, the processing step answers `NOT_AVAILABLE` |
-| Assembly and steps in the solution source | **not entered.** What a registration needs is [below](#the-registration) |
+| Assembly and steps in the solution source | **entered**, generated from the contract; `restoreBlock` is held back. What the registration says is [below](#the-registration) |
 | A run in a Dataverse environment | **none** |
 
 Nothing of it has run on the platform. The tests prove the rules against a model
@@ -667,8 +670,9 @@ moves only when a test moves it.
 ### The registration
 
 The steps belong to the **product's** solution, unlike the ingest's: they name the
-product's own table and no host table. Entering them into the solution source is
-not done here; these are the values it needs.
+product's own table and no host table. `tools/powerplatform/generate-plugin-registration.py`
+enters them into the solution source, all but `restoreBlock`, which the contract
+holds back. These are the values they have.
 
 | | |
 |---|---|
@@ -725,7 +729,8 @@ assumption fails if it does:
   touched, not rebuilt, and not registered by this.
 - **A second assembly, a dependent assembly, a merged DLL.** One signed net48
   assembly, as before.
-- **The entry in the solution source** and the package checker's expectation for it.
+- **The step on `Restore` in the package.** The plug-in answers it; the contract
+  holds its registration back (`packaged: false`).
 
 ### What must still be proven in an environment for the request plug-in
 

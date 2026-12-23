@@ -10,10 +10,10 @@ schemas are in the package.
 **The ingest described below is now implemented in code.** It lives in
 [`server/`](../server/README.md) as a net48 plug-in assembly with unit tests, and it
 creates `ayonto_mentionevent` rows and nothing else. What it has not done is run:
-the assembly is not in the solution package yet, no step is registered anywhere, and
-no event row has ever been created in a Dataverse environment. The reason the
-assembly is not packaged is a prerequisite only an environment can produce, and it is
-written down in [`server/README.md`](../server/README.md) rather than glossed here.
+the assembly is in the solution package and has never been imported, its type is not
+registered with it, no step is registered anywhere, and no event row has ever been
+created in a Dataverse environment. What the ingest still needs is written down in
+[`server/README.md`](../server/README.md#what-the-ingest-still-needs).
 
 The dispatcher and every delivery channel described below are still designed and
 unbuilt, so a mention still becomes a bound output on a business record and stops
@@ -31,10 +31,10 @@ the `OrgOwned` serialization corrected after v1.1.0.1's `0x80044150` rejection. 
 event table is no longer only a file in this repository.
 
 **What that import did not cover is everything added since.** The alternate key on
-`ayonto_EventId` is new in the source and has never been imported anywhere, and the
-plug-in assembly is not in a package at all. A component's presence in a package is
-still not evidence that Dataverse accepts it — the point simply moved rather than
-went away.
+`ayonto_EventId` is new in the source and has never been imported anywhere, and
+neither has the plug-in assembly, which is in the package now. A component's
+presence in a package is still not evidence that Dataverse accepts it — the point
+simply moved rather than went away.
 
 The rest is written down so that the implementation, when it happens, is the
 implementation of a decision rather than a rediscovery of one — and so that the
@@ -470,7 +470,7 @@ implemented, and nothing here should be read as saying it is.
 |---|---|---|
 | Code component | `Ayonto.AyontoMentionControl` | unchanged |
 | Product table | the legacy-derived table, **UserOwned**, plus `ayonto_mentionevent`, **Organization-owned** — import-proven by the real `v1.1.0.2` managed import; its new alternate key is not | `ayonto_mentionevent` alone, once the legacy table is retired |
-| Ingest | implemented in code under `server/`, not packaged, not registered, never run | async PostOperation step, host-registered |
+| Ingest | implemented in code under `server/`, its assembly packaged, not registered, never run | async PostOperation step, host-registered |
 | Dispatcher | none | one universal solution-aware flow, in its own central automation solution |
 | Delivery | none | e-mail · Teams · in-app, state per channel |
 | Maker notification config | the twelve manifest settings exist; the server-side resolution is implemented in code | set on the component, resolved server-side from published `FormXml` per `recordTable + sourceField` |
@@ -519,9 +519,9 @@ Owns everything that is the same for every host:
   reused unchanged from that product's export and shipped since v1.1.0;
   **targeted** to become the product-owned `ayonto_mentionevent` described in
   Target architecture above
-- the plug-in assembly and plug-in types — **the assembly exists in
-  [`server/`](../server/README.md); packaging it into this solution is blocked on a
-  registration configuration only an environment produces**
+- the plug-in assembly and plug-in types — **the assembly is built from
+  [`server/`](../server/README.md) into every package; registered is the type for
+  `ayonto_text`, and the type of the ingest not yet**
 - the security components the ledger needs
 - later: the dispatcher and per-channel delivery state
 
@@ -1007,9 +1007,9 @@ in `powerplatform/contract/ayonto_text.contract.json`. That document decides; th
 section says how the server side is built and why. The code and the values a
 registration needs are in [`server/README.md`](../server/README.md#20-the-request-plug-in-of-ayonto_text).
 
-**It is implemented and tested, and it has not run.** The assembly is not in the
-solution source, no step is registered, and no request row has been created in a
-Dataverse environment.
+**It is implemented and tested, and it has not run.** The assembly and five of the
+six steps are in the solution package, no environment has imported it, and no request
+row has been created in a Dataverse environment.
 
 ### One table, one door
 
@@ -1084,9 +1084,9 @@ the contract lists for that code.
 The contract fixes it: one signed net48 assembly for the product, and one plug-in
 type for every step on the tool table. The reasons are the ones this repository has
 already paid for. A second assembly is a second registration, a second identity and
-a second thing the packaging defect described in `server/README.md` has to be worked
-around; a dependent assembly or a merged DLL is a build step whose output nobody
-reads.
+a second file that has to agree with both, in the way `server/README.md` describes
+under "Packaging"; a dependent assembly or a merged DLL is a build step whose output
+nobody reads.
 
 One type for six steps means the type has to know which step a call is. It reads
 that from message, stage, mode and table, and **every combination the contract does
@@ -1187,9 +1187,9 @@ text, because the text of a platform fault can quote the value that caused it.
 - **The delivery of mentions.** It gets a step of its own, asynchronous, in a later
   milestone. Nothing here notifies anybody, and nothing here writes
   `ayonto_mentionevent`.
-- **The registration.** Assembly and steps are not in the solution source. Entering
-  them, and teaching the package checker what the shared assembly declares, is a
-  separate change.
+- **The step on `Restore` in the package.** The plug-in answers it, and the contract
+  holds its registration back until an environment has shown that the message can be
+  registered for the table.
 - **Any knowledge of a host.** No table name, no column name, no form. A host column
   takes part because an administrator switched it on through a request, and for no
   other reason.

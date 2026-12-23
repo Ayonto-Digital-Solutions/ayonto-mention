@@ -1143,6 +1143,8 @@ class GuardedPackage:
         self.with_assembly = True
         #: How often the assembly is declared.
         self.assembly_count = 1
+        #: What stands in the text of the registration, and what a test puts there instead.
+        self.instead: dict[str, str] = {}
         self.steps = [
             {
                 "id": f"5e9a0000-0000-4000-8000-{index:012d}",
@@ -1210,6 +1212,10 @@ class GuardedPackage:
             f"<IntroducedVersion>1.0</IntroducedVersion><FileName>/{self.file}</FileName>"
             f"<PluginTypes>{declared_types}</PluginTypes></PluginAssembly>"
         )
+        for old, new in self.instead.items():
+            if assembly.count(old) != 1:
+                raise AssertionError(f"{old!r} stands there {assembly.count(old)} times")
+            assembly = assembly.replace(old, new)
         steps = "".join(self.step_xml(step) for step in self.steps)
         return package_xml(
             assemblies=assembly * self.assembly_count if self.with_assembly else "", steps=steps, **package
@@ -1350,6 +1356,69 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
                     step["assembly"] = package.full_name
                 self.refused(package, f"is registered as '{package.full_name}', expected '{TEXT_FULL_NAME}'")
 
+    def test_a_registration_the_source_checker_would_refuse_is_refused(self):
+        kept = "<IsolationMode>2</IsolationMode>"
+        for old, new, sentence in (
+            # Outside the sandbox, or from a file on a server.
+            (kept, "<IsolationMode>1</IsolationMode>", "has '1' as its IsolationMode, expected '2'"),
+            (kept, "<IsolationMode />", "has '' as its IsolationMode, expected '2'"),
+            ("<SourceType>0<", "<SourceType>1<", "has '1' as its SourceType, expected '0'"),
+            ("<IntroducedVersion>1.0<", "<IntroducedVersion>2.0<", "has '2.0' as its IntroducedVersion, expected '1.0'"),
+            # Said twice, not at all, or somewhere nobody reads it.
+            (kept, kept + "<IsolationMode>1</IsolationMode>", "expected each of"),
+            (kept, "", "expected each of"),
+            (kept, kept + "<Path>C:/a.dll</Path>", "expected each of"),
+            (kept, '<IsolationMode was="1">2</IsolationMode>', "something inside <IsolationMode>"),
+            (kept, "<IsolationMode>2<Then>1</Then></IsolationMode>", "something inside <IsolationMode>"),
+            ('CustomizationLevel="1"', 'CustomizationLevel="0"', "has '0' as its CustomizationLevel, expected '1'"),
+            ('CustomizationLevel="1"', 'CustomizationLevel="1" Extra="1"', "the assembly carries the attributes"),
+            # The type, by its whole name.
+            (f'"{TEXT_TYPE}, {TEXT_FULL_NAME}"', f'"{TEXT_TYPE}"', f"the plug-in type is '{TEXT_TYPE}', expected"),
+            (
+                f'"{TEXT_TYPE}, {TEXT_FULL_NAME}"',
+                f'"Ayonto.Mention.Ingest.Other, {TEXT_FULL_NAME}"',
+                "the plug-in type is 'Ayonto.Mention.Ingest.Other,",
+            ),
+            (f'"{TEXT_TYPE}, {TEXT_FULL_NAME}"', f'"{TEXT_TYPE}, {TEXT_FULL_NAME}" Extra="1"', "the plug-in type carries"),
+            ("</FriendlyName>", "</FriendlyName><WorkflowActivityGroupName />", "the plug-in type carries"),
+        ):
+            with self.subTest(new):
+                package = GuardedPackage()
+                package.instead = {old: new}
+                self.refused(package, sentence)
+
+    def test_what_a_registration_holds_is_the_same_in_both_checkers(self):
+        source = load_source_checker()
+        for name in ("ASSEMBLY_ATTRIBUTES", "ASSEMBLY_VALUES", "TYPE_ATTRIBUTES", "IDENTIFIER"):
+            self.assertEqual(getattr(source, name), getattr(checker, name), name)
+
+    def test_two_components_with_one_identifier_are_refused(self):
+        # A set of components has the same members either way, so the manifest
+        # and the package would agree about four steps where five were meant.
+        package = GuardedPackage()
+        shared = package.step("Create", 10)["id"]
+        package.step("Update", 10)["id"] = shared.upper()
+        self.refused(package, f"has the identifier {shared}, and so has the step")
+
+        for what, identifier in (
+            ("the assembly", "0a1b2c3d-0000-4000-8000-00000000000a"),
+            ("the plug-in type", "6add725f-0000-4000-8000-000000000000"),
+        ):
+            with self.subTest(what):
+                package = GuardedPackage()
+                package.step("Delete", 10)["id"] = identifier
+                self.refused(package, f"has the identifier {identifier}, and so has {what}")
+
+    def test_an_assembly_or_a_type_without_an_identifier_is_refused(self):
+        for old, new, what in (
+            ("{0a1b2c3d-0000-4000-8000-00000000000a}", "", "the assembly has no identifier"),
+            ("{6add725f-0000-4000-8000-000000000000}", "1", "the plug-in type has no identifier"),
+        ):
+            with self.subTest(what):
+                package = GuardedPackage()
+                package.instead = {old: new}
+                self.refused(package, what)
+
     def test_a_step_with_another_invocation_source_is_refused(self):
         for message, stage, other in (("Create", 10, "1"), ("Create", 20, "0"), ("Retrieve", 40, "1"), ("Update", 10, "")):
             with self.subTest((message, stage)):
@@ -1366,6 +1435,8 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
             (assembly_bytes(key=b"x" * 100), f"and the package registers '{TEXT_FULL_NAME}'"),
             (assembly_bytes(key=key, version=(1, 0, 0, 1)), "Version=1.0.0.1"),
             (assembly_bytes(key=key, name="AyontoMentionIngest"), "is 'AyontoMentionIngest,"),
+            (assembly_bytes(key=key, says_signed=False), "carries no signature"),
+            (assembly_bytes(key=key, signature=bytes(256)), "carries no signature"),
             (assembly_bytes(key=key, types=("Ayonto.Mention.Ingest.MentionIngestPlugin",)), f"has no type '{TEXT_TYPE}'"),
             (assembly_bytes(key=key, types=("TextRequestPlugin",)), f"has no type '{TEXT_TYPE}'"),
         ):
@@ -1842,6 +1913,7 @@ class TheWholePackage(unittest.TestCase):
             (b"MZ", "is no .NET assembly"),
             (assembly_bytes(), "the assembly file of the plug-in is"),
             (assembly_bytes(key=public_key(KEY_PAIR.read_bytes()), types=()), "has no type"),
+            (assembly_bytes(key=public_key(KEY_PAIR.read_bytes()), says_signed=False), "carries no signature"),
         ):
             package = GuardedPackage()
             package.content = content
