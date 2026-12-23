@@ -132,8 +132,8 @@ workflow run the warning is also on the summary page, and the artifact is named
 `…-NOT-FOR-RELEASE`.
 
 There is no switch for this. Whether the guard is in a package is read from the
-package: the assembly `Ayonto.Mention.Text`, its one plug-in type
-`Ayonto.Mention.Text.TextPlugin` and the steps of the first milestone, as the data
+package: the assembly `Ayonto.Mention.Ingest`, in it the plug-in type
+`Ayonto.Mention.Ingest.TextRequestPlugin` and the steps of the first milestone, as the data
 contract lists them under `plugin` and `steps`. All of it, or the package is not
 released; some of it, or something that differs, and the package is refused in
 every kind of build. One thing has to happen before the first such package can

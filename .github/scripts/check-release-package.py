@@ -29,6 +29,16 @@ in the data contract (`powerplatform/contract/ayonto_text.contract.json`, under
 package: `read_text_plugin`. A package that has the roles and not all of that is
 never published. See `check_text_guard`.
 
+**Both live in one assembly.** The solution has a single plug-in assembly, and the
+data contract names the ingest's for the plug-in of the tool table: another type
+in the same file. So the assembly reaches a package with the guard, whatever the
+gate says. What the closed gate still holds is that nothing of the ingest is
+registered: the assembly declares the one type of the tool table and no other,
+and no step but the tool table's is in the package. What an open gate expects was
+written for an assembly of the ingest's own and has not been rewritten for the
+shared one. Until it is, an open gate refuses every package that carries the
+guard, and says so. See `check_plugin`.
+
 From v1.1.0 the table is **required**, not merely permitted. Up to v1.0.2 this
 file refused an Entities section outright, because the package was the client
 only and a table appearing in it would have meant something had gone wrong. A
@@ -111,7 +121,14 @@ STEP_COMPONENT_TYPE = "92"
 #: repository refuses to carry.
 #:
 #: Flip this to True in the same change that adds the registration configuration and
-#: the project reference. Nothing else about this file has to move.
+#: the project reference.
+#:
+#: **Since the plug-in of the tool table lives in the same assembly, the flag alone
+#: no longer opens anything.** The expectation below was written for an assembly
+#: that is the ingest's alone. With the shared one it has to say something else:
+#: which types the one assembly declares. That is written together with the
+#: ingest's registration, and until then `check_plugin` refuses an open gate for
+#: every package that carries the guard.
 PLUGIN_ASSEMBLY_REQUIRED = False
 
 #: The assembly and the plug-in type this product would ship, named so that the
@@ -1403,6 +1420,13 @@ def check_plugin(
     The plug-in of the tool table is taken out first: what `read_text_plugin`
     accounts for is not the ingest's and is not judged by its gate. `text` is
     that reading, handed in so that the package is read for it once.
+
+    Both share one assembly, so the assembly itself is among what is taken out.
+    The closed gate then holds what is left of its statement: nothing else of a
+    plug-in is in the package, and `read_text_plugin` has refused an assembly
+    that declares any type but the tool table's. The open gate was written for
+    an assembly of the ingest's own; with the guard in the package there is none,
+    and it says so instead of looking for one.
     """
     if text is None:
         text = read_text_plugin(names, solution_xml, customizations_xml)
@@ -1448,6 +1472,15 @@ def check_plugin(
                 "assembly on its own"
             )
         return text.paths, text.components
+
+    if text.paths:
+        raise PackageError(
+            f"PLUGIN_ASSEMBLY_REQUIRED is on, and the package carries {PLUGIN_ASSEMBLY_NAME!r} as "
+            "the plug-in of the tool table. The ingest has no assembly of its own, both live "
+            "in this one, and what the open gate expects was written for a second assembly. "
+            "Opening it takes rewriting that expectation for the shared assembly, together "
+            "with the ingest's registration — not the flag alone"
+        )
 
     if not plugin_paths:
         raise PackageError(
@@ -1716,8 +1749,8 @@ def describe(contract: dict | None = None) -> str:
         "",
         "The server-side ingest of mentions is part of this package."
         if PLUGIN_ASSEMBLY_REQUIRED
-        else "The server-side ingest of mentions is implemented in the repository, but it is not in "
-        "this package and no step is registered for it.",
+        else "The same assembly holds the server-side ingest of mentions. This package registers "
+        "no plug-in type and no step for it.",
     ]
     return "\n".join(lines)
 

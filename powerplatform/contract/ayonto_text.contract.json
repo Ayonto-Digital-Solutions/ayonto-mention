@@ -752,11 +752,21 @@
       "ayonto_plainhash",
       "ayonto_data",
       "ayonto_content"
-    ]
+    ],
+    "storedResult": {
+      "stored": "fields",
+      "computed": "empty",
+      "rejected": "empty",
+      "rejectedWith": {
+        "DRAFT_OUTDATED": [
+          "sequence"
+        ]
+      }
+    }
   },
   "plugin": {
-    "assembly": "Ayonto.Mention.Text",
-    "type": "Ayonto.Mention.Text.TextPlugin",
+    "assembly": "Ayonto.Mention.Ingest",
+    "type": "Ayonto.Mention.Ingest.TextRequestPlugin",
     "targetFramework": "net48",
     "signed": true
   },
@@ -821,7 +831,7 @@
       "code": "U",
       "name": "supported",
       "description": "The host table is a standard table and the host column is a plain text column without column security.",
-      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met. Kept for at most metadataCacheMinutes; asked again without the cache before a service row is changed because of the host value."
+      "procedure": "Metadata query with a filter on the table and column name, as SYSTEM. Nothing found: not met. Kept for at most metadataCacheMinutes; asked without the cache by every request kind in uncachedSupportCheck, which change a service row because of the host value or the settings."
     },
     {
       "code": "L",
@@ -903,7 +913,15 @@
     },
     {
       "name": "draftExists",
-      "description": "The caller has a draft for the field that is not expired."
+      "description": "The caller has a draft for the field that is not expired. For draft.bind: under the draft id the request names."
+    },
+    {
+      "name": "sequenceExpected",
+      "description": "The request names no sequence number, or it names the one of the stored draft."
+    },
+    {
+      "name": "baseVersionSame",
+      "description": "Request and draft name the same base version. A missing one says on both sides: no field state known."
     },
     {
       "name": "hashMatches",
@@ -920,6 +938,10 @@
     {
       "name": "settingsValid",
       "description": "The settings follow the contract."
+    },
+    {
+      "name": "settingsVersionExpected",
+      "description": "The request names no version, or it names the counter of the settings row."
     },
     {
       "name": "mentionsEnabled",
@@ -1001,6 +1023,55 @@
     "user": "SYSTEM",
     "sharedVariable": "ayonto_text.own_write"
   },
+  "serviceRows": {
+    "genuine": {
+      "owner": "SYSTEM",
+      "createdBy": "SYSTEM"
+    },
+    "planted": {
+      "whenRead": "absent",
+      "whenWritten": "deleteAndCreate"
+    },
+    "idAssignedBy": "server"
+  },
+  "resultStep": {
+    "answersIf": [
+      "request",
+      "done",
+      "computed",
+      "createdByCaller",
+      "sameUser",
+      "notExpired"
+    ],
+    "onRejection": {
+      "status": "rejected",
+      "result": "empty"
+    }
+  },
+  "clock": {
+    "source": "pluginUtc",
+    "toleratedSkewSeconds": 5
+  },
+  "client": {
+    "storage": "memory",
+    "retryAfter": [
+      "transport",
+      "INTERNAL",
+      "CONCURRENT_UPDATE",
+      "unknown"
+    ],
+    "neverRetried": [
+      "cleanup.run"
+    ],
+    "incompleteResult": "unavailable"
+  },
+  "uncachedSupportCheck": [
+    "field.read",
+    "draft.commit",
+    "draft.bind",
+    "settings.save",
+    "cleanup.run"
+  ],
   "cleanup": {
     "lockKey": "x|cleanup",
     "phases": [
@@ -1069,7 +1140,42 @@
         "admin",
         "settings"
       ],
-      "rejections": []
+      "rejections": [],
+      "resultCases": [
+        {
+          "when": {
+            "admin": false
+          },
+          "fields": [
+            "enabled",
+            "version",
+            "mentions",
+            "images",
+            "templates",
+            "limits",
+            "cleanup",
+            "admin"
+          ],
+          "outputColumns": []
+        },
+        {
+          "when": {
+            "admin": true
+          },
+          "fields": [
+            "enabled",
+            "version",
+            "mentions",
+            "images",
+            "templates",
+            "limits",
+            "cleanup",
+            "admin",
+            "settings"
+          ],
+          "outputColumns": []
+        }
+      ]
     },
     {
       "name": "field.read",
@@ -1126,6 +1232,80 @@
         "COLUMN_NOT_ENABLED",
         "COLUMN_NOT_SUPPORTED",
         "HOST_NOT_READABLE"
+      ],
+      "resultCases": [
+        {
+          "when": {
+            "state": "current"
+          },
+          "fields": [
+            "state",
+            "version",
+            "rulesVersion",
+            "storedHash",
+            "actorUserId",
+            "modifiedOn",
+            "directory",
+            "withheld",
+            "draftSequence"
+          ],
+          "outputColumns": [
+            "ayonto_markdown"
+          ]
+        },
+        {
+          "when": {
+            "state": "stale",
+            "withheld": false
+          },
+          "fields": [
+            "state",
+            "version",
+            "rulesVersion",
+            "storedHash",
+            "actorUserId",
+            "modifiedOn",
+            "directory",
+            "withheld",
+            "draftSequence"
+          ],
+          "outputColumns": [
+            "ayonto_markdown"
+          ]
+        },
+        {
+          "when": {
+            "state": "stale",
+            "withheld": true
+          },
+          "fields": [
+            "state",
+            "storedHash",
+            "withheld"
+          ],
+          "outputColumns": []
+        },
+        {
+          "when": {
+            "state": "none"
+          },
+          "fields": [
+            "state",
+            "version",
+            "storedHash",
+            "draftSequence"
+          ],
+          "outputColumns": []
+        },
+        {
+          "when": {
+            "state": "oversize"
+          },
+          "fields": [
+            "state"
+          ],
+          "outputColumns": []
+        }
       ]
     },
     {
@@ -1269,6 +1449,10 @@
         {
           "column": "ayonto_version",
           "need": "optional"
+        },
+        {
+          "column": "ayonto_sequence",
+          "need": "optional"
         }
       ],
       "order": [
@@ -1299,6 +1483,16 @@
         },
         {
           "when": "always",
+          "test": "sequenceExpected",
+          "rejection": "DRAFT_OUTDATED"
+        },
+        {
+          "when": "always",
+          "test": "baseVersionSame",
+          "rejection": "VERSION_CONFLICT"
+        },
+        {
+          "when": "always",
           "test": "hashMatches",
           "rejection": "HASH_MISMATCH"
         },
@@ -1323,9 +1517,10 @@
         "HOST_NOT_READABLE",
         "MARKDOWN_TOO_LONG",
         "DRAFT_NOT_FOUND",
+        "DRAFT_OUTDATED",
+        "VERSION_CONFLICT",
         "HASH_MISMATCH",
-        "COMMIT_DENIED",
-        "VERSION_CONFLICT"
+        "COMMIT_DENIED"
       ]
     },
     {
@@ -1755,6 +1950,10 @@
         {
           "column": "ayonto_data",
           "need": "required"
+        },
+        {
+          "column": "ayonto_version",
+          "need": "optional"
         }
       ],
       "order": [
@@ -1772,6 +1971,11 @@
           "when": "always",
           "test": "settingsValid",
           "rejection": "SETTINGS_INVALID"
+        },
+        {
+          "when": "always",
+          "test": "settingsVersionExpected",
+          "rejection": "VERSION_CONFLICT"
         }
       ],
       "outputColumns": [],
@@ -1781,7 +1985,8 @@
       "rejections": [
         "ADMIN_REQUIRED",
         "COLUMN_NOT_SUPPORTED",
-        "SETTINGS_INVALID"
+        "SETTINGS_INVALID",
+        "VERSION_CONFLICT"
       ]
     },
     {
@@ -1803,6 +2008,8 @@
   ],
   "errors": {
     "exceptionFormat": "AYONTO_TEXT|{code}|{detail}",
+    "codePattern": "AYONTO_TEXT\\|([A-Z][A-Z0-9_]*)\\|",
+    "detail": "description",
     "guard": [
       {
         "code": "KEY_INDEX_INACTIVE",
@@ -1845,6 +2052,10 @@
         "description": "The caller has too many request rows that are not expired."
       },
       {
+        "code": "CONCURRENT_UPDATE",
+        "description": "Another request changed or created the same service row at the same time. Everything the request did is rolled back."
+      },
+      {
         "code": "INTERNAL",
         "description": "Unexpected error. Everything the request did is rolled back."
       }
@@ -1884,7 +2095,7 @@
       },
       {
         "code": "DRAFT_OUTDATED",
-        "description": "A save with the same or a higher sequence number is stored already."
+        "description": "A save with the same or a higher sequence number is stored already, or the stored draft is not the save the request names."
       },
       {
         "code": "LIMIT_DRAFTS",
@@ -1908,7 +2119,7 @@
       },
       {
         "code": "VERSION_CONFLICT",
-        "description": "Somebody else changed the formatting of the same text in the meantime."
+        "description": "Somebody else changed the formatting of the same text, or the settings, in the meantime."
       },
       {
         "code": "BIND_DENIED",
@@ -2094,6 +2305,24 @@
       "value": 10,
       "unit": "minutes",
       "description": "Lifetime of a request row."
+    },
+    {
+      "name": "callTimeoutSeconds",
+      "value": 30,
+      "unit": "seconds",
+      "description": "Longest time the control waits for one call. A later answer is discarded."
+    },
+    {
+      "name": "createAttempts",
+      "value": 2,
+      "unit": "calls",
+      "description": "Most times the control creates the row of one request."
+    },
+    {
+      "name": "retrieveAttempts",
+      "value": 2,
+      "unit": "calls",
+      "description": "Most times the control reads the row of one request after it was created."
     },
     {
       "name": "draftTtlHours",

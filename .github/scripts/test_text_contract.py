@@ -37,13 +37,27 @@ DOCUMENT_PATH = ROOT / "docs" / "v2-data-contract.de.md"
 #: their own tests. The contract carries an excerpt of them under the same names.
 SHARED_HASH_VECTORS = ROOT / "testvectors" / "plain-text-hash.json"
 
-#: The plug-in that carries the steps: one signed assembly for .NET Framework
-#: 4.8 and one type that handles every step. Stated here as well as in the
+#: The plug-in that carries the steps: the one signed assembly of the solution,
+#: built for .NET Framework 4.8, and in it one type that handles every step on
+#: the tool table. There is no second assembly. Stated here as well as in the
 #: contract, because the plug-in package builds under these names and the
 #: package checker looks for whatever the contract says. A contract that named
 #: something else would lock every release, or accept another assembly.
-PLUGIN_ASSEMBLY = "Ayonto.Mention.Text"
-PLUGIN_TYPE = "Ayonto.Mention.Text.TextPlugin"
+PLUGIN_ASSEMBLY = "Ayonto.Mention.Ingest"
+PLUGIN_TYPE = "Ayonto.Mention.Ingest.TextRequestPlugin"
+
+#: When the step on Retrieve works a result out. Stated, not derived: a
+#: condition that silently went missing would hand a result to somebody who did
+#: not ask, or keep a dead row as a handle to read with.
+RESULT_STEP_CONDITIONS = ["request", "done", "computed", "createdByCaller", "sameUser", "notExpired"]
+#: What a field can be for the one who reads it.
+FIELD_STATES = ["current", "stale", "none", "oversize"]
+#: After what the control tries a request once more, and what it never repeats.
+RETRY_AFTER = ["transport", "INTERNAL", "CONCURRENT_UPDATE", "unknown"]
+NEVER_RETRIED = ["cleanup.run"]
+#: The request kinds that ask whether the column is supported without the cache:
+#: each of them changes a service row because of the host value or the settings.
+UNCACHED_SUPPORT_CHECK = ["field.read", "draft.commit", "draft.bind", "settings.save", "cleanup.run"]
 
 #: The two steps before hashing, in their order. Stated here as well as in the
 #: contract: they are the plain text core's to decide, and a contract that
@@ -149,6 +163,7 @@ LIMITS_IN_PROSE = (
     ("draftDataMaxLength", "höchstens {} Zeichen lang", "the longest data of a draft"),
     ("dailyBytesPerUser", "höchstens {} Bytes je Benutzer und Tag", "how much one user may store in a day"),
     ("imageMaxBytes", "je Bild sind {} Bytes", "the largest image"),
+    ("callTimeoutSeconds", "höchstens {} s", "how long the control waits for one call"),
 )
 
 #: The requests whose result is worked out when the row is retrieved and never
@@ -534,6 +549,113 @@ def internal_problems(contract: dict) -> list[str]:
                 if key_format.split("|", 1)[0] not in swept:
                     say(f"clean-up: nothing sweeps the keys {key_format}, so dead rows of kind {kind['name']} stay for ever")
 
+    # What the review of the protocol settled: the cases of a result.
+    for request in contract["requestKinds"]:
+        cases = request.get("resultCases")
+        if cases is None:
+            continue
+        name = request["name"]
+        in_a_case: set[str] = set()
+        for case in cases:
+            label = ", ".join(f"{key}={value}" for key, value in case["when"].items())
+            for field in case["fields"]:
+                if field not in request["result"]:
+                    say(f"request {name}: case {label} names {field}, which is no result field")
+            for key in case["when"]:
+                if key not in case["fields"]:
+                    say(f"request {name}: case {label} cannot be told from its result, {key} is not among its fields")
+            for column in case["outputColumns"]:
+                if column not in request["outputColumns"]:
+                    say(f"request {name}: case {label} sets {column}, which is no output column")
+            in_a_case |= set(case["fields"])
+        for field in request["result"]:
+            if field not in in_a_case:
+                say(f"request {name}: result field {field} is in no case")
+        for label in duplicates([json.dumps(case["when"], sort_keys=True) for case in cases]):
+            say(f"request {name}: the case {label} is there twice")
+        if name == "field.read":
+            if list(dict.fromkeys(case["when"].get("state") for case in cases)) != FIELD_STATES:
+                say(f"request {name}: the cases cover exactly the states {FIELD_STATES}")
+            for case in cases:
+                state, withheld = case["when"].get("state"), case["when"].get("withheld", False)
+                with_text = state == "current" or (state == "stale" and withheld is False)
+                if bool(case["outputColumns"]) != with_text:
+                    say(f"request {name}: Markdown goes out with a version that is current, or stale and not withheld, and never else")
+
+    # Service rows: the plug-in's own, or planted.
+    service = contract.get("serviceRows") or {}
+    if service.get("genuine") != {"owner": "SYSTEM", "createdBy": "SYSTEM"}:
+        say("service rows: a row is only the plug-in's if SYSTEM owns it and SYSTEM created it")
+    if service.get("planted") != {"whenRead": "absent", "whenWritten": "deleteAndCreate"}:
+        say("service rows: a planted row counts as absent when read and is deleted and created anew when written, never adopted")
+    if service.get("idAssignedBy") != "server":
+        say("service rows: the server assigns their ids")
+
+    # The step on Retrieve.
+    result_step = contract.get("resultStep") or {}
+    if result_step.get("answersIf") != RESULT_STEP_CONDITIONS:
+        say(f"result step: it works a result out only if all of {RESULT_STEP_CONDITIONS} hold")
+    if result_step.get("onRejection") != {"status": "rejected", "result": "empty"}:
+        say("result step: a rejection at retrieval carries the status, the code and an empty result")
+
+    # What a request row keeps in ayonto_result.
+    stored = row.get("storedResult") or {}
+    if stored.get("computed") != "empty":
+        say("request row: a reading request stores no result, the column stays empty")
+    if stored.get("stored") != "fields" or stored.get("rejected") != "empty":
+        say("request row: a writing request stores its result fields, and a rejection stores nothing")
+    for code, fields in (stored.get("rejectedWith") or {}).items():
+        users = [request for request in contract["requestKinds"] if code in request["rejections"]]
+        if not users or any(request["delivery"] != "stored" for request in users):
+            say(f"request row: {code} keeps something in the row, so it has to be a rejection of writing requests only")
+        for field in fields:
+            if not re.fullmatch(r"[a-z][A-Za-z0-9]*", field):
+                say(f"request row: the field {field} kept with {code} is not camelCase")
+
+    # One clock.
+    limit_values = {limit["name"]: limit["value"] for limit in contract["limits"]}
+    clock = contract.get("clock") or {}
+    if clock.get("source") != "pluginUtc":
+        say("clock: every time the plug-in writes or compares is its own UTC time")
+    if not 0 < clock.get("toleratedSkewSeconds", 0) < limit_values.get(contract["adoption"]["grace"], 0):
+        say("clock: the tolerated skew has to be shorter than the grace of the adoption rule")
+
+    # What the control does around a request.
+    client = contract.get("client") or {}
+    if client.get("storage") != "memory":
+        say("client: open requests are kept in the memory of the instance, never in the storage of the browser")
+    if client.get("retryAfter") != RETRY_AFTER:
+        say(f"client: a request is tried again after {RETRY_AFTER} and after nothing else")
+    for code in client.get("retryAfter", []):
+        if code in rejection_codes:
+            say(f"client: {code} is a rejection, and a rejected request is never tried again")
+    if client.get("neverRetried") != NEVER_RETRIED:
+        say(f"client: {NEVER_RETRIED} are never tried again")
+    if client.get("incompleteResult") != "unavailable":
+        say("client: a result that lacks a field means not available, never not enabled")
+    if (limit_values.get("createAttempts"), limit_values.get("retrieveAttempts")) != (2, 2):
+        say("client: a request is created at most twice, and read at most twice once it was created")
+    if not 0 < limit_values.get("callTimeoutSeconds", 0) < limit_values.get("requestTtlMinutes", 0) * 60:
+        say("client: the time limit of a call has to be shorter than the lifetime of a request row")
+
+    # Who asks whether the column is supported without the cache.
+    uncached = contract.get("uncachedSupportCheck") or []
+    for name in uncached:
+        if name not in [request["name"] for request in contract["requestKinds"]]:
+            say(f"uncached check: {name} is no request kind")
+    if uncached != UNCACHED_SUPPORT_CHECK:
+        say(f"uncached check: the kinds that ask without the cache are {UNCACHED_SUPPORT_CHECK}")
+
+    # The message of an exception.
+    pattern = contract["errors"].get("codePattern", "")
+    for error in contract["errors"]["guard"]:
+        message = "platform text " + contract["errors"]["exceptionFormat"].format(code=error["code"], detail=error["description"])
+        found = re.search(pattern, message) if pattern else None
+        if found is None or found.group(1) != error["code"]:
+            say(f"errors: the pattern does not find {error['code']} in the message of its exception")
+    if contract["errors"].get("detail") != "description":
+        say("errors: the detail of an exception is the description of its code, and nothing that varies")
+
     # Errors.
     all_codes = [error["code"] for error in contract["errors"]["guard"]] + rejection_codes
     for code in duplicates(all_codes):
@@ -859,6 +981,31 @@ def document_problems(contract: dict, text: str) -> list[str]:
             )
 
     listed("requestrow content", contract["requestRow"]["contentColumns"])
+    listed("uncached", contract.get("uncachedSupportCheck") or [])
+
+    def flat(value: dict, prefix: str = "") -> list:
+        """A nested object as rows of a path and its values."""
+        rows = []
+        for key, item in value.items():
+            if isinstance(item, dict):
+                rows += flat(item, f"{prefix}{key}.")
+            else:
+                rows.append([prefix + key, [str(entry) for entry in (item if isinstance(item, list) else [item])]])
+        return rows
+
+    for marker, facts in (
+        ("servicerows", contract.get("serviceRows") or {}),
+        ("resultstep rejection", {"onRejection": (contract.get("resultStep") or {}).get("onRejection") or {}}),
+        ("requestrow result", contract["requestRow"].get("storedResult") or {}),
+        ("clock", contract.get("clock") or {}),
+        ("client", contract.get("client") or {}),
+    ):
+        compare(marker, flat(facts), lambda row: [first_code(row[0]), code_spans(row[1])])
+    compare(
+        "resultstep",
+        [[condition] for condition in (contract.get("resultStep") or {}).get("answersIf") or []],
+        lambda row: [first_code(row[0])],
+    )
 
     compare(
         "requests",
@@ -883,6 +1030,19 @@ def document_problems(contract: dict, text: str) -> list[str]:
             lambda row: [row[1], first_code(row[2]), first_code(row[3])],
         )
         listed(f"rejections {name}", request["rejections"])
+        if "resultCases" in request:
+            compare(
+                f"cases {name}",
+                [
+                    [
+                        [word for key, value in case["when"].items() for word in (key, json.dumps(value) if isinstance(value, bool) else value)],
+                        case["fields"],
+                        case["outputColumns"],
+                    ]
+                    for case in request["resultCases"]
+                ],
+                lambda row: [code_spans(row[0]), code_spans(row[1]), code_spans(row[2])],
+            )
 
     for group in ("guard", "rejection"):
         compare(
@@ -936,6 +1096,7 @@ def document_problems(contract: dict, text: str) -> list[str]:
         (contract["eventId"]["namespace"], "the namespace of the event id"),
         (contract["eventId"]["nameFormat"], "the name format of the event id"),
         (contract["errors"]["exceptionFormat"].split("{")[0], "the prefix of exception messages"),
+        (f"`{contract['errors'].get('codePattern')}`", "the pattern that finds the code in an exception"),
         (f"{longest_key(contract)} Zeichen", "the length of the longest key"),
         (str(OPTION_BASE), "the base of the option values"),
     ):
@@ -1051,6 +1212,51 @@ class TheContractIsConsistent(unittest.TestCase):
         self.assertEqual(["S"], alternatives["a"]["checks"])
         self.assertEqual((["M"], "modifiedon"), (alternatives["b"]["checks"], alternatives["b"]["savedWithinGraceOf"]))
         self.assertEqual((["N", "C"], "createdon"), (alternatives["c"]["checks"], alternatives["c"]["savedWithinGraceOf"]))
+
+    def test_a_commit_says_which_save_it_means(self) -> None:
+        """Two checks of the request stand before the rule, and neither is part of it."""
+        contract = load_contract()
+        commit = next(r for r in contract["requestKinds"] if r["name"] == "draft.commit")
+        tests = [(entry["test"], entry["rejection"]) for entry in commit["order"]]
+        found = tests.index(("draftExists", "DRAFT_NOT_FOUND"))
+        self.assertEqual(
+            [("sequenceExpected", "DRAFT_OUTDATED"), ("baseVersionSame", "VERSION_CONFLICT"), ("hashMatches", "HASH_MISMATCH")],
+            tests[found + 1:found + 4],
+        )
+        optional = {item["column"] for item in commit["input"] if item["need"] == "optional"}
+        self.assertEqual({"ayonto_version", "ayonto_sequence"}, optional)
+        self.assertEqual({"DRAFT_OUTDATED": ["sequence"]}, contract["requestRow"]["storedResult"]["rejectedWith"])
+
+    def test_settings_are_saved_against_the_version_that_was_read(self) -> None:
+        contract = load_contract()
+        save = next(r for r in contract["requestKinds"] if r["name"] == "settings.save")
+        self.assertEqual(("settingsVersionExpected", "VERSION_CONFLICT"), (save["order"][-1]["test"], save["order"][-1]["rejection"]))
+        self.assertIn({"column": "ayonto_version", "need": "optional"}, save["input"])
+        read = next(r for r in contract["requestKinds"] if r["name"] == "settings.read")
+        self.assertIn("version", read["result"])
+
+    def test_a_planted_row_is_never_taken_over(self) -> None:
+        contract = load_contract()
+        self.assertEqual({"owner": "SYSTEM", "createdBy": "SYSTEM"}, contract["serviceRows"]["genuine"])
+        self.assertEqual("deleteAndCreate", contract["serviceRows"]["planted"]["whenWritten"])
+        document = load_document()
+        for words in ("nie übernommen", "weist sie nie zu", "`s|…`", "die Sperrzeile `x|cleanup`"):
+            self.assertIn(words, document)
+
+    def test_the_expected_conflict_has_a_code_of_its_own(self) -> None:
+        """Two requests on one service row: the later one is told so, and tried again."""
+        contract = load_contract()
+        exceptions = [error["code"] for error in contract["errors"]["guard"]]
+        self.assertIn("CONCURRENT_UPDATE", exceptions)
+        self.assertIn("INTERNAL", exceptions)
+        self.assertIn("CONCURRENT_UPDATE", contract["client"]["retryAfter"])
+        self.assertIn("Die Sperrzeile des Aufräumens ist ausgenommen", load_document())
+
+    def test_the_control_keeps_nothing_in_the_browser(self) -> None:
+        contract = load_contract()
+        self.assertEqual("memory", contract["client"]["storage"])
+        self.assertIn("weder `sessionStorage` noch `localStorage`", load_document())
+        self.assertNotIn("Sitzungsspeicher", load_document())
 
     def test_a_request_is_found_again_by_its_id(self) -> None:
         contract = load_contract()
@@ -1288,6 +1494,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "draftDataMaxLength",
                 "dailyBytesPerUser",
                 "imageMaxBytes",
+                "callTimeoutSeconds",
             ],
             [name for name, _, _ in LIMITS_IN_PROSE],
         )
@@ -1303,8 +1510,8 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.broken["plugin"]["assembly"] = "Ayonto.Mention.Guard"
         self.assertReported(document_problems(self.broken, self.document), "the plug-in assembly (`Ayonto.Mention.Guard`)")
         self.broken = copy.deepcopy(self.contract)
-        self.broken["plugin"]["type"] = "Ayonto.Mention.Text.Guard"
-        self.assertReported(document_problems(self.broken, self.document), "the plug-in type (`Ayonto.Mention.Text.Guard`)")
+        self.broken["plugin"]["type"] = "Ayonto.Mention.Ingest.Guard"
+        self.assertReported(document_problems(self.broken, self.document), "the plug-in type (`Ayonto.Mention.Ingest.Guard`)")
 
     def test_another_marker_for_own_writes(self) -> None:
         self.broken["ownWrites"]["sharedVariable"] = "ayonto_text.mine"
@@ -1588,9 +1795,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "step guard: unknown stage 30": lambda c: c["steps"][0].update(stage=30),
             "step guard: unknown mode batch": lambda c: c["steps"][0].update(mode="batch"),
             "step guard: unknown milestone M0": lambda c: c["steps"][0].update(availableFrom="M0"),
-            "plugin: the assembly is Ayonto.Mention.Ingest": lambda c: c["plugin"].update(assembly="Ayonto.Mention.Ingest"),
+            "plugin: the assembly is Ayonto.Mention.Text": lambda c: c["plugin"].update(assembly="Ayonto.Mention.Text"),
             "plugin: the assembly is None": lambda c: c.pop("plugin"),
-            "plugin: the type is Ayonto.Mention.Text.Guard": lambda c: c["plugin"].update(type="Ayonto.Mention.Text.Guard"),
+            "plugin: the type is Ayonto.Mention.Ingest.Guard": lambda c: c["plugin"].update(type="Ayonto.Mention.Ingest.Guard"),
             "plugin: a Dataverse plug-in is built for .NET Framework 4.8": lambda c: c["plugin"].update(
                 targetFramework="net8.0"
             ),
@@ -1613,6 +1820,102 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 broken = copy.deepcopy(self.contract)
                 slip(broken)
                 self.assertReported(internal_problems(broken), words)
+
+    def test_every_slip_in_what_the_review_settled(self) -> None:
+        """One broken contract per rule that came with the review of the protocol."""
+
+        def request(contract: dict, name: str) -> dict:
+            return next(r for r in contract["requestKinds"] if r["name"] == name)
+
+        def cases(contract: dict, name: str = "field.read") -> list:
+            return request(contract, name)["resultCases"]
+
+        def limit(contract: dict, name: str, value) -> None:
+            next(entry for entry in contract["limits"] if entry["name"] == name)["value"] = value
+
+        slips = {
+            "case state=oversize names version, which is no result field": lambda c: (
+                request(c, "field.read")["result"].remove("version"),
+                [case["fields"].remove("version") for case in cases(c)[:2] + cases(c)[3:4]],
+                cases(c)[4]["fields"].append("version"),
+            ),
+            "case state=none cannot be told from its result, state is not among its fields": lambda c: cases(c)[3][
+                "fields"
+            ].remove("state"),
+            "case state=none sets ayonto_content, which is no output column": lambda c: cases(c)[3]["outputColumns"].append(
+                "ayonto_content"
+            ),
+            "result field settings is in no case": lambda c: cases(c, "settings.read")[1]["fields"].remove("settings"),
+            "is there twice": lambda c: cases(c).append(copy.deepcopy(cases(c)[4])),
+            "the cases cover exactly the states": lambda c: cases(c).pop(),
+            "Markdown goes out with a version that is current": lambda c: cases(c)[2]["outputColumns"].append("ayonto_markdown"),
+            "a row is only the plug-in's if SYSTEM owns it and SYSTEM created it": lambda c: c["serviceRows"]["genuine"].pop(
+                "createdBy"
+            ),
+            "never adopted": lambda c: c["serviceRows"]["planted"].update(whenWritten="assign"),
+            "the server assigns their ids": lambda c: c["serviceRows"].update(idAssignedBy="plugin"),
+            "result step: it works a result out only if all of": lambda c: c["resultStep"]["answersIf"].remove("notExpired"),
+            "a rejection at retrieval carries the status, the code and an empty result": lambda c: c["resultStep"][
+                "onRejection"
+            ].update(result="fields"),
+            "a reading request stores no result": lambda c: c["requestRow"]["storedResult"].update(computed="fields"),
+            "a rejection stores nothing": lambda c: c["requestRow"]["storedResult"].update(rejected="detail"),
+            "HOST_NOT_READABLE keeps something in the row": lambda c: c["requestRow"]["storedResult"]["rejectedWith"].update(
+                HOST_NOT_READABLE=["sequence"]
+            ),
+            "the field Stored_Sequence kept with DRAFT_OUTDATED is not camelCase": lambda c: c["requestRow"]["storedResult"][
+                "rejectedWith"
+            ].update(DRAFT_OUTDATED=["Stored_Sequence"]),
+            "every time the plug-in writes or compares is its own UTC time": lambda c: c["clock"].update(source="database"),
+            "the tolerated skew has to be shorter than the grace": lambda c: c["clock"].update(toleratedSkewSeconds=120),
+            "never in the storage of the browser": lambda c: c["client"].update(storage="session"),
+            "and after nothing else": lambda c: c["client"]["retryAfter"].append("PROTOCOL_FIELDS"),
+            "client: DRAFT_OUTDATED is a rejection": lambda c: c["client"]["retryAfter"].append("DRAFT_OUTDATED"),
+            "are never tried again": lambda c: c["client"].update(neverRetried=[]),
+            "means not available, never not enabled": lambda c: c["client"].update(incompleteResult="disabled"),
+            "created at most twice": lambda c: limit(c, "createAttempts", 3),
+            "has to be shorter than the lifetime of a request row": lambda c: limit(c, "callTimeoutSeconds", 600),
+            "uncached check: draft.discard is no request kind": lambda c: c["uncachedSupportCheck"].append("draft.discard"),
+            "the kinds that ask without the cache are": lambda c: c["uncachedSupportCheck"].remove("draft.commit"),
+            "the pattern does not find INTERNAL": lambda c: c["errors"].update(codePattern="^AYONTO_TEXT\\|([A-Z_]+)\\|"),
+            "the detail of an exception is the description of its code": lambda c: c["errors"].update(detail="message"),
+            "condition sequenceExpected is used by no request kind": lambda c: request(c, "draft.commit").update(
+                order=[entry for entry in request(c, "draft.commit")["order"] if entry["test"] != "sequenceExpected"],
+                rejections=[code for code in request(c, "draft.commit")["rejections"] if code != "DRAFT_OUTDATED"],
+            ),
+        }
+        self.assertEqual(
+            ["current", "stale", "stale", "none", "oversize"],
+            [case["when"]["state"] for case in cases(self.contract)],
+        )
+        for words, slip in slips.items():
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+
+    def test_a_document_that_states_what_the_review_settled_another_way(self) -> None:
+        for marker, old, new, words in (
+            ("servicerows", "`deleteAndCreate`", "`assign`", "contract:servicerows"),
+            ("resultstep", "| `notExpired` |", "| `alive` |", "contract:resultstep"),
+            ("client", "`transport`, `INTERNAL`, `CONCURRENT_UPDATE`, `unknown`", "`transport`, `unknown`", "contract:client"),
+            ("clock", "| `toleratedSkewSeconds` | `5` |", "| `toleratedSkewSeconds` | `50` |", "contract:clock"),
+            ("requestrow result", "| `computed` | `empty` |", "| `computed` | `fields` |", "contract:requestrow result"),
+            ("cases field.read", "| `state` = `oversize` | `state` |", "| `state` = `oversize` | `state`, `storedHash` |", "contract:cases field.read"),
+            ("uncached", "`field.read`, `draft.commit`, `draft.bind`, `settings.save`, `cleanup.run`", "`field.read`", "contract:uncached"),
+        ):
+            with self.subTest(marker):
+                self.assertEqual(1, self.document.count(old), old)
+                self.assertReported(document_problems(self.contract, self.document.replace(old, new)), words)
+        pattern = self.contract["errors"]["codePattern"]
+        self.assertReported(
+            document_problems(self.contract, self.document.replace(pattern, "AYONTO_TEXT")),
+            "the pattern that finds the code in an exception",
+        )
+        self.assertReported(
+            document_problems(self.contract, self.document.replace("höchstens 30 s", "höchstens 60 s")),
+            "how long the control waits for one call",
+        )
 
     def test_values_the_sentences_repeat(self) -> None:
         self.broken["eventId"]["nameFormat"] = "ayonto_text|2|{table}|{recordId}"

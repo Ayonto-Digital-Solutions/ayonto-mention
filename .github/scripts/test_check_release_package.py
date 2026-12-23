@@ -167,10 +167,22 @@ class GateClosed(unittest.TestCase):
 
 
 class GateOpen(unittest.TestCase):
-    """What the checker will insist on once an assembly may legitimately be packed."""
+    """What the checker will insist on once an assembly may legitimately be packed.
+
+    Written for an assembly that is the ingest's alone. The plug-in of the tool
+    table has since moved into the same assembly, and these packages carry
+    nothing of it. That is said to the checker here and not read from the
+    packages: the reader of that plug-in goes by the assembly's name, which is
+    now the ingest's too. What an open gate does with a package that carries the
+    guard is in `TheGuardIsReadFromThePackage`.
+    """
+
+    NOTHING_OF_THE_TOOL_TABLE = checker.TextPlugin(frozenset(), frozenset(), ("not looked for",))
 
     def accept(self, names, solution, customizations):
-        return checker.check_plugin(names, solution, customizations, required=True)
+        return checker.check_plugin(
+            names, solution, customizations, required=True, text=self.NOTHING_OF_THE_TOOL_TABLE
+        )
 
     def test_this_product_s_assembly_and_type_are_accepted_and_accounted_for(self):
         paths, components = self.accept(
@@ -1039,8 +1051,8 @@ class PackagedRoles(unittest.TestCase):
 #: Written out, not read from the contract or the checker: these are the names
 #: that were decided for the plug-in package, and the steps of the first
 #: milestone as the data contract's document lists them.
-TEXT_ASSEMBLY = "Ayonto.Mention.Text"
-TEXT_TYPE = "Ayonto.Mention.Text.TextPlugin"
+TEXT_ASSEMBLY = "Ayonto.Mention.Ingest"
+TEXT_TYPE = "Ayonto.Mention.Ingest.TextRequestPlugin"
 TEXT_STEPS = (
     ("Create", 10),
     ("Create", 20),
@@ -1053,7 +1065,7 @@ TEXT_FULL_NAME = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyT
 #: SolutionPackager names the folder after the assembly without its dots and
 #: the assembly's identifier.
 TEXT_ASSEMBLY_FILE = (
-    "PluginAssemblies/AyontoMentionText-0A1B2C3D-0000-4000-8000-00000000000A/AyontoMentionText.dll"
+    "PluginAssemblies/AyontoMentionIngest-0A1B2C3D-0000-4000-8000-00000000000A/AyontoMentionIngest.dll"
 )
 #: The checker cannot name the message Restore yet. This identifier is made up
 #: for these tests and stands for the one an environment will give.
@@ -1234,18 +1246,18 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
 
     def test_an_assembly_with_another_type_is_refused(self):
         package = GuardedPackage()
-        package.types = ["Ayonto.Mention.Text.Guard"]
-        self.refused(package, "declares the plug-in types ['Ayonto.Mention.Text.Guard']")
+        package.types = ["Ayonto.Mention.Ingest.Guard"]
+        self.refused(package, "declares the plug-in types ['Ayonto.Mention.Ingest.Guard']")
 
     def test_an_assembly_with_a_second_type_is_refused(self):
         package = GuardedPackage()
-        package.types = [TEXT_TYPE, "Ayonto.Mention.Text.Other"]
+        package.types = [TEXT_TYPE, "Ayonto.Mention.Ingest.Other"]
         self.refused(package, "a type nobody named is a handler nobody reviewed")
 
     def test_a_step_handled_by_another_type_is_refused(self):
         package = GuardedPackage()
-        package.step("Create", 10)["handler"] = "Ayonto.Mention.Text.Other"
-        self.refused(package, "is handled by 'Ayonto.Mention.Text.Other'")
+        package.step("Create", 10)["handler"] = "Ayonto.Mention.Ingest.Other"
+        self.refused(package, "is handled by 'Ayonto.Mention.Ingest.Other'")
 
     def test_an_unsigned_assembly_is_refused(self):
         package = GuardedPackage()
@@ -1261,14 +1273,14 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
 
     def test_an_assembly_file_outside_its_folder_is_refused(self):
         package = GuardedPackage()
-        package.file = "WebResources/AyontoMentionText.dll"
+        package.file = "WebResources/AyontoMentionIngest.dll"
         package.files = [package.file]
         self.refused(package, "is no assembly file in the package")
 
     def test_the_assembly_declared_twice_is_refused(self):
         package = GuardedPackage()
         package.assembly_count = 2
-        self.refused(package, "2 assemblies are named 'Ayonto.Mention.Text', expected one")
+        self.refused(package, "2 assemblies are named 'Ayonto.Mention.Ingest', expected one")
 
     def test_an_assembly_file_that_is_no_assembly_is_refused(self):
         package = GuardedPackage()
@@ -1297,7 +1309,7 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
     def test_steps_without_their_assembly_are_refused(self):
         package = GuardedPackage()
         package.with_assembly = False
-        self.refused(package, "0 assemblies are named 'Ayonto.Mention.Text'")
+        self.refused(package, "0 assemblies are named 'Ayonto.Mention.Ingest'")
 
     def test_a_declared_assembly_that_is_not_there_is_refused(self):
         package = GuardedPackage()
@@ -1407,13 +1419,29 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
             GuardedPackage().read(contract)
         self.assertIn("no step of the first milestone", str(refused.exception))
 
-    def test_the_plug_in_is_not_the_ingest_s_and_passes_its_closed_gate(self):
+    def test_the_plug_in_shares_the_ingest_s_assembly_and_passes_its_closed_gate(self):
+        # One assembly for both, as decided: the name is the ingest's.
+        self.assertEqual(checker.PLUGIN_ASSEMBLY_NAME, TEXT_ASSEMBLY)
         package = GuardedPackage()
         paths, components = checker.check_plugin(
             package.names(), package.solution(), package.customizations(), required=False, text=package.read()
         )
         self.assertEqual(frozenset({TEXT_ASSEMBLY_FILE}), paths)
         self.assertEqual(1 + len(TEXT_STEPS), len(components))
+
+    def test_the_ingest_s_type_beside_it_is_refused_while_its_gate_is_closed(self):
+        package = GuardedPackage()
+        package.types = [checker.PLUGIN_TYPE_NAME, TEXT_TYPE]
+        self.refused(package, "a type nobody named is a handler nobody reviewed")
+
+    def test_an_open_gate_does_not_look_for_a_second_assembly(self):
+        package = GuardedPackage()
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.check_plugin(
+                package.names(), package.solution(), package.customizations(), required=True, text=package.read()
+            )
+        self.assertIn("The ingest has no assembly of its own", str(refused.exception))
+        self.assertIn("not the flag alone", str(refused.exception))
 
     def test_somebody_else_s_step_beside_it_is_refused(self):
         package = GuardedPackage()
@@ -1434,7 +1462,7 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
 class RolesNeedTheirGuard(unittest.TestCase):
     """Create on the tool table is only safe behind the plug-in that guards it."""
 
-    MISSING = ("the plug-in assembly 'Ayonto.Mention.Text'", "the step guard (Create, stage 10, synchronous)")
+    MISSING = ("the plug-in assembly 'Ayonto.Mention.Ingest'", "the step guard (Create, stage 10, synchronous)")
 
     def test_a_published_build_with_the_roles_and_no_guard_is_refused(self):
         with self.assertRaises(checker.PackageError) as refused:
@@ -1537,9 +1565,9 @@ class TheWholePackage(unittest.TestCase):
 
     def test_a_package_with_another_type_is_no_package_at_all(self):
         package = GuardedPackage()
-        package.types = ["Ayonto.Mention.Text.Guard"]
+        package.types = ["Ayonto.Mention.Ingest.Guard"]
         for step in package.steps:
-            step["handler"] = "Ayonto.Mention.Text.Guard"
+            step["handler"] = "Ayonto.Mention.Ingest.Guard"
         path = package.write(self.folder)
 
         for published in (True, False):
@@ -1735,7 +1763,8 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         self.assertIn(f"The plug-in assembly `{TEXT_ASSEMBLY}` guards `ayonto_text`", said)
         for message, stage in TEXT_STEPS:
             self.assertIn(f"* {message}, stage {stage}, synchronous", said)
-        self.assertIn("it is not in this package and no step is registered for it", said)
+        self.assertIn("The same assembly holds the server-side ingest of mentions", said)
+        self.assertIn("registers no plug-in type and no step for it", said)
 
     def test_only_a_warning_is_told_to_the_workflow(self):
         environment = {"GITHUB_STEP_SUMMARY": str(self.summary), "GITHUB_OUTPUT": str(self.output)}
