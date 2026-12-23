@@ -1195,6 +1195,12 @@
       "rule": "link",
       "markdown": "[example.com/@name](https://example.com/@name)",
       "plainText": "example.com/@name"
+    },
+    {
+      "name": "link-reference-nobody-defined-over-two-lines-of-a-quote",
+      "rule": "link",
+      "markdown": "> Siehe [Handbuch][das\n> Kapitel].",
+      "plainText": "│ Siehe [Handbuch][das\n│ Kapitel]."
     }
   ]
 }

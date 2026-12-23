@@ -1347,6 +1347,68 @@
         "unformatted": [],
         "joined": []
       }
+    },
+    {
+      "name": "link-typed-over-with-the-line-around-it",
+      "note": "The line is one change that takes the link in as a whole. Nobody typed over the link alone, but it is gone, and that is said.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/) hier.",
+      "plainText": "Lies www.example.org dort.",
+      "result": {
+        "markdown": "Lies www.example.org dort.",
+        "plainText": "Lies www.example.org dort.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [0, 25]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "bold-word-lost-in-a-line-typed-over",
+      "note": "The same for markup that shows nothing of itself: the word is still there, but not bold any more. Nothing in the text is formatted now, so it counts as rewritten.",
+      "markdown": "Ein **wichtiger** Termin heute",
+      "plainText": "Kein wichtiger Termin morgen",
+      "result": {
+        "markdown": "Kein wichtiger Termin morgen",
+        "plainText": "Kein wichtiger Termin morgen",
+        "outcome": "replaced",
+        "reason": "rewritten",
+        "unformatted": [
+          [0, 28]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-with-a-colon-in-front-of-a-www-link",
+      "note": "A word with a colon is no part of the address of a page either. The link stays.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/) hier.",
+      "plainText": "Siehe Web:www.example.com hier.",
+      "result": {
+        "markdown": "Siehe Web:[www.example.com](https://www.example.com/) hier.",
+        "plainText": "Siehe Web:www.example.com hier.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "bold-word-lost-in-a-heading-typed-over",
+      "note": "The word is not bold any more, and the heading stays one.",
+      "markdown": "## Ein **wichtiger** Termin heute",
+      "plainText": "Kein wichtiger Termin morgen",
+      "result": {
+        "markdown": "## Kein wichtiger Termin morgen",
+        "plainText": "Kein wichtiger Termin morgen",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [0, 28]
+        ],
+        "joined": []
+      }
     }
   ]
 }

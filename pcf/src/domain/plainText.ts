@@ -610,7 +610,7 @@ const MAIL_ADDRESS_START = /^[^/]*@/;
  * reads as a mail address does not name the page "https://name@example.com/".
  */
 export function namesAddress(shown: string, address: string): boolean {
-    if (shown.trim() === "") {
+    if (shown.length > address.length || shown.trim() === "") {
         return false;
     }
     const starts = MAIL_ADDRESS_START.test(shown) ? LEFT_OUT_MAIL_STARTS : LEFT_OUT_STARTS;
@@ -657,6 +657,8 @@ function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
         ? plan.source.slice(address?.from ?? 0, address?.to ?? 0)
         : referencedTarget(plan, node, content);
     if (target === null) {
+        // The label is text as well, and may run over two lines of a quote.
+        visitBetween(plan, node, close.to, node.to, listDepth);
         return;
     }
     // The one place that decides whether the address stands behind the text.
@@ -667,6 +669,7 @@ function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
     const once = plan.references.length === references && namesAddress(shown, target);
     const behind = target === "" || once ? "" : ` (${target})`;
     if (!inline && !plan.spendOnReference(behind.length)) {
+        visitBetween(plan, node, close.to, node.to, listDepth);
         return;
     }
 

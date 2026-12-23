@@ -189,7 +189,7 @@ const ENDS_MAIL_ADDRESS = /[\s{}<>‹›«»"„“”‚‘’|│–—,;()[\]
 /** A mail address, with or without "mailto:". What has a "/" is the address of a page. */
 const MAIL_ADDRESS = /^[^/]*@[^/]*$/;
 
-/** A ":" that belongs to the address behind it: "mailto:", "https:", "https://name:". The one of "E-Mail:" does not. */
+/** A ":" that belongs to the address behind it: "mailto:", "https:", "https://name:". The ones of "E-Mail:" and "Web:" do not. */
 const COLON_OF_ADDRESS = /(?:mailto|https?|:\/\/\S*):$/i;
 
 /** How far back that is looked for. */
@@ -370,24 +370,53 @@ function isSign(markdown: string, segment: PlainTextSegment): boolean {
 }
 
 /**
- * The stretch a change leaves behind when it put text where a sign stood.
- *
- * The Markdown behind the sign goes with it, and with that the formatting it
- * stood for: a bullet typed over is no list item any more. Removing a sign and
- * leaving nothing is not counted — there is no text left there to point at, and
- * whoever deletes a bullet means to.
+ * True for markup that shows nothing of itself: the "**" around a bold word,
+ * the "[" of a link. The "\" of "\*" is only another spelling of a character,
+ * and a row of a table stays one without the "|" at its ends.
  */
-function lostTo(state: State, change: TextChange): PlainTextRange[] {
+function isHiddenMarkup(markdown: string, segment: PlainTextSegment): boolean {
+    return (
+        segment.kind === "mark" &&
+        segment.plainTo === segment.plainFrom &&
+        /[^\s\\|]/.test(markdown.slice(segment.sourceFrom, segment.sourceTo))
+    );
+}
+
+/** True when there is any markup left in a Markdown text. */
+function isFormatted({ markdown, projection }: State): boolean {
+    return projection.segments.some((segment) => isSign(markdown, segment) || isHiddenMarkup(markdown, segment));
+}
+
+/**
+ * The stretch a change leaves behind when it put text where a sign or hidden
+ * markup stood. `replaced` is the Markdown the new text took the place of.
+ *
+ * The markup goes with that Markdown, and with it the formatting it stood for:
+ * a bullet typed over is no list item any more, and a bold word typed over
+ * together with the words around it is not bold. Removing markup and leaving
+ * nothing is not counted — there is no text left there to point at, and whoever
+ * deletes a bullet means to.
+ */
+function lostTo(state: State, change: TextChange, replaced: Pick<Edit, "from" | "to">): PlainTextRange[] {
     if (change.insert === "") {
         return [];
     }
-    const { segments } = state.projection;
-    for (let index = segmentIndexAt(state.projection, change.from); index < segments.length; index++) {
+    const { markdown, projection } = state;
+    const { segments } = projection;
+    let index = segmentIndexAt(projection, change.from);
+    // Hidden markup takes no room: more of it may stand at the same place.
+    while (index > 0 && segments[index - 1]?.plainTo === change.from && segments[index - 1]?.plainFrom === change.from) {
+        index--;
+    }
+    for (; index < segments.length; index++) {
         const segment = segments[index];
-        if (segment === undefined || segment.plainFrom >= change.to) {
+        if (segment === undefined || segment.plainFrom > change.to) {
             break;
         }
-        if (segment.plainFrom >= change.from && segment.plainTo <= change.to && isSign(state.markdown, segment)) {
+        const sign = segment.plainFrom >= change.from && segment.plainTo <= change.to && isSign(markdown, segment);
+        const hidden =
+            segment.sourceFrom >= replaced.from && segment.sourceTo <= replaced.to && isHiddenMarkup(markdown, segment);
+        if (sign || hidden) {
             return [{ from: change.from, to: change.from + change.insert.length }];
         }
     }
@@ -432,7 +461,7 @@ function sideOfAddress(projection: PlainTextProjection, change: TextChange): Off
         const goesOn =
             link.shown === "text"
                 ? namesAddress(step === 1 ? shown + insert : insert + shown, link.target)
-                : nextOfAddress(insert, step === 1 ? 0 : insert.length, step, MAIL_ADDRESS.test(link.target)) !== null;
+                : new AddressReader(insert).next(step === 1 ? 0 : insert.length, step, MAIL_ADDRESS.test(link.target)) !== null;
         return goesOn === (step === 1) ? "before" : "after";
     }
     return null;
@@ -518,41 +547,74 @@ function characterAt(text: string, position: number, step: 1 | -1): string {
     return /^[\ud800-\udbff][\udc00-\udfff]$/.test(pair) ? pair : text.charAt(from);
 }
 
-/**
- * Where an address that starts or ends at a position has its next character
- * beyond it, in the direction of `step`: the position on the other side of that
- * character. Null when the address ends here.
- *
- * Signs that end a sentence are passed over. They belong to the address only
- * when it goes on behind them: "example.com." is one with a full stop behind
- * it, "example.com.example" is another address.
- */
-function nextOfAddress(text: string, position: number, step: 1 | -1, isMail: boolean): number | null {
-    const ends = isMail ? ENDS_MAIL_ADDRESS : ENDS_ADDRESS;
-    for (let index = position; ; ) {
-        const char = characterAt(text, index, step);
-        if (char === "" || ends.test(char)) {
-            return null;
-        }
-        if (isMail && step === -1 && char === ":") {
-            if (!COLON_OF_ADDRESS.test(text.slice(Math.max(0, index - COLON_LOOK_BACK), index))) {
-                return null;
-            }
-        }
-        index += step * char.length;
-        if (GOES_ON.test(char)) {
-            return index;
-        }
-    }
+/** For every position of a text: where the address there goes on (-1: nowhere), and where it ends. */
+interface AddressTable {
+    readonly next: Int32Array;
+    readonly end: Int32Array;
 }
 
-/** Where the address that starts or ends at a position really does. */
-function endOfAddress(text: string, position: number, step: 1 | -1, isMail: boolean): number {
-    let end = position;
-    for (let next: number | null = end; next !== null; next = nextOfAddress(text, end, step, isMail)) {
-        end = next;
+/**
+ * Says where the addresses in a text go on and where they end.
+ *
+ * Worked out once for the whole text, in one pass, when it is first asked. A
+ * line may hold a thousand links, and each of them asks.
+ */
+class AddressReader {
+    private readonly tables = new Map<number, AddressTable>();
+
+    public constructor(public readonly text: string) {}
+
+    /**
+     * Where an address that starts or ends at a position has its next character
+     * beyond it, in the direction of `step`: the position on the other side of
+     * that character. Null when the address ends here.
+     *
+     * Signs that end a sentence are passed over. They belong to the address only
+     * when it goes on behind them: "example.com." is one with a full stop behind
+     * it, "example.com.example" is another address.
+     */
+    public next(position: number, step: 1 | -1, isMail: boolean): number | null {
+        const next = this.table(step, isMail).next[position] ?? -1;
+        return next === -1 ? null : next;
     }
-    return end;
+
+    /** Where the address that starts or ends at a position really does. */
+    public end(position: number, step: 1 | -1, isMail: boolean): number {
+        return this.table(step, isMail).end[position] ?? position;
+    }
+
+    private table(step: 1 | -1, isMail: boolean): AddressTable {
+        const key = step * (isMail ? 2 : 1);
+        const known = this.tables.get(key);
+        if (known !== undefined) {
+            return known;
+        }
+        const { text } = this;
+        const next = new Int32Array(text.length + 1).fill(-1);
+        const end = new Int32Array(text.length + 1);
+        // Against the direction of the address, so that what lies beyond a
+        // position is known when its turn comes.
+        for (let position = step === 1 ? text.length : 0; position >= 0 && position <= text.length; position -= step) {
+            const char = characterAt(text, position, step);
+            const beyond = position + step * char.length;
+            if (char !== "" && !this.isEnd(char, position, step, isMail)) {
+                next[position] = GOES_ON.test(char) ? beyond : (next[beyond] ?? -1);
+            }
+            const further = next[position] ?? -1;
+            end[position] = further === -1 ? position : (end[further] ?? further);
+        }
+        const table = { next, end };
+        this.tables.set(key, table);
+        return table;
+    }
+
+    /** True when a character next to a position belongs to no address there: a blank, a dash, the ":" of a word. */
+    private isEnd(char: string, position: number, step: 1 | -1, isMail: boolean): boolean {
+        if (step === -1 && char === ":") {
+            return !COLON_OF_ADDRESS.test(this.text.slice(Math.max(0, position - COLON_LOOK_BACK), position));
+        }
+        return (isMail ? ENDS_MAIL_ADDRESS : ENDS_ADDRESS).test(char);
+    }
 }
 
 /** Where a position in the changed text was before the changes. Null when it lies in or next to new text. */
@@ -577,18 +639,18 @@ function formerPosition(changes: readonly TextChange[], position: number): numbe
  * already is what somebody wrote, and stays.
  */
 function readsOnNow(
-    before: string,
-    after: string,
+    before: AddressReader,
+    after: AddressReader,
     changes: readonly TextChange[],
     position: number,
     step: 1 | -1,
     isMail: boolean,
 ): boolean {
-    if (nextOfAddress(after, position, step, isMail) === null) {
+    if (after.next(position, step, isMail) === null) {
         return false;
     }
     const former = formerPosition(changes, position);
-    return former === null || nextOfAddress(before, former, step, isMail) === null;
+    return former === null || before.next(former, step, isMail) === null;
 }
 
 /**
@@ -600,13 +662,14 @@ function readsOnNow(
  * link that shows its address behind its text reads as nothing else.
  */
 function outgrowsLink(before: State, after: State, changes: readonly TextChange[]): boolean {
-    const { text, links } = after.projection;
-    return links.some((link) => {
+    const was = new AddressReader(before.projection.text);
+    const is = new AddressReader(after.projection.text);
+    return after.projection.links.some((link) => {
         const isMail = MAIL_ADDRESS.test(link.target);
         return (
             link.shown !== "both" &&
-            (readsOnNow(before.projection.text, text, changes, link.plainFrom, -1, isMail) ||
-                readsOnNow(before.projection.text, text, changes, link.plainTo, 1, isMail))
+            (readsOnNow(was, is, changes, link.plainFrom, -1, isMail) ||
+                readsOnNow(was, is, changes, link.plainTo, 1, isMail))
         );
     });
 }
@@ -654,9 +717,9 @@ function breaksSigns(markdown: string, link: MarkdownLink, changes: readonly Tex
 }
 
 /** The stretch of the changed text that a link left behind as text: with an address, all that reads as that. */
-function leftBy(link: MarkdownLink, moved: PlainTextRange, text: string): PlainTextRange {
+function leftBy(link: MarkdownLink, moved: PlainTextRange, after: AddressReader): PlainTextRange {
     // A change that took more than the link away may have left blanks here.
-    const left = text.slice(moved.from, moved.to);
+    const left = after.text.slice(moved.from, moved.to);
     const from = moved.to - left.trimStart().length;
     const to = moved.from + left.trimEnd().length;
     if (link.shown === "both") {
@@ -664,8 +727,8 @@ function leftBy(link: MarkdownLink, moved: PlainTextRange, text: string): PlainT
     }
     const isMail = MAIL_ADDRESS.test(link.target);
     return {
-        from: from === moved.from ? endOfAddress(text, from, -1, isMail) : from,
-        to: to === moved.to ? endOfAddress(text, to, 1, isMail) : to,
+        from: from === moved.from ? after.end(from, -1, isMail) : from,
+        to: to === moved.to ? after.end(to, 1, isMail) : to,
     };
 }
 
@@ -678,20 +741,26 @@ function leftBy(link: MarkdownLink, moved: PlainTextRange, text: string): PlainT
  * right next to it: "https://" in front of "www.example.com" may well go into
  * the link. False says nothing: the changes may still turn out not to fit.
  */
-function cannotStay(before: State, link: MarkdownLink, changes: readonly TextChange[], text: string): boolean {
+function cannotStay(
+    markdown: string,
+    link: MarkdownLink,
+    changes: readonly TextChange[],
+    before: AddressReader,
+    after: AddressReader,
+): boolean {
     const moved = movedLink(link, changes);
     if (moved.from >= moved.to) {
         // Removed with its text, and nothing is left to be a link.
         return false;
     }
     if (link.shown === "both") {
-        return breaksSigns(before.markdown, link, changes);
+        return breaksSigns(markdown, link, changes);
     }
     const isMail = MAIL_ADDRESS.test(link.target);
     const stays = (from: number, to: number): boolean =>
-        (link.shown === "address" || namesAddress(text.slice(from, to), link.target)) &&
-        !readsOnNow(before.projection.text, text, changes, from, -1, isMail) &&
-        !readsOnNow(before.projection.text, text, changes, to, 1, isMail);
+        (link.shown === "address" || namesAddress(after.text.slice(from, to), link.target)) &&
+        !readsOnNow(before, after, changes, from, -1, isMail) &&
+        !readsOnNow(before, after, changes, to, 1, isMail);
     const starts = [moved.from, moved.from - moved.inFront.length];
     const ends = [moved.to, moved.to + moved.behind.length];
     return !starts.some((from) => ends.some((to) => stays(from, to)));
@@ -755,7 +824,7 @@ function placeAll(state: State, changes: readonly TextChange[], expected: string
         reached = widened.to;
         edits.push({ ...first, insert: writings(state.markdown, first.from, widened.insert)[0] ?? "" });
 
-        for (const lost of lostTo(state, widened)) {
+        for (const lost of lostTo(state, widened, first)) {
             unformatted.push({ from: lost.from + grown, to: lost.to + grown });
         }
         grown += widened.insert.length - (widened.to - widened.from);
@@ -779,7 +848,12 @@ function placeAll(state: State, changes: readonly TextChange[], expected: string
  * it then, and "nome@example.com, " in front of "name@example.com" is new text
  * behind its first letter. What stands around the link is what was changed.
  */
-function aroundLinks(text: string, changes: readonly TextChange[], links: readonly MarkdownLink[]): TextChange[] {
+function aroundLinks(
+    text: string,
+    changes: readonly TextChange[],
+    links: readonly MarkdownLink[],
+    after: AddressReader,
+): TextChange[] {
     const ordered = [...links].sort((a, b) => a.plainFrom - b.plainFrom || b.plainTo - a.plainTo);
     const smaller: TextChange[] = [];
     const add = (from: number, to: number, insert: string): void => {
@@ -788,47 +862,58 @@ function aroundLinks(text: string, changes: readonly TextChange[], links: readon
             smaller.push(change);
         }
     };
+    let grown = 0;
     changes.forEach((change, index) => {
-        let { from, to, insert } = change;
+        let { from, to } = change;
+        // Where the new text stands in the changed one.
+        let newFrom = from + grown;
+        let newTo = newFrom + change.insert.length;
+        grown += change.insert.length - (to - from);
         const floor = changes[index - 1]?.to ?? 0;
         const ceiling = changes[index + 1]?.from ?? text.length;
+        // What was not there for one link is not there for the next one like it.
+        const missing = new Set<string>();
         for (const link of ordered) {
             if (link.plainFrom >= to || link.plainTo <= from || link.plainFrom < floor || link.plainTo > ceiling) {
                 continue;
             }
             const shown = text.slice(link.plainFrom, link.plainTo);
-            const end = Math.max(to, link.plainTo);
-            const wide = text.slice(Math.min(from, link.plainFrom), from) + insert + text.slice(to, end);
-            const at = placeOfLink(wide, shown, link);
+            const start = newFrom - Math.max(0, from - link.plainFrom);
+            const end = newTo + Math.max(0, link.plainTo - to);
+            const kind = `${link.shown} ${link.target} ${shown}`;
+            const inside = start === newFrom && end === newTo;
+            const at = inside && missing.has(kind) ? -1 : placeOfLink(after, shown, link, start, end);
             if (at !== -1) {
-                add(Math.min(from, link.plainFrom), link.plainFrom, wide.slice(0, at));
+                add(Math.min(from, link.plainFrom), link.plainFrom, after.text.slice(start, at));
                 from = link.plainTo;
-                to = end;
-                insert = wide.slice(at + shown.length);
+                to = Math.max(to, link.plainTo);
+                newFrom = at + shown.length;
+                newTo = end;
+            } else if (inside) {
+                missing.add(kind);
             }
         }
-        add(from, to, insert);
+        add(from, to, after.text.slice(newFrom, newTo));
     });
     return smaller;
 }
 
-/** Where the text of a link stands in a text, not as a part of another address. -1 when it does not. */
-function placeOfLink(text: string, shown: string, link: MarkdownLink): number {
+/**
+ * Where the text of a link stands between two positions of the changed text,
+ * not as a part of another address. -1 when it does not.
+ */
+function placeOfLink(after: AddressReader, shown: string, link: MarkdownLink, start: number, end: number): number {
     const isMail = MAIL_ADDRESS.test(link.target);
-    for (let at = text.indexOf(shown); at !== -1; at = text.indexOf(shown, at + 1)) {
+    const stretch = after.text.slice(start, end);
+    for (let found = stretch.indexOf(shown); found !== -1; found = stretch.indexOf(shown, found + 1)) {
+        const at = start + found;
         const alone =
-            nextOfAddress(text, at, -1, isMail) === null && nextOfAddress(text, at + shown.length, 1, isMail) === null;
+            (after.next(at, -1, isMail) ?? -1) < start && (after.next(at + shown.length, 1, isMail) ?? end + 1) > end;
         if (link.shown === "both" || alone) {
             return at;
         }
     }
     return -1;
-}
-
-/** The new text, when it took the place of a whole link in the Markdown and left none there. */
-function typedOver(state: State, change: TextChange, from: number, to: number): PlainTextRange[] {
-    const gone = state.projection.links.some((link) => link.from >= from && link.to <= to);
-    return gone && change.insert !== "" ? [{ from: change.from, to: change.from + change.insert.length }] : [];
 }
 
 /** Tries to make one change in the Markdown so that the plain text becomes `expected`. */
@@ -849,7 +934,7 @@ function place(state: State, change: TextChange, expected: string, work: Work): 
             }
             const next = work.check(state.markdown.slice(0, from) + insert + state.markdown.slice(to), expected);
             if (next !== null && !outgrowsLink(state, next, [change])) {
-                return { state: next, unformatted: [...lostTo(state, widened), ...typedOver(state, change, from, to)] };
+                return { state: next, unformatted: lostTo(state, widened, { from, to }) };
             }
         }
     }
@@ -1030,7 +1115,9 @@ function merged(ranges: readonly PlainTextRange[]): PlainTextRange[] {
  * touches.
  */
 function placeOrGiveUpLink(state: State, change: TextChange, expected: string, work: Work): Step | null {
-    const lost = state.projection.links.filter((link) => cannotStay(state, link, [change], expected));
+    const before = new AddressReader(state.projection.text);
+    const after = new AddressReader(expected);
+    const lost = state.projection.links.filter((link) => cannotStay(state.markdown, link, [change], before, after));
     // With a link that cannot stay there is no use in trying.
     const placed = lost.length > 0 ? null : place(state, change, expected, work);
     if (placed !== null) {
@@ -1045,7 +1132,7 @@ function placeOrGiveUpLink(state: State, change: TextChange, expected: string, w
         ? null
         : {
               state: then.state,
-              unformatted: [...links.map((link) => leftBy(link, movedLink(link, [change]), expected)), ...then.unformatted],
+              unformatted: [...links.map((link) => leftBy(link, movedLink(link, [change]), after)), ...then.unformatted],
           };
 }
 
@@ -1252,12 +1339,15 @@ export function applyOutsideChange(
         return replaced("limit");
     }
     const compared = diffText(projection.text, target);
-    const changes = aroundLinks(projection.text, compared, projection.links);
+    const before = new AddressReader(projection.text);
+    const after = new AddressReader(target);
+    const changes = aroundLinks(projection.text, compared, projection.links, after);
 
     const done = (step: Step): OutsideChangeResult => {
         const unformatted = merged(step.unformatted);
-        if (unformatted[0]?.from === 0 && unformatted[0].to === target.length) {
-            // Every block gave up its formatting, one after the other.
+        if (unformatted[0]?.from === 0 && unformatted[0].to === target.length && !isFormatted(step.state)) {
+            // Every block gave up its formatting, one after the other, or the
+            // one line there is was typed over. A heading typed over stays one.
             return replaced("rewritten");
         }
         return {
@@ -1280,10 +1370,10 @@ export function applyOutsideChange(
     // The links that cannot stay, all in one go as well: fifty addresses that
     // changed are no more work than one.
     let given: PlainTextRange[] = [];
-    const lost = projection.links.filter((link) => cannotStay(state, link, changes, target));
+    const lost = projection.links.filter((link) => cannotStay(stored, link, changes, before, after));
     const plain = lost.length === 0 || work.spent ? null : linksAsText(state, lost, work);
     if (plain !== null) {
-        given = lost.map((link) => leftBy(link, movedLink(link, changes), target));
+        given = lost.map((link) => leftBy(link, movedLink(link, changes), after));
         state = plain;
         const then = placeAll(state, changes, target, work);
         if (then !== null) {
