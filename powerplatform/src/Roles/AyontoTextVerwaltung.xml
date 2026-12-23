@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Role id="{64eda698-44d8-4824-a3c6-385537511d81}" name="Ayonto Text – Verwaltung" isinherited="1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <IsCustomizable>1</IsCustomizable>
+  <RolePrivileges>
+    <RolePrivilege name="prvCreateayonto_Text" level="Basic" />
+    <RolePrivilege name="prvDeleteayonto_Text" level="Basic" />
+    <RolePrivilege name="prvReadayonto_Text" level="Basic" />
+    <RolePrivilege name="prvWriteayonto_Text" level="Basic" />
+  </RolePrivileges>
+</Role>

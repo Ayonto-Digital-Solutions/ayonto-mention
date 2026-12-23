@@ -65,6 +65,8 @@ class GeneratorOwnership(unittest.TestCase):
             [sys.executable, str(generator)],
             capture_output=True,
             text=True,
+            # So that a process that hangs ends the test instead of the run.
+            timeout=120,
         )
         self.assertEqual(finished.returncode, 0, finished.stderr)
         self.said = finished.stdout
