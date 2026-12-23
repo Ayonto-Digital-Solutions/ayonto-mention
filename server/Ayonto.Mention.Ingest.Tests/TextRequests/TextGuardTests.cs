@@ -982,28 +982,210 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             Assert.Equal(named, shown);
 
-            // What refuses a create refuses nothing else. With the key index not active
-            // and in the name of somebody else, a change, a delete and a restore end with
-            // their own code, and a retrieve with none.
-            var off = new TextWorld();
-            FakeRow request = off.OldRequest(TextWorld.Caller, off.Now.AddMinutes(5));
-            FakeRow foreignRow = off.OldRequest(TextWorld.Other, off.Now.AddMinutes(5));
-            off.Platform.User(TextWorld.Caller).Privileges.Add(FakePlatform.DeletePrivilege);
-            off.Platform.KeyIndexActive = false;
-            Assert.Equal(
-                TextErrors.KeyIndexInactive,
-                Assert.Throws<FakeRequestError>(() => off.Platform.Create(TextWorld.Caller, read(off))).PluginCode);
-            Assert.Equal(
-                TextErrors.ProtocolWrite,
-                Assert.Throws<FakeRequestError>(() => off.Platform.Update(TextWorld.Caller, request.Id, new RowValues(), TextWorld.Other)).PluginCode);
-            Assert.Equal(
-                TextErrors.ProtocolDelete,
-                Assert.Throws<FakeRequestError>(() => off.Platform.Delete(TextWorld.Caller, foreignRow.Id, TextWorld.Other)).PluginCode);
-            Assert.NotNull(off.Platform.Retrieve(TextWorld.Caller, request.Id));
-            off.Platform.Delete(TextWorld.Caller, request.Id);
-            Assert.Equal(
-                TextErrors.ProtocolRestore,
-                Assert.Throws<FakeRequestError>(() => off.Platform.Restore(TextWorld.Caller, request.Id)).PluginCode);
+            // The other direction: what refuses a create refuses nothing else. For every
+            // code that leaves at `Create` alone there is a state in which a create ends
+            // with it. In that state a change, a delete and a restore end with their own
+            // code or with none, and a retrieve with none and with the answer it gave.
+            var atCreateAlone = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (TestJson error in TestData.Contract["errors"]["guard"].Items)
+            {
+                List<string> on = error["raisedOn"].Strings();
+                if (on.Count == 1 && on[0] == create)
+                {
+                    atCreateAlone.Add(error["code"].AsString());
+                }
+            }
+
+            var states = new SortedSet<string>(StringComparer.Ordinal);
+            Action<string, Func<TextWorld, StateThatRefusesACreate>> elsewhere = (code, arrange) =>
+            {
+                Assert.True(states.Add(code), code + " has two states");
+                var world = new TextWorld();
+                world.FieldState("Fassung", TextWorld.Plain, 5);
+                world.Platform.User(TextWorld.Caller).Privileges.Add(FakePlatform.DeletePrivilege);
+                TextAnswer own = world.Send(TextWorld.Caller, read(world));
+                own.AssertDone();
+                DateTime alive = world.Now.AddMinutes(TextLimits.RequestTtlMinutes - 1);
+                FakeRow foreign = world.OldRequest(TextWorld.Other, alive);
+
+                StateThatRefusesACreate state = arrange(world);
+                RowValues violation = state.Violation ?? new RowValues();
+                Guid? by = state.InitiatedBy;
+
+                // A row that carries the violation, as somebody could have stored it
+                // while the steps were not active.
+                FakeRow planted = null;
+                if (state.Violation != null)
+                {
+                    planted = world.OldRequest(TextWorld.Caller, alive);
+                    planted.Values[TextColumns.RecordTable] = TextWorld.Table;
+                    planted.Values[TextColumns.RecordId] = TextWorld.RecordId;
+                    planted.Values[TextColumns.SourceField] = TextWorld.Field;
+                    foreach (string name in violation.Names)
+                    {
+                        if (name == TextColumns.Owner)
+                        {
+                            planted.OwnerId = ((RowRef)violation[name]).Id;
+                            world.Platform.Share(planted.Id, TextWorld.Caller);
+                        }
+                        else
+                        {
+                            planted.Values[name] = violation[name];
+                        }
+                    }
+                }
+
+                TextAnswer before = new TextAnswer(own.Id, world.Platform.Retrieve(TextWorld.Caller, own.Id));
+                before.AssertDone();
+                Assert.NotNull(before.ResultText);
+                Assert.Equal("Fassung", before.Row[TextColumns.Markdown]);
+                if (state.Disturb != null)
+                {
+                    state.Disturb();
+                }
+
+                // The state is one in which a create ends with the code.
+                RowValues refused = state.Create == null ? read(world) : state.Create();
+                foreach (string name in violation.Names)
+                {
+                    refused[name] = violation[name];
+                }
+
+                Assert.Equal(
+                    code,
+                    Assert.Throws<FakeRequestError>(() => world.Platform.Create(TextWorld.Caller, refused, by)).PluginCode);
+
+                // A change, also one that carries the violation itself.
+                RowValues change = state.Violation == null ? new RowValues().Set(TextColumns.Result, "{}") : violation.Copy();
+                Assert.Equal(
+                    TextErrors.ProtocolWrite,
+                    Assert.Throws<FakeRequestError>(() => world.Platform.Update(TextWorld.Caller, own.Id, change.Copy(), by)).PluginCode);
+                if (planted != null)
+                {
+                    Assert.Equal(
+                        TextErrors.ProtocolWrite,
+                        Assert.Throws<FakeRequestError>(() => world.Platform.Update(TextWorld.Caller, planted.Id, change.Copy(), by)).PluginCode);
+                }
+
+                // A delete of somebody else's request that is not expired.
+                Assert.Equal(
+                    TextErrors.ProtocolDelete,
+                    Assert.Throws<FakeRequestError>(() => world.Platform.Delete(TextWorld.Caller, foreign.Id, by)).PluginCode);
+
+                // A retrieve: no code. The creator gets the answer the request gave
+                // before; in a call somebody else started, the stored row.
+                TextAnswer again = new TextAnswer(
+                    own.Id,
+                    by.HasValue
+                        ? world.Platform.RetrieveInTheNameOf(TextWorld.Caller, by.Value, own.Id)
+                        : world.Platform.Retrieve(TextWorld.Caller, own.Id));
+                Assert.Equal(RequestStatuses.Done, again.Row.Number(TextColumns.RequestStatus));
+                if (by.HasValue)
+                {
+                    Assert.Null(again.ResultText);
+                    Assert.Null(again.Row[TextColumns.Markdown]);
+                }
+                else
+                {
+                    Assert.Equal(before.ResultText, again.ResultText);
+                    Assert.Equal(before.Row[TextColumns.Markdown], again.Row[TextColumns.Markdown]);
+                }
+
+                if (planted != null)
+                {
+                    Assert.NotNull(world.Platform.Retrieve(TextWorld.Caller, planted.Id));
+                    OwnCodeOrNone(TextErrors.ProtocolDelete, () => world.Platform.Delete(TextWorld.Caller, planted.Id, by));
+                    Assert.Equal(
+                        TextErrors.ProtocolRestore,
+                        Assert.Throws<FakeRequestError>(() => world.Platform.Restore(TextWorld.Caller, planted.Id, by)).PluginCode);
+                }
+
+                // The own request may be deleted, and nothing is ever restored.
+                OwnCodeOrNone(TextErrors.ProtocolDelete, () => world.Platform.Delete(TextWorld.Caller, own.Id, by));
+                Assert.Equal(
+                    TextErrors.ProtocolRestore,
+                    Assert.Throws<FakeRequestError>(() => world.Platform.Restore(TextWorld.Caller, own.Id, by)).PluginCode);
+                world.Platform.BeforeCall = null;
+            };
+
+            elsewhere(TextErrors.KeyIndexInactive, world => new StateThatRefusesACreate
+            {
+                // "Active" is remembered for a while; the state begins when that is over.
+                Disturb = () =>
+                {
+                    world.Platform.KeyIndexActive = false;
+                    world.Platform.Advance(TimeSpan.FromMinutes(TextLimits.MetadataCacheMinutes).Add(TimeSpan.FromSeconds(1)));
+                },
+            });
+            elsewhere(TextErrors.ProtocolCaller, world => new StateThatRefusesACreate { InitiatedBy = TextWorld.Other });
+            elsewhere(TextErrors.ProtocolVersion, world => new StateThatRefusesACreate
+            {
+                Violation = new RowValues().Set(TextColumns.SchemaVersion, TextRules.SchemaVersion + 1),
+            });
+            elsewhere(TextErrors.ProtocolKind, world => new StateThatRefusesACreate
+            {
+                Violation = new RowValues().Set(TextColumns.RequestKind, 9999),
+            });
+            elsewhere(TextErrors.ProtocolFields, world => new StateThatRefusesACreate
+            {
+                Violation = new RowValues().Set(TextColumns.Markdown, "x"),
+            });
+            elsewhere(TextErrors.ProtocolOwner, world => new StateThatRefusesACreate
+            {
+                Violation = new RowValues().Set(TextColumns.Owner, new RowRef("systemuser", TextWorld.Other)),
+            });
+            elsewhere(TextErrors.LimitRequests, world =>
+            {
+                for (int index = 0; index < TextLimits.OpenRequestsPerUser; index++)
+                {
+                    world.OldRequest(TextWorld.Caller, world.Now.AddMinutes(5));
+                }
+
+                return new StateThatRefusesACreate();
+            });
+            elsewhere(TextErrors.ConcurrentUpdate, world =>
+            {
+                // Another request writes the field state before every service call. It
+                // writes what stands there: the row is another one, the version is not.
+                world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1, 5);
+                Guid state = world.FieldStateRow().Id;
+                DateTime saved = world.FieldStateRow().Values.Time(TextColumns.SavedOn).Value;
+                return new StateThatRefusesACreate
+                {
+                    Create = () => world.Commit(5, 1),
+                    Disturb = () => world.Platform.BeforeCall = service => world.Platform.AsPlugin(TextWorld.Other, services =>
+                    {
+                        services.Rows.UpdateLocking(state, new RowValues().Set(TextColumns.SavedOn, saved));
+                        return 0;
+                    }),
+                };
+            });
+
+            Assert.Equal(atCreateAlone, states);
+        }
+
+        /// <summary>
+        /// A state in which a create is refused: by what the call is (who started it), by
+        /// what the row says (`Violation`), or by what is the case on the server.
+        /// </summary>
+        private sealed class StateThatRefusesACreate
+        {
+            public Func<RowValues> Create;
+            public Guid? InitiatedBy;
+            public RowValues Violation;
+            public Action Disturb;
+        }
+
+        private static void OwnCodeOrNone(string ownCode, Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (FakeRequestError error)
+            {
+                Assert.Equal(ownCode, error.PluginCode);
+            }
         }
 
         private static FakeRequestError StepRefused(TextWorld world, StepCall call)

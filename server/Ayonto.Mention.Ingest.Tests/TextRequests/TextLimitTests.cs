@@ -322,6 +322,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(67108864, TextLimits.DailyBytesPerUser);
             FakeRow usage = world.Usage(TextWorld.Caller, TextLimits.DailyBytesPerUser - 42);
 
+            // The rows next to it: the usage of somebody else on this day, and the
+            // caller's own of the day before.
+            world.Usage(TextWorld.Other, 7);
+            world.Platform.AddRow(
+                RowKinds.Usage,
+                TextKeys.Usage(TextWorld.Id(TextWorld.Caller), world.Now.AddDays(-1)),
+                FakePlatform.SystemUserId,
+                new RowValues()
+                    .Set(TextColumns.ActorUserId, TextWorld.Id(TextWorld.Caller))
+                    .Set(TextColumns.Size, TextLimits.DailyBytesPerUser)
+                    .Set(TextColumns.SavedOn, world.Now.AddDays(-1))
+                    .Set(TextColumns.ExpiresOn, world.Now.Date.AddDays(-1).AddHours(TextLimits.UsageRowTtlHours)));
+
             // Exactly up to the limit is allowed.
             world.Send(TextWorld.Caller, world.SaveDraft("12345", "12345")).AssertDone();
             Assert.Equal(TextLimits.DailyBytesPerUser, world.UsageRow(TextWorld.Caller).Values.Number(TextColumns.Size));
@@ -331,7 +344,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             string version = world.UsageRow(TextWorld.Caller).Version;
             RowValues usedBefore = world.UsageRow(TextWorld.Caller).Values.Copy();
             string draft = world.DraftRow(TextWorld.Caller).Version;
+            Func<FakeRow, bool> everyOtherRow = row => row.Kind != RowKinds.Request && row.Id != usage.Id;
+            string others = world.Platform.Fingerprint(everyOtherRow);
+            // The settings, the draft, and the two rows of usage that are not this one.
+            Assert.Equal(4, others.Split('\n').Length);
             world.Send(TextWorld.Caller, world.SaveDraft("123456", "123456", 2)).AssertRejected(TextErrors.LimitDailyBytes);
+            Assert.Equal(others, world.Platform.Fingerprint(everyOtherRow));
             FakeRow after = world.UsageRow(TextWorld.Caller);
             Assert.Equal(usage.Id, after.Id);
             Assert.NotEqual(version, after.Version);

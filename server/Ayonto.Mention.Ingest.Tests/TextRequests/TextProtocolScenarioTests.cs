@@ -62,7 +62,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             Assert.Equal(TestData.Contract["contract"].AsString(), TestData.Scenarios["contract"].AsString());
             Assert.Equal(TextRules.SchemaVersion, TestData.Scenarios["schemaVersion"].AsInt());
-            AssertOnlyKnownFields("the file", TestData.Scenarios, Format["file"].Strings());
+            AssertExactFields("the file", TestData.Scenarios, Format["file"].Strings());
+            foreach (TestJson item in TestData.Scenarios["leftOut"].Items)
+            {
+                AssertExactFields("what the file leaves out", item, Format["leftOut"].Strings());
+            }
 
             var known = new List<string>(Format["scenario"].Strings());
             known.AddRange(Format["scenarioOptional"].Strings());
@@ -81,6 +85,39 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 {
                     Assert.True(scenario.Has(field), id + " lacks " + field);
                 }
+
+                // No part of a scenario carries a field the contract does not list, and
+                // none lacks one: what this runner does not read, nobody wrote for it.
+                TestJson before = scenario["before"];
+                AssertExactFields(id + ", caller", scenario["caller"], Format["caller"].Strings());
+                AssertExactFields(id + ", request", scenario["request"], Format["request"].Strings());
+                AssertExactFields(id + ", before", before, Format["before"].Strings());
+                if (!before["hostRecord"].IsNull)
+                {
+                    AssertExactFields(id + ", hostRecord", before["hostRecord"], Format["hostRecord"].Strings());
+                }
+
+                foreach (TestJson row in before["rows"].Items)
+                {
+                    AssertExactFields(id + ", a row before", row, Format["row"].Strings());
+                }
+
+                if (scenario.Has("after"))
+                {
+                    foreach (TestJson row in scenario["after"].Items)
+                    {
+                        AssertExactFields(id + ", a row after", row, Format["row"].Strings());
+                    }
+                }
+
+                var expected = new List<string>(Format["expect"].Strings());
+                if (scenario.Has("session"))
+                {
+                    expected.AddRange(Format["expectWithSession"].Strings());
+                    AssertExactFields(id + ", session", scenario["session"], Format["session"].Strings());
+                }
+
+                AssertExactFields(id + ", expect", scenario["expect"], expected);
 
                 List<string> runs = scenario["runs"].Strings();
                 Assert.NotEmpty(runs);
@@ -170,7 +207,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         "result: expected " + expect["result"].ToCompact() + ", got " + answer.ResultText);
                 }
 
-                AssertRejectionWrites(code, platform, rowsBefore, stage.RequestKey);
+                AssertRejectionWrites(code, stage, rowsBefore);
             }
 
             foreach (string column in kind.OutputColumns)
@@ -305,46 +342,59 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 int tried = 0;
                 for (int index = 0; index < calls.Count; index++)
                 {
-                    string key = KeyOfCheckedWrite(calls[index]);
-                    if (key == null)
+                    string call = calls[index];
+                    string read = KeyOfCheckedWrite(call);
+                    if (read != null)
                     {
+                        // Another request writes the row after this one has read it and
+                        // before this one writes it.
+                        tried++;
+                        AssertLosesTo(scenario, code, index, call, stage =>
+                        {
+                            FakeRow row = stage.Platform.RowByKey(read);
+                            if (row == null)
+                            {
+                                return false;
+                            }
+
+                            stage.Platform.AsPlugin(stage.CallerId, services =>
+                            {
+                                services.Rows.UpdateLocking(row.Id, new RowValues().Set(TextColumns.SavedOn, stage.Now));
+                                return 0;
+                            });
+                            return true;
+                        });
+
+                        // Or deletes it: a row that is gone has changed as well.
+                        AssertLosesTo(scenario, code, index, call, stage =>
+                        {
+                            FakeRow row = stage.Platform.RowByKey(read);
+                            if (row == null)
+                            {
+                                return false;
+                            }
+
+                            stage.Platform.RemoveRow(row.Id);
+                            return true;
+                        });
                         continue;
                     }
 
-                    // Another request writes the row after this one has read it and
-                    // before this one writes it.
-                    tried++;
-                    Stage stage = Arrange(scenario);
-                    FakePlatform platform = stage.Platform;
-                    int at = index;
-                    int seen = 0;
-                    string afterTheOther = null;
-                    platform.BeforeCall = call =>
+                    KeyValuePair<int, string>? created = KindAndKeyOfCreate(call);
+                    if (created.HasValue)
                     {
-                        if (seen++ != at)
+                        // Or creates the row this one has found missing: the key is taken.
+                        AssertLosesTo(scenario, code, index, call, stage =>
                         {
-                            return;
-                        }
+                            if (stage.Platform.RowByKey(created.Value.Value) != null)
+                            {
+                                return false;
+                            }
 
-                        FakeRow row = platform.RowByKey(key);
-                        if (row == null)
-                        {
-                            return;
-                        }
-
-                        platform.AsPlugin(stage.CallerId, services =>
-                        {
-                            services.Rows.UpdateLocking(row.Id, new RowValues().Set(TextColumns.SavedOn, stage.Now));
-                            return 0;
+                            stage.Platform.AddRow(created.Value.Key, created.Value.Value, FakePlatform.SystemUserId, null);
+                            return true;
                         });
-                        afterTheOther = platform.Fingerprint();
-                    };
-                    FakeRequestError error = Assert.Throws<FakeRequestError>(() => stage.Create());
-                    platform.BeforeCall = null;
-                    Assert.True(afterTheOther != null, "no row to change before: " + calls[at]);
-                    Assert.Equal(code, error.PluginCode);
-                    Assert.Null(platform.Row(RequestId));
-                    Assert.Equal(afterTheOther, platform.Fingerprint());
+                    }
                 }
 
                 Assert.True(tried > 0, "the request writes no row it has read before");
@@ -354,37 +404,93 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Fail("a fault this fake cannot show: " + fault);
         }
 
+        /// <summary>
+        /// Runs the scenario with another request getting in before the service call of
+        /// that index: this one ends with the code, leaves no row, and what the other
+        /// did stays as the other left it.
+        /// </summary>
+        private static void AssertLosesTo(TestJson scenario, string code, int at, string call, Func<Stage, bool> theOther)
+        {
+            Stage stage = Arrange(scenario);
+            FakePlatform platform = stage.Platform;
+            int seen = 0;
+            string afterTheOther = null;
+            platform.BeforeCall = service =>
+            {
+                if (seen++ == at && theOther(stage))
+                {
+                    afterTheOther = platform.Fingerprint();
+                }
+            };
+            FakeRequestError error = Assert.Throws<FakeRequestError>(() => stage.Create());
+            platform.BeforeCall = null;
+            Assert.True(afterTheOther != null, "nothing for another request to do before: " + call);
+            Assert.Equal(code, error.PluginCode);
+            Assert.Null(platform.Row(RequestId));
+            Assert.Equal(afterTheOther, platform.Fingerprint());
+        }
+
         /// <summary>The key of the row a call changes or deletes under its row version, or null.</summary>
         private static string KeyOfCheckedWrite(string call)
         {
-            string[] parts = call.Split(' ');
-            bool update = parts.Length == 5 && parts[0] == "rows.update" && parts[3] == "if" && parts[4] == "version";
-            bool delete = parts.Length == 3 && parts[0] == "rows.delete";
-            return update || delete ? parts[2] : null;
+            const string update = "rows.update ";
+            const string ifVersion = " if version";
+            const string delete = "rows.delete ";
+            string kindAndKey;
+            if (call.StartsWith(update, StringComparison.Ordinal) && call.EndsWith(ifVersion, StringComparison.Ordinal))
+            {
+                kindAndKey = call.Substring(update.Length, call.Length - update.Length - ifVersion.Length);
+            }
+            else if (call.StartsWith(delete, StringComparison.Ordinal))
+            {
+                kindAndKey = call.Substring(delete.Length);
+            }
+            else
+            {
+                return null;
+            }
+
+            int blank = kindAndKey.IndexOf(' ');
+            Assert.True(blank > 0, "a write that names no row: " + call);
+            return kindAndKey.Substring(blank + 1);
+        }
+
+        /// <summary>Kind and key of the row a call creates, or null.</summary>
+        private static KeyValuePair<int, string>? KindAndKeyOfCreate(string call)
+        {
+            const string create = "rows.create ";
+            if (!call.StartsWith(create, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            string kindAndKey = call.Substring(create.Length);
+            int blank = kindAndKey.IndexOf(' ');
+            Assert.True(blank > 0, "a create that names no row: " + call);
+            return new KeyValuePair<int, string>(RowKindNamed(kindAndKey.Substring(0, blank)), kindAndKey.Substring(blank + 1));
         }
 
         /// <summary>
         /// What a rejection has written (contract §6.12, `requestRow.rejectionWrites`):
         /// nothing but the request row, and for the codes the contract excepts only the
-        /// named columns of rows of the named kind.
+        /// named columns of the caller's own row of the named kind. A time that is
+        /// written there is the time of the request.
         /// </summary>
-        private static void AssertRejectionWrites(
-            string code,
-            FakePlatform platform,
-            Dictionary<Guid, FakeRow> rowsBefore,
-            string requestKey)
+        private static void AssertRejectionWrites(string code, Stage stage, Dictionary<Guid, FakeRow> rowsBefore)
         {
             TestJson rule = TestData.Contract["requestRow"]["rejectionWrites"];
             Assert.Equal("nothing", rule["otherwise"].AsString());
             TestJson excepted = rule["exceptions"][code];
             int? kindExcepted = excepted == null ? (int?)null : RowKindNamed(excepted["row"].AsString());
             List<string> columnsExcepted = excepted == null ? new List<string>() : excepted["columns"].Strings();
+            string ownUsage = TextKeys.Usage(TextKeys.IdText(stage.CallerId), stage.Now);
 
             int others = 0;
+            int written = 0;
             bool wrote = false;
-            foreach (FakeRow row in platform.Rows)
+            foreach (FakeRow row in stage.Platform.Rows)
             {
-                if (row.Key == requestKey)
+                if (row.Key == stage.RequestKey)
                 {
                     continue;
                 }
@@ -398,26 +504,36 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     continue;
                 }
 
+                written++;
                 Assert.True(row.Kind == kindExcepted, "a rejection with " + code + " wrote " + row.Key);
+                if (row.Kind == RowKinds.Usage)
+                {
+                    Assert.True(row.Key == ownUsage, "a rejection with " + code + " wrote the usage of another user or day: " + row.Key);
+                }
+
                 var names = new HashSet<string>(was.Values.Names, StringComparer.Ordinal);
                 names.UnionWith(row.Values.Names);
                 foreach (string name in names)
                 {
-                    if (columnsExcepted.Contains(name))
+                    bool same = Equals(was.Values[name], row.Values[name]);
+                    if (!columnsExcepted.Contains(name))
                     {
-                        wrote |= !Equals(was.Values[name], row.Values[name]);
+                        Assert.True(same, "a rejection with " + code + " changed " + name + " of " + row.Key);
                     }
-                    else
+                    else if (!same)
                     {
-                        Assert.True(
-                            Equals(was.Values[name], row.Values[name]),
-                            "a rejection with " + code + " changed " + name + " of " + row.Key);
+                        wrote = true;
+                        if (row.Values[name] is DateTime)
+                        {
+                            Assert.True(stage.Now.Equals(row.Values[name]), name + " of " + row.Key + " is not the time of the request");
+                        }
                     }
                 }
             }
 
             Assert.True(others == rowsBefore.Count, "a rejection removed a row");
             Assert.True(wrote == (excepted != null), "what " + code + " writes is not what the contract says");
+            Assert.True(written <= 1, "a rejection with " + code + " wrote more than one row");
         }
 
         private static Dictionary<Guid, FakeRow> Snapshot(FakePlatform platform)
@@ -460,6 +576,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             kept.Sort(StringComparer.Ordinal);
             return string.Join("\n", kept);
+        }
+
+        private static void AssertExactFields(string where, TestJson value, List<string> fields)
+        {
+            AssertOnlyKnownFields(where, value, fields);
+            foreach (string field in fields)
+            {
+                Assert.True(value.Has(field), where + " lacks " + field);
+            }
         }
 
         private static void AssertOnlyKnownFields(string where, TestJson value, List<string> known)

@@ -373,7 +373,18 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         /// </summary>
         public RowValues Retrieve(Guid userId, Guid id, params string[] columns)
         {
-            return InTransaction(userId, transaction =>
+            return RetrieveAs(userId, userId, id, columns);
+        }
+
+        /// <summary>The same read in a call somebody else started in the name of that user.</summary>
+        public RowValues RetrieveInTheNameOf(Guid userId, Guid initiatedBy, Guid id, params string[] columns)
+        {
+            return RetrieveAs(userId, initiatedBy, id, columns);
+        }
+
+        private RowValues RetrieveAs(Guid userId, Guid initiator, Guid id, string[] columns)
+        {
+            return InTransaction(initiator, transaction =>
             {
                 RequirePrivilege(userId, ReadPrivilege);
                 FakeRow row = Find(transaction, id);
@@ -394,7 +405,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
                 if (PluginActive)
                 {
-                    RunStep(transaction, new OperationContext(), RetrieveMessage, 40, userId, userId, false, call =>
+                    RunStep(transaction, new OperationContext(), RetrieveMessage, 40, userId, initiator, false, call =>
                     {
                         call.Delivered = delivered;
                         call.DeliveredId = row.Id;
@@ -450,13 +461,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         /// <summary>Asks the platform to take a deleted row back out of the recycle bin.</summary>
-        public void Restore(Guid userId, Guid id)
+        public void Restore(Guid userId, Guid id, Guid? initiatedBy = null)
         {
-            InTransaction(userId, transaction =>
+            InTransaction(initiatedBy ?? userId, transaction =>
             {
                 if (PluginActive)
                 {
-                    RunStep(transaction, new OperationContext(), RestoreMessage, 10, userId, userId, false, call =>
+                    RunStep(transaction, new OperationContext(), RestoreMessage, 10, userId, initiatedBy ?? userId, false, call =>
                     {
                         call.TargetId = id;
                     });

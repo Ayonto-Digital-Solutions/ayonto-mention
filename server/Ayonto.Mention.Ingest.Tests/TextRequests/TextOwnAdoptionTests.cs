@@ -32,6 +32,114 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [MemberData(nameof(MarkdownNobodyMayTouch))]
         public void the_own_adoption_shows_in_version_editor_and_markdown_character_for_character(string what, string markdown)
         {
+            OwnAdoption(what, markdown);
+        }
+
+        [Theory]
+        [MemberData(nameof(MarkdownNobodyMayTouch))]
+        public void binding_and_catching_up_carry_the_markdown_as_it_was_saved(string what, string markdown)
+        {
+            BindingAndCatchingUp(what, markdown);
+        }
+
+        [Fact]
+        public void white_space_alone_and_half_a_character_are_markdown_like_any_other()
+        {
+            // Not in the list above, because a test is named after its text and half a
+            // character is no text a name could carry.
+            var texts = new[]
+            {
+                new KeyValuePair<string, string>("a blank", " "),
+                new KeyValuePair<string, string>("white space alone", " \n\t\r\n"),
+                new KeyValuePair<string, string>("the first half of a character", "a\ud83dz"),
+                new KeyValuePair<string, string>("the second half of a character at the end", "x\udc00"),
+            };
+            foreach (KeyValuePair<string, string> text in texts)
+            {
+                OwnAdoption(text.Key, text.Value);
+                BindingAndCatchingUp(text.Key, text.Value);
+            }
+
+            // A version of blanks is a version: when the text of the field has become
+            // another, it is stale and delivered, not gone.
+            var world = new TextWorld();
+            world.FieldState(" \n", "ein anderer Text", BaseVersion);
+            TextAnswer stale = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            stale.AssertDone();
+            Assert.Equal("stale", stale.Result["state"].AsString());
+            Assert.Equal(BaseVersion, stale.Result["version"].AsInt());
+            AssertSame("a version of blanks", " \n", (string)stale.Row[TextColumns.Markdown]);
+        }
+
+        [Fact]
+        public void an_empty_markdown_is_the_one_text_that_is_stored_as_no_value()
+        {
+            // A text column holds a text or nothing; the empty text is nothing. Every
+            // other text, also one of blanks, stays what it is (the test above).
+            var world = new TextWorld();
+            world.FieldState("alt", TextWorld.Plain, BaseVersion);
+            world.Send(TextWorld.Caller, world.SaveDraft(string.Empty, TextWorld.Plain, Sequence, BaseVersion)).AssertDone();
+            Assert.False(world.DraftRow(TextWorld.Caller).Values.Has(TextColumns.Markdown));
+
+            world.Send(TextWorld.Caller, world.Commit(BaseVersion, Sequence)).AssertDone();
+            Assert.False(world.FieldStateRow().Values.Has(TextColumns.Markdown));
+
+            TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            read.AssertDone();
+            Assert.Equal("current", read.Result["state"].AsString());
+            Assert.Equal(BaseVersion + 1, read.Result["version"].AsInt());
+            Assert.Equal(TextWorld.Id(TextWorld.Caller), read.Result["actorUserId"].AsString());
+            Assert.Null(read.Row[TextColumns.Markdown]);
+        }
+
+        [Fact]
+        public void a_draft_of_the_reader_that_is_expired_or_not_the_plug_ins_is_no_draft_of_his()
+        {
+            // `draftSequence` is the number of the reader's own draft that is not
+            // expired. The control takes a number for "my draft is still there".
+            Func<DateTime, Guid?, bool, int> sequenceShown = (expiresOn, owner, withVersion) =>
+            {
+                var world = new TextWorld();
+                if (withVersion)
+                {
+                    world.FieldState("Fassung", TextWorld.Plain, BaseVersion);
+                }
+
+                world.Draft(
+                    TextWorld.Caller,
+                    "Entwurf",
+                    "anderer Text",
+                    Sequence,
+                    BaseVersion,
+                    savedOn: world.Now.AddHours(-23),
+                    expiresOn: expiresOn,
+                    owner: owner);
+                string rows = world.ServiceRows();
+                TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+                read.AssertDone();
+                Assert.Equal(withVersion ? "current" : "none", read.Result["state"].AsString());
+
+                // Reading tells of the draft and leaves it as it is.
+                Assert.Equal(rows, world.ServiceRows());
+                return read.Result["draftSequence"].AsInt();
+            };
+
+            foreach (bool withVersion in new[] { true, false })
+            {
+                DateTime now = new TextWorld().Now;
+                Assert.Equal(Sequence, sequenceShown(now.AddSeconds(1), null, withVersion));
+
+                // The limit itself counts as expired.
+                Assert.Equal(0, sequenceShown(now, null, withVersion));
+                Assert.Equal(0, sequenceShown(now.AddHours(-1), null, withVersion));
+
+                // A row under the key of the draft that SYSTEM did not create.
+                Assert.Equal(0, sequenceShown(now.AddHours(1), TextWorld.Caller, withVersion));
+            }
+        }
+
+        private static void OwnAdoption(string what, string markdown)
+        {
             var world = new TextWorld();
             world.FieldState("alt", TextWorld.Plain, BaseVersion);
 
@@ -40,9 +148,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             AssertSame(what, markdown, world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
 
             // Not adopted yet: the version is B, the editor somebody else, and the own
-            // draft shows with its number.
+            // draft shows with its number. Reading leaves every row as it is.
+            string rows = world.ServiceRows();
             TextAnswer pending = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
             pending.AssertDone();
+            Assert.Equal(rows, world.ServiceRows());
             Assert.Equal("current", pending.Result["state"].AsString());
             Assert.Equal(BaseVersion, pending.Result["version"].AsInt());
             Assert.Equal(TextWorld.Id(TextWorld.Other), pending.Result["actorUserId"].AsString());
@@ -71,10 +181,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             AssertSame(what, markdown, (string)foreign.Row[TextColumns.Markdown]);
         }
 
-        [Theory]
-        [MemberData(nameof(MarkdownNobodyMayTouch))]
-        public void binding_and_catching_up_carry_the_markdown_as_it_was_saved(string what, string markdown)
+        private static void BindingAndCatchingUp(string what, string markdown)
         {
+            // A draft saved over an older one.
+            var over = new TextWorld();
+            over.Draft(TextWorld.Caller, "alt", TextWorld.Plain, sequence: 1);
+            over.Send(TextWorld.Caller, over.SaveDraft(markdown, TextWorld.Plain, 2)).AssertDone();
+            AssertSame(what, markdown, over.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+
             // `draft.bind` that adopts: from the draft of the unsaved record into the version.
             var adopting = new TextWorld();
             adopting.Send(TextWorld.Caller, adopting.SaveUnboundDraft(markdown, TextWorld.Plain)).AssertDone();
@@ -95,6 +209,37 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Null(binding.FieldStateRow());
             Assert.Null(binding.UnboundDraftRow(TextWorld.Caller));
             AssertSame(what, markdown, binding.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+
+            // The same over a draft the user already had at the record.
+            var replacing = new TextWorld();
+            replacing.Draft(TextWorld.Caller, "alt", "noch ein Text", sequence: 9);
+            replacing.Send(TextWorld.Caller, replacing.SaveUnboundDraft(markdown, "anderer Text")).AssertDone();
+            replacing.Send(TextWorld.Caller, replacing.Bind()).AssertDone();
+            Assert.Null(replacing.UnboundDraftRow(TextWorld.Caller));
+            AssertSame(what, markdown, replacing.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+
+            // The draft of the creator for the record that was not saved yet, bound and
+            // adopted by somebody else's reading.
+            var creator = new TextWorld();
+            creator.GrantHost(TextWorld.Caller, true, false, true);
+            creator.GrantHost(TextWorld.Other, true, false, false);
+            creator.Record.CreatedBy = TextWorld.Caller;
+            creator.Record.CreatedOn = creator.Now.AddMinutes(-30);
+            creator.SaveHost(TextWorld.Plain, TextWorld.Admin, creator.Now.AddMinutes(-29));
+            creator.UnboundDraft(
+                TextWorld.Caller,
+                markdown,
+                TextWorld.Plain,
+                savedOn: creator.Record.CreatedOn,
+                expiresOn: creator.Now.AddHours(1));
+            TextAnswer first = creator.Send(TextWorld.Other, creator.RecordRequest(RequestKinds.FieldRead));
+            first.AssertDone();
+            Assert.Equal("current", first.Result["state"].AsString());
+            Assert.Equal(1, first.Result["version"].AsInt());
+            Assert.Equal(TextWorld.Id(TextWorld.Caller), first.Result["actorUserId"].AsString());
+            Assert.Null(creator.UnboundDraftRow(TextWorld.Caller));
+            AssertSame(what, markdown, creator.FieldStateRow().Values.Text(TextColumns.Markdown));
+            AssertSame(what, markdown, (string)first.Row[TextColumns.Markdown]);
 
             // The adoption a reader triggers late: the form saved, the control never got
             // to `draft.commit`.
