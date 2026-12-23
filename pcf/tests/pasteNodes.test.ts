@@ -280,7 +280,13 @@ describe("how many nodes one conversion reads", () => {
         const AROUND = 8;
         const most = vectors.map((vector) => [vector.name, (readsFor(vector.html, policyOf(vector)) - AROUND) / Math.max(1, vector.html.length)] as const);
 
-        expect(most.filter(([, reads]) => reads > 1)).toEqual([]);
+        // Three short tables come to a little more by the cells that are not in them:
+        // about a hundred in the first two, one in the third.
+        expect(most.filter(([, reads]) => reads > 1).map(([name]) => name)).toEqual([
+            "table with more columns than a table may have",
+            "table with exactly a hundred columns",
+            "table rows without closing tags",
+        ]);
     });
 
     it.each([
@@ -323,6 +329,60 @@ describe("how many nodes one conversion reads", () => {
             expect(forACharacter(1)).toBeGreaterThan(2);
             expect(forACharacter(4)).toBeLessThan(4);
             expect(forACharacter(5)).toBeGreaterThan(4);
+        });
+    });
+
+    describe("of a table that is filled up", () => {
+        /** One cell across `columns`, and `rows` rows of one cell below it. */
+        const table = (columns: number, rows: number): string => `<table><tr><td colspan=${columns}>a${"<tr><td>b".repeat(rows)}</table>`;
+
+        /** What one more row of one cell costs in a table of this width. */
+        const row = (columns: number): number => readsFor(table(columns, 51)) - readsFor(table(columns, 50));
+
+        it("counts every cell that is written without being there", () => {
+            expect(row(3)).toBe(row(2) + 1);
+            expect(row(100)).toBe(row(2) + 98);
+        });
+
+        it("counts nothing for a row that has all its cells", () => {
+            const full = (rows: number): number => readsFor(`<table>${"<tr><td>a<td>b".repeat(rows)}</table>`);
+            const short = (rows: number): number => readsFor(`<table><tr><td>a<td>b${"<tr><td>a".repeat(rows)}</table>`);
+            // A cell and its letter are read as often as the cell and the letter beside it.
+            const reads = full(2) - full(1);
+            const readsOfOne = short(2) - short(1) - 1;
+
+            expect(reads - readsOfOne).toBeLessThan(readsOfOne);
+            expect(full(51) - full(50)).toBe(reads);
+        });
+
+        it("counts a column that a cell from above reaches down into, once", () => {
+            const below = (span: number, rows: number): number =>
+                readsFor(`<table><tr><td rowspan=${span}>a<td>b${"<tr><td>c".repeat(rows)}</table>`);
+
+            // A row of one cell in a table of two columns, whichever of them is the empty one.
+            expect(below(60, 51) - below(60, 50)).toBe(row(2));
+            expect(below(1, 51) - below(1, 50)).toBe(row(2));
+        });
+
+        it("counts while a row is laid out, and so in a table that is given up for its width as well", () => {
+            // One cell across a hundred columns and down a hundred rows, and one more in
+            // each of them: every row goes through all of it before it is known to be too wide.
+            const block = (rows: number): string => `<tr><td colspan=100 rowspan=100>a${"<tr><td>b".repeat(rows)}`;
+            const wide = (blocks: number): string => `<table>${block(99).repeat(blocks)}</table>`;
+
+            expect(readsFor(`<table>${block(51)}</table>`) - readsFor(`<table>${block(50)}</table>`)).toBeGreaterThan(100);
+            expect(readPaste(wide(1)).markdown).toMatch(/^a\n\nb\n\nb/);
+            expect(wide(200).length).toBeLessThan(MAX_PASTE_HTML_LENGTH);
+            expect(readPaste(wide(200))).toEqual({ markdown: null, failure: "too-many-nodes" });
+        });
+
+        it("gives up where that is more than a conversion reads", () => {
+            const html = table(100, 20_000);
+
+            expect(html.length).toBeLessThan(MAX_PASTE_HTML_LENGTH);
+            expect(readPaste(html)).toEqual({ markdown: null, failure: "too-many-nodes" });
+            expect(readPaste(table(100, 2000)).failure).toBeNull();
+            expect(readPaste(table(2, 20_000)).failure).toBeNull();
         });
     });
 
@@ -483,6 +543,16 @@ describe("how much of the attributes one conversion reads and writes", () => {
 
         expect(converted(html)).toBe("[re-use](https://example.com/)");
         expect(charactersFor(html)).toBe(3 * "https://example.com/".length);
+    });
+
+    it("counts the address again where its line would have read as a link definition", () => {
+        // "[`a]:b`](…)" begins with a label and a colon, so the line is written once
+        // more, with its code as text.
+        const html = '<p><a href="https://example.com/"><code>a]:b</code></a></p>';
+
+        expect(converted(html)).toBe("[a\\]:b](https://example.com/)");
+        expect(charactersFor(html)).toBe(60);
+        expect(3 * "https://example.com/".length).toBe(60);
     });
 
     it("allows four characters for every character of the longest HTML it accepts", () => {
@@ -671,6 +741,27 @@ describe("HTML that is too long", () => {
 describe("a conversion that cannot be done", () => {
     const UNREADABLE = { markdown: null, failure: "unreadable" };
 
+    it("says why to the test that did not ask for it", () => {
+        const thrown = new TypeError("a fault in a step of the conversion");
+        jest.spyOn(DOMParser.prototype, "parseFromString").mockImplementation(() => {
+            throw thrown;
+        });
+        let failed: unknown;
+        try {
+            converted("<p>a</p>");
+        } catch (error) {
+            failed = error;
+        }
+
+        expect(failed).toMatchObject({ message: "The pasted HTML was not converted: unreadable", cause: thrown });
+    });
+
+    it("gives no cause with a limit, and none where nothing was thrown", () => {
+        for (const html of ["a".repeat(MAX_PASTE_HTML_LENGTH + 1), `<b ${"x ".repeat(33)}>`, 7 as unknown as string]) {
+            expect(Object.keys(readPaste(html))).toEqual(["markdown", "failure"]);
+        }
+    });
+
     it("says so when the parser gives a document without a root", () => {
         const empty = parse("");
         empty.documentElement.remove();
@@ -682,11 +773,15 @@ describe("a conversion that cannot be done", () => {
     });
 
     it("says so when the parser fails", () => {
+        const thrown = new RangeError("Maximum call stack size exceeded");
         jest.spyOn(DOMParser.prototype, "parseFromString").mockImplementation(() => {
-            throw new RangeError("Maximum call stack size exceeded");
+            throw thrown;
         });
 
-        expect(readPaste("<p>a</p>")).toEqual(UNREADABLE);
+        const reading = readPaste("<p>a</p>");
+        expect(reading).toEqual({ ...UNREADABLE, cause: thrown });
+        // The very thing, and not one like it: a fault is looked for by where it was thrown.
+        expect(reading.failure === "unreadable" && reading.cause === thrown).toBe(true);
         expect(pasteToMarkdown("<p>a</p>")).toBe("");
     });
 
@@ -709,7 +804,7 @@ describe("a conversion that cannot be done", () => {
         }
         try {
             expect(() => readPasted("<p>a</p>")).toThrow(TypeError);
-            expect(readPaste("<p>a</p>")).toEqual(UNREADABLE);
+            expect(readPaste("<p>a</p>")).toEqual({ ...UNREADABLE, cause: expect.any(TypeError) as unknown });
             expect(pasteToMarkdown("<p>a</p>")).toBe("");
         } finally {
             Object.defineProperty(prototype, name, real);
@@ -738,14 +833,15 @@ describe("a conversion that cannot be done", () => {
     });
 
     it("says so when the policy cannot be read", () => {
+        const thrown = new Error("no hosts today");
         const policy: UrlPolicy = {
             get allowedImageHosts(): string[] {
-                throw new Error("no hosts today");
+                throw thrown;
             },
         };
         const html = '<p>a <img src="https://cdn.example.com/a.png" alt="b"></p>';
 
-        expect(readPaste(html, policy)).toEqual(UNREADABLE);
+        expect(readPaste(html, policy)).toEqual({ ...UNREADABLE, cause: thrown });
         expect(pasteToMarkdown(html, policy)).toBe("");
         expect(readPaste(html, { allowedImageHosts: ["cdn.example.com"] }).failure).toBeNull();
     });
@@ -771,7 +867,11 @@ describe("a conversion that cannot be done", () => {
         };
 
         expect(() => gone.proxy instanceof Error).toThrow(TypeError);
-        expect(outcomeOf(() => readPaste(html, policy))).toEqual(UNREADABLE);
+        const outcome = outcomeOf(() => {
+            const reading = readPaste(html, policy);
+            return reading.failure === "unreadable" ? { ...reading, cause: reading.cause === gone.proxy ? "what was thrown" : "something else" } : reading;
+        });
+        expect(outcome).toEqual({ ...UNREADABLE, cause: "what was thrown" });
         expect(outcomeOf(() => pasteToMarkdown(html, policy))).toBe("");
     });
 });

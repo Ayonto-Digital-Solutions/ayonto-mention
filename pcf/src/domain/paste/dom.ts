@@ -119,9 +119,21 @@ export function isShown(element: PastedElement): boolean {
 }
 
 /**
+ * Control characters but for tab, line feed, form feed and carriage return,
+ * which are whitespace. Those from U+0080 on are left alone; the parser reads
+ * most references to them as the letters Windows has in their place.
+ */
+const CONTROLS = /(?![\t\n\f\r\u0080-\u009f])\p{Cc}/gu;
+
+/** Text without control characters. Nobody sees them, and no text needs them — nor does code. */
+export function withoutControls(text: string): string {
+    return text.replace(CONTROLS, "");
+}
+
+/**
  * The text of an element as it stands, `<br>` read as a line break, dropped
- * and hidden elements left out, raised and lowered text written as such. For
- * preformatted text, where whitespace is content.
+ * and hidden elements left out, raised and lowered text written as such, and no
+ * control characters. For preformatted text, where whitespace is content.
  *
  * Walks the tree with a list of what is still to be read rather than by
  * recursion: neither the depth of the markup nor the work it takes is a
@@ -158,7 +170,7 @@ export function plainText(root: PastedElement): string {
             raised.pop();
             add(writtenAsScript(next.text, next.script));
         } else if (next.kind === "text") {
-            add(next.text);
+            add(withoutControls(next.text));
         } else if (isElement(next) && isShown(next)) {
             const script = raised.length < MAX_SCRIPT_LEVELS ? scriptOf(next.name, readStyle(next)) : null;
             if (next.name === "br") {

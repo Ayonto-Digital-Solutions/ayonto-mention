@@ -325,6 +325,8 @@ What the cases say beyond the Markdown of each element, in short:
   the line. Links and code stay. No markup that a program or a person writes
   comes near that.
 
+- Control characters are dropped, in code and in the text of an image as well:
+  U+0001 to U+0008, U+000B, U+000E to U+001F and U+007F.
 - A document can answer for itself. In a browser a `form` hands out its
   controls under their names — `name` or `id` — in place of its own
   properties: with `<input name="previousSibling">` in it, the form's previous
@@ -353,26 +355,52 @@ loaded while they are converted is not something a vector can state;
 `pcf/tests/pasteSecurity.test.ts` shows it. That the work stays in proportion
 to the input is not either; `pcf/tests/pasteToMarkdown.test.ts` counts it.
 
-Three limits have no case, because what they give is no Markdown. HTML longer
+Four limits have no case, because what they give is no Markdown. HTML longer
 than 256,000 characters — counted the way JavaScript counts the length of a
-string — is not converted, and is not parsed either. A conversion reads
-1,024,000 nodes at most, four for every character of the longest HTML it
-accepts; every node taken from the document counts, and every node handed on
-to a step of the conversion counts again. No vector takes more than one for
-each of its characters, beside the eight that a document with nothing in it
-takes. And a conversion uses 1,024,000 characters of attribute values at
-most: the length of a value counts every time the value is asked for, and the
-address of a link counts once more every time it is written into the
-Markdown. No vector takes more than two for each of its characters. Markup
-that is made to be read many times over, or to grow in the parser, or to have
-one attribute stand for many, runs into one of these limits, and the
-conversion ends there: formatting that is left open is opened again by the
-parser in every paragraph that follows, with all its attributes, and a link
-that is left open encloses every paragraph that follows and has its address
-written into each. The limits end the conversion, not the parser: what the
-parser builds from such markup it builds before anything is counted. They are
-no limit on the Markdown either: it can be many times as long as the HTML
-where a table is padded to its width or lines are indented. In all three
-cases the caller is told that there is no Markdown and why — the two counts
+string — is not converted, and is not parsed either.
+
+HTML the parser could make far more of than is written in it is not parsed
+either. Formatting that is left open is opened again by the parser in every
+paragraph that follows, with all its attributes: eight thousand characters can
+stand for half a million elements. And an end tag that takes a block out of a
+format moves everything in the block, as often as there are such end tags. So
+the HTML is looked at as text first, and is refused where
+
+- more than 32 formats and links may be open at one time, equal ones counted
+  up to three times;
+- a format or a link has more than 32 attributes;
+- the parser may build more than 1,024,000 elements: for each tag three and the
+  formats that may be open, and 32 more for each tag that may move a block,
+  which is an end tag, or a link or a `nobr` that begins in another one;
+- it may move more than 16,384,000: that number of elements, for each of these
+  tags once.
+
+An element that shows the chosen option of a list (`selectedcontent`) counts as
+one more document: the browser copies the option into each of them.
+
+A format counts as closed when its end tag comes with everything inside closed
+in order, and nothing inside but elements that are known to leave nothing open.
+A table or a form is not among them. What is counted where something cannot be
+told is written down in `pcf/src/domain/paste/precheck.ts`. No vector has half
+as many formats or attributes as allowed, or a hundredth of the elements.
+
+A conversion reads 1,024,000 nodes at most, four for every character of the
+longest HTML it accepts; every node taken from the document counts, every node
+handed on to a step of the conversion counts again, and so does every cell a
+table lacks and is filled up with. No vector takes more than one for each of its
+characters, beside the eight that a document with nothing in it takes, and but
+for three short tables that are filled up. And a conversion uses 1,024,000
+characters of attribute values at most: the length of a value counts every
+time the value is asked for, and the address of a link counts once more every
+time it is written into the Markdown. No vector takes more than two for each
+of its characters. Markup that is made to be read many times over, or to have
+one attribute stand for many, runs into one of these two limits, and the
+conversion ends there: a link that is left open encloses every paragraph that
+follows and has its address written into each.
+
+None of them is a limit on the Markdown: it can be many times as long as the
+HTML where a table is filled up to its width or lines are indented. In all
+four cases the caller is told that there is no Markdown and why — the last two
 under one name — and inserts the plain text of the clipboard instead.
-`pcf/tests/pasteNodes.test.ts` shows all of them.
+`pcf/tests/pastePrecheck.test.ts` and `pcf/tests/pasteNodes.test.ts` show all
+of them.

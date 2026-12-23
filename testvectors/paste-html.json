@@ -71,6 +71,16 @@
       "markdown": "10 kg and more"
     },
     {
+      "name": "control characters are removed, in code as well",
+      "html": "<p>a&#1;b&#8;c&#11;d&#14;e&#31;f&#127;g</p><p>h &#2; i <img src=\"x\" alt=\"j&#3;k\"> <code>l&#4;m</code></p><pre>n&#5;o\n  p&#127;</pre>",
+      "markdown": "abcdefg\n\nh i jk `lm`\n\n```\nno\n  p\n```"
+    },
+    {
+      "name": "tab and form feed are spaces in text, and a tab stays in code",
+      "html": "<p>a\tb\fc</p><pre>d\te\n\tf</pre>",
+      "markdown": "a b c\n\n```\nd\te\n\tf\n```"
+    },
+    {
       "name": "soft hyphen and zero-width space are removed",
       "html": "<p>Donau&shy;dampf&#8203;schiff&#xFEFF;</p>",
       "markdown": "Donaudampfschiff"
@@ -1274,6 +1284,11 @@
       "name": "cell across two rows next to a short row",
       "html": "<table><tr><td>a</td><td>b</td><td rowspan=\"2\">c</td></tr><tr><td>d</td></tr></table>",
       "markdown": "| a | b | c |\n| --- | --- | --- |\n| d |  |  |"
+    },
+    {
+      "name": "cell across two rows ends there, next to a short row",
+      "html": "<table><tr><td>a</td><td rowspan=\"2\">b</td></tr><tr><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>",
+      "markdown": "| a | b |\n| --- | --- |\n| c |  |\n| d | e |"
     },
     {
       "name": "spans that make no sense count as one",

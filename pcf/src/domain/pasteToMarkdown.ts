@@ -13,27 +13,28 @@
  * fetched. That document is only read. It is never assigned to `innerHTML`,
  * never inserted anywhere, and no node of it is moved into the page.
  *
- * The steps: `paste/nodes` reads the document once into records of its own —
- * it is the only file that touches the document, and it asks through the
- * prototypes, never a node itself. `paste/collect` reads those records into a
- * small model of blocks and formatted runs, taking nothing from an element but
- * its name, a few attributes and a few style declarations. `paste/blocks` and
- * `paste/inline` write Markdown from that model, and `paste/escape` makes sure
- * the text in it reads as text. Every link and image address passes `urlPolicy`
- * on the way.
+ * The steps: `paste/precheck` looks at the HTML as text and keeps from the
+ * parser what would grow in it. `paste/nodes` has the rest parsed and reads the
+ * document once into records of its own — it is the only file that touches the
+ * document, and it asks through the prototypes, never a node itself.
+ * `paste/collect` reads those records into a small model of blocks and
+ * formatted runs, taking nothing from an element but its name, a few attributes
+ * and a few style declarations. `paste/blocks` and `paste/inline` write Markdown
+ * from that model, and `paste/escape` makes sure the text in it reads as text.
+ * Every link and image address passes `urlPolicy` on the way.
  *
- * Whatever is pasted, the conversion does not throw, and its own work has an
- * end: HTML longer than `MAX_PASTE_HTML_LENGTH` is not parsed; a document that
- * takes more reads than `MAX_NODE_READS` in `paste/nodes` allows, or more of
- * its attributes than `MAX_ATTRIBUTE_CHARACTERS`, is not converted to the end.
- * In these cases, and when the document cannot be read at all, there is no
- * Markdown: the caller inserts the plain text of the clipboard instead. What
- * the parser of the platform does with the HTML before any of it can be
- * counted is not bounded by this; `MAX_NODE_READS` says what that means.
+ * Whatever is pasted, the conversion does not throw, and its work has an end:
+ * HTML longer than `MAX_PASTE_HTML_LENGTH` is not parsed, nor is HTML the parser
+ * could make too much of (`paste/precheck`); a document that takes more reads
+ * than `MAX_NODE_READS` in `paste/nodes` allows, or more of its attributes than
+ * `MAX_ATTRIBUTE_CHARACTERS`, is not converted to the end. In these cases, and
+ * when the document cannot be read at all, there is no Markdown: the caller
+ * inserts the plain text of the clipboard instead.
  */
 import { renderBlocks } from "./paste/blocks";
 import { collectBlocks } from "./paste/collect";
 import { MAX_PASTE_HTML_LENGTH, TooManyNodes, countCharacters, readPasted } from "./paste/nodes";
+import { growsTooFar } from "./paste/precheck";
 import type { UrlPolicy } from "./urlPolicy";
 
 export { MAX_PASTE_HTML_LENGTH } from "./paste/nodes";
@@ -41,27 +42,38 @@ export { MAX_PASTE_HTML_LENGTH } from "./paste/nodes";
 /**
  * Why pasted HTML was not converted.
  *
- * `too-long`:       it is longer than `MAX_PASTE_HTML_LENGTH`, and was not parsed;
- * `too-many-nodes`: it took more than one conversion does: more nodes to
- *                   read, or more of what they say in their attributes to
- *                   read and to write (`MAX_NODE_READS` and
- *                   `MAX_ATTRIBUTE_CHARACTERS` in `paste/nodes`);
- * `unreadable`:     it could not be read — it is no text, it nests deeper
- *                   than the call stack allows, or the platform has no parser
- *                   for it.
+ * `too-long`:          it is longer than `MAX_PASTE_HTML_LENGTH`, and was not
+ *                      parsed;
+ * `too-many-elements`: the parser could make far more of it than is written in
+ *                      it, and it was not parsed: build or move too many
+ *                      elements, open too many formats again, or copy too many
+ *                      attributes (the limits in `paste/precheck`);
+ * `too-many-nodes`:    it took more than one conversion does: more nodes to
+ *                      read, or more of what they say in their attributes to
+ *                      read and to write (`MAX_NODE_READS` and
+ *                      `MAX_ATTRIBUTE_CHARACTERS` in `paste/nodes`);
+ * `unreadable`:        it could not be read — it is no text, it nests deeper
+ *                      than the call stack allows, or the platform has no
+ *                      parser for it.
  */
-export type PasteFailure = "too-long" | "too-many-nodes" | "unreadable";
+export type PasteFailure = "too-long" | "too-many-elements" | "too-many-nodes" | "unreadable";
 
-/** The Markdown pasted HTML became, or the reason there is none. */
+/**
+ * The Markdown pasted HTML became, or the reason there is none.
+ *
+ * `cause` is what was thrown, where something was: without it a fault in this
+ * code looks like a clipboard nobody can read. Its message can quote what was
+ * pasted, so it is for whoever looks for the fault and not for a log or the page.
+ */
 export type PasteReading =
     | { readonly markdown: string; readonly failure: null }
-    | { readonly markdown: null; readonly failure: PasteFailure };
+    | { readonly markdown: null; readonly failure: Exclude<PasteFailure, "unreadable"> }
+    | { readonly markdown: null; readonly failure: "unreadable"; readonly cause?: unknown };
 
 /**
  * Converts the HTML part of the clipboard to Markdown, or says why not.
  *
- * Never throws, whatever it is handed, and ends its own work at the limits
- * above; how long the platform takes to parse the HTML is not in its hands.
+ * Never throws, whatever it is handed, and ends its work at the limits above.
  * With a failure nothing of the HTML is to be used: the caller inserts the
  * plain text of the clipboard and tells the user that the formatting was left
  * behind.
@@ -80,6 +92,9 @@ export function readPaste(html: string, policy: UrlPolicy = {}): PasteReading {
         if (html.length > MAX_PASTE_HTML_LENGTH) {
             return { markdown: null, failure: "too-long" };
         }
+        if (growsTooFar(html)) {
+            return { markdown: null, failure: "too-many-elements" };
+        }
         const root = readPasted(html);
         return root === null
             ? { markdown: null, failure: "unreadable" }
@@ -88,7 +103,9 @@ export function readPaste(html: string, policy: UrlPolicy = {}): PasteReading {
                   failure: null,
               };
     } catch (error) {
-        return { markdown: null, failure: isTooManyNodes(error) ? "too-many-nodes" : "unreadable" };
+        return isTooManyNodes(error)
+            ? { markdown: null, failure: "too-many-nodes" }
+            : { markdown: null, failure: "unreadable", cause: error };
     }
 }
 

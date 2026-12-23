@@ -66,12 +66,15 @@ function isTidy(markdown: string): boolean {
 /**
  * The characters that have no place in the result: control characters other
  * than the line end, the no-break space, the soft hyphen, and the two that
- * take up no width. Returned as code points, so a failure names them.
+ * take up no width. Returned as code points, so a failure names them. A tab has
+ * a place in a code block, and only there.
  */
 function strayCharacters(markdown: string): number[] {
-    return Array.from(markdown, (character) => character.charCodeAt(0)).filter(
-        (code) => (code < 0x20 && code !== 0x0a) || code === 0x7f || [0xa0, 0xad, 0x200b, 0xfeff].includes(code)
-    );
+    const strays = (text: string): number[] =>
+        Array.from(text, (character) => character.charCodeAt(0)).filter(
+            (code) => (code < 0x20 && code !== 0x0a) || code === 0x7f || [0xa0, 0xad, 0x200b, 0xfeff].includes(code)
+        );
+    return outsideCodeBlocks(markdown).includes("\t") ? strays(markdown) : strays(markdown.replace(/\t/g, ""));
 }
 
 describe("the vector file", () => {
@@ -169,6 +172,9 @@ describe("the helpers of this test", () => {
 
     it("names the characters that have no place in the result", () => {
         expect(strayCharacters("a\tb\u00a0c\u00add\u200be\ufefff\rg\nh")).toEqual([0x09, 0xa0, 0xad, 0x200b, 0xfeff, 0x0d]);
+        expect(strayCharacters("a\n\n```\n\tb\n```")).toEqual([]);
+        expect(strayCharacters("a\tb\n\n```\nc\n```")).toEqual([0x09]);
+        expect(strayCharacters("a\n\n```\n\tb\u00a0c\n```")).toEqual([0xa0]);
     });
 
     it("tells tidy Markdown from untidy", () => {
@@ -272,7 +278,7 @@ const TEXT_PIECES = [
     "a", "word", " ", "  ", "*", "**", "_", "__", "~~", "`", "``", "[", "]", "(", ")", "&lt;", ">", "&lt;b&gt;",
     "&amp;amp;", "&amp;", "#", "# ", "- ", "1. ", "&gt; ", "+ ", "=", "==", "|", "\\", "!", "^", "@Dana", ".", ":",
     "https://example.com/a_b", "www.example.com", "&nbsp;", "\u20ac", "\ud83d\ude00", "---", "]:", "&lt;!--",
-    "&#60;script&#62;", "&lt;/script&gt;", "](javascript:alert(1))", "\n",
+    "&#60;script&#62;", "&lt;/script&gt;", "](javascript:alert(1))", "\n", "&#1;", "&#127;",
 ];
 
 /** Tags, opened and closed without regard for one another: what comes out is broken on purpose. */
@@ -308,6 +314,7 @@ describe("random markup", () => {
             expect({ ...report, open: openAngleBrackets(markdown) }).toEqual({ ...report, open: [] });
             expect({ ...report, addresses: addressProblems(markdown, policy) }).toEqual({ ...report, addresses: [] });
             expect({ ...report, tidy: isTidy(markdown) }).toEqual({ ...report, tidy: true });
+            expect({ ...report, stray: strayCharacters(markdown) }).toEqual({ ...report, stray: [] });
             expect(pasteToMarkdown(html, policy)).toBe(markdown);
         }
     });

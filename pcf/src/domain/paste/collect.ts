@@ -27,13 +27,14 @@ import {
     plainText,
     queueParts,
     readStyle,
+    withoutControls,
 } from "./dom";
 import type { Style } from "./dom";
 import { HEADING_LEVELS, LISTS, PREFORMATTED, isBlockLevel } from "./elements";
 import { normalizeInline, splitAtBlankLines } from "./inline";
 import { NO_MARKS, append } from "./model";
 import type { Alignment, Block, Inline, ListItem, Marks } from "./model";
-import { attributeOf, partsOf } from "./nodes";
+import { attributeOf, countNodes, partsOf } from "./nodes";
 import type { PastedElement, PastedNode } from "./nodes";
 import { MAX_SCRIPT_LEVELS, scriptOf, withScript } from "./scripts";
 import type { Script } from "./scripts";
@@ -62,7 +63,7 @@ const ITALIC = new Set(["i", "em"]);
 const STRIKE = new Set(["s", "strike", "del"]);
 const CODE = new Set(["code", "kbd", "samp", "tt"]);
 
-/** Zero-width space, soft hyphen, byte order mark: in the text, and never seen. */
+/** Soft hyphen, zero-width space, byte order mark: in the text, and never seen. */
 const INVISIBLE = /[\u00ad\u200b\ufeff]/g;
 /**
  * What a browser collapses into one space — and the no-break space with it.
@@ -72,7 +73,7 @@ const INVISIBLE = /[\u00ad\u200b\ufeff]/g;
 const WHITESPACE = /[ \t\n\r\f\u00a0]+/g;
 
 function cleanText(text: string): string {
-    return text.replace(INVISIBLE, "").replace(WHITESPACE, " ");
+    return withoutControls(text).replace(INVISIBLE, "").replace(WHITESPACE, " ");
 }
 
 /** True for bold, false for explicitly not bold, null when the value says neither. */
@@ -201,28 +202,39 @@ function spanOf(cell: PastedElement, attribute: string): number {
  * columns leaves the further ones empty; one spanning several rows keeps its
  * column empty in the rows below, which `carried` remembers from row to row.
  *
+ * Every column that is left empty counts as a node that is read, as it is
+ * found: one cell across a hundred columns and a hundred rows is a few bytes of
+ * markup and ten thousand columns to go through.
+ *
  * Stops once the row is wider than a table may be. The caller gives the table
  * up then, and the rest of the row is of no interest.
+ *
+ * @throws TooManyNodes when the conversion has read as many nodes as it may.
  */
-function layOutRow(cells: readonly PastedElement[], carried: number[]): (PastedElement | null)[] {
+function layOutRow(table: PastedElement, cells: readonly PastedElement[], carried: number[]): (PastedElement | null)[] {
     const row: (PastedElement | null)[] = [];
     const waiting = [...cells];
-    /** True while a cell from a row above still reaches down into this column or one behind it. */
-    const reachesDown = (from: number): boolean => carried.some((left, column) => column >= from && left > 0);
+    const leaveEmpty = (): void => {
+        countNodes(table, 1);
+        row.push(null);
+    };
+    // The last column a cell from a row above still reaches down into. It stays the
+    // last: below, `carried` is only changed in columns that have been passed.
+    const lastCarried = carried.reduce((last, left, column) => (left > 0 ? column : last), -1);
 
-    for (let column = 0; waiting.length > 0 || reachesDown(column); column += 1) {
+    for (let column = 0; waiting.length > 0 || column <= lastCarried; column += 1) {
         if (row.length > MAX_TABLE_COLUMNS) {
             break;
         }
         const left = carried[column] ?? 0;
         if (left > 0) {
             carried[column] = left - 1;
-            row.push(null);
+            leaveEmpty();
             continue;
         }
         const cell = waiting.shift();
         if (cell === undefined) {
-            row.push(null);
+            leaveEmpty();
             continue;
         }
         const columns = spanOf(cell, "colspan");
@@ -231,7 +243,7 @@ function layOutRow(cells: readonly PastedElement[], carried: number[]): (PastedE
         carried[column] = further;
         for (let extra = 1; extra < columns; extra += 1) {
             column += 1;
-            row.push(null);
+            leaveEmpty();
             carried[column] = further;
         }
     }
@@ -540,11 +552,17 @@ class Collector {
                 elementsIn(row).filter((cell) => (cell.name === "td" || cell.name === "th") && isShown(cell))
             )
             .filter((cells) => cells.length > 0)
-            .map((cells) => layOutRow(cells, carried));
+            .map((cells) => layOutRow(element, cells, carried));
         const width = grid.reduce((widest, row) => Math.max(widest, row.length), 0);
         if (width < 2 || width > MAX_TABLE_COLUMNS || firstBelow(element, (inner) => inner.name === "table") !== null) {
             return false;
         }
+        // Every row is written with every column. What it is shorter is filled up, and
+        // counts like the columns that were left empty in it.
+        countNodes(
+            element,
+            grid.reduce((missing, row) => missing + width - row.length, 0)
+        );
 
         const columns = Array.from({ length: width }, (_, column) => column);
         const rows = grid.map((row, rowIndex) =>

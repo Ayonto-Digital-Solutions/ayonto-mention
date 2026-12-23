@@ -17,7 +17,9 @@ import type { UrlPolicy } from "../../src/domain/urlPolicy";
 export function converted(html: string, policy?: UrlPolicy): string {
     const reading = policy === undefined ? readPaste(html) : readPaste(html, policy);
     if (reading.failure !== null) {
-        throw new Error(`The pasted HTML was not converted: ${reading.failure}`);
+        const cause = reading.failure === "unreadable" ? reading.cause : undefined;
+        // Written onto the error, which the declarations the tests are compiled with do not know yet.
+        throw Object.assign(new Error(`The pasted HTML was not converted: ${reading.failure}`), { cause });
     }
     return reading.markdown;
 }

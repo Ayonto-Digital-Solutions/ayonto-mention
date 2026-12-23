@@ -46,15 +46,16 @@
  * every shape of markup that is known to be costly in the conversion, the
  * time it takes grows with the length of the HTML and no faster
  * (`tests/pasteToMarkdown.test.ts` holds it to that), or the conversion runs
- * into one of the two counts below and ends there. So the longest HTML is
- * also the longest such a conversion takes.
+ * into one of the two counts below and ends there. Neither count sees how many
+ * attributes an element has, only what they say; that a few tags cannot stand
+ * for any number of attributes is seen to before the parsing. So the longest
+ * HTML is also the longest such a conversion takes.
  *
  * How much of a document that is depends on where it was copied. Word writes
  * many times more markup than text, a plain web page far less; the number
  * says nothing about pages.
  *
- * It is no bound on what the parser does before the conversion begins; see
- * `MAX_NODE_READS`.
+ * It is no bound on what the parser makes of the HTML; `paste/precheck` is.
  */
 export const MAX_PASTE_HTML_LENGTH = 256_000;
 
@@ -75,12 +76,12 @@ export const MAX_PASTE_HTML_LENGTH = 256_000;
  * (`tests/pasteNodes.test.ts` counts all of these). Four leaves room for
  * four such levels and ends what goes on from there.
  *
- * What goes beyond it is markup made to be read many times over, or made to
- * grow in the parser: formatting that is left open is opened again by the
- * parser in every paragraph that follows, so a few hundred characters of it
- * can stand for any number of elements nobody wrote. The parser builds those
- * before anything here can count them, and nothing here can interrupt it: the
- * limit ends the reading, not the parsing.
+ * What goes beyond it is markup made to be read many times over, or a table
+ * made to be filled up: the cells that are missing in its rows are written as
+ * well, and count as nodes. Formatting that is left open is opened again by the
+ * parser in every paragraph that follows, and a few hundred characters of it
+ * could stand for any number of elements nobody wrote. `paste/precheck` keeps
+ * such HTML from the parser, by the same number.
  */
 export const MAX_NODE_READS = 4 * MAX_PASTE_HTML_LENGTH;
 
@@ -333,6 +334,17 @@ export function attributeOf(element: PastedElement, name: string): string | null
 /** How many nodes the reading that `element` belongs to has read so far. */
 export function readsOf(element: PastedElement): number {
     return knownOf(element).reading.reads;
+}
+
+/**
+ * Counts nodes that are written without being in the document, against the
+ * limit of those that are read: the empty cells that fill up a table.
+ *
+ * @param element Any element of the reading they belong to.
+ * @throws TooManyNodes when the conversion has read as many nodes as it may.
+ */
+export function countNodes(element: PastedElement, nodes: number): void {
+    knownOf(element).reading.count(nodes);
 }
 
 /**
