@@ -1085,7 +1085,7 @@ class PackagedRoles(unittest.TestCase):
 
 #: Written out, not read from the contract or the checker: these are the names
 #: that were decided for the plug-in package, and the steps of the first
-#: milestone as the data contract's document lists them.
+#: milestone the package carries, as the data contract's document lists them.
 TEXT_ASSEMBLY = "Ayonto.Mention.Ingest"
 TEXT_TYPE = "Ayonto.Mention.Ingest.TextRequestPlugin"
 TEXT_STEPS = (
@@ -1093,9 +1093,10 @@ TEXT_STEPS = (
     ("Create", 20),
     ("Update", 10),
     ("Delete", 10),
-    ("Restore", 10),
     ("Retrieve", 40),
 )
+#: The step the contract has and holds back from the package.
+HELD_BACK_STEP = ("Restore", 10)
 TEXT_FULL_NAME = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef"
 #: SolutionPackager names the folder after the assembly without its dots and
 #: the assembly's identifier.
@@ -1146,6 +1147,12 @@ class GuardedPackage:
         #: The root components of the plug-in; None declares what is packaged.
         self.roots: list[str] | None = None
         self.message_ids = dict(KNOWN_MESSAGE_IDS)
+
+    def add_step(self, message: str, stage: int) -> None:
+        number = len(self.steps) + 1
+        self.steps.append(
+            {**self.steps[0], "id": f"5e9a0000-0000-4000-8000-{number:012d}", "message": message, "stage": str(stage)}
+        )
 
     def step(self, message: str, stage: int) -> dict:
         return next(step for step in self.steps if (step["message"], step["stage"]) == (message, str(stage)))
@@ -1526,7 +1533,7 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
 
     def test_a_step_on_another_message_than_its_own_is_refused(self):
         package = GuardedPackage()
-        package.message_ids["Restore"] = KNOWN_MESSAGE_IDS["Update"]
+        package.message_ids["Delete"] = KNOWN_MESSAGE_IDS["Update"]
         self.refused(package, "is in the package twice")
 
     def test_a_step_of_a_later_milestone_may_be_there_and_need_not_be(self):
@@ -1553,6 +1560,37 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         self.assertIn(("92", "5e9a0000-0000-4000-8000-000000000077"), found.components)
         # Without the contract saying so, the same step is nobody's.
         self.refused(with_it, "(Update, stage 40, asynchronous) is no step of the data contract")
+
+    def test_a_step_the_contract_holds_back_is_refused_and_not_asked_for(self):
+        said = "the step restoreBlock (Restore, stage 10, synchronous) is in the package, and the contract holds it back"
+        without = GuardedPackage()
+        self.assertEqual((), without.read().missing)
+
+        with_it = GuardedPackage()
+        with_it.add_step(*HELD_BACK_STEP)
+        self.refused(with_it, said, "the whole import fails")
+
+        # The contract decides, not this file: once it says so, the step is needed like every other.
+        contract = copy.deepcopy(CONTRACT)
+        del next(step for step in contract["steps"] if step["name"] == "restoreBlock")["packaged"]
+        self.assertEqual((), with_it.read(contract).missing)
+        self.refused(without, "are missing", "(Restore, stage 10, synchronous)", contract=contract)
+
+        # A step of a later milestone can be held back as well.
+        next(step for step in contract["steps"] if step["name"] == "restoreBlock").update(packaged=False, availableFrom="M2")
+        self.refused(with_it, said, contract=contract)
+
+    def test_a_contract_that_half_holds_a_step_back_is_a_mistake(self):
+        contract = copy.deepcopy(CONTRACT)
+        for value in ("false", 0, None):
+            with self.subTest(value=value):
+                next(step for step in contract["steps"] if step["name"] == "restoreBlock")["packaged"] = value
+                with self.assertRaises(checker.PackageError) as refused:
+                    GuardedPackage().read(contract)
+                self.assertIn("does not say which plug-in guards the tool table", str(refused.exception))
+                with self.assertRaises(checker.PackageError) as refused:
+                    checker.describe(contract)
+                self.assertIn("does not say which plug-in guards the tool table", str(refused.exception))
 
     def test_the_names_are_the_contract_s(self):
         # Another contract, the same package: what was the guard is now somebody
@@ -1700,7 +1738,8 @@ class TheWholePackage(unittest.TestCase):
 
         warning = self.check(path, published=False)
         self.assertIn("is not released", warning)
-        self.assertIn("the step restoreBlock (Restore, stage 10, synchronous)", warning)
+        self.assertIn("the step result (Retrieve, stage 40, synchronous)", warning)
+        self.assertNotIn("restoreBlock", warning)
         with self.assertRaises(checker.PackageError) as refused:
             self.check(path, published=True)
         self.assertIn("not the plug-in that guards the table", str(refused.exception))
@@ -1735,11 +1774,11 @@ class TheWholePackage(unittest.TestCase):
                 self.check(path, published=published)
             self.assertIn("declares the plug-in types", str(refused.exception))
 
-    def test_the_plug_in_without_the_step_on_restore_is_no_package_at_all(self):
-        # The contract lists it for the first milestone, so leaving it out is a
-        # change of the contract and not something a package can decide.
+    def test_the_plug_in_with_the_step_on_restore_is_no_package_at_all(self):
+        # The contract holds it back, so packing it is a change of the contract
+        # and not something a package can decide.
         package = GuardedPackage()
-        package.steps.remove(package.step("Restore", 10))
+        package.add_step(*HELD_BACK_STEP)
         path = package.write(self.folder)
 
         for published in (True, False):
@@ -1933,6 +1972,8 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         self.assertIn(f"The plug-in assembly `{TEXT_ASSEMBLY}` guards `ayonto_text`", said)
         for message, stage in TEXT_STEPS:
             self.assertIn(f"* {message}, stage {stage}, synchronous", said)
+        self.assertEqual(len(TEXT_STEPS), said.count(", stage "))
+        self.assertIn("Not guarded yet: Restore.", said)
         self.assertIn("The same assembly holds the server-side ingest of mentions", said)
         self.assertIn("registers no plug-in type and no step for it", said)
 

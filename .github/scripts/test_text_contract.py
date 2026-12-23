@@ -59,6 +59,21 @@ NEVER_RETRIED = ["cleanup.run"]
 #: The request kinds that ask whether the column is supported without the cache:
 #: each of them changes a service row because of the host value or the settings.
 UNCACHED_SUPPORT_CHECK = ["field.read", "draft.commit", "draft.bind", "settings.save", "cleanup.run"]
+#: The same for the step on Retrieve. A column that has just been protected
+#: comes back empty for a user without the right to it, not as an error: with a
+#: cache that still calls it open, the read would hand out the old Markdown as stale.
+UNCACHED_IN_RESULT_STEP = ["field.read"]
+
+#: The one value of the one column a request may carry though its kind does not
+#: take it. The platform may fill in the default of a yes-or-no column before
+#: the guard runs. A longer list would open the closed list of columns.
+TOLERATED_DEFAULTS = [{"column": "ayonto_episodeopen", "value": False}]
+#: The steps that mark what the plug-in writes. Both do: nobody has shown yet
+#: whether a parent context is seen with a variable while its step still runs.
+OWN_WRITES_MARKED_IN = ["guard", "processing"]
+#: The steps of the contract the package does not carry yet. An environment that
+#: does not offer the message for the table would refuse the whole import.
+NOT_PACKAGED = ["restoreBlock"]
 
 #: What one clean-up call does, in this order. The write of the second step is
 #: the lock, and it is not the first step: a write to a row that is not there fails.
@@ -209,7 +224,7 @@ LIMITS_IN_PROSE = (
     ("cleanupScanRowsPerCall", "says cleanup quota", "sieht höchstens {} Zeilen an", "how many rows one clean-up call looks at"),
     ("cleanupRowsPerCall", "says cleanup quota", "löscht oder leert höchstens {}.", "how many rows one clean-up call removes"),
     ("cleanupIntervalMinutes", "says cleanup run", "mindestens {} Minuten", "the interval between two clean-up runs"),
-    ("cleanupDueHours", "says cleanup due", "mehr als {} h", "when a clean-up run is due"),
+    ("cleanupDueHours", "says cleanup due", "mindestens {} h entfernt", "when a clean-up run is due"),
     ("cleanupCallsInARow", "says cleanup calls", "höchstens {} Aufrufe", "how many clean-up calls a control sends in a row"),
     ("staleVersionDays", "cleanup phases", "älter als {} Tage", "how long a stale version is kept"),
     ("metadataCacheMinutes", "guardorder", "höchstens {} Minuten", "how long metadata is cached"),
@@ -219,7 +234,8 @@ LIMITS_IN_PROSE = (
     ("imageMaxBytes", "says sizes", "je Bild sind {} Bytes", "the largest image"),
     ("callTimeoutSeconds", "says call timeout", "höchstens {} s", "how long the control waits for one call"),
     ("cleanupCallGapSeconds", "says cleanup calls", "wartet es {} s", "how long the control waits between two clean-up calls"),
-    ("cleanupOverdueDays", "says cleanup due", "beendete Lauf älter als {} Tage", "when a clean-up run is overdue"),
+    ("cleanupOverdueDays", "says cleanup due", "beendeten Laufs mindestens {} Tage entfernt", "when a clean-up run is overdue"),
+    ("cleanupOverdueDays", "says cleanup due", "Anlegen mindestens {} Tage entfernt", "when it is overdue without a finished run"),
     ("adoptionCandidates", "says late adoption", "höchstens die {} zuletzt gespeicherten", "how many drafts the late adoption looks at"),
     ("settingsMaxLength", "on create settings.save", "länger als {} Zeichen", "the longest settings"),
     ("retryLaterSeconds", "reactions classes", "frühestens nach {} s", "how long the control waits after a limit was reached"),
@@ -256,7 +272,14 @@ CONTROL_KINDS = ["settings.read", "field.read", "draft.save", "draft.commit", "d
 NOT_SENT_IN_M1 = ["settings.save"]
 REACTION_LASTS = {"pageOff": "untilPageReload", "fieldOff": "untilFormReload", "noDraft": "untilFormReload"}
 #: The Markdown of a session stays. One line after a reread replaces it, and a text that is too long gives way to plain text.
-MARKDOWN_OF_SESSION = {"rule": "kept", "replacedOnlyBy": "foreignVersion", "asPlainTextBy": ["oversize", "MARKDOWN_TOO_LONG"]}
+#: What a failed draft.save left unsaved is sent with the next change, and also when the form is saved or the field is left:
+#: who sets one last word in bold makes no next change.
+MARKDOWN_OF_SESSION = {
+    "rule": "kept",
+    "replacedOnlyBy": "foreignVersion",
+    "asPlainTextBy": ["oversize", "MARKDOWN_TOO_LONG"],
+    "sendAgainWith": ["userChange", "formSaved", "fieldLeft"],
+}
 AFTER_FAILED = {
     "settings.read": "fieldOff",
     "field.read": "plainTextUntilReload",
@@ -282,8 +305,9 @@ REACTION_CLASSES = {
 #: Without these lines a commit of a mere formatting change that failed without
 #: effect lost the formatting of the session: the reread found the old version.
 #: `ownAdopted` asks for the Markdown, not for the editor: another session that stored the same Markdown has done what
-#: this one wanted. `ownEarlierAdopted` is an earlier draft of the session whose answer was lost; without it the
-#: session's own adoption read as a foreign version and cost the formatting made since.
+#: this one wanted. `ownEarlierAdopted` is a Markdown the session knows: the one it read, or an earlier draft of its own.
+#: Without it the session's own adoption, or the same carried-over version stored by a second window, read as a foreign
+#: version and cost the formatting made since.
 AFTER_REREAD = {
     "draft.commit": [
         ("ownAdopted", ["current", "versionAboveBase", "markdownIsTheSessions"], "kept", "continue", "none"),
@@ -308,7 +332,11 @@ AFTER_REREAD = {
 #: a rejection is an answer, and the same request would be rejected again.
 REREAD_RULES = {
     "decides": "firstLineThatApplies",
-    "remembered": {"what": "markdownOfEachDraft", "whose": "commitOrBindFailed", "until": ["readShowsVersionAboveBase", "formReload"]},
+    "remembered": {
+        "what": ["markdownAsRead", "everyDraftSent"],
+        "since": "baseVersion",
+        "until": ["readShowsVersionAboveBase", "formReload"],
+    },
     "sessionMarkdown": "ofDraftN",
     "userText": {
         "rule": "neverLost",
@@ -847,6 +875,13 @@ def internal_problems(contract: dict) -> list[str]:
                 f"adoption {alternative['name']}: counts for ever, because it asks neither for write access now "
                 "nor for a draft saved close to the record"
             )
+        # Whoever creates a record is also the one who changed it last: without this a creator who may not write
+        # would replace the version somebody with the right has stored since.
+        if "S" not in alternative["checks"] and not {"K", "N"} & set(alternative["checks"]):
+            say(
+                f"adoption {alternative['name']}: replaces a version of the very text of the record, because it asks neither "
+                "for write access nor whether there is one"
+            )
     for code in check_codes:
         if code not in used_tests:
             say(f"check {code} is used by no request kind")
@@ -870,6 +905,14 @@ def internal_problems(contract: dict) -> list[str]:
     for column in row["contentColumns"]:
         if column in row["clientColumns"] or column in row["pluginColumns"]:
             say(f"request row: {column} is emptied, though every request row needs it")
+    if not same(row.get("toleratedDefaults"), TOLERATED_DEFAULTS):
+        say(f"request row: what the platform may have filled in is {TOLERATED_DEFAULTS} and nothing else")
+    for entry in row.get("toleratedDefaults") or []:
+        column = entry.get("column")
+        if columns.get(column, {}).get("type") != "bit" or entry.get("value") is not False:
+            say(f"request row: {column} is let through with the default of a yes-or-no column, which is false, and with nothing else")
+        if column in row["clientColumns"] + row["pluginColumns"] + [item["column"] for r in contract["requestKinds"] for item in r["input"]]:
+            say(f"request row: {column} is let through as a default, though a request can set it")
     if row["ownerColumn"] != "ownerid":
         say("request row: the owner column of a user-owned table is ownerid")
 
@@ -890,6 +933,10 @@ def internal_problems(contract: dict) -> list[str]:
             say(f"step {name}: unknown milestone {step['availableFrom']}")
         if step["message"] == "Retrieve" and step["stage"] != 40:
             say(f"step {name}: a step on Retrieve can only change the answer after the operation")
+        if "packaged" in step and step["packaged"] is not False:
+            say(f"step {name}: packaged is only written where it is false; every other step is in the package")
+    if [step["name"] for step in contract["steps"] if step.get("packaged") is False] != NOT_PACKAGED:
+        say(f"the steps the package does not carry yet are {NOT_PACKAGED}")
     for message, stage in duplicates([(step["message"], step["stage"]) for step in contract["steps"]]):
         say(f"two steps are registered on {message} in stage {stage}")
     first = {(step["message"], step["stage"]) for step in contract["steps"] if step["availableFrom"] == "M1"}
@@ -911,6 +958,11 @@ def internal_problems(contract: dict) -> list[str]:
     own = contract["ownWrites"]
     if own.get("user") != "SYSTEM" or not re.fullmatch(r"[a-z][a-z0-9_.]*", own.get("sharedVariable", "")):
         say("own writes: they need the SYSTEM user and a named shared variable")
+    if own.get("markedIn") != OWN_WRITES_MARKED_IN:
+        say(f"own writes: the steps that mark them are {OWN_WRITES_MARKED_IN}")
+    for name in own.get("markedIn") or []:
+        if name not in [step["name"] for step in contract["steps"] if step["message"] == "Create"]:
+            say(f"own writes: {name} is no step on Create, and only a request makes the plug-in write")
 
     # The clean-up.
     cleanup = contract["cleanup"]
@@ -985,6 +1037,13 @@ def internal_problems(contract: dict) -> list[str]:
         say(f"result step: it works a result out only if all of {RESULT_STEP_CONDITIONS} hold")
     if result_step.get("onRejection") != {"status": "rejected", "result": "empty"}:
         say("result step: a rejection at retrieval carries the status, the code and an empty result")
+    if result_step.get("uncachedSupportCheck") != UNCACHED_IN_RESULT_STEP:
+        say(f"result step: the kinds it asks for without the cache are {UNCACHED_IN_RESULT_STEP}")
+    for name in result_step.get("uncachedSupportCheck") or []:
+        if name not in [request["name"] for request in contract["requestKinds"] if request["delivery"] == "computed"]:
+            say(f"result step: {name} has no result that is worked out at retrieval")
+        if name not in (contract.get("uncachedSupportCheck") or []):
+            say(f"result step: {name} asks without the cache at retrieval, but not when it is created")
 
     # What a request row keeps in ayonto_result.
     stored = row.get("storedResult") or {}
@@ -1788,10 +1847,17 @@ def document_problems(contract: dict, text: str) -> list[str]:
     compare(
         "steps",
         [
-            [step["name"], step["message"], STAGES.get(step["stage"], step["stage"]), MODE_WORDS.get(step["mode"], step["mode"]), step["availableFrom"]]
+            [
+                step["name"],
+                step["message"],
+                STAGES.get(step["stage"], step["stage"]),
+                MODE_WORDS.get(step["mode"], step["mode"]),
+                step["availableFrom"],
+                "**noch nicht**" if step.get("packaged") is False else "ja",
+            ]
             for step in contract["steps"]
         ],
-        lambda row: [first_code(row[1]), row[2], row[3], row[4], row[5]],
+        lambda row: [first_code(row[1]), row[2], row[3], row[4], row[5], row[6]],
     )
     for group, key in (("client", "clientColumns"), ("plugin", "pluginColumns")):
         compare(
@@ -1876,6 +1942,7 @@ def document_problems(contract: dict, text: str) -> list[str]:
 
     listed("requestrow content", contract["requestRow"]["contentColumns"])
     listed("uncached", contract.get("uncachedSupportCheck") or [])
+    listed("resultstep uncached", (contract.get("resultStep") or {}).get("uncachedSupportCheck") or [])
 
     def flat(value: dict, prefix: str = "") -> list:
         """A nested object as rows of a path and its values."""
@@ -1891,7 +1958,13 @@ def document_problems(contract: dict, text: str) -> list[str]:
         """A value as the contract file writes it: `false`, not `False`."""
         return json.dumps(entry) if isinstance(entry, bool) else str(entry)
 
+    compare(
+        "requestrow tolerated",
+        [[entry.get("column"), written(entry.get("value"))] for entry in contract["requestRow"].get("toleratedDefaults") or []],
+        lambda row: [first_code(row[0]), first_code(row[1])],
+    )
     for marker, facts in (
+        ("ownwrites", contract.get("ownWrites") or {}),
         ("servicerows", contract.get("serviceRows") or {}),
         ("resultstep rejection", {"onRejection": (contract.get("resultStep") or {}).get("onRejection") or {}}),
         ("requestrow result", contract["requestRow"].get("storedResult") or {}),
@@ -2198,8 +2271,9 @@ class TheContractIsConsistent(unittest.TestCase):
                 self.assertFalse(set(rule) & set(tests), name)
         alternatives = {a["name"]: a for a in contract["adoption"]["alternatives"]}
         self.assertEqual(["S"], alternatives["a"]["checks"])
-        self.assertEqual((["M"], "modifiedon"), (alternatives["b"]["checks"], alternatives["b"]["savedWithinGraceOf"]))
+        self.assertEqual((["M", "K"], "modifiedon"), (alternatives["b"]["checks"], alternatives["b"]["savedWithinGraceOf"]))
         self.assertEqual((["N", "C"], "createdon"), (alternatives["c"]["checks"], alternatives["c"]["savedWithinGraceOf"]))
+        self.assertEqual("no version of this text", {check["code"]: check["name"] for check in contract["checks"]}["K"])
 
     def test_a_commit_says_which_save_it_means(self) -> None:
         """Two checks of the request stand before the rule, and neither is part of it."""
@@ -2736,6 +2810,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "callTimeoutSeconds",
                 "cleanupCallGapSeconds",
                 "cleanupOverdueDays",
+                "cleanupOverdueDays",
                 "adoptionCandidates",
                 "settingsMaxLength",
                 "retryLaterSeconds",
@@ -2898,6 +2973,70 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.broken["cleanup"]["lockKey"] = "x|sweep"
         self.assertReported(internal_problems(self.broken), "the lock key x|sweep is no key of the maintenance row")
         self.assertReported(document_problems(self.broken, self.document), "the key of the lock row")
+
+    def test_every_slip_in_what_the_review_of_the_plug_in_settled(self) -> None:
+        """The points the plug-in package brought back: each rule, spoilt once in the JSON, and once in the document."""
+
+        def alternative(contract: dict, name: str) -> dict:
+            return next(entry for entry in contract["adoption"]["alternatives"] if entry["name"] == name)
+
+        def step(contract: dict, name: str) -> dict:
+            return next(entry for entry in contract["steps"] if entry["name"] == name)
+
+        tolerated = "what the platform may have filled in is"
+        marked = "own writes: the steps that mark them are"
+        uncached = "result step: the kinds it asks for without the cache are"
+        kept = "never of the field for good, and the Markdown of the session stays"
+        for words, slip in (
+            # Without K a creator who may not write replaces the version of somebody who may.
+            ("adoption b: replaces a version of the very text of the record", lambda c: alternative(c, "b")["checks"].remove("K")),
+            ("adoption c: replaces a version of the very text of the record", lambda c: alternative(c, "c")["checks"].remove("N")),
+            ("check K is used by no request kind", lambda c: alternative(c, "b")["checks"].remove("K")),
+            # One value of one column, and false is not 0.
+            (tolerated, lambda c: c["requestRow"].pop("toleratedDefaults")),
+            (tolerated, lambda c: c["requestRow"].update(toleratedDefaults=[])),
+            (tolerated, lambda c: c["requestRow"]["toleratedDefaults"][0].update(value=0)),
+            (tolerated, lambda c: c["requestRow"]["toleratedDefaults"].append({"column": "ayonto_notified", "value": False})),
+            ("ayonto_episodeopen is let through with the default", lambda c: c["requestRow"]["toleratedDefaults"][0].update(value=True)),
+            ("ayonto_size is let through with the default", lambda c: c["requestRow"]["toleratedDefaults"].append({"column": "ayonto_size", "value": False})),
+            ("ayonto_sequence is let through as a default, though a request can set it",
+             lambda c: c["requestRow"]["toleratedDefaults"].append({"column": "ayonto_sequence", "value": False})),
+            (marked, lambda c: c["ownWrites"].pop("markedIn")),
+            (marked, lambda c: c["ownWrites"].update(markedIn=["processing"])),
+            ("own writes: writeProtection is no step on Create", lambda c: c["ownWrites"]["markedIn"].append("writeProtection")),
+            (uncached, lambda c: c["resultStep"].pop("uncachedSupportCheck")),
+            (uncached, lambda c: c["resultStep"].update(uncachedSupportCheck=[])),
+            ("result step: draft.commit has no result that is worked out at retrieval", lambda c: c["resultStep"]["uncachedSupportCheck"].append("draft.commit")),
+            ("result step: mention.list asks without the cache at retrieval, but not when it is created",
+             lambda c: c["resultStep"]["uncachedSupportCheck"].append("mention.list")),
+            ("the steps the package does not carry yet are", lambda c: step(c, "restoreBlock").pop("packaged")),
+            ("the steps the package does not carry yet are", lambda c: step(c, "result").update(packaged=False)),
+            ("step guard: packaged is only written where it is false", lambda c: step(c, "guard").update(packaged=True)),
+            (kept, lambda c: c["client"]["reactions"]["markdownOfSession"].pop("sendAgainWith")),
+            (kept, lambda c: c["client"]["reactions"]["markdownOfSession"]["sendAgainWith"].remove("fieldLeft")),
+        ):
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+        for marker, slip in (
+            ("contract:steps", lambda c: step(c, "restoreBlock").pop("packaged")),
+            ("contract:steps", lambda c: step(c, "guard").update(packaged=False)),
+            ("contract:requestrow tolerated", lambda c: c["requestRow"]["toleratedDefaults"][0].update(value=True)),
+            ("contract:requestrow tolerated", lambda c: c["requestRow"]["toleratedDefaults"][0].update(column="ayonto_size")),
+            ("contract:ownwrites", lambda c: c["ownWrites"].update(markedIn=["processing"])),
+            ("contract:resultstep uncached", lambda c: c["resultStep"].update(uncachedSupportCheck=[])),
+            ("contract:adoption", lambda c: alternative(c, "b")["checks"].remove("K")),
+            ("contract:checks", lambda c: c["checks"].remove(next(check for check in c["checks"] if check["code"] == "K"))),
+            ("contract:reactions", lambda c: c["client"]["reactions"]["markdownOfSession"]["sendAgainWith"].remove("formSaved")),
+            ("contract:reactions reread", lambda c: c["client"]["reactions"]["afterReread"]["remembered"]["what"].remove("markdownAsRead")),
+            ("contract:says cleanup due", lambda c: next(l for l in c["limits"] if l["name"] == "cleanupDueHours").update(value=48)),
+            ("contract:says cleanup due", lambda c: next(l for l in c["limits"] if l["name"] == "cleanupOverdueDays").update(value=8)),
+        ):
+            with self.subTest(marker):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(document_problems(broken, self.document), marker)
 
     def test_own_writes_without_a_marker(self) -> None:
         self.broken["ownWrites"]["sharedVariable"] = ""
@@ -3651,7 +3790,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("after the reread that follows draft.commit the lines are", lambda c: line(c, "ownEarlierAdopted").update(then="continue")),
             ("after the reread that follows draft.commit the lines are", lambda c: line(c, "ownAdopted").update(hint="changedByOther")),
             (rules, lambda c: reread(c).pop("remembered")),
-            (rules, lambda c: reread(c)["remembered"].update(whose="everyDraft")),
+            (rules, lambda c: reread(c)["remembered"]["what"].remove("markdownAsRead")),
+            (rules, lambda c: reread(c)["remembered"]["what"].remove("everyDraftSent")),
+            (rules, lambda c: reread(c)["remembered"].update(since="formLoad")),
+            (rules, lambda c: reread(c)["remembered"].update(whose="commitOrBindFailed")),
             (rules, lambda c: reread(c)["remembered"]["until"].remove("formReload")),
             (rules, lambda c: reread(c).update(sessionMarkdown="asTypedLast")),
             # The first line that applies decides.

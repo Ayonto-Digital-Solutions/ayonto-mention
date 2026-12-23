@@ -511,6 +511,9 @@ TEXT_CONTRACT = Path(__file__).resolve().parents[2] / "powerplatform" / "contrac
 
 #: The steps without which the plug-in guards nothing: those of the first
 #: milestone. Steps of a later milestone may be in a package and need not be.
+#: A step the contract holds back (`packaged` is false) must not be in it,
+#: whatever its milestone: an environment that does not offer the message for
+#: the table refuses the whole import, and nobody has shown yet that it does.
 FIRST_MILESTONE = "M1"
 
 #: How a step says when it runs, as the contract calls it.
@@ -529,8 +532,9 @@ STEP_MODES = {"0": "synchronous", "1": "asynchronous"}
 #: step on Restore. Its identifier was read from the table `sdkmessages` of three
 #: environments, 2026-12-23, and is the same in all three.
 #:
-#: With all five a package that carries the complete guard passes. A step on any
-#: other message is refused, because this file has no name for it.
+#: With all five every step of the contract can be named, the held back one on
+#: Restore included. A step on any other message is refused, because this file has
+#: no name for it.
 SDK_MESSAGE_IDS = {
     "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
     "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
@@ -1254,6 +1258,14 @@ def handler_of(qualified: str) -> tuple[str, str]:
     return parts[0], parts[1] if len(parts) > 1 else ""
 
 
+def is_packaged(step: dict) -> bool:
+    """Whether the contract lets the package carry this step. It does unless it says `packaged: false`."""
+    packaged = step.get("packaged", True)
+    if not isinstance(packaged, bool):
+        raise ValueError(f"packaged is {packaged!r}, expected true or false")
+    return packaged
+
+
 def step_words(step: dict) -> str:
     return f"{step['name']} ({step['message']}, stage {step['stage']}, {step['mode']})"
 
@@ -1314,7 +1326,8 @@ def read_text_plugin(
             for step in contract["steps"]
             if step["table"] == table
         }
-        first = [key for key, step in wanted.items() if step["availableFrom"] == FIRST_MILESTONE]
+        held_back = {key for key, step in wanted.items() if not is_packaged(step)}
+        first = [key for key, step in wanted.items() if step["availableFrom"] == FIRST_MILESTONE and key not in held_back]
         # Here and not where a message needs them: a step without its name is a
         # mistake of the contract, and is said as one.
         words = {key: step_words(step) for key, step in wanted.items()}
@@ -1431,6 +1444,12 @@ def read_text_plugin(
         if key not in wanted:
             raise wrong(
                 f"the step {called!r} ({key[0]}, stage {key[1]}, {key[2]}) is no step of the data contract"
+            )
+        if key in held_back:
+            raise wrong(
+                f"the step {words[key]} is in the package, and the contract holds it back (packaged is false). "
+                "Where the environment does not offer the message for the table, the whole import fails. "
+                "It is packed once the contract says so"
             )
         if key in found:
             raise wrong(f"the step {words[key]} is in the package twice")
@@ -1823,8 +1842,9 @@ def describe(contract: dict | None = None) -> str:
         guarded = contract["table"]["logicalName"]
         assembly = contract["plugin"]["assembly"]
         steps = [step for step in contract["steps"] if step["table"] == guarded and step["availableFrom"] == FIRST_MILESTONE]
-        step_lines = [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps]
-    except (KeyError, TypeError) as error:
+        step_lines = [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps if is_packaged(step)]
+        held_back = [step["message"] for step in steps if not is_packaged(step)]
+    except (KeyError, TypeError, ValueError) as error:
         raise PackageError(
             f"the data contract does not say which plug-in guards the tool table: {error!r}"
         ) from error
@@ -1849,6 +1869,12 @@ def describe(contract: dict | None = None) -> str:
         "",
     ]
     lines += step_lines
+    if held_back:
+        lines += [
+            "",
+            f"Not guarded yet: {', '.join(held_back)}. The step is part of the design and of the assembly, and "
+            "this package does not register it. `powerplatform/README.md` says what that leaves open.",
+        ]
     lines += [
         "",
         "The server-side ingest of mentions is part of this package."
