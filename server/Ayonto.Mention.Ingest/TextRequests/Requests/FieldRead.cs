@@ -205,7 +205,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
             });
 
             // The most recently saved one that satisfies the rule. Older ones are not looked at.
-            bool hit = false;
             foreach (TextRow draft in drafts)
             {
                 if (!TextKeys.BeginsWith(draft.Key, beginning)
@@ -215,7 +214,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     continue;
                 }
 
-                hit = true;
                 if (Adoption.EditorMay(checks, draft, fieldState)
                     && Adoption.VersionCurrent(draft, fieldState, record))
                 {
@@ -225,9 +223,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             // Step 4 is for a record that has neither a field state nor a hit (§6.9 no. 4).
-            // A draft at the record with this very text, adopted or not, is a hit: whose
-            // text the field holds is then not for the creator's draft to say.
-            if (fieldState != null || hit || empty)
+            // A hit is a draft that was adopted just now. One the rule did not let through
+            // is none: a draft whose editor has no right to the record would otherwise hold
+            // back the formatting of the record's creator.
+            if (fieldState != null || empty)
             {
                 return false;
             }

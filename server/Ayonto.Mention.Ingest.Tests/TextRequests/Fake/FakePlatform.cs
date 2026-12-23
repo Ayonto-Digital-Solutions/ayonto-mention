@@ -97,17 +97,22 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public Func<string, bool> FailWhen { get; set; }
 
         /// <summary>
-        /// False: a query delivers its rows without a row version. Nothing says the
-        /// platform does that; the switch shows what the plug-in does if it did.
+        /// False: a query leaves the row version property of its rows empty. That the
+        /// platform fills it for a query of several rows is documented nowhere.
         /// </summary>
         public bool DeliversRowVersions { get; set; } = true;
 
+        /// <summary>False: a query delivers no `versionnumber` either, although it was asked for.</summary>
+        public bool DeliversVersionNumbers { get; set; } = true;
+
         /// <summary>
-        /// True: what a step puts into its shared variables shows in the contexts below
-        /// only after the step has returned. The contract assumes the opposite (checklist
-        /// 7.3); the switch shows what depends on it.
+        /// Which shared variables of a step that is still running the contexts below it
+        /// see. False: the ones it holds at that moment. True: a copy from when the step
+        /// began, so nothing the step itself has set. The platform documents neither
+        /// (checklist 7.3), and every request has to work with both. What a step of an
+        /// earlier stage has set is there in both.
         /// </summary>
-        public bool MarkerShowsAfterTheStep { get; set; }
+        public bool SharedVariablesAreCopied { get; set; }
 
         /// <summary>
         /// True: a call with several rows processes all of them before it stores the
@@ -328,11 +333,20 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     {
                         AddSystemAttributes(target, userId);
                         int writesBefore = transaction.ServiceWrites.Count;
-                        RunStep(transaction, contexts[index], CreateMessage, 20, userId, initiator, false, call =>
-                        {
-                            call.Target = target;
-                            call.TargetId = target[TextColumns.PrimaryId] as Guid?;
-                        });
+                        RunStep(
+                            transaction,
+                            new OperationContext(),
+                            CreateMessage,
+                            20,
+                            userId,
+                            initiator,
+                            false,
+                            call =>
+                            {
+                                call.Target = target;
+                                call.TargetId = target[TextColumns.PrimaryId] as Guid?;
+                            },
+                            contexts[index]);
                         CheckWriteOrder(transaction.ServiceWrites, writesBefore);
                     }
                 };
@@ -508,7 +522,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             return InTransaction(call.InitiatingUserId, transaction =>
             {
-                var context = new OperationContext();
+                var context = new OperationContext { IsRunning = true };
                 call.MarkOwnWrites = () => context.MarksOwnWrites = true;
                 transaction.Contexts.Add(context);
                 try
@@ -603,12 +617,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         // ---- transactions -----------------------------------------------------------------
 
+        /// <summary>The context of one step, with the one shared variable the plug-in uses.</summary>
         private sealed class OperationContext
         {
             public bool MarksOwnWrites { get; set; }
 
-            /// <summary>Set by the step, and not yet handed on to the contexts below.</summary>
-            public bool MarkPending { get; set; }
+            /// <summary>The step has not returned yet.</summary>
+            public bool IsRunning { get; set; }
         }
 
         private sealed class ServiceWrite
@@ -778,6 +793,26 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return left != null && right != null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// The order of the keys, without regard to case as well. Among keys the plug-in
+        /// writes it is the order of the characters.
+        /// </summary>
+        private static int CompareKeys(string left, string right)
+        {
+            return string.CompareOrdinal(Folded(left), Folded(right));
+        }
+
+        private static string Folded(string key)
+        {
+            var folded = new System.Text.StringBuilder();
+            foreach (char unit in key ?? string.Empty)
+            {
+                folded.Append(char.ToLowerInvariant(unit));
+            }
+
+            return folded.ToString();
+        }
+
         private Guid NextId()
         {
             _ids++;
@@ -912,13 +947,24 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Guid userId,
             Guid initiatingUserId,
             bool nested,
-            Action<StepCall> fill)
+            Action<StepCall> fill,
+            OperationContext guard = null)
         {
-            // The contexts above this operation, the nearest first.
+            // Of a create, the context of the validation stage is the parent of the one of
+            // the stages after it, and stays there while they run.
+            // https://learn.microsoft.com/power-apps/developer/data-platform/understand-the-data-context#shared-variables
+            if (guard != null)
+            {
+                transaction.Contexts.Add(guard);
+            }
+
+            // The contexts above this step, the nearest first.
             var ancestors = new List<AncestorStep>();
             for (int index = transaction.Contexts.Count - 1; index >= 0; index--)
             {
-                ancestors.Add(new AncestorStep(TextColumns.Table, transaction.Contexts[index].MarksOwnWrites));
+                OperationContext above = transaction.Contexts[index];
+                bool shows = above.MarksOwnWrites && !(above.IsRunning && SharedVariablesAreCopied);
+                ancestors.Add(new AncestorStep(TextColumns.Table, shows));
             }
 
             var call = new StepCall
@@ -930,14 +976,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 UserId = userId,
                 InitiatingUserId = initiatingUserId,
                 Ancestors = ancestors,
-                MarkOwnWrites = () =>
-                {
-                    context.MarkPending = MarkerShowsAfterTheStep;
-                    context.MarksOwnWrites = !MarkerShowsAfterTheStep;
-                },
+                MarkOwnWrites = () => context.MarksOwnWrites = true,
             };
             fill(call);
 
+            context.IsRunning = true;
             transaction.Contexts.Add(context);
             try
             {
@@ -959,8 +1002,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
             finally
             {
-                context.MarksOwnWrites = context.MarksOwnWrites || context.MarkPending;
+                context.IsRunning = false;
                 transaction.Contexts.Remove(context);
+                transaction.Contexts.Remove(guard);
             }
         }
 

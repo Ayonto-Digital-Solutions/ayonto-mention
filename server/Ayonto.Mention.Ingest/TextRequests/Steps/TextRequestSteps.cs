@@ -64,6 +64,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 {
                     case StepSpecs.Guard:
                         Guard.Check(call, services, now);
+                        if (call.UserId != services.SystemUserId)
+                        {
+                            MarkOwnWrites(call);
+                        }
+
                         return report;
 
                     case StepSpecs.Processing:
@@ -140,10 +145,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             // From here on the plug-in writes its own rows, and its steps run again for them.
-            if (call.MarkOwnWrites != null)
-            {
-                call.MarkOwnWrites();
-            }
+            MarkOwnWrites(call);
 
             var request = new RequestContext(services, target, call.UserId, now, true);
             RequestOutcome outcome = kind.IsAvailable
@@ -162,6 +164,26 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             return new StepReport(report.Step, kind.Name, report.RequestId, outcome.Code);
+        }
+
+        /// <summary>
+        /// Sets the marker of the plug-in's own writes in the step that is running. The
+        /// guard sets it as well as the processing step, because the platform documents
+        /// only one of the two ways it can reach the contexts below: a variable of the
+        /// guard's stage is there for the stages after it. Whether a variable shows below
+        /// the step that is still running, nobody says. With both, the answer does not
+        /// matter.
+        ///
+        /// The guard does not set it for a row SYSTEM sends. Its processing step would find
+        /// the marker above itself, together with SYSTEM as the user, and take the request
+        /// for one of the plug-in's own writes.
+        /// </summary>
+        private static void MarkOwnWrites(StepCall call)
+        {
+            if (call.MarkOwnWrites != null)
+            {
+                call.MarkOwnWrites();
+            }
         }
 
         private static RequestOutcome RunAtCreate(RequestKindSpec kind, RequestContext request)

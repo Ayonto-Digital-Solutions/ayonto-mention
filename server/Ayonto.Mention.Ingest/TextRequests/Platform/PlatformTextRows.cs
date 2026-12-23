@@ -20,6 +20,7 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
     {
         private const string CreatedBy = "createdby";
         private const string CreatedOn = "createdon";
+        private const string VersionNumber = "versionnumber";
 
         private readonly IOrganizationService _system;
 
@@ -30,7 +31,7 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
 
         public IReadOnlyList<TextRow> Query(RowQuery query)
         {
-            var columns = new ColumnSet(TextColumns.Owner, CreatedBy, CreatedOn);
+            var columns = new ColumnSet(TextColumns.Owner, CreatedBy, CreatedOn, VersionNumber);
             if (query.Columns != null)
             {
                 foreach (string column in query.Columns)
@@ -118,9 +119,11 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 EntityReference owner = entity.GetAttributeValue<EntityReference>(TextColumns.Owner);
                 EntityReference creator = entity.GetAttributeValue<EntityReference>(CreatedBy);
                 DateTime? createdOn = entity.GetAttributeValue<DateTime?>(CreatedOn);
+                object versionNumber;
+                entity.Attributes.TryGetValue(VersionNumber, out versionNumber);
                 rows.Add(new TextRow(
                     entity.Id,
-                    entity.RowVersion,
+                    TextRow.VersionFrom(entity.RowVersion, versionNumber),
                     owner == null ? Guid.Empty : owner.Id,
                     creator == null ? Guid.Empty : creator.Id,
                     createdOn.HasValue ? (DateTime?)createdOn.Value.ToUniversalTime() : null,

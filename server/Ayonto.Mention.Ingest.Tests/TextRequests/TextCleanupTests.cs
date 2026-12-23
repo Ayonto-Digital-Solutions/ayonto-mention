@@ -259,6 +259,45 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void a_time_in_the_future_does_not_hold_the_clean_up_back()
+        {
+            // The clock was set back since the state was written. "Less than 60 minutes
+            // ago" and "less than 10 seconds ago" do not hold for a time that is yet to come.
+            Func<TimeSpan?, bool, TimeSpan?, string> after = (started, open, lastCall) =>
+            {
+                var world = new TextWorld();
+                LockRow(
+                    world,
+                    started.HasValue ? world.Now + started.Value : (DateTime?)null,
+                    open,
+                    lastCall.HasValue ? world.Now + lastCall.Value : (DateTime?)null,
+                    null,
+                    open ? "{\"usage\":\"\"}" : "{}");
+                string state = Run(world)["state"].AsString();
+                if (state == "finished")
+                {
+                    // From here on the times are the plug-in's again.
+                    Assert.Equal(Stamp(world.Now), State(world)["lastCallOn"].AsString());
+                }
+
+                return state;
+            };
+            TimeSpan second = TimeSpan.FromSeconds(1);
+            TimeSpan year = TimeSpan.FromDays(365);
+
+            Assert.Equal("finished", after(second, false, null));
+            Assert.Equal("finished", after(year, false, year));
+            Assert.Equal("finished", after(-year, false, second));
+            Assert.Equal("finished", after(-second, true, year));
+
+            // At the very moment is not in the future, and one of the two rules is enough.
+            Assert.Equal("skipped", after(TimeSpan.Zero, false, null));
+            Assert.Equal("skipped", after(-year, false, TimeSpan.Zero));
+            Assert.Equal("skipped", after(year, false, -second));
+            Assert.Equal("skipped", after(-second, false, year));
+        }
+
+        [Fact]
         public void a_state_nobody_can_read_counts_as_no_state()
         {
             foreach (string data in new[]
@@ -905,6 +944,77 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             Assert.Equal(new[] { "u", "f", "d", "dn", "r" }, ranges);
+        }
+
+        [Fact]
+        public void planted_rows_under_a_key_with_capital_letters_are_deleted_too()
+        {
+            // While the plug-in was switched off, somebody created rows under keys it never
+            // writes. The database finds them under the search for the small letters.
+            Func<Guid, bool, TextWorld> start = (owner, expired) =>
+            {
+                var world = new TextWorld();
+                foreach (KeyValuePair<string, int> row in new Dictionary<string, int>
+                {
+                    [TextKeys.Usage(TextWorld.Id(TextWorld.Caller), world.Now)] = RowKinds.Usage,
+                    [TextKeys.FieldState(TextWorld.Table, TextWorld.RecordId, TextWorld.Field)] = RowKinds.Fieldstate,
+                    [TextKeys.Draft(TextWorld.Table, TextWorld.RecordId, TextWorld.Field, TextWorld.Id(TextWorld.Caller))] = RowKinds.Draft,
+                    [TextKeys.UnboundDraft(TextWorld.Id(TextWorld.Caller), TextWorld.Table, TextWorld.DraftId, TextWorld.Field)] = RowKinds.Draft,
+                    ["r|" + TextWorld.RecordId] = RowKinds.Request,
+                })
+                {
+                    world.Platform.AddRow(
+                        row.Value,
+                        row.Key.ToUpperInvariant(),
+                        owner,
+                        new RowValues()
+                            .Set(TextColumns.Markdown, "x")
+                            .Set(TextColumns.ExpiresOn, world.Now.AddMinutes(expired ? -1 : 5)));
+                }
+
+                return world;
+            };
+            Func<TextWorld, int> left = world =>
+            {
+                int rows = 0;
+                foreach (FakeRow row in world.Platform.Rows)
+                {
+                    rows += row.Key != null && row.Key[0] >= 'A' && row.Key[0] <= 'Z' ? 1 : 0;
+                }
+
+                return rows;
+            };
+
+            TextWorld planted = start(TextWorld.Caller, true);
+            Assert.Equal(5, left(planted));
+            TestJson result = Run(planted, TextWorld.Other);
+            Assert.Equal("finished", result["state"].AsString());
+            Assert.Equal(5, result["deleted"].AsInt());
+            Assert.Equal(0, result["emptied"].AsInt());
+            Assert.Equal(0, left(planted));
+
+            // Those of a service range go at once; the one that looks like a request, like
+            // every request row, when it has expired.
+            TextWorld alive = start(TextWorld.Caller, false);
+            Assert.Equal(4, Run(alive, TextWorld.Other)["deleted"].AsInt());
+            Assert.Equal(1, left(alive));
+
+            // A row of SYSTEM under such a key is not one the plug-in has written. It is
+            // none of the clean-up's business.
+            TextWorld genuine = start(FakePlatform.SystemUserId, true);
+            Assert.Equal(0, Run(genuine)["deleted"].AsInt());
+            Assert.Equal(5, left(genuine));
+        }
+
+        [Fact]
+        public void a_cursor_at_a_key_with_capital_letters_stays_in_its_key_range()
+        {
+            var world = new TextWorld();
+            LockRow(world, world.Now.AddMinutes(-5), true, world.Now.AddMinutes(-1), null, "{\"draft\":\"DN|A\"}");
+            LiveDrafts(world, 1);
+            Assert.Equal("finished", Run(world)["state"].AsString());
+            Assert.Contains(world.Platform.AllCalls, call => call.StartsWith("rows.query by key range dn|% after cursor", StringComparison.Ordinal));
+            Assert.DoesNotContain(world.Platform.AllCalls, call => call.StartsWith("rows.query by key range d|%", StringComparison.Ordinal));
         }
 
         [Fact]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Ayonto.Mention.Ingest.TextRequests
 {
@@ -136,6 +137,22 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>The row version a write or a delete can be made to depend on.</summary>
         public string Version { get; }
+
+        /// <summary>
+        /// The row version from the two places a query can deliver it in: the property of
+        /// the row, and the column `versionnumber`, which holds the same number. That a
+        /// query of several rows fills the property is documented nowhere, so the column is
+        /// read along and used if the property is empty. Null if neither has it.
+        /// </summary>
+        public static string VersionFrom(string rowVersion, object versionNumber)
+        {
+            if (!string.IsNullOrEmpty(rowVersion))
+            {
+                return rowVersion;
+            }
+
+            return versionNumber is long ? ((long)versionNumber).ToString(CultureInfo.InvariantCulture) : null;
+        }
 
         /// <summary>
         /// The row version for a write or a delete that depends on it. A row that came

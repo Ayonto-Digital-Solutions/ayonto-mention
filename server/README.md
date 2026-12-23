@@ -460,7 +460,7 @@ nothing, least of all something the checks of the right step would have refused.
 
 | Step | Message | Stage | What it does |
 |---|---|---|---|
-| `guard` | `Create` | 10 | Before the platform checks rights, and for a direct call outside the transaction; it relies on neither. Lets a create through only if it is a well-formed request of the caller, in the order of §6.4: key index active, caller is the initiating user, schema version, request kind, columns and their form, owner, at most 50 open requests |
+| `guard` | `Create` | 10 | Before the platform checks rights, and for a direct call outside the transaction; it relies on neither. Lets a create through only if it is a well-formed request of the caller, in the order of §6.4: key index active, caller is the initiating user, schema version, request kind, columns and their form, owner, at most 50 open requests. Then marks the writes to come as the plug-in's own |
 | `processing` | `Create` | 20 | Inside the transaction. Checks caller, form and the request limit again, carries the request out, writes status, code and result into the row that is about to be stored, empties its content columns, sets its expiry |
 | `writeProtection` | `Update` | 10 | Refuses every update that is not the plug-in's own (`PROTOCOL_WRITE`) |
 | `deleteProtection` | `Delete` | 10 | Lets through the plug-in's own deletes, the caller's own request row, and rows whose expiry is reached (`PROTOCOL_DELETE` otherwise) |
@@ -471,6 +471,14 @@ nothing, least of all something the checks of the right step would have refused.
 runs as SYSTEM, and a context above it — any ancestor, not only the nearest — is a
 step on `ayonto_text` that set the shared variable `ayonto_text.own_write`. A user
 cannot produce either from outside.
+
+The variable is set twice, by the guard once a request has passed it and by the
+processing step before it writes. Microsoft documents that a variable from
+PreValidation is there for the later stages of a `Create`, in the shared variables of
+the parent context; whether a variable shows below the step that is still running, it
+does not say. With both, a request works either way. The guard sets it for no row
+SYSTEM sends: the processing step would find the marker above itself, together with
+SYSTEM as the user, and take the request for one of the plug-in's own writes.
 
 ### The shape of the code
 
@@ -507,9 +515,27 @@ A few rules decide more than their size suggests:
   clean-up and the usage row of a user are written first and read afterwards, so
   that two requests queue at the row instead of overwriting each other; every
   request keeps the write order of `serviceRows.writeOrder`.
-- **Every other write to a service row names the row version it read.** A row that
-  came without one is not written at all: the request ends as `INTERNAL`, rather than
-  overwrite unseen what another request did in between.
+- **Every other write to a service row names the row version it read.** Every query
+  reads `versionnumber` along, and it stands in where the row version property of a
+  delivered row is empty. A row that came with neither is not written at all: the
+  request ends as `INTERNAL`, rather than overwrite unseen what another request did in
+  between.
+- **The clean-up empties only what it decided on.** Right before it empties a version
+  it reads the row again. If the row has another row version than the one the search
+  delivered, or is gone, it is left alone: not counted, not an error, and nothing of
+  the share of changes. What lies there by then may be the version somebody has just
+  adopted, and emptying cannot be taken back. The next run looks at it anew.
+- **The clean-up deletes planted rows in any case of their key.** The database finds a
+  key without regard to case, and the plug-in writes none with a capital letter. A row
+  that is not SYSTEM's own is deleted although its key begins with `F|` instead of
+  `f|`; one of SYSTEM's counts only under the exact beginning.
+- **A time in the future holds no clean-up back.** If the clock was set back, `began
+  less than 60 minutes ago` and `less than 10 seconds ago` do not hold for a time that
+  is yet to come, and the call works.
+- **A hit of the late adoption is a draft that was adopted** (§6.9 no. 4). A draft at
+  the record that fits the text and that the rule does not let through is none: with no
+  field state there, the draft of the record's creator is looked for all the same.
+  Possibility (c) stays the only way in for that one.
 - **A write of the plug-in is recognised by SYSTEM and the marker, never by depth.**
   The contexts above a write are read from the nearest upwards and only as long as
   they belong to the tool table; a context of another table ends the search.
@@ -575,13 +601,19 @@ Every one of those points has a test, and `FakePlatformTests` holds the list and
 fails if a point loses its test. The model runs the real steps for every write,
 including the plug-in's own, so the own-write rule runs in every test that writes.
 
-What the model cannot know it has a switch for, so that a test can show what depends
-on the answer: `MarkerShowsAfterTheStep` (the marker of a step reaches the contexts
-below only once the step has returned), `ProcessesAllRowsBeforeStoring` (a call with
-several rows stores none before all are processed), `DeliversRowVersions` (a query
-delivers rows without a row version). With the first, no request can write and none
-writes wrongly; with the second, the request limit gives way by the size of one
-call; with the third, the checked writes end as `INTERNAL`.
+What the model cannot know it has a switch for. Where the platform promises nothing,
+the plug-in has to work with either answer, and every kind of request that writes runs
+in both worlds:
+
+- `SharedVariablesAreCopied`: the contexts below a running step see its shared
+  variables as they were when it began, or as they are;
+- `DeliversRowVersions`: a query leaves the row version property empty, or fills it.
+
+For the other switches a test shows what depends on the answer. With
+`ProcessesAllRowsBeforeStoring` (a call with several rows stores none before all are
+processed) the request limit gives way by the size of one call. Without
+`DeliversVersionNumbers` as well as without `DeliversRowVersions` the checked writes
+end as `INTERNAL`.
 
 What the matrix assigns to the model of the Web API — a lost or late answer as a
 transport, the error object of a response, the column selection as the Web API
@@ -638,14 +670,14 @@ of its own in `TextGuardTests`.
 | `TextAdoptionTests`, `TextResultStepTests`, `TextSettingsTests`, `TextLimitTests` | The adoption rule with its time limits, the result step, settings, the limits against misuse |
 | `TextOwnAdoptionTests` | What `field.read` tells of an adoption: version, editor and the own draft's number in every case that delivers Markdown; that an expired or planted draft is none and that a read that adopts nothing changes no draft; and the Markdown character for character through save, overwrite, commit, both kinds of bind and both late adoptions, with blanks alone, half a character, and the empty text as the one exception |
 | `TextPlantedRowTests` | Rows somebody else put under a service key |
-| `TextConcurrencyTests` | Two requests at one row: who waits, who loses, and with which code |
+| `TextConcurrencyTests` | Two requests at one row: who waits, who loses, and with which code; and that the clean-up empties no version that became valid while it worked |
 | `TextCleanupTests` | The clean-up run: lock, quotas, cursors, stale versions, failures in the middle |
 | `TextAccessPathTests` | The exact list of calls each request kind makes, which kinds ask the metadata past the cache, that every search uses an index and an upper limit, and the `_` in a key that must not act as a wildcard |
 | `TextTraceTests` | The form of the trace line and of the error text, and that neither carries content |
 | `TextClockTests` | The one clock: whole seconds, read by the shell alone, that nothing but the shell, the steps and the row adapter catches an exception, and that the adapters decide nothing the contract decides |
 | `TextHostColumnTests` | Building block `U` as it is read from the metadata: table type, data provider, the four system columns, column type, rich text, column security, ownership, and a privilege the metadata do not name |
 | `TextJsonObjectSyntaxTests` | The grammar check the guard uses for settings, also for texts nested far deeper than any stack |
-| `TextPlatformAssumptionTests` | Which fault is the expected conflict for which write, and what the plug-in does behind each switch of the model |
+| `TextPlatformAssumptionTests` | Which fault is the expected conflict for which write, that every kind of request that writes works in both worlds of the model, and what the plug-in does behind each other switch |
 | `FakePlatformTests` | The model itself, point by point |
 
 No test reads the clock. Time is a parameter of the steps, and the model's clock
@@ -664,7 +696,7 @@ not done here; these are the values it needs.
 | Primary entity of every step | `ayonto_text` |
 | Execution mode | **synchronous**, every step |
 | Filtering attributes, images, configuration | **none** |
-| Run in user's context | the calling user; no impersonation |
+| Run in user's context | **Calling User**, no impersonation. With a fixed user here, the user of the call is never the one who started it, and every request ends with `PROTOCOL_CALLER` |
 | Deployment | server only (`SupportedDeployment` 0), step active |
 
 | Step | Message | Stage |
@@ -680,6 +712,25 @@ Exactly these six. The plug-in refuses any other combination, and `TextContractT
 keeps the six equal to the `steps` of the contract. The steps carry no
 configuration: the type accepts the two configuration strings the platform passes
 and ignores them.
+
+**Register `restoreBlock` last.** Whether there is a message filter for `Restore` on a
+new table, Microsoft does not say. The five other steps do not depend on it.
+
+**Two findings of the Solution Checker are intended.** It reports a step on `Retrieve`
+and an `Update` step without filtering attributes, both as "Medium". The answer of a
+reading request is worked out at every retrieve and stored nowhere, and the write
+protection has to see every update, whatever column it names.
+
+**The first check in an environment**, in this order, because each step tells which
+assumption fails if it does:
+
+1. The index of the alternate key `ayonto_text_ak_key` is active. Until then every
+   request ends with `KEY_INDEX_INACTIVE`.
+2. `settings.read`. It shows what `Target` contains at stage 10, and that values worked
+   out at stage 40 reach the caller.
+3. `draft.save`. It shows that the plug-in recognises its own writes.
+4. A second `draft.save` to the same draft, with a higher sequence number. It shows
+   that the rows come with a row version.
 
 ### What is deliberately missing
 
@@ -711,13 +762,12 @@ tests model and cannot confirm.
   Service rows and drafts are deleted and created again under the same alternate
   key. If a deleted row still holds its key, the second create fails. This is the
   second.
-- **Whether the marker of a step is visible while that step still runs.** The
-  processing step sets the marker in its shared variables and then writes; the steps
-  of those writes look for it in the chain of `ParentContext`. If a variable shows
-  there only after the step that set it has returned, the guard refuses every write
-  of the plug-in and every request that writes ends as `INTERNAL` — nothing wrong is
-  stored, and nothing works. This is the third, and it decides whether the marker
-  has to be set earlier, in the guard at stage 10.
+- **That the marker the guard sets at stage 10 shows in the contexts of the writes the
+  processing step makes.** The documentation says so for `Create`: the context of
+  PreValidation is a parent of the later stages, with its shared variables. If neither
+  this one nor the marker the processing step sets itself is visible there, the guard
+  refuses every write of the plug-in and every request that writes ends as `INTERNAL`
+  — nothing wrong is stored, and nothing works. This is the third.
 - That the chain of `ParentContext` reaches from a step of the plug-in's own write
   up to the step that made it, with nothing but contexts of the tool table between
   the two.
@@ -732,8 +782,10 @@ tests model and cannot confirm.
   honoured inside a plug-in, and that the faults mapped to the expected conflict are
   the ones the platform raises: `0x80060882` for a version mismatch, `0x80040217`
   for a row that is gone, `0x80060892` and `0x80040237` for a key that is taken.
-- That every row a query on the tool table delivers carries its `RowVersion`. A row
-  without one is not written, and the request ends as `INTERNAL`.
+- That every row a query on the tool table delivers carries its `RowVersion`, or at
+  least the value of `versionnumber` it was asked for, and that a write accepts the one
+  in place of the other. A row with neither is not written, and the request ends as
+  `INTERNAL`.
 - That a query may ask for 5000 rows in one page (`TopCount`), which the scan of the
   clean-up does.
 - That a plain update of a row makes a second transaction wait at that row, which is

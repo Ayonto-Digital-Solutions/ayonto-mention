@@ -58,6 +58,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             var world = new TextWorld();
             world.Send(TextWorld.Caller, world.SaveDraft("erste Fassung", TextWorld.Plain)).AssertDone();
             world.Platform.DeliversRowVersions = false;
+            world.Platform.DeliversVersionNumbers = false;
 
             // The second save changes the draft row, and that write depends on its version.
             string before = world.Platform.Fingerprint();
@@ -110,6 +111,30 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void the_version_number_stands_in_for_a_row_version_that_is_empty()
+        {
+            Assert.Equal("4711", TextRow.VersionFrom("4711", null));
+            Assert.Equal("4711", TextRow.VersionFrom("4711", 12L));
+            Assert.Equal("12", TextRow.VersionFrom(null, 12L));
+            Assert.Equal("12", TextRow.VersionFrom(string.Empty, 12L));
+            Assert.Equal("9223372036854775807", TextRow.VersionFrom(null, long.MaxValue));
+
+            // Neither is there, or something that is no row version.
+            foreach (object other in new object[] { null, "12", 12, 12.0, new DateTime(2026, 12, 23, 0, 0, 0, DateTimeKind.Utc) })
+            {
+                Assert.Null(TextRow.VersionFrom(null, other));
+                Assert.Null(TextRow.VersionFrom(string.Empty, other));
+            }
+
+            // The adapter asks for the column in every query and hands both on.
+            string rows = TestData.IngestSources()["PlatformTextRows.cs"];
+            Assert.Contains("private const string VersionNumber = \"versionnumber\";", rows);
+            Assert.Contains("new ColumnSet(TextColumns.Owner, CreatedBy, CreatedOn, VersionNumber)", rows);
+            Assert.Contains("entity.Attributes.TryGetValue(VersionNumber, out versionNumber);", rows);
+            Assert.Contains("TextRow.VersionFrom(entity.RowVersion, versionNumber),", rows);
+        }
+
+        [Fact]
         public void the_model_refuses_a_checked_write_that_names_no_version()
         {
             var world = new TextWorld();
@@ -133,36 +158,171 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         // ---- the marker of the plug-in's own writes (§6.4, checklist 7.3) ------------------
 
-        [Fact]
-        public void if_the_marker_showed_only_after_the_step_no_request_could_write_and_none_would_write_wrongly()
+        /// <summary>
+        /// One request of every available kind that writes, each in a world where it has
+        /// something to write, and what its answer has to say.
+        /// </summary>
+        private static Dictionary<int, Action<TextWorld>> WritingRequests()
         {
-            // The marker is set in the step that then writes. Whether the contexts of those
-            // writes see a variable of a step that has not returned yet, only the target
-            // environment can say. If they did not, the guard would take the plug-in's own
-            // writes for foreign ones and refuse them: every request that writes ends as
-            // `INTERNAL`, and nothing is stored. Nothing passes that should not.
+            return new Dictionary<int, Action<TextWorld>>
+            {
+                [RequestKinds.SettingsSave] = world =>
+                {
+                    world.Send(TextWorld.Admin, world.SaveSettings("{\"enabled\":true,\"mentions\":{\"graceSeconds\":9}}")).AssertDone();
+                    Assert.Equal(2, world.Platform.RowByKey(TextKeys.Settings(TextWorld.Table, TextWorld.Field)).Values.Number(TextColumns.Version));
+                },
+                [RequestKinds.DraftSave] = world =>
+                {
+                    world.Send(TextWorld.Caller, world.SaveDraft("erste Fassung", TextWorld.Plain)).AssertDone();
+                    world.Send(TextWorld.Caller, world.SaveDraft("zweite Fassung", TextWorld.Plain, 2)).AssertDone();
+                    Assert.Equal("zweite Fassung", world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+                },
+                [RequestKinds.DraftCommit] = world =>
+                {
+                    world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+                    world.Send(TextWorld.Caller, world.Commit()).AssertDone();
+                    Assert.Equal(TextWorld.Markdown, world.FieldStateRow().Values.Text(TextColumns.Markdown));
+                    Assert.Null(world.DraftRow(TextWorld.Caller));
+                },
+                [RequestKinds.DraftBind] = world =>
+                {
+                    world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, "ein anderer Text");
+                    world.Send(TextWorld.Caller, world.Bind()).AssertDone();
+                    Assert.Equal(TextWorld.Markdown, world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
+                    Assert.Null(world.UnboundDraftRow(TextWorld.Caller));
+                },
+                [RequestKinds.FieldRead] = world =>
+                {
+                    // It adopts a draft that was left lying, and marks a version that no longer fits.
+                    world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+                    world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+                    Assert.Equal(TextWorld.Markdown, world.FieldStateRow().Values.Text(TextColumns.Markdown));
+                    world.SaveHost("ein anderer Text", TextWorld.Admin, world.Now);
+                    world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+                    Assert.True(world.FieldStateRow().Values.Has(TextColumns.StaleSince));
+                },
+                [RequestKinds.CleanupRun] = world =>
+                {
+                    world.Draft(TextWorld.Other, "alt", "alt", savedOn: world.Now.AddDays(-2), expiresOn: world.Now.AddMinutes(-1));
+                    world.Account.Columns.Remove(TextWorld.Field);
+                    world.FieldState(TextWorld.Markdown, TextWorld.Plain, 1);
+                    TextAnswer answer = world.Send(TextWorld.Caller, world.Request(RequestKinds.CleanupRun));
+                    answer.AssertDone();
+                    Assert.Equal(1, answer.Result["deleted"].AsInt());
+                    Assert.Equal(1, answer.Result["emptied"].AsInt());
+                    Assert.NotNull(world.Platform.RowByKey(CleanupSpecs.LockKey));
+                },
+            };
+        }
+
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        public void every_request_that_writes_works_whatever_the_platform_shows_of_variables_and_versions(
+            bool variablesAreCopied,
+            bool rowVersionsAreFilled)
+        {
+            // Two things the platform documents nowhere: whether the contexts below a step
+            // see a shared variable the step has just set, and whether a query of several
+            // rows fills the row version property. Neither may decide whether a request works.
+            Dictionary<int, Action<TextWorld>> requests = WritingRequests();
+            foreach (RequestKindSpec kind in RequestKindSpecs.All)
+            {
+                if (!kind.IsAvailable || kind.Value == RequestKinds.SettingsRead)
+                {
+                    continue;
+                }
+
+                Assert.True(requests.ContainsKey(kind.Value), kind.Name + " is missing here");
+                var world = new TextWorld();
+                world.Platform.SharedVariablesAreCopied = variablesAreCopied;
+                world.Platform.DeliversRowVersions = rowVersionsAreFilled;
+                requests[kind.Value](world);
+            }
+
+            Assert.Equal(6, requests.Count);
+        }
+
+        [Fact]
+        public void the_model_shows_a_variable_of_a_running_step_in_one_world_and_not_in_the_other()
+        {
+            foreach (bool copied in new[] { false, true })
+            {
+                var world = new TextWorld();
+                world.Platform.SharedVariablesAreCopied = copied;
+
+                // The processing step alone, without a guard before it that set the marker:
+                // its own marker is all there is.
+                StepCall alone = FakePlatform.Call("Create", 20, TextWorld.Caller);
+                alone.Target = world.SaveDraft(TextWorld.Markdown, TextWorld.Plain);
+                if (copied)
+                {
+                    FakeRequestError refused = Assert.Throws<FakeRequestError>(() => world.Platform.Step(alone));
+                    Assert.Equal(TextErrors.Internal, refused.PluginCode);
+                    Assert.Null(world.DraftRow(TextWorld.Caller));
+                }
+                else
+                {
+                    Assert.Null(world.Platform.Step(alone).Code);
+                    Assert.NotNull(world.DraftRow(TextWorld.Caller));
+                }
+            }
+        }
+
+        [Fact]
+        public void the_guard_marks_only_a_request_it_let_through_and_none_of_system()
+        {
             var world = new TextWorld();
-            world.Platform.MarkerShowsAfterTheStep = true;
-            string before = world.Platform.Fingerprint();
+            Func<Guid, RowValues, AncestorStep[], int> marks = (user, target, ancestors) =>
+            {
+                int count = 0;
+                world.Platform.AsPlugin(TextWorld.Caller, services =>
+                {
+                    StepCall call = FakePlatform.Call("Create", 10, user);
+                    call.Target = target;
+                    call.Ancestors = ancestors;
+                    call.MarkOwnWrites = () => count++;
+                    try
+                    {
+                        TextRequestSteps.Run(call, services, world.Now);
+                    }
+                    catch (TextProtocolException)
+                    {
+                        count += 100;
+                    }
 
-            FakeRequestError save = world.Refused(TextWorld.Caller, world.SaveDraft(TextWorld.Markdown, TextWorld.Plain));
-            Assert.Equal(TextErrors.Internal, save.PluginCode);
-            FakeRequestError settings = world.Refused(TextWorld.Admin, world.SaveSettings("{\"enabled\":false}"));
-            Assert.Equal(TextErrors.Internal, settings.PluginCode);
-            Assert.Equal(before, world.Platform.Fingerprint());
+                    return true;
+                });
+                return count;
+            };
+            var none = new AncestorStep[0];
 
-            // The steps said so, for the writes of the plug-in itself.
-            Assert.Contains("ayonto_text step=" + StepSpecs.Guard + " code=" + TextErrors.ProtocolCaller + " ms=0", world.Platform.Trace);
-            Assert.Contains("ayonto_text step=" + StepSpecs.WriteProtection + " code=" + TextErrors.ProtocolWrite + " ms=0", world.Platform.Trace);
+            Assert.Equal(1, marks(TextWorld.Caller, world.SaveDraft("a", "a"), none));
+            Assert.Equal(100, marks(TextWorld.Caller, world.SaveDraft("a", "a").Set(TextColumns.Result, "{}"), none));
+            Assert.Equal(0, marks(FakePlatform.SystemUserId, world.SaveDraft("a", "a"), none));
+            Assert.Equal(0, marks(
+                FakePlatform.SystemUserId,
+                new RowValues().Set(TextColumns.Kind, RowKinds.Draft),
+                new[] { new AncestorStep(TextColumns.Table, true) }));
+        }
 
-            // A request that writes nothing is not touched by it.
-            world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead)).AssertDone();
-            world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
-
-            // And with the marker showing at once, the same requests write.
-            world.Platform.MarkerShowsAfterTheStep = false;
-            world.Send(TextWorld.Caller, world.SaveDraft(TextWorld.Markdown, TextWorld.Plain)).AssertDone();
-            Assert.NotNull(world.DraftRow(TextWorld.Caller));
+        [Fact]
+        public void a_request_of_system_is_processed_like_any_other()
+        {
+            // Were the guard to mark it, the processing step would find the marker above
+            // itself and SYSTEM as the user, and let the row pass as one of the plug-in's
+            // own: unprocessed, and with its content.
+            foreach (bool copied in new[] { false, true })
+            {
+                var world = new TextWorld();
+                world.Platform.SharedVariablesAreCopied = copied;
+                Guid id = world.Platform.Create(FakePlatform.SystemUserId, world.ColumnRequest(RequestKinds.SettingsRead));
+                FakeRow row = world.Platform.Row(id);
+                Assert.Equal(RequestStatuses.Done, row.Values.Number(TextColumns.RequestStatus));
+                Assert.True(row.Values.Has(TextColumns.ExpiresOn));
+            }
         }
 
         // ---- several rows in one call (§6.4 rule 7, checklist 7.15) ------------------------

@@ -102,11 +102,18 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public bool Skips(DateTime now)
         {
             bool tooSoonForARun = !RunOpen
-                && RunStartedOn.HasValue
-                && now - RunStartedOn.Value < TimeSpan.FromMinutes(TextLimits.CleanupIntervalMinutes);
-            bool tooSoonAfterACall = LastCallOn.HasValue
-                && now - LastCallOn.Value < TimeSpan.FromSeconds(TextLimits.CleanupCallGapSeconds);
-            return tooSoonForARun || tooSoonAfterACall;
+                && IsLessAgoThan(RunStartedOn, now, TimeSpan.FromMinutes(TextLimits.CleanupIntervalMinutes));
+            return tooSoonForARun
+                || IsLessAgoThan(LastCallOn, now, TimeSpan.FromSeconds(TextLimits.CleanupCallGapSeconds));
+        }
+
+        /// <summary>
+        /// Whether the time lies less than this long ago. One in the future does not: the
+        /// clock was set back since, and waiting for it to catch up could take any time.
+        /// </summary>
+        private static bool IsLessAgoThan(DateTime? time, DateTime now, TimeSpan limit)
+        {
+            return time.HasValue && time.Value <= now && now - time.Value < limit;
         }
 
         /// <summary>Due: there has been no run, one is open, or the last one began more than 24 hours ago.</summary>
@@ -327,7 +334,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 int range = 0;
                 for (int index = 0; index < _phase.KeyPrefixes.Count; index++)
                 {
-                    if (TextKeys.BeginsWith(Cursor, TextKeys.Range(_phase.KeyPrefixes[index])))
+                    if (TextKeys.BeginsWithInAnyCase(Cursor, TextKeys.Range(_phase.KeyPrefixes[index])))
                     {
                         range = index;
                     }
@@ -347,8 +354,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     _look -= rows.Count;
                     foreach (TextRow row in rows)
                     {
-                        // The pattern is the access path, not the proof.
-                        if (TextKeys.BeginsWith(row.Key, beginning) && !Handle(row))
+                        if (BelongsToRange(row, beginning) && !Handle(row))
                         {
                             return false;
                         }
@@ -366,6 +372,18 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 }
 
                 return true;
+            }
+
+            /// <summary>
+            /// The pattern is the access path, not the proof: the key is compared again. The
+            /// database finds a key in any case, and the plug-in writes none with a capital
+            /// letter. So a row of its own counts only under the exact beginning, and one
+            /// that is not its own also under a beginning that differs in case.
+            /// </summary>
+            private bool BelongsToRange(TextRow row, string beginning)
+            {
+                return TextKeys.BeginsWith(row.Key, beginning)
+                    || (!row.IsGenuine(_request.Rows.SystemUserId) && TextKeys.BeginsWithInAnyCase(row.Key, beginning));
             }
 
             private RowQuery Query(string beginning, string after, int most)
@@ -481,6 +499,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
             /// Empties the version: no Markdown, empty directory, hash of the empty text, the
             /// next version number. If the record is there and the version fits it again, only
             /// the mark is taken back, and that does not count as emptied.
+            ///
+            /// The decision was made on the row as the search delivered it. A row that has
+            /// changed since, or is gone, is left alone: what is there now may be the valid
+            /// version somebody adopted in between, and emptying it cannot be taken back.
             /// </summary>
             private bool Empty(TextRow row, HostRecord record)
             {
@@ -489,14 +511,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     return false;
                 }
 
-                _change--;
-                TextRow found = _request.Rows.Find(row.Key, TextColumns.Version, TextColumns.PlainHash);
-                TextRow own = _request.Rows.Genuine(found);
-                if (own == null)
+                TextRow own = _request.Rows.Genuine(_request.Rows.Find(row.Key, TextColumns.Version, TextColumns.PlainHash));
+                if (own == null || !string.Equals(own.VersionForWrite(), row.VersionForWrite(), StringComparison.Ordinal))
                 {
-                    throw new RowConflictException("the field state changed while the clean-up looked at it");
+                    return true;
                 }
 
+                _change--;
                 if (record != null
                     && PlainText.WithinLimit(record.PlainText)
                     && PlainText.HashFits(own.Values.Text(TextColumns.PlainHash), record.PlainText))

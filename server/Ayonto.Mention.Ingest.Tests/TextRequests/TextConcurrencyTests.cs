@@ -424,5 +424,168 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             world.Send(TextWorld.Caller, world.SaveDraft("neu", "neu")).AssertDone();
             Assert.Equal("neu", world.DraftRow(TextWorld.Caller).Values.Text(TextColumns.Markdown));
         }
+
+        // ---- the clean-up and a version that becomes valid while it works -------------------------
+
+        private const string SecondRecord = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+        /// <summary>
+        /// Runs a clean-up over a version that has been stale for eight days, and does
+        /// something else once it has reached the named call. A second stale version of
+        /// another record follows it, so that the test sees whether the call goes on.
+        /// </summary>
+        private static TextWorld CleanUpWhile(string at, Action<TextWorld> meanwhile, out TestJson result)
+        {
+            var world = new TextWorld();
+            world.SaveHost("zweiter Text", TextWorld.Admin, world.Now.AddDays(-8));
+            world.FieldState("**erster** Text", "erster Text", 4, staleSince: world.Now.AddDays(-8));
+            world.Account.AddRecord(new Guid(SecondRecord), TextWorld.Field, "anders", TextWorld.Admin, world.Now.AddDays(-9));
+            world.FieldState("**noch** eine", "noch eine", 2, staleSince: world.Now.AddDays(-8), recordId: SecondRecord);
+
+            Func<bool> ran = Meanwhile(world, at, () => meanwhile(world));
+            TextAnswer answer = world.Send(TextWorld.Other, world.Request(RequestKinds.CleanupRun));
+            world.Platform.BeforeCall = null;
+            Assert.True(ran(), "the clean-up never came to " + at);
+            answer.AssertDone();
+            Assert.Equal("finished", answer.Result["state"].AsString());
+            result = answer.Result;
+
+            // The version nobody touched is emptied as always.
+            FakeRow second = world.Platform.RowByKey(TextKeys.FieldState(TextWorld.Table, SecondRecord, TextWorld.Field));
+            Assert.False(second.Values.Has(TextColumns.Markdown));
+            Assert.Equal(3, second.Values.Number(TextColumns.Version));
+            return world;
+        }
+
+        private static void SaveAndCommit(TextWorld world, string markdown, string plain)
+        {
+            world.SaveHost(plain, TextWorld.Caller, world.Now);
+            world.Send(TextWorld.Caller, world.SaveDraft(markdown, plain, 1, 4)).AssertDone();
+            world.Send(TextWorld.Caller, world.Commit(4)).AssertDone();
+        }
+
+        [Fact]
+        public void the_clean_up_does_not_empty_a_version_that_was_adopted_after_it_read_the_host_record()
+        {
+            // The clean-up has read the host record with the second text and decided. Before
+            // it reads the version again, somebody saves a third text and adopts its version.
+            TestJson result;
+            TextWorld world = CleanUpWhile(
+                "rows.query by key " + TextKeys.FieldState(TextWorld.Table, TextWorld.RecordId, TextWorld.Field),
+                meanwhile => SaveAndCommit(meanwhile, "**dritter** Text", "dritter Text"),
+                out result);
+
+            Assert.Equal(1, result["emptied"].AsInt());
+            Assert.Equal(0, result["deleted"].AsInt());
+            FakeRow kept = world.FieldStateRow();
+            Assert.Equal("**dritter** Text", kept.Values.Text(TextColumns.Markdown));
+            Assert.Equal(5, kept.Values.Number(TextColumns.Version));
+            TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            Assert.Equal("current", read.Result["state"].AsString());
+        }
+
+        [Fact]
+        public void the_clean_up_does_not_empty_a_new_version_whose_seven_days_have_only_begun()
+        {
+            // The version is adopted after the clean-up's search, and the host text changes
+            // once more before the clean-up reads it. The new version does not fit, but it
+            // has been stale for no time at all.
+            TestJson result;
+            TextWorld world = CleanUpWhile(
+                "hosts.query " + TextWorld.Table + " by primary key as system",
+                meanwhile =>
+                {
+                    SaveAndCommit(meanwhile, "**dritter** Text", "dritter Text");
+                    meanwhile.SaveHost("vierter Text", TextWorld.Admin, meanwhile.Now);
+                },
+                out result);
+
+            Assert.Equal(1, result["emptied"].AsInt());
+            FakeRow kept = world.FieldStateRow();
+            Assert.Equal("**dritter** Text", kept.Values.Text(TextColumns.Markdown));
+            Assert.Equal(5, kept.Values.Number(TextColumns.Version));
+        }
+
+        [Fact]
+        public void the_clean_up_goes_on_if_a_version_is_gone_or_replaced_when_it_comes_to_it()
+        {
+            string key = TextKeys.FieldState(TextWorld.Table, TextWorld.RecordId, TextWorld.Field);
+            TestJson result;
+            TextWorld gone = CleanUpWhile(
+                "rows.query by key " + key,
+                meanwhile => meanwhile.Platform.RemoveRow(meanwhile.FieldStateRow().Id),
+                out result);
+            Assert.Equal(1, result["emptied"].AsInt());
+            Assert.Null(gone.FieldStateRow());
+
+            // Another row lies under the key: planted, or the plug-in's own and new.
+            foreach (Guid owner in new[] { TextWorld.Stranger, FakePlatform.SystemUserId })
+            {
+                TextWorld replaced = CleanUpWhile(
+                    "rows.query by key " + key,
+                    meanwhile =>
+                    {
+                        meanwhile.Platform.RemoveRow(meanwhile.FieldStateRow().Id);
+                        meanwhile.FieldState("**neue** Zeile", "neue Zeile", 1, owner: owner);
+                    },
+                    out result);
+                Assert.Equal(1, result["emptied"].AsInt());
+                Assert.Equal(0, result["deleted"].AsInt());
+                Assert.Equal("**neue** Zeile", replaced.FieldStateRow().Values.Text(TextColumns.Markdown));
+            }
+        }
+
+        [Fact]
+        public void a_version_the_clean_up_leaves_alone_takes_nothing_of_its_share_of_changes()
+        {
+            // One version more than the phase may change in a call, and one of them changes
+            // while the clean-up is at it: the others all fit into the call.
+            var world = new TextWorld();
+            int share = TextLimits.CleanupRowsPerCall / CleanupSpecs.Phases.Count;
+            for (int index = 0; index <= share; index++)
+            {
+                world.FieldState(
+                    "x",
+                    "x",
+                    1,
+                    staleSince: world.Now.AddDays(-8),
+                    recordId: "c2000000-0000-4000-8000-" + index.ToString("x12", System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            string key = TextKeys.FieldState(TextWorld.Table, "c2000000-0000-4000-8000-000000000000", TextWorld.Field);
+            Func<bool> ran = Meanwhile(
+                world,
+                "rows.query by key " + key,
+                () => world.Platform.RemoveRow(world.Platform.RowByKey(key).Id));
+            TextAnswer answer = world.Send(TextWorld.Other, world.Request(RequestKinds.CleanupRun));
+            world.Platform.BeforeCall = null;
+            Assert.True(ran());
+            Assert.Equal(share, answer.Result["emptied"].AsInt());
+            Assert.Equal("finished", answer.Result["state"].AsString());
+        }
+
+        [Fact]
+        public void a_version_of_a_column_without_support_that_changes_meanwhile_is_left_for_the_next_run()
+        {
+            var world = new TextWorld();
+            world.FieldState(TextWorld.Markdown, TextWorld.Plain, 4);
+            world.Account.Columns[TextWorld.Field].Secured = true;
+            FakeRow state = world.FieldStateRow();
+            Func<bool> ran = Meanwhile(world, "rows.query by key " + state.Key, () =>
+            {
+                world.Platform.RemoveRow(state.Id);
+                world.FieldState("**andere** Welt", TextWorld.Plain, 5);
+            });
+            TextAnswer first = world.Send(TextWorld.Other, world.Request(RequestKinds.CleanupRun));
+            world.Platform.BeforeCall = null;
+            Assert.True(ran());
+            Assert.Equal(0, first.Result["emptied"].AsInt());
+            Assert.True(world.FieldStateRow().Values.Has(TextColumns.Markdown));
+
+            world.Platform.Advance(TimeSpan.FromMinutes(TextLimits.CleanupIntervalMinutes));
+            TextAnswer second = world.Send(TextWorld.Other, world.Request(RequestKinds.CleanupRun));
+            Assert.Equal(1, second.Result["emptied"].AsInt());
+            Assert.False(world.FieldStateRow().Values.Has(TextColumns.Markdown));
+        }
     }
 }

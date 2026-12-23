@@ -40,7 +40,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         && (query.Key == null || SameKey(row.Key, query.Key))
                         && (pattern == null || (row.Key != null && pattern.IsMatch(row.Key)))
                         && (query.KeyAfter == null
-                            || (row.Key != null && string.CompareOrdinal(row.Key, query.KeyAfter) > 0))
+                            || (row.Key != null && CompareKeys(row.Key, query.KeyAfter) > 0))
                         && (!query.OwnerId.HasValue || row.OwnerId == query.OwnerId.Value)
                         && (!query.GenuineFor.HasValue
                             || (row.OwnerId == query.GenuineFor.Value && row.CreatedBy == query.GenuineFor.Value))
@@ -73,7 +73,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 else
                 {
                     // Without an order the database answers in the order of the index it used.
-                    hits.Sort((left, right) => string.CompareOrdinal(left.Key ?? string.Empty, right.Key ?? string.Empty));
+                    hits.Sort((left, right) => CompareKeys(left.Key, right.Key));
                 }
 
                 var rows = new List<TextRow>();
@@ -95,7 +95,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
                     rows.Add(new TextRow(
                         hit.Id,
-                        _platform.DeliversRowVersions ? hit.Version : null,
+                        TextRow.VersionFrom(
+                            _platform.DeliversRowVersions ? hit.Version : null,
+                            _platform.DeliversVersionNumbers ? (object)long.Parse(hit.Version, CultureInfo.InvariantCulture) : null),
                         hit.OwnerId,
                         hit.CreatedBy,
                         hit.CreatedOn,
@@ -124,10 +126,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     call.Target = target;
                 });
                 AddSystemAttributes(target, SystemUserId);
-                _platform.RunStep(transaction, context, CreateMessage, 20, SystemUserId, initiator, true, call =>
-                {
-                    call.Target = target;
-                });
+                _platform.RunStep(
+                    transaction,
+                    new OperationContext(),
+                    CreateMessage,
+                    20,
+                    SystemUserId,
+                    initiator,
+                    true,
+                    call =>
+                    {
+                        call.Target = target;
+                    },
+                    context);
 
                 string problem;
                 FakeRow stored = _platform.Insert(transaction, SystemUserId, target, out problem);

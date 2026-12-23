@@ -170,6 +170,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
             return key != null && key.StartsWith(keyBeginning, StringComparison.Ordinal);
         }
 
+        /// <summary>The same without regard to case, the way the database compares keys.</summary>
+        public static bool BeginsWithInAnyCase(string key, string keyBeginning)
+        {
+            return key != null && key.StartsWith(keyBeginning, StringComparison.OrdinalIgnoreCase);
+        }
+
         private static bool IsLowerHex(char unit)
         {
             return (unit >= '0' && unit <= '9') || (unit >= 'a' && unit <= 'f');

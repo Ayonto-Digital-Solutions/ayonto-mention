@@ -720,11 +720,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
-        public void late_a_draft_at_the_record_that_fits_the_text_and_fails_the_rule_ends_the_search()
+        public void late_a_draft_at_the_record_that_fails_the_rule_does_not_hold_back_the_creators()
         {
             // §6.9 no. 4: the drafts for an unsaved record are looked at only if there is
-            // "neither a field state nor a hit". A hit is a draft at the record that is
-            // alive and fits the text, whether the rule lets it through or not.
+            // "neither a field state nor a hit". A hit is a draft that was adopted. One
+            // that fits the text and that the rule did not let through is none.
             Func<bool, TextWorld> start = withDraftAtTheRecord =>
             {
                 var world = new TextWorld();
@@ -746,26 +746,30 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 return world;
             };
 
-            TextWorld hit = start(true);
-            string before = hit.ServiceRows();
-            TextAnswer answer = hit.Send(TextWorld.Admin, ReadAs(hit, TextWorld.Admin));
-            answer.AssertDone();
-            Assert.Equal("none", answer.Result["state"].AsString());
-            Assert.Equal(before, hit.ServiceRows());
-            Assert.Null(hit.FieldStateRow());
-            Assert.NotNull(hit.UnboundDraftRow(TextWorld.Caller));
-            foreach (string call in hit.Platform.AllCalls)
+            foreach (bool withDraftAtTheRecord in new[] { true, false })
             {
-                Assert.False(call.StartsWith("rows.query by key range dn|", StringComparison.Ordinal), call);
+                TextWorld world = start(withDraftAtTheRecord);
+                TextAnswer adopted = world.Send(TextWorld.Admin, ReadAs(world, TextWorld.Admin));
+                adopted.AssertDone();
+                Assert.Equal("current", adopted.Result["state"].AsString());
+                AssertAdopted(world, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+                Assert.Null(world.UnboundDraftRow(TextWorld.Caller));
+                Assert.Contains(world.Platform.AllCalls, call => call.StartsWith("rows.query by key range dn|", StringComparison.Ordinal));
+
+                // The other draft stays where it is, for its editor.
+                Assert.Equal(withDraftAtTheRecord, world.DraftRow(TextWorld.Other) != null);
             }
 
-            // Without that draft the same read binds and adopts the creator's.
-            TextWorld none = start(false);
-            TextAnswer adopted = none.Send(TextWorld.Admin, ReadAs(none, TextWorld.Admin));
-            adopted.AssertDone();
-            Assert.Equal("current", adopted.Result["state"].AsString());
-            AssertAdopted(none, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
-            Assert.Contains(none.Platform.AllCalls, call => call.StartsWith("rows.query by key range dn|", StringComparison.Ordinal));
+            // Possibility (c) stays the only door: a draft of the creator from long after
+            // the creation is not adopted, although the creator saved the record last.
+            TextWorld late = start(true);
+            late.SaveHost(TextWorld.Plain, TextWorld.Caller, late.Now.AddMinutes(-1));
+            late.UnboundDraftRow(TextWorld.Caller).Values[TextColumns.SavedOn] = late.Now.AddMinutes(-1);
+            string before = late.ServiceRows();
+            TextAnswer nothing = late.Send(TextWorld.Admin, ReadAs(late, TextWorld.Admin));
+            nothing.AssertDone();
+            Assert.Equal("none", nothing.Result["state"].AsString());
+            Assert.Equal(before, late.ServiceRows());
         }
 
         [Fact]
