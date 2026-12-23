@@ -509,7 +509,8 @@ these four requests.
 
 `tests/text/textFieldCourses.test.ts` plays whole courses against it, drawn by
 chance from fixed numbers: typing, formatting, saving, late reports, reading
-again, leaving, a second control, answers that come late or not at all. In the
+again, leaving, a second control, answers that come late or not at all, and in
+some of them a text that becomes too long and is shortened again. In the
 end the text of the user has to be there, their newest state has to be a draft
 or the version, or a hint has to say that it is not, no older state of theirs
 may have taken the place of a newer one, and nothing may hang. A course that
