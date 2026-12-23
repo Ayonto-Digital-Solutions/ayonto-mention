@@ -14,6 +14,7 @@ import { contractKind, doneAnswer, withResult } from "./contractFiles";
 export const USER = "11111111-1111-4111-8111-111111111111";
 export const OTHER_USER = "22222222-2222-4222-8222-222222222222";
 export const RECORD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+export const OTHER_RECORD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 export const START = "2026-12-22T19:30:00Z";
 
 /** The Markdown of the valid version in the scenarios, and the plain text that belongs to it. */
@@ -173,7 +174,8 @@ export async function afterDraftDelay(on: Bench): Promise<void> {
  * Every row the control created follows the contract: the six columns of a
  * request row with their values, and beyond them nothing but input columns of
  * its kind — every required one, and exactly one of those that exclude each
- * other.
+ * other. An input without a value is left out: over the Web API a null in a
+ * text column can arrive as an empty text, and that counts as a value.
  */
 export function expectRowsToFollowContract(api: FakeTextWebApi): void {
     for (const call of api.callsOf("createRecord")) {
@@ -186,6 +188,8 @@ export function expectRowsToFollowContract(api: FakeTextWebApi): void {
             kind,
             columns: [],
         });
+        const empty = Object.keys(row).filter((column) => row[column] === null || row[column] === undefined || row[column] === "");
+        expect({ kind, empty }).toEqual({ kind, empty: [] });
         for (const entry of inputs.filter((candidate) => candidate.need === "required")) {
             expect({ kind, column: entry.column, present: row[entry.column] !== undefined }).toEqual({
                 kind,

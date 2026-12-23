@@ -1,4 +1,5 @@
 import { applyOutsideChange } from "../../src/domain/outsideChanges";
+import { readMarkdown } from "../../src/domain/plainText";
 import { plainTextHash } from "../../src/domain/plainTextHash";
 import { AFTER_REREAD, COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { RereadKind, RereadRow } from "../../src/services/text/contract";
@@ -13,6 +14,7 @@ import {
     FIELD_OVERSIZE,
     FIELD_STALE,
     FIELD_WITHHELD,
+    OTHER_RECORD,
     OTHER_USER,
     RECORD,
     STORED_MARKDOWN,
@@ -150,6 +152,12 @@ const CASES: readonly Case[] = [
         row: "otherState",
         shows: "a newer version that does not belong to the text",
         reading: withResult(FIELD_STALE, { version: 6 }),
+    },
+    {
+        after: "draft.commit",
+        row: "otherState",
+        shows: "a version older than the one the draft is based on, and the draft of the session",
+        reading: versionRead(STORED_MARKDOWN, { version: 4, draftSequence: 2 }),
     },
     { after: "draft.commit", row: "otherState", shows: "a version that is withheld", reading: FIELD_WITHHELD },
     { after: "draft.commit", row: "otherState", shows: "no version at all", reading: FIELD_NONE },
@@ -344,6 +352,35 @@ describe("a newer version that is not the session's", () => {
         expect(field.controller.snapshot.markdown).toBe(FOREIGN);
     });
 
+    it("takes the place of the hint that an earlier change was not stored", async () => {
+        const on = bench();
+        answerAsUsual(on);
+        const field = await loadedField(on);
+        failOnce(on, "draft.save");
+        await changeAndWait(on, field, OWN);
+        expect(tableHints(field)).toEqual([expect.objectContaining({ kind: "notStored" })]);
+        on.api.answer("draft.save", rejected("VERSION_CONFLICT")).answer("field.read", versionRead(FOREIGN, { version: 6 }));
+
+        expect(await changeAndWait(on, field, "*Hallo* **Welt**")).toEqual(["draft.save", "field.read"]);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: FOREIGN });
+        expect(tableHints(field)).toEqual([{ kind: "otherVersion" }]);
+    });
+
+    it("brings the directory it was stored with: the next draft hands that one back", async () => {
+        const on = bench();
+        const directory = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", name: "Some One", type: "systemuser" }];
+        const { field } = await stageReread(on, COMMIT, {
+            first: "unanswered",
+            arrange: (page) => page.api.answer("field.read", versionRead(FOREIGN, { version: 6, directory })),
+        });
+        expect(last(on.api.sent("draft.save"))?.[COLUMN.data]).toBe(JSON.stringify({ directory: [] }));
+
+        await changeAndWait(on, field, "*Hallo* **Welt**");
+
+        expect(last(on.api.sent("draft.save"))?.[COLUMN.data]).toBe(JSON.stringify({ directory }));
+    });
+
     it("leaves the draft of the session where it is: it is not committed any more, and its number counts on", async () => {
         const on = bench();
         const { field } = await stageReread(on, COMMIT, {
@@ -405,6 +442,51 @@ describe("a newer version that is not the session's", () => {
         readable = true;
         await changeAndWait(on, field, "*Hallo* **Welt**");
         expect(last(on.api.sent("draft.save"))).toMatchObject({ [COLUMN.sequence]: 2, [COLUMN.version]: 6 });
+    });
+
+    it.each([
+        ["cannot be read back", "unreadable", "plainText"],
+        ["is too long", "too-long", "tooLong"],
+    ] as const)("still shows the text the user typed on when what becomes of it %s", async (_how, reason, state) => {
+        const on = bench();
+        answerAsUsual(on);
+        const typed = "**Hallo** *Welt* und weiter";
+        let failing = false;
+        const field = await loadedField(on, {}, {
+            core: {
+                readMarkdown,
+                applyOutsideChange: (markdown, plainText) =>
+                    failing
+                        ? { ...applyOutsideChange(markdown, plainText), projection: null, outcome: "replaced", reason }
+                        : applyOutsideChange(markdown, plainText),
+            },
+        });
+        await changeAndWait(on, field, OWN);
+        on.api.answer("draft.commit", rejected("VERSION_CONFLICT")).answer("field.read", versionRead(FOREIGN, { version: 6 }));
+        on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 100 }, 1, "draft.commit");
+        void field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+        await on.clock.settle();
+        // Typed on while the commit is under way; no draft has read it back yet.
+        field.controller.change({ markdown: typed });
+        failing = true;
+        await on.clock.advance(100);
+
+        expect(field.controller.snapshot).toMatchObject({ state, markdown: null, plainText: plainTextOf(typed) });
+        expect(last(field.snapshots)).toMatchObject({ state, plainText: plainTextOf(typed) });
+    });
+});
+
+describe("a column that turns out to be too long", () => {
+    const bench = useBench();
+
+    it("ends what the draft of the session was waiting for: no commit is outstanding any more", async () => {
+        const on = bench();
+        const { field } = await stageReread(on, COMMIT, {
+            first: "unanswered",
+            arrange: (page) => page.api.answer("field.read", FIELD_OVERSIZE),
+        });
+
+        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, commitPending: false });
     });
 });
 
@@ -556,6 +638,22 @@ describe("the one request that is sent once more", () => {
         await changeAndWait(on, field, "*Hallo* **Welt**");
         expect(last(on.api.sent("draft.save"))).toMatchObject({ [COLUMN.recordId]: RECORD, [COLUMN.sequence]: 3 });
         expect(Object.keys(last(on.api.sent("draft.save")) ?? {})).not.toContain(COLUMN.draftId);
+    });
+});
+
+describe("the number the next draft has", () => {
+    const bench = useBench();
+
+    it("counts on from the draft that was read, when another window of the user stored later ones", async () => {
+        const on = bench();
+        const { field } = await stageReread(on, COMMIT, {
+            first: rejected("DRAFT_NOT_FOUND"),
+            arrange: (page) => page.api.answer("field.read", versionRead(STORED_MARKDOWN, { version: 5, draftSequence: 9 })),
+        });
+
+        expect(await changeAndWait(on, field, "*Hallo* **Welt**")).toEqual(["draft.save"]);
+
+        expect(last(on.api.sent("draft.save"))).toMatchObject({ [COLUMN.sequence]: 10, [COLUMN.version]: 5 });
     });
 });
 
@@ -841,6 +939,68 @@ describe("a commit that took effect although nobody heard of it", () => {
         // The answers that were not asked for are not left over for the checks at the end.
         await changeAndWait(on, field, SECOND);
         expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.version]: 7 });
+    });
+
+    it.each([
+        ["the form shows another record without loading anew", (field: FieldUnderTest) => field.controller.opened(input({ recordId: OTHER_RECORD }))],
+        ["the form is loaded anew and the old version is read", (field: FieldUnderTest) => field.controller.load(input())],
+    ] as const)("is remembered only for its record in its form: not once %s", async (_when, again) => {
+        const on = bench();
+        const field = await fieldWithDraft(on);
+        await commitUnheardOf(on, field);
+        await again(field);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN });
+
+        const kinds = await formatOn(on, field, versionRead(FIRST, { version: 6, actorUserId: OTHER_USER }));
+
+        expect(kinds).toEqual(["draft.save", "draft.commit", "field.read"]);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: FIRST });
+        expect(tableHints(field)).toEqual([{ kind: "otherVersion" }]);
+        await changeAndWait(on, field, SECOND);
+    });
+
+    describe("when the text was changed after it, and the form saved that", () => {
+        const LONGER = "**Hallo** *Welt* und mehr";
+        const EVEN_LONGER = "**Hallo** *Welt* und noch mehr";
+        const SAVED_LONGER = { recordId: RECORD, columnText: plainTextOf(LONGER) };
+
+        /** The commit of the changed text is refused for the version nobody heard of. */
+        async function textChanged(on: Bench): Promise<FieldUnderTest> {
+            const field = await fieldWithDraft(on);
+            await commitUnheardOf(on, field);
+            expect(await changeAndWait(on, field, LONGER)).toEqual(["draft.save"]);
+            on.api.answer("draft.commit", rejected("VERSION_CONFLICT")).answer("field.read", FIRST_AS_VERSION);
+            return field;
+        }
+
+        it("the draft that is stored once more is committed too, though it does not match by itself", async () => {
+            const on = bench();
+            const field = await textChanged(on);
+            const mark = on.api.calls.length;
+
+            await field.controller.saved(SAVED_LONGER);
+            await on.clock.settle();
+
+            expect(kindsSince(on, mark)).toEqual(["draft.commit", "field.read", "draft.save", "draft.commit"]);
+            expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.sequence]: 3, [COLUMN.version]: 6 });
+            expect(field.controller.snapshot).toMatchObject({ markdown: LONGER, hints: [], commitPending: false });
+        });
+
+        it("what the user typed since is stored and waits for the form to save", async () => {
+            const on = bench();
+            const field = await textChanged(on);
+            on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 100 }, 1, "draft.commit");
+            const mark = on.api.calls.length;
+
+            void field.controller.saved(SAVED_LONGER);
+            await on.clock.settle();
+            field.controller.change({ markdown: EVEN_LONGER });
+            await on.clock.advance(100);
+
+            expect(kindsSince(on, mark)).toEqual(["draft.commit", "field.read", "draft.save"]);
+            expect(last(on.api.sent("draft.save"))).toMatchObject({ [COLUMN.version]: 6, [COLUMN.markdown]: EVEN_LONGER });
+            expect(field.controller.snapshot).toMatchObject({ markdown: EVEN_LONGER, hints: [], commitPending: true });
+        });
     });
 
     it("is not remembered any longer once a commit of the session went through", async () => {

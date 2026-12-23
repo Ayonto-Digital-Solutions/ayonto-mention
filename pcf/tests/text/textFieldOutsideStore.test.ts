@@ -601,7 +601,13 @@ describe("storing an outside change when the field is loaded", () => {
             const field = await loadedField(on, outside());
             await on.clock.advance(1000);
 
-            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: CARRIED, hints: [NOT_STORED_YET] });
+            // That was the one attempt: nothing is outstanding that a save of the form could commit.
+            expect(field.controller.snapshot).toMatchObject({
+                state: "formatted",
+                markdown: CARRIED,
+                hints: [NOT_STORED_YET],
+                commitPending: false,
+            });
             expect(toldAbout(field)).toEqual([]);
 
             // The first change of theirs.
@@ -721,6 +727,44 @@ describe("storing an outside change when the field is loaded", () => {
                 NOT_STORED_YET,
                 { kind: "notStored", reaction: "later", code: "LIMIT_DAILY_BYTES" },
             ]);
+        });
+
+        it("nor when it finds an earlier commit of the session that nobody heard of: the user's change goes out by itself", async () => {
+            const on = bench();
+            const first = "**Hallo** *Welt*";
+            const typed = "**Hallo** neue *Welt*";
+            answerAsUsual(on);
+            const field = await loadedField(on);
+            // The user formats, the commit takes effect unheard of, and they take the formatting back.
+            await changeAndWait(on, field, first);
+            failFor(on, "draft.commit");
+            failFor(on, "field.read");
+            await field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+            await on.clock.settle();
+            await changeAndWait(on, field, STORED_MARKDOWN);
+            // Read again twice: with nothing left to store, and then with a change from outside.
+            await field.controller.opened(input());
+            answerStale(on);
+            on.api
+                .answer("draft.commit", rejected("VERSION_CONFLICT"))
+                .answer(
+                    "field.read",
+                    withMarkdown(withResult(FIELD_CURRENT, { version: 6, storedHash: plainTextHash(STORED_TEXT) }), first)
+                )
+                .fault("createRecord", LATE, 1, "draft.commit");
+            const mark = on.api.calls.length;
+            void field.controller.opened(input(outside()));
+            await on.clock.advance(900);
+            field.controller.change({ markdown: typed });
+            await on.clock.advance(100);
+            // The commit was refused, and the version that was read is the session's own: nothing is sent at once.
+            expect(kindsSince(on, mark)).toEqual(["field.read", "draft.save", "draft.commit", "field.read"]);
+            await on.clock.advance(200);
+
+            expect(kindsSince(on, mark)).toEqual(["field.read", "draft.save", "draft.commit", "field.read", "draft.save", "draft.commit"]);
+            // One draft of the user's, not one more of the state it was read for.
+            expect(draftsOf(on).slice(-2).map(([, markdown]) => markdown)).toEqual([CARRIED, typed]);
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: typed });
         });
 
         it("does not commit it when the form is saved later: the next change of the user stores the field", async () => {

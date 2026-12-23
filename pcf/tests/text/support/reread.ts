@@ -199,17 +199,9 @@ export async function expectRow(staged: RereadStage, row: RereadRow, detail: Row
             }
             break;
         }
-        case "saveAgain": {
-            // The state of the session once more, as a draft of its own on top of the version that was read.
-            const again = on.api.sent("draft.save")[facts.sequence] ?? {};
-            expect(atOnce[2]).toBe("draft.save");
-            expect(atOnce.filter((kind) => kind === "draft.save")).toHaveLength(1);
-            expect(again).toMatchObject({ [COLUMN.markdown]: facts.markdown, [COLUMN.version]: readVersion });
-            expect(again[COLUMN.sequence]).toBeGreaterThan(facts.sequence);
-            // Whether it became the version is the usual rule's, and decides the base from here on.
-            based = null;
-            break;
-        }
+        case "saveAgain":
+            // It takes a chain of requests to come here, which no stage of this helper sets up.
+            throw new Error("the row that stores once more is checked with the chain that leads to it");
     }
 
     if (field.controller.snapshot.state !== "formatted") {
