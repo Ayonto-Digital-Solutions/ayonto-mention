@@ -25,7 +25,7 @@ const CONTROL = path.join(__dirname, "..", "MentionControl");
 const manifest = fs.readFileSync(path.join(CONTROL, "ControlManifest.Input.xml"), "utf8");
 
 /** The version this component ships under, everywhere it is declared. */
-const CONTROL_VERSION = "1.2.0";
+const CONTROL_VERSION = "2.0.0";
 
 /** Where that version is written down. Every one of them, or the release lies. */
 const VERSION_DECLARATIONS = {
@@ -216,25 +216,19 @@ describe("what the control does with those settings", () => {
         expect(offenders).toEqual([]);
     });
 
-    it("still writes only the bound text and its companion metadata", () => {
+    it("writes only the bound text", () => {
         // The bound outputs are the commit boundary. Adding a configuration
-        // surface must not add a third thing that travels with the save.
+        // surface must not add a second thing that travels with the save.
+        // The companion column of 1.x is still declared, because a property
+        // cannot be taken out of an imported component. That the control gives
+        // no value for it is held where the control is run, in
+        // `MentionControl.test.ts`.
         const bound = properties
-            .filter((attributes) => attributes.usage === "bound")
+            .filter((attributes) => attributes.usage === "bound" && attributes.hidden !== "true")
             .map((attributes) => attributes.name);
 
-        expect(bound.sort()).toEqual(["field", "mentionMetadata"]);
-    });
-
-    it("leaves the companion metadata column exactly as it was", () => {
-        const declared = declarationOf("mentionMetadata");
-
-        expect({
-            usage: declared.usage,
-            ofType: declared["of-type"],
-            required: declared.required,
-            default: declared["default-value"] ?? null,
-        }).toEqual({ usage: "bound", ofType: "Multiple", required: "true", default: null });
+        expect(bound).toEqual(["field"]);
+        expect(properties.filter((attributes) => attributes.hidden === "true").map((attributes) => attributes.name)).toEqual(["mentionMetadata"]);
     });
 
     it("declares no output property that could carry them off the form", () => {
@@ -270,7 +264,7 @@ describe("the strings a maker reads while configuring them", () => {
 });
 
 describe("the version this adds up to", () => {
-    it("is a minor version, because this only adds optional properties", () => {
+    it("is a major version, because the companion column is no longer written", () => {
         const declared = /<control\b[^>]*?\bversion="([^"]*)"/.exec(manifest)?.[1];
         expect(declared).toBe(CONTROL_VERSION);
     });

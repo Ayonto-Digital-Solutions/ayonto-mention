@@ -2,8 +2,8 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { Simulate, act } from "react-dom/test-utils";
 
-import { AyontoMentionControl } from "../MentionControl/index";
-import type { IInputs } from "../MentionControl/generated/ManifestTypes";
+import { MentionField1x as AyontoMentionControl } from "./support/mentionField1x";
+import type { IInputs } from "./support/mentionField1x";
 import type { MentionEditorProps } from "../src/components/MentionEditor";
 import type { MentionOccurrence } from "../src/domain/mentionLifecycle";
 import { MENTION_SEARCH_DEBOUNCE_MS } from "../src/hooks/useMentionSearch";
@@ -707,8 +707,6 @@ describe("the shipped resources", () => {
             "RecordId_Desc_Key",
             "RecordTable_Display_Key",
             "RecordTable_Desc_Key",
-            "MentionMetadata_Display_Key",
-            "MentionMetadata_Desc_Key",
         ]) {
             expect(english.has(key)).toBe(true);
             expect(german.has(key)).toBe(true);

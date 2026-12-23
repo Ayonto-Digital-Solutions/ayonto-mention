@@ -4,16 +4,21 @@
 
        The productive legacy control already occupies Ayonto.MentionControl in
        the environments this one has to live in, and the two are not versions of
-       each other: this component requires recordId, recordTable and
-       mentionMetadata, which the legacy contract does not have. An imported code
-       component may gain optional properties in a later version but not required
-       ones — the documented remedy is a component with a new name, reconfigured
-       where it is used. So this keeps the Ayonto namespace and takes a name of
-       its own, and the two can sit on the same form.
-       https://learn.microsoft.com/power-apps/developer/component-framework/faq -->
-  <control namespace="Ayonto" constructor="AyontoMentionControl" version="1.2.0" display-name-key="MentionControl_Display_Key" description-key="MentionControl_Desc_Key" control-type="virtual" >
-    <!-- This control calls no third-party service. Mentions are looked up through
-         the Dataverse Web API of the environment the control already runs in. -->
+       each other: this component requires recordId and recordTable, which the
+       legacy contract does not have. An imported code component may gain
+       optional properties in a later version but not required ones — the
+       documented remedy is a component with a new name, reconfigured where it
+       is used. So this keeps the Ayonto namespace and takes a name of its own,
+       and the two can sit on the same form.
+       https://learn.microsoft.com/power-apps/developer/component-framework/faq
+
+       For the same reason nothing is ever taken away here: a property that was
+       in a version somebody imported stays, by its name, its type and its
+       usage. What is no longer used becomes optional and hidden. -->
+  <control namespace="Ayonto" constructor="AyontoMentionControl" version="2.0.0" display-name-key="MentionControl_Display_Key" description-key="MentionControl_Desc_Key" control-type="virtual" >
+    <!-- This control calls no third-party service. It loads nothing from
+         anywhere: an image in the text is not fetched, and a link is opened
+         only when the person using the field asks for it. -->
     <external-service-usage enabled="false">
     </external-service-usage>
 
@@ -35,14 +40,14 @@
     <property name="recordId" display-name-key="RecordId_Display_Key" description-key="RecordId_Desc_Key" of-type="SingleLine.Text" usage="input" required="true" />
     <property name="recordTable" display-name-key="RecordTable_Display_Key" description-key="RecordTable_Desc_Key" of-type="SingleLine.Text" usage="input" required="true" />
 
-    <!-- The companion column that carries the mentions of the current editing
-         session out with the record. It is written together with the text, in the
-         same save, and a server-side step turns it into notifications once the
-         record is actually committed. One companion column per mention-enabled
-         text column: two editors on one form would otherwise overwrite each
-         other's value, because a column has exactly one value and each control
-         writes its own. Configure it hidden; it is not for people to read. -->
-    <property name="mentionMetadata" display-name-key="MentionMetadata_Display_Key" description-key="MentionMetadata_Desc_Key" of-type="Multiple" usage="bound" required="true" />
+    <!-- The companion column of 1.x, which carried the mentions out with the
+         record. No longer used: the editor writes nothing but the text column
+         into a customer's table, so the control neither reads this property nor
+         reports a value for it. It stays because a property cannot be removed
+         from a component that has been imported, and forms configured with 1.x
+         name a column for it. Optional, so that a new form does not have to,
+         and hidden, so that nobody is asked. -->
+    <property name="mentionMetadata" display-name-key="MentionMetadata_Display_Key" description-key="MentionMetadata_Desc_Key" of-type="Multiple" usage="bound" required="false" hidden="true" />
 
     <!-- How tall the editor is at its smallest, in rows of text.
 
@@ -71,8 +76,8 @@
          https://learn.microsoft.com/power-apps/developer/component-framework/manifest-schema-reference/property
 
          What these are NOT is delivery authority. The control reads none of
-         them, copies none of them into the companion metadata or the bound
-         text, and sends nothing anywhere. They are here so the maker has one
+         them, copies none of them into the bound text, and sends nothing
+         anywhere. They are here so the maker has one
          configuration surface and so Dataverse persists that configuration in
          the published form metadata, which is what the server reads and
          validates — per record table and source field, failing closed when two
@@ -112,8 +117,8 @@
       <resx path="strings/MentionControl.1031.resx" version="1.0.0" />
     </resources>
 
-    <!-- The user lookup reads the systemuser table through the supported
-         context.webAPI surface. No other framework feature is used. -->
+    <!-- The Dataverse Web API is the only framework feature this component
+         declares. The editor itself makes no call through it. -->
     <feature-usage>
       <uses-feature name="WebAPI" required="true" />
     </feature-usage>

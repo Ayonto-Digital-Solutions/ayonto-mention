@@ -121,7 +121,7 @@
     <value>Ayonto Mention</value>
   </data>
   <data name="MentionControl_Desc_Key" xml:space="preserve">
-    <value>Mention Dataverse users with @ in a text column.</value>
+    <value>Text editor with formatting for a text column. The column holds the text without its formatting.</value>
   </data>
   <data name="Field_Display_Key" xml:space="preserve">
     <value>Text column</value>
@@ -145,7 +145,7 @@
     <value>Mention metadata column</value>
   </data>
   <data name="MentionMetadata_Desc_Key" xml:space="preserve">
-    <value>Hidden multiple-lines-of-text column that carries the mentions of this text column. Use one metadata column per mention-enabled text column.</value>
+    <value>No longer used, leave empty. Since version 2.0 the control neither reads nor writes this column.</value>
   </data>
   <data name="MinRows_Display_Key" xml:space="preserve">
     <value>Minimum height in rows</value>
@@ -226,7 +226,7 @@
     <value>Text of the link back to the record, used in in-app notifications created from mentions in this field.</value>
   </data>
   <data name="Editor_Placeholder" xml:space="preserve">
-    <value>Type @ to mention someone</value>
+    <value>Enter text</value>
   </data>
   <data name="Editor_NoResults" xml:space="preserve">
     <value>No people found</value>
@@ -253,12 +253,90 @@
     <value>{0} characters left</value>
   </data>
   <data name="Editor_OfflineNotice" xml:space="preserve">
-    <value>No connection. Mentioning is unavailable while offline.</value>
+    <value>No connection. You can keep editing the text.</value>
   </data>
   <data name="Editor_OpenMentionedUser" xml:space="preserve">
     <value>Open {0}</value>
   </data>
   <data name="Editor_MaskedValue" xml:space="preserve">
     <value>* * * * *</value>
+  </data>
+  <data name="Editor_Modes" xml:space="preserve">
+    <value>View</value>
+  </data>
+  <data name="Editor_ModeEdit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Editor_ModeSource" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="Editor_ModeRead" xml:space="preserve">
+    <value>Read</value>
+  </data>
+  <data name="Editor_PlainTooLong" xml:space="preserve">
+    <value>This text is too long to be formatted (limit: {0} characters). It is edited as plain text.</value>
+  </data>
+  <data name="Editor_PlainUnreadable" xml:space="preserve">
+    <value>This text is nested too deeply to be formatted. It is edited as plain text.</value>
+  </data>
+  <data name="Editor_PlainLimit" xml:space="preserve">
+    <value>This text could not be prepared for formatting. It is edited as plain text.</value>
+  </data>
+  <data name="Editor_PlainError" xml:space="preserve">
+    <value>This text could not be read. It is edited as plain text.</value>
+  </data>
+  <data name="Editor_DroppedTooLong" xml:space="preserve">
+    <value>The formatting was dropped because of the length (limit: {0} characters). The text is edited as plain text; undo brings the formatting back.</value>
+  </data>
+  <data name="Editor_DroppedFormatting" xml:space="preserve">
+    <value>The formatting could not be kept. The text is edited as plain text; undo brings the formatting back.</value>
+  </data>
+  <data name="Editor_NearLimit" xml:space="preserve">
+    <value>This text is close to the limit of {0} characters. Beyond it, it is edited without formatting.</value>
+  </data>
+  <data name="Editor_ColumnFull" xml:space="preserve">
+    <value>This field has no room for more text.</value>
+  </data>
+  <data name="Editor_PasteTooLarge" xml:space="preserve">
+    <value>The copied content is too large to keep its formatting. It was pasted as plain text.</value>
+  </data>
+  <data name="Editor_PasteOverLimit" xml:space="preserve">
+    <value>With its formatting the text would be too long. It was pasted as plain text.</value>
+  </data>
+  <data name="Editor_PasteFailed" xml:space="preserve">
+    <value>The copied content could not be converted. Only its plain text was pasted, if it has any.</value>
+  </data>
+  <data name="Editor_KeyboardHint" xml:space="preserve">
+    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the caret or ticks the task on its line.</value>
+  </data>
+  <data name="Editor_Image" xml:space="preserve">
+    <value>Image: {0}</value>
+  </data>
+  <data name="Editor_ImageNoText" xml:space="preserve">
+    <value>Image</value>
+  </data>
+  <data name="Editor_LinkBlocked" xml:space="preserve">
+    <value>This link is not opened.</value>
+  </data>
+  <data name="Editor_OpenLinkHint" xml:space="preserve">
+    <value>Ctrl+click (Mac: Cmd+click) opens the link</value>
+  </data>
+  <data name="Editor_Task" xml:space="preserve">
+    <value>Task done</value>
+  </data>
+  <data name="Editor_HintNote" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="Editor_HintTip" xml:space="preserve">
+    <value>Tip</value>
+  </data>
+  <data name="Editor_HintImportant" xml:space="preserve">
+    <value>Important</value>
+  </data>
+  <data name="Editor_HintWarning" xml:space="preserve">
+    <value>Warning</value>
+  </data>
+  <data name="Editor_HintCaution" xml:space="preserve">
+    <value>Caution</value>
   </data>
 </root>
