@@ -24,7 +24,8 @@
  *   hint block          "Hinweis: " and its text, further lines behind "│ "
  *   code                unchanged, a block indented by four spaces
  *   table               cells separated by tabs
- *   link                "text (address)"
+ *   link                "text (address)", and the text alone when it is the
+ *                       address, with or without "https://" and the like
  *   image               "[Bild: alternative text]"
  *   footnote            "[1]" in the text and a list at the end
  *   "<" and ">"         become "‹" and "›" everywhere, because the PDF export
@@ -456,7 +457,17 @@ class Plan {
         return true;
     }
 
+    /**
+     * Notes that a piece of Markdown is replaced.
+     *
+     * One that ends in front of its start is an error in the rules, and thrown
+     * as one: it would take a wrong stretch of text out of the column, or be
+     * dropped in silence.
+     */
     public replace(from: number, to: number, text: string, spelling = false): void {
+        if (from > to) {
+            throw new Error(`A replacement runs backwards, from ${from} to ${to}.`);
+        }
         if (from < to || text !== "") {
             this.replacements.push({ from, to, text, spelling });
         }
@@ -554,6 +565,25 @@ function visitBetween(plan: Plan, node: SyntaxNode, from: number, to: number, li
     }
 }
 
+/** What an address may start with that the text of its link leaves out. */
+const LEFT_OUT_STARTS: readonly string[] = ["", "mailto:", "http://", "https://"];
+
+/**
+ * True when the text of a link is its address: the same characters, or the
+ * address without the "mailto:", "http://" or "https://" it starts with,
+ * without one "/" at its end, or without both.
+ *
+ * Word and Outlook write links like that. Nothing else counts as the same, not
+ * even another case, and only the address may have more than the text: a text
+ * that says "http://" does not name an address with "https://".
+ */
+function isAddressAsText(content: string, target: string): boolean {
+    if (content.trim() === "") {
+        return false;
+    }
+    return LEFT_OUT_STARTS.some((start) => target === start + content || target === `${start}${content}/`);
+}
+
 function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
     const marks = node.getChildren("LinkMark");
     const open = marks[0];
@@ -564,38 +594,44 @@ function visitLink(plan: Plan, node: SyntaxNode, listDepth: number): void {
     }
 
     const content = plan.source.slice(open.to, close.from);
-    const url = node.getChild("URL");
+    // The destination stands behind the text. The parser makes a node of the
+    // same name for an address inside the text, and that one is text:
+    // "[www.example.org](https://example.com/)" points to example.com.
+    const url = node.getChildren("URL").find((child) => child.from >= close.to) ?? null;
     const inline = marks.length > 2;
+    const address = inline && url !== null ? addressRange(plan, url) : null;
 
-    if (inline && url !== null) {
-        const address = addressRange(plan, url);
-        const target = plan.source.slice(address.from, address.to);
-        plan.verbatim.push(address);
-        plan.hide(open);
-        if (content.trim() === "") {
-            // No text of its own: the address is the text.
-            plan.replace(close.from, address.from, "");
-            plan.replace(address.to, node.to, "");
-        } else if (content === target) {
-            plan.replace(close.from, node.to, "");
-        } else {
-            plan.replace(close.from, address.from, " (");
-            plan.replace(address.to, node.to, ")");
-        }
-    } else if (inline) {
-        plan.hide(open);
-        plan.replace(close.from, node.to, "");
+    // Where the link points to: "" for nowhere. Markdown reads any bracketed
+    // words as a link by reference; it is one only where the document defines
+    // the label, and plain text otherwise.
+    const target = inline
+        ? plan.source.slice(address?.from ?? 0, address?.to ?? 0)
+        : referencedTarget(plan, node, content);
+    if (target === null) {
+        visitChildren(plan, node, listDepth);
+        return;
+    }
+    // The one place that decides whether the address stands behind the text.
+    const once = isAddressAsText(content, target);
+    const behind = target === "" || once ? "" : ` (${target})`;
+    if (!inline && !plan.spendOnReference(behind.length)) {
+        visitChildren(plan, node, listDepth);
+        return;
+    }
+
+    plan.hide(open);
+    if (once) {
+        plan.verbatim.push({ from: open.to, to: close.from });
+    }
+    if (address === null || behind === "") {
+        plan.replace(close.from, node.to, behind);
     } else {
-        // A reference. Markdown reads any bracketed words as one; it is a link
-        // only where the document defines the label, and plain text otherwise.
-        const target = referencedTarget(plan, node, content);
-        const address = target === null || content === target ? "" : ` (${target})`;
-        if (target === null || !plan.spendOnReference(address.length)) {
-            visitChildren(plan, node, listDepth);
-            return;
-        }
-        plan.hide(open);
-        plan.replace(close.from, node.to, address);
+        // Copied from where it stands, so that a change to it finds its place.
+        // A link without a text of its own shows its address as the text.
+        const alone = content.trim() === "";
+        plan.verbatim.push(address);
+        plan.replace(close.from, address.from, alone ? "" : " (");
+        plan.replace(address.to, node.to, alone ? "" : ")");
     }
     visitBetween(plan, node, open.to, close.from, listDepth);
 }
