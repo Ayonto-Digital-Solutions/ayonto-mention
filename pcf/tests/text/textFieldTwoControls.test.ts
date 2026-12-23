@@ -63,7 +63,7 @@ describe("two controls on the same field", () => {
         expect(draftRequests(on, 0)).toEqual([["draft.save", 1, 1, SECOND]]);
     });
 
-    it("sends the newest draft again in a control that stays open, over an older one that was faster", async () => {
+    it("sends the newest draft again over an older one that was faster, and says nothing in the control it overtook", async () => {
         const on = bench();
         const { fields, one, two } = await twoFields(on);
 
@@ -76,6 +76,7 @@ describe("two controls on the same field", () => {
         await on.clock.advance(1000);
 
         expect(fields.draftOf(FIELD)?.markdown).toBe(SECOND);
+        expect(one.controller.snapshot.hints).toEqual([]);
         expect(two.controller.snapshot.hints).toEqual([]);
     });
 
@@ -115,6 +116,8 @@ describe("two controls on the same field", () => {
 
         expect(draftRequests(on, 0)).toEqual([["draft.save", 1, 1, SECOND]]);
         expect(fields.draftOf(FIELD)?.markdown).toBe(SECOND);
+        // The other control has the newer state, and says what there is to say.
+        expect(one.controller.snapshot.hints).toEqual([]);
     });
 
     it("sends the newest change also when it was made in a reading that the next one overtook", async () => {
