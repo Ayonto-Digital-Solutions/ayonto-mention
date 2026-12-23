@@ -57,6 +57,9 @@ promises the editor need not wait for.
 The editor reports what happens as it happens. `saved` and `opened` may follow
 each other at once: the commit is sent before the field is read again. When
 `opened` is called again while it waits, the last call is the one that reads.
+What the user changes while it waits is newer than the text `opened` was called
+with: then their text is the one the field is read for. That is the usual course
+of saving and typing on.
 When it is called again while the field is being read, the reading that is
 overtaken passes on what it was to take over, and what the user typed meanwhile.
 A change that is held back for a later time (reaction `later`) is not sent by

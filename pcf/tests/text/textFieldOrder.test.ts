@@ -6,19 +6,21 @@ import { doneAnswer, withResult } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
     FIELD_STALE,
+    OTHER_RECORD,
     RECORD,
     STORED_MARKDOWN,
     STORED_TEXT,
     USER,
     answerAsUsual,
     draftSaved,
+    exception,
     input,
     loadedField,
     makeField,
     rejected,
     useBench,
 } from "./support/harness";
-import type { Bench } from "./support/harness";
+import type { Bench, FieldUnderTest } from "./support/harness";
 import { EDITED, EDITED_TEXT, changeAndWait, kindsSince } from "./support/stage";
 
 const LATE: FakeFault = { takesEffect: true, answer: "late", delayMilliseconds: 1000 };
@@ -105,6 +107,7 @@ describe("the order of what the editor reports", () => {
             ]);
             expect(on.api.sent("draft.commit")).toMatchObject([{ [COLUMN.sequence]: 1, [COLUMN.version]: 5 }]);
             expect(on.api.sent("draft.save")[1]).toMatchObject({ [COLUMN.version]: 6 });
+            expect(field.controller.snapshot).toMatchObject({ markdown: "*später*", plainText: "später" });
         });
 
         it("stores a change as well that had not waited its moment when everything else was through", async () => {
@@ -125,6 +128,85 @@ describe("the order of what the editor reports", () => {
                 [1, EDITED],
                 [2, "*später*"],
             ]);
+        });
+
+        describe("while the user types on", () => {
+            const OLDER = { columnText: EDITED_TEXT };
+            const NEWER = "**Hallo** neueste *Welt*";
+            const NEWER_TEXT = "Hallo neueste Welt";
+
+            /** The form saved, and asked for a reading at once. The save is not through yet. */
+            async function savedAndOpened(on: Bench): Promise<{ field: FieldUnderTest; opened: Promise<void> }> {
+                const field = await loadedField(on);
+                on.api.fault("createRecord", LATE, 1, "draft.commit");
+                on.api.answer("field.read", withResult(FIELD_EDITED, { draftSequence: 2 }));
+                field.controller.change({ markdown: EDITED });
+                void field.controller.saved(SAVED);
+                const opened = field.controller.opened(input(OLDER));
+                await on.clock.settle();
+                return { field, opened };
+            }
+
+            it("shows what they made of it, and not the text the form held before", async () => {
+                const on = bench();
+                const { field, opened } = await savedAndOpened(on);
+                field.controller.change({ markdown: NEWER });
+                await on.clock.advance(1000);
+                await opened;
+
+                expect(field.controller.snapshot).toMatchObject({ markdown: NEWER, plainText: NEWER_TEXT, hints: [] });
+                for (const snapshot of field.snapshots.slice(-3)) {
+                    expect(snapshot.plainText).toBe(NEWER_TEXT);
+                }
+                await on.clock.advance(300);
+                expect(on.api.sent("draft.save").at(-1)).toMatchObject({ [COLUMN.markdown]: NEWER });
+            });
+
+            it("shows the text of the form again when that asks once more after it", async () => {
+                const on = bench();
+                const { field, opened } = await savedAndOpened(on);
+                field.controller.change({ markdown: NEWER });
+                void field.controller.opened(input({ columnText: `${NEWER_TEXT} heute` }));
+                await on.clock.advance(1000);
+                await opened;
+
+                expect(field.controller.snapshot).toMatchObject({ plainText: `${NEWER_TEXT} heute` });
+                expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange", outcome: "carried" }]);
+            });
+
+            it("shows the text of the form when it is another record that is read", async () => {
+                const on = bench();
+                const { field, opened } = await savedAndOpened(on);
+                void field.controller.opened(input({ recordId: OTHER_RECORD, columnText: STORED_TEXT }));
+                // It is still the first record they type in.
+                field.controller.change({ markdown: NEWER });
+                await on.clock.advance(1000);
+                await opened;
+
+                expect(field.controller.snapshot).toMatchObject({ plainText: STORED_TEXT });
+                expect(on.api.sent("draft.save").at(-1)).toMatchObject({ [COLUMN.recordId]: RECORD, [COLUMN.markdown]: NEWER });
+            });
+
+            it("shows what they typed into a field that had no formatting, as a change of theirs", async () => {
+                const on = bench();
+                const other = await loadedField(on);
+                on.api.answer("field.read", exception("LIMIT_REQUESTS"));
+                const field = await loadedField(on);
+                expect(field.controller.snapshot).toMatchObject({ state: "plainText", markdown: null });
+                // Another control of the same field is not through yet: what this one is told has to wait.
+                on.api.fault("createRecord", LATE, 1, "draft.save");
+                await changeAndWait(on, other, EDITED);
+                void field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+                const opened = field.controller.opened(input());
+                field.controller.change({ plainText: EDITED_TEXT });
+                await on.clock.advance(1000);
+                await opened;
+
+                expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: EDITED, plainText: EDITED_TEXT });
+                expect(field.controller.snapshot.hints).not.toContainEqual(expect.objectContaining({ kind: "outsideChange" }));
+                await on.clock.advance(300);
+                expect(on.api.sent("draft.save").at(-1)).toMatchObject({ [COLUMN.markdown]: EDITED });
+            });
         });
 
         it("commits a draft that was stored before, and reads after it", async () => {

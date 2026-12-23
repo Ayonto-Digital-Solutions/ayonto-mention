@@ -428,8 +428,11 @@ export class TextFieldController {
      * begins with none and waits for none of the old one's.
      */
     private work = { last: Promise.resolve(), saving: 0 };
-    /** The field `opened` was last called for while such tasks were under way, and the wait for them. */
-    private reopen: TextFieldInput | null = null;
+    /**
+     * The field `opened` was last called for while such tasks were under way,
+     * whether the user changed the field since, and the wait for the tasks.
+     */
+    private reopen: { readonly input: TextFieldInput; changedSince: boolean } | null = null;
     private reopening: Promise<void> | null = null;
     /** For how many fields that were left something waits for its turn. */
     private leftFields = 0;
@@ -478,14 +481,15 @@ export class TextFieldController {
      * What the user did before is finished first: a change that is waiting is
      * stored, and what `saved` began is carried out. So `saved` and `opened`
      * can follow each other without a wait in between. When it is called
-     * again meanwhile, the last call is the one that reads.
+     * again meanwhile, the last call is the one that reads. What the user
+     * changes while it waits is newer than the text it was called with.
      */
     opened(input: TextFieldInput): Promise<void> {
         this.storeWaitingChange();
         if (this.reopening === null && this.work.saving === 0) {
             return this.begin(input, false);
         }
-        this.reopen = input;
+        this.reopen = { input, changedSince: false };
         this.reopening ??= this.reopenOnceStored(this.work);
         return this.reopening;
     }
@@ -522,7 +526,7 @@ export class TextFieldController {
         this.reopen = null;
         this.reopening = null;
         if (next !== null) {
-            await this.begin(next, false);
+            await this.begin(next.input, false, next.changedSince);
         }
     }
 
@@ -547,6 +551,9 @@ export class TextFieldController {
             }
         } catch {
             this.showError();
+        }
+        if (this.reopen !== null) {
+            this.reopen.changedSince = true;
         }
         const heldBack = session.heldBack;
         if (session.touched && heldBack !== null) {
@@ -638,10 +645,14 @@ export class TextFieldController {
 
     // --- loading ---------------------------------------------------------------
 
-    /** Starts a reading. Whatever fails on the way ends in plain text, not in an error for the editor. */
-    private begin(input: TextFieldInput, formLoad: boolean): Promise<void> {
+    /**
+     * Starts a reading. Whatever fails on the way ends in plain text, not in an error for the editor.
+     *
+     * @param changedSince The user changed the field after the text of `input` was named.
+     */
+    private begin(input: TextFieldInput, formLoad: boolean, changedSince = false): Promise<void> {
         try {
-            return this.start(input, formLoad);
+            return this.start(input, formLoad, changedSince);
         } catch {
             const given: unknown = (input as { readonly columnText?: unknown } | null)?.columnText;
             this.epoch += 1;
@@ -657,7 +668,7 @@ export class TextFieldController {
         }
     }
 
-    private start(input: TextFieldInput, formLoad: boolean): Promise<void> {
+    private start(input: TextFieldInput, formLoad: boolean, changedSince: boolean): Promise<void> {
         if (this.disposed) {
             return Promise.resolve();
         }
@@ -686,11 +697,14 @@ export class TextFieldController {
             (isNew || (before.touched && (before.unstored || this.hasOpenDraft(before))))
                 ? before
                 : null;
-        // What the user typed before that reading was through, where it is what the form holds now.
+        // What the user made of the text since is newer than what the form held when it asked for the reading.
+        const columnText = same !== null && changedSince ? this.textOf(same) : (input.columnText ?? "");
+        // What the user typed before that reading was through, where it is what the form holds now, and what
+        // they typed since into a field that has no formatting: a change of theirs, not one from outside.
         const typed =
             same !== null &&
-            same.changedWhileLoading &&
-            canonicalPlainText(same.columnText) === canonicalPlainText(input.columnText ?? "");
+            ((changedSince && same.markdown === null) ||
+                (same.changedWhileLoading && canonicalPlainText(same.columnText) === canonicalPlainText(columnText)));
         const session: Session = {
             column,
             before,
@@ -699,7 +713,7 @@ export class TextFieldController {
             readOnly: input.readOnly === true,
             settingsKnown: kept?.settingsKnown ?? false,
             markdown: null,
-            columnText: input.columnText ?? "",
+            columnText,
             baseVersion: 0,
             sequence: unsaved?.sequence ?? 0,
             directory: [],
@@ -2142,6 +2156,15 @@ export class TextFieldController {
             this.reconcile(session, reading.markdown, false, rewrite);
         } else {
             this.takeTextOver(session, reading.markdown, rewrite);
+        }
+    }
+
+    /** The text of the user as it stands: that of the Markdown, or what they typed where there is none that can be read. */
+    private textOf(session: Session): string {
+        try {
+            return this.plainTextOfSession(session) ?? session.columnText;
+        } catch {
+            return session.columnText;
         }
     }
 
