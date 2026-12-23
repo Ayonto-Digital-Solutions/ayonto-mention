@@ -9,12 +9,29 @@ import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordCo
 import type { MentionRecordContext } from "../src/domain/recordContext";
 import type { EditorChange } from "../src/editor/content";
 import type { MarkdownFieldStrings } from "../src/editor/strings";
-import type { TextFieldInput } from "../src/textfield";
 import { FieldConnection } from "./fieldConnection";
 import type { ConnectionOptions } from "./fieldConnection";
+import { SaveWatch } from "./saveWatch";
+import type { HostColumn, SaveQuestion } from "./saveWatch";
 
 /** Accessible name used when the host supplies no column label. */
 const FALLBACK_LABEL = "Ayonto Mention";
+
+/** What the form says a field belongs to. A record that was never saved has no id. */
+interface FieldTarget extends Omit<HostColumn, "recordId"> {
+    readonly recordId: string | null;
+}
+
+/** Null where the form does not say enough for the field to be found in the tool table. */
+function targetOf({ field, recordId, recordTable }: IInputs): FieldTarget | null {
+    const id = normalizeDataverseId(recordId.raw ?? "");
+    const table = (recordTable.raw ?? "").trim().toLowerCase();
+    const column = (field.attributes?.LogicalName ?? "").trim().toLowerCase();
+    if (table === "" || column === "" || (id !== "" && !isDataverseId(id))) {
+        return null;
+    }
+    return { recordTable: table, recordId: id === "" ? null : id, sourceField: column };
+}
 
 /**
  * What one `updateView` turned out to be, from the control's point of view.
@@ -114,8 +131,16 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * the user may not see.
      */
     private due: "load" | "opened" | null = "load";
-    /** Whether the form let the user edit the field when it was last drawn. */
+    /** What the form said last: what the field belongs to, and whether the user may edit and read it. */
+    private target: FieldTarget | null = null;
     private readOnly = false;
+    private masked = false;
+    /** Finds out when the form was saved. */
+    private saves: SaveWatch;
+    /** True while the connection holds the field of a record that has no id yet. */
+    private isNew = false;
+    /** The id a new record was saved under, until the connection was told. */
+    private savedAs: string | null = null;
     /**
      * The localized strings the editor shows. Resource lookups do not change
      * over the life of a control instance, so they are read once.
@@ -136,7 +161,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         this.accept(context.parameters.field.raw ?? "");
         // Not every host has every part of the context.
         const { webAPI, userSettings }: Partial<ComponentFramework.Context<IInputs>> = context;
-        this.connection = new FieldConnection({ api: webAPI, userId: userSettings?.userId ?? null, ...this.runsOn });
+        const options: ConnectionOptions = { api: webAPI, userId: userSettings?.userId ?? null, ...this.runsOn };
+        this.connection = new FieldConnection(options);
+        this.saves = new SaveWatch(options);
     }
 
     /**
@@ -144,32 +171,88 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      *
      * Which record it is only shows once the control is drawn, so the first
      * loading is asked for by the first `updateView` and not by `init`. A new
-     * record has no id yet, and is loaded without one.
+     * record has no id yet, and is loaded without one. Once it has one it was
+     * saved, and that comes first: only then the field is the record's.
      */
-    private openField(context: ComponentFramework.Context<IInputs>): void {
-        const { field, recordId, recordTable } = context.parameters;
-        const id = normalizeDataverseId(recordId.raw ?? "");
-        const table = (recordTable.raw ?? "").trim();
-        const column = (field.attributes?.LogicalName ?? "").trim();
-        if (table === "" || column === "" || (id !== "" && !isDataverseId(id))) {
+    private openField(): void {
+        const { target } = this;
+        if (this.masked || this.savedAs !== null) {
+            return;
+        }
+        if (this.isNew && this.due !== "load" && target !== null && target.recordId !== null) {
+            this.isNew = false;
+            this.due = "opened";
+            if (this.connection.isInUse) {
+                this.takeFirstSave({ ...target, recordId: target.recordId });
+                return;
+            }
+        }
+        if (this.due === null) {
+            return;
+        }
+        if (target === null) {
             // It stays due: a host may say the rest later.
             this.due = "load";
             this.connection.openWithoutTarget(this.current);
             return;
         }
-        const input: TextFieldInput = {
-            recordTable: table,
-            recordId: id === "" ? null : id,
-            sourceField: column,
-            columnText: this.current,
-            readOnly: this.readOnly,
-        };
+        const input = { ...target, columnText: this.current, readOnly: this.readOnly };
         if (this.due === "load") {
             this.connection.load(input);
-        } else if (this.due === "opened") {
+        } else {
             this.connection.opened(input);
         }
         this.due = null;
+        this.isNew = target.recordId === null;
+    }
+
+    /** A new record was saved: the connection is told with what, and the field is read as the record's after that. */
+    private takeFirstSave(column: HostColumn): void {
+        this.savedAs = column.recordId;
+        this.saves.readFirstSave(column, (columnText) => {
+            this.tellFirstSave(columnText);
+            this.openField();
+        });
+    }
+
+    private tellFirstSave(columnText: string | null): void {
+        const recordId = this.savedAs;
+        this.savedAs = null;
+        if (recordId !== null) {
+            this.connection.saved({ recordId, columnText });
+        }
+    }
+
+    /**
+     * The record is left, or the control is. A first save that was not told yet
+     * is told now, without the text: the formatting would stay with a record
+     * that does not exist.
+     */
+    private leaveRecord(): void {
+        this.tellFirstSave(null);
+        this.saves.forget();
+    }
+
+    /**
+     * What to find out after this drawing, or null. A save is worth finding out
+     * where something waits for it, and can be told where the form holds the
+     * text of the user: while that is still on its way, the form cannot have
+     * saved it.
+     */
+    private saveQuestion(): SaveQuestion | null {
+        const { target } = this;
+        const text = (): string | null => (this.pending === null && this.connection.commitPending ? this.current : null);
+        if (target === null || target.recordId === null || this.masked || this.savedAs !== null || text() === null) {
+            return null;
+        }
+        const { recordId } = target;
+        return {
+            column: { ...target, recordId },
+            text,
+            report: (columnText) => {
+                this.connection.saved({ recordId, columnText });
+            },
+        };
     }
 
     /** One change made in the editor. Its plain text goes to the bound column, first of all. */
@@ -183,6 +266,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         if (change.plainText !== sameLineEnds(this.current)) {
             this.emit(change.plainText);
         }
+        this.saves.userChanged();
         this.connection.change(change);
     };
 
@@ -343,6 +427,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // one. Accepting it also ends the old reconciliation cycle
             // outright: pending output, emitted lineage and baseline all belong
             // to a record that is no longer open.
+            this.connection.quietly(() => {
+                this.leaveRecord();
+            });
             this.accept(host);
             this.due = "load";
         } else if (this.reconcile(host) === "external") {
@@ -364,9 +451,12 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         // `getOutputs`; it is not handed to the editor, and therefore never
         // reaches the page.
         const masked = field.security?.readable === false;
-        if (!masked && this.due !== null) {
-            this.openField(context);
-        }
+        this.masked = masked;
+        this.target = targetOf(context.parameters);
+        this.connection.quietly(() => {
+            this.openField();
+        });
+        this.saves.look(this.saveQuestion());
         const strings = this.getStrings(context);
         // Without a connection the field says so. Typing is untouched: an
         // offline field is still a field. The platform is asked, never the
@@ -505,6 +595,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     public destroy(): void {
         this.pending = null;
         this.emittedInCycle.clear();
+        this.leaveRecord();
         this.connection.dispose();
     }
 }
