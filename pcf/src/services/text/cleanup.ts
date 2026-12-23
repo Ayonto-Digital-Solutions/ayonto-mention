@@ -77,6 +77,11 @@ export class CleanupSequence {
 
     private wait(milliseconds: number): Promise<void> {
         return new Promise((resolve) => {
+            // Ended while the answer was on its way: no timer is set that nobody would stop.
+            if (this.disposed) {
+                resolve();
+                return;
+            }
             const stop = (): void => {
                 if (this.pause?.stop === stop) {
                     this.scheduler.clearTimeout(this.pause.timer);

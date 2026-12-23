@@ -275,17 +275,21 @@ export class RequestTransport {
         if (this.disposed) {
             return CANCELLED;
         }
-        const request: OpenRequest = { id: this.newId(), rowMayExist: false };
-        this.open.add(request);
+        let request: OpenRequest | null = null;
         try {
+            // The id is asked for in here too: a platform without a generator must not end in a rejection.
+            request = { id: this.newId(), rowMayExist: false };
+            this.open.add(request);
             return await this.run(kind, request, requestRow(kind, request.id, columns));
         } catch {
             // Nothing in `run` is meant to throw. Should it, the request has no result.
             return FAILED_TRANSPORT;
         } finally {
-            this.open.delete(request);
-            if (request.rowMayExist) {
-                this.deleteRow(request.id);
+            if (request !== null) {
+                this.open.delete(request);
+                if (request.rowMayExist) {
+                    this.deleteRow(request.id);
+                }
             }
         }
     }
