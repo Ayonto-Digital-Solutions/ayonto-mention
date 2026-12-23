@@ -5,7 +5,9 @@
  * fenced code, pipe tables. Where Markdown offers a choice the same one is made
  * every time, so pasting the same content twice gives the same text twice.
  */
+import { longestBacktickRun } from "./escape";
 import { renderInline } from "./inline";
+import { append } from "./model";
 import type { Alignment, Block, ListBlock, ListItem } from "./model";
 
 const DELIMITER_CELLS: Readonly<Record<Exclude<Alignment, null>, string>> = {
@@ -16,8 +18,7 @@ const DELIMITER_CELLS: Readonly<Record<Exclude<Alignment, null>, string>> = {
 
 function fencedCode(text: string, language: string): string[] {
     // Longer than any run of backticks in the code, so nothing inside can end it.
-    const longest = Math.max(2, ...Array.from(text.matchAll(/`+/g), (run) => run[0].length));
-    const fence = "`".repeat(longest + 1);
+    const fence = "`".repeat(Math.max(2, longestBacktickRun(text)) + 1);
     return [`${fence}${language}`, ...text.split("\n"), fence];
 }
 
@@ -40,9 +41,17 @@ function isTight(list: ListBlock): boolean {
         item.children.every((child, index) =>
             index === 0
                 ? child.kind === "paragraph"
-                : child.kind === "list" && (!child.ordered || child.start === 1)
+                : child.kind === "list" && (!child.ordered || firstNumber(child) === 1)
         )
     );
+}
+
+/**
+ * The number of the first item. Nine digits is as far as a list number goes in
+ * Markdown; a list that would count past that starts at 1 instead.
+ */
+function firstNumber(list: ListBlock): number {
+    return list.start + list.items.length - 1 > 999999999 ? 1 : list.start;
 }
 
 function itemLines(item: ListItem, marker: string, tight: boolean): string[] {
@@ -62,14 +71,15 @@ function itemLines(item: ListItem, marker: string, tight: boolean): string[] {
 
 function listLines(list: ListBlock, alternate: boolean): string[] {
     const tight = isTight(list);
+    const first = firstNumber(list);
     const lines: string[] = [];
 
     list.items.forEach((item, index) => {
         if (index > 0 && !tight) {
             lines.push("");
         }
-        const marker = list.ordered ? `${list.start + index}${alternate ? ")" : "."}` : alternate ? "*" : "-";
-        lines.push(...itemLines(item, marker, tight));
+        const marker = list.ordered ? `${first + index}${alternate ? ")" : "."}` : alternate ? "*" : "-";
+        append(lines, itemLines(item, marker, tight));
     });
     return lines;
 }
@@ -97,32 +107,37 @@ function blockLines(blocks: readonly Block[], tight: boolean, inListItem: boolea
 
         switch (block.kind) {
             case "paragraph":
-                lines.push(...renderInline(block.content, "paragraph").split("\n"));
+                append(lines, renderInline(block.content, "paragraph").split("\n"));
                 break;
             case "heading":
                 lines.push(`${"#".repeat(block.level)} ${renderInline(block.content, "heading")}`);
                 break;
             case "code":
-                lines.push(...fencedCode(block.text, block.language));
+                append(lines, fencedCode(block.text, block.language));
                 break;
             case "quote":
-                lines.push(...blockLines(block.children, false, false).map((line) => (line === "" ? ">" : `> ${line}`)));
+                append(
+                    lines,
+                    blockLines(block.children, false, false).map((line) => (line === "" ? ">" : `> ${line}`))
+                );
                 break;
             case "list":
-                lines.push(...listLines(block, alternate));
+                append(lines, listLines(block, alternate));
                 break;
             case "table":
-                lines.push(
-                    ...tableLines(
+                append(
+                    lines,
+                    tableLines(
                         block.align,
                         block.rows.map((row) => row.map((cell) => renderInline(cell, "cell")))
                     )
                 );
                 break;
             case "rule":
-                // "- ---" is a rule, not an item with a rule in it. As the first
-                // thing in a list item it is written with the other character.
-                lines.push(inListItem && index === 0 ? "***" : "---");
+                // "- ---" is a rule, not an item with a rule in it, and so is
+                // "* ***". As the first thing in a list item a rule is written
+                // with the one character no list marker is made of.
+                lines.push(inListItem && index === 0 ? "___" : "---");
                 break;
         }
 

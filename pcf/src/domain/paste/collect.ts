@@ -13,10 +13,10 @@
 import { checkUrl } from "../urlPolicy";
 import type { UrlPolicy } from "../urlPolicy";
 
-import { ELEMENT_NODE, TEXT_NODE, isDropped, isHidden, plainText, readStyle } from "./dom";
+import { ELEMENT_NODE, TEXT_NODE, childElements, isDropped, isHidden, isShown, plainText, readStyle } from "./dom";
 import type { Style } from "./dom";
 import { normalizeInline, splitAtBlankLines } from "./inline";
-import { NO_MARKS } from "./model";
+import { NO_MARKS, append } from "./model";
 import type { Alignment, Block, Inline, ListItem, Marks } from "./model";
 import { nestWordList, readWordListMarker } from "./wordLists";
 import type { WordListEntry } from "./wordLists";
@@ -130,8 +130,14 @@ function marksInside(element: Element, style: Style, inherited: Marks): Marks {
     return { link, strike, bold, italic, code };
 }
 
-/** The checkbox a task item starts with, however deep the first text is wrapped. */
-function leadingCheckbox(item: Element): Element | null {
+/**
+ * The checkbox a task item starts with, however deep the first text is wrapped
+ * — as far down as content is read at all.
+ */
+function leadingCheckbox(item: Element, depth = 0): Element | null {
+    if (depth > MAX_DEPTH) {
+        return null;
+    }
     for (const child of Array.from(item.childNodes)) {
         if (child.nodeType === TEXT_NODE && (child as Text).data.trim() === "") {
             continue;
@@ -143,7 +149,7 @@ function leadingCheckbox(item: Element): Element | null {
         if (element.localName === "input") {
             return element.getAttribute("type")?.toLowerCase() === "checkbox" ? element : null;
         }
-        return ["p", "label", "span", "div"].includes(element.localName) ? leadingCheckbox(element) : null;
+        return ["p", "label", "span", "div"].includes(element.localName) ? leadingCheckbox(element, depth + 1) : null;
     }
     return null;
 }
@@ -172,13 +178,24 @@ function tableRows(table: Element): Element[] {
         ["tbody", []],
         ["tfoot", []],
     ]);
-    for (const section of Array.from(table.children)) {
-        sections
-            .get(section.localName)
-            ?.push(...Array.from(section.children).filter((row) => row.localName === "tr"));
+    for (const section of childElements(table).filter(isShown)) {
+        const rows = sections.get(section.localName);
+        if (rows !== undefined) {
+            append(
+                rows,
+                childElements(section).filter((row) => row.localName === "tr" && isShown(row))
+            );
+        }
     }
     return Array.from(sections.values()).flat();
 }
+
+/**
+ * The widest table that is still written as one. Wider than this it is no
+ * table anybody reads, and `colspan` lets a few bytes of markup claim any
+ * width they like — so beyond it the cells are read as ordinary content.
+ */
+export const MAX_TABLE_COLUMNS = 100;
 
 function spanOf(cell: Element, attribute: string): number {
     const span = Number.parseInt(cell.getAttribute(attribute) ?? "1", 10);
@@ -189,12 +206,20 @@ function spanOf(cell: Element, attribute: string): number {
  * Puts the cells of one row into their columns. A cell spanning several
  * columns leaves the further ones empty; one spanning several rows keeps its
  * column empty in the rows below, which `carried` remembers from row to row.
+ *
+ * Stops once the row is wider than a table may be. The caller gives the table
+ * up then, and the rest of the row is of no interest.
  */
 function layOutRow(cells: readonly Element[], carried: number[]): (Element | null)[] {
     const row: (Element | null)[] = [];
     const waiting = [...cells];
+    /** True while a cell from a row above still reaches down into this column or one behind it. */
+    const reachesDown = (from: number): boolean => carried.some((left, column) => column >= from && left > 0);
 
-    for (let column = 0; waiting.length > 0 || carried.slice(column).some((left) => left > 0); column += 1) {
+    for (let column = 0; waiting.length > 0 || reachesDown(column); column += 1) {
+        if (row.length > MAX_TABLE_COLUMNS) {
+            break;
+        }
         const left = carried[column] ?? 0;
         if (left > 0) {
             carried[column] = left - 1;
@@ -229,11 +254,8 @@ function alignmentOf(element: Element): Alignment {
  * the paragraph inside the cell and leaves the cell alone.
  */
 function cellAlignment(cell: Element): Alignment {
-    return (
-        [cell, ...Array.from(cell.children).slice(0, 1)]
-            .map(alignmentOf)
-            .find((alignment) => alignment !== null) ?? null
-    );
+    const first = cell.firstElementChild;
+    return alignmentOf(cell) ?? (first === null ? null : alignmentOf(first));
 }
 
 type Collected = Block | { readonly kind: "word-list"; readonly entries: WordListEntry[] };
@@ -334,7 +356,11 @@ class Collector {
             const text = plainText(element)
                 .replace(/\r\n?/g, "\n")
                 .replace(/\u00a0/g, " ")
-                .replace(/^(?:[ \t]*\n)+|\s+$/g, "");
+                // Blank lines in front and whitespace at the end are not code. The end
+                // is trimmed by the string itself: a pattern for it would look for the
+                // end behind every run of spaces, which takes the square of the length.
+                .replace(/^(?:[ \t]*\n)+/, "")
+                .trimEnd();
             if (text !== "") {
                 this.blocks.push({ kind: "code", text, language: languageOf(element) });
             }
@@ -413,7 +439,7 @@ class Collector {
             if (LISTS.has(name) && previous !== undefined) {
                 // A list written next to an item instead of inside it — invalid, and
                 // what older editors produce for nesting. It belongs to the item before.
-                previous.children.push(...children);
+                append(previous.children, children);
                 return;
             }
             const checkbox = name === "li" ? leadingCheckbox(child as Element) : null;
@@ -428,17 +454,20 @@ class Collector {
 
     /**
      * Reads a table. Returns false for one that is no table in the sense of
-     * Markdown — a single column, or tables inside tables, which is how mail is
-     * laid out — so the caller reads its cells as ordinary content instead.
+     * Markdown — a single column, more columns than `MAX_TABLE_COLUMNS`, or
+     * tables inside tables, which is how mail is laid out — so the caller reads
+     * its cells as ordinary content instead.
      */
     private table(element: Element, marks: Marks, depth: number): boolean {
         const carried: number[] = [];
         const grid = tableRows(element)
-            .map((row) => Array.from(row.children).filter((cell) => cell.localName === "td" || cell.localName === "th"))
+            .map((row) =>
+                childElements(row).filter((cell) => (cell.localName === "td" || cell.localName === "th") && isShown(cell))
+            )
             .filter((cells) => cells.length > 0)
             .map((cells) => layOutRow(cells, carried));
-        const width = Math.max(0, ...grid.map((row) => row.length));
-        if (width < 2 || element.querySelector("table") !== null) {
+        const width = grid.reduce((widest, row) => Math.max(widest, row.length), 0);
+        if (width < 2 || width > MAX_TABLE_COLUMNS || element.querySelector("table") !== null) {
             return false;
         }
 
@@ -460,7 +489,7 @@ class Collector {
             return true;
         }
 
-        for (const caption of Array.from(element.children).filter((child) => child.localName === "caption")) {
+        for (const caption of childElements(element).filter((child) => child.localName === "caption" && isShown(child))) {
             this.children(caption, marks, depth + 1);
             this.flush();
         }

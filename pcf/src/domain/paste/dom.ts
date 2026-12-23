@@ -29,6 +29,20 @@ const DROPPED = new Set([
  * and `w:`/`st1:` elements wrap ordinary text, so those are read through; vector
  * graphics (`v:`), formulas (`m:`) and the remaining `o:` elements are not text.
  */
+/**
+ * The element children of an element.
+ *
+ * Read from sibling to sibling and not from `children`: that list is a live
+ * collection which not every DOM walks through in one pass.
+ */
+export function childElements(element: Element): Element[] {
+    const found: Element[] = [];
+    for (let child = element.firstElementChild; child !== null; child = child.nextElementSibling) {
+        found.push(child);
+    }
+    return found;
+}
+
 export function isDropped(name: string): boolean {
     return DROPPED.has(name) || /^[vm]:/.test(name) || (name.startsWith("o:") && name !== "o:p");
 }
@@ -70,9 +84,15 @@ export function isHidden(element: Element, style: Style): boolean {
     );
 }
 
+/** True for an element whose content is read: neither dropped for what it is nor hidden. */
+export function isShown(element: Element): boolean {
+    return !isDropped(element.localName) && !isHidden(element, readStyle(element));
+}
+
 /**
  * The text of an element as it stands, `<br>` read as a line break, dropped
- * elements left out. For preformatted text, where whitespace is content.
+ * and hidden elements left out. For preformatted text, where whitespace is
+ * content.
  *
  * Walks the tree with the document's own walker rather than by recursion, so
  * the depth of the markup is no concern here.
@@ -83,9 +103,7 @@ export function plainText(root: Element): string {
     const FILTER_REJECT = 2;
     const walker = root.ownerDocument.createTreeWalker(root, SHOW_ELEMENTS_AND_TEXT, {
         acceptNode: (node) =>
-            node.nodeType === ELEMENT_NODE && isDropped((node as Element).localName)
-                ? FILTER_REJECT
-                : FILTER_ACCEPT,
+            node.nodeType === ELEMENT_NODE && !isShown(node as Element) ? FILTER_REJECT : FILTER_ACCEPT,
     });
 
     let text = "";

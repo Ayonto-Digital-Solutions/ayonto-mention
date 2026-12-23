@@ -1,8 +1,19 @@
+import { codeSpan } from "../src/domain/paste/escape";
+import { pairRuns } from "../src/domain/paste/inline";
+import type { DelimiterRun } from "../src/domain/paste/inline";
 import { pasteToMarkdown } from "../src/domain/pasteToMarkdown";
 import { checkUrl } from "../src/domain/urlPolicy";
 import type { UrlPolicy } from "../src/domain/urlPolicy";
 
-import { SAFE_DESTINATION, destinations, openAngleBrackets, outsideCodeBlocks } from "./support/markdownText";
+import { append } from "../src/domain/paste/model";
+import {
+    addressProblems,
+    bareLinks,
+    browserObjection,
+    destinations,
+    openAngleBrackets,
+    outsideCodeBlocks,
+} from "./support/markdownText";
 import { pasteVectors as vectors } from "./support/pasteVectors";
 import type { PasteVector } from "./support/pasteVectors";
 
@@ -77,16 +88,8 @@ describe("every vector's Markdown", () => {
         expect(openAngleBrackets(markdown)).toEqual([]);
     });
 
-    it.each(converted)("links only to addresses the URL check lets through: $vector.name", ({ vector, markdown }) => {
-        const policy = policyOf(vector);
-
-        for (const destination of destinations(markdown)) {
-            expect(destination).toMatch(SAFE_DESTINATION);
-            const asLink = checkUrl(destination, "link", policy);
-            const asImage = checkUrl(destination, "image", policy);
-            // An address the check has let through comes back from it unchanged.
-            expect([asLink, asImage]).toContainEqual(expect.objectContaining({ allowed: true, url: destination }));
-        }
+    it.each(converted)("links only to addresses that are allowed, bare links included: $vector.name", ({ vector, markdown }) => {
+        expect(addressProblems(markdown, policyOf(vector))).toEqual([]);
     });
 
     it.each(converted)("is tidy: $vector.name", ({ markdown }) => {
@@ -116,6 +119,30 @@ describe("the helpers of this test", () => {
         expect(openAngleBrackets("> - ```\n>   <b>\n>   ```\n\n3. > ```js\n   > <b>\n   > ```")).toEqual([]);
         // Counted in the text that is left once the block has become one line.
         expect(openAngleBrackets("- ```\n  <b>\n  ```\n\n  <b>")).toEqual([10]);
+    });
+
+    it("writes code that would end a table cell as text, whoever asks", () => {
+        // The converter takes such code out before it is written. This is the
+        // writer's own refusal, for the day something else hands it over.
+        expect(codeSpan("a\\|<b>", true)).toBe("a\\\\\\|\\<b>");
+        expect(openAngleBrackets(`| ${codeSpan("\\|<img src=x onerror=alert(1)>", true)} | x |`)).toEqual([]);
+        // Without the backslash, and outside a table, it is code as before.
+        expect(codeSpan("a|<b>", true)).toBe("`a\\|<b>`");
+        expect(codeSpan("a\\|<b>", false)).toBe("`a\\|<b>`");
+    });
+
+    it("ends code at the end of a table cell", () => {
+        // Two backslashes in front of the pipe: the pipe is not escaped and ends
+        // the cell, so the tag behind it is no longer inside code.
+        expect(openAngleBrackets("| `\\\\|<b>` | x |")).toEqual([6]);
+        expect(openAngleBrackets("- | `\\\\|<b>` | x |")).toEqual([8]);
+        // One backslash: the pipe is escaped, the cell goes on, the code holds.
+        expect(openAngleBrackets("| `a\\|<b>` | x |")).toEqual([]);
+        expect(openAngleBrackets("| `a` | `<b>` |")).toEqual([]);
+    });
+
+    it("does not let code reach across a line", () => {
+        expect(openAngleBrackets("`a\n<b>`")).toEqual([3]);
     });
 
     it("does not take code that starts a line for a code block", () => {
@@ -152,6 +179,55 @@ describe("the helpers of this test", () => {
         expect(destination).toBe("javascript:alert(1)");
         expect(checkUrl(destination, "link").allowed).toBe(false);
         expect(checkUrl(destination, "image").allowed).toBe(false);
+        expect(addressProblems("[x](javascript:alert\\(1\\))")).toHaveLength(3);
+    });
+
+    it("finds the bare links, wherever one could begin, without the punctuation behind them", () => {
+        expect(bareLinks("See https://example.com/a. And (www.example.org), or mailto:a@example.com!")).toEqual([
+            "https://example.com/a",
+            "www.example.org",
+            "mailto:a@example.com",
+        ]);
+        expect(bareLinks("https://example.com/?next=http://0x7f.1/")).toEqual([
+            "https://example.com/?next=http://0x7f.1/",
+            "http://0x7f.1/",
+        ]);
+        // Taken the meaning from, or code: no link.
+        expect(bareLinks("https\\://example.com www\\.example.org `https://example.com`")).toEqual([]);
+        // A scheme with nothing behind it: no link. With anything behind it, one to look at.
+        expect(bareLinks("Use https:// and not http://, or www. alone. mailto: xmpp:")).toEqual([]);
+        expect(bareLinks("https://x www.y mailto:z")).toEqual(["https://x", "www.y", "mailto:z"]);
+        // The text of a link is looked at, its destination is not: that one is a destination.
+        expect(bareLinks("[www.example.org](https://example.com/a)\\_ ![x](https://example.com/b.png)")).toEqual([
+            "www.example.org",
+        ]);
+    });
+
+    it("objects to what a browser would read differently from what is written", () => {
+        expect(browserObjection("https://example.com/a?b#c")).toBeNull();
+        expect(browserObjection("https://127.0.0.1/")).toBeNull();
+        expect(browserObjection("mailto:info@example.com")).toBeNull();
+        expect(browserObjection("tel:+493023125000")).toBeNull();
+        expect(browserObjection("image:0f8fad5b-d9cb-469f-a165-70867728950e")).toBeNull();
+        expect(browserObjection("http://0x7f.1/")).toBe("a browser reads the host as 127.0.0.1");
+        expect(browserObjection("http://2130706433/")).toBe("a browser reads the host as 127.0.0.1");
+        expect(browserObjection("https://user:secret@example.com/")).toBe("it carries a user name or a password");
+        expect(browserObjection("https://[::1]/")).toBe("the host is an IPv6 address");
+        expect(browserObjection("javascript:alert(1)")).toBe("a browser reads the scheme javascript:");
+        expect(browserObjection("JaVaScRiPt:alert(1)")).toBe("a browser reads the scheme javascript:");
+        expect(browserObjection("image:not-an-identifier")).toBe("a browser reads the scheme image:");
+        expect(browserObjection("https://")).toBe("no browser can read it");
+    });
+
+    it("finds a bare link the URL check refuses", () => {
+        // What the property above would be shown if the converter left one standing.
+        expect(addressProblems("see http://0x7f.0.0.1/admin now")).toEqual([
+            "bare link http://0x7f.0.0.1/admin: a browser reads the host as 127.0.0.1",
+            "bare link http://0x7f.0.0.1/admin: the URL check does not let it through as it stands",
+        ]);
+        expect(addressProblems("xmpp:a@example.com")).toHaveLength(3);
+        expect(addressProblems("www.0x7f.1")).toHaveLength(2);
+        expect(addressProblems("see https://example.com. Or www.example.org, [x](https://example.com/a)")).toEqual([]);
     });
 });
 
@@ -206,11 +282,7 @@ describe("random markup", () => {
             const report = { html, markdown };
 
             expect({ ...report, open: openAngleBrackets(markdown) }).toEqual({ ...report, open: [] });
-            for (const destination of destinations(markdown)) {
-                const decisions = [checkUrl(destination, "link", policy), checkUrl(destination, "image", policy)];
-                const allowed = SAFE_DESTINATION.test(destination) && decisions.some((decision) => decision.allowed);
-                expect({ ...report, destination, allowed }).toEqual({ ...report, destination, allowed: true });
-            }
+            expect({ ...report, addresses: addressProblems(markdown, policy) }).toEqual({ ...report, addresses: [] });
             expect({ ...report, tidy: isTidy(markdown) }).toEqual({ ...report, tidy: true });
             expect(pasteToMarkdown(html, policy)).toBe(markdown);
         }
@@ -250,6 +322,67 @@ describe("pasteToMarkdown", () => {
         expect(pasteToMarkdown("a < b and c > d & e")).toBe("a \\< b and c > d & e");
     });
 
+    it("takes a code block of several hundred thousand lines", () => {
+        // A pasted log file. Handed over line by line as arguments of a call, this
+        // many lines are more than a call takes.
+        const lines = 300000;
+        const markdown = pasteToMarkdown("<ul><li><pre>" + "line\n".repeat(lines) + "</pre></li></ul>");
+
+        expect(markdown.split("\n")).toHaveLength(lines + 2);
+        expect(markdown.startsWith("- ```\n  line\n  line\n")).toBe(true);
+        expect(markdown.endsWith("\n  line\n  ```")).toBe(true);
+    });
+
+    it("takes code with more runs of backticks than a call takes arguments", () => {
+        const runs = 200000;
+
+        expect(pasteToMarkdown("<pre>" + "` ".repeat(runs) + "</pre>")).toBe("```\n" + "` ".repeat(runs - 1) + "`\n```");
+        expect(pasteToMarkdown("<p><code>" + "`` ".repeat(runs) + "x</code></p>")).toBe(
+            "``` " + "`` ".repeat(runs) + "x ```"
+        );
+    });
+
+    it("adds a long list to another one entry by entry", () => {
+        const target = [0];
+        append(
+            target,
+            Array.from({ length: 500000 }, (_, index) => index + 1)
+        );
+
+        expect(target).toHaveLength(500001);
+        expect(target[500000]).toBe(500000);
+    });
+
+    it("stays fast on a table of thousands of rows", () => {
+        const started = Date.now();
+        const markdown = pasteToMarkdown("<table>" + "<tr><td>a</td><td>b</td></tr>".repeat(5000) + "</table>");
+
+        expect(markdown.split("\n")).toHaveLength(5001);
+        expect(Date.now() - started).toBeLessThan(5000);
+    });
+
+    it("stays fast on a row of thousands of cells", () => {
+        const started = Date.now();
+        const markdown = pasteToMarkdown("<table><tr>" + "<td>a</td>".repeat(5000) + "</tr></table>");
+
+        // Too wide for a table: read cell by cell.
+        expect(markdown.split("\n\n")).toHaveLength(5000);
+        expect(Date.now() - started).toBeLessThan(5000);
+    });
+
+    it("does not look for a checkbox deeper than content is read", () => {
+        const depth = 300;
+        const deep = "<span>".repeat(depth) + '<input type="checkbox">x' + "</span>".repeat(depth);
+
+        // Deeper than the limit: neither the box nor the text behind it is read.
+        expect(pasteToMarkdown(`<ul><li>${deep}</li><li>b</li></ul>`)).toBe("- b");
+        // And a box that is not read does not make a task of what is.
+        expect(pasteToMarkdown(`<ul><li>${deep}shown</li></ul>`)).toBe("- shown");
+        expect(pasteToMarkdown('<ul><li><p><label><span><input type="checkbox" checked></span></label>done</p></li></ul>')).toBe(
+            "- [x] done"
+        );
+    });
+
     it("copes with a document far deeper than any real one", () => {
         // Four times the limit. Not more: the time goes into jsdom's parser, which
         // slows down with the square of the depth — a browser's stops at 512.
@@ -264,6 +397,86 @@ describe("pasteToMarkdown", () => {
         const html = "<span>".repeat(200) + "text" + "</span>".repeat(200);
 
         expect(pasteToMarkdown(html)).toBe("text");
+    });
+
+    it("stays fast on a code block that is mostly spaces", () => {
+        // Trimming such a block with a pattern took a minute for this input.
+        const started = Date.now();
+        const markdown = pasteToMarkdown("<pre>a" + " ".repeat(200000) + "b  \n \n</pre>");
+
+        expect(markdown).toBe("```\na" + " ".repeat(200000) + "b\n```");
+        expect(Date.now() - started).toBeLessThan(2000);
+    });
+
+    it("does not let a few cells claim a table of any width", () => {
+        const html =
+            "<table><tr>" + '<td colspan="100" rowspan="100">a</td>'.repeat(300) + "</tr>" +
+            "<tr><td>b</td></tr>".repeat(50) + "</table>";
+
+        const markdown = pasteToMarkdown(html);
+
+        // Read as ordinary content, cell by cell, and no longer than what came in.
+        expect(markdown.startsWith("a\n\na\n\n")).toBe(true);
+        expect(markdown).not.toContain("|");
+        expect(markdown.length).toBeLessThan(html.length);
+    });
+
+    it("stays fast on a paragraph of thousands of formatted runs", () => {
+        const started = Date.now();
+        const markdown = pasteToMarkdown("<p>" + "<b>a</b><i>b</i> <s>c</s><code>d</code>\u20ac".repeat(3000) + "</p>");
+
+        expect(markdown.length).toBeGreaterThan(30000);
+        expect(Date.now() - started).toBeLessThan(5000);
+    });
+
+    it("pairs delimiters without looking back over the same runs again", () => {
+        // 30 000 runs that stay open, then 30 000 that close and find no partner
+        // among them. The first of those looks back over all that is open and
+        // leaves a mark; none of the later ones looks past it. Looking back every
+        // time is 900 million steps — seconds, where this takes none.
+        const run = (character: string, opens: boolean): DelimiterRun => ({
+            character,
+            size: 1,
+            opens,
+            closes: !opens,
+            from: 0,
+            to: 1,
+        });
+        const parts = [
+            ...Array.from({ length: 30000 }, () => run("~", true)),
+            ...Array.from({ length: 30000 }, () => run("*", false)),
+            // And a pair behind the mark is still found.
+            run("*", true),
+            run("*", false),
+        ];
+        const formed = new Set<string>();
+
+        const started = Date.now();
+        pairRuns(parts, 0, parts.length, formed);
+
+        expect(Date.now() - started).toBeLessThan(1000);
+        expect(formed.size).toBe(1);
+        expect(parts[60000]).toEqual({ ...run("*", true), to: 0 });
+        expect(parts[60001]).toEqual({ ...run("*", false), from: 1 });
+    });
+
+    it("takes no longer per letter when the formatting changes with every letter", () => {
+        // Each closing delimiter looks back for the one that opens it. Looked for
+        // one by one, that took the square of the length: eight times the text
+        // took forty times as long, where it now takes nine. Compared with itself
+        // rather than with a clock, so a busy machine does not change the answer.
+        const timeOf = (pairs: number): number => {
+            const html = "<p>" + "<b>a</b><i>b</i>".repeat(pairs) + "</p>";
+            const started = performance.now();
+            expect(pasteToMarkdown(html)).toHaveLength(pairs * 8);
+            return performance.now() - started;
+        };
+        timeOf(2000);
+
+        const small = Math.min(timeOf(2000), timeOf(2000), timeOf(2000));
+        const large = timeOf(16000);
+
+        expect(large / small).toBeLessThan(20);
     });
 
     it("stays fast on a long line of characters that all need a decision", () => {

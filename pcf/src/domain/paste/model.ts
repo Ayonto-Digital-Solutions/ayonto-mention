@@ -27,6 +27,19 @@ export interface Marks {
 
 export const NO_MARKS: Marks = { link: null, strike: false, bold: false, italic: false, code: false };
 
+/**
+ * Adds all of `more` to the end of `target`.
+ *
+ * Not `target.push(...more)`: that hands every entry over as an argument of its
+ * own, and a long list — the lines of a pasted log file — is more arguments
+ * than a call can take.
+ */
+export function append<T>(target: T[], more: Iterable<T>): void {
+    for (const one of more) {
+        target.push(one);
+    }
+}
+
 export interface TextRun {
     readonly kind: "text";
     /** The text as a reader sees it. Not escaped; that happens when it is written. */

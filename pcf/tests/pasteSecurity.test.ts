@@ -21,9 +21,8 @@ import type { AddressInfo } from "node:net";
 import * as path from "node:path";
 
 import { pasteToMarkdown } from "../src/domain/pasteToMarkdown";
-import { checkUrl } from "../src/domain/urlPolicy";
 
-import { SAFE_DESTINATION, destinations, openAngleBrackets } from "./support/markdownText";
+import { addressProblems, destinations, openAngleBrackets } from "./support/markdownText";
 
 /** Stands for the address of the counting server, which is only known once it listens. */
 const ORIGIN = "{origin}";
@@ -96,6 +95,19 @@ async function loadInLiveDocument(name: "script" | "link" | "iframe", attributes
     element.remove();
 }
 
+/** Waits until the condition holds. Fails after four seconds, saying what it waited for. */
+async function until(condition: () => boolean, what: string): Promise<void> {
+    const started = Date.now();
+    while (!condition()) {
+        if (Date.now() - started > 4000) {
+            throw new Error(`waited in vain for ${what}`);
+        }
+        await new Promise((resolve) => {
+            setTimeout(resolve, 10);
+        });
+    }
+}
+
 /**
  * Markup that tries everything at once. It is given to the converter below,
  * and — as a control — turned into nodes of the live document.
@@ -107,8 +119,29 @@ const EVERYTHING =
     `<svg onload="${trace("svg load")}"><script>${trace("svg script")}</script></svg>` +
     `<a href="javascript:${trace("link")}" onclick="${trace("click")}">link</a>`;
 
-const HOSTILE: readonly { readonly name: string; readonly html: string }[] = [
+/** The one host images may come from in this test. Reserved for examples; nothing answers there. */
+const IMAGE_HOST = "images.example";
+
+interface Hostile {
+    readonly name: string;
+    readonly html: string;
+    /** The addresses that are meant to come through. None, where nothing is said. */
+    readonly addresses?: readonly string[];
+}
+
+const HOSTILE: readonly Hostile[] = [
     { name: "everything at once", html: EVERYTHING },
+    {
+        // The one piece of markup in this list with something in it that is allowed.
+        // Without it, the look at the addresses below would never have an address to look at.
+        name: "a good link and a good image among bad ones",
+        html:
+            `<p><a href="https://example.com/ok" onclick="${trace("good link")}">fine</a> ` +
+            `<img src="https://${IMAGE_HOST}/a.png" alt="pic" onerror="${trace("good image")}"> ` +
+            `<a href="javascript:${trace("bad link")}">bad</a> <img src="${ORIGIN}/image.png" alt="other"> ` +
+            `<a href="http://0x7f.1/">http://0x7f.1/</a></p>`,
+        addresses: ["https://example.com/ok", `https://${IMAGE_HOST}/a.png`],
+    },
     { name: "a script", html: `<p>a</p><script>${trace("script")}</script><p>b</p>` },
     { name: "a script from another address", html: `<script src="${ORIGIN}/script.js"></script>x` },
     {
@@ -288,7 +321,13 @@ describe("the live document, to show that this test would notice", () => {
         document.body.appendChild(holder);
         holder.innerHTML = withOrigin(EVERYTHING);
         holder.querySelector("a")?.click();
-        await loadInLiveDocument("script", { src: `${origin}/control-after.js` });
+        // Waited for, not assumed: taking the markup out again before its
+        // requests are on their way would cancel them, and how soon they are
+        // depends on how busy the machine is.
+        await until(
+            () => requests.includes("/sheet.css") && requests.includes("/frame.html") && world.pasteCanary.includes("link"),
+            "the style sheet, the frame and the script in the link's address"
+        );
         holder.remove();
 
         // The style sheet and the frame were fetched; the handler ran, and so did
@@ -300,7 +339,7 @@ describe("the live document, to show that this test would notice", () => {
 });
 
 describe("pasted markup that tries to run or load something", () => {
-    it.each(HOSTILE)("$name", async ({ html }) => {
+    it.each(HOSTILE)("$name", async ({ html, addresses = [] }) => {
         const pageBefore = document.documentElement.outerHTML;
         const changes = new MutationObserver(() => undefined);
         changes.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -315,7 +354,8 @@ describe("pasted markup that tries to run or load something", () => {
             jest.spyOn(Range.prototype, "createContextualFragment"),
         ];
 
-        const markdown = pasteToMarkdown(withOrigin(html), { allowedImageHosts: [new URL(origin).host] });
+        const policy = { allowedImageHosts: [IMAGE_HOST] };
+        const markdown = pasteToMarkdown(withOrigin(html), policy);
 
         // Nothing was turned into live markup, and the page is as it was.
         for (const call of forbidden) {
@@ -333,12 +373,11 @@ describe("pasted markup that tries to run or load something", () => {
         await loadInLiveDocument("script", { src: `${origin}/control-after.js` });
         expect(requests).toEqual(["/control-after.js"]);
 
-        // And what came out is text: no tag, and no address the URL check refuses.
+        // And what came out is text: no tag, and no address but the ones that are
+        // meant to come through — as a destination or as text a parser links.
         expect(openAngleBrackets(markdown)).toEqual([]);
-        for (const destination of destinations(markdown)) {
-            expect(destination).toMatch(SAFE_DESTINATION);
-            expect(checkUrl(destination, "link")).toEqual(expect.objectContaining({ allowed: true, url: destination }));
-        }
+        expect(destinations(markdown)).toEqual(addresses);
+        expect(addressProblems(markdown, policy)).toEqual([]);
     });
 
     it("is read into a document that belongs to no window", () => {
@@ -381,7 +420,8 @@ describe("the server, looking back over the whole run", () => {
         const others = allRequests.filter((url) => !url.startsWith("/control"));
 
         expect(others.sort()).toEqual(["/frame.html", "/sheet.css"]);
-        expect(allRequests.filter((url) => url === "/control-after.js").length).toBeGreaterThan(HOSTILE.length);
+        // One request for each piece of hostile markup: the one that follows the conversion.
+        expect(allRequests.filter((url) => url === "/control-after.js")).toHaveLength(HOSTILE.length);
     });
 });
 
@@ -403,6 +443,12 @@ describe("the converter's source", () => {
 
     it("is the set of files this test knows", () => {
         expect(files.length).toBeGreaterThanOrEqual(8);
+    });
+
+    it.each(files)("%s hands no list over as the arguments of a call", (file) => {
+        // `push(...lines)` and `Math.max(...sizes)` fail on a long list — a call
+        // takes only so many arguments, and a pasted log file has more lines.
+        expect(codeOf(file)).not.toMatch(/\w\(\s*\.\.\.|Math\.\w+\([^()]*\.\.\./);
     });
 
     it.each(files)("%s uses nothing that turns text into live markup", (file) => {

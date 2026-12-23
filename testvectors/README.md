@@ -92,6 +92,25 @@ character for character.
 | `markdown` | The result |
 | `note` | Optional: where the markup comes from, or why the result is what it is |
 
+What the cases say beyond the Markdown of each element, in short:
+
+- An address reaches the result only through the URL check. That holds for
+  text as well: text that a Markdown parser would turn into a link by itself
+  (`https://…`, `www.…`, `mailto:…`) stays as it is only when the check allows
+  the address it stands for, and only when its host is written in letters,
+  digits, hyphens and dots — parsers do not agree on where any other host
+  ends. Otherwise one character in it is escaped, and it reads the same
+  without being a link. A mail address that stands in the text by itself is
+  left as it is: the `@` is never touched.
+- What the source hides is left out: elements with `display: none`, the
+  `hidden` attribute or Word's `mso-hide: all`, also as rows, cells or
+  captions of a table and inside preformatted text.
+- A table is written as one while it has two to 100 columns. Anything else
+  — a layout table, a single column, a table inside a table, a wider one — is
+  read cell by cell as ordinary content.
+- A numbered list keeps its start value unless the numbers would grow past
+  nine digits, the most a list number may have; then it starts at 1.
+
 The cases named `Word: …`, `Outlook: …`, `browser: …` and the like are
 synthetic. They are written in the shape those programs put on the clipboard —
 their class names, their conditional comments, their style attributes — and

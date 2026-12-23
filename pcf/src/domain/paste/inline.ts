@@ -17,13 +17,14 @@
  */
 import {
     codeSpan,
+    cutsTableCell,
     escapeCharacters,
     escapeDestination,
     escapeLabel,
     guardLabelStart,
     guardLineStart,
 } from "./escape";
-import { NO_MARKS } from "./model";
+import { NO_MARKS, append } from "./model";
 import type { Inline, Marks } from "./model";
 
 /** Where the line is going. Decides which characters can still be mistaken for markup. */
@@ -106,22 +107,28 @@ export function mergeRuns(items: readonly Inline[]): Inline[] {
 }
 
 /**
- * Takes the code formatting off a run that stands right behind a backtick.
+ * Takes the code formatting off the runs that cannot be written as code.
  *
- * A code span cannot begin there. The backtick in front of it is text, and
- * escaped, but a parser may still count it to the fence — the product's does —
- * and then looks in vain for a fence that long to close it.
+ * Right behind a backtick a code span cannot begin. The backtick in front of
+ * it is text, and escaped, but a parser may still count it to the fence — the
+ * product's does — and then looks in vain for a fence that long to close it.
+ *
+ * In a table cell, code cannot hold a backslash in front of a pipe (see
+ * `cutsTableCell`).
+ *
+ * Expects merged runs: what is asked of a run is asked of the text one code
+ * span will be written from.
  */
-function withoutUnwritableCode(items: readonly Inline[]): Inline[] {
+function withoutUnwritableCode(items: readonly Inline[], inTableCell: boolean): Inline[] {
     return items.map((item, index) => {
+        if (item.kind !== "text" || !item.marks.code) {
+            return item;
+        }
+        const plain = { ...item.marks, code: false };
         const before = items[index - 1];
-        const blocked =
-            item.kind === "text" &&
-            item.marks.code &&
-            before?.kind === "text" &&
-            before.text.endsWith("`") &&
-            sameMarks(before.marks, { ...item.marks, code: false });
-        return blocked ? { ...item, marks: before.marks } : item;
+        const behindBacktick = before?.kind === "text" && before.text.endsWith("`") && sameMarks(before.marks, plain);
+        const cutsTheCell = inTableCell && cutsTableCell(item.text);
+        return behindBacktick || cutsTheCell ? { ...item, marks: plain } : item;
     });
 }
 
@@ -220,7 +227,7 @@ export function splitAtBlankLines(items: readonly Inline[]): Inline[][] {
             current = [];
             paragraphs.push(current);
         } else {
-            current.push(...breaks);
+            append(current, breaks);
         }
         breaks = [];
         current.push(item);
@@ -283,7 +290,10 @@ function leafToken(item: Inline, inTableCell: boolean): Token {
 function formatTokens(items: readonly Inline[], level: number, inTableCell: boolean, tokens: Token[]): void {
     const format = FORMATS[level];
     if (format === undefined) {
-        tokens.push(...items.map((item) => leafToken(item, inTableCell)));
+        append(
+            tokens,
+            items.map((item) => leafToken(item, inTableCell))
+        );
         return;
     }
     for (const run of runsOf(items, (item) => item.marks[format.mark])) {
@@ -358,7 +368,7 @@ const READINGS: readonly ((character: string) => boolean)[] = [
  * Delimiters of one character that touch, as a parser sees them: one run,
  * whatever each of them was written for.
  */
-interface DelimiterRun {
+export interface DelimiterRun {
     /** As written. This is what the "rule of three" goes by, however much of the run is left. */
     readonly size: number;
     readonly character: string;
@@ -372,7 +382,7 @@ interface DelimiterRun {
     to: number;
 }
 
-type Part = DelimiterRun | "link-start" | "link-end";
+export type Part = DelimiterRun | "link-start" | "link-end";
 
 /**
  * True when a delimiter run with these characters on either side of it can open
@@ -422,33 +432,51 @@ function spend(parts: readonly Part[], from: number, to: number): void {
  * the two give up one or two of their characters to each other.
  *
  * Adds the pairs that form to `formed`.
+ *
+ * Looking back is kept short the way the specification's own algorithm keeps
+ * it, or a long paragraph of formatted words would take the square of its
+ * length: only runs that can still open are remembered, and a run that found
+ * nothing leaves a mark behind — no later run of its kind needs to look past
+ * it, because what bars two runs from pairing never changes.
  */
-function pairRuns(parts: readonly Part[], from: number, to: number, formed: Set<string>): void {
+export function pairRuns(parts: readonly Part[], from: number, to: number, formed: Set<string>): void {
+    /** Where the runs stand that can open and have something left, the nearest last. */
+    const open: number[] = [];
+    /** For each kind of closing run: the place below which none of that kind finds a partner. */
+    const searchedFrom = new Map<string, number>();
+
     for (let at = from; at < to; at += 1) {
-        const closing = parts[at];
-        if (typeof closing !== "object" || !closing.closes) {
+        const run = parts[at];
+        if (typeof run !== "object") {
             continue;
         }
-        let openingAt = at - 1;
-        while (closing.from < closing.to && openingAt >= from) {
-            const opening = parts[openingAt];
-            if (
-                typeof opening !== "object" ||
-                opening.from === opening.to ||
-                !opening.opens ||
-                opening.character !== closing.character ||
-                barredByRuleOfThree(opening, closing)
-            ) {
-                openingAt -= 1;
-                continue;
+        if (run.closes && run.from < run.to) {
+            // All the rule of three asks of a closing run.
+            const kind = `${run.character}${run.opens ? "+" : "-"}${run.size % 3}`;
+            const floor = searchedFrom.get(kind) ?? from;
+            let slot = open.length - 1;
+            for (let openingAt = open[slot]; run.from < run.to && openingAt !== undefined && openingAt >= floor; openingAt = open[slot]) {
+                const opening = parts[openingAt] as DelimiterRun;
+                if (opening.character !== run.character || barredByRuleOfThree(opening, run)) {
+                    slot -= 1;
+                    continue;
+                }
+                const width = Math.min(2, opening.to - opening.from, run.to - run.from);
+                formed.add(pairOf(openingAt, at, width));
+                opening.to -= width;
+                run.from += width;
+                // Whatever stood open between the two is inside the pair now and
+                // pairs with nothing any more. The opening run stays if it has
+                // something left.
+                open.length = opening.from === opening.to ? slot : slot + 1;
+                slot = open.length - 1;
             }
-            const width = Math.min(2, opening.to - opening.from, closing.to - closing.from);
-            formed.add(pairOf(openingAt, at, width));
-            opening.to -= width;
-            closing.from += width;
-            // Whatever stood open between the two is inside the pair now and
-            // pairs with nothing any more.
-            spend(parts, openingAt + 1, at);
+            if (run.from < run.to) {
+                searchedFrom.set(kind, at);
+            }
+        }
+        if (run.opens && run.from < run.to) {
+            open.push(at);
         }
     }
 }
@@ -635,7 +663,9 @@ export function renderInline(content: readonly Inline[], context: InlineContext)
     let items = content;
     let definitionRuledOut = false;
     for (;;) {
-        items = mergeRuns(withoutUnwritableCode(items));
+        // Merged first, so that the code is judged as it will be written: runs that
+        // differed only in a format dropped on the last round are one run now.
+        items = mergeRuns(withoutUnwritableCode(mergeRuns(items), context === "cell"));
         const tokens = tokenize(items, context === "cell");
         const failing = READINGS.flatMap((isPunctuation) => failingDelimiters(tokens, isPunctuation));
         if (failing.length > 0) {
