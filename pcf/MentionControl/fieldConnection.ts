@@ -60,6 +60,31 @@ function plainShowing({ state, hints }: TextFieldSnapshot): PlainShowing {
     }
 }
 
+/**
+ * What is to be said about the formatting a field shows. A text that is edited
+ * without formatting says so itself, and nothing about formatting besides.
+ * What the plug-in gave as a reason is nothing the user could use.
+ */
+function formattedNotices({ state, hints }: TextFieldSnapshot, { kind }: EditorContent): readonly FieldNotice[] {
+    if (state !== "formatted" || kind !== "markdown") {
+        return [];
+    }
+    return hints.flatMap((hint): readonly FieldNotice[] => {
+        switch (hint.kind) {
+            case "otherVersion":
+                return ["other-version"];
+            case "outsideChange":
+                // Formatting that was carried over whole is no news.
+                return hint.outcome === "carried" ? [] : [hint.outcome === "partly" ? "outside-partly" : "outside-replaced"];
+            case "notStored":
+                return ["not-stored"];
+            case "unavailable":
+            case "error":
+                return ["unavailable"];
+        }
+    });
+}
+
 export class FieldConnection implements FieldSource {
     private controller: TextFieldController | null = null;
     private shown: FieldView = {
@@ -174,6 +199,9 @@ export class FieldConnection implements FieldSource {
         // The editor holds it already: this is for one that is built anew.
         this.shown = { ...this.shown, content: contentAfter(change) };
         this.text = change.plainText;
+        if (before.kind !== this.shown.content.kind) {
+            this.reviseNotices();
+        }
         if (change.markdown !== null) {
             this.report(change.markdown);
             return;
@@ -277,17 +305,30 @@ export class FieldConnection implements FieldSource {
         }
         if (revision === this.taken) {
             // The text and its formatting are the user's.
-            this.show(this.shown.content, { readOnly, notices: [] });
+            const { content } = this.shown;
+            this.show(content, { readOnly, notices: formattedNotices(snapshot, content) });
             return;
         }
         this.taken = revision;
         const content = contentFromStored(markdown, plainText);
         this.markdown = content.kind === "markdown" ? markdown : null;
         this.text = content.kind === "markdown" ? plainText : content.text;
-        this.show(content, { readOnly, notices: [] });
+        this.show(content, { readOnly, notices: formattedNotices(snapshot, content) });
     };
 
     // --- the view ------------------------------------------------------------------
+
+    /** The user's change took the formatting off the field, or brought it back: what is said about it goes and comes with it. */
+    private reviseNotices(): void {
+        const { content, readOnly, notices } = this.shown;
+        const snapshot = this.controller?.snapshot;
+        if (snapshot?.state === "formatted") {
+            const next = formattedNotices(snapshot, content);
+            if (next.length > 0 || notices.length > 0) {
+                this.show(content, { readOnly, notices: next });
+            }
+        }
+    }
 
     private showText(text: string, { reason, notices }: PlainShowing, readOnly = false): void {
         const { content } = this.shown;

@@ -57,6 +57,11 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         offline: "No connection. You can keep editing the text.",
         incomplete: "This field is not set up completely. The text is saved as usual, without formatting.",
         unavailable: "Formatting is not available at the moment. The text is saved as usual.",
+        "other-version":
+            "Someone else saved a newer version. The text entered here is kept; the formatting comes from the newer version.",
+        "outside-partly": "The text was changed outside this field. Some of its formatting was lost.",
+        "outside-replaced": "The text was changed outside this field. Its formatting could not be kept.",
+        "not-stored": "The formatting is not saved yet. The text is not affected.",
     },
     notices: {
         "paste-too-large": "The copied content is too large to keep its formatting. It was pasted as plain text.",

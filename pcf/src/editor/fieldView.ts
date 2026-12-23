@@ -11,12 +11,26 @@ import type { EditorContent } from "./content";
  * What the user should be told about the field, beyond what the editor says
  * itself. At most one of each kind is shown, in this order.
  *
- * `offline`:     there is no connection.
- * `incomplete`:  the form does not say which record, table or column the field
- *                belongs to, so its formatting cannot be kept.
- * `unavailable`: formatting cannot be had for this field at the moment.
+ * `offline`:         there is no connection.
+ * `incomplete`:      the form does not say which record, table or column the
+ *                    field belongs to, so its formatting cannot be kept.
+ * `unavailable`:     formatting cannot be had for this field at the moment.
+ * `other-version`:   somebody else saved the field meanwhile, and the
+ *                    formatting shown is theirs.
+ * `outside-partly`:  the text was changed outside the field, and some of its
+ *                    formatting did not outlast that.
+ * `outside-replaced`: the same, and none of it did.
+ * `not-stored`:      the formatting shown is not stored yet.
  */
-export const FIELD_NOTICES = ["offline", "incomplete", "unavailable"] as const;
+export const FIELD_NOTICES = [
+    "offline",
+    "incomplete",
+    "unavailable",
+    "other-version",
+    "outside-partly",
+    "outside-replaced",
+    "not-stored",
+] as const;
 
 export type FieldNotice = (typeof FIELD_NOTICES)[number];
 

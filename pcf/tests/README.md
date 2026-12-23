@@ -16,6 +16,9 @@ No test depends on the clock.
 | ---------------------------- | --------------------------------------------------------------------- |
 | `*.test.ts(x)`               | The modules under `../src/domain`, `../src/services`, `../src/hooks`, and the 1.x components. |
 | `MentionControl.test.ts`     | The adapter of 2.0: loading, reconciling host values against typing, record change, masking, locks, offline, and what it loads. |
+| `MentionControlConnected.test.ts` | The adapter with the tool table: what it asks when, what the field shows for every answer, and a table that cannot be had. |
+| `MentionControlSaving.test.ts` | Whole sessions with a form that saves: finding out about a save, new records, two users, two fields. |
+| `MentionControlNotices.test.ts` | What the field says about its formatting, and when it stops saying so. |
 | `controlIdentity.test.ts`    | The name in the manifest, and the properties of 1.1.0.3: all there, unchanged, nothing new required. |
 | `editor/`                    | The Markdown editor.                                                  |
 | `support/`                   | Helpers shared by tests. Nothing here is a test.                      |
@@ -38,6 +41,7 @@ No test depends on the clock.
 | `pasteRoundTrip.test.ts`  | Random HTML through `pasteToMarkdown` and back through the parser, with a fixed seed. |
 | `MarkdownEditor.test.tsx` | The React binding: content by revision, changes reported, masking.          |
 | `MarkdownField.test.tsx`  | The field: mode switch, notice, theme, leaving the field after waiting content is in place. |
+| `controlStage.ts`         | A form for the control: the fake of the tool table, the table of the records, a clock that is set, and `Form`, which saves. |
 | `support.ts`              | Mounting an editor in jsdom, fake clipboard and drop data.                  |
 
 ## The 1.x adapter as a test carrier

@@ -10,17 +10,23 @@ Power Apps component framework host.
 | `editor/`     | The Markdown editor: CodeMirror state, preview, lock, paste.      |
 | `hooks/`      | Reusable React hooks.                                             |
 | `services/`   | Dataverse access behind interfaces, so tests can substitute them. |
+| `textfield/`  | The controller that keeps a field's Markdown in the tool table.   |
 | `domain/`     | Pure logic (parsing, matching, formatting). No I/O, no React.     |
 | `types/`      | Shared type declarations.                                         |
 
 The PCF adapter lives in `../MentionControl/index.ts` and is the only place
-allowed to touch the framework API.
+allowed to touch the framework API. Next to it are `fieldConnection.ts`, which
+connects the editor with the controller of `textfield/`, and `saveWatch.ts`,
+which finds out that the form was saved. Neither imports the framework.
 
 ## What the control loads
 
 Version 2.0 shows a field as formatted text. The adapter renders
-`components/MarkdownField.tsx`, and through it the editor under `editor/`, the
-plain text rules, the paste conversion and the URL check under `domain/`.
+`components/ConnectedField.tsx`, and through it `components/MarkdownField.tsx`,
+the editor under `editor/`, the plain text rules, the paste conversion and the
+URL check under `domain/`. The Markdown comes from the controller under
+`textfield/`. The fake of the tool table (`services/text/fake/`) is for tests
+only, and the same test that holds the mentions out keeps it out.
 
 The mention modules of 1.x — `domain/mention*.ts`, the user search,
 `components/MentionEditor.tsx`, `components/SuggestionList.tsx`,
@@ -38,6 +44,8 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | File                    | What it holds                                                                 |
 | ----------------------- | ----------------------------------------------------------------------------- |
 | `editor/content.ts`     | The values that cross the edge of the editor, and the one place a field's content is read. |
+| `editor/fieldView.ts`   | What a field shows, as whoever holds its Markdown hands it over, and the notices there are. |
+| `editor/takeOver.ts`    | Whether content that arrives is what the editor holds already, and where the caret goes. |
 | `editor/language.ts`    | The editor's language: `markdownParser` of `domain/markdownSyntax.ts`, behind a guard. |
 | `editor/setup.ts`       | Builds the editor state; what changes without new content sits in compartments. |
 | `editor/fieldState.ts`  | Facets and fields: mode, reading, whether the field is plain text, focus, column limit, notices, the link opener. |
@@ -94,19 +102,43 @@ Rules that hold throughout, each with a test that fails when it is broken:
   itself, not greyed out on top of it. A masked field has no editor at all.
 - **The editor holds `\n`.** Line ends are those of `canonicalMarkdown`.
 
-## The seam for stored Markdown
+## The connection to the stored Markdown
 
-Today the bound column is all there is: a field opens as the text of its
-column, taken over with `applyOutsideChange("", text)`, and the Markdown lives
-in the editor for as long as the form is open. What will keep the Markdown
-beside the column attaches in three named places of the adapter —
-`loadField`, `fieldChanged` and `fieldLeft` — and nothing else in it knows
-where the Markdown comes from.
+The bound column holds the plain text, and the adapter alone writes it, before
+anything else is asked. The Markdown is kept in the tool table by the
+controller of `textfield/`; `services/text/README.md` says how. When the tool
+cannot be had, or anything in the connection fails, the field goes on as plain
+text and is saved as usual. The text of the user never depends on the tool
+table.
 
-`contentAfter(change)` gives what a field holds after a change, to be handed to
-an editor again. A field that is plain text is handed on as plain text, with the
-reason. `fieldLeft` is called when content that waited for the focus to leave is
-already in place.
+| What happens                       | What the adapter does                                       |
+| ---------------------------------- | ----------------------------------------------------------- |
+| The first drawing, another record  | `load`                                                      |
+| Another text for the same record, or another lock | `opened`                                     |
+| The user types                     | writes the column, then `change`                            |
+| The focus leaves the field         | takes over content that waited for that, then `leave`       |
+| The form was saved                 | `saved`, once for each save                                 |
+| A new record has an id             | `saved` with it, then `opened`                              |
+| The control is taken off the form  | `dispose`                                                   |
+
+`FieldConnection` turns a snapshot of the controller into a `FieldView`, and the
+field listens to it through `hooks/useFieldView.ts`: an answer of the table
+comes when the framework has no reason to draw anything. Content is replaced
+only when the controller counts up its `revision`, and never by an older
+Markdown than what the user typed. While a field is read for the first time it
+is its plain text, with the switch of the modes in place but out of use.
+
+**Finding out about a save.** The framework does not say. A second after the
+form drew the field the last time, and only while a save would bring something
+about, `SaveWatch` reads the bound column: one question at a time, one in two
+seconds, no loop. The form was saved when the column holds the text of the user
+and `@odata.etag` is another one than at the last save that was reported. A save
+that goes unnoticed is caught up when the field is read the next time.
+
+**Notices.** At most one of each kind, in the order of `FIELD_NOTICES`. Only
+what came anew is read out. Formatting that was carried over whole is no news,
+a field without formatting says why and nothing else about it, and no notice
+names a code of the plug-in.
 
 ## Properties of the manifest
 

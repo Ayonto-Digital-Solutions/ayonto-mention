@@ -558,6 +558,10 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 offline: text("Editor_OfflineNotice"),
                 incomplete: text("Editor_IncompleteNotice"),
                 unavailable: text("Editor_UnavailableNotice"),
+                "other-version": text("Editor_OtherVersionNotice"),
+                "outside-partly": text("Editor_OutsidePartlyNotice"),
+                "outside-replaced": text("Editor_OutsideReplacedNotice"),
+                "not-stored": text("Editor_NotStoredNotice"),
             },
             notices: {
                 "paste-too-large": text("Editor_PasteTooLarge"),

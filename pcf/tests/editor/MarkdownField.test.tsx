@@ -322,11 +322,22 @@ describe("what the caller has to say", () => {
     });
 
     it("is each kind once, in an order of its own, in the words that were given", () => {
-        const fieldNotices = { offline: "Eins.", incomplete: "Zwei.", unavailable: "Drei." };
+        const fieldNotices = {
+            offline: "Eins.",
+            incomplete: "Zwei.",
+            unavailable: "Drei.",
+            "other-version": "Vier.",
+            "outside-partly": "Fünf.",
+            "outside-replaced": "Sechs.",
+            "not-stored": "Sieben.",
+        };
 
-        render({ notices: ["unavailable", "offline", "unavailable"], strings: { ...DEFAULT_MARKDOWN_FIELD_STRINGS, fieldNotices } });
+        render({
+            notices: ["not-stored", "unavailable", "offline", "outside-partly", "unavailable", "other-version"],
+            strings: { ...DEFAULT_MARKDOWN_FIELD_STRINGS, fieldNotices },
+        });
 
-        expect(notices()).toEqual(["Eins.", "Drei."]);
+        expect(notices()).toEqual(["Eins.", "Drei.", "Vier.", "Fünf.", "Sieben."]);
     });
 
     it("is read out as it comes: the place for it is there before, and what stood in it is not read again", () => {
