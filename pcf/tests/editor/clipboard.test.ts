@@ -340,6 +340,110 @@ describe("what is around a place where a copy goes in", () => {
     });
 });
 
+describe("an entry that was just begun, right below a paragraph", () => {
+    // Without a word behind it the mark is none yet: "-" underlines the line above, any other is text.
+    const WAYS = {
+        "a copy": { "text/plain": "fett", [MARKDOWN_TYPE]: "**fett**" },
+        HTML: { "text/plain": "fett", "text/html": "<b>fett</b>" },
+    };
+    const MARKS = ["-", "*", "+", "1."];
+
+    it.each(Object.entries(WAYS).flatMap(([way, data]) => MARKS.map((mark) => [mark, way, data] as const)))(
+        "takes in what is pasted behind its mark: %s, from %s",
+        (mark, _way, data) => {
+            const { view, notices } = field(`Zutaten:\n${mark} `);
+            select(view, docOf(view).length);
+
+            paste(view, data);
+
+            expect(docOf(view)).toBe(`Zutaten:\n${mark} **fett**`);
+            expect(column(view)).toBe(`Zutaten:\n${mark === "1." ? mark : "•"} fett`);
+            expect(view.state.selection.main.head).toBe(docOf(view).length);
+            expect(notices).toEqual([]);
+        },
+    );
+
+    it.each([
+        ["words without markup", "Zutaten:\n- |", "Mehl", "Zutaten:\n- Mehl"],
+        ["in an entry of another list", "- eins\n  - |", "**fett**", "- eins\n  - **fett**"],
+        ["in a quote", "> Zutaten:\n> - |", "**fett**", "> Zutaten:\n> - **fett**"],
+        ["above another entry", "Zutaten:\n- |\n- Butter", "**fett**", "Zutaten:\n- **fett**\n- Butter"],
+    ])("takes in a copy: %s", (_what, marked, markdown, expected) => {
+        const { view, notices } = field(marked.replace("|", ""));
+        select(view, marked.indexOf("|"));
+
+        paste(view, { "text/plain": markdown.replace(/\*/g, ""), [MARKDOWN_TYPE]: markdown });
+
+        expect(docOf(view)).toBe(expected);
+        expect(notices).toEqual([]);
+    });
+
+    it.each(MARKS)("has its text back when that was cut: %s", async (mark) => {
+        const doc = `Zutaten:\n${mark} **Mehl**`;
+        const { view, notices } = field(doc);
+        select(view, doc.indexOf("**"), doc.length);
+
+        paste(view, await take(view, "cut"));
+
+        expect(docOf(view)).toBe(doc);
+        expect(notices).toEqual([]);
+    });
+
+    it("takes in what is dropped behind its mark", () => {
+        const { view, notices } = field("**fett** eins\n\nZutaten:\n- ");
+        select(view, 0, 9);
+
+        drag(view, view, docOf(view).length);
+
+        expect(docOf(view)).toBe("eins\n\nZutaten:\n- **fett** ");
+        expect(notices).toEqual([]);
+    });
+
+    it.each(MARKS)("takes in the entries of a list of its kind: %s", (mark) => {
+        const { view, notices } = field(`Zutaten:\n${mark} `);
+        select(view, docOf(view).length);
+        const list = mark === "1." ? "ol" : "ul";
+
+        paste(view, { "text/plain": "a\nb", "text/html": `<${list}><li>a</li><li>b</li></${list}>` });
+
+        expect(docOf(view)).toBe(`Zutaten:\n${mark} a\n${mark === "1." ? "2." : mark} b`);
+        expect(notices).toEqual([]);
+    });
+
+    it.each(MARKS)("takes in the first of several blocks: %s", (mark) => {
+        const { view, notices } = field(`Zutaten:\n${mark} `);
+        select(view, docOf(view).length);
+
+        paste(view, { "text/plain": "eins\n\nzwei", "text/html": "<p><b>eins</b></p><p>zwei</p>" });
+
+        expect(docOf(view)).toBe(`Zutaten:\n${mark} **eins**\n\nzwei`);
+        expect(notices).toEqual([]);
+    });
+
+    it("takes in a list where all its text is selected", () => {
+        const { view, notices } = field("Zutaten:\n- Mehl");
+        select(view, 11, 15);
+
+        paste(view, { "text/plain": "a\nb", "text/html": "<ul><li>a</li><li>b</li></ul>" });
+
+        expect(docOf(view)).toBe("Zutaten:\n- a\n- b");
+        expect(notices).toEqual([]);
+    });
+
+    it.each([
+        ["a heading that is underlined", "Titel\n---|", "Titel\n---\n\n**fett**"],
+        ["a number that begins no list there", "Es waren\n12. |", "Es waren\n12. **fett**"],
+    ])("is not what this is: %s", (_what, marked, expected) => {
+        const { view, notices } = field(marked.replace("|", ""));
+        select(view, marked.indexOf("|"));
+
+        paste(view, WAYS["a copy"]);
+
+        expect(docOf(view)).toBe(expected);
+        expect(notices).toEqual([]);
+    });
+});
+
 describe("a column without formatting never gets Markdown", () => {
     it.each(["copy", "cut"] as const)("from a paste at the limit after a %s", async (how) => {
         const { view, notices } = fullField(FETT);
@@ -448,6 +552,16 @@ describe("what is dragged", () => {
         drag(view, view, 6);
 
         expect(docOf(view)).toBe("a **fett** b");
+    });
+
+    it("stays where it is, with its formatting, when it is dropped on code within itself", () => {
+        const { view, notices } = field("a **fett** `code` b");
+        select(view, 2, 17);
+
+        drag(view, view, 14);
+
+        expect(docOf(view)).toBe("a **fett** `code` b");
+        expect(notices).toEqual([]);
     });
 
     it("takes nothing along that was dragged before, when nobody heard the end of that", () => {

@@ -26,11 +26,13 @@
  * that is typed.
  *
  * Whichever way formatting goes in, the result is looked at once more, and by
- * the same rule: the text around it is all there, and is what it was.
+ * the same rule: the text around it is all there, and is what it was. Behind
+ * the mark of an entry that was just begun, "what it was" is what a word typed
+ * there would make of it.
  */
 import { syntaxTree } from "@codemirror/language";
 import { Text } from "@codemirror/state";
-import type { EditorState, TransactionSpec } from "@codemirror/state";
+import type { ChangeSet, EditorState, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 
@@ -108,9 +110,11 @@ const NOTHING: Masked = { length: 0, text: "" };
  * The change that puts Markdown made from a clipboard in place of the
  * selection; null when no placing keeps it, and what is around it, what they
  * are, and "too-long" when the field would be longer with it than a formatted
- * field may be. `original` is the tree of the document as it is.
+ * field may be. `original` is the tree of the document as it is. Behind the
+ * mark of an entry that was just `begun`, that is where it starts, whatever it
+ * is: the mark would be left alone on its line otherwise.
  */
-function placed(state: EditorState, markdown: string, original: Tree): Placed | "too-long" | null {
+function placed(state: EditorState, markdown: string, original: Tree, begun: boolean): Placed | "too-long" | null {
     const { doc } = state;
     const alone = parse(markdown);
     const inList = placedInList(state, { markdown, tree: alone }, original);
@@ -128,12 +132,8 @@ function placed(state: EditorState, markdown: string, original: Tree): Placed | 
     // Text behind the selection that comes to stand at the start of a line has to stay text.
     const rest = below === "\n\n" && insideText(original, to) ? maskedStart(doc.sliceString(to, doc.lineAt(to).to)) : null;
     const placings: (readonly [string, string, Masked])[] = [
-        ...(inline
-            ? ([
-                  ["", "", NOTHING],
-                  [spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1)), NOTHING],
-              ] as const)
-            : []),
+        ...(inline || begun ? [["", "", NOTHING] as const] : []),
+        ...(inline ? [[spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1)), NOTHING] as const] : []),
         [above, below, NOTHING],
         ...(rest === null ? [] : [[above, below, rest] as const]),
     ];
@@ -193,14 +193,14 @@ function checked(state: EditorState, original: Tree, place: Placed): Checked | E
 }
 
 /** The change that pastes Markdown in place of the selection, or the notice that says why there is none. */
-function placement(state: EditorState, markdown: string, known: Tree | null = null): Checked | EditorNotice {
+function placement(state: EditorState, markdown: string, begun: boolean, known: Tree | null = null): Checked | EditorNotice {
     // Markdown can be many times the size of the HTML it was made from. What
     // is longer than a field may be on its own is not looked at any further.
     if (markdown.length > MAX_TEXT_LENGTH) {
         return "paste-over-limit";
     }
     const original = known ?? parse(state.doc);
-    const place = placed(state, markdown, original);
+    const place = placed(state, markdown, original, begun);
     if (place === null || place === "too-long") {
         // Nowhere here does it stay what it is, or the field has no room for it.
         return place === null ? "paste-failed" : "paste-over-limit";
@@ -220,6 +220,43 @@ function asWritten(state: EditorState, markdown: string, original: Tree, { from,
     return keepsSurroundings(original, replaced, tree, { from, to: from + insert.length }, true)
         ? checked(state, original, { changes, caret: from + markdown.length, tree })
         : "paste-failed";
+}
+
+/** The mark of an entry at the end of what stands in front of a caret, and the blanks behind it. */
+const ENTRY_MARK = /(?:^|[\s>])([-+*]|\d{1,9}[.)])[ \t]+$/;
+
+/**
+ * The state with a word in place of the selection, where it takes a word for an
+ * entry to be one; null everywhere else.
+ *
+ * An entry without text cannot follow a paragraph. As long as nothing is typed
+ * behind it, "- " below a line makes a heading of that line, and "1. " or "* "
+ * is text that goes on in it. Nobody who types a mark and pastes means either.
+ */
+function asEntry(state: EditorState): { readonly state: EditorState; readonly word: ChangeSet } | null {
+    const { from, to } = state.selection.main;
+    const { doc } = state;
+    const found = ENTRY_MARK.exec(doc.sliceString(doc.lineAt(from).from, from));
+    if (found === null || doc.sliceString(to, doc.lineAt(to).to).trim() !== "") {
+        return null;
+    }
+    const mark = from - found[0].length + found[0].indexOf(found[1] ?? "");
+    const isMark = (text: Text): boolean => parse(text).resolveInner(mark, 1).name === "ListMark";
+    if (isMark(doc)) {
+        return null;
+    }
+    const typed = state.update({ changes: { from, to, insert: "x" }, selection: { anchor: from, head: from + 1 }, filter: false });
+    return isMark(typed.newDoc) ? { state: typed.state, word: typed.changes } : null;
+}
+
+/** Finds the place for a paste in a state, or, where an entry was just begun, in the one a word would make of it. */
+function inPlace(state: EditorState, find: (state: EditorState, begun: boolean) => Checked | EditorNotice): Checked | EditorNotice {
+    const entry = asEntry(state);
+    if (entry === null) {
+        return find(state, false);
+    }
+    const place = find(entry.state, true);
+    return typeof place === "string" ? place : { ...place, changes: entry.word.compose(place.changes) };
 }
 
 /** The same, for whatever comes from a clipboard: what fails on it is no reason to paste nothing. */
@@ -318,31 +355,39 @@ function carriedBy(data: DataTransfer): Carried | null {
  * selection: as it is written, or on lines of its own, whichever keeps it the
  * formatting it was. Otherwise the notice that says why it is pasted as text.
  */
-function placedCopy(state: EditorState, { markdown, text, line }: Carried): Checked | EditorNotice {
+function placedCopy(state: EditorState, carried: Carried): Checked | EditorNotice {
+    const { markdown, text } = carried;
     if (markdown.length > MAX_TEXT_LENGTH) {
         return "paste-over-limit";
     }
-    const { from, to, empty } = state.selection.main;
-    const { doc } = state;
-    const original = parse(doc);
-    const block = withoutOuterBreaks(markdown);
-    if (line && empty) {
+    const { from, empty } = state.selection.main;
+    if (carried.line && empty) {
+        const { doc } = state;
+        const original = parse(doc);
         // Above the line the caret is in, which takes the caret along.
         const start = doc.lineAt(from).from;
         const above = state.update({ selection: { anchor: start }, filter: false }).state;
         const place = shown(state, text, [
             () => asWritten(above, `${markdown}\n`, original, { from: start, to: start }, NOTHING),
-            () => placement(above, block, original),
+            () => placement(above, withoutOuterBreaks(markdown), false, original),
         ]);
         return typeof place === "string" ? place : { ...place, caret: place.changes.mapPos(from, 1) };
     }
+    return inPlace(state, (there, begun) => placedStretch(there, markdown, text, begun));
+}
+
+/** The same, for what was selected when it was copied. */
+function placedStretch(state: EditorState, markdown: string, text: string, begun: boolean): Checked | EditorNotice {
+    const { from, to } = state.selection.main;
+    const { doc } = state;
+    const original = parse(doc);
     // Behind a line break the rest of the line starts one. What was text in the middle of a line stays text there.
     const rest = doc.sliceString(to, doc.lineAt(to).to);
     const starts = /\n[ \t]*$/.test(markdown) && rest.trim() !== "" && insideText(original, to);
     return shown(state, text, [
         () => asWritten(state, markdown, original, { from, to }, NOTHING),
         ...(starts ? [() => asWritten(state, markdown, original, { from, to }, maskedStart(rest))] : []),
-        () => placement(state, block, original),
+        () => placement(state, withoutOuterBreaks(markdown), begun, original),
     ]);
 }
 
@@ -409,15 +454,16 @@ function drop(event: DragEvent, view: EditorView): boolean {
         return false;
     }
     const at = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+    const moved = moves(event) ? dragged : null;
+    if (moved !== null && moved.from <= at && at <= moved.to) {
+        // Back where it came from, code and all.
+        event.preventDefault();
+        return true;
+    }
     if (insideCode(syntaxTree(state), at, at)) {
         return false;
     }
     event.preventDefault();
-    const moved = moves(event) ? dragged : null;
-    if (moved !== null && moved.from <= at && at <= moved.to) {
-        // Back where it came from.
-        return true;
-    }
     const drops = safely(() => dropped(state, carried, at, moved));
     view.focus();
     view.dispatch(
@@ -482,7 +528,7 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
         insert(view, text, null);
         return true;
     }
-    const place = markdown === "paste-failed" ? markdown : safely(() => placement(view.state, markdown.text));
+    const place = markdown === "paste-failed" ? markdown : safely(() => inPlace(view.state, (state, begun) => placement(state, markdown.text, begun)));
     if (typeof place === "string") {
         insert(view, text, place);
         return true;

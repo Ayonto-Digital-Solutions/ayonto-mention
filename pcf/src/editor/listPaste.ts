@@ -10,7 +10,8 @@
  *
  * Where they go, by where the caret stands:
  *
- *   - in an entry without text: the first pasted entry goes into it;
+ *   - in an entry without text, or with all of it selected: the first pasted
+ *     entry goes into it;
  *   - in front of the text of an entry: above it;
  *   - in the middle of the text of an entry: between its two halves;
  *   - anywhere else in an entry: below it, and below all that belongs to it;
@@ -154,18 +155,30 @@ interface Insertion {
     readonly entries: readonly Entry[];
 }
 
-/** Puts the entries into the entry the caret is in. */
-function insideItem(doc: Text, tree: Tree, item: SyntaxNode, mark: SyntaxNode, caret: number, entries: readonly Entry[]): Insertion {
+/** The box behind the mark of an entry, if it has one, and where the text starts on that line. */
+function startOf(doc: Text, mark: SyntaxNode): { readonly box: string; readonly textFrom: number } {
+    const line = doc.lineAt(mark.from);
+    const behindMark = doc.sliceString(mark.to, line.to).trimStart();
+    const box = BOX.exec(behindMark)?.[0] ?? "";
+    return { box, textFrom: line.to - behindMark.slice(box.length).trimStart().length };
+}
+
+/** True when a stretch is all the text of an entry, on the line of its mark. */
+function isAllOf(doc: Text, item: SyntaxNode, mark: SyntaxNode, from: number, to: number): boolean {
+    const line = doc.lineAt(mark.from);
+    return from === startOf(doc, mark).textFrom && to <= line.to && doc.sliceString(to, line.to).trim() === "" && lastLineOf(doc, item) === line.number;
+}
+
+/** Puts the entries into the entry the caret is in, or in place of `all` its text. */
+function insideItem(doc: Text, tree: Tree, item: SyntaxNode, mark: SyntaxNode, caret: number, all: boolean, entries: readonly Entry[]): Insertion {
     const prefix = prefixOf(doc, item);
     const marker = doc.sliceString(mark.from, mark.to);
     const line = doc.lineAt(caret);
     const markLine = doc.lineAt(item.from);
     const list = written(entries, marker, prefix);
-    const behindMark = doc.sliceString(mark.to, markLine.to);
-    const box = BOX.exec(behindMark.trimStart())?.[0] ?? "";
-    const textFrom = markLine.to - behindMark.trimStart().slice(box.length).trimStart().length;
+    const { box, textFrom } = startOf(doc, mark);
 
-    if (line.number === markLine.number && textFrom === markLine.to) {
+    if (all || (line.number === markLine.number && textFrom === markLine.to)) {
         // The box of a task that has no text yet is kept, unless the first entry brings its own.
         const [first, ...rest] = entries;
         const [text = "", ...more] = first?.lines ?? [];
@@ -334,8 +347,8 @@ export interface Counted {
 /**
  * Has the lists at the given positions count on from there. The numbers stay as
  * they are when anything would read differently for it: a paragraph below an
- * entry can be too far to the left for "10." and not for "3.". What is shown
- * counts by itself.
+ * entry can be too far to the left for "10." and not for "3.". The column counts
+ * by itself then; the field shows the numbers that are written.
  */
 export function countOn(doc: Text, tree: Tree, positions: readonly number[]): Counted {
     const numbers = ChangeSet.of(positions.flatMap((position) => renumbered(doc, tree, position)), doc.length);
@@ -408,19 +421,26 @@ export function placedInList(state: EditorState, pasted: Pasted, original: Tree)
         return "elsewhere";
     }
 
-    // What is selected goes first. What is left decides where the list is put.
     const { from: caret, to } = state.selection.main;
-    const cut = state.changes({ from: caret, to });
+    /** The innermost entry around the caret, and its mark. */
+    const entryIn = (tree: Tree, doc: Text): { item: SyntaxNode | undefined; mark: SyntaxNode | null } => {
+        const around = itemsAround(tree, doc, pastedList.name, doc.lineAt(caret).number);
+        const item = around[around.length - 1];
+        return { item, mark: item?.getChild("ListMark") ?? null };
+    };
+    // What is selected goes first. What is left decides where the list is put.
+    // All the text of an entry stays until then: below a paragraph, an entry without any is none.
+    const chosen = entryIn(original, state.doc);
+    const all = chosen.item !== undefined && chosen.mark !== null && isAllOf(state.doc, chosen.item, chosen.mark, caret, to);
+    const cut = state.changes(all ? [] : { from: caret, to });
     const doc = cut.apply(state.doc);
     const tree = cut.empty ? original : parse(doc.toString());
     const entries = entriesOf(pasted.markdown, pastedList);
-    const around = itemsAround(tree, doc, pastedList.name, doc.lineAt(caret).number);
-    const item = around[around.length - 1];
-    const mark = item?.getChild("ListMark") ?? null;
+    const { item, mark } = entryIn(tree, doc);
     const insertion =
         item === undefined || mark === null
             ? besideList(doc, tree, pastedList.name, caret, entries)
-            : insideItem(doc, tree, item, mark, caret, entries);
+            : insideItem(doc, tree, item, mark, caret, all, entries);
     if (insertion === null) {
         return "elsewhere";
     }
