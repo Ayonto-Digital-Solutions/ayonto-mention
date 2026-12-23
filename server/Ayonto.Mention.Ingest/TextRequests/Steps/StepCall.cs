@@ -75,6 +75,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// Whether this is a write of the plug-in itself (contract §6.4): the user is SYSTEM,
         /// and a context above belongs to a step on the tool table that set the marker. The
         /// depth of the call is never looked at.
+        ///
+        /// The contexts are read from the nearest upwards, and only as long as they belong
+        /// to the tool table: between a write of the plug-in and the step that made it lie
+        /// only contexts of that write itself. A context of another table ends the search,
+        /// so that a write somebody else makes further down the chain is not taken for one
+        /// of the plug-in's.
         /// </summary>
         public bool IsOwnWrite(Guid systemUserId)
         {
@@ -85,14 +91,44 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
             foreach (AncestorStep ancestor in Ancestors)
             {
-                if (ancestor.MarksOwnWrites
-                    && string.Equals(ancestor.Table, TextColumns.Table, StringComparison.Ordinal))
+                if (!string.Equals(ancestor.Table, TextColumns.Table, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                if (ancestor.MarksOwnWrites)
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// The attributes of a write, with the id of its row among them. The id can come
+        /// as an attribute, as the id of the target, or as both; two that differ are no id,
+        /// and the guard refuses the row for it.
+        /// </summary>
+        public static RowValues TargetWithId(RowValues attributes, Guid targetId)
+        {
+            RowValues values = attributes ?? new RowValues();
+            if (targetId == Guid.Empty)
+            {
+                return values;
+            }
+
+            object named = values[TextColumns.TextId];
+            if (named == null)
+            {
+                values[TextColumns.TextId] = targetId;
+            }
+            else if (!(named is Guid) || (Guid)named != targetId)
+            {
+                values[TextColumns.TextId] = ForeignValue.Instance;
+            }
+
+            return values;
         }
     }
 

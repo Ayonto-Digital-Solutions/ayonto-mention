@@ -25,12 +25,6 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
 
         public bool HasPrivilege(Guid userId, string privilegeName)
         {
-            if (string.IsNullOrEmpty(privilegeName))
-            {
-                // A table without the privilege gives nobody the right.
-                return false;
-            }
-
             var response = (RetrieveUserPrivilegeByPrivilegeNameResponse)_system.Execute(
                 new RetrieveUserPrivilegeByPrivilegeNameRequest { UserId = userId, PrivilegeName = privilegeName });
             return response.RolePrivileges != null && response.RolePrivileges.Length > 0;
@@ -38,16 +32,11 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
 
         public RecordAccess Access(Guid userId, HostColumn column, string recordId)
         {
-            Guid id;
-            if (column == null || !Guid.TryParse(recordId, out id))
-            {
-                return new RecordAccess(false, false);
-            }
-
+            // The id has the form the guard checked; anything else is a fault, not an answer.
             var response = (RetrievePrincipalAccessResponse)_system.Execute(new RetrievePrincipalAccessRequest
             {
                 Principal = new EntityReference(UserTable, userId),
-                Target = new EntityReference(column.Table, id),
+                Target = new EntityReference(column.Table, new Guid(recordId)),
             });
             AccessRights rights = response.AccessRights;
             return new RecordAccess(

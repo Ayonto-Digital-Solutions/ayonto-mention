@@ -219,6 +219,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             foreach (KeyValuePair<string, JsonValue> member in group.Members)
             {
+                // The dot is how the contract writes nesting (§9.2). As part of a name it
+                // would reach a nested setting from the wrong level.
+                if (member.Key.IndexOf('.') >= 0)
+                {
+                    return false;
+                }
+
                 string path = prefix + member.Key;
                 SettingSpec setting = Find(path);
                 if (setting != null)

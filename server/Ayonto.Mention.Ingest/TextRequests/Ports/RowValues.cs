@@ -137,6 +137,21 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The row version a write or a delete can be made to depend on.</summary>
         public string Version { get; }
 
+        /// <summary>
+        /// The row version for a write or a delete that depends on it. A row that came
+        /// without one is not written: unchecked, the write could overwrite what another
+        /// request did in the meantime, and nobody would learn of it.
+        /// </summary>
+        public string VersionForWrite()
+        {
+            if (string.IsNullOrEmpty(Version))
+            {
+                throw new RowVersionMissingException();
+            }
+
+            return Version;
+        }
+
         public Guid OwnerId { get; }
 
         public Guid CreatedBy { get; }

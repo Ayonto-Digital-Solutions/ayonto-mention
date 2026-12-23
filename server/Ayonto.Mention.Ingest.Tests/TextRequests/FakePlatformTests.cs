@@ -255,8 +255,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             // A service row that changed since the read, is gone, or whose key is taken.
             Assert.IsType<RowConflictException>(failure(s => s.Rows.Update(settings.Id, new RowValues().Set(TextColumns.Version, 2), "0")));
-            Assert.IsType<RowConflictException>(failure(s => s.Rows.Update(gone, new RowValues().Set(TextColumns.Version, 2), null)));
-            Assert.IsType<RowConflictException>(failure(s => s.Rows.Delete(gone, null)));
+            Assert.IsType<RowConflictException>(failure(s => s.Rows.UpdateLocking(gone, new RowValues().Set(TextColumns.Version, 2))));
+            Assert.IsType<RowConflictException>(failure(s => s.Rows.Delete(gone, "0")));
             Assert.IsType<RowConflictException>(failure(s => s.Rows.Delete(settings.Id, "0")));
             Assert.IsType<RowConflictException>(failure(s => s.Rows.Create(new RowValues()
                 .Set(TextColumns.Key, settings.Key.ToUpperInvariant())
@@ -584,7 +584,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.NotEqual(version, world.Platform.Row(id).Version);
             Guid again = world.Platform.AsPlugin(TextWorld.Caller, services =>
             {
-                services.Rows.Delete(id, null);
+                services.Rows.Delete(id, world.Platform.Row(id).Version);
                 return services.Rows.Create(usage(TextWorld.Id(TextWorld.Caller)));
             });
             Assert.NotEqual(id, again);
@@ -745,7 +745,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             int lines = world.Platform.Trace.Count;
             world.Platform.AsPlugin(TextWorld.Caller, services =>
             {
-                services.Rows.Update(settings.Id, new RowValues().Set(TextColumns.Version, 2), null);
+                services.Rows.UpdateLocking(settings.Id, new RowValues().Set(TextColumns.Version, 2));
                 return true;
             });
             Assert.Equal(2, world.Platform.Row(settings.Id).Values.Number(TextColumns.Version));

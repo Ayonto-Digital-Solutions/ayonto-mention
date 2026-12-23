@@ -205,12 +205,18 @@ namespace Ayonto.Mention.Ingest.TextRequests
             });
 
             // The most recently saved one that satisfies the rule. Older ones are not looked at.
+            bool hit = false;
             foreach (TextRow draft in drafts)
             {
-                if (TextKeys.BeginsWith(draft.Key, beginning)
-                    && IsOwnAndLive(request, draft)
-                    && Adoption.HashMatches(draft, record)
-                    && Adoption.EditorMay(checks, draft, fieldState)
+                if (!TextKeys.BeginsWith(draft.Key, beginning)
+                    || !IsOwnAndLive(request, draft)
+                    || !Adoption.HashMatches(draft, record))
+                {
+                    continue;
+                }
+
+                hit = true;
+                if (Adoption.EditorMay(checks, draft, fieldState)
                     && Adoption.VersionCurrent(draft, fieldState, record))
                 {
                     Adoption.Adopt(request, found, draft);
@@ -218,7 +224,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 }
             }
 
-            if (fieldState != null || empty)
+            // Step 4 is for a record that has neither a field state nor a hit (§6.9 no. 4).
+            // A draft at the record with this very text, adopted or not, is a hit: whose
+            // text the field holds is then not for the creator's draft to say.
+            if (fieldState != null || hit || empty)
             {
                 return false;
             }
@@ -285,7 +294,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             request.Services.Rows.Update(
                 fieldState.Id,
                 new RowValues().Set(TextColumns.StaleSince, since.HasValue ? (object)since.Value : null),
-                fieldState.Version);
+                fieldState.VersionForWrite());
         }
 
         /// <summary>The sequence number of the caller's own draft for the field that is not expired, or 0.</summary>

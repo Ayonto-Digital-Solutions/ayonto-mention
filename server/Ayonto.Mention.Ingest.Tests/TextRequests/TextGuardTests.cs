@@ -205,11 +205,46 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             unmarked.Ancestors = new[] { new AncestorStep(TextColumns.Table, false), new AncestorStep("account", true) };
             Assert.Equal(TextErrors.ProtocolKind, StepRefused(world, unmarked).PluginCode);
 
-            // Both together: the plug-in's own write. The marked step may be any of those above.
+            // Both together: the plug-in's own write. Between the write and the marked step
+            // lie only contexts of the tool table: the stages of the write itself.
             StepCall own = FakePlatform.Call("Create", 10, FakePlatform.SystemUserId);
             own.Target = settings();
             own.Ancestors = new[] { new AncestorStep(TextColumns.Table, false), new AncestorStep(TextColumns.Table, true) };
             Assert.Null(world.Platform.Step(own).Code);
+
+            StepCall direct = FakePlatform.Call("Create", 10, FakePlatform.SystemUserId);
+            direct.Target = settings();
+            direct.Ancestors = new[] { new AncestorStep(TextColumns.Table, true) };
+            Assert.Null(world.Platform.Step(direct).Code);
+
+            // What stands above the marked step does not matter.
+            StepCall below = FakePlatform.Call("Create", 10, FakePlatform.SystemUserId);
+            below.Target = settings();
+            below.Ancestors = new[] { new AncestorStep(TextColumns.Table, true), new AncestorStep("account", false) };
+            Assert.Null(world.Platform.Step(below).Code);
+
+            // A context of another table between the write and the marked step: the write
+            // was made by somebody further down the chain, not by the plug-in.
+            StepCall through = FakePlatform.Call("Create", 10, FakePlatform.SystemUserId);
+            through.Target = settings();
+            through.Ancestors = new[] { new AncestorStep("account", false), new AncestorStep(TextColumns.Table, true) };
+            Assert.Equal(TextErrors.ProtocolKind, StepRefused(world, through).PluginCode);
+
+            StepCall throughLater = FakePlatform.Call("Create", 10, FakePlatform.SystemUserId);
+            throughLater.Target = settings();
+            throughLater.Ancestors = new[]
+            {
+                new AncestorStep(TextColumns.Table, false),
+                new AncestorStep("contact", false),
+                new AncestorStep(TextColumns.Table, true),
+            };
+            Assert.Equal(TextErrors.ProtocolKind, StepRefused(world, throughLater).PluginCode);
+
+            // No context above at all, or none that is known.
+            StepCall alone = FakePlatform.Call("Create", 10, FakePlatform.SystemUserId);
+            alone.Target = settings();
+            alone.Ancestors = null;
+            Assert.Equal(TextErrors.ProtocolKind, StepRefused(world, alone).PluginCode);
 
             // The same holds for changing and deleting.
             FakeRow row = world.Settings("{\"enabled\":true}");
@@ -343,6 +378,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // The form of ayonto_data that shows at the row alone.
             add("data no json", TextColumns.Data, w => w.SaveSettings("enabled"));
             add("data a list", TextColumns.Data, w => w.SaveSettings("[]"));
+            add("data cut off", TextColumns.Data, w => w.SaveSettings("{\"enabled\":true"));
+            add("data two values", TextColumns.Data, w => w.SaveSettings("{}{}"));
             add("data a text", TextColumns.Data, w => w.SaveSettings("\"x\""));
             add("data as a number", TextColumns.Data, w => w.SaveSettings("{}").Set(TextColumns.Data, 1));
             add("directory missing", TextColumns.Data, w => w.SaveDraft("a", "a").Set(TextColumns.Data, "{}"));
@@ -726,6 +763,40 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             // The attributes the platform adds before stage 20 are no violation there.
             world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
+        }
+
+        [Fact]
+        public void the_id_of_a_write_comes_as_an_attribute_or_with_the_target_and_two_that_differ_are_none()
+        {
+            var id = new Guid("0f000000-0000-4000-8000-0000000000aa");
+            var other = new Guid("0f000000-0000-4000-8000-0000000000bb");
+
+            // With the target alone, as an attribute alone, as both and the same.
+            Assert.Equal(id, StepCall.TargetWithId(new RowValues().Set(TextColumns.Kind, RowKinds.Request), id)[TextColumns.PrimaryId]);
+            Assert.Equal(id, StepCall.TargetWithId(new RowValues().Set(TextColumns.PrimaryId, id), Guid.Empty)[TextColumns.PrimaryId]);
+            Assert.Equal(id, StepCall.TargetWithId(new RowValues().Set(TextColumns.PrimaryId, id), id)[TextColumns.PrimaryId]);
+
+            // Two that differ, or an attribute that is no id beside one that is.
+            Assert.Same(ForeignValue.Instance, StepCall.TargetWithId(new RowValues().Set(TextColumns.PrimaryId, other), id)[TextColumns.PrimaryId]);
+            Assert.Same(ForeignValue.Instance, StepCall.TargetWithId(new RowValues().Set(TextColumns.PrimaryId, TextWorld.Id(id)), id)[TextColumns.PrimaryId]);
+
+            // Neither, and no attributes at all.
+            Assert.Null(StepCall.TargetWithId(new RowValues(), Guid.Empty)[TextColumns.PrimaryId]);
+            Assert.Null(StepCall.TargetWithId(null, Guid.Empty)[TextColumns.PrimaryId]);
+            Assert.Equal(id, StepCall.TargetWithId(null, id)[TextColumns.PrimaryId]);
+
+            // The other attributes stay as they are.
+            RowValues kept = StepCall.TargetWithId(new RowValues().Set(TextColumns.Key, "q|x").Set(TextColumns.PrimaryId, other), id);
+            Assert.Equal("q|x", kept.Text(TextColumns.Key));
+
+            // The guard refuses a row whose two ids differ, and names the column.
+            var world = new TextWorld();
+            RowValues request = world.RecordRequest(RequestKinds.FieldRead);
+            StepCall call = FakePlatform.Call("Create", 10, TextWorld.Caller);
+            call.Target = StepCall.TargetWithId(request, other);
+            FakeRequestError refused = StepRefused(world, call);
+            Assert.Equal(TextErrors.ProtocolFields, refused.PluginCode);
+            Assert.Equal(Sentence(TextErrors.ProtocolFields) + " (" + TextColumns.PrimaryId + ")", refused.PluginDetail);
         }
 
         private static FakeRequestError StepRefused(TextWorld world, StepCall call)

@@ -347,7 +347,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     || call.StartsWith("rows.query by owner ", StringComparison.Ordinal)
                     || call.StartsWith("rows.query by id ", StringComparison.Ordinal);
                 Assert.True(indexed, "a query without one of the three access paths: " + call);
-                Assert.Contains(" top=", call);
+
+                // Every query names how many rows it takes at most, and never more than
+                // the platform delivers without paging.
+                int top = call.LastIndexOf(" top=", StringComparison.Ordinal);
+                Assert.True(top > 0, "a query without an upper bound: " + call);
+                int most = int.Parse(call.Substring(top + " top=".Length), System.Globalization.CultureInfo.InvariantCulture);
+                Assert.InRange(most, 1, FakePlatform.MostRowsOfAQuery);
 
                 // A search by the beginning of a key never begins with a wildcard.
                 if (call.StartsWith("rows.query by key range ", StringComparison.Ordinal))

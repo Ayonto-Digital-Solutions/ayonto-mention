@@ -63,13 +63,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             if (found != null && found.IsGenuine(_systemUserId))
             {
-                _rows.Update(found.Id, values, found.Version);
+                _rows.Update(found.Id, values, found.VersionForWrite());
                 return found.Id;
             }
 
             if (found != null)
             {
-                _rows.Delete(found.Id, found.Version);
+                _rows.Delete(found.Id, found.VersionForWrite());
             }
 
             return _rows.Create(Complete(kind, key, values));
@@ -83,13 +83,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             if (found != null && found.IsGenuine(_systemUserId))
             {
-                _rows.Update(found.Id, whenThere, null);
+                _rows.UpdateLocking(found.Id, whenThere);
                 return found.Id;
             }
 
             if (found != null)
             {
-                _rows.Delete(found.Id, found.Version);
+                _rows.Delete(found.Id, found.VersionForWrite());
             }
 
             return _rows.Create(Complete(kind, key, whenCreated));
@@ -98,13 +98,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>A further write to a row this request holds the lock of.</summary>
         public void WriteLocked(Guid id, RowValues values)
         {
-            _rows.Update(id, values, null);
+            _rows.UpdateLocking(id, values);
         }
 
         /// <summary>Deletes a row if it is unchanged since it was read. A row already gone is the expected conflict.</summary>
         public void Delete(TextRow row)
         {
-            _rows.Delete(row.Id, row.Version);
+            _rows.Delete(row.Id, row.VersionForWrite());
         }
 
         private static RowValues Complete(int kind, string key, RowValues values)
@@ -279,7 +279,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// </summary>
         public bool Readable()
         {
-            if (!_request.Services.Rights.HasPrivilege(_request.CallerId, Column.ReadPrivilege))
+            if (!Holds(_request.Services.Rights, _request.CallerId, Column.ReadPrivilege))
             {
                 return false;
             }
@@ -293,7 +293,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             if (Column.OrganizationOwned)
             {
-                return _request.Services.Rights.HasPrivilege(_request.CallerId, Column.WritePrivilege);
+                return Holds(_request.Services.Rights, _request.CallerId, Column.WritePrivilege);
             }
 
             return _request.Services.Rights.Access(_request.CallerId, Column, _request.RecordId).Write;
@@ -319,8 +319,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
             if (Column.OrganizationOwned)
             {
-                return rights.HasPrivilege(editorId, Column.ReadPrivilege)
-                    && rights.HasPrivilege(editorId, Column.WritePrivilege);
+                return Holds(rights, editorId, Column.ReadPrivilege)
+                    && Holds(rights, editorId, Column.WritePrivilege);
             }
 
             RecordAccess access = rights.Access(editorId, Column, _request.RecordId);
@@ -330,7 +330,17 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>`A`: the caller may create rows in the host table.</summary>
         public bool MayCreate()
         {
-            return _request.Services.Rights.HasPrivilege(_request.CallerId, Column.CreatePrivilege);
+            return Holds(_request.Services.Rights, _request.CallerId, Column.CreatePrivilege);
+        }
+
+        /// <summary>
+        /// The privilege query. A table whose metadata name no such privilege gives nobody
+        /// the right, and the question is not asked: a query for a privilege without a name
+        /// would be a call that fails.
+        /// </summary>
+        private static bool Holds(IRights rights, Guid userId, string privilege)
+        {
+            return !string.IsNullOrEmpty(privilege) && rights.HasPrivilege(userId, privilege);
         }
 
         /// <summary>`V`: the caller holds the Write privilege on the tool table.</summary>

@@ -13,16 +13,11 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
     /// Reads are queries, never retrieves: a retrieve of a row that is not there fails,
     /// and a failed call inside the transaction ends the request (contract §6.5). A write
     /// that meets another request at the same row is reported as the one expected
-    /// conflict; every other fault passes through unchanged.
+    /// conflict; every other fault passes through unchanged. Which error code is that
+    /// conflict for which write is not decided here but in <see cref="RowConflicts"/>.
     /// </summary>
     internal sealed class PlatformTextRows : ITextRows
     {
-        // https://learn.microsoft.com/power-apps/developer/data-platform/reference/web-service-error-codes
-        private const int ConcurrencyVersionMismatch = unchecked((int)0x80060882);
-        private const int ObjectDoesNotExist = unchecked((int)0x80040217);
-        private const int DuplicateRecordEntityKey = unchecked((int)0x80060892);
-        private const int DuplicateRecord = unchecked((int)0x80040237);
-
         private const string CreatedBy = "createdby";
         private const string CreatedOn = "createdon";
 
@@ -142,71 +137,64 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 // Without an id: the server assigns it, and no id can be taken by anyone.
                 return _system.Create(PlatformValues.ToEntity(values));
             }
-            catch (FaultException<OrganizationServiceFault> fault) when (IsConflict(fault))
+            catch (FaultException<OrganizationServiceFault> fault) when (IsConflict(RowWrite.Create, fault))
             {
                 throw new RowConflictException("the key was taken by another request", fault);
             }
         }
 
-        public void Update(Guid id, RowValues changes, string ifVersion)
+        public void Update(Guid id, RowValues changes, string version)
         {
             Entity entity = PlatformValues.ToEntity(changes);
             entity.Id = id;
+            entity.RowVersion = version;
             try
             {
-                if (ifVersion == null)
-                {
-                    _system.Update(entity);
-                    return;
-                }
-
-                entity.RowVersion = ifVersion;
                 _system.Execute(new UpdateRequest
                 {
                     Target = entity,
                     ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches,
                 });
             }
-            catch (FaultException<OrganizationServiceFault> fault) when (IsConflict(fault))
+            catch (FaultException<OrganizationServiceFault> fault) when (IsConflict(RowWrite.Update, fault))
             {
                 throw new RowConflictException("the row was changed or deleted by another request", fault);
             }
         }
 
-        public void Delete(Guid id, string ifVersion)
+        public void UpdateLocking(Guid id, RowValues changes)
+        {
+            Entity entity = PlatformValues.ToEntity(changes);
+            entity.Id = id;
+            try
+            {
+                _system.Update(entity);
+            }
+            catch (FaultException<OrganizationServiceFault> fault) when (IsConflict(RowWrite.Update, fault))
+            {
+                throw new RowConflictException("the row was deleted by another request", fault);
+            }
+        }
+
+        public void Delete(Guid id, string version)
         {
             try
             {
-                if (ifVersion == null)
-                {
-                    _system.Delete(TextColumns.Table, id);
-                    return;
-                }
-
                 _system.Execute(new DeleteRequest
                 {
-                    Target = new EntityReference(TextColumns.Table, id) { RowVersion = ifVersion },
+                    Target = new EntityReference(TextColumns.Table, id) { RowVersion = version },
                     ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches,
                 });
             }
-            catch (FaultException<OrganizationServiceFault> fault) when (IsConflict(fault))
+            catch (FaultException<OrganizationServiceFault> fault) when (IsConflict(RowWrite.Delete, fault))
             {
                 throw new RowConflictException("the row was changed or deleted by another request", fault);
             }
         }
 
-        private static bool IsConflict(FaultException<OrganizationServiceFault> fault)
+        private static bool IsConflict(RowWrite write, FaultException<OrganizationServiceFault> fault)
         {
-            if (fault.Detail == null)
-            {
-                return false;
-            }
-
-            int code = fault.Detail.ErrorCode;
-            return code == ConcurrencyVersionMismatch
-                || code == ObjectDoesNotExist
-                || code == DuplicateRecordEntityKey
-                || code == DuplicateRecord;
+            return fault.Detail != null && RowConflicts.IsExpected(write, fault.Detail.ErrorCode);
         }
     }
 }

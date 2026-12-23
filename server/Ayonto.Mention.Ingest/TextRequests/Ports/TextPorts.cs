@@ -89,6 +89,72 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
     }
 
+    /// <summary>The three writes to a row of the tool table.</summary>
+    public enum RowWrite
+    {
+        Create,
+        Update,
+        Delete,
+    }
+
+    /// <summary>
+    /// Which fault of a write is the expected conflict (contract §6.10). The adapter hands
+    /// the error code of the platform over and decides nothing: every code that is not
+    /// named here for the write it came from stays what it is, and the request ends as
+    /// `INTERNAL`.
+    /// </summary>
+    public static class RowConflicts
+    {
+        /// <summary>The row version of the write no longer fits (ConcurrencyVersionMismatch).</summary>
+        public const int VersionMismatch = unchecked((int)0x80060882);
+
+        /// <summary>The row is gone (ObjectDoesNotExist).</summary>
+        public const int RowGone = unchecked((int)0x80040217);
+
+        /// <summary>The alternate key is taken (DuplicateRecordEntityKey).</summary>
+        public const int KeyTaken = unchecked((int)0x80060892);
+
+        /// <summary>A row with this identity exists (DuplicateRecord).</summary>
+        public const int DuplicateRecord = unchecked((int)0x80040237);
+
+        public static bool IsExpected(RowWrite write, int errorCode)
+        {
+            switch (write)
+            {
+                case RowWrite.Create:
+                    return errorCode == KeyTaken || errorCode == DuplicateRecord;
+                case RowWrite.Update:
+                case RowWrite.Delete:
+                    return errorCode == VersionMismatch || errorCode == RowGone;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A row was read without a row version and is about to be written in a way that
+    /// depends on one. Writing it unchecked instead would lose the update of another
+    /// request without anybody noticing, so the request ends here.
+    /// </summary>
+    public sealed class RowVersionMissingException : Exception
+    {
+        public RowVersionMissingException()
+            : base("a row without a row version cannot be written depending on one")
+        {
+        }
+
+        public RowVersionMissingException(string message)
+            : base(message)
+        {
+        }
+
+        public RowVersionMissingException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+    }
+
     /// <summary>The rows of the tool table, read and written through the SYSTEM access.</summary>
     public interface ITextRows
     {
@@ -99,13 +165,20 @@ namespace Ayonto.Mention.Ingest.TextRequests
         Guid Create(RowValues values);
 
         /// <summary>
-        /// Changes a row. With a row version the write depends on it and a row changed in
-        /// the meantime is a <see cref="RowConflictException"/>; null writes without the check.
+        /// Changes a row if it still has this row version. A row changed or deleted in the
+        /// meantime is a <see cref="RowConflictException"/>. The version is never empty:
+        /// <see cref="TextRow.VersionForWrite"/> sees to that.
         /// </summary>
-        void Update(Guid id, RowValues changes, string ifVersion);
+        void Update(Guid id, RowValues changes, string version);
 
-        /// <summary>Deletes a row, depending on its row version. A row already gone is a <see cref="RowConflictException"/>.</summary>
-        void Delete(Guid id, string ifVersion);
+        /// <summary>
+        /// The write that is a lock: without a row version, so that requests that meet at
+        /// the row queue up instead of failing. Only for the rows the contract names for it.
+        /// </summary>
+        void UpdateLocking(Guid id, RowValues changes);
+
+        /// <summary>Deletes a row if it still has this row version. A row changed or already gone is a <see cref="RowConflictException"/>.</summary>
+        void Delete(Guid id, string version);
     }
 
     /// <summary>What kind of table a host table is.</summary>
@@ -125,9 +198,72 @@ namespace Ayonto.Mention.Ingest.TextRequests
         Other,
     }
 
+    /// <summary>
+    /// What the metadata say about one host table and column, in the platform's own
+    /// words. The adapter fills this in and draws no conclusion from it; what the words
+    /// mean is decided in <see cref="HostColumn.From"/>.
+    /// </summary>
+    public sealed class HostColumnFacts
+    {
+        public string Table { get; set; }
+
+        public string Column { get; set; }
+
+        /// <summary>`TableType` of the table: `Standard`, `Activity`, `Virtual`, `Elastic`.</summary>
+        public string TableType { get; set; }
+
+        /// <summary>The table names a data provider (`DataProviderId` has a value).</summary>
+        public bool HasDataProvider { get; set; }
+
+        /// <summary>`OwnershipType` of the table by name, e.g. `UserOwned` or `OrganizationOwned`.</summary>
+        public string Ownership { get; set; }
+
+        public string PrimaryIdColumn { get; set; }
+
+        /// <summary>The logical names of the columns the query found, of the five it asked for.</summary>
+        public IReadOnlyCollection<string> ColumnsFound { get; set; }
+
+        /// <summary>`AttributeType` of the host column by name, e.g. `String` or `Memo`.</summary>
+        public string ColumnType { get; set; }
+
+        /// <summary>`AttributeOf` of the host column: set for a name that belongs to another column.</summary>
+        public string ColumnOf { get; set; }
+
+        /// <summary>`IsValidForRead` of the host column.</summary>
+        public bool? ValidForRead { get; set; }
+
+        /// <summary>`Format` of the host column by name.</summary>
+        public string Format { get; set; }
+
+        /// <summary>`FormatName` of the host column.</summary>
+        public string FormatName { get; set; }
+
+        /// <summary>`IsSecured` of the host column.</summary>
+        public bool? Secured { get; set; }
+
+        public string ReadPrivilege { get; set; }
+
+        public string WritePrivilege { get; set; }
+
+        public string CreatePrivilege { get; set; }
+    }
+
     /// <summary>What the metadata say about one host table and column.</summary>
     public sealed class HostColumn
     {
+        /// <summary>The four system columns the adoption rule reads.</summary>
+        public static readonly IReadOnlyList<string> AuditColumns =
+            new[] { "createdby", "createdon", "modifiedby", "modifiedon" };
+
+        private const string StandardTable = "Standard";
+        private const string ActivityTable = "Activity";
+        private const string VirtualTable = "Virtual";
+        private const string ElasticTable = "Elastic";
+        private const string OrganizationOwnership = "OrganizationOwned";
+        private const string SingleLineType = "String";
+        private const string MultiLineType = "Memo";
+        private const string RichTextFormat = "RichText";
+
         public string Table { get; set; }
 
         public string Column { get; set; }
@@ -157,6 +293,104 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public string CreatePrivilege { get; set; }
 
         /// <summary>
+        /// Reads the platform's words. Null if the table or the column does not exist.
+        ///
+        /// Where the metadata leave something open, the answer is the one that keeps
+        /// content in: a table counts as a standard table only if it says so (an activity
+        /// table is one), and with a data provider it is virtual whatever else it says. A
+        /// column is a text column only if it stores a text of its own and says that it can
+        /// be read; the name that belongs to a lookup or a choice is no column anybody
+        /// writes. A column counts as free of column security only if it says so.
+        /// </summary>
+        public static HostColumn From(HostColumnFacts facts)
+        {
+            if (facts == null || facts.ColumnsFound == null || !Contains(facts.ColumnsFound, facts.Column))
+            {
+                return null;
+            }
+
+            int audit = 0;
+            foreach (string name in AuditColumns)
+            {
+                audit += Contains(facts.ColumnsFound, name) ? 1 : 0;
+            }
+
+            return new HostColumn
+            {
+                Table = facts.Table,
+                Column = facts.Column,
+                TableKind = TableKindOf(facts),
+                HasAuditColumns = audit == AuditColumns.Count,
+                OrganizationOwned = string.Equals(facts.Ownership, OrganizationOwnership, StringComparison.Ordinal),
+                PrimaryIdColumn = facts.PrimaryIdColumn,
+                ColumnKind = ColumnKindOf(facts),
+                RichText = IsRichText(facts.Format) || IsRichText(facts.FormatName),
+                Secured = facts.Secured != false,
+                ReadPrivilege = facts.ReadPrivilege,
+                WritePrivilege = facts.WritePrivilege,
+                CreatePrivilege = facts.CreatePrivilege,
+            };
+        }
+
+        private static bool Contains(IReadOnlyCollection<string> names, string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            foreach (string candidate in names)
+            {
+                if (string.Equals(candidate, name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static HostTableKind TableKindOf(HostColumnFacts facts)
+        {
+            if (facts.HasDataProvider || string.Equals(facts.TableType, VirtualTable, StringComparison.Ordinal))
+            {
+                return HostTableKind.Virtual;
+            }
+
+            if (string.Equals(facts.TableType, ElasticTable, StringComparison.Ordinal))
+            {
+                return HostTableKind.Elastic;
+            }
+
+            return string.Equals(facts.TableType, StandardTable, StringComparison.Ordinal)
+                || string.Equals(facts.TableType, ActivityTable, StringComparison.Ordinal)
+                ? HostTableKind.Standard
+                : HostTableKind.Other;
+        }
+
+        private static HostColumnKind ColumnKindOf(HostColumnFacts facts)
+        {
+            if (!string.IsNullOrEmpty(facts.ColumnOf) || facts.ValidForRead != true)
+            {
+                return HostColumnKind.Other;
+            }
+
+            if (string.Equals(facts.ColumnType, SingleLineType, StringComparison.Ordinal))
+            {
+                return HostColumnKind.SingleLineText;
+            }
+
+            return string.Equals(facts.ColumnType, MultiLineType, StringComparison.Ordinal)
+                ? HostColumnKind.MultiLineText
+                : HostColumnKind.Other;
+        }
+
+        private static bool IsRichText(string format)
+        {
+            return string.Equals(format, RichTextFormat, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// Building block `U` (contract §6.5): a standard table with the four system
         /// columns, and a plain text column without rich text and without column security.
         /// </summary>
@@ -177,10 +411,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
     public interface IHostMetadataSource
     {
         /// <summary>
-        /// Table and column by name. A table or column that does not exist is null, not an
-        /// error. A lookup that fails throws, and the request ends.
+        /// What the metadata say about table and column, unread. A table that does not
+        /// exist is null, not an error; a column that does not exist is missing from
+        /// <see cref="HostColumnFacts.ColumnsFound"/>. A lookup that fails throws, and the
+        /// request ends.
         /// </summary>
-        HostColumn Find(string table, string column);
+        HostColumnFacts Find(string table, string column);
 
         /// <summary>Whether the index of the tool table's alternate key is active.</summary>
         bool KeyIndexActive();

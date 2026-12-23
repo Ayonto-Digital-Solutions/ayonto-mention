@@ -167,7 +167,31 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.DoesNotContain(refused.InnerException.Message, refused.Message);
             Assert.Equal("AYONTO_TEXT|INTERNAL|" + TextProtocolException.Describe(TextErrors.Internal), refused.Message);
             Assert.Matches("^ayonto_text step=processing kind=field\\.read request=[0-9a-f-]{36} code=INTERNAL type=FakeFault ms=7$", refused.TraceLine(7));
-            Assert.Equal(TextErrors.Internal, refused.Report.Code ?? refused.Code);
+            Assert.Equal(TextErrors.Internal, refused.Code);
+            Assert.Equal(StepSpecs.Processing, refused.Report.Step);
+            Assert.Equal("field.read", refused.Report.RequestKind);
+        }
+
+        [Fact]
+        public void the_shell_writes_to_the_trace_only_where_a_failure_of_the_trace_changes_nothing()
+        {
+            // A tracing service that throws must not turn a step that is done into a failed
+            // one, nor a refusal into an error without the form of the contract. The shell
+            // is compiled only with the SDK, so this looks at its source: one place writes
+            // to the trace, and it catches whatever comes of it.
+            string shell = TestData.IngestSources()["TextRequestPlugin.cs"];
+            int writes = new Regex("\\.Trace\\(").Matches(shell).Count;
+            Assert.True(writes == 1, "the shell writes to the trace in " + writes + " places");
+
+            int helper = shell.IndexOf("private static void Note(ITracingService trace, string line)", StringComparison.Ordinal);
+            Assert.True(helper > 0, "no helper for the trace");
+            Assert.Matches(
+                new Regex("^[^}]*\\{\\s*try\\s*\\{\\s*trace\\.Trace\\(\"\\{0\\}\", line\\);\\s*\\}\\s*catch \\(Exception\\)\\s*\\{[^}]*\\}\\s*\\}"),
+                shell.Substring(helper));
+
+            // The step that went well, the refusal, and the unexpected error.
+            int notes = new Regex("\\bNote\\(trace, ").Matches(shell).Count;
+            Assert.True(notes == 3, "the shell notes " + notes + " times");
         }
 
         [Fact]

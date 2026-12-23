@@ -28,27 +28,12 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
 
         /// <summary>
         /// The attributes of a write, with the id of the row among them. The id can come
-        /// as an attribute or as the id of the entity; two that differ are no id.
+        /// as an attribute or as the id of the entity; what holds when both are there is
+        /// decided in <see cref="StepCall.TargetWithId"/>.
         /// </summary>
         public static RowValues FromTarget(Entity target)
         {
-            RowValues values = FromEntity(target);
-            if (target == null || target.Id == Guid.Empty)
-            {
-                return values;
-            }
-
-            object named = values[TextColumns.PrimaryId];
-            if (named == null)
-            {
-                values[TextColumns.PrimaryId] = target.Id;
-            }
-            else if (!(named is Guid) || (Guid)named != target.Id)
-            {
-                values[TextColumns.PrimaryId] = ForeignValue.Instance;
-            }
-
-            return values;
+            return StepCall.TargetWithId(FromEntity(target), target == null ? Guid.Empty : target.Id);
         }
 
         public static object FromPlatform(object value)
@@ -117,6 +102,9 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 }
 
                 entity[name] = ToPlatform(name, value);
+
+                // The label the platform delivered belongs to the value that was replaced.
+                entity.FormattedValues.Remove(name);
             }
         }
     }

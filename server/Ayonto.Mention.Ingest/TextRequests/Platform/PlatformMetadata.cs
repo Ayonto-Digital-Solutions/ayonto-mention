@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
@@ -11,17 +12,13 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
     /// The metadata, asked as SYSTEM with a query that filters on table and column name.
     /// A table or column that does not exist is an empty answer, not a fault: nothing
     /// here waits for an error to learn something (contract §6.5).
+    ///
+    /// What the answer means is not decided here. This class copies the platform's words
+    /// into <see cref="HostColumnFacts"/>, and <see cref="HostColumn.From"/> reads them.
     /// </summary>
     internal sealed class PlatformMetadata : IHostMetadataSource
     {
         private const string LogicalName = "LogicalName";
-        private const string RichText = "RichText";
-        private const string StandardTable = "Standard";
-        private const string ActivityTable = "Activity";
-        private const string VirtualTable = "Virtual";
-        private const string ElasticTable = "Elastic";
-
-        private static readonly string[] AuditColumns = { "createdby", "createdon", "modifiedby", "modifiedon" };
 
         private readonly IOrganizationService _system;
 
@@ -30,14 +27,16 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             _system = system;
         }
 
-        public HostColumn Find(string table, string column)
+        public HostColumnFacts Find(string table, string column)
         {
-            var names = new string[AuditColumns.Length + 1];
-            names[0] = column;
-            AuditColumns.CopyTo(names, 1);
+            var names = new List<string> { column };
+            names.AddRange(HostColumn.AuditColumns);
 
             var attributes = new MetadataFilterExpression(LogicalOperator.And);
-            attributes.Conditions.Add(new MetadataConditionExpression(LogicalName, MetadataConditionOperator.In, names));
+            attributes.Conditions.Add(new MetadataConditionExpression(
+                LogicalName,
+                MetadataConditionOperator.In,
+                names.ToArray()));
 
             var query = new EntityQueryExpression
             {
@@ -58,60 +57,68 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             };
 
             EntityMetadata found = Ask(query, table);
-            if (found == null || found.Attributes == null)
+            if (found == null)
             {
                 return null;
             }
 
-            AttributeMetadata host = null;
-            int audit = 0;
-            foreach (AttributeMetadata attribute in found.Attributes)
-            {
-                if (string.Equals(attribute.LogicalName, column, StringComparison.Ordinal))
-                {
-                    host = attribute;
-                }
-
-                audit += Array.IndexOf(AuditColumns, attribute.LogicalName) >= 0 ? 1 : 0;
-            }
-
-            if (host == null)
-            {
-                return null;
-            }
-
-            var result = new HostColumn
+            var columns = new List<string>();
+            var facts = new HostColumnFacts
             {
                 Table = table,
                 Column = column,
-                TableKind = KindOf(found),
-                HasAuditColumns = audit == AuditColumns.Length,
-                OrganizationOwned = found.OwnershipType == OwnershipTypes.OrganizationOwned,
+                TableType = found.TableType,
+                HasDataProvider = found.DataProviderId.HasValue,
+                Ownership = found.OwnershipType.HasValue ? found.OwnershipType.Value.ToString() : null,
                 PrimaryIdColumn = found.PrimaryIdAttribute,
-                ColumnKind = KindOf(host),
-                RichText = IsRichText(host),
-                Secured = host.IsSecured == true,
+                ColumnsFound = columns,
             };
-            if (found.Privileges != null)
+
+            foreach (AttributeMetadata attribute in found.Attributes ?? new AttributeMetadata[0])
             {
-                foreach (SecurityPrivilegeMetadata privilege in found.Privileges)
+                columns.Add(attribute.LogicalName);
+                if (!string.Equals(attribute.LogicalName, column, StringComparison.Ordinal))
                 {
-                    switch (privilege.PrivilegeType)
-                    {
-                        case PrivilegeType.Read:
-                            result.ReadPrivilege = privilege.Name;
-                            break;
-                        case PrivilegeType.Write:
-                            result.WritePrivilege = privilege.Name;
-                            break;
-                        case PrivilegeType.Create:
-                            result.CreatePrivilege = privilege.Name;
-                            break;
-                    }
+                    continue;
+                }
+
+                facts.ColumnType = attribute.AttributeType.HasValue ? attribute.AttributeType.Value.ToString() : null;
+                facts.ColumnOf = attribute.AttributeOf;
+                facts.ValidForRead = attribute.IsValidForRead;
+                facts.Secured = attribute.IsSecured;
+
+                var single = attribute as StringAttributeMetadata;
+                if (single != null)
+                {
+                    facts.Format = single.Format.HasValue ? single.Format.Value.ToString() : null;
+                    facts.FormatName = single.FormatName == null ? null : single.FormatName.Value;
+                }
+
+                var multi = attribute as MemoAttributeMetadata;
+                if (multi != null)
+                {
+                    facts.Format = multi.Format.HasValue ? multi.Format.Value.ToString() : null;
+                    facts.FormatName = multi.FormatName == null ? null : multi.FormatName.Value;
                 }
             }
 
-            return result;
+            foreach (SecurityPrivilegeMetadata privilege in found.Privileges ?? new SecurityPrivilegeMetadata[0])
+            {
+                switch (privilege.PrivilegeType)
+                {
+                    case PrivilegeType.Read:
+                        facts.ReadPrivilege = privilege.Name;
+                        break;
+                    case PrivilegeType.Write:
+                        facts.WritePrivilege = privilege.Name;
+                        break;
+                    case PrivilegeType.Create:
+                        facts.CreatePrivilege = privilege.Name;
+                        break;
+                }
+            }
+
+            return facts;
         }
 
         public bool KeyIndexActive()
@@ -175,67 +182,6 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             }
 
             return null;
-        }
-
-        /// <summary>
-        /// Only what says of itself that it is a standard or an activity table counts as
-        /// one. A table with a data provider is virtual whatever else it says.
-        /// </summary>
-        private static HostTableKind KindOf(EntityMetadata table)
-        {
-            if (table.DataProviderId.HasValue || string.Equals(table.TableType, VirtualTable, StringComparison.Ordinal))
-            {
-                return HostTableKind.Virtual;
-            }
-
-            if (string.Equals(table.TableType, ElasticTable, StringComparison.Ordinal))
-            {
-                return HostTableKind.Elastic;
-            }
-
-            return string.Equals(table.TableType, StandardTable, StringComparison.Ordinal)
-                || string.Equals(table.TableType, ActivityTable, StringComparison.Ordinal)
-                ? HostTableKind.Standard
-                : HostTableKind.Other;
-        }
-
-        /// <summary>
-        /// A text column is one that stores a text of its own. The name that belongs to a
-        /// lookup or a choice is a text too, but it is no column anybody writes.
-        /// </summary>
-        private static HostColumnKind KindOf(AttributeMetadata column)
-        {
-            if (!string.IsNullOrEmpty(column.AttributeOf) || column.IsValidForRead == false)
-            {
-                return HostColumnKind.Other;
-            }
-
-            if (column is StringAttributeMetadata)
-            {
-                return HostColumnKind.SingleLineText;
-            }
-
-            return column is MemoAttributeMetadata ? HostColumnKind.MultiLineText : HostColumnKind.Other;
-        }
-
-        private static bool IsRichText(AttributeMetadata column)
-        {
-            var single = column as StringAttributeMetadata;
-            if (single != null)
-            {
-                return (single.FormatName != null && IsRichText(single.FormatName.Value))
-                    || (single.Format.HasValue && IsRichText(single.Format.Value.ToString()));
-            }
-
-            var multi = column as MemoAttributeMetadata;
-            return multi != null
-                && ((multi.FormatName != null && IsRichText(multi.FormatName.Value))
-                    || (multi.Format.HasValue && IsRichText(multi.Format.Value.ToString())));
-        }
-
-        private static bool IsRichText(string format)
-        {
-            return string.Equals(format, RichText, StringComparison.OrdinalIgnoreCase);
         }
     }
 }

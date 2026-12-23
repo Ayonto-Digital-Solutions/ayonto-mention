@@ -720,6 +720,55 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void late_a_draft_at_the_record_that_fits_the_text_and_fails_the_rule_ends_the_search()
+        {
+            // §6.9 no. 4: the drafts for an unsaved record are looked at only if there is
+            // "neither a field state nor a hit". A hit is a draft at the record that is
+            // alive and fits the text, whether the rule lets it through or not.
+            Func<bool, TextWorld> start = withDraftAtTheRecord =>
+            {
+                var world = new TextWorld();
+                world.GrantHost(TextWorld.Caller, true, false, true);
+                world.GrantHost(TextWorld.Other, true, false, false);
+                world.Record.CreatedBy = TextWorld.Caller;
+                world.Record.CreatedOn = world.Now.AddMinutes(-30);
+                world.SaveHost(TextWorld.Plain, TextWorld.Admin, world.Now.AddMinutes(-29));
+
+                // The creator's draft for the unsaved record: alternative (c) would hold.
+                world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, savedOn: world.Record.CreatedOn, expiresOn: world.Now.AddHours(1));
+                if (withDraftAtTheRecord)
+                {
+                    // Somebody else's draft at the record. It fits the text; its editor may
+                    // not write, did not save last and did not create the record.
+                    world.Draft(TextWorld.Other, "von jemand anderem", TextWorld.Plain, savedOn: world.Now.AddMinutes(-40), expiresOn: world.Now.AddHours(1));
+                }
+
+                return world;
+            };
+
+            TextWorld hit = start(true);
+            string before = hit.ServiceRows();
+            TextAnswer answer = hit.Send(TextWorld.Admin, ReadAs(hit, TextWorld.Admin));
+            answer.AssertDone();
+            Assert.Equal("none", answer.Result["state"].AsString());
+            Assert.Equal(before, hit.ServiceRows());
+            Assert.Null(hit.FieldStateRow());
+            Assert.NotNull(hit.UnboundDraftRow(TextWorld.Caller));
+            foreach (string call in hit.Platform.AllCalls)
+            {
+                Assert.False(call.StartsWith("rows.query by key range dn|", StringComparison.Ordinal), call);
+            }
+
+            // Without that draft the same read binds and adopts the creator's.
+            TextWorld none = start(false);
+            TextAnswer adopted = none.Send(TextWorld.Admin, ReadAs(none, TextWorld.Admin));
+            adopted.AssertDone();
+            Assert.Equal("current", adopted.Result["state"].AsString());
+            AssertAdopted(none, TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, 1);
+            Assert.Contains(none.Platform.AllCalls, call => call.StartsWith("rows.query by key range dn|", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void late_a_draft_at_the_record_goes_before_the_one_for_an_unsaved_record()
         {
             var world = new TextWorld();

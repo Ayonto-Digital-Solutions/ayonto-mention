@@ -97,6 +97,26 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public Func<string, bool> FailWhen { get; set; }
 
         /// <summary>
+        /// False: a query delivers its rows without a row version. Nothing says the
+        /// platform does that; the switch shows what the plug-in does if it did.
+        /// </summary>
+        public bool DeliversRowVersions { get; set; } = true;
+
+        /// <summary>
+        /// True: what a step puts into its shared variables shows in the contexts below
+        /// only after the step has returned. The contract assumes the opposite (checklist
+        /// 7.3); the switch shows what depends on it.
+        /// </summary>
+        public bool MarkerShowsAfterTheStep { get; set; }
+
+        /// <summary>
+        /// True: a call with several rows processes all of them before it stores the
+        /// first. The contract assumes each row is stored before the next is processed
+        /// (checklist 7.15); the switch shows what the limit is worth otherwise.
+        /// </summary>
+        public bool ProcessesAllRowsBeforeStoring { get; set; }
+
+        /// <summary>
         /// Runs before a service call of the plug-in, with its description. A test runs a
         /// second request here to place it in the middle of the first. Calls made from
         /// inside the hook do not run it again.
@@ -301,7 +321,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 RequirePrivilege(userId, CreatePrivilege);
 
                 var ids = new List<Guid>();
-                for (int index = 0; index < targets.Count; index++)
+                Action<int> process = index =>
                 {
                     RowValues target = targets[index];
                     if (PluginActive)
@@ -315,15 +335,31 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         });
                         CheckWriteOrder(transaction.ServiceWrites, writesBefore);
                     }
-
+                };
+                Action<int> store = index =>
+                {
                     string problem;
-                    FakeRow stored = Insert(transaction, userId, target, out problem);
+                    FakeRow stored = Insert(transaction, userId, targets[index], out problem);
                     if (stored == null)
                     {
                         throw new FakeFault(problem);
                     }
 
                     ids.Add(stored.Id);
+                };
+
+                for (int index = 0; index < targets.Count; index++)
+                {
+                    process(index);
+                    if (!ProcessesAllRowsBeforeStoring)
+                    {
+                        store(index);
+                    }
+                }
+
+                for (int index = 0; ProcessesAllRowsBeforeStoring && index < targets.Count; index++)
+                {
+                    store(index);
                 }
 
                 return ids;
@@ -559,6 +595,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private sealed class OperationContext
         {
             public bool MarksOwnWrites { get; set; }
+
+            /// <summary>Set by the step, and not yet handed on to the contexts below.</summary>
+            public bool MarkPending { get; set; }
         }
 
         private sealed class ServiceWrite
@@ -880,7 +919,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 UserId = userId,
                 InitiatingUserId = initiatingUserId,
                 Ancestors = ancestors,
-                MarkOwnWrites = () => context.MarksOwnWrites = true,
+                MarkOwnWrites = () =>
+                {
+                    context.MarkPending = MarkerShowsAfterTheStep;
+                    context.MarksOwnWrites = !MarkerShowsAfterTheStep;
+                },
             };
             fill(call);
 
@@ -905,6 +948,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
             finally
             {
+                context.MarksOwnWrites = context.MarksOwnWrites || context.MarkPending;
                 transaction.Contexts.Remove(context);
             }
         }

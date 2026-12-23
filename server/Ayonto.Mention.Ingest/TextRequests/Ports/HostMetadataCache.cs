@@ -106,7 +106,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return kept;
             }
 
-            HostColumn found = _source.Find(table, column);
+            HostColumn found = HostColumn.From(_source.Find(table, column));
             _cache.Put(name, found, now);
             return found;
         }

@@ -501,7 +501,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     && PlainText.WithinLimit(record.PlainText)
                     && PlainText.HashFits(own.Values.Text(TextColumns.PlainHash), record.PlainText))
                 {
-                    _request.Services.Rows.Update(own.Id, new RowValues().Set(TextColumns.StaleSince, null), own.Version);
+                    _request.Services.Rows.Update(own.Id, new RowValues().Set(TextColumns.StaleSince, null), own.VersionForWrite());
                     return true;
                 }
 
@@ -516,7 +516,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                         .Set(TextColumns.RulesVersion, TextRules.RulesVersion)
                         .Set(TextColumns.SavedOn, _request.Now)
                         .Set(TextColumns.StaleSince, null),
-                    own.Version);
+                    own.VersionForWrite());
                 Emptied++;
                 return true;
             }

@@ -25,9 +25,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             public IReadOnlyList<TextRow> Query(RowQuery query)
             {
                 Transaction transaction = _platform.Service(Describe(query));
-                if (query.Most <= 0)
+                if (query.Most <= 0 || query.Most > MostRowsOfAQuery)
                 {
-                    throw new InvalidOperationException("a query that names no upper bound");
+                    throw new InvalidOperationException("a query that names no upper bound, or one above the page the platform delivers");
                 }
 
                 Regex pattern = query.KeyPattern == null ? null : LikePattern(query.KeyPattern);
@@ -93,7 +93,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         }
                     }
 
-                    rows.Add(new TextRow(hit.Id, hit.Version, hit.OwnerId, hit.CreatedBy, hit.CreatedOn, delivered));
+                    rows.Add(new TextRow(
+                        hit.Id,
+                        _platform.DeliversRowVersions ? hit.Version : null,
+                        hit.OwnerId,
+                        hit.CreatedBy,
+                        hit.CreatedOn,
+                        delivered));
                 }
 
                 return rows;
@@ -134,7 +140,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 return stored.Id;
             }
 
-            public void Update(Guid id, RowValues changes, string ifVersion)
+            public void Update(Guid id, RowValues changes, string version)
+            {
+                if (string.IsNullOrEmpty(version))
+                {
+                    // The platform refuses a write that depends on a version and names none.
+                    throw new InvalidOperationException("a write that depends on a row version names none");
+                }
+
+                Change(id, changes, version);
+            }
+
+            public void UpdateLocking(Guid id, RowValues changes)
+            {
+                Change(id, changes, null);
+            }
+
+            private void Change(Guid id, RowValues changes, string ifVersion)
             {
                 FakeRow row = _platform.Find(_platform.Current, id);
                 string kind = row == null ? "missing" : KindName(row.Kind);
@@ -170,6 +192,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             public void Delete(Guid id, string ifVersion)
             {
+                if (string.IsNullOrEmpty(ifVersion))
+                {
+                    throw new InvalidOperationException("a delete that depends on a row version names none");
+                }
+
                 FakeRow row = _platform.Find(_platform.Current, id);
                 string kind = row == null ? "missing" : KindName(row.Kind);
                 string key = row == null ? id.ToString("D") : row.Key;
@@ -264,6 +291,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 return text.Append(" top=").Append(query.Most.ToString(CultureInfo.InvariantCulture)).ToString();
             }
         }
+
+        /// <summary>The most rows the platform delivers for one query without paging.</summary>
+        public const int MostRowsOfAQuery = 5000;
 
         /// <summary>Whether a key matches a search pattern, the way the model's searches decide it.</summary>
         public static bool Like(string key, string pattern)
@@ -418,32 +448,51 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 _platform = platform;
             }
 
-            public HostColumn Find(string table, string column)
+            public HostColumnFacts Find(string table, string column)
             {
                 _platform.Service("metadata.query " + table + "|" + column);
                 FakeHostTable found;
-                FakeHostColumn host;
-                if (!_platform._tables.TryGetValue(table, out found) || !found.Columns.TryGetValue(column, out host))
+                if (!_platform._tables.TryGetValue(table, out found))
                 {
-                    // A table or column that does not exist is an empty answer.
+                    // A table that does not exist is an empty answer.
                     return null;
                 }
 
-                return new HostColumn
+                // The answer in the words of the metadata; what they mean the plug-in decides.
+                var columns = new List<string>();
+                if (found.HasAuditColumns)
+                {
+                    columns.AddRange(HostColumn.AuditColumns);
+                }
+
+                var facts = new HostColumnFacts
                 {
                     Table = table,
                     Column = column,
-                    TableKind = found.Kind,
-                    HasAuditColumns = found.HasAuditColumns,
-                    OrganizationOwned = found.OrganizationOwned,
+                    TableType = found.TableType,
+                    HasDataProvider = found.HasDataProvider,
+                    Ownership = found.Ownership,
                     PrimaryIdColumn = table + "id",
-                    ColumnKind = host.Kind,
-                    RichText = host.RichText,
-                    Secured = host.Secured,
+                    ColumnsFound = columns,
                     ReadPrivilege = found.ReadPrivilege,
                     WritePrivilege = found.WritePrivilege,
                     CreatePrivilege = found.CreatePrivilege,
                 };
+
+                FakeHostColumn host;
+                if (found.Columns.TryGetValue(column, out host))
+                {
+                    // A column that does not exist is simply not among those found.
+                    columns.Add(column);
+                    facts.ColumnType = host.Type;
+                    facts.ColumnOf = host.Of;
+                    facts.ValidForRead = host.ValidForRead;
+                    facts.Format = host.Format;
+                    facts.FormatName = host.FormatName;
+                    facts.Secured = host.SecuredFact;
+                }
+
+                return facts;
             }
 
             public bool KeyIndexActive()

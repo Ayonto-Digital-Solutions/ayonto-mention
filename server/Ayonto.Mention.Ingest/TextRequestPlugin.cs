@@ -77,11 +77,11 @@ namespace Ayonto.Mention.Ingest
             try
             {
                 StepReport report = Run(context, factory, now);
-                trace.Trace("{0}", report.TraceLine(watch.ElapsedMilliseconds));
+                Note(trace, report.TraceLine(watch.ElapsedMilliseconds));
             }
             catch (TextProtocolException refused)
             {
-                trace.Trace("{0}", refused.TraceLine(watch.ElapsedMilliseconds));
+                Note(trace, refused.TraceLine(watch.ElapsedMilliseconds));
                 throw new InvalidPluginExecutionException(refused.Message);
             }
             catch (Exception unexpected)
@@ -89,8 +89,24 @@ namespace Ayonto.Mention.Ingest
                 // Outside the steps only this class itself can fail. The caller learns the
                 // code, the trace the type, and neither the text of the exception.
                 var wrapped = new TextProtocolException(TextErrors.Internal, null, unexpected);
-                trace.Trace("{0}", wrapped.TraceLine(watch.ElapsedMilliseconds));
+                Note(trace, wrapped.TraceLine(watch.ElapsedMilliseconds));
                 throw new InvalidPluginExecutionException(wrapped.Message);
+            }
+        }
+
+        /// <summary>
+        /// Writes one line to the trace. A trace that fails changes nothing: a step that
+        /// is done stays done, and a refusal keeps its code and its form.
+        /// </summary>
+        private static void Note(ITracingService trace, string line)
+        {
+            try
+            {
+                trace.Trace("{0}", line);
+            }
+            catch (Exception)
+            {
+                // Nothing to do, and nowhere to say so.
             }
         }
 

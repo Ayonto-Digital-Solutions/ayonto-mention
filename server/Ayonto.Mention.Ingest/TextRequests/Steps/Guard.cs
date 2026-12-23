@@ -310,7 +310,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             JsonValue value;
             string problem;
-            if (!JsonReader.TryRead(data, out value, out problem) || value.Kind != JsonKind.Object)
+            if (!JsonReader.TryRead(data, out value, out problem))
+            {
+                // For settings the guard only says whether the value is a JSON object at
+                // all (§6.4). An object the reader refuses, for its depth or for a name
+                // used twice, is one that does not conform to §9.2: the processing step
+                // rejects it with `SETTINGS_INVALID`.
+                return kind.Value == RequestKinds.SettingsSave && JsonObjectSyntax.Holds(data);
+            }
+
+            if (value.Kind != JsonKind.Object)
             {
                 return false;
             }

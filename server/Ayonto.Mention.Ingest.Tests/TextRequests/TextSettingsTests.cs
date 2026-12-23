@@ -337,6 +337,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             yield return new object[] { "image size above the limit", "{\"images\":{\"maxBytes\":737281}}" };
             yield return new object[] { "a text too long", "{\"mentions\":{\"inApp\":{\"title\":\"" + new string('t', 201) + "\"}}}" };
             yield return new object[] { "a group that is no object", "{\"mentions\":true}" };
+            yield return new object[] { "a path as a name", "{\"enabled\":true,\"mentions.graceSeconds\":30}" };
+            yield return new object[] { "a path as a name in a group", "{\"mentions\":{\"inApp.expiryDays\":14}}" };
+            yield return new object[] { "a name with a dot that is no path", "{\"mentions\":{\"grace.seconds\":30}}" };
+            yield return new object[] { "a name used twice", "{\"enabled\":true,\"enabled\":false}" };
+            yield return new object[] { "a name used twice in a group", "{\"mentions\":{\"graceSeconds\":5,\"graceSeconds\":6}}" };
+            yield return new object[] { "nested deeper than anything in the settings", "{\"templates\":" + new string('[', 20) + new string(']', 20) + "}" };
             yield return new object[] { "host with a scheme", "{\"images\":{\"allowedHosts\":[\"https://example.com\"]}}" };
             yield return new object[] { "host in capitals", "{\"images\":{\"allowedHosts\":[\"Example.com\"]}}" };
             yield return new object[] { "host with a port", "{\"images\":{\"allowedHosts\":[\"example.com:8080\"]}}" };
@@ -362,6 +368,46 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.True(answer.Rejected, name + " was accepted");
             answer.AssertRejected(TextErrors.SettingsInvalid);
             Assert.Equal(before, world.ServiceRows());
+        }
+
+        [Fact]
+        public void what_is_no_json_object_never_becomes_a_row_and_what_is_one_is_rejected_as_settings()
+        {
+            // §6.4: no JSON object is a violation of the protocol, a JSON object that does
+            // not conform is `SETTINGS_INVALID`. The line between the two is the grammar,
+            // not what the reader of the plug-in happens to follow.
+            var world = new TextWorld();
+            foreach (string data in new[] { "{garbage", "{\"enabled\":true", "{\"enabled\":true}}", "{\"enabled\":true,}", "[{}]", "null" })
+            {
+                string before = world.Platform.Fingerprint();
+                FakeRequestError error = world.Refused(TextWorld.Admin, world.SaveSettings(data));
+                Assert.Equal(TextErrors.ProtocolFields, error.PluginCode);
+                Assert.Equal(TextProtocolException.Describe(TextErrors.ProtocolFields) + " (" + TextColumns.Data + ")", error.PluginDetail);
+                Assert.Equal(before, world.Platform.Fingerprint());
+            }
+
+            string settings = world.ServiceRows();
+            foreach (string data in new[]
+            {
+                "{\"enabled\":true,\"enabled\":false}",
+                "{\"templates\":" + new string('[', 20) + new string(']', 20) + "}",
+            })
+            {
+                TextAnswer answer = world.Send(TextWorld.Admin, world.SaveSettings(data));
+                answer.AssertRejected(TextErrors.SettingsInvalid);
+                Assert.Null(answer.ResultText);
+                Assert.Equal(settings, world.ServiceRows());
+            }
+
+            // Who may not save settings learns that first, whatever the object is like.
+            world.Send(TextWorld.Caller, world.SaveSettings("{\"enabled\":true,\"enabled\":false}")).AssertRejected(TextErrors.AdminRequired);
+
+            // The directory of a draft has no such line: the guard reads it, and a value it
+            // cannot read is a violation.
+            FakeRequestError draft = world.Refused(
+                TextWorld.Caller,
+                world.SaveDraft("a", TextWorld.Plain).Set(TextColumns.Data, "{\"directory\":[],\"directory\":[]}"));
+            Assert.Equal(TextErrors.ProtocolFields, draft.PluginCode);
         }
 
         [Fact]

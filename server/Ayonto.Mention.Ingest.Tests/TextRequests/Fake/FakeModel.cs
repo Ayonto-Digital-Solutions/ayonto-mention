@@ -68,18 +68,58 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
     }
 
+    /// <summary>
+    /// One column of a host table, in the words of the metadata. The three properties at
+    /// the end are shorthands a test sets; what the plug-in is told are the words.
+    /// </summary>
     public sealed class FakeHostColumn
     {
         public FakeHostColumn()
         {
-            Kind = HostColumnKind.MultiLineText;
+            Type = "Memo";
+            ValidForRead = true;
+            Format = "Text";
+            FormatName = "Text";
+            SecuredFact = false;
         }
 
-        public HostColumnKind Kind { get; set; }
+        /// <summary>`AttributeType` by name.</summary>
+        public string Type { get; set; }
 
-        public bool RichText { get; set; }
+        /// <summary>`AttributeOf`.</summary>
+        public string Of { get; set; }
 
-        public bool Secured { get; set; }
+        /// <summary>`IsValidForRead`.</summary>
+        public bool? ValidForRead { get; set; }
+
+        /// <summary>`Format` by name.</summary>
+        public string Format { get; set; }
+
+        /// <summary>`FormatName`.</summary>
+        public string FormatName { get; set; }
+
+        /// <summary>`IsSecured`.</summary>
+        public bool? SecuredFact { get; set; }
+
+        public HostColumnKind Kind
+        {
+            set
+            {
+                Type = value == HostColumnKind.SingleLineText ? "String"
+                    : value == HostColumnKind.MultiLineText ? "Memo"
+                    : "Integer";
+            }
+        }
+
+        public bool RichText
+        {
+            set { FormatName = value ? "RichText" : "Text"; }
+        }
+
+        public bool Secured
+        {
+            set { SecuredFact = value; }
+        }
     }
 
     public sealed class FakeHostRecord
@@ -127,17 +167,44 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public FakeHostTable(string name)
         {
             Name = name;
-            Kind = HostTableKind.Standard;
+            TableType = "Standard";
+            Ownership = "UserOwned";
             HasAuditColumns = true;
+            ReadPrivilege = "prvRead" + name;
+            WritePrivilege = "prvWrite" + name;
+            CreatePrivilege = "prvCreate" + name;
         }
 
         public string Name { get; }
 
-        public HostTableKind Kind { get; set; }
+        /// <summary>`TableType`, in the words of the metadata.</summary>
+        public string TableType { get; set; }
+
+        /// <summary>The table names a data provider.</summary>
+        public bool HasDataProvider { get; set; }
+
+        /// <summary>`OwnershipType` by name.</summary>
+        public string Ownership { get; set; }
+
+        public HostTableKind Kind
+        {
+            set
+            {
+                TableType = value == HostTableKind.Standard ? "Standard"
+                    : value == HostTableKind.Virtual ? "Virtual"
+                    : value == HostTableKind.Elastic ? "Elastic"
+                    : null;
+            }
+        }
 
         public bool HasAuditColumns { get; set; }
 
-        public bool OrganizationOwned { get; set; }
+        /// <summary>The rows have no owner: the access query has no answer for them.</summary>
+        public bool OrganizationOwned
+        {
+            get { return string.Equals(Ownership, "OrganizationOwned", StringComparison.Ordinal); }
+            set { Ownership = value ? "OrganizationOwned" : "UserOwned"; }
+        }
 
         public Dictionary<string, FakeHostColumn> Columns
         {
@@ -149,20 +216,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             get { return _records; }
         }
 
-        public string ReadPrivilege
-        {
-            get { return "prvRead" + Name; }
-        }
+        /// <summary>The name of the privilege as the metadata give it; null if they give none.</summary>
+        public string ReadPrivilege { get; set; }
 
-        public string WritePrivilege
-        {
-            get { return "prvWrite" + Name; }
-        }
+        public string WritePrivilege { get; set; }
 
-        public string CreatePrivilege
-        {
-            get { return "prvCreate" + Name; }
-        }
+        public string CreatePrivilege { get; set; }
 
         public FakeHostColumn AddColumn(string name)
         {
