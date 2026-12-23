@@ -4,6 +4,7 @@ import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
 import { doneAnswer } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
+    FIELD_NONE,
     FIELD_STALE,
     FIELD_WITHHELD,
     OTHER_USER,
@@ -299,6 +300,86 @@ describe("a save of the form while the field is read again", () => {
         expect(field.controller.snapshot.hints).toMatchObject([{ kind: "otherVersion" }]);
         expect(fields.versionOf(place)?.markdown).toBe("*Hallo* neue Welt");
         expect(fields.draftOf(place)?.markdown).toBe("*Hallo* neueste Welt");
+    });
+});
+
+describe("a version that already has the text the user typed while the field was read", () => {
+    const bench = useBench();
+    const place = { recordTable: "account", recordId: RECORD, sourceField: "description" };
+
+    function storedByOther(on: Bench): FakeTextFields {
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const fields = new FakeTextFields(on.api, on.clock);
+        fields.save(RECORD, STORED_TEXT, OTHER_USER).putVersion(place, STORED_MARKDOWN, STORED_TEXT, OTHER_USER);
+        return fields;
+    }
+
+    it("is not stored again in the user's name, and they are told whose it is", async () => {
+        const on = bench();
+        const fields = storedByOther(on);
+        const field = makeField(on);
+        await field.controller.load(input());
+        fields.putVersion(place, "*Hallo* Welt", STORED_TEXT, OTHER_USER);
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void field.controller.opened(input());
+        await on.clock.settle();
+        const mark = on.api.calls.length;
+
+        field.controller.change({ markdown: FORMATTED });
+        await on.clock.advance(3_600_000);
+        field.controller.leave();
+        await on.clock.settle();
+
+        expect(draftRequests(on, mark)).toEqual([]);
+        expect(fields.versionOf(place)?.actorUserId).toBe(OTHER_USER);
+        expect(field.controller.snapshot).toMatchObject({
+            state: "formatted",
+            markdown: "*Hallo* Welt",
+            plainText: STORED_TEXT,
+            hints: [{ kind: "otherVersion" }],
+            commitPending: false,
+        });
+    });
+
+    it("is not stored again when it is read for the first time", async () => {
+        const on = bench();
+        storedByOther(on);
+        const field = makeField(on);
+        on.api.fault("createRecord", LATE, 1, "field.read");
+        void field.controller.load(input());
+        await on.clock.settle();
+
+        field.controller.change({ plainText: `${STORED_TEXT}!` });
+        field.controller.change({ plainText: STORED_TEXT });
+        await on.clock.advance(3_600_000);
+
+        expect(draftRequests(on, 0)).toEqual([]);
+        expect(field.controller.snapshot).toMatchObject({
+            state: "formatted",
+            markdown: STORED_MARKDOWN,
+            hints: [],
+            commitPending: false,
+        });
+    });
+});
+
+describe("a field without a version that is empty again when it was read", () => {
+    const bench = useBench();
+
+    it("has nothing stored for what the user typed and took back", async () => {
+        const on = bench();
+        answerAsUsual(on);
+        on.api.answer("field.read", FIELD_NONE).fault("createRecord", LATE, 1, "field.read");
+        const field = makeField(on);
+        void field.controller.load(input({ columnText: "" }));
+        await on.clock.settle();
+
+        field.controller.change({ plainText: "Hallo" });
+        field.controller.change({ plainText: "" });
+        await on.clock.advance(3_600_000);
+
+        expect(draftRequests(on, 0)).toEqual([]);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: "", commitPending: false });
     });
 });
 

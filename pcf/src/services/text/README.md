@@ -177,6 +177,9 @@ The editor stays usable in `loading`, and every change it reports counts:
 - Markdown that is too long or cannot be read back counts with its text the
   first time. When the field is read again it stays the user's Markdown, as any
   other, as long as the column holds its text.
+- Where the version that is read has the user's text already, nothing is stored
+  for what they typed meanwhile. A version of somebody else stays theirs, and the
+  hint `otherVersion` stays with it.
 - When the form saves while the field is read again, the change it saved is
   stored and committed after the reading, before anything newer goes out.
 - In a field that may only be read nothing of it counts.
@@ -238,6 +241,10 @@ that is read:
   not stored waits for its next occasion. A stored draft that is not there any more
   is stored once more. One the user stored in another window since is not
   replaced: that is settled when the form saves.
+- The server still has a text that is too long (`oversize`), and the user has
+  shortened it: the Markdown stays where it is within the limit and the form holds
+  its text, whether it was shortened before the answer or after it. The next draft
+  names no base version. Otherwise the field is `tooLong`.
 - It is the Markdown of the session: the draft did become the version. Nothing
   is outstanding.
 - It is newer, and the Markdown of an earlier draft of this session or of the
@@ -340,6 +347,9 @@ Two windows know nothing of each other; there the contract's numbers decide.
 The editor tells each control what happens to it, and `saved` to both. When the
 user changed the text in one of them, the other one gets it with `opened`. It
 does not learn of a change of the formatting alone until it is read again.
+
+A control that was overtaken gives no hint that its own state is not stored: the
+other one has the newer state, and says what there is to say.
 
 ### Leaving a field
 

@@ -312,9 +312,10 @@ describe("a change no draft has stored, when the field is read again", () => {
         const field = await withUnstored(on);
         on.api.answer("field.read", FIELD_OVERSIZE);
 
-        await field.controller.opened(input({ columnText: EDITED_TEXT }));
+        const columnText = `${EDITED_TEXT} ${"x".repeat(LIMITS.markdownMaxLength)}`;
+        await field.controller.opened(input({ columnText }));
 
-        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, hints: [] });
+        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: null, plainText: columnText, hints: [] });
     });
 
     it("does not outlive the form: a field that is loaded anew shows what is stored", async () => {

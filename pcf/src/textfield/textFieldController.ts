@@ -897,6 +897,17 @@ export class TextFieldController {
         session.stored = null;
         switch (reading.state) {
             case "oversize":
+                if (
+                    held !== null &&
+                    held.markdown !== null &&
+                    this.plainTextOfSession(held) === canonicalPlainText(session.columnText)
+                ) {
+                    // Only the server still has the long text. The user has shortened it, and what they made of it goes
+                    // on, as it does when they shorten it after the answer. No base version is known in either case.
+                    session.sequence = Math.max(session.sequence, held.sequence);
+                    this.goOnOver(session, held, held.markdown, 0);
+                    return false;
+                }
                 // Nothing else is known: the first draft after this names no base version.
                 session.dirty = false;
                 session.unstored = false;
@@ -920,8 +931,7 @@ export class TextFieldController {
                     this.goOnOver(session, held, held.markdown, reading.draftSequence);
                     return false;
                 }
-                this.reconcile(session, "");
-                this.takeChangeWhileLoading(session);
+                this.takeTypedOver(session, this.reconcile(session, ""));
                 return false;
             case "version": {
                 const kept = held === null ? null : this.markdownOver(held, reading);
@@ -950,7 +960,7 @@ export class TextFieldController {
                 // it is stale because the form saved the user's text while the field was read.
                 const isOwn = !reading.stale || session.saves.some((save) => save.savedHash === reading.storedHash);
                 const result = this.reconcile(session, reading.markdown, session.changedWhileLoading && isOwn);
-                this.takeChangeWhileLoading(session);
+                this.takeTypedOver(session, result);
                 return result !== null && this.isOutsideChangeToStore(session, reading, result, column);
             }
         }
@@ -1042,10 +1052,10 @@ export class TextFieldController {
         const isTooLong = failure === "too-long";
         session.markdown = markdown;
         this.publish({
-            state: isTooLong ? "tooLong" : "formatted",
+            state: session.readOnly ? "readOnly" : isTooLong ? "tooLong" : "formatted",
             markdown,
             plainText: column,
-            rewriteColumn: !isTooLong && columnNeedsRewrite(column),
+            rewriteColumn: !session.readOnly && !isTooLong && columnNeedsRewrite(column),
             revision: this.current.revision + 1,
         });
         return true;
@@ -1108,6 +1118,19 @@ export class TextFieldController {
             this.startDraftTimer();
         }
         return true;
+    }
+
+    /**
+     * What the user typed while the field was loading was brought in line with
+     * what was read. Where that is their very text already there is nothing to
+     * store: a version of somebody else would only become one of theirs.
+     */
+    private takeTypedOver(session: Session, result: OutsideChangeResult | null): void {
+        if (result?.outcome === "unchanged") {
+            session.changedWhileLoading = false;
+            return;
+        }
+        this.takeChangeWhileLoading(session);
     }
 
     /**

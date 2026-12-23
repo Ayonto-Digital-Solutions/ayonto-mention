@@ -1,4 +1,5 @@
-import { columnNeedsRewrite } from "../../src/domain/plainText";
+import { applyOutsideChange } from "../../src/domain/outsideChanges";
+import { columnNeedsRewrite, readMarkdown } from "../../src/domain/plainText";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import {
@@ -103,6 +104,104 @@ describe("Markdown that is too long", () => {
 
         await changeAndWait(on, field, HEAVY.slice(0, -8));
         expect(on.api.sent("draft.save").map((row) => row[COLUMN.markdown])).toEqual([HEAVY.slice(0, -8)]);
+    });
+
+    it("is only shown while the field may only be read, and is the user's again after that", async () => {
+        const on = bench();
+        const field = await loadedWith(on, HEAVY);
+
+        await field.controller.opened(input({ columnText: HEAVY_TEXT, readOnly: true }));
+        expect(field.controller.snapshot).toMatchObject({ state: "readOnly", markdown: HEAVY, rewriteColumn: false });
+
+        await field.controller.opened(input({ columnText: HEAVY_TEXT }));
+        expect(field.controller.snapshot).toMatchObject({ state: "tooLong", markdown: HEAVY, rewriteColumn: false });
+    });
+
+    it("does not have the column written where Markdown that cannot be read back may only be read", async () => {
+        const on = bench();
+        const broken = "kaputt <";
+        const field = makeField(on, {
+            core: {
+                applyOutsideChange,
+                readMarkdown: (markdown) =>
+                    markdown === broken ? { projection: null, failure: "unreadable" } : readMarkdown(markdown),
+            },
+        });
+        await field.controller.load(input());
+        await changeAndWait(on, field, broken);
+        expect(columnNeedsRewrite(broken)).toBe(true);
+
+        await field.controller.opened(input({ columnText: broken }));
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: broken, rewriteColumn: true });
+        await field.controller.opened(input({ columnText: broken, readOnly: true }));
+        expect(field.controller.snapshot).toMatchObject({ state: "readOnly", markdown: broken, rewriteColumn: false });
+    });
+
+    describe("keeps its formatting once it is short enough, although the server still has the long text", () => {
+        const SHORT = "**Hallo** *neue* Welt";
+        const SHORT_TEXT = "Hallo neue Welt";
+
+        /** The form saved the long text, and the field is read again. */
+        async function readingLongText(on: Bench): Promise<FieldUnderTest> {
+            const field = await loadedWith(on, LONG);
+            on.api.answer("field.read", FIELD_OVERSIZE).fault("createRecord", LATE, 1, "field.read");
+            void field.controller.opened(input({ columnText: LONG_TEXT }));
+            await on.clock.settle();
+            expect(field.controller.snapshot.state).toBe("loading");
+            return field;
+        }
+
+        it.each([
+            ["while the field is read", 0],
+            ["after the answer", 1000],
+        ])("made shorter %s", async (_when, wait) => {
+            const on = bench();
+            const field = await readingLongText(on);
+            await on.clock.advance(wait);
+
+            field.controller.change({ markdown: SHORT });
+            await on.clock.advance(5000);
+
+            expect(field.controller.snapshot).toMatchObject({
+                state: "formatted",
+                markdown: SHORT,
+                plainText: SHORT_TEXT,
+                hints: [],
+            });
+            expect(draftRequests(on, 0)).toEqual([["draft.save", 1, undefined, SHORT]]);
+        });
+
+        it("made shorter while the field is read, and saved by the form meanwhile", async () => {
+            const on = bench();
+            const field = await readingLongText(on);
+
+            field.controller.change({ markdown: SHORT });
+            void field.controller.saved({ recordId: RECORD, columnText: SHORT_TEXT });
+            await on.clock.advance(5000);
+
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: SHORT, hints: [] });
+            expect(draftRequests(on, 0)).toEqual([
+                ["draft.save", 1, undefined, SHORT],
+                ["draft.commit", 1, undefined, undefined],
+            ]);
+        });
+
+        it("made shorter before the field was read again", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            await changeAndWait(on, field, SHORT);
+            on.api.answer("field.read", FIELD_OVERSIZE);
+
+            await field.controller.opened(input({ columnText: SHORT_TEXT }));
+            await on.clock.advance(300);
+
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: SHORT, hints: [] });
+            // The answer names no version and no draft: the draft goes out once more, and the number counts on.
+            expect(draftRequests(on, 0)).toEqual([
+                ["draft.save", 1, 5, SHORT],
+                ["draft.save", 2, undefined, SHORT],
+            ]);
+        });
     });
 
     it("does not have the column written while it is too long", async () => {
