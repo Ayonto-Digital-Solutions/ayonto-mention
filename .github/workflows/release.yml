@@ -14,9 +14,10 @@
 # only carry what the workflow remembers to hand it.
 #
 # From v1.1.0 the source is checked in, so what ships is what can be read in the
-# repository: the tables under powerplatform/src — ayonto_mention and
-# ayonto_mentionevent — and the code component through the project reference in
-# the cdsproj. This workflow only stamps the version and builds.
+# repository: the three tables under powerplatform/src — ayonto_mention,
+# ayonto_mentionevent and ayonto_text —, the two security roles of ayonto_text,
+# and the code component through the project reference in the cdsproj. This
+# workflow only stamps the version and builds.
 name: Release
 
 on:
@@ -299,7 +300,7 @@ jobs:
           # The checks of this repository itself, the tests of the package
           # checker among them: what refuses a package further down has to have
           # been proven on the commit that is being released.
-          python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+          python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
           npm ci --prefix pcf
           # The manifest types are generated, not committed, and linting and
