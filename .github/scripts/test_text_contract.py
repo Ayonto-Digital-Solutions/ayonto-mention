@@ -163,7 +163,12 @@ TYPE_WORDS = {
 }
 NEED_WORDS = {"required": "ja", "optional": "nein", "oneOf": "eines von beiden"}
 OWNER_WORDS = {"system": "SYSTEM", "caller": "Aufrufer"}
-WHEN_WORDS = {"always": "immer", "recordId": "mit `ayonto_recordid`", "draftId": "mit `ayonto_draftid`"}
+WHEN_WORDS = {
+    "always": "immer",
+    "recordId": "mit `ayonto_recordid`",
+    "draftId": "mit `ayonto_draftid`",
+    "enabled": "mit `enabled: true`",
+}
 DELIVERY_WORDS = {"stored": "gespeichert", "computed": "beim Abruf"}
 MODE_WORDS = {"synchronous": "synchron", "asynchronous": "asynchron"}
 ACTION_WORDS = {"delete": "löschen", "empty": "leeren"}
@@ -189,33 +194,130 @@ M1_REQUEST_KINDS = [
     "cleanup.run",
 ]
 M1_STEPS = {("Create", 10), ("Create", 20), ("Update", 10), ("Delete", 10), ("Restore", 10), ("Retrieve", 40)}
-#: Limits the document repeats in its sentences, each with the words it uses
-#: there and what the sentence is about. A limit that changed in the JSON and in
-#: the table of limits would otherwise still be stated the old way in the prose.
+#: Limits the document repeats in its sentences: the limit, the marked block the
+#: sentence stands in, the words it uses there, and what the sentence is about.
+#: A limit that changed in the JSON and in the table of limits would otherwise
+#: still be stated the old way in the prose.
+#:
+#: The sentence is looked for in its block and nowhere else, and the number has
+#: to stand alone. Searched in the whole document, "120 s" was stated by any
+#: sentence that happened to hold it, "1120 s" among them.
 LIMITS_IN_PROSE = (
-    ("adoptionGraceSeconds", "{} s", "the grace of the adoption rule"),
-    ("requestTtlMinutes", "{} Minuten", "the lifetime of a request row"),
-    ("cleanupScanRowsPerCall", "höchstens {} Zeilen", "how many rows one clean-up call looks at"),
-    ("cleanupRowsPerCall", "höchstens {}.", "how many rows one clean-up call removes"),
-    ("cleanupIntervalMinutes", "mindestens {} Minuten", "the interval between two clean-up runs"),
-    ("cleanupDueHours", "mehr als {} h", "when a clean-up run is due"),
-    ("cleanupCallsInARow", "höchstens {} Aufrufe", "how many clean-up calls a control sends in a row"),
-    ("staleVersionDays", "älter als {} Tage", "how long a stale version is kept"),
-    ("metadataCacheMinutes", "höchstens {} Minuten", "how long metadata is cached"),
-    ("markdownMaxLength", "{} UTF-16-Einheiten", "the length limit"),
-    ("draftDataMaxLength", "höchstens {} Zeichen lang", "the longest data of a draft"),
-    ("dailyBytesPerUser", "höchstens {} Bytes je Benutzer und Tag", "how much one user may store in a day"),
-    ("imageMaxBytes", "je Bild sind {} Bytes", "the largest image"),
-    ("callTimeoutSeconds", "höchstens {} s", "how long the control waits for one call"),
-    ("cleanupCallGapSeconds", "wartet es {} s", "how long the control waits between two clean-up calls"),
-    ("cleanupOverdueDays", "beendete Lauf älter als {} Tage", "when a clean-up run is overdue"),
-    ("adoptionCandidates", "höchstens die {} zuletzt gespeicherten", "how many drafts the late adoption looks at"),
-    ("settingsMaxLength", "länger als {} Zeichen", "the longest settings"),
+    ("adoptionGraceSeconds", "adoption", "spätestens {} s nach `modifiedon`", "the grace of the adoption rule"),
+    ("requestTtlMinutes", "rowkind request", "{} Minuten", "the lifetime of a request row"),
+    ("cleanupScanRowsPerCall", "says cleanup quota", "sieht höchstens {} Zeilen an", "how many rows one clean-up call looks at"),
+    ("cleanupRowsPerCall", "says cleanup quota", "löscht oder leert höchstens {}.", "how many rows one clean-up call removes"),
+    ("cleanupIntervalMinutes", "says cleanup run", "mindestens {} Minuten", "the interval between two clean-up runs"),
+    ("cleanupDueHours", "says cleanup due", "mehr als {} h", "when a clean-up run is due"),
+    ("cleanupCallsInARow", "says cleanup calls", "höchstens {} Aufrufe", "how many clean-up calls a control sends in a row"),
+    ("staleVersionDays", "cleanup phases", "älter als {} Tage", "how long a stale version is kept"),
+    ("metadataCacheMinutes", "guardorder", "höchstens {} Minuten", "how long metadata is cached"),
+    ("markdownMaxLength", "says length limit", "{} UTF-16-Einheiten", "the length limit"),
+    ("draftDataMaxLength", "says directory", "höchstens {} Zeichen lang", "the longest data of a draft"),
+    ("dailyBytesPerUser", "says quotas", "höchstens {} Bytes je Benutzer und Tag", "how much one user may store in a day"),
+    ("imageMaxBytes", "says sizes", "je Bild sind {} Bytes", "the largest image"),
+    ("callTimeoutSeconds", "says call timeout", "höchstens {} s", "how long the control waits for one call"),
+    ("cleanupCallGapSeconds", "says cleanup calls", "wartet es {} s", "how long the control waits between two clean-up calls"),
+    ("cleanupOverdueDays", "says cleanup due", "beendete Lauf älter als {} Tage", "when a clean-up run is overdue"),
+    ("adoptionCandidates", "says late adoption", "höchstens die {} zuletzt gespeicherten", "how many drafts the late adoption looks at"),
+    ("settingsMaxLength", "on create settings.save", "länger als {} Zeichen", "the longest settings"),
+    ("retryLaterSeconds", "reactions classes", "frühestens nach {} s", "how long the control waits after a limit was reached"),
+    ("allowedHostMaxLength", "says settings values", "1 bis {} Zeichen aus", "the longest host images may come from"),
+    ("allowedHostsMaxEntries", "on retrieve settings.read", "höchstens {} Einträge zu je", "how many hosts images may come from"),
+    ("jsonMaxLength", "on retrieve settings.read", "unter den {} Zeichen der Spalte", "what the result of settings.read has to fit into"),
 )
+#: A letter or a digit. A value stated in prose has none of them right before or
+#: right after it.
+WORD = "0-9A-Za-zÄÖÜäöüß"
 
 #: The requests whose result is worked out when the row is retrieved and never
 #: stored. Everything that returns content of a host record belongs here.
 COMPUTED_REQUEST_KINDS = ["settings.read", "field.read", "mention.list", "image.read"]
+
+#: What the control does after a request failed or was rejected (document §6.1).
+#: Stated here a second time: the control is built against exactly this, and a
+#: class that silently lost a code would change what users see.
+PAGE_OFF = ["settingsReadUnavailable", "pluginInactive", "KEY_INDEX_INACTIVE", "PROTOCOL_VERSION"]
+AFTER_FAILED = {
+    "settings.read": "pageOff",
+    "field.read": "plainTextUntilReload",
+    "draft.save": "keepAndSendWithNextChange",
+    "draft.commit": "rereadOnce",
+    "draft.bind": "rereadOnce",
+    "settings.save": "rereadSettingsOnce",
+    "cleanup.run": "nothing",
+}
+REACTION_CLASSES = {
+    "fieldOff": ["COLUMN_NOT_ENABLED", "COLUMN_NOT_SUPPORTED", "HOST_NOT_READABLE"],
+    "noDraft": ["HOST_NOT_WRITABLE", "HOST_CREATE_DENIED"],
+    "later": ["LIMIT_DRAFTS", "LIMIT_REQUESTS", "LIMIT_DAILY_BYTES"],
+    "rereadOnce": ["COMMIT_DENIED", "BIND_DENIED", "VERSION_CONFLICT", "HASH_MISMATCH", "DRAFT_NOT_FOUND"],
+    "pageOff": ["KEY_INDEX_INACTIVE", "PROTOCOL_VERSION"],
+    "resendOnce": ["DRAFT_OUTDATED"],
+    "plainText": ["MARKDOWN_TOO_LONG"],
+    "retryOnce": ["INTERNAL", "CONCURRENT_UPDATE"],
+}
+#: When a control starts a sequence of clean-up calls.
+CLEANUP_SEQUENCE = {
+    "remembered": "startOfLastSequence",
+    "keptIn": "module",
+    "startsWhen": ["due", "intervalPassed"],
+    "interval": "cleanupIntervalMinutes",
+    "needsEnabledColumn": "false",
+}
+#: From when a clean-up counts as overdue.
+CLEANUP_OVERDUE = {
+    "after": "cleanupOverdueDays",
+    "since": "lastFinishedOn",
+    "withoutFinishedRun": "settingsRowCreatedOn",
+    "withoutSettingsRow": "false",
+}
+#: The rows a request writes before it reads them, and the order of all writes.
+LOCKING_ROWS = ["maintenance", "usage"]
+WRITE_ORDER = ["maintenance", "usage", "settings", "fieldstate", "draft", "image", "mention", "request"]
+#: The adoption rule by name: one precondition, three conditions.
+ADOPTION_PRECONDITION = "plainLengthAllowed"
+ADOPTION_CONDITIONS = ["hashMatches", "adoptionRight", "versionCurrent"]
+#: The one way a length is counted, and the one form of an image reference.
+LENGTH_COUNTED = {"unit": "utf16CodeUnits", "after": ["line-endings-to-lf"]}
+IMAGE_REFERENCE = {"scheme": "ayonto-image:", "pattern": "^ayonto-image:[0-9a-f]{64}$", "idColumn": "ayonto_contenthash"}
+#: What a result of settings.read carries besides the stored settings and the
+#: second copy of the image hosts: flags, limits and the state of the clean-up.
+SETTINGS_RESULT_REST = 2000
+#: The shared scenarios, and which fake copies which point of the document.
+SCENARIOS_FILE = "testvectors/text-protocol.json"
+FAKE_POINTS = [
+    ("failedServiceCalls", "yes", "no"),
+    ("settableClock", "yes", "yes"),
+    ("pluginInactive", "yes", "yes"),
+    ("computedAtEveryRetrieve", "yes", "yes"),
+    ("secondCreateFails", "yes", "yes"),
+    ("limitRequests", "yes", "singleRow"),
+    ("errorForm", "yes", "yes"),
+    ("hostRecordsAndRights", "yes", "no"),
+    ("rowsWithOwnerCreatorShares", "yes", "no"),
+    ("searches", "yes", "no"),
+    ("cleanupRun", "yes", "no"),
+    ("selectHonoured", "no", "yes"),
+    ("errorObjectField", "no", "yes"),
+    ("writeAndDeleteGuard", "yes", "yes"),
+]
+FAKE_WORDS = {"yes": "ja", "no": "nein", "singleRow": "nur einzelne Zeilen"}
+SCENARIO_FORMAT = {
+    "file": ["contract", "schemaVersion", "description", "scenarios"],
+    "scenario": ["id", "runs", "now", "caller", "request", "before", "expect"],
+    "scenarioOptional": ["note", "transport", "after"],
+    "runs": ["organizationService", "webApi"],
+    "caller": ["userId", "admin", "hostRead", "hostWrite", "hostCreate"],
+    "request": ["kind", "columns"],
+    "before": ["columnSupported", "hostRecord", "rows"],
+    "hostRecord": ["plainText", "createdBy", "createdOn", "modifiedBy", "modifiedOn"],
+    "row": ["kind", "key", "genuine", "columns"],
+    "expect": ["outcome", "code", "result", "outputColumns", "reaction"],
+    "outcomes": ["done", "rejected", "exception", "failed"],
+    "transports": ["answerLost", "unanswered", "pluginInactive"],
+    "covers": ["everyResultCaseOfM1", "everyRejectionOfM1", "withoutSettingsRow", "answerLost", "unanswered", "pluginInactive"],
+}
 
 
 def load_contract() -> dict:
@@ -457,6 +559,8 @@ def internal_problems(contract: dict) -> list[str]:
             used_tests.add(test)
             if test not in check_codes and test not in condition_names:
                 say(f"request {name}: test {test} is neither a check nor a condition")
+            if (entry["when"] == "enabled") != ((name, test) == ("settings.save", "U")):
+                say(f"request {name}: U of settings.save is the one check that hangs on what is saved, and it always does")
             used_rejections.add(entry["rejection"])
             if entry["rejection"] not in rejection_codes:
                 say(f"request {name}: rejection {entry['rejection']} is not defined")
@@ -464,7 +568,7 @@ def internal_problems(contract: dict) -> list[str]:
             say(f"request {name}: test {test} is made twice")
         if alternatives and not {"recordId", "draftId"} <= whens:
             say(f"request {name}: a request for a saved or an unsaved record needs a check for each")
-        if not alternatives and whens - {"always"}:
+        if not alternatives and whens - {"always", "enabled"}:
             say(f"request {name}: checks by record or draft need both columns as oneOf input")
         in_order = list(dict.fromkeys(entry["rejection"] for entry in order))
         if request["rejections"] != in_order:
@@ -821,6 +925,158 @@ def internal_problems(contract: dict) -> list[str]:
     if limit_values.get("adoptionCandidates", 0) < 1:
         say("limits: the late adoption has to look at one draft at least")
 
+    # What the control does after a request failed or was rejected.
+    reactions = client.get("reactions") or {}
+    known_codes = exception_codes + rejection_codes
+    limit_units = {limit["name"]: limit.get("unit") for limit in contract["limits"]}
+    m1_kinds = [request["name"] for request in contract["requestKinds"] if request["availableFrom"] == "M1"]
+    if (reactions.get("failedMeans"), reactions.get("markdownOfSession")) != ("thisRequestOnly", "kept"):
+        say("reactions: failed is said of one request, never of the field for good, and the Markdown of the session stays")
+    if reactions.get("effectAfterFailed") != "unknown":
+        say("reactions: a request that failed may have worked all the same, the control cannot know")
+    if reactions.get("pageOff") != PAGE_OFF:
+        say(f"reactions: the control stops sending after {PAGE_OFF}, then for the whole page, and after nothing else")
+    after_failed = {entry.get("request"): entry.get("reaction") for entry in reactions.get("afterFailed") or []}
+    if after_failed != AFTER_FAILED:
+        say(f"reactions: what follows a failed request is {AFTER_FAILED}")
+    if sorted(after_failed) != sorted(m1_kinds):
+        say("reactions: every request kind of M1 says what follows when it failed, and no other kind does")
+    classes = {entry.get("name"): entry.get("codes") or [] for entry in reactions.get("classes") or []}
+    if classes != REACTION_CLASSES:
+        say(f"reactions: the classes of codes are {REACTION_CLASSES}")
+    for code in duplicates([code for codes in classes.values() for code in codes]):
+        say(f"reactions: {code} is in two classes")
+    for name, codes in classes.items():
+        for code in codes:
+            if code not in known_codes:
+                say(f"reactions: {code} in class {name} is no code of this contract")
+    if sorted(classes.get("retryOnce", [])) != sorted(code for code in client.get("retryAfter", []) if code in known_codes):
+        say("reactions: what is tried once more is what the retry rule names, and nothing else")
+    if limit_units.get(reactions.get("laterAfter")) != "seconds":
+        say("reactions: how long the class later waits is a limit in seconds")
+    if reactions.get("default") != "keepAndHint":
+        say("reactions: a code no class names keeps the state and shows a hint, and nothing is sent again by itself")
+    overrides = {entry.get("request"): entry for entry in reactions.get("overrides") or []}
+    every_class = set(classes) | {"default"}
+    for name, entry in overrides.items():
+        for word in entry.get("classes") or []:
+            if word not in every_class:
+                say(f"reactions: the override for {name} names the unknown class {word}")
+
+    def overridden(name: str) -> tuple:
+        entry = overrides.get(name) or {}
+        return set(entry.get("classes") or []), entry.get("reaction")
+
+    if overridden("settings.read") != (every_class - {"pageOff", "retryOnce"}, "pageOff"):
+        say("reactions: after settings.read every code turns the page off, but for the one retry")
+    if overridden("field.read") != ({"later", "default"}, after_failed.get("field.read")):
+        say("reactions: field.read has no state to keep, so later and the default mean what a failed field.read means")
+    if overridden("cleanup.run") != (every_class - {"pageOff"}, "nothing"):
+        say("reactions: after cleanup.run nothing follows any code, but for those that turn the page off")
+    if sorted(overrides) != ["cleanup.run", "field.read", "settings.read"]:
+        say("reactions: settings.read, field.read and cleanup.run are the kinds that react in their own way")
+
+    # When the control starts cleaning up, and from when a clean-up is overdue.
+    if client.get("cleanupSequence") != CLEANUP_SEQUENCE:
+        say(f"client: a sequence of clean-up calls follows {CLEANUP_SEQUENCE}")
+    if client.get("overdue") != "notEvaluatedBeforeM3":
+        say("client: the control does not look at overdue before M3, the administration reads it by hand")
+    if cleanup.get("overdue") != CLEANUP_OVERDUE:
+        say(f"clean-up: overdue follows {CLEANUP_OVERDUE}")
+    if (cleanup.get("overdue") or {}).get("since") not in [field.get("name") for field in cleanup.get("state") or []]:
+        say("clean-up: overdue counts from a time the lock row keeps")
+
+    # Which rows are written locking, and the order every request writes in.
+    written = contract.get("serviceRows") or {}
+    write_order = written.get("writeOrder") or []
+    if written.get("writtenLocking") != LOCKING_ROWS:
+        say(f"service rows: {LOCKING_ROWS} are written locking, and no other row is")
+    if written.get("usageWrittenWhen") != "growth":
+        say("service rows: the usage row is touched only by a request that stores more than before")
+    if write_order != WRITE_ORDER:
+        say(f"service rows: every request writes in the order {WRITE_ORDER}")
+    if sorted(write_order) != sorted(kind["name"] for kind in contract["rowKinds"]):
+        say("service rows: the order of writes names every row kind once")
+    if write_order[: len(written.get("writtenLocking") or [])] != written.get("writtenLocking"):
+        say("service rows: what is written locking is written first")
+    if written.get("withinKind") != "ascendingKey":
+        say("service rows: several rows of one kind are written in ascending order of their keys")
+    kind_of_prefix = {
+        key_format.split("|")[0]: kind["name"] for kind in contract["rowKinds"] for key_format in kind["keyFormats"]
+    }
+    phase_ranks = [
+        write_order.index(kind_of_prefix[prefix])
+        for phase in cleanup["phases"]
+        for prefix in phase["keyPrefixes"]
+        if kind_of_prefix.get(prefix) in write_order
+    ]
+    if phase_ranks != sorted(phase_ranks):
+        say("clean-up: the phases stand in the order of writes, so that the clean-up keeps it too")
+
+    # The adoption rule by name.
+    rule = [adoption.get("precondition")] + (adoption.get("conditions") or [])
+    if rule != [ADOPTION_PRECONDITION] + ADOPTION_CONDITIONS:
+        say(f"adoption: the rule is the precondition {ADOPTION_PRECONDITION} and then {ADOPTION_CONDITIONS}")
+    commit_tests = [
+        entry["test"] for request in contract["requestKinds"] if request["name"] == "draft.commit" for entry in request["order"]
+    ]
+    if [test for test in commit_tests if test in rule] != rule:
+        say("adoption: draft.commit checks the precondition and the conditions of the rule, in the order of the rule")
+
+    # One way to count a length, and one form of an image reference.
+    counted = (contract.get("plainText") or {}).get("lengthCounted") or {}
+    if counted != LENGTH_COUNTED:
+        say(f"plain text: a length is counted as {LENGTH_COUNTED}")
+    for step in counted.get("after") or []:
+        if step not in contract["plainHash"]["normalisation"]:
+            say(f"plain text: {step} is no step of the hash rules, so length and hash would see different texts")
+    for where, entry in [("limit markdownMaxLength", limit) for limit in contract["limits"] if limit["name"] == "markdownMaxLength"] + [
+        (f"condition {condition['name']}", condition)
+        for condition in contract["conditions"]
+        if condition["name"] in ("lengthAllowed", "plainLengthAllowed")
+    ]:
+        if "plainText.lengthCounted" not in entry.get("description", ""):
+            say(f"{where}: it has to say how its length is counted (plainText.lengthCounted)")
+    reference = contract.get("imageReference") or {}
+    if reference != IMAGE_REFERENCE:
+        say(f"image reference: it is {IMAGE_REFERENCE}")
+    id_length = columns.get(reference.get("idColumn"), {}).get("maxLength", 0)
+    sample = reference.get("scheme", "") + "0a" * (id_length // 2)
+    form = reference.get("pattern") or "$^"
+    shouted = reference.get("scheme", "") + "0A" * (id_length // 2)
+    if not re.fullmatch(form, sample) or re.fullmatch(form, shouted) or re.fullmatch(form, sample + "0"):
+        say("image reference: the pattern takes the scheme and an id as long as its column, in lower case, and nothing else")
+
+    # settings.read for a column without a settings row, and a result that fits.
+    settings_read = next((request for request in contract["requestKinds"] if request["name"] == "settings.read"), {})
+    if settings_read.get("withoutSettingsRow") != {"enabled": "false", "version": "0", "values": "defaults"}:
+        say("settings.read: without a settings row it delivers every field: not enabled, version 0, the defaults")
+    for setting in contract["settings"]:
+        if setting.get("default") is None:
+            say(f"setting {setting['path']}: it has no default, so settings.read has nothing to deliver without a row")
+    hosts_twice = limit_values.get("allowedHostsMaxEntries", 0) * (limit_values.get("allowedHostMaxLength", 0) + 3)
+    if limit_values.get("settingsMaxLength", 0) + hosts_twice + SETTINGS_RESULT_REST >= limit_values.get("jsonMaxLength", 0):
+        say("limits: the result of settings.read has to fit into ayonto_result with the image hosts in it twice")
+
+    # The two fakes and the scenarios they share.
+    fakes = contract.get("fakes") or {}
+    if fakes.get("scenarios") != SCENARIOS_FILE:
+        say(f"fakes: the scenarios both fakes run are {SCENARIOS_FILE}")
+    points = fakes.get("points") or []
+    if [(point.get("name"), point.get("organizationService"), point.get("webApi")) for point in points] != FAKE_POINTS:
+        say(f"fakes: the points and who copies them are {FAKE_POINTS}")
+    if [point.get("point") for point in points] != list(range(1, len(points) + 1)):
+        say("fakes: the points are numbered from 1 without a gap, as the document lists them")
+    for point in points:
+        if "yes" not in (point.get("organizationService"), point.get("webApi")):
+            say(f"fakes: no fake copies {point.get('name')} in full")
+    if fakes.get("scenarioFormat") != SCENARIO_FORMAT:
+        say(f"fakes: a scenario has the form {SCENARIO_FORMAT}")
+    statuses = [option["name"] for option in choices.get("ayonto_requeststatus", [])]
+    for outcome in (fakes.get("scenarioFormat") or {}).get("outcomes") or []:
+        if outcome not in statuses and outcome not in ("exception", "failed"):
+            say(f"fakes: the outcome {outcome} is neither a status of a request row nor exception or failed")
+
     # Errors.
     all_codes = [error["code"] for error in contract["errors"]["guard"]] + rejection_codes
     for code in duplicates(all_codes):
@@ -1050,7 +1306,6 @@ def document_problems(contract: dict, text: str) -> list[str]:
             problems.append(f"document, contract:{marker}: same entries, different order")
 
     table = contract["table"]
-    key = contract["keys"][0]
     compare(
         "table",
         [
@@ -1061,7 +1316,9 @@ def document_problems(contract: dict, text: str) -> list[str]:
             [table["ownership"]],
             [table["primaryIdAttribute"]],
             [table["primaryNameAttribute"]],
-            [key["logicalName"]] + key["columns"],
+            # Every key, not the first: a second one in the contract would be a
+            # second way to address a row, and the document would not know it.
+            *([key["logicalName"]] + key["columns"] for key in contract["keys"]),
         ],
         lambda row: code_spans(row[1]),
     )
@@ -1211,7 +1468,23 @@ def document_problems(contract: dict, text: str) -> list[str]:
         ("resultstep rejection", {"onRejection": (contract.get("resultStep") or {}).get("onRejection") or {}}),
         ("requestrow result", contract["requestRow"].get("storedResult") or {}),
         ("clock", contract.get("clock") or {}),
-        ("client", contract.get("client") or {}),
+        ("client", {key: item for key, item in (contract.get("client") or {}).items() if key != "reactions"}),
+        (
+            "reactions",
+            {
+                key: item
+                for key, item in ((contract.get("client") or {}).get("reactions") or {}).items()
+                if key not in ("afterFailed", "classes", "overrides")
+            },
+        ),
+        ("cleanup overdue", contract["cleanup"].get("overdue") or {}),
+        (
+            "settingsread norow",
+            next((r.get("withoutSettingsRow") or {} for r in contract["requestKinds"] if r["name"] == "settings.read"), {}),
+        ),
+        ("plaintext counted", (contract.get("plainText") or {}).get("lengthCounted") or {}),
+        ("imagereference", contract.get("imageReference") or {}),
+        ("scenario format", (contract.get("fakes") or {}).get("scenarioFormat") or {}),
         ("requestrow limit", contract["requestRow"].get("limit") or {}),
         ("cleanup reported", contract["cleanup"].get("reported") or {}),
     ):
@@ -1220,6 +1493,37 @@ def document_problems(contract: dict, text: str) -> list[str]:
         "resultstep",
         [[condition] for condition in (contract.get("resultStep") or {}).get("answersIf") or []],
         lambda row: [first_code(row[0])],
+    )
+
+    reactions = (contract.get("client") or {}).get("reactions") or {}
+    compare(
+        "reactions failed",
+        [[entry["request"], entry["reaction"]] for entry in reactions.get("afterFailed") or []],
+        lambda row: [first_code(row[0]), first_code(row[1])],
+    )
+    compare(
+        "reactions classes",
+        [[entry["name"], entry["codes"]] for entry in reactions.get("classes") or []],
+        lambda row: [first_code(row[0]), code_spans(row[1])],
+    )
+    compare(
+        "reactions overrides",
+        [[entry["request"], entry["classes"], entry["reaction"]] for entry in reactions.get("overrides") or []],
+        lambda row: [first_code(row[0]), code_spans(row[1]), first_code(row[2])],
+    )
+    compare(
+        "adoption rule",
+        [["Vorbedingung", contract["adoption"].get("precondition")]]
+        + [[str(number), name] for number, name in enumerate(contract["adoption"].get("conditions") or [], 1)],
+        lambda row: [row[0], first_code(row[1])],
+    )
+    compare(
+        "fakes",
+        [
+            [str(point["point"]), point["name"], FAKE_WORDS.get(point["organizationService"]), FAKE_WORDS.get(point["webApi"])]
+            for point in (contract.get("fakes") or {}).get("points") or []
+        ],
+        lambda row: [row[0], first_code(row[2]), row[3], row[4]],
     )
 
     compare(
@@ -1296,28 +1600,40 @@ def document_problems(contract: dict, text: str) -> list[str]:
         lambda row: [first_code(row[0]), first_code(row[1]), first_code(row[2])],
     )
 
+    # Values the document states in its prose. Each is looked for in the one
+    # marked block that is the place to state it. The same words anywhere else
+    # in the document do not count, and neither does a longer number or word
+    # that happens to contain the value.
+    limits = {limit["name"]: limit["value"] for limit in contract["limits"]}
+    for kind in contract["requestKinds"]:
+        # What a kind does when its row is created, and when it is retrieved.
+        # Every kind has the first; only some have something to say on the second.
+        compared.update({f"on create {kind['name']}", f"on retrieve {kind['name']}"})
+        if f"on create {kind['name']}" not in blocks:
+            problems.append(f"document: the block marked contract:on create {kind['name']} is missing")
+    for marker, value, what in (
+        *((marker, wording.format(limits.get(name)), what) for name, marker, wording, what in LIMITS_IN_PROSE),
+        ("says plugin", f"`{(contract.get('plugin') or {}).get('assembly')}`", "the plug-in assembly"),
+        ("says plugin", f"`{(contract.get('plugin') or {}).get('type')}`", "the plug-in type"),
+        ("says own writes", f"`{contract['ownWrites']['sharedVariable']}`", "the marker of the plug-in's own writes"),
+        ("says planted rows", f"`{contract['cleanup']['lockKey']}`", "the key of the lock row"),
+        ("says event id", contract["eventId"]["namespace"], "the namespace of the event id"),
+        ("says event id", contract["eventId"]["nameFormat"], "the name format of the event id"),
+        ("says exception", contract["errors"]["exceptionFormat"].split("{")[0], "the prefix of exception messages"),
+        ("says exception detail", f"`{contract['errors'].get('codePattern')}`", "the pattern that finds the code in an exception"),
+        ("says keys", f"{longest_key(contract)} Zeichen", "the length of the longest key"),
+        ("says option base", str(OPTION_BASE), "the base of the option values"),
+        ("request settings.read", "ohne `templates`", "that the administration gets its settings without the templates"),
+    ):
+        compared.add(marker)
+        body = "\n".join(blocks.get(marker, []))
+        if re.search(f"(?<![{WORD}]){re.escape(value)}(?![{WORD}])", body) is None:
+            problems.append(f"document, contract:{marker}: {what} ({value}) is not stated")
+
+    # Last, when every marker the contract knows has been looked at.
     for marker in blocks:
         if marker not in compared:
             problems.append(f"document: contract:{marker} marks something the contract does not know")
-
-    # Values the document states in its prose.
-    limits = {limit["name"]: limit["value"] for limit in contract["limits"]}
-    for value, what in (
-        *((wording.format(limits.get(name)), what) for name, wording, what in LIMITS_IN_PROSE),
-        (f"`{(contract.get('plugin') or {}).get('assembly')}`", "the plug-in assembly"),
-        (f"`{(contract.get('plugin') or {}).get('type')}`", "the plug-in type"),
-        (f"`{contract['ownWrites']['sharedVariable']}`", "the marker of the plug-in's own writes"),
-        (f"`{contract['cleanup']['lockKey']}`", "the key of the lock row"),
-        (contract["eventId"]["namespace"], "the namespace of the event id"),
-        (contract["eventId"]["nameFormat"], "the name format of the event id"),
-        (contract["errors"]["exceptionFormat"].split("{")[0], "the prefix of exception messages"),
-        (f"`{contract['errors'].get('codePattern')}`", "the pattern that finds the code in an exception"),
-        (f"{longest_key(contract)} Zeichen", "the length of the longest key"),
-        (str(OPTION_BASE), "the base of the option values"),
-        ("ohne `templates`", "that the administration gets its settings without the templates"),
-    ):
-        if value not in text:
-            problems.append(f"document: {what} ({value}) is not stated")
 
     return problems
 
@@ -1578,6 +1894,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
     def column(self, name: str) -> dict:
         return next(c for c in self.broken["columns"] if c["logicalName"] == name)
 
+    def phase(self, name: str) -> dict:
+        return next(p for p in self.broken["cleanup"]["phases"] if p["name"] == name)
+
     def request(self, name: str) -> dict:
         return next(r for r in self.broken["requestKinds"] if r["name"] == name)
 
@@ -1585,6 +1904,200 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.assertTrue(problems, "the falsified contract was accepted")
         for needle in needles:
             self.assertTrue(any(needle in problem for problem in problems), f"{needle!r} not in {problems}")
+
+    # The rules the first version of the contract came with: each of them gets a
+    # contract that breaks it and has to hear its own sentence.
+
+    def kind(self, name: str) -> dict:
+        return next(k for k in self.broken["rowKinds"] if k["name"] == name)
+
+    def limit_entry(self, name: str) -> dict:
+        return next(entry for entry in self.broken["limits"] if entry["name"] == name)
+
+    def setting(self, path: str) -> dict:
+        return next(s for s in self.broken["settings"] if s["path"] == path)
+
+    def setting_of_type(self, kind: str) -> dict:
+        return next(s for s in self.broken["settings"] if s["type"] == kind)
+
+    def slips(self, cases: dict) -> None:
+        """Each case spoils a fresh contract in one place and names the sentence that has to come."""
+        for needle, spoil in cases.items():
+            with self.subTest(needle):
+                self.broken = copy.deepcopy(self.contract)
+                self.assertEqual(internal_problems(self.broken), [], "the contract is not sound to begin with")
+                spoil()
+                self.assertReported(internal_problems(self.broken), needle)
+
+    def test_every_slip_in_a_column(self) -> None:
+        text, number, memo = "ayonto_plainhash", "ayonto_version", "ayonto_markdown"
+        self.assertEqual(
+            [self.column(name)["type"] for name in (text, number, memo)], ["nvarchar", "int", "ntext"]
+        )
+        table = self.contract["table"]
+        self.slips({
+            f"column {text} is defined twice":
+                lambda: self.broken["columns"].append(copy.deepcopy(self.column(text))),
+            f"column {text}: logical name is not the lower-case schema name ayonto_PlainHashes":
+                lambda: self.column(text).update(schemaName="ayonto_PlainHashes"),
+            f"column {text}: schema name lacks the publisher prefix":
+                lambda: self.column(text).update(schemaName="other_PlainHash"),
+            f"column {text}: unknown type varchar":
+                lambda: self.column(text).update(type="varchar"),
+            f"column {text}: a text column needs a length between 1 and {MAX_TEXT}":
+                lambda: self.column(text).update(maxLength=MAX_TEXT + 1),
+            f"column {memo}: a multiline text column needs a length between 1 and {MAX_MEMO}":
+                lambda: self.column(memo).update(maxLength=MAX_MEMO + 1),
+            f"column {number}: only text columns have a length":
+                lambda: self.column(number).update(maxLength=10),
+            f"column {number}: a whole number needs minValue and maxValue":
+                lambda: self.column(number).pop("maxValue"),
+            "column ayonto_kind: choice ayonto_nothing is not defined":
+                lambda: self.column("ayonto_kind").update(choice="ayonto_nothing"),
+            f"column {number}: only choice columns name a choice":
+                lambda: self.column(number).update(choice="ayonto_kind"),
+            "the table needs exactly one primary key column named ayonto_otherid":
+                lambda: self.broken["table"].update(primaryIdAttribute="ayonto_otherid"),
+            "the primary name has to be a required text column":
+                lambda: self.column(table["primaryNameAttribute"]).update(required=False),
+            "table: logical name is not the lower-case schema name":
+                lambda: self.broken["table"].update(schemaName=table["schemaName"] + "s"),
+        })
+
+    def test_a_table_with_two_primary_keys(self) -> None:
+        self.column("ayonto_version")["type"] = "primarykey"
+        self.assertReported(internal_problems(self.broken), "the table needs exactly one primary key column")
+
+    def test_a_primary_name_that_is_no_text(self) -> None:
+        self.column(self.contract["table"]["primaryNameAttribute"])["type"] = "ntext"
+        self.assertReported(internal_problems(self.broken), "the primary name has to be a required text column")
+
+    def test_every_slip_in_a_choice(self) -> None:
+        choice = "ayonto_channelstatus"
+        first = self.contract["choices"][choice][0]["name"]
+        self.slips({
+            "choice ayonto_spare is used by no column":
+                lambda: self.broken["choices"].update(ayonto_spare=copy.deepcopy(self.broken["choices"][choice])),
+            "the option value prefix of the publisher does not match the option values":
+                lambda: self.broken["publisher"].update(
+                    optionValuePrefix=self.contract["publisher"]["optionValuePrefix"] + 1
+                ),
+            f"choice {choice}: name {first} is used twice":
+                lambda: self.broken["choices"][choice][1].update(name=first),
+            f"choice {choice}: option {first} has no label":
+                lambda: self.broken["choices"][choice][0].update(label=""),
+        })
+
+    def test_every_slip_in_a_key_or_a_row_kind(self) -> None:
+        key = self.contract["keys"][0]["logicalName"]
+        required = self.kind("draft")["required"][0]
+        optional = self.kind("draft")["optional"][0]
+        self.slips({
+            f"key {key}: column ayonto_missing does not exist":
+                lambda: self.broken["keys"][0].update(columns=["ayonto_missing"]),
+            "the row kinds are not the options of ayonto_kind, in the same order":
+                lambda: self.broken["rowKinds"].insert(0, self.broken["rowKinds"].pop(1)),
+            "row kind draft: unknown owner nobody":
+                lambda: self.kind("draft").update(owner="nobody"),
+            "row kind draft: only request rows belong to the caller":
+                lambda: self.kind("draft").update(owner="caller"),
+            "row kind request: only request rows belong to the caller":
+                lambda: self.kind("request").update(owner="system"),
+            "row kind draft: column ayonto_missing does not exist":
+                lambda: self.kind("draft")["optional"].append("ayonto_missing"),
+            f"row kind draft: column {required} is both required and optional":
+                lambda: self.kind("draft")["optional"].append(required),
+            f"row kind draft: column {optional} is listed twice":
+                lambda: self.kind("draft")["optional"].append(optional),
+            "row kind usage: no key format":
+                lambda: self.kind("usage").update(keyFormats=[]),
+            "row kind draft: expiry someday is neither a limit nor a setting":
+                lambda: self.kind("draft").update(expiry="someday"),
+        })
+
+    def test_every_slip_in_the_error_codes_and_the_roles(self) -> None:
+        code = self.contract["errors"]["rejection"][0]["code"]
+        guard = self.contract["errors"]["guard"][0]["code"]
+        role = self.contract["roles"][0]
+        grants = lambda: self.broken["roles"][0]["privileges"]  # noqa: E731 - read when the case runs
+        self.slips({
+            f"error code {code} is defined twice":
+                lambda: self.broken["errors"]["rejection"].append(copy.deepcopy(self.broken["errors"]["rejection"][0])),
+            f"error code {guard} is defined twice":
+                lambda: self.broken["errors"]["rejection"][0].update(code=guard),
+            "error code Not_Upper is not upper case with underscores":
+                lambda: self.broken["errors"]["rejection"][0].update(code="Not_Upper"),
+            f"error code {guard} does not fit ayonto_errorcode":
+                lambda: self.column("ayonto_errorcode").update(maxLength=len(guard) - 1),
+            f"two roles share the name {role['name']}":
+                lambda: self.broken["roles"][1].update(name=role["name"]),
+            f"two roles share the id {role['id']}":
+                lambda: self.broken["roles"][1].update(id=role["id"]),
+            f"two roles share the file {role['file']}":
+                lambda: self.broken["roles"][1].update(file=role["file"]),
+            f"role {role['name']}: {role['id'].upper()} is not a lower-case UUID":
+                lambda: self.broken["roles"][0].update(id=role["id"].upper()),
+            f"role {role['name']}: not-an-id is not a lower-case UUID":
+                lambda: self.broken["roles"][0].update(id="not-an-id"),
+            f"role {role['name']}: unknown privilege Fly":
+                lambda: grants()[0].update(privilege="Fly"),
+            f"role {role['name']}: unknown depth Galaxy":
+                lambda: grants()[0].update(depth="Galaxy"),
+            f"role {role['name']}: privilege {role['privileges'][0]['privilege']} is granted twice":
+                lambda: grants().append(copy.deepcopy(grants()[0])),
+        })
+
+    def test_every_slip_in_the_limits_and_the_settings(self) -> None:
+        first = self.contract["limits"][0]["name"]
+        path = self.contract["settings"][0]["path"]
+        switch, number, listed = (self.setting_of_type(kind)["path"] for kind in ("boolean", "integer", "array"))
+        self.slips({
+            f"limit {first} is defined twice":
+                lambda: self.broken["limits"].append(copy.deepcopy(self.broken["limits"][0])),
+            f"limit {first} is not a positive whole number":
+                lambda: self.limit_entry(first).update(value=0),
+            "limit keyMaxLength is not a positive whole number":
+                lambda: self.limit_entry("keyMaxLength").update(value=True),
+            "limit jsonMaxLength is not a positive whole number":
+                lambda: self.limit_entry("jsonMaxLength").update(value=1.5),
+            "limit keyMaxLength is 399, but the column holds 400":
+                lambda: self.limit_entry("keyMaxLength").update(value=399),
+            "limit jsonMaxLength does not match the length of ayonto_data":
+                lambda: self.column("ayonto_data").update(maxLength=self.column("ayonto_data")["maxLength"] - 1),
+            "limit jsonMaxLength does not match the length of ayonto_result":
+                lambda: self.column("ayonto_result").update(maxLength=self.column("ayonto_result")["maxLength"] - 1),
+            f"setting {path} is defined twice":
+                lambda: self.broken["settings"].append(copy.deepcopy(self.broken["settings"][0])),
+            f"setting {path}: unknown type float":
+                lambda: self.setting(path).update(type="float"),
+            f"setting {switch}: the default is not a boolean":
+                lambda: self.setting(switch).update(default="yes"),
+            f"setting {number}: the default is not between min and max":
+                lambda: self.setting(number).update(default=self.setting(number)["max"] + 1),
+            f"setting {listed}: the default is longer than max":
+                lambda: self.setting(listed).update(default=["x"] * (self.setting(listed)["max"] + 1)),
+            "setting images.maxBytes may exceed the limit imageMaxBytes":
+                lambda: self.setting("images.maxBytes").update(max=self.setting("images.maxBytes")["max"] + 1),
+            "setting images.allowedHosts and limit allowedHostsMaxEntries disagree":
+                lambda: self.setting("images.allowedHosts").update(max=self.setting("images.allowedHosts")["max"] + 1),
+            "setting templates and limit templatesMaxEntries disagree":
+                lambda: self.limit_entry("templatesMaxEntries").update(value=self.limit_entry("templatesMaxEntries")["value"] + 1),
+        })
+
+    def test_every_slip_in_the_check_values(self) -> None:
+        vector = self.contract["eventId"]["vectors"][0]
+        name = self.contract["plainHash"]["vectors"][0]["name"]
+        hashes = lambda: self.broken["plainHash"]["vectors"]  # noqa: E731 - read when the case runs
+        self.slips({
+            f"event id vector: the name {vector['name']}x is not built by the name format":
+                lambda: self.broken["eventId"]["vectors"][0].update(name=vector["name"] + "x"),
+            "the event id has no check values":
+                lambda: self.broken["eventId"].update(vectors=[]),
+            f"plain hash vector {name!r} is there twice":
+                lambda: hashes().append(copy.deepcopy(hashes()[0])),
+            "the plain hash has no check values":
+                lambda: self.broken["plainHash"].update(vectors=[]),
+        })
 
     def test_a_renamed_column(self) -> None:
         self.column("ayonto_plainhash").update(schemaName="ayonto_TextHash", logicalName="ayonto_texthash")
@@ -1715,16 +2228,76 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "cleanupOverdueDays",
                 "adoptionCandidates",
                 "settingsMaxLength",
+                "retryLaterSeconds",
+                "allowedHostMaxLength",
+                "allowedHostsMaxEntries",
+                "jsonMaxLength",
             ],
-            [name for name, _, _ in LIMITS_IN_PROSE],
+            [name for name, _, _, _ in LIMITS_IN_PROSE],
         )
-        for name, wording, what in LIMITS_IN_PROSE:
+        for name, _, wording, what in LIMITS_IN_PROSE:
             with self.subTest(name):
                 broken = copy.deepcopy(self.contract)
                 next(limit for limit in broken["limits"] if limit["name"] == name)["value"] = 987
                 self.assertReported(
                     document_problems(broken, self.document), "contract:limits", f"{what} ({wording.format(987)})"
                 )
+
+    def limit(self, name: str) -> int:
+        return next(limit["value"] for limit in self.contract["limits"] if limit["name"] == name)
+
+    def test_a_value_that_is_only_stated_somewhere_else(self) -> None:
+        # The grace of the adoption rule is named in several places. The table
+        # of the rule is the one that states it; the others only repeat it.
+        grace = self.limit("adoptionGraceSeconds")
+        stated = f"spätestens {grace} s nach `modifiedon`"
+        document = self.document.replace(stated, f"spätestens {grace + 1} s nach `modifiedon`")
+        self.assertNotEqual(document, self.document)
+        self.assertIn(f"{grace} s", document)
+        self.assertReported(
+            document_problems(self.contract, document), "contract:adoption", f"the grace of the adoption rule ({stated})"
+        )
+
+    def test_a_longer_number_or_word_does_not_state_a_value(self) -> None:
+        length = self.limit("markdownMaxLength")
+        timeout = self.limit("callTimeoutSeconds")
+        for stated, written, what in (
+            (f"{length} UTF-16-Einheiten", f"1{length} UTF-16-Einheiten", "contract:says length limit"),
+            (f"höchstens {timeout} s", f"höchstens {timeout} sek", "contract:says call timeout"),
+        ):
+            with self.subTest(written):
+                document = self.document.replace(stated, written)
+                self.assertNotEqual(document, self.document)
+                self.assertIn(stated, document)
+                self.assertReported(document_problems(self.contract, document), what, f"({stated}) is not stated")
+
+    def test_a_sentence_about_something_else_does_not_state_a_value(self) -> None:
+        rows = self.limit("cleanupRowsPerCall")
+        document = self.document.replace(
+            f"löscht oder leert höchstens {rows}.", f"löscht oder leert höchstens {rows + 1}. Eine Liste hat höchstens {rows}."
+        )
+        self.assertNotEqual(document, self.document)
+        self.assertReported(
+            document_problems(self.contract, document), "contract:says cleanup quota", "how many rows one clean-up call removes"
+        )
+
+    def test_a_second_key_the_document_does_not_know(self) -> None:
+        self.broken["keys"].append(
+            {
+                "schemaName": "ayonto_Text_AK_Name",
+                "logicalName": "ayonto_text_ak_name",
+                "displayName": "Text Row Name",
+                "columns": ["ayonto_name"],
+            }
+        )
+        self.assertReported(document_problems(self.broken, self.document), "contract:table", "ayonto_text_ak_name")
+
+    def test_a_block_of_prose_that_lost_its_marker(self) -> None:
+        document = self.document.replace("<!-- contract:says cleanup quota -->\n", "")
+        self.assertNotEqual(document, self.document)
+        self.assertReported(document_problems(self.contract, document), "contract:says cleanup quota", "is not stated")
+        document = self.document.replace("<!-- contract:on create settings.save -->\n", "")
+        self.assertReported(document_problems(self.contract, document), "contract:on create settings.save is missing")
 
     def test_another_name_for_the_plug_in(self) -> None:
         self.broken["plugin"]["assembly"] = "Ayonto.Mention.Guard"
@@ -1791,7 +2364,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.assertReported(internal_problems(self.broken), "a step on Retrieve can only change the answer after")
 
     def test_a_clean_up_that_misses_a_kind_of_draft(self) -> None:
-        self.broken["cleanup"]["phases"][1]["keyPrefixes"] = ["d"]
+        self.phase("draft")["keyPrefixes"] = ["d"]
         self.assertReported(internal_problems(self.broken), "nothing sweeps the keys dn|")
         self.assertReported(document_problems(self.broken, self.document), "contract:cleanup phases")
 
@@ -1800,7 +2373,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.assertReported(internal_problems(self.broken), "no row kind has keys that start with q|")
 
     def test_a_clean_up_that_deletes_valid_versions(self) -> None:
-        self.broken["cleanup"]["phases"][2]["action"] = "delete"
+        self.phase("stale")["action"] = "delete"
         self.assertReported(document_problems(self.broken, self.document), "contract:cleanup phases")
 
     def test_a_lock_row_that_is_no_row(self) -> None:
@@ -2022,18 +2595,19 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 targetFramework="net8.0"
             ),
             "plugin: the assembly has to be signed": lambda c: c["plugin"].update(signed=False),
-            "clean-up phase request is defined twice": lambda c: twice(c["cleanup"]["phases"]),
-            "clean-up phase request: unknown action archive": lambda c: c["cleanup"]["phases"][0].update(action="archive"),
-            "clean-up phase request: unknown milestone M9": lambda c: c["cleanup"]["phases"][0].update(availableFrom="M9"),
-            "clean-up: keys that start with d| are swept by two phases": lambda c: c["cleanup"]["phases"][2].update(
+            "clean-up phase usage is defined twice": lambda c: twice(c["cleanup"]["phases"]),
+            "clean-up phase usage: unknown action archive": lambda c: c["cleanup"]["phases"][0].update(action="archive"),
+            "clean-up phase usage: unknown milestone M9": lambda c: c["cleanup"]["phases"][0].update(availableFrom="M9"),
+            "clean-up: keys that start with d| are swept by two phases": lambda c: c["cleanup"]["phases"][1].update(
                 keyPrefixes=["f", "d"]
             ),
         }
         self.assertEqual("state", self.request("field.read")["result"][0])
-        self.assertEqual(("guard", "a", "request"), (
+        self.assertEqual(("guard", "a", "usage", "stale"), (
             self.contract["steps"][0]["name"],
             self.contract["adoption"]["alternatives"][0]["name"],
             self.contract["cleanup"]["phases"][0]["name"],
+            self.contract["cleanup"]["phases"][1]["name"],
         ))
         for words, slip in slips.items():
             with self.subTest(words):
@@ -2290,6 +2864,142 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             document_problems(self.contract, self.document.replace("höchstens 30 s", "höchstens 60 s")),
             "how long the control waits for one call",
         )
+
+    def test_every_slip_in_what_the_third_rework_settled(self) -> None:
+        """One broken contract per rule the third rework added, each with the words it has to draw."""
+
+        def request(contract: dict, name: str) -> dict:
+            return next(r for r in contract["requestKinds"] if r["name"] == name)
+
+        def limit(contract: dict, name: str) -> dict:
+            return next(entry for entry in contract["limits"] if entry["name"] == name)
+
+        def reactions(contract: dict) -> dict:
+            return contract["client"]["reactions"]
+
+        def named(items: list, name: str, key: str = "name") -> dict:
+            return next(entry for entry in items if entry[key] == name)
+
+        def format_of(contract: dict) -> dict:
+            return contract["fakes"]["scenarioFormat"]
+
+        slips = {
+            # Switching a column off has to work for a column that is no longer supported.
+            "settings.save: U of settings.save is the one check that hangs on what is saved": lambda c: named(
+                request(c, "settings.save")["order"], "U", "test"
+            ).update(when="always"),
+            "field.read: U of settings.save is the one check that hangs on what is saved": lambda c: named(
+                request(c, "field.read")["order"], "U", "test"
+            ).update(when="enabled"),
+            "failed is said of one request, never of the field for good": lambda c: reactions(c).update(failedMeans="field"),
+            "a request that failed may have worked all the same": lambda c: reactions(c).update(effectAfterFailed="none"),
+            "the control stops sending after": lambda c: reactions(c)["pageOff"].append("LIMIT_REQUESTS"),
+            # A commit that timed out may have worked: sending it again would be a second commit.
+            "what follows a failed request is": lambda c: named(reactions(c)["afterFailed"], "draft.commit", "request").update(
+                reaction="retry"
+            ),
+            "every request kind of M1 says what follows when it failed": lambda c: reactions(c)["afterFailed"].pop(),
+            "the classes of codes are": lambda c: named(reactions(c)["classes"], "noDraft")["codes"].pop(),
+            "INTERNAL is in two classes": lambda c: named(reactions(c)["classes"], "later")["codes"].append("INTERNAL"),
+            "NOPE in class fieldOff is no code of this contract": lambda c: named(reactions(c)["classes"], "fieldOff")[
+                "codes"
+            ].append("NOPE"),
+            "what is tried once more is what the retry rule names": lambda c: named(reactions(c)["classes"], "retryOnce")[
+                "codes"
+            ].pop(),
+            "how long the class later waits is a limit in seconds": lambda c: reactions(c).update(laterAfter="cleanupDueHours"),
+            "a code no class names keeps the state and shows a hint": lambda c: reactions(c).update(default="retry"),
+            "the override for field.read names the unknown class soon": lambda c: named(
+                reactions(c)["overrides"], "field.read", "request"
+            )["classes"].append("soon"),
+            "after settings.read every code turns the page off": lambda c: named(
+                reactions(c)["overrides"], "settings.read", "request"
+            ).update(reaction="nothing"),
+            "field.read has no state to keep": lambda c: named(reactions(c)["overrides"], "field.read", "request")[
+                "classes"
+            ].remove("later"),
+            # cleanup.run is never tried again, whatever the code.
+            "after cleanup.run nothing follows any code": lambda c: named(reactions(c)["overrides"], "cleanup.run", "request")[
+                "classes"
+            ].remove("retryOnce"),
+            "are the kinds that react in their own way": lambda c: reactions(c)["overrides"].append(
+                {"request": "draft.save", "classes": ["later"], "reaction": "nothing"}
+            ),
+            # The clean-up must not hang on a column being enabled.
+            "a sequence of clean-up calls follows": lambda c: c["client"]["cleanupSequence"].update(needsEnabledColumn="true"),
+            "the control does not look at overdue before M3": lambda c: c["client"].update(overdue="shown"),
+            # A clean-up whose first call fails every time has no run to count from.
+            "clean-up: overdue follows": lambda c: c["cleanup"]["overdue"].update(withoutFinishedRun="never"),
+            "overdue counts from a time the lock row keeps": lambda c: c["cleanup"]["overdue"].update(since="lastStartedOn"),
+            "are written locking, and no other row is": lambda c: c["serviceRows"]["writtenLocking"].append("settings"),
+            "the usage row is touched only by a request that stores more": lambda c: c["serviceRows"].update(
+                usageWrittenWhen="always"
+            ),
+            "service rows: every request writes in the order": lambda c: c["serviceRows"]["writeOrder"].reverse(),
+            "the order of writes names every row kind once": lambda c: c["serviceRows"]["writeOrder"].pop(),
+            "what is written locking is written first": lambda c: c["serviceRows"]["writtenLocking"].reverse(),
+            "several rows of one kind are written in ascending order": lambda c: c["serviceRows"].update(withinKind="any"),
+            "the phases stand in the order of writes": lambda c: c["cleanup"]["phases"].reverse(),
+            "adoption: the rule is the precondition": lambda c: c["adoption"].update(precondition="lengthAllowed"),
+            "draft.commit checks the precondition and the conditions of the rule": lambda c: c["adoption"][
+                "conditions"
+            ].reverse(),
+            "plain text: a length is counted as": lambda c: c["plainText"]["lengthCounted"].update(unit="characters"),
+            "trim is no step of the hash rules": lambda c: c["plainText"]["lengthCounted"]["after"].append("trim"),
+            "limit markdownMaxLength: it has to say how its length is counted": lambda c: limit(c, "markdownMaxLength").update(
+                description="Longest Markdown of a field."
+            ),
+            "condition plainLengthAllowed: it has to say how its length is counted": lambda c: named(
+                c["conditions"], "plainLengthAllowed"
+            ).update(description="The plain text is not too long."),
+            "image reference: it is": lambda c: c["imageReference"].update(scheme="image:"),
+            # Upper case would make two references out of one image.
+            "the pattern takes the scheme and an id as long as its column": lambda c: c["imageReference"].update(
+                pattern="^ayonto-image:[0-9a-fA-F]{64}$"
+            ),
+            "without a settings row it delivers every field": lambda c: request(c, "settings.read")[
+                "withoutSettingsRow"
+            ].update(version="1"),
+            "setting enabled: it has no default": lambda c: c["settings"][0].update(default=None),
+            "has to fit into ayonto_result with the image hosts in it twice": lambda c: limit(
+                c, "allowedHostMaxLength"
+            ).update(value=2000),
+            "the scenarios both fakes run are": lambda c: c["fakes"].update(scenarios="scenarios.json"),
+            "the points and who copies them are": lambda c: c["fakes"]["points"][0].update(webApi="yes"),
+            "the points are numbered from 1 without a gap": lambda c: c["fakes"]["points"][3].update(point=9),
+            "no fake copies searches in full": lambda c: named(c["fakes"]["points"], "searches").update(
+                organizationService="no"
+            ),
+            "a scenario has the form": lambda c: format_of(c)["scenario"].remove("before"),
+            "the outcome ok is neither a status of a request row": lambda c: format_of(c)["outcomes"].append("ok"),
+        }
+        self.assertEqual("enabled", self.contract["settings"][0]["path"])
+        for words, slip in slips.items():
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertReported(internal_problems(broken), words)
+
+    def test_a_document_that_states_the_third_rework_another_way(self) -> None:
+        for marker, old, new in (
+            ("reactions", "| `markdownOfSession` | `kept` |", "| `markdownOfSession` | `dropped` |"),
+            ("reactions failed", "| `draft.commit` | `rereadOnce` |", "| `draft.commit` | `retryOnce` |"),
+            ("reactions classes", "| `noDraft` | `HOST_NOT_WRITABLE`, `HOST_CREATE_DENIED` |", "| `noDraft` | `HOST_NOT_WRITABLE` |"),
+            ("reactions overrides", "| `field.read` | `later`, `default` |", "| `field.read` | `later` |"),
+            ("adoption rule", "| 2 | `adoptionRight` |", "| 2 | `versionCurrent` |"),
+            ("fakes", "| `selectHonoured` | nein | ja |", "| `selectHonoured` | ja | ja |"),
+            ("scenario format", "| `outcomes` | `done`, `rejected`, `exception`, `failed` |", "| `outcomes` | `done`, `rejected` |"),
+            ("cleanup overdue", "| `withoutSettingsRow` | `false` |", "| `withoutSettingsRow` | `true` |"),
+            ("settingsread norow", "| `version` | `0` | Der Zähler ohne Zeile.", "| `version` | `1` | Der Zähler ohne Zeile."),
+            ("plaintext counted", "| `unit` | `utf16CodeUnits` |", "| `unit` | `characters` |"),
+            ("imagereference", "| `scheme` | `ayonto-image:` |", "| `scheme` | `image:` |"),
+            ("servicerows", "| `usageWrittenWhen` | `growth` |", "| `usageWrittenWhen` | `always` |"),
+            ("client", "| `overdue` | `notEvaluatedBeforeM3` |", "| `overdue` | `shown` |"),
+            ("order settings.save", "| 2 | mit `enabled: true` | `U` Spalte", "| 2 | immer | `U` Spalte"),
+        ):
+            with self.subTest(marker):
+                self.assertEqual(1, self.document.count(old), old)
+                self.assertReported(document_problems(self.contract, self.document.replace(old, new)), f"contract:{marker}")
 
     def test_values_the_sentences_repeat(self) -> None:
         self.broken["eventId"]["nameFormat"] = "ayonto_text|2|{table}|{recordId}"

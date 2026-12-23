@@ -1065,7 +1065,7 @@
             <displayname description="Saved On" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Server time at which the plug-in last wrote the content of the row." languagecode="1033" />
+            <Description description="Plug-in time at which the plug-in last wrote the content of the row." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_StaleSince">
@@ -1105,7 +1105,7 @@
             <displayname description="Stale Since" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Server time since which the valid version no longer belongs to the plain text. Empty while it does." languagecode="1033" />
+            <Description description="Plug-in time since which the valid version no longer belongs to the plain text. Empty while it does." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_RequestKind">

@@ -245,7 +245,7 @@
       "type": "datetime",
       "required": false,
       "displayName": "Saved On",
-      "description": "Server time at which the plug-in last wrote the content of the row."
+      "description": "Plug-in time at which the plug-in last wrote the content of the row."
     },
     {
       "schemaName": "ayonto_StaleSince",
@@ -253,7 +253,7 @@
       "type": "datetime",
       "required": false,
       "displayName": "Stale Since",
-      "description": "Server time since which the valid version no longer belongs to the plain text. Empty while it does."
+      "description": "Plug-in time since which the valid version no longer belongs to the plain text. Empty while it does."
     },
     {
       "schemaName": "ayonto_RequestKind",
@@ -898,11 +898,11 @@
     },
     {
       "name": "lengthAllowed",
-      "description": "The Markdown is not longer than markdownMaxLength."
+      "description": "The Markdown is not longer than markdownMaxLength, counted as plainText.lengthCounted says."
     },
     {
       "name": "plainLengthAllowed",
-      "description": "The plain text in the host column is not longer than markdownMaxLength."
+      "description": "The plain text in the host column is not longer than markdownMaxLength, counted as plainText.lengthCounted says."
     },
     {
       "name": "directoryUnambiguous",
@@ -1002,6 +1002,12 @@
     }
   ],
   "adoption": {
+    "precondition": "plainLengthAllowed",
+    "conditions": [
+      "hashMatches",
+      "adoptionRight",
+      "versionCurrent"
+    ],
     "grace": "adoptionGraceSeconds",
     "alternatives": [
       {
@@ -1041,7 +1047,23 @@
       "whenRead": "absent",
       "whenWritten": "deleteAndCreate"
     },
-    "idAssignedBy": "server"
+    "idAssignedBy": "server",
+    "writtenLocking": [
+      "maintenance",
+      "usage"
+    ],
+    "usageWrittenWhen": "growth",
+    "writeOrder": [
+      "maintenance",
+      "usage",
+      "settings",
+      "fieldstate",
+      "draft",
+      "image",
+      "mention",
+      "request"
+    ],
+    "withinKind": "ascendingKey"
   },
   "resultStep": {
     "answersIf": [
@@ -1072,7 +1094,329 @@
     "neverRetried": [
       "cleanup.run"
     ],
-    "incompleteResult": "unavailable"
+    "incompleteResult": "unavailable",
+    "cleanupSequence": {
+      "remembered": "startOfLastSequence",
+      "keptIn": "module",
+      "startsWhen": [
+        "due",
+        "intervalPassed"
+      ],
+      "interval": "cleanupIntervalMinutes",
+      "needsEnabledColumn": "false"
+    },
+    "overdue": "notEvaluatedBeforeM3",
+    "reactions": {
+      "failedMeans": "thisRequestOnly",
+      "effectAfterFailed": "unknown",
+      "markdownOfSession": "kept",
+      "pageOff": [
+        "settingsReadUnavailable",
+        "pluginInactive",
+        "KEY_INDEX_INACTIVE",
+        "PROTOCOL_VERSION"
+      ],
+      "afterFailed": [
+        {
+          "request": "settings.read",
+          "reaction": "pageOff"
+        },
+        {
+          "request": "field.read",
+          "reaction": "plainTextUntilReload"
+        },
+        {
+          "request": "draft.save",
+          "reaction": "keepAndSendWithNextChange"
+        },
+        {
+          "request": "draft.commit",
+          "reaction": "rereadOnce"
+        },
+        {
+          "request": "draft.bind",
+          "reaction": "rereadOnce"
+        },
+        {
+          "request": "settings.save",
+          "reaction": "rereadSettingsOnce"
+        },
+        {
+          "request": "cleanup.run",
+          "reaction": "nothing"
+        }
+      ],
+      "classes": [
+        {
+          "name": "fieldOff",
+          "codes": [
+            "COLUMN_NOT_ENABLED",
+            "COLUMN_NOT_SUPPORTED",
+            "HOST_NOT_READABLE"
+          ]
+        },
+        {
+          "name": "noDraft",
+          "codes": [
+            "HOST_NOT_WRITABLE",
+            "HOST_CREATE_DENIED"
+          ]
+        },
+        {
+          "name": "later",
+          "codes": [
+            "LIMIT_DRAFTS",
+            "LIMIT_REQUESTS",
+            "LIMIT_DAILY_BYTES"
+          ]
+        },
+        {
+          "name": "rereadOnce",
+          "codes": [
+            "COMMIT_DENIED",
+            "BIND_DENIED",
+            "VERSION_CONFLICT",
+            "HASH_MISMATCH",
+            "DRAFT_NOT_FOUND"
+          ]
+        },
+        {
+          "name": "pageOff",
+          "codes": [
+            "KEY_INDEX_INACTIVE",
+            "PROTOCOL_VERSION"
+          ]
+        },
+        {
+          "name": "resendOnce",
+          "codes": [
+            "DRAFT_OUTDATED"
+          ]
+        },
+        {
+          "name": "plainText",
+          "codes": [
+            "MARKDOWN_TOO_LONG"
+          ]
+        },
+        {
+          "name": "retryOnce",
+          "codes": [
+            "INTERNAL",
+            "CONCURRENT_UPDATE"
+          ]
+        }
+      ],
+      "overrides": [
+        {
+          "request": "settings.read",
+          "classes": [
+            "fieldOff",
+            "noDraft",
+            "later",
+            "rereadOnce",
+            "resendOnce",
+            "plainText",
+            "default"
+          ],
+          "reaction": "pageOff"
+        },
+        {
+          "request": "field.read",
+          "classes": [
+            "later",
+            "default"
+          ],
+          "reaction": "plainTextUntilReload"
+        },
+        {
+          "request": "cleanup.run",
+          "classes": [
+            "fieldOff",
+            "noDraft",
+            "later",
+            "rereadOnce",
+            "resendOnce",
+            "plainText",
+            "retryOnce",
+            "default"
+          ],
+          "reaction": "nothing"
+        }
+      ],
+      "laterAfter": "retryLaterSeconds",
+      "default": "keepAndHint"
+    }
+  },
+  "fakes": {
+    "scenarios": "testvectors/text-protocol.json",
+    "points": [
+      {
+        "point": 1,
+        "name": "failedServiceCalls",
+        "organizationService": "yes",
+        "webApi": "no"
+      },
+      {
+        "point": 2,
+        "name": "settableClock",
+        "organizationService": "yes",
+        "webApi": "yes"
+      },
+      {
+        "point": 3,
+        "name": "pluginInactive",
+        "organizationService": "yes",
+        "webApi": "yes"
+      },
+      {
+        "point": 4,
+        "name": "computedAtEveryRetrieve",
+        "organizationService": "yes",
+        "webApi": "yes"
+      },
+      {
+        "point": 5,
+        "name": "secondCreateFails",
+        "organizationService": "yes",
+        "webApi": "yes"
+      },
+      {
+        "point": 6,
+        "name": "limitRequests",
+        "organizationService": "yes",
+        "webApi": "singleRow"
+      },
+      {
+        "point": 7,
+        "name": "errorForm",
+        "organizationService": "yes",
+        "webApi": "yes"
+      },
+      {
+        "point": 8,
+        "name": "hostRecordsAndRights",
+        "organizationService": "yes",
+        "webApi": "no"
+      },
+      {
+        "point": 9,
+        "name": "rowsWithOwnerCreatorShares",
+        "organizationService": "yes",
+        "webApi": "no"
+      },
+      {
+        "point": 10,
+        "name": "searches",
+        "organizationService": "yes",
+        "webApi": "no"
+      },
+      {
+        "point": 11,
+        "name": "cleanupRun",
+        "organizationService": "yes",
+        "webApi": "no"
+      },
+      {
+        "point": 12,
+        "name": "selectHonoured",
+        "organizationService": "no",
+        "webApi": "yes"
+      },
+      {
+        "point": 13,
+        "name": "errorObjectField",
+        "organizationService": "no",
+        "webApi": "yes"
+      },
+      {
+        "point": 14,
+        "name": "writeAndDeleteGuard",
+        "organizationService": "yes",
+        "webApi": "yes"
+      }
+    ],
+    "scenarioFormat": {
+      "file": [
+        "contract",
+        "schemaVersion",
+        "description",
+        "scenarios"
+      ],
+      "scenario": [
+        "id",
+        "runs",
+        "now",
+        "caller",
+        "request",
+        "before",
+        "expect"
+      ],
+      "scenarioOptional": [
+        "note",
+        "transport",
+        "after"
+      ],
+      "runs": [
+        "organizationService",
+        "webApi"
+      ],
+      "caller": [
+        "userId",
+        "admin",
+        "hostRead",
+        "hostWrite",
+        "hostCreate"
+      ],
+      "request": [
+        "kind",
+        "columns"
+      ],
+      "before": [
+        "columnSupported",
+        "hostRecord",
+        "rows"
+      ],
+      "hostRecord": [
+        "plainText",
+        "createdBy",
+        "createdOn",
+        "modifiedBy",
+        "modifiedOn"
+      ],
+      "row": [
+        "kind",
+        "key",
+        "genuine",
+        "columns"
+      ],
+      "expect": [
+        "outcome",
+        "code",
+        "result",
+        "outputColumns",
+        "reaction"
+      ],
+      "outcomes": [
+        "done",
+        "rejected",
+        "exception",
+        "failed"
+      ],
+      "transports": [
+        "answerLost",
+        "unanswered",
+        "pluginInactive"
+      ],
+      "covers": [
+        "everyResultCaseOfM1",
+        "everyRejectionOfM1",
+        "withoutSettingsRow",
+        "answerLost",
+        "unanswered",
+        "pluginInactive"
+      ]
+    }
   },
   "uncachedSupportCheck": [
     "field.read",
@@ -1219,25 +1563,18 @@
         "overdue"
       ]
     },
+    "overdue": {
+      "after": "cleanupOverdueDays",
+      "since": "lastFinishedOn",
+      "withoutFinishedRun": "settingsRowCreatedOn",
+      "withoutSettingsRow": "false"
+    },
     "quota": "equalShare",
     "phases": [
       {
-        "name": "request",
+        "name": "usage",
         "keyPrefixes": [
-          "r"
-        ],
-        "action": "delete",
-        "availableFrom": "M1",
-        "when": [
-          "expired",
-          "noExpiryAndOld"
-        ]
-      },
-      {
-        "name": "draft",
-        "keyPrefixes": [
-          "d",
-          "dn"
+          "u"
         ],
         "action": "delete",
         "availableFrom": "M1",
@@ -1260,15 +1597,28 @@
         ]
       },
       {
-        "name": "usage",
+        "name": "draft",
         "keyPrefixes": [
-          "u"
+          "d",
+          "dn"
         ],
         "action": "delete",
         "availableFrom": "M1",
         "when": [
           "expired",
           "planted"
+        ]
+      },
+      {
+        "name": "request",
+        "keyPrefixes": [
+          "r"
+        ],
+        "action": "delete",
+        "availableFrom": "M1",
+        "when": [
+          "expired",
+          "noExpiryAndOld"
         ]
       }
     ]
@@ -1338,7 +1688,12 @@
           ],
           "outputColumns": []
         }
-      ]
+      ],
+      "withoutSettingsRow": {
+        "enabled": "false",
+        "version": "0",
+        "values": "defaults"
+      }
     },
     {
       "name": "field.read",
@@ -2126,7 +2481,7 @@
           "rejection": "ADMIN_REQUIRED"
         },
         {
-          "when": "always",
+          "when": "enabled",
           "test": "U",
           "rejection": "COLUMN_NOT_SUPPORTED"
         },
@@ -2404,7 +2759,7 @@
       "name": "markdownMaxLength",
       "value": 10000,
       "unit": "characters",
-      "description": "Longest Markdown and longest plain text of one field, counted in UTF-16 code units. The plain text core decides the value (MAX_TEXT_LENGTH)."
+      "description": "Longest Markdown and longest plain text of one field, counted as plainText.lengthCounted says. The plain text core decides the value (MAX_TEXT_LENGTH)."
     },
     {
       "name": "jsonMaxLength",
@@ -2566,7 +2921,7 @@
       "name": "cleanupOverdueDays",
       "value": 7,
       "unit": "days",
-      "description": "Age of the last finished clean-up run from which settings.read tells the administration that it is overdue."
+      "description": "Age of the last finished clean-up run from which settings.read tells the administration that it is overdue. While no run has finished: age of the settings row."
     },
     {
       "name": "adoptionCandidates",
@@ -2591,6 +2946,18 @@
       "value": 50,
       "unit": "entries",
       "description": "Most image hosts in one settings row."
+    },
+    {
+      "name": "allowedHostMaxLength",
+      "value": 253,
+      "unit": "characters",
+      "description": "Longest entry of images.allowedHosts."
+    },
+    {
+      "name": "retryLaterSeconds",
+      "value": 60,
+      "unit": "seconds",
+      "description": "Earliest the control sends a request again after a limit was reached, and then only with a new change."
     }
   ],
   "settings": [
@@ -2792,7 +3159,7 @@
       "default": [],
       "min": null,
       "max": 50,
-      "description": "Hosts external images may be loaded from. Entries are host names without scheme and path."
+      "description": "Hosts external images may be loaded from. Entries are host names without scheme, port and path: 1 to allowedHostMaxLength characters out of a-z, 0-9, hyphen and dot."
     },
     {
       "path": "templates",
@@ -2800,7 +3167,7 @@
       "default": [],
       "min": null,
       "max": 50,
-      "description": "Text templates. Each entry has id, name and markdown."
+      "description": "Text templates. Each entry has id, name (1 to 100 UTF-16 code units) and markdown (within markdownMaxLength, counted as plainText.lengthCounted says)."
     }
   ],
   "eventId": {
@@ -2840,7 +3207,18 @@
   "plainText": {
     "rules": "testvectors/plain-text.md",
     "rulesVersion": 1,
-    "maxLength": "markdownMaxLength"
+    "maxLength": "markdownMaxLength",
+    "lengthCounted": {
+      "unit": "utf16CodeUnits",
+      "after": [
+        "line-endings-to-lf"
+      ]
+    }
+  },
+  "imageReference": {
+    "scheme": "ayonto-image:",
+    "pattern": "^ayonto-image:[0-9a-f]{64}$",
+    "idColumn": "ayonto_contenthash"
   },
   "plainHash": {
     "algorithm": "sha256",
