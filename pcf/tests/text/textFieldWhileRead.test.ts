@@ -459,6 +459,23 @@ describe("a change from outside in a field the user types in before it was read"
         expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange" }]);
     });
 
+    it("is said when the version had the text the form held, but it was not the form that saved another", async () => {
+        const on = bench();
+        answerAsUsual(on);
+        on.api
+            .answer("field.read", withResult(FIELD_STALE, { storedHash: plainTextHash("von anderer Hand") }))
+            .fault("createRecord", LATE, 1, "field.read");
+        const field = makeField(on);
+        void field.controller.load(input());
+        await on.clock.settle();
+
+        field.controller.change({ plainText: NEWER_TEXT });
+        await on.clock.advance(1000);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", plainText: NEWER_TEXT });
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "outsideChange" }]);
+    });
+
     it("is not said when the version had the text the form held, and the form saved the user's meanwhile", async () => {
         const on = bench();
         answerAsUsual(on);

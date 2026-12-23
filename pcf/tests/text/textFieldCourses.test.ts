@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { drawCourse, play, shortened } from "./support/course";
-import type { Course } from "./support/course";
+import type { Course, Growth } from "./support/course";
 
 /**
  * The controller as a whole, in courses nobody thought of: drawn by chance from
@@ -18,7 +18,7 @@ import type { Course } from "./support/course";
  */
 const PART = 60;
 const PARTS = [1, 61, 121, 181, 241, 301, 361, 601];
-/** The parts whose text becomes too long on the way: the same courses, with that in between. */
+/** The parts in which the text, or only its Markdown, becomes too long: the same courses, with that in between. */
 const GROWING = [1, 61, 121, 181];
 const NEVER_ENDS = 240_000;
 
@@ -161,6 +161,21 @@ const WENT_WRONG: readonly (readonly [string, Course])[] = [
         },
     ],
     [
+        "a text whose Markdown alone had become too long was set back when the field was read again",
+        {
+            isNew: false,
+            controls: 1,
+            steps: [
+                { do: "wait", milliseconds: 1 },
+                { do: "save" },
+                { do: "report" },
+                { do: "opened" },
+                { do: "overflow", at: 0.3 },
+            ],
+            ends: "open",
+        },
+    ],
+    [
         "a text that was shortened while the field was read ended without its formatting",
         {
             isNew: false,
@@ -189,8 +204,9 @@ describe("courses that went wrong once", () => {
 
 describe("courses drawn by chance", () => {
     it.each([
-        ...PARTS.map((first) => [first, "as they are", false] as const),
-        ...GROWING.map((first) => [first, "with a text that becomes too long", true] as const),
+        ...PARTS.map((first) => [first, "as they are", "nothing"] as const),
+        ...GROWING.map((first) => [first, "with a text that becomes too long", "text"] as const),
+        ...GROWING.map((first) => [first, "with Markdown that becomes too long, and a text that does not", "markdown"] as const),
     ])(
         "keep the user's text and their newest state, from number %i on, %s",
         async (first, _how, grows) => {
@@ -212,9 +228,9 @@ describe("courses drawn by chance", () => {
     });
 
     it("hold every step there is, both kinds of record, both ends, and a second control", () => {
-        const drawn = (parts: readonly number[], grows: boolean): Course[] =>
+        const drawn = (parts: readonly number[], grows: Growth): Course[] =>
             parts.flatMap((first) => Array.from({ length: PART }, (_, index) => drawCourse(first + index, grows)));
-        const courses = drawn(PARTS, false);
+        const courses = drawn(PARTS, "nothing");
         const stepsOf = (some: readonly Course[]): string[] =>
             [...new Set(some.flatMap((course) => course.steps.map((step) => step.do)))].sort();
 
@@ -234,7 +250,8 @@ describe("courses drawn by chance", () => {
             "wait",
         ];
         expect(stepsOf(courses)).toEqual(usual);
-        expect(stepsOf(drawn(GROWING, true))).toEqual([...usual, "grow", "shrink"].sort());
+        expect(stepsOf(drawn(GROWING, "text"))).toEqual([...usual, "grow", "shrink"].sort());
+        expect(stepsOf(drawn(GROWING, "markdown"))).toEqual([...usual, "overflow"].sort());
         expect(new Set(courses.map((course) => [course.isNew, course.controls, course.ends].join()))).toHaveProperty("size", 8);
     });
 });

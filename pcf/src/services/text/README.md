@@ -44,7 +44,7 @@ const controller = new TextFieldController({
 | --- | --- | --- |
 | `load(input)` | The form was loaded or shows another record. | Drops everything known about the field, asks for the settings, reads the field, brings the Markdown in line with the column. What the user changed and what the form saved is still sent for the field before, see "Leaving a field"; nothing else that was begun for it is carried out. |
 | `opened(input)` | The same form read its data again. | Reads the field again. The settings, "field off" and "no draft" stay as they are. A change that is waiting is stored first, and what `saved` began is carried out first. What the user made of the Markdown and is not the valid version yet stays, see "Reading a field again". |
-| `change({ markdown })` / `change({ plainText })` | The user changed the text. | Notes the text. With formatting, stores it as a draft 300 ms after the last change. An editor with formatting that cannot read its Markdown any more, because it is too long, reports what it holds as plain text: that is the newest text of the user until it reports Markdown again. |
+| `change({ markdown })` / `change({ plainText })` | The user changed the text. | Notes the text. With formatting, stores it as a draft 300 ms after the last change. An editor with formatting whose Markdown became too long reports the plain text with that change in it, not the Markdown as it is written: often a text within the limit, while the state is still `formatted`. It is the newest text of the user until the editor reports Markdown again. It does that once the text, brought into the last Markdown it knows, is short enough. |
 | `leave()` | The user left the field. | Stores a change that is waiting at once. |
 | `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. Without an id, or with that of another record, it does nothing. |
 | `dispose()` | The control is destroyed. | Stops timers, discards answers that still arrive, calls the listener no more. What the user changed and what the form saved is still sent, see "Leaving a field". |
@@ -510,8 +510,9 @@ these four requests.
 `tests/text/textFieldCourses.test.ts` plays whole courses against it, drawn by
 chance from fixed numbers: typing, formatting, saving, late reports, reading
 again, leaving, a second control, answers that come late or not at all, and in
-some of them a text that becomes too long and is shortened again. In the
-end the text of the user has to be there, their newest state has to be a draft
-or the version, or a hint has to say that it is not, no older state of theirs
-may have taken the place of a newer one, and nothing may hang. A course that
-fails is printed shortened, as data that can be played again.
+some of them a text, or only its Markdown, that becomes too long and is
+shortened again. In the end the text of the user has to be there, their newest
+state has to be a draft or the version, or a hint has to say that it is not, no
+older state of theirs may have taken the place of a newer one, and nothing may
+hang. A course that fails is printed shortened, as data that can be played
+again.

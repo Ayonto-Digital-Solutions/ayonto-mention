@@ -7,9 +7,9 @@
  * so one that fails can be cut down to the steps it needs (`shortened`).
  *
  * What is looked at is what a user would complain about. The text they typed
- * is never set back, and their formatting not without a word. What they made of the formatting is stored, or a hint says
- * that it is not. No older state of theirs replaces a newer one. And nothing
- * hangs.
+ * is never set back, and their formatting not without a word. What they made of
+ * the formatting is stored, or a hint says that it is not. No older state of
+ * theirs replaces a newer one. And nothing hangs.
  */
 import { applyOutsideChange } from "../../../src/domain/outsideChanges";
 import { canonicalMarkdown, canonicalPlainText, readMarkdown } from "../../../src/domain/plainText";
@@ -41,9 +41,18 @@ export type Step =
     /** The user adds a word, or takes one away. `at` is where, from 0 to 1. */
     | { readonly do: "type"; readonly at: number }
     | { readonly do: "erase"; readonly at: number }
-    /** The user pastes a word that makes the text longer than a field with formatting may be, and removes it. */
+    /**
+     * The user pastes a word that makes the text longer than a field with formatting may be, and removes it. The
+     * editor of these two goes on with its Markdown, and reports it as it is written while it is too long.
+     */
     | { readonly do: "grow"; readonly at: number }
     | { readonly do: "shrink" }
+    /**
+     * The user adds a word whose formatting makes the Markdown too long, but not the text: a long link, say. The
+     * editor goes on without formatting and reports the text it has then. The next change is brought into the
+     * Markdown it had last.
+     */
+    | { readonly do: "overflow"; readonly at: number }
     /** The user gives a word a formatting, or takes it. */
     | { readonly do: "format"; readonly at: number }
     /** Time passes. */
@@ -115,18 +124,25 @@ function readText(markdown: string): string | null {
     return readMarkdown(canonicalMarkdown(markdown)).projection?.text ?? null;
 }
 
+/** The Markdown an editor had, with a text that was edited without it; null when the two do not come together. */
+function formattingFor(text: string, markdown: string): string | null {
+    if (text.length > LIMITS.markdownMaxLength) {
+        return null;
+    }
+    const { projection, markdown: made } = applyOutsideChange(markdown, text);
+    return projection === null ? null : made;
+}
+
 /** The text of what an editor shows: Markdown it cannot read is shown, and reported, as it is written. */
 function textIn(markdown: string): string {
     return readText(markdown) ?? canonicalPlainText(canonicalMarkdown(markdown));
 }
 
-/**
- * Draws a course.
- *
- * @param grows The text becomes too long on the way, and mostly short enough
- *              again. The rest of the course is the one without it.
- */
-export function drawCourse(seed: number, grows = false): Course {
+/** What becomes too long on the way, and mostly short enough again: the text, or only its Markdown. */
+export type Growth = "nothing" | "text" | "markdown";
+
+/** Draws a course. One in which something grows is the course without it, with that in between. */
+export function drawCourse(seed: number, grows: Growth = "nothing"): Course {
     const next = randomNumbers(seed);
     const oneOf = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T;
     const steps: Step[] = [];
@@ -170,7 +186,11 @@ export function drawCourse(seed: number, grows = false): Course {
         steps.push(...oneOf(drawn)());
     }
     const ends = next() < 0.5 ? "left" : "open";
-    if (grows) {
+    if (grows === "markdown") {
+        const { length } = steps;
+        steps.splice(Math.floor(next() * (length + 1)), 0, { do: "overflow", at: next() });
+    }
+    if (grows === "text") {
         const grown = Math.floor(next() * (steps.length + 1));
         steps.splice(grown, 0, { do: "grow", at: next() });
         if (next() < 0.7) {
@@ -238,6 +258,8 @@ class Control {
     readonly controller: TextFieldController;
     /** What the editor shows; null while it edits plain text. */
     markdown: string | null = null;
+    /** The Markdown the editor had last, while it goes on without formatting because of an `overflow`. */
+    last: string | null = null;
     revision = 0;
 
     constructor(on: Bench, net: Net, show: (control: Control, snapshot: TextFieldSnapshot) => void) {
@@ -320,6 +342,8 @@ class Stage {
             if (snapshot.state === "tooLong") {
                 // Over the limit there is no formatting to keep.
                 this.touchedFormatted = false;
+            } else {
+                control.last = null;
             }
             if (snapshot.plainText !== this.text && this.isTyped && control === this.edited) {
                 this.complain(`the text "${this.text}" was set back to "${snapshot.plainText}"`);
@@ -327,6 +351,7 @@ class Stage {
         } else if (snapshot.revision !== control.revision) {
             const before = control.markdown;
             control.markdown = snapshot.markdown;
+            control.last = null;
             const shown = textIn(snapshot.markdown);
             // What was the version once is nobody's to keep: whoever stored the next one saw it.
             const isReplaced =
@@ -341,7 +366,8 @@ class Stage {
             if (shown !== this.text && this.isTyped && control === this.edited) {
                 this.complain(`the text "${this.text}" was set back to "${shown}"`);
             }
-            if (this.touched) {
+            // One that shows a text the user has left behind meanwhile is no newer state of theirs.
+            if (this.touched && shown === this.text) {
                 this.states.push(canonicalMarkdown(snapshot.markdown));
             }
         }
@@ -358,6 +384,7 @@ class Stage {
             case "erase":
             case "format":
             case "grow":
+            case "overflow":
                 this.edit(step.do, step.at);
                 return;
             case "shrink":
@@ -419,6 +446,7 @@ class Stage {
                     );
                     this.controls.forEach((control) => {
                         control.markdown = null;
+                        control.last = null;
                     });
                     this.touched = false;
                     this.touchedFormatted = false;
@@ -432,8 +460,13 @@ class Stage {
         }
     }
 
-    private edit(how: "type" | "erase" | "format" | "grow" | "shrink", at: number): void {
-        const { controller, markdown } = this.active;
+    private edit(how: "type" | "erase" | "format" | "grow" | "shrink" | "overflow", at: number): void {
+        const { controller } = this.active;
+        if (how === "overflow" && this.active.markdown !== null && readText(this.active.markdown) !== null) {
+            this.active.last = this.active.markdown;
+            this.active.markdown = null;
+        }
+        const { markdown, last } = this.active;
         const words = (markdown ?? this.text).split(" ").filter((word) => word !== "");
         const index = Math.floor(at * words.length);
         const word = words[index] ?? "";
@@ -461,7 +494,14 @@ class Stage {
         this.touched = true;
         this.isTyped = true;
         this.edited = this.active;
-        if (markdown === null) {
+        const back = markdown === null && last !== null && how !== "overflow" ? formattingFor(made, last) : null;
+        if (back !== null) {
+            this.active.markdown = back;
+            this.active.last = null;
+            this.text = made;
+            this.states.push(canonicalMarkdown(back));
+            controller.change({ markdown: back });
+        } else if (markdown === null) {
             this.text = made;
             controller.change({ plainText: made });
         } else {
@@ -575,9 +615,13 @@ class Stage {
         if (readText(this.text) === null) {
             return;
         }
-        const { controller, markdown } = this.edited;
+        const { controller, markdown, last } = this.edited;
         const { snapshot } = controller;
         if (snapshot.hints.some((hint) => hint.kind === "notStored" && hint.reaction === "plainText")) {
+            return;
+        }
+        if (snapshot.state === "formatted" && markdown === null && last !== null) {
+            // The editor has not got its formatting back. The next change does that, or the next reading.
             return;
         }
         if (snapshot.state !== "formatted" || markdown === null) {
