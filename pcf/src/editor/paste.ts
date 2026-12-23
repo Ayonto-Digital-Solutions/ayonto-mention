@@ -19,7 +19,9 @@
  *
  * What was copied from an editor brings its Markdown along (see `clipboard.ts`).
  * It goes in as it is written, unless markup would show that way that was none
- * where it came from; then it is placed like Markdown made from HTML. Where it
+ * where it came from; then it is placed like Markdown made from HTML. So is a
+ * list, code or any other block behind the mark of an entry without text: as it
+ * is written, only its first line would belong to that entry. Where a copy
  * stays formatted neither way, and where the field would lose its formatting
  * with it, its plain text goes in. That type can come from anywhere, so nothing
  * is taken on its word: length, depth and addresses are looked at as with text
@@ -44,7 +46,7 @@ import { editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
 import { markdownLanguage } from "./language";
 import { MAX_PASTE_HTML_LENGTH } from "./limits";
-import { countOn, placedInList } from "./listPaste";
+import { countOn, isBehindMark, placedInEntry, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
 import { isLocked } from "./lock";
 import { insideText, isList, joinsNothing, keepsSurroundings, keepsText, maskedStart, startsText } from "./surroundings";
@@ -58,7 +60,8 @@ import { insideCode } from "./treeReading";
  * What is around the stretch is not of it. Words pasted into a line are a
  * paragraph alone and part of one in their place. A list at either end of the
  * stretch may go on beyond it, joined with one that was there already; its
- * entries are what has to stay, and they are compared.
+ * entries are what has to stay, and they are compared, each with the one it
+ * follows: two that were in one list have to be in one list.
  */
 function shape(tree: Tree, from: number, to: number, inline: boolean): string {
     const nodes: string[] = [];
@@ -72,7 +75,9 @@ function shape(tree: Tree, from: number, to: number, inline: boolean): string {
             const outermost = node.parent === null || node.parent.from < from || node.parent.to > to || node.parent.name === "Document";
             const list = isList(name) && outermost && (ref.from === from || ref.to === to);
             if (inside && name !== "Document" && !paragraph && !list) {
-                nodes.push(`${name} ${(ref.from - from).toString()} ${(ref.to - from).toString()}`);
+                const previous = name === "ListItem" ? (node.prevSibling?.from ?? -1) : -1;
+                const follows = previous < from ? "" : ` behind ${(previous - from).toString()}`;
+                nodes.push(`${name} ${(ref.from - from).toString()} ${(ref.to - from).toString()}${follows}`);
             }
         },
     });
@@ -110,11 +115,11 @@ const NOTHING: Masked = { length: 0, text: "" };
  * The change that puts Markdown made from a clipboard in place of the
  * selection; null when no placing keeps it, and what is around it, what they
  * are, and "too-long" when the field would be longer with it than a formatted
- * field may be. `original` is the tree of the document as it is. Behind the
- * mark of an entry that was just `begun`, that is where it starts, whatever it
- * is: the mark would be left alone on its line otherwise.
+ * field may be. `original` is the tree of the document as it is. `behindMark`
+ * has it start behind the mark of an entry without text, whatever it is: that
+ * mark would be left alone on its line otherwise.
  */
-function placed(state: EditorState, markdown: string, original: Tree, begun: boolean): Placed | "too-long" | null {
+function placed(state: EditorState, markdown: string, original: Tree, behindMark: boolean): Placed | "too-long" | null {
     const { doc } = state;
     const alone = parse(markdown);
     const inList = placedInList(state, { markdown, tree: alone }, original);
@@ -131,23 +136,15 @@ function placed(state: EditorState, markdown: string, original: Tree, begun: boo
     const [above, below] = ownLines(state, from, to);
     // Text behind the selection that comes to stand at the start of a line has to stay text.
     const rest = below === "\n\n" && insideText(original, to) ? maskedStart(doc.sliceString(to, doc.lineAt(to).to)) : null;
-    const placings: (readonly [string, string, Masked])[] = [
-        ...(inline || begun ? [["", "", NOTHING] as const] : []),
-        ...(inline ? [[spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1)), NOTHING] as const] : []),
-        [above, below, NOTHING],
-        ...(rest === null ? [] : [[above, below, rest] as const]),
-    ];
 
-    let tooLong = false;
-    for (const [before, after, masked] of placings) {
+    const place = (before: string, after: string, masked: Masked): Placed | "too-long" | null => {
         const start = from + before.length;
         const end = start + markdown.length;
         const replaced = { from, to: to + masked.length };
         const changes = state.changes({ ...replaced, insert: Text.of((before + markdown + after + masked.text).split("\n")) });
         if (changes.newLength > MAX_TEXT_LENGTH) {
             // Not parsed at that length, so there is nothing to hold it against.
-            tooLong = true;
-            continue;
+            return "too-long";
         }
         const text = changes.apply(doc);
         const tree = parse(text);
@@ -157,12 +154,29 @@ function placed(state: EditorState, markdown: string, original: Tree, begun: boo
             !keepsSurroundings(original, replaced, tree, { from, to: behind + masked.text.length }) ||
             (rest !== null && after === below && !startsText(tree, behind))
         ) {
-            continue;
+            return null;
         }
         // A numbered list at either end may have joined one that was there.
         const ends = new Set([alone.topNode.firstChild, alone.topNode.lastChild].map((block) => start + (block?.from ?? 0)));
         const counted = countOn(text, tree, [...ends]);
         return { changes: changes.compose(counted.numbers), caret: counted.numbers.mapPos(end, -1), tree: counted.tree };
+    };
+
+    const ways: (() => Placed | "too-long" | null)[] = [
+        ...(inline || behindMark ? [() => place("", "", NOTHING)] : []),
+        ...(inline ? [() => place(spaced(doc.sliceString(from - 1, from)), spaced(doc.sliceString(to, to + 1)), NOTHING)] : []),
+        ...(behindMark && !inline ? [() => placedInEntry(state, { markdown, tree: alone }, original)] : []),
+        () => place(above, below, NOTHING),
+        ...(rest === null ? [] : [() => place(above, below, rest)]),
+    ];
+    let tooLong = false;
+    for (const way of ways) {
+        const found = way();
+        if (found === "too-long") {
+            tooLong = true;
+        } else if (found !== null) {
+            return found;
+        }
     }
     return tooLong ? "too-long" : null;
 }
@@ -193,14 +207,14 @@ function checked(state: EditorState, original: Tree, place: Placed): Checked | E
 }
 
 /** The change that pastes Markdown in place of the selection, or the notice that says why there is none. */
-function placement(state: EditorState, markdown: string, begun: boolean, known: Tree | null = null): Checked | EditorNotice {
+function placement(state: EditorState, markdown: string, behindMark: boolean, known: Tree | null = null): Checked | EditorNotice {
     // Markdown can be many times the size of the HTML it was made from. What
     // is longer than a field may be on its own is not looked at any further.
     if (markdown.length > MAX_TEXT_LENGTH) {
         return "paste-over-limit";
     }
     const original = known ?? parse(state.doc);
-    const place = placed(state, markdown, original, begun);
+    const place = placed(state, markdown, original, behindMark);
     if (place === null || place === "too-long") {
         // Nowhere here does it stay what it is, or the field has no room for it.
         return place === null ? "paste-failed" : "paste-over-limit";
@@ -232,6 +246,8 @@ const ENTRY_MARK = /(?:^|[\s>])([-+*]|\d{1,9}[.)])[ \t]+$/;
  * An entry without text cannot follow a paragraph. As long as nothing is typed
  * behind it, "- " below a line makes a heading of that line, and "1. " or "* "
  * is text that goes on in it. Nobody who types a mark and pastes means either.
+ * The same goes for an entry whose text is selected together with those below
+ * it. "* * * " is a line across the page, and stays one.
  */
 function asEntry(state: EditorState): { readonly state: EditorState; readonly word: ChangeSet } | null {
     const { from, to } = state.selection.main;
@@ -241,12 +257,13 @@ function asEntry(state: EditorState): { readonly state: EditorState; readonly wo
         return null;
     }
     const mark = from - found[0].length + found[0].indexOf(found[1] ?? "");
-    const isMark = (text: Text): boolean => parse(text).resolveInner(mark, 1).name === "ListMark";
-    if (isMark(doc)) {
+    const at = (text: Text): string => parse(text).resolveInner(mark, 1).name;
+    const now = at(doc);
+    if (now === "HorizontalRule" || (now === "ListMark" && to <= doc.lineAt(from).to)) {
         return null;
     }
     const typed = state.update({ changes: { from, to, insert: "x" }, selection: { anchor: from, head: from + 1 }, filter: false });
-    return isMark(typed.newDoc) ? { state: typed.state, word: typed.changes } : null;
+    return at(typed.newDoc) === "ListMark" ? { state: typed.state, word: typed.changes } : null;
 }
 
 /** Finds the place for a paste in a state, or, where an entry was just begun, in the one a word would make of it. */
@@ -381,6 +398,9 @@ function placedStretch(state: EditorState, markdown: string, text: string, begun
     const { from, to } = state.selection.main;
     const { doc } = state;
     const original = parse(doc);
+    if (isBehindMark(state, original, from, to) && startsBlock(markdown)) {
+        return shown(state, text, [() => placement(state, withoutOuterBreaks(markdown), true, original)]);
+    }
     // Behind a line break the rest of the line starts one. What was text in the middle of a line stays text there.
     const rest = doc.sliceString(to, doc.lineAt(to).to);
     const starts = /\n[ \t]*$/.test(markdown) && rest.trim() !== "" && insideText(original, to);
@@ -389,6 +409,12 @@ function placedStretch(state: EditorState, markdown: string, text: string, begun
         ...(starts ? [() => asWritten(state, markdown, original, { from, to }, maskedStart(rest))] : []),
         () => placement(state, withoutOuterBreaks(markdown), begun, original),
     ]);
+}
+
+/** True for Markdown that starts with a list, code, a table or any other block that is more than words. */
+function startsBlock(markdown: string): boolean {
+    const first = parse(withoutOuterBreaks(markdown)).topNode.firstChild;
+    return first !== null && first.name !== "Paragraph";
 }
 
 /** A text without the line breaks at both ends of it. What is given lines of its own needs none. */
