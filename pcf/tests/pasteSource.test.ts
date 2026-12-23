@@ -199,21 +199,49 @@ function questionsIn(code: string): string[] {
     return asked.sort();
 }
 
-/** The bodies of the functions called `own` in a file: the code in them, without its comments and its line breaks. */
-function lookupsIn(code: string): string[] {
+/** The bodies of the functions of one name in a file: the code in them, without its comments and its line breaks. */
+function bodiesOf(code: string, name: string): string[] {
     const source = ts.createSourceFile("code.ts", code, ts.ScriptTarget.Latest, true);
     const written = ts.createPrinter({ removeComments: true });
     const bodies: string[] = [];
     const visit = (node: ts.Node): void => {
-        if (ts.isFunctionDeclaration(node) && node.name?.text === LOOKUP) {
+        if (ts.isFunctionDeclaration(node) && node.name?.text === name) {
             bodies.push(node.body === undefined ? "" : written.printNode(ts.EmitHint.Unspecified, node.body, source).replace(/\s+/g, " "));
-        } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === LOOKUP) {
+        } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) {
             bodies.push("a variable");
         }
         ts.forEachChild(node, visit);
     };
     visit(source);
     return bodies;
+}
+
+/** The bodies of the functions called `own` in a file. */
+function lookupsIn(code: string): string[] {
+    return bodiesOf(code, LOOKUP);
+}
+
+/**
+ * Where a file takes a question out of the list of its questions: the names of
+ * the functions it does that in, once for every time. Taking it by a dot and
+ * taking it apart both count; brackets are not written in the reading file.
+ */
+function takenIn(code: string, question: string): string[] {
+    const source = ts.createSourceFile("code.ts", code, ts.ScriptTarget.Latest, true);
+    const places: string[] = [];
+    const visit = (node: ts.Node, inside: string): void => {
+        const here = ts.isFunctionDeclaration(node) && node.name !== undefined ? node.name.text : inside;
+        if (ts.isPropertyAccessExpression(node) && node.name.text === question) {
+            places.push(here);
+        } else if (ts.isBindingElement(node) && (node.propertyName ?? node.name).getText(source) === question) {
+            places.push(here);
+        }
+        ts.forEachChild(node, (child) => {
+            visit(child, here);
+        });
+    };
+    visit(source, "the file");
+    return places;
 }
 
 // ---------------------------------------------------------------------------
@@ -675,6 +703,22 @@ describe("the source of the conversion", () => {
         for (const file of FILES.filter((other) => other !== NODES)) {
             expect([file, questionsIn(codeOf(file))]).toEqual([file, []]);
         }
+    });
+
+    it("asks for an attribute in one place, and counts there what it is told before it hands that on", () => {
+        // What an element says in its attributes is counted against a limit. A second
+        // place that asked without counting would be a way around it.
+        expect(takenIn("function a(x: Q) { return x.attribute.call(1); }\nfunction b(x: Q) { const { attribute: c } = x; return c; }", "attribute")).toEqual([
+            "a",
+            "b",
+        ]);
+        expect(takenIn("const d = { attribute: 1 };\ninterface Q { attribute: number }\n// x.attribute", "attribute")).toEqual([]);
+
+        expect(takenIn(codeOf(NODES), "attribute")).toEqual(["attributeOf"]);
+        expect(bodiesOf(codeOf(NODES), "attributeOf")).toEqual([
+            "{ const known = knownOf(element); const value = known.reading.ask.attribute.call(known.source, name); " +
+                "known.reading.countCharacters(value?.length ?? 0); return value; }",
+        ]);
     });
 
     it("looks a name up on the prototype itself", () => {

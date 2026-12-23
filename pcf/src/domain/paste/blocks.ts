@@ -7,6 +7,7 @@
  */
 import { longestBacktickRun } from "./escape";
 import { renderInline } from "./inline";
+import type { AddressCount } from "./inline";
 import { append } from "./model";
 import type { Alignment, Block, ListBlock, ListItem } from "./model";
 
@@ -54,14 +55,14 @@ function firstNumber(list: ListBlock): number {
     return list.start + list.items.length - 1 > 999999999 ? 1 : list.start;
 }
 
-function itemLines(item: ListItem, marker: string, tight: boolean): string[] {
+function itemLines(item: ListItem, marker: string, tight: boolean, countAddress: AddressCount): string[] {
     // A task is a paragraph that starts with a box. Anything else that happens
     // to be checked stays an ordinary item.
     const startsWithText = item.blocks.findIndex((child) => child.kind === "paragraph") === 0;
     const box = item.checked === null || !startsWithText ? "" : item.checked ? "[x] " : "[ ] ";
     const indent = " ".repeat(marker.length + 1);
 
-    return blockLines(item.blocks, tight, true).map((line, index) => {
+    return blockLines(item.blocks, tight, true, countAddress).map((line, index) => {
         if (index === 0) {
             return `${marker} ${box}${line}`;
         }
@@ -69,7 +70,7 @@ function itemLines(item: ListItem, marker: string, tight: boolean): string[] {
     });
 }
 
-function listLines(list: ListBlock, alternate: boolean): string[] {
+function listLines(list: ListBlock, alternate: boolean, countAddress: AddressCount): string[] {
     const tight = isTight(list);
     const first = firstNumber(list);
     const lines: string[] = [];
@@ -79,7 +80,7 @@ function listLines(list: ListBlock, alternate: boolean): string[] {
             lines.push("");
         }
         const marker = list.ordered ? `${first + index}${alternate ? ")" : "."}` : alternate ? "*" : "-";
-        append(lines, itemLines(item, marker, tight));
+        append(lines, itemLines(item, marker, tight, countAddress));
     });
     return lines;
 }
@@ -87,8 +88,9 @@ function listLines(list: ListBlock, alternate: boolean): string[] {
 /**
  * @param tight No blank lines between the blocks — inside an item of a tight list.
  * @param inListItem The blocks are the content of a list item.
+ * @param countAddress Told the length of every address of a link that is written.
  */
-function blockLines(blocks: readonly Block[], tight: boolean, inListItem: boolean): string[] {
+function blockLines(blocks: readonly Block[], tight: boolean, inListItem: boolean, countAddress: AddressCount): string[] {
     const lines: string[] = [];
     let previous: Block | undefined;
     let previousAlternate = false;
@@ -107,10 +109,10 @@ function blockLines(blocks: readonly Block[], tight: boolean, inListItem: boolea
 
         switch (block.kind) {
             case "paragraph":
-                append(lines, renderInline(block.content, "paragraph").split("\n"));
+                append(lines, renderInline(block.content, "paragraph", countAddress).split("\n"));
                 break;
             case "heading":
-                lines.push(`${"#".repeat(block.level)} ${renderInline(block.content, "heading")}`);
+                lines.push(`${"#".repeat(block.level)} ${renderInline(block.content, "heading", countAddress)}`);
                 break;
             case "code":
                 append(lines, fencedCode(block.text, block.language));
@@ -118,18 +120,18 @@ function blockLines(blocks: readonly Block[], tight: boolean, inListItem: boolea
             case "quote":
                 append(
                     lines,
-                    blockLines(block.blocks, false, false).map((line) => (line === "" ? ">" : `> ${line}`))
+                    blockLines(block.blocks, false, false, countAddress).map((line) => (line === "" ? ">" : `> ${line}`))
                 );
                 break;
             case "list":
-                append(lines, listLines(block, alternate));
+                append(lines, listLines(block, alternate, countAddress));
                 break;
             case "table":
                 append(
                     lines,
                     tableLines(
                         block.align,
-                        block.rows.map((row) => row.map((cell) => renderInline(cell, "cell")))
+                        block.rows.map((row) => row.map((cell) => renderInline(cell, "cell", countAddress)))
                     )
                 );
                 break;
@@ -148,7 +150,13 @@ function blockLines(blocks: readonly Block[], tight: boolean, inListItem: boolea
     return lines;
 }
 
-/** The blocks as Markdown, separated by blank lines, without a trailing line break. */
-export function renderBlocks(blocks: readonly Block[]): string {
-    return blockLines(blocks, false, false).join("\n");
+/**
+ * The blocks as Markdown, separated by blank lines, without a trailing line break.
+ *
+ * @param countAddress Told the length of every address of a link that is
+ *   written, each time it is. Whoever converts counts them against a limit
+ *   and ends the writing by throwing from here.
+ */
+export function renderBlocks(blocks: readonly Block[], countAddress: AddressCount): string {
+    return blockLines(blocks, false, false, countAddress).join("\n");
 }

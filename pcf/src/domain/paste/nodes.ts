@@ -26,7 +26,10 @@
  * node taken from the document is counted, and so is every node handed on to
  * the conversion afterwards; past `MAX_NODE_READS` the reading stops. A walk
  * that never ends and one that visits the same nodes over and over both run
- * into it.
+ * into it. What an element says in its attributes is counted the same way,
+ * character by character, each time it is asked and each time an address is
+ * written out again: past `MAX_ATTRIBUTE_CHARACTERS` the conversion stops as
+ * well.
  *
  * `tests/pasteSource.test.ts` keeps it this way, by the names and by the
  * types: outside this file nothing under `paste/` names a part of the DOM, and
@@ -42,7 +45,8 @@
  * A limit on what is read is what makes a limit on the work possible: for
  * every shape of markup that is known to be costly in the conversion, the
  * time it takes grows with the length of the HTML and no faster
- * (`tests/pasteToMarkdown.test.ts` holds it to that), so the longest HTML is
+ * (`tests/pasteToMarkdown.test.ts` holds it to that), or the conversion runs
+ * into one of the two counts below and ends there. So the longest HTML is
  * also the longest such a conversion takes.
  *
  * How much of a document that is depends on where it was copied. Word writes
@@ -80,10 +84,45 @@ export const MAX_PASTE_HTML_LENGTH = 256_000;
  */
 export const MAX_NODE_READS = 4 * MAX_PASTE_HTML_LENGTH;
 
-/** Thrown when a conversion has read as many nodes as it may. Never leaves `pasteToMarkdown`. */
+/**
+ * How many characters of attribute values one conversion may use: four for
+ * every character of the longest HTML it accepts, as with the nodes. A value
+ * counts with its length every time it is asked for, and the address of a
+ * link counts once more every time it is written into the Markdown.
+ *
+ * An attribute is written once, and it is asked for about as often as the
+ * element it stands on is read: its `style` once to convert the element, and
+ * once more for every question that looks ahead. The markup Word writes,
+ * most of which is `style`, comes to about one character for a character of
+ * HTML, and to less than three where four such questions are asked inside one
+ * another. Text made of nothing but links comes to less than two, an address
+ * being asked once and written once (`tests/pasteNodes.test.ts` counts these).
+ * A line that formatting has to be taken off is written out again, and its
+ * addresses with it; `MAX_FORMAT_ROUNDS` in `paste/inline` keeps that to a
+ * fixed number.
+ *
+ * What goes beyond it is one attribute made to stand for many. An element of
+ * formatting that is left open is opened again by the parser in every
+ * paragraph that follows, with all its attributes: one long `style` or one
+ * long address then stands on any number of elements, and each of them has to
+ * be read. And a link that is not closed at all encloses whatever follows:
+ * its address is asked once and written into every paragraph, cell and list
+ * item behind it. The count of the nodes sees neither — an element is one
+ * node, however much it says — and without this count the work and the
+ * Markdown grew with the length of the attribute times the number of
+ * paragraphs: 220,000 characters of HTML took the reading of six thousand
+ * million, and one address in front of sixty thousand paragraphs was written
+ * sixty thousand times.
+ */
+export const MAX_ATTRIBUTE_CHARACTERS = 4 * MAX_PASTE_HTML_LENGTH;
+
+/**
+ * Thrown when a conversion has read as much as it may: as many nodes, or as
+ * much of what they say in their attributes. Never leaves `pasteToMarkdown`.
+ */
 export class TooManyNodes extends Error {
     public constructor() {
-        super("The pasted document has more nodes than one conversion reads.");
+        super("The pasted document has more in it than one conversion reads.");
         this.name = "TooManyNodes";
     }
 }
@@ -149,15 +188,24 @@ function questions(): Questions {
 /** One reading of one document: how much of it has been read, and how its elements are asked. */
 class Reading {
     public reads = 0;
+    public characters = 0;
 
     public constructor(
         private readonly limit: number,
+        private readonly characterLimit: number,
         public readonly ask: Questions
     ) {}
 
     public count(nodes: number): void {
         this.reads += nodes;
         if (this.reads > this.limit) {
+            throw new TooManyNodes();
+        }
+    }
+
+    public countCharacters(characters: number): void {
+        this.characters += characters;
+        if (this.characters > this.characterLimit) {
             throw new TooManyNodes();
         }
     }
@@ -206,10 +254,15 @@ function note(source: Element, reading: Reading): Known {
  *
  * @param top An element of a document that belongs to no window.
  * @param limit How many nodes may be read, here and afterwards.
+ * @param characterLimit How many characters of attribute values may be used afterwards.
  * @throws TooManyNodes when there are more nodes than may be read.
  */
-export function readTree(top: Element, limit: number = MAX_NODE_READS): PastedElement {
-    const reading = new Reading(limit, questions());
+export function readTree(
+    top: Element,
+    limit: number = MAX_NODE_READS,
+    characterLimit: number = MAX_ATTRIBUTE_CHARACTERS
+): PastedElement {
+    const reading = new Reading(limit, characterLimit, questions());
     const { ask } = reading;
 
     reading.count(1);
@@ -237,14 +290,19 @@ export function readTree(top: Element, limit: number = MAX_NODE_READS): PastedEl
  * Parses HTML and reads the document into records.
  *
  * @param limit How many nodes may be read, here and afterwards.
+ * @param characterLimit How many characters of attribute values may be used afterwards.
  * @returns The root element, or null when the parser gave a document without one.
  * @throws TooManyNodes when the document has more nodes than may be read.
  */
-export function readPasted(html: string, limit: number = MAX_NODE_READS): PastedElement | null {
+export function readPasted(
+    html: string,
+    limit: number = MAX_NODE_READS,
+    characterLimit: number = MAX_ATTRIBUTE_CHARACTERS
+): PastedElement | null {
     const parse = own<(this: DOMParser, html: string, type: "text/html") => Document>(DOMParser.prototype, "parseFromString", "value");
     const rootOf = own<(this: Document) => Element | null>(Document.prototype, "documentElement", "get");
     const top = rootOf.call(parse.call(new DOMParser(), html, "text/html"));
-    return top === null ? null : readTree(top, limit);
+    return top === null ? null : readTree(top, limit, characterLimit);
 }
 
 /**
@@ -258,13 +316,38 @@ export function partsOf(element: PastedElement): readonly PastedNode[] {
     return known.parts;
 }
 
-/** The value of an attribute, or null when the element does not have it. */
+/**
+ * The value of an attribute, or null when the element does not have it.
+ *
+ * Its length is counted every time, before the value is handed on.
+ *
+ * @throws TooManyNodes when the conversion has read as much of the attributes as it may.
+ */
 export function attributeOf(element: PastedElement, name: string): string | null {
     const known = knownOf(element);
-    return known.reading.ask.attribute.call(known.source, name);
+    const value = known.reading.ask.attribute.call(known.source, name);
+    known.reading.countCharacters(value?.length ?? 0);
+    return value;
 }
 
 /** How many nodes the reading that `element` belongs to has read so far. */
 export function readsOf(element: PastedElement): number {
     return knownOf(element).reading.reads;
+}
+
+/**
+ * Counts characters of an attribute that are used once more without being
+ * asked for again, against the limit of those that are asked for: the address
+ * of a link, each time it is written.
+ *
+ * @param element Any element of the reading the characters belong to.
+ * @throws TooManyNodes when the conversion has used as much of the attributes as it may.
+ */
+export function countCharacters(element: PastedElement, characters: number): void {
+    knownOf(element).reading.countCharacters(characters);
+}
+
+/** How many characters of attribute values the reading that `element` belongs to has counted so far. */
+export function charactersOf(element: PastedElement): number {
+    return knownOf(element).reading.characters;
 }

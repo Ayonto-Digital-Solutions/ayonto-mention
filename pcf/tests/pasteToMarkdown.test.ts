@@ -526,7 +526,7 @@ describe("the work the conversion takes, counted in steps", () => {
         jest.spyOn(inline, "renderInline").mockImplementation((content, context) => {
             const tally: Tally = { rounds: 0, lookBacks: 0 };
             lines.push(tally);
-            return writeLine(content, context, tally);
+            return writeLine(content, context, () => undefined, tally);
         });
     });
 
@@ -620,7 +620,7 @@ describe("the work the conversion takes, counted in steps", () => {
         const tally: Tally = { rounds: 0, lookBacks: 0 };
 
         // Asked directly, with a count of its own, and not through the conversion.
-        const written = writeLine(runs, "paragraph", tally);
+        const written = writeLine(runs, "paragraph", () => undefined, tally);
 
         expect(tally.rounds).toBe(MAX_FORMAT_ROUNDS + 2);
         expect(written).toBe("[a\\]:b](https://example.com/)x" + "-a".repeat(400));

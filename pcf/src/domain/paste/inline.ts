@@ -42,6 +42,14 @@ export interface Tally {
 }
 
 /**
+ * Told the length of the address of a link each time the address is written
+ * out. A link can enclose any number of paragraphs, cells and list items, and
+ * its address goes into every one of them: it is asked for once and written
+ * as often as there are pieces, so only the writing can be held to a bound.
+ */
+export type AddressCount = (characters: number) => void;
+
+/**
  * How many rounds take formatting off a line at most. Dropping a format
  * changes what stands next to the others, so the rest is looked at again — and
  * a line can be built so that every look finds exactly one more format to
@@ -332,10 +340,11 @@ function formatTokens(items: readonly Inline[], level: number, inTableCell: bool
     }
 }
 
-function tokenize(items: readonly Inline[], inTableCell: boolean): Token[] {
+function tokenize(items: readonly Inline[], inTableCell: boolean, countAddress: AddressCount): Token[] {
     const tokens: Token[] = [];
     for (const run of runsOf(items, (item) => item.marks.link)) {
         if (run.value !== null) {
+            countAddress(run.value.length);
             tokens.push({ kind: "link-start", text: "[" });
         }
         formatTokens(run.items, 0, inTableCell, tokens);
@@ -703,9 +712,12 @@ function withoutCodeInLeadingLink(items: readonly Inline[]): Inline[] {
  * the line — and each line is guarded against being read as a heading, a quote
  * or a list item. Headings and table cells are a single line by construction.
  *
+ * @param countAddress Told the length of every address that is written out:
+ *   once as a rule, and once more each time the line is written again because
+ *   formatting was taken off it or it read as a link definition.
  * @param tally Counts the work, where somebody wants to know.
  */
-export function renderInline(content: readonly Inline[], context: InlineContext, tally?: Tally): string {
+export function renderInline(content: readonly Inline[], context: InlineContext, countAddress: AddressCount, tally?: Tally): string {
     let items = content;
     let definitionRuledOut = false;
     let droppedIn = 0;
@@ -716,7 +728,7 @@ export function renderInline(content: readonly Inline[], context: InlineContext,
         // Merged first, so that the code is judged as it will be written: runs that
         // differed only in a format dropped on the last round are one run now.
         items = mergeRuns(withoutUnwritableCode(mergeRuns(items), context === "cell"));
-        const tokens = tokenize(items, context === "cell");
+        const tokens = tokenize(items, context === "cell", countAddress);
         const writtenTokens = tokens.map((token) => ({ token, text: written(token) }));
         const failing = READINGS.flatMap((isPunctuation) => failingDelimiters(writtenTokens, isPunctuation, tally));
         if (failing.length > 0) {

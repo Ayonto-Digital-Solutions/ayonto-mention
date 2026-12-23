@@ -15,10 +15,13 @@
 import { renderBlocks } from "../src/domain/paste/blocks";
 import { collectBlocks } from "../src/domain/paste/collect";
 import {
+    MAX_ATTRIBUTE_CHARACTERS,
     MAX_NODE_READS,
     MAX_PASTE_HTML_LENGTH,
     TooManyNodes,
     attributeOf,
+    charactersOf,
+    countCharacters,
     partsOf,
     readPasted,
     readsOf,
@@ -50,8 +53,8 @@ function find(document: Document, selector: string): Element {
 }
 
 /** The records pasted HTML is read into. */
-function read(html: string, limit?: number): PastedElement {
-    const root = readPasted(html, limit);
+function read(html: string, limit?: number, characterLimit?: number): PastedElement {
+    const root = readPasted(html, limit, characterLimit);
     if (root === null) {
         throw new Error("The parser gave a document without a root element.");
     }
@@ -238,6 +241,7 @@ describe("the records a document is read into", () => {
         expect(() => partsOf(made)).toThrow(TypeError);
         expect(() => attributeOf(made, "class")).toThrow(TypeError);
         expect(() => readsOf(made)).toThrow(TypeError);
+        expect(() => charactersOf(made)).toThrow(TypeError);
         expect(() => collectBlocks({ ...read("<p>a</p>") }, {})).toThrow(TypeError);
     });
 });
@@ -370,6 +374,265 @@ describe("how many nodes one conversion reads", () => {
     });
 });
 
+describe("how much of the attributes one conversion reads and writes", () => {
+    /** The characters of attribute values counted for a conversion, from the reading to the last line, however many they are. */
+    function charactersFor(html: string, policy: UrlPolicy = {}): number {
+        const root = read(html, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+        renderBlocks(collectBlocks(root, policy), (characters) => countCharacters(root, characters));
+        return charactersOf(root);
+    }
+
+    /**
+     * Why a conversion gave up, and that it gave no Markdown. Not the reading
+     * itself: where a limit fails to hold, that is millions of characters, and
+     * a test that fails should not have to print them.
+     */
+    function gaveUp(html: string): [string | null, boolean] {
+        const reading = readPaste(html);
+        return [reading.failure, reading.markdown === null];
+    }
+
+    /** The first element in the body of what is read. */
+    function first(html: string, characterLimit?: number): [PastedElement, PastedElement] {
+        const root = read(html, undefined, characterLimit);
+        return [root, partsOf(partsOf(root)[1] as PastedElement)[0] as PastedElement];
+    }
+
+    it("counts the length of a value every time it is asked, and nothing where there is no value", () => {
+        const [root, paragraph] = first('<p class="abc" hidden>a</p>');
+
+        expect(charactersOf(root)).toBe(0);
+        expect(attributeOf(paragraph, "class")).toBe("abc");
+        expect(charactersOf(root)).toBe(3);
+        expect(attributeOf(paragraph, "class")).toBe("abc");
+        expect(charactersOf(root)).toBe(6);
+        expect(attributeOf(paragraph, "hidden")).toBe("");
+        expect(attributeOf(paragraph, "style")).toBeNull();
+        expect(charactersOf(root)).toBe(6);
+    });
+
+    it("counts a value by its length as the limit on the HTML counts, and all of it however long it is", () => {
+        const [root, paragraph] = first(`<p class="a\u{1F600}" title="${"b".repeat(100_000)}">a</p>`);
+
+        expect(attributeOf(paragraph, "class")).toHaveLength(3);
+        expect(charactersOf(root)).toBe(3);
+        expect(attributeOf(paragraph, "title")).toHaveLength(100_000);
+        expect(charactersOf(root)).toBe(100_003);
+    });
+
+    it("counts what is used once more without being asked for, against the same limit", () => {
+        const [root, paragraph] = first('<p class="abc">a</p>', 5);
+
+        countCharacters(paragraph, 2);
+        expect(charactersOf(root)).toBe(2);
+        expect(attributeOf(paragraph, "class")).toBe("abc");
+        expect(() => {
+            countCharacters(root, 1);
+        }).toThrow(TooManyNodes);
+        expect(() => {
+            countCharacters({ kind: "element", name: "p" }, 1);
+        }).toThrow(TypeError);
+    });
+
+    it("hands on a value up to the last character that is allowed, and none beyond", () => {
+        const [, within] = first('<p class="abc">a</p>', 6);
+        const [, beyond] = first('<p class="abc">a</p>', 2);
+
+        expect(attributeOf(within, "class")).toBe("abc");
+        expect(attributeOf(within, "class")).toBe("abc");
+        expect(() => attributeOf(within, "class")).toThrow(TooManyNodes);
+        expect(() => attributeOf(beyond, "class")).toThrow(TooManyNodes);
+    });
+
+    it("counts what the conversion asks and writes: a style twice, the address of a link twice, that of an image once", () => {
+        // The style of what stands in a paragraph is asked once to look for the
+        // marker of a Word list and once to convert it.
+        expect(charactersFor('<p><span style="color:red">a</span></p>')).toBe(2 * "color:red".length);
+        // The address of a link is asked once and counts once more where it is written.
+        expect(charactersFor('<p><a href="https://example.com/">a</a></p>')).toBe(2 * "https://example.com/".length);
+        // An image stands where it was asked and nowhere else.
+        expect(charactersFor('<p><img src="https://example.com/a.png" alt="abc"></p>')).toBe("https://example.com/a.png".length + "abc".length);
+        expect(charactersFor("<p>a</p>")).toBe(0);
+        // An address that is refused is asked for and never written.
+        expect(charactersFor('<p><a href="javascript:alert(1)">a</a></p>')).toBe("javascript:alert(1)".length);
+    });
+
+    it("needs less than two for a character where the text is nothing but links, however long their addresses are", () => {
+        // Each link has an address of its own: links to one address that stand side
+        // by side are written as one, and the address once.
+        const links = (length: number): string => {
+            const link = (index: number): string => `<a href="${`https://example.com/${index}/`.padEnd(length, "a")}">x</a> `;
+            const count = Math.floor((MAX_PASTE_HTML_LENGTH - 10) / link(0).length);
+            return "<p>" + Array.from({ length: count }, (_unused, index) => link(index)).join("");
+        };
+
+        for (const length of [30, 100, 4000]) {
+            const html = links(length);
+            const perCharacter = charactersFor(html) / html.length;
+
+            expect(html.length).toBeGreaterThan(MAX_PASTE_HTML_LENGTH - 5000);
+            expect([length, perCharacter > 1, perCharacter < 2]).toEqual([length, true, true]);
+            expect([length, readPaste(html).failure]).toEqual([length, null]);
+        }
+    });
+
+    it("counts the address again for every round that takes formatting off its line", () => {
+        // "re**-use**" would show its asterisks, so the bold is dropped and the
+        // line is written out a second time.
+        const html = '<p><a href="https://example.com/">re<b>-use</b></a></p>';
+
+        expect(converted(html)).toBe("[re-use](https://example.com/)");
+        expect(charactersFor(html)).toBe(3 * "https://example.com/".length);
+    });
+
+    it("allows four characters for every character of the longest HTML it accepts", () => {
+        expect(MAX_ATTRIBUTE_CHARACTERS).toBe(4 * MAX_PASTE_HTML_LENGTH);
+    });
+
+    it("needs no more than two for a character of any vector", () => {
+        const most = vectors.map((vector) => [vector.name, charactersFor(vector.html, policyOf(vector)) / Math.max(1, vector.html.length)] as const);
+
+        expect(most.filter(([, characters]) => characters > 2)).toEqual([]);
+    });
+
+    describe("of the markup Word writes", () => {
+        const PARAGRAPH =
+            '<p class=MsoNormal style="margin-top:0cm;margin-right:0cm;margin-bottom:8.0pt;margin-left:0cm;line-height:107%">' +
+            '<span lang=EN-GB style="font-size:11.0pt;line-height:107%;font-family:&quot;Calibri&quot;,sans-serif;mso-ansi-language:EN-GB">' +
+            "Some words of a sentence, as they are written. </span>" +
+            '<b style="mso-bidi-font-weight:normal"><span lang=EN-GB style="font-size:11.0pt;color:#C00000">bold</span></b></p>\n';
+        const ITEM =
+            "<p class=MsoListParagraphCxSpFirst style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]>" +
+            "<span style='font-family:Symbol;mso-fareast-font-family:Symbol;mso-bidi-font-family:Symbol'><span style='mso-list:Ignore'>·" +
+            "<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>" +
+            "<span lang=EN-GB style='mso-ansi-language:EN-GB'>An item of a list</span></p>\n";
+        const CELL =
+            '<td width=100 valign=top style="width:75.0pt;border:solid windowtext 1.0pt;padding:0cm 5.4pt 0cm 5.4pt">' +
+            '<p class=MsoNormal style="margin-bottom:0cm;line-height:normal"><span style="font-size:10.0pt">x</span></p></td>';
+        const ROW = "<tr>" + CELL.repeat(5) + "</tr>";
+        const filled = (piece: string, before = "", after = ""): string =>
+            before + piece.repeat(Math.floor((MAX_PASTE_HTML_LENGTH - before.length - after.length) / piece.length)) + after;
+
+        it.each([
+            ["paragraphs", filled(PARAGRAPH)],
+            ["items of a list", filled(ITEM)],
+            ["rows of a table", filled(ROW, "<table>", "</table>")],
+        ])("needs less than two for a character of HTML, and is converted at the longest: %s", (_name, html) => {
+            expect(html.length).toBeGreaterThan(MAX_PASTE_HTML_LENGTH - ROW.length);
+            expect(charactersFor(html) / html.length).toBeLessThan(2);
+            expect(readPaste(html).failure).toBeNull();
+        });
+
+        it("needs less than three where four searches are made inside one another", () => {
+            // As with the nodes: a table keeps the paragraph it stands in open, and
+            // what stands in its cell is searched once for every paragraph around it.
+            const around = (levels: number): string => filled(PARAGRAPH, "<p><table><td>x<td>".repeat(levels));
+            const forACharacter = (levels: number): number => charactersFor(around(levels)) / around(levels).length;
+
+            expect(forACharacter(0)).toBeLessThan(1);
+            expect(forACharacter(4)).toBeGreaterThan(2);
+            expect(forACharacter(4)).toBeLessThan(3);
+            expect(readPaste(around(4)).failure).toBeNull();
+        });
+    });
+
+    describe("of formatting that the parser opens again in every paragraph", () => {
+        // An element of formatting that is still open when its paragraph ends is
+        // opened again in the next one, by the parser, with all its attributes.
+        // So one attribute that is written once stands on any number of elements.
+        const styled = (length: number, paragraphs: number): string =>
+            `<p><b style="mso-x:${"a".repeat(length - "mso-x:".length)}">x` + "<p>a".repeat(paragraphs);
+        const address = (length: number): string => "https://example.com/" + "a".repeat(length - "https://example.com/".length);
+        const linked = (length: number, paragraphs: number): string => `<p><a href="${address(length)}">x` + "<p>a".repeat(paragraphs);
+
+        it("reads a long style twice for every paragraph: the length times the paragraphs, not their sum", () => {
+            expect(charactersFor(styled(1000, 100))).toBe(2 * 1000 * 101);
+            expect(charactersFor(styled(1000, 200))).toBe(2 * 1000 * 201);
+            expect(charactersFor(styled(2000, 100))).toBe(2 * 2000 * 101);
+            expect(charactersFor(styled(100_000, 2))).toBe(2 * 100_000 * 3);
+            expect(charactersFor(styled(2000, 200)) / styled(2000, 200).length).toBeGreaterThan(100);
+        });
+
+        it("converts such markup up to the last character that is allowed, and not one paragraph further", () => {
+            // 2 x 1000 x 512 is the limit to the character.
+            expect(2 * 1000 * (511 + 1)).toBe(MAX_ATTRIBUTE_CHARACTERS);
+            expect(readPaste(styled(1000, 511)).failure).toBeNull();
+            expect(gaveUp(styled(1000, 512))).toEqual(["too-many-nodes", true]);
+        });
+
+        it("reads a long address once for every paragraph, and writes it into each", () => {
+            const html = linked(1000, 100);
+            const paragraphs = converted(html).split("\n\n");
+
+            expect(charactersFor(html)).toBe(2 * 1000 * 101);
+            expect(paragraphs).toHaveLength(101);
+            expect(paragraphs[0]).toBe(`[x](${address(1000)})`);
+            expect(paragraphs[100]).toBe(`[a](${address(1000)})`);
+        });
+
+        it.each([
+            ["a long style", styled(100_000, 300)],
+            ["a long address", linked(4000, 2000)],
+        ])("gives up in order where that goes beyond the limit, without an error and without Markdown: %s", (_name, html) => {
+            expect(html.length).toBeLessThan(MAX_PASTE_HTML_LENGTH);
+            expect(charactersFor(html)).toBeGreaterThan(MAX_ATTRIBUTE_CHARACTERS);
+            expect(gaveUp(html)).toEqual(["too-many-nodes", true]);
+            expect(pasteToMarkdown(html)).toHaveLength(0);
+        });
+
+        it("stops there and reads no further", () => {
+            const root = read(styled(100_000, 300));
+
+            expect(() => collectBlocks(root, {})).toThrow(TooManyNodes);
+            expect(charactersOf(root)).toBeGreaterThan(MAX_ATTRIBUTE_CHARACTERS);
+            expect(charactersOf(root)).toBeLessThanOrEqual(MAX_ATTRIBUTE_CHARACTERS + 100_000);
+        });
+    });
+
+    describe("of a link that encloses many pieces", () => {
+        // A link that is not closed encloses the paragraphs, cells and list items
+        // that follow — the parser opens nothing again for that. Its address is
+        // asked once and written into every piece.
+        const address = (length: number): string => "https://example.com/" + "a".repeat(length - "https://example.com/".length);
+        const around = (length: number, pieces: string): string => `<a href="${address(length)}">` + pieces;
+        const SHAPES: [string, (pieces: number) => string][] = [
+            ["paragraphs", (pieces) => "<p>a".repeat(pieces)],
+            ["items of a list", (pieces) => "<ul>" + "<li>a".repeat(pieces)],
+            ["cells of a table", (pieces) => "<table>" + "<tr><td>a<td>b".repeat(pieces / 2)],
+            ["headings", (pieces) => "<h2>a</h2>".repeat(pieces)],
+            ["quotes", (pieces) => "<blockquote>a</blockquote>".repeat(pieces)],
+            ["paragraphs that blank lines make of one", (pieces) => "<p>" + "a<br><br>".repeat(pieces)],
+        ];
+
+        it.each(SHAPES)("counts the address once for being asked and once for every piece it is written into: %s", (_name, pieces) => {
+            const html = around(1000, pieces(100));
+
+            expect(charactersFor(html)).toBe(1000 + 100 * 1000);
+            expect(converted(html).split(address(1000))).toHaveLength(100 + 1);
+        });
+
+        it("writes a short address into as many pieces as there are", () => {
+            expect(converted('<a href="https://example.com/"><p>a<p>b</a>')).toBe("[a](https://example.com/)\n\n[b](https://example.com/)");
+            expect(readPaste(around(20, "<p>a".repeat(20_000))).failure).toBeNull();
+        });
+
+        it("writes it up to the last character that is allowed, and into no piece beyond", () => {
+            // Asked once, and written 1023 times.
+            expect(1000 + 1023 * 1000).toBe(MAX_ATTRIBUTE_CHARACTERS);
+            expect(readPaste(around(1000, "<p>a".repeat(1023))).failure).toBeNull();
+            expect(gaveUp(around(1000, "<p>a".repeat(1024)))).toEqual(["too-many-nodes", true]);
+        });
+
+        it.each(SHAPES)("gives up in order where that goes beyond the limit, without an error and without Markdown: %s", (_name, pieces) => {
+            const html = around(4000, pieces(2000));
+
+            expect(html.length).toBeLessThan(MAX_PASTE_HTML_LENGTH);
+            expect(gaveUp(html)).toEqual(["too-many-nodes", true]);
+            expect(pasteToMarkdown(html)).toHaveLength(0);
+        });
+    });
+});
+
 describe("HTML that is too long", () => {
     it("is converted up to the last character that is allowed", () => {
         const html = "<p>" + "a".repeat(MAX_PASTE_HTML_LENGTH - 3);
@@ -497,10 +760,19 @@ describe("a conversion that cannot be done", () => {
             },
         };
         const html = '<p>a <img src="https://cdn.example.com/a.png" alt="b"></p>';
+        // The test runner cannot print such a value either, and would end the whole
+        // file over it. So what leaves a conversion is turned into a word here.
+        const outcomeOf = (convert: () => unknown): unknown => {
+            try {
+                return convert();
+            } catch {
+                return "thrown";
+            }
+        };
 
         expect(() => gone.proxy instanceof Error).toThrow(TypeError);
-        expect(readPaste(html, policy)).toEqual(UNREADABLE);
-        expect(pasteToMarkdown(html, policy)).toBe("");
+        expect(outcomeOf(() => readPaste(html, policy))).toEqual(UNREADABLE);
+        expect(outcomeOf(() => pasteToMarkdown(html, policy))).toBe("");
     });
 });
 
@@ -516,9 +788,11 @@ describe("pasteToMarkdown", () => {
     });
 
     it("gives the steps of the conversion, one after the other", () => {
-        const html = "<h1>a</h1><ul><li>b</li></ul>";
+        const html = '<h1>a</h1><ul><li>b <a href="https://example.com/">c</a></li></ul>';
+        const root = read(html);
 
-        expect(pasteToMarkdown(html)).toBe(renderBlocks(collectBlocks(read(html), {})));
+        expect(pasteToMarkdown(html)).toBe(renderBlocks(collectBlocks(root, {}), (characters) => countCharacters(root, characters)));
+        expect(pasteToMarkdown(html)).toBe("# a\n\n- b [c](https://example.com/)");
     });
 
     it("cannot tell HTML that holds nothing from HTML it did not convert, and readPaste can", () => {

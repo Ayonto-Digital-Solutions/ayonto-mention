@@ -30,9 +30,9 @@ export function converted(html: string, policy?: UrlPolicy): string {
  * long through today, and the steps are not to depend on that.
  */
 export function convertedOfAnySize(html: string, policy: UrlPolicy = {}): string {
-    const root = readPasted(html, Number.POSITIVE_INFINITY);
+    const root = readPasted(html, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
     if (root === null) {
         throw new Error("The parser gave a document without a root element.");
     }
-    return renderBlocks(collectBlocks(root, policy));
+    return renderBlocks(collectBlocks(root, policy), () => undefined);
 }

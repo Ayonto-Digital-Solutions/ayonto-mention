@@ -353,16 +353,26 @@ loaded while they are converted is not something a vector can state;
 `pcf/tests/pasteSecurity.test.ts` shows it. That the work stays in proportion
 to the input is not either; `pcf/tests/pasteToMarkdown.test.ts` counts it.
 
-Two limits have no case, because what they give is no Markdown. HTML longer
+Three limits have no case, because what they give is no Markdown. HTML longer
 than 256,000 characters — counted the way JavaScript counts the length of a
-string — is not converted, and is not parsed either. And a conversion reads
+string — is not converted, and is not parsed either. A conversion reads
 1,024,000 nodes at most, four for every character of the longest HTML it
 accepts; every node taken from the document counts, and every node handed on
 to a step of the conversion counts again. No vector takes more than one for
 each of its characters, beside the eight that a document with nothing in it
-takes. Markup that is made to be read many times over, or to grow in the
-parser, runs into the limit, and the conversion ends there. The limit ends the
-reading, not the parser: what the parser builds from such markup it builds
-before anything is counted. In both cases the caller is told that there is no
-Markdown and why, and inserts the plain text of the clipboard instead.
-`pcf/tests/pasteNodes.test.ts` shows both.
+takes. And a conversion uses 1,024,000 characters of attribute values at
+most: the length of a value counts every time the value is asked for, and the
+address of a link counts once more every time it is written into the
+Markdown. No vector takes more than two for each of its characters. Markup
+that is made to be read many times over, or to grow in the parser, or to have
+one attribute stand for many, runs into one of these limits, and the
+conversion ends there: formatting that is left open is opened again by the
+parser in every paragraph that follows, with all its attributes, and a link
+that is left open encloses every paragraph that follows and has its address
+written into each. The limits end the conversion, not the parser: what the
+parser builds from such markup it builds before anything is counted. They are
+no limit on the Markdown either: it can be many times as long as the HTML
+where a table is padded to its width or lines are indented. In all three
+cases the caller is told that there is no Markdown and why — the two counts
+under one name — and inserts the plain text of the clipboard instead.
+`pcf/tests/pasteNodes.test.ts` shows all of them.

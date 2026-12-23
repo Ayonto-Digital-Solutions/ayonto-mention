@@ -24,16 +24,16 @@
  *
  * Whatever is pasted, the conversion does not throw, and its own work has an
  * end: HTML longer than `MAX_PASTE_HTML_LENGTH` is not parsed; a document that
- * takes more reads than `MAX_NODE_READS` in `paste/nodes` allows is not read
- * to the end. In both cases, and when the document cannot be read at all,
- * there is no Markdown: the caller inserts the plain text of the clipboard
- * instead. What the parser of the platform does with the HTML before any of
- * it can be counted is not bounded by this; `MAX_NODE_READS` says what that
- * means.
+ * takes more reads than `MAX_NODE_READS` in `paste/nodes` allows, or more of
+ * its attributes than `MAX_ATTRIBUTE_CHARACTERS`, is not converted to the end.
+ * In these cases, and when the document cannot be read at all, there is no
+ * Markdown: the caller inserts the plain text of the clipboard instead. What
+ * the parser of the platform does with the HTML before any of it can be
+ * counted is not bounded by this; `MAX_NODE_READS` says what that means.
  */
 import { renderBlocks } from "./paste/blocks";
 import { collectBlocks } from "./paste/collect";
-import { MAX_PASTE_HTML_LENGTH, TooManyNodes, readPasted } from "./paste/nodes";
+import { MAX_PASTE_HTML_LENGTH, TooManyNodes, countCharacters, readPasted } from "./paste/nodes";
 import type { UrlPolicy } from "./urlPolicy";
 
 export { MAX_PASTE_HTML_LENGTH } from "./paste/nodes";
@@ -42,8 +42,10 @@ export { MAX_PASTE_HTML_LENGTH } from "./paste/nodes";
  * Why pasted HTML was not converted.
  *
  * `too-long`:       it is longer than `MAX_PASTE_HTML_LENGTH`, and was not parsed;
- * `too-many-nodes`: reading it took more nodes than one conversion reads
- *                   (`MAX_NODE_READS` in `paste/nodes`);
+ * `too-many-nodes`: it took more than one conversion does: more nodes to
+ *                   read, or more of what they say in their attributes to
+ *                   read and to write (`MAX_NODE_READS` and
+ *                   `MAX_ATTRIBUTE_CHARACTERS` in `paste/nodes`);
  * `unreadable`:     it could not be read — it is no text, it nests deeper
  *                   than the call stack allows, or the platform has no parser
  *                   for it.
@@ -81,14 +83,17 @@ export function readPaste(html: string, policy: UrlPolicy = {}): PasteReading {
         const root = readPasted(html);
         return root === null
             ? { markdown: null, failure: "unreadable" }
-            : { markdown: renderBlocks(collectBlocks(root, policy)), failure: null };
+            : {
+                  markdown: renderBlocks(collectBlocks(root, policy), (characters) => countCharacters(root, characters)),
+                  failure: null,
+              };
     } catch (error) {
         return { markdown: null, failure: isTooManyNodes(error) ? "too-many-nodes" : "unreadable" };
     }
 }
 
 /**
- * Whether what was thrown is the limit on nodes.
+ * Whether what was thrown is one of the limits of a conversion.
  *
  * Anything can be thrown — a policy is the caller's object — and asking what
  * a thing is can throw in turn. This does not.
