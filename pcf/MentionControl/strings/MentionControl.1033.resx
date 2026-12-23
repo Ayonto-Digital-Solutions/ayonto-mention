@@ -261,6 +261,18 @@
   <data name="Editor_UnavailableNotice" xml:space="preserve">
     <value>Formatting is not available at the moment. The text is saved as usual.</value>
   </data>
+  <data name="Editor_OtherVersionNotice" xml:space="preserve">
+    <value>Someone else saved a newer version. The text entered here is kept; the formatting comes from the newer version.</value>
+  </data>
+  <data name="Editor_OutsidePartlyNotice" xml:space="preserve">
+    <value>The text was changed outside this field. Some of its formatting was lost.</value>
+  </data>
+  <data name="Editor_OutsideReplacedNotice" xml:space="preserve">
+    <value>The text was changed outside this field. Its formatting could not be kept.</value>
+  </data>
+  <data name="Editor_NotStoredNotice" xml:space="preserve">
+    <value>The formatting is not saved yet. The text is not affected.</value>
+  </data>
   <data name="Editor_OpenMentionedUser" xml:space="preserve">
     <value>Open {0}</value>
   </data>
