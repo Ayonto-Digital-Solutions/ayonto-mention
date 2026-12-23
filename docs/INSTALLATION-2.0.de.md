@@ -27,6 +27,8 @@ Danach prüfen:
 - Der Import endet ohne Fehler und ohne Warnung.
 - In der Lösung stehen fünf Plug-in-Schritte auf `ayonto_text`, **alle aktiv**:
   Create (Stufe 10 und 20), Update (10), Delete (10), Retrieve (40).
+- Der Schlüssel `ayonto_text_ak_key` der Tabelle hat den Status „Aktiv“. Seinen Index baut
+  Dataverse erst nach dem Import auf. Bis dahin lehnt das Plug-in jede Anfrage ab.
 
 Ist ein Schritt nicht aktiv, hier aufhören und keine Rolle zuweisen: Das Plug-in ist
 der Schutz der Tabelle.
@@ -41,6 +43,8 @@ der Schutz der Tabelle.
 Ohne die Rolle bleibt das Feld ein gewöhnliches Textfeld: Der Text wird gespeichert,
 die Formatierung nicht. Systemadministratoren und Rollen mit umgebungsweitem Leserecht
 auf `ayonto_text` sehen alle Zeilen; anderen Rollen kein Recht an der Tabelle geben.
+Was sonst noch zu beachten ist, etwa bei Hierarchiesicherheit, steht in
+[`powerplatform/README.md`](../powerplatform/README.md), „Notes for administrators“.
 
 **Papierkorb der Umgebung:** Dieses erste Paket sperrt das Wiederherstellen gelöschter
 Zeilen noch nicht. Zeilen von `ayonto_text` dort nicht wiederherstellen.
@@ -59,34 +63,50 @@ einfügen und Tabelle und Spalte anpassen (logische Namen, klein geschrieben):
   const tabelle = "account";
   const spalte = "description";
 
-  const id = crypto.randomUUID();
-  await Xrm.WebApi.createRecord("ayonto_text", {
-    ayonto_textid: id,
-    ayonto_key: "r|" + id,
-    ayonto_name: "r|" + id,
-    ayonto_kind: 141440006,
-    ayonto_schemaversion: 1,
-    ayonto_requestkind: 141440010,
-    ayonto_recordtable: tabelle,
-    ayonto_sourcefield: spalte,
-    ayonto_data: JSON.stringify({ enabled: true }),
-  });
-  const a = await Xrm.WebApi.retrieveRecord("ayonto_text", id,
-    "?$select=ayonto_requeststatus,ayonto_errorcode,ayonto_result");
-  await Xrm.WebApi.deleteRecord("ayonto_text", id);
-  console.log(a.ayonto_requeststatus === 141440002 ? "Eingeschaltet" :
-    a.ayonto_requeststatus === 141440003 ? "Abgelehnt: " + a.ayonto_errorcode :
-    "Das Plug-in ist nicht aktiv");
+  const anfrage = async (art, felder) => {
+    const id = crypto.randomUUID();
+    await Xrm.WebApi.createRecord("ayonto_text", {
+      ayonto_textid: id,
+      ayonto_key: "r|" + id,
+      ayonto_name: "r|" + id,
+      ayonto_kind: 141440006,
+      ayonto_schemaversion: 1,
+      ayonto_requestkind: art,
+      ayonto_recordtable: tabelle,
+      ayonto_sourcefield: spalte,
+      ...felder,
+    });
+    const zeile = await Xrm.WebApi.retrieveRecord("ayonto_text", id,
+      "?$select=ayonto_requeststatus,ayonto_errorcode,ayonto_result");
+    await Xrm.WebApi.deleteRecord("ayonto_text", id);
+    if (zeile.ayonto_requeststatus === 141440003) throw new Error(zeile.ayonto_errorcode);
+    if (zeile.ayonto_requeststatus !== 141440002) throw new Error("Das Plug-in ist nicht aktiv");
+    return JSON.parse(zeile.ayonto_result);
+  };
+
+  try {
+    const stand = await anfrage(141440001, {});
+    if (stand.version > 0) {
+      console.log("Schon eingerichtet, nichts geändert. Eingeschaltet: " + (stand.enabled ? "ja" : "nein"));
+      return;
+    }
+    await anfrage(141440010, { ayonto_version: 0, ayonto_data: JSON.stringify({ enabled: true }) });
+    console.log("Eingeschaltet");
+  } catch (fehler) {
+    console.log("Nicht eingeschaltet: " + fehler.message);
+  }
 })();
 ```
 
 | Antwort | Bedeutung |
 |---|---|
 | Eingeschaltet | fertig |
-| Abgelehnt: `ADMIN_REQUIRED` | Dem Benutzer fehlt die Rolle „Verwaltung“. |
-| Abgelehnt: `COLUMN_NOT_SUPPORTED` | Die Spalte ist nicht geeignet, oder der Name stimmt nicht. |
-| Abgelehnt: `VERSION_CONFLICT` | Für die Spalte gibt es schon Einstellungen. Ändern: `powerplatform/README.md`, „Sending a request by hand“. |
-| Das Plug-in ist nicht aktiv | Zurück zu Schritt 1. |
+| Schon eingerichtet | Für die Spalte gibt es schon Einstellungen; das Skript überschreibt sie nicht. Ändern: [`powerplatform/README.md`](../powerplatform/README.md), „Sending a request by hand“. |
+| … `ADMIN_REQUIRED` | Dem Benutzer fehlt die Rolle „Verwaltung“. |
+| … `COLUMN_NOT_SUPPORTED` | Die Spalte ist nicht geeignet, oder der Name stimmt nicht. |
+| … `KEY_INDEX_INACTIVE` | Der Schlüssel aus Schritt 1 ist noch nicht aktiv. Warten und wiederholen. |
+| … Das Plug-in ist nicht aktiv | Zurück zu Schritt 1. |
+| … eine Meldung über fehlende Rechte | Dem Benutzer fehlen beide Rollen (Schritt 2). |
 
 ## 4. Das Steuerelement auf das Formular setzen
 
@@ -114,10 +134,12 @@ dieser Fassung keine Wirkung. Speichern und veröffentlichen.
 
 Zeigt sich etwas anderes:
 
-- **Einfaches Textfeld ohne Umschalter für die Ansichten:** Die Spalte ist noch nicht eingeschaltet (Schritt 3).
+- **Einfaches Textfeld ohne Umschalter für die Ansichten:** Die Spalte ist noch nicht eingeschaltet (Schritt 3), oder
+  der Tabellenname am Steuerelement nennt eine andere Tabelle (Schritt 4).
 - **„Dieses Feld ist nicht vollständig eingerichtet“:** Datensatz-ID oder Tabellenname stimmt nicht. Häufig ist der
   Spaltenname als statischer Wert eingetragen, statt an die Spalte zu binden (Schritt 4).
-- **„Formatierung ist zurzeit nicht verfügbar“:** Dem Benutzer fehlt die Rolle, oder das Plug-in ist nicht aktiv.
+- **„Formatierung ist zurzeit nicht verfügbar“:** Dem Benutzer fehlt die Rolle, das Plug-in ist nicht
+  aktiv, oder der Schlüssel aus Schritt 1 ist es noch nicht. Danach die Seite neu laden.
 
 Weicht etwas ab, bitte den genauen Wortlaut und den Fehlercode notieren.
 
