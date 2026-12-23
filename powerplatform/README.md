@@ -20,18 +20,27 @@ reservation.
 ```
 powerplatform/
 ├── AyontoMentionSolution.cdsproj   # the solution project; builds both packages
+├── contract/
+│   └── ayonto_text.contract.json   # the data contract of the tool table (2.0)
 └── src/
-    ├── Entities/ayonto_Mention/Entity.xml   # the table, verbatim from the legacy export
+    ├── Entities/
+    │   ├── ayonto_Mention/Entity.xml        # the table, verbatim from the legacy export
+    │   ├── ayonto_MentionEvent/Entity.xml   # the event ledger, derived by a generator
+    │   └── ayonto_Text/Entity.xml           # the tool table, generated from the contract
+    ├── Roles/                      # the two roles of the tool table, generated
+    ├── PluginAssemblies/           # the registration of the plug-in, generated; never the .dll
+    ├── SdkMessageProcessingSteps/  # its steps, one file each, generated
     └── Other/
         ├── Solution.xml            # AyontoMention identity, publisher, root components
-        ├── Customizations.xml      # <Entities /> stays childless — see below
-        └── Relationships.xml       # the six ownership relationships
+        ├── Customizations.xml      # its sections stay childless — see below
+        └── Relationships.xml       # the ownership relationships of the three tables
 ```
 
-`Entity.xml`, `Relationships.xml` and `Customizations.xml` are byte-for-byte the
-files the legacy solution exports. Only `Solution.xml` differs, and only in three
-places: the unique name, the display name and the version. No table metadata was
-touched.
+`ayonto_Mention/Entity.xml` is byte-for-byte the file the legacy solution
+exports, and so are the six `ayonto_mention` relationships in `Relationships.xml`.
+`Customizations.xml` has one line more, the empty `<SdkMessageProcessingSteps />`
+the packer fills. `Solution.xml` differs in the unique name, the display name, the
+version and the root components. No metadata of the legacy table was touched.
 
 ## The table is UserOwned, and that is a decision rather than an omission
 
@@ -73,6 +82,304 @@ grant exactly the direct access the target design removes. Removing it here woul
 break that control before anything replaces it. The privilege change belongs to
 the server cutover.
 
+## The tool table `ayonto_text` (version 2.0)
+
+`ayonto_text` holds what version 2.0 keeps beside the host field: the Markdown
+version of a field, mentions, settings, images, a count of what each user stores
+in a day, and the short-lived request rows the control talks to the plug-in
+through. What it is, is decided in one place:
+
+- [`../docs/v2-data-contract.de.md`](../docs/v2-data-contract.de.md) — the contract,
+  with the reasons;
+- [`contract/ayonto_text.contract.json`](contract/ayonto_text.contract.json) — the
+  same contract for machines. A test holds the two against each other.
+
+Nothing under `src/` that belongs to this table is written by hand.
+`tools/powerplatform/generate-text-entity.py` writes `Entities/ayonto_Text/Entity.xml`,
+the table's six ownership relationships and both files under `Roles/` from the
+contract. `tools/powerplatform/generate-plugin-registration.py` writes the
+registration of the plug-in that guards the table, from the same contract:
+`PluginAssemblies/`, `SdkMessageProcessingSteps/` and the matching root components
+in `Other/Solution.xml`. To change one of them, change the document and the
+contract, run the generator and commit all of it; CI fails when the committed
+source is not what the generators produce.
+
+Four properties are deliberate and checked, in the source and in the built package:
+
+- **UserOwned.** Both roles reach the holder's own rows only (`Basic`). A request
+  row is visible to whoever wrote it and holds parameters, never content; the
+  rows the plug-in writes for everybody belong to SYSTEM and are visible through
+  neither role.
+- **Not audited**: the table, every column of it, the platform's own included, and
+  reads. The rows hold copies of business text.
+- **No relationships but ownership.** What a row refers to — table, record, column,
+  user — is text, so nothing in a host table changes and the uninstall hangs on
+  nothing.
+- **Nothing that copies the rows elsewhere, and nobody who could switch it on.**
+  No activities, no external search index, no change tracking; no column is
+  secured, only the primary name is searchable, and the one view shows no content
+  column. Three managed properties (`CanModifyAuditSettings`,
+  `CanEnableSyncToExternalSearchIndex`, `CanChangeTrackingBeEnabled`) are off, so
+  that an administrator of an environment the managed solution is installed in
+  cannot turn auditing, the search index or change tracking on. The generator
+  writes these switches; it does not inherit them from the export it starts from.
+
+The two roles grant privileges on `ayonto_text` and on nothing else. They do not
+touch `ayonto_mention` or `ayonto_mentionevent`.
+
+**The roles are not released without the plug-in that guards the table.** Both
+grant Create, because the control asks the plug-in for something by creating a
+request row. That a holder can create nothing *but* a request is the guard's doing.
+The plug-in is in every package this tree builds. Should it ever be missing,
+`check-release-package.py` refuses a published build that carries the roles
+without it; a pull request, a candidate and a local build pass with a warning, so
+that such a package can still be tried in a development environment. In a workflow
+run the warning is also on the summary page, and the artifact is named
+`…-NOT-FOR-RELEASE`. Do not assign the roles to ordinary users before an
+environment has shown that the steps are there and active after the import
+(checklist 9.3).
+
+There is no switch for this. Whether the guard is in a package is read from the
+package: the assembly `Ayonto.Mention.Ingest`, in it the plug-in type
+`Ayonto.Mention.Ingest.TextRequestPlugin` and the steps of the first milestone, as the data
+contract lists them under `plugin` and `steps`. A step the contract marks with
+`packaged: false` is held back: it is not asked for, and a package that carries it
+is refused. Today that is the step on Restore. All of the rest, or the package is not
+released; some of it, or something that differs, and the package is refused in
+every kind of build. A packed step names its message by identifier; the checker
+holds the identifiers of the five messages in `SDK_MESSAGE_IDS` and refuses a step
+on any other. It reads a step as strictly as a role: an element it does not know,
+another identity than the calling user's or another build of the assembly is
+refused. And it reads the assembly file itself: the file has to carry the full name
+it is registered under and to contain the type every step names.
+
+**None of this has been imported anywhere yet.** A local build proves that the
+table, the roles, the key and the plug-in pack; it does not prove that Dataverse
+accepts them.
+What only an import can show is listed in
+[`../docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md).
+
+### Notes for administrators
+
+The contract calls this section "die Anleitung". It is what an administrator has
+to know before the table is used.
+
+- **Who reads everything.** System administrators, and every role of the
+  environment that has organisation-wide Read on `ayonto_text`, read all rows,
+  Markdown included. Dataverse offers no way around that. Give no other role
+  access to the table.
+- **Hierarchy security.** Where it is switched on, exclude `ayonto_text` from it.
+  Without the exclusion a manager sees the request rows of their reports: who
+  asked about which record and when, never content. A direct manager also gets
+  write access to those rows; the plug-in refuses every change that is not its
+  own.
+- **Deleted rows.** Where the environment keeps deleted rows, rows deleted from
+  this table lie in its recycle bin for as long as the environment is set to
+  keep them, up to 30 days. They count against storage, and system
+  administrators can look at them. This cannot be switched off for one table.
+- **Restoring deleted rows is not blocked yet.** The plug-in refuses every
+  restore, but the step that would call it is not in the package: whether an
+  environment offers the message `Restore` for this table while the solution that
+  brings the table is being imported is not documented, and if it does not, the
+  whole import fails (contract §6.2). Until the step ships, whoever may restore
+  rows in the environment can bring back deleted rows of `ayonto_text`. Do not
+  restore any: a restored row brings back text its author has deleted. Nothing
+  wrong is shown because of it, since a version is shown only where it fits the
+  text in the host column. Checklist 11.1 says how to find out whether the step
+  can ship.
+- **Removing text from outside.** A flow, an import or a bulk edit that removes
+  text from a host column does not remove the Markdown copy in `ayonto_text`. The
+  copy goes when somebody next reads the field through the control: an empty
+  column empties it at once, any other change marks it stale, and seven days
+  later it is no longer shown and the next clean-up empties it. If nobody reads
+  the field, the copy stays. A deletion run that has to be sure sends `field.read` for every
+  record it changed and `cleanup.run` at the end (contract §8.1).
+- **Protecting a column later.** A column that gets column security after it
+  was taken in no longer qualifies. Every request for it is refused from then
+  on, and nobody sees Markdown. The Markdown copies of its text still lie in
+  `ayonto_text` until a clean-up run empties them. That window is accepted: the
+  roles of the solution read only their own rows and no service row, so the
+  copies are read only by somebody who may read the whole table. Keep it short
+  by going in this order:
+  1. Switch the column off: read the settings, set `enabled` to false and
+     send everything back ("Switch a column off" in the recipe below). No new
+     versions and drafts arrive after that. From then on every request about
+     a record of the column is answered with `COLUMN_NOT_ENABLED`;
+     `settings.read` still answers, with `enabled` as false.
+  2. Protect the column.
+  3. Send `cleanup.run` by hand until the answer is `finished` (recipe below).
+
+  Switching off alone empties nothing. A run sent before the column is
+  protected does not help either: it finds nothing to empty, and the next run
+  starts 60 minutes after it at the earliest. Left alone, the control asks for
+  a run only when the last one began at least 24 hours ago, and only when
+  somebody opens a form with it. These times are distances, measured in either
+  direction: a start that lies in the future, because a clock was wrong, counts
+  like one in the past (contract §8.1). That a run has gone through shows in
+  `settings.read`: a `lastRunOn` later than the change, and `due` as false
+  (contract §8.1).
+
+  **Drafts stay for up to 24 hours.** The run by hand empties the versions and
+  deletes no draft that has not expired. A draft of the column keeps its
+  Markdown until 24 hours after it was saved, and goes with the first run
+  after that: one more run, by hand or by the control. That is accepted. A
+  draft holds what its owner wrote themselves, and it is theirs: no role of
+  the solution reads another person's draft (contract §8.1, checklist 7.7).
+- **Clean-up that does not get through.** If the last finished run ended
+  at least seven days ago, `settings.read` tells the administration so
+  (`overdue`). The same holds when no run has ever finished and the settings row
+  of the column asked about was created at least seven days ago, both again
+  measured in either direction: a clean-up whose every call fails never
+  starts a run. In M1 nothing shows `overdue` on a page; read it by hand
+  (recipe below). Then nothing clears away what has run out: expired requests
+  and expired drafts stay as dead rows, and versions that went stale keep
+  their Markdown. A call that fails is an exception. With the plug-in trace log
+  of the environment set to "Exception" or "All", its entry names the code
+  and, for `INTERNAL`, the type name of the exception, never content. Until the
+  cause is fixed, a bulk-delete job of your own on "`ayonto_expireson` is in
+  the past" removes the dead rows (checklist 5.1). It does not empty stale
+  copies or the copies of a protected column; only `cleanup.run` does.
+- **Reassigning the records of somebody who leaves.** The plug-in refuses every
+  change to a row that is not its own, assigning included. Request rows the
+  person left behind can stop "reassign records". They are dead ten minutes
+  after they were created: delete the dead rows of that user first, then
+  reassign (contract §6.4).
+- **Who gets past the plug-in.** Whoever holds `prvBypassCustomBusinessLogic` or
+  the older `prvBypassCustomPlugins` can write rows without any step of the
+  plug-in running. Which roles of the environment hold them is a point of the
+  checklist (7.14). Give neither privilege to another role.
+- **Formatting leaves the host record alone.** Bold or italic does not change
+  the plain text, so the form saves nothing: no `modifiedon`, no audit entry on
+  the host record, no flow. Who formatted last is in the field state only.
+- **Plug-in trace log.** The plug-in writes no content into it. Whether the
+  environment keeps entries at all is its own setting.
+- **Before uninstalling.** Take back the shares that mentions have granted, take
+  the control off the forms and remove what was built on the table. What stays
+  behind after an uninstall, and what removes it, is listed in the contract
+  (§8.3).
+
+### Sending a request by hand
+
+Until the administration page exists (M3), this is how a column is taken in.
+Every request is a row of `ayonto_text`, so the browser console of the
+model-driven app is enough and no other tool is needed. The contract calls this
+"das Rezept".
+
+Open the app as a user with the role **Ayonto Text – Verwaltung** (for
+`settings.read` and `cleanup.run` the role **Ayonto Text – Benutzer** is
+enough). Open the developer tools of the browser, pick the top frame of the page
+in the console, and paste this helper once:
+
+```js
+async function ayontoRequest(requestKind, columns) {
+  const id = crypto.randomUUID();
+  const row = Object.assign({
+    ayonto_textid: id,
+    ayonto_key: "r|" + id,
+    ayonto_name: "r|" + id,
+    ayonto_kind: 141440006, // request
+    ayonto_schemaversion: 1,
+    ayonto_requestkind: requestKind,
+  }, columns);
+  await Xrm.WebApi.createRecord("ayonto_text", row);
+  const answer = await Xrm.WebApi.retrieveRecord(
+    "ayonto_text", id, "?$select=ayonto_requeststatus,ayonto_errorcode,ayonto_result");
+  Xrm.WebApi.deleteRecord("ayonto_text", id);
+  return {
+    status: answer.ayonto_requeststatus, // 141440002 done, 141440003 rejected
+    code: answer.ayonto_errorcode,
+    result: answer.ayonto_result ? JSON.parse(answer.ayonto_result) : null,
+  };
+}
+```
+
+The six columns in the helper are the same for every request (contract §6.3).
+Send nothing but them and the columns of the request kind: any other attribute
+is refused. Table and column are logical names in lower case.
+
+**Take a column in** (`settings.save`, 141440010):
+
+```js
+await ayontoRequest(141440010, {
+  ayonto_recordtable: "account",
+  ayonto_sourcefield: "description",
+  ayonto_data: JSON.stringify({ enabled: true }),
+});
+// { status: 141440002, code: null, result: { version: 1 } }
+```
+
+`ayonto_data` always carries the complete settings (contract §9.2). What is
+missing gets its default, so `{ enabled: true }` takes the column in with the
+defaults. To change one value later, read first and send everything back,
+`templates` included, with `ayonto_version` set to the `version` that was read;
+`VERSION_CONFLICT` then says that somebody else saved in between. Without the
+administration role the answer is `ADMIN_REQUIRED`; for a column with column
+security it is `COLUMN_NOT_SUPPORTED`.
+
+**Switch a column off** (read, change `enabled`, send everything back):
+
+```js
+const target = { ayonto_recordtable: "account", ayonto_sourcefield: "description" };
+const read = await ayontoRequest(141440001, target);
+const settings = read.result.settings;       // complete, but for the templates
+settings.templates = read.result.templates;
+settings.enabled = false;
+await ayontoRequest(141440010, Object.assign({
+  ayonto_version: read.result.version,
+  ayonto_data: JSON.stringify(settings),
+}, target));
+// { status: 141440002, code: null, result: { version: 2 } }
+```
+
+`ayonto_data` is never a partial update. `{ enabled: false }` alone would
+switch the column off as well, and put every other setting back to its
+default: templates, hosts for images and the texts of the notifications would
+be gone. Switching off deletes no row, and it works for a column that is no
+longer supported, too: the column security is asked about only when `enabled`
+is true.
+
+**Read the settings** (`settings.read`, 141440001):
+
+```js
+await ayontoRequest(141440001, {
+  ayonto_recordtable: "account",
+  ayonto_sourcefield: "description",
+});
+// { status: 141440002, code: null, result: { enabled: true, version: 1,
+//   mentions: {...}, images: {...}, templates: [], limits: {...},
+//   cleanup: { lastRunOn: null, due: true, overdue: false },
+//   admin: true, settings: {...} } }
+```
+
+For a column that was never taken in, the answer has the same fields: `enabled`
+is false, `version` is 0 and the settings are the defaults. `settings` and
+`overdue` come only with the administration role.
+
+**Clean up** (`cleanup.run`, 141440011):
+
+```js
+await ayontoRequest(141440011, {});
+// { status: 141440002, code: null, result: { state: "finished", deleted: 12, emptied: 1 } }
+```
+
+`running` means the run is not through: wait ten seconds and send again.
+`skipped` means no run was due because the last one began less than 60 minutes
+away, in either direction, or another call has just worked. `finished` means
+this call ended the run. A call that fails changed nothing.
+
+What else can come back:
+
+- A request the plug-in rejects comes back like any other: `status`
+  141440003 and the reason in `code`. The helper returns it, and no promise
+  is rejected.
+- Only an exception is a rejected promise: the guard of the table refused the
+  row, or the plug-in failed. Nothing was stored then, and the message
+  contains `AYONTO_TEXT|<CODE>|<detail>` (contract §6.12).
+- `status` without a value means the plug-in is not active: the row was stored
+  as it was sent, and nothing was done.
+- The helper deletes its request row. A row that is left behind is dead after
+  ten minutes and holds no content.
+
 ## Three things the packer will not tell you
 
 Each of these packs cleanly, imports cleanly, and leaves something out. They are
@@ -90,6 +397,14 @@ release build.
 A hand-written `RibbonDiff.xml` is a fourth: the packer answers it with a
 `NullReferenceException` that names only the entity it was processing.
 
+**The name of the plug-in's file is a fifth, and it looks like a defect of the
+tool.** For the assembly the solution project references, the packer looks under
+`src/PluginAssemblies` for a `*.dll.data.xml` with the same full name, and copies
+the assembly beside it *under the assembly's own file name*. `<FileName>` therefore
+ends in `Ayonto.Mention.Ingest.dll`. An export writes the name without the dots;
+with that one the packer reports that it cannot find the file. The source checker
+expects the name with dots.
+
 ## Conventions
 
 | Setting                      | Value           |
@@ -102,6 +417,10 @@ A hand-written `RibbonDiff.xml` is a fourth: the packer answers it with a
 | Table (current)               | `ayonto_mention`, **UserOwned**, from v1.1.0 |
 | Table (product)               | `ayonto_mentionevent`, **Organization-owned**, derived from the legacy export — **imported and accepted** by the real environment as part of `v1.1.0.2` managed |
 | Alternate key                 | `ayonto_mentionevent_ak_eventid` on `ayonto_EventId` — the uniqueness the ingest's idempotency rests on, **newer than that import and not yet import-proven** |
+| Table (tool, 2.0)             | `ayonto_text`, **UserOwned**, generated from its data contract — **not yet imported anywhere** |
+| Alternate key                 | `ayonto_text_ak_key` on `ayonto_Key` — the row key |
+| Security roles                | `Ayonto Text – Benutzer` and `Ayonto Text – Verwaltung`, privileges on `ayonto_text` only, `Basic` depth only |
+| Plug-in assembly (2.0)        | `Ayonto.Mention.Ingest`, version `1.0.0.0` in every release, signed, with one registered type and five synchronous steps on `ayonto_text` — **not yet imported anywhere** |
 | Ownership, as solution XML spells it | `<OwnershipTypeMask>OrgOwned</OwnershipTypeMask>` — the serialization of the `OrganizationOwned` model; v1.1.0.1 wrote the model's name instead and the real import rejected the table with `0x80044150` ([why](../docs/server-architecture.md#the-product-event-table)) |
 
 **The choice value prefix is taken from the publisher that already exists.**
@@ -203,6 +522,22 @@ rather than a flow per table, is in
   generated XML by hand, or the next regeneration silently undoes the fix.
   Solution-level packaging metadata — unique name, display name, version, root
   components — is a different thing and may be edited deliberately.
+
+  **`ayonto_Text` and the two roles are the second exception, for the same
+  reason and by the same means.** They have never existed in an environment, and
+  `tools/powerplatform/generate-text-entity.py` derives them from this
+  repository's own export and from Microsoft's published solution exports, named
+  in that script: the choice, date-and-time and role shapes are copied from
+  there. The table is user-owned like the export it is derived from, so nothing
+  about ownership had to be reasoned. What decides whether the derivation is
+  right is, again, the import.
+
+  **The registration of the plug-in is the third.** The assembly has never been
+  registered in an environment, so there is no export of it either.
+  `tools/powerplatform/generate-plugin-registration.py` writes it in the shape of
+  the published solution exports named there, with identifiers assigned once and
+  pinned in the script. They never change: Dataverse knows a step by its
+  identifier, and a new one would leave the old step registered beside it.
 - The control is contributed by the PCF project in [`../pcf`](../pcf) and is
   referenced from the solution project rather than copied here.
 - Keep this tree customer-neutral: no tenant or environment IDs, no connection
@@ -259,20 +594,33 @@ changed to avoid taking that test.
 
 ## What this solution does not carry
 
-No flows, no plug-in assemblies, no SDK message processing steps, no connection
-references, no environment variables, no security roles. The import asks for no
-connection, because nothing in it needs one.
+No flows, no connection references, no environment variables. The import asks for
+no connection, because nothing in it needs one.
 
-**The missing plug-in assembly is a packaging gate rather than missing code.** The
-server-side ingest is implemented and unit-tested in [`../server`](../server/README.md),
-and this solution is where its assembly belongs. It is not here because
-SolutionPackager will not pack an assembly without the registration configuration
-that names it, and that configuration is an export artifact from an environment where
-the assembly has been registered. The exact error, and the ordered list of what
-unblocks it, are in [`../server/README.md`](../server/README.md). Hand-writing that
-XML is the other way through, and it is the one the rule above refuses.
+It carries two security roles, and they are about `ayonto_text` only. No role for
+`ayonto_mention` or `ayonto_mentionevent` ships, and what is said above about the
+privileges on those tables is unchanged.
 
-So: this package installs the table the ingest writes to, and carries nothing that
+It carries one plug-in assembly, `Ayonto.Mention.Ingest`, and registers one type of
+it, the plug-in that guards and serves `ayonto_text`, with five steps on that
+table. The step on Restore is held back (contract §6.2). No step on any other table
+ships.
+
+No bulk-delete job comes with the solution. Such a job can be put into a
+solution, but what an uninstall does with it is not documented, and an imported
+job runs at once (contract §13, F10; checklist 6.3). Rows past their expiry are
+dead, not deleted; the plug-in removes them
+when a control sends `cleanup.run`, and an administrator may run a job of their
+own on "`ayonto_expireson` is in the past" in addition (contract §8).
+
+**The server-side ingest is in the assembly and not registered.** It is implemented
+and unit-tested in [`../server`](../server/README.md), and its type shares the
+assembly with the plug-in of the tool table, so its code is in the package. No type
+and no step of it is registered, and an unregistered type is run by nobody. The
+package checker refuses a package that registers it
+(`PLUGIN_ASSEMBLY_REQUIRED`).
+
+So: this package installs the table the ingest writes to, and runs nothing that
 writes to it. The dispatcher and every delivery channel in
 [`../docs/server-architecture.md`](../docs/server-architecture.md) remain designed
 and unbuilt.

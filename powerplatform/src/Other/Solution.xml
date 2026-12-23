@@ -8,7 +8,7 @@
       <LocalizedName description="Ayonto Mention" languagecode="1033" />
     </LocalizedNames>
     <Descriptions />
-    <Version>1.1.0.3</Version>
+    <Version>2.0.0.0</Version>
     <!-- Solution Package Type: Unmanaged(0)/Managed(1)/Both(2)-->
     <Managed>2</Managed>
     <Publisher>
@@ -94,6 +94,22 @@
            schema-cased name. Both spellings have to refer to the same table. -->
       <RootComponent type="1" schemaName="ayonto_mention" behavior="0" />
       <RootComponent type="1" schemaName="ayonto_mentionevent" behavior="0" />
+      <RootComponent type="1" schemaName="ayonto_text" behavior="0" />
+      <!-- type 20 = security role, named by its identifier. The two roles of the
+           ayonto_text table; their files are under src/Roles and are written by
+           tools/powerplatform/generate-text-entity.py from the data contract. -->
+      <RootComponent type="20" id="{bb22315f-fe5a-4ee5-90f6-d91aeea0f538}" behavior="0" />
+      <RootComponent type="20" id="{64eda698-44d8-4824-a3c6-385537511d81}" behavior="0" />
+      <!-- type 91 = plug-in assembly, type 92 = step. The registration of the plug-in that
+           guards ayonto_text; its files are under src/PluginAssemblies and
+           src/SdkMessageProcessingSteps. They and these lines are written by
+           tools/powerplatform/generate-plugin-registration.py from the data contract. -->
+      <RootComponent type="91" id="{ffb3d092-8b71-45b7-bbbe-08bccad518ab}" schemaName="Ayonto.Mention.Ingest, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0e66244ba4f12435" behavior="0" />
+      <RootComponent type="92" id="{9e2b7640-ef20-4766-acd7-81db37b2810d}" behavior="0" />
+      <RootComponent type="92" id="{33747dac-bd2b-4574-98e6-21fdfd1efb2b}" behavior="0" />
+      <RootComponent type="92" id="{132463dd-d132-4f69-a7b3-c79989487a51}" behavior="0" />
+      <RootComponent type="92" id="{2e9d5e22-54a8-4b48-bf4f-5971c4252768}" behavior="0" />
+      <RootComponent type="92" id="{c8da6d70-de22-4a52-84cc-84c95f0c97f3}" behavior="0" />
     </RootComponents>
     <MissingDependencies />
   </SolutionManifest>

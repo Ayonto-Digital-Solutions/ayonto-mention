@@ -1,0 +1,74 @@
+/**
+ * The words the field shows, as one bag the caller fills from its resources.
+ * The defaults are English and are what a test or a host without resources
+ * gets.
+ */
+import type { EditorMode, ToldPlainReason } from "./content";
+import { DEFAULT_PREVIEW_STRINGS } from "./fieldState";
+import type { EditorNotice, PreviewStrings } from "./fieldState";
+import type { FieldNotice } from "./fieldView";
+
+export interface MarkdownFieldStrings {
+    readonly placeholder: string;
+    /** Stands in for a value the user may not read. */
+    readonly maskedValue: string;
+    /** The accessible name of the mode switcher. */
+    readonly modes: string;
+    readonly modeNames: Readonly<Record<EditorMode, string>>;
+    /** Says why the field is edited without formatting, by reason. */
+    readonly plainNotices: Readonly<Record<ToldPlainReason, string>>;
+    /** Says that a change just made cost the field its formatting, and how to get it back, by reason. */
+    readonly droppedNotices: Readonly<Record<ToldPlainReason, string>>;
+    /** Says that the field is close to the length limit. */
+    readonly nearLimit: string;
+    readonly charactersLeft: (remaining: number) => string;
+    /** Says what there is to say about the field as a whole. */
+    readonly fieldNotices: Readonly<Record<FieldNotice, string>>;
+    /** Says what the editor did instead of what was asked. */
+    readonly notices: Readonly<Record<EditorNotice, string>>;
+    /** Describes the keys that do what a click does. */
+    readonly keyboardHint: string;
+    readonly preview: PreviewStrings;
+}
+
+const DROPPED = "The formatting could not be kept. The text is edited as plain text; undo brings the formatting back.";
+
+export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
+    placeholder: "Enter text",
+    maskedValue: "* * * * *",
+    modes: "View",
+    modeNames: { edit: "Edit", source: "Source", read: "Read" },
+    plainNotices: {
+        "too-long": "This text is longer than the editor formats. It is edited as plain text.",
+        unreadable: "This text is nested too deeply to be formatted. It is edited as plain text.",
+        limit: "This text could not be prepared for formatting. It is edited as plain text.",
+        error: "This text could not be read. It is edited as plain text.",
+    },
+    droppedNotices: {
+        "too-long":
+            "The text has become too long for its formatting. It is edited as plain text; undo brings the formatting back.",
+        unreadable: DROPPED,
+        limit: DROPPED,
+        error: DROPPED,
+    },
+    nearLimit: "This text is close to the length up to which it is formatted.",
+    charactersLeft: (remaining) => `${remaining.toString()} characters left`,
+    fieldNotices: {
+        offline: "No connection. You can keep editing the text.",
+        incomplete: "This field is not set up completely. The text is saved as usual, without formatting.",
+        unavailable: "Formatting is not available at the moment. The text is saved as usual.",
+        "other-version":
+            "A newer version has been saved in the meantime. The field shows its formatting; the formatting applied here was not kept.",
+        "outside-partly": "The text was changed outside this field. Some of its formatting was lost.",
+        "outside-replaced": "The text was changed outside this field. Its formatting could not be kept.",
+        "not-stored": "The formatting is not saved yet. The text is not affected.",
+    },
+    notices: {
+        "paste-too-large": "The copied content is too large or too complex to keep its formatting. It was pasted as plain text.",
+        "paste-over-limit": "With its formatting the text would be too long. It was pasted as plain text.",
+        "paste-failed": "The copied content could not be converted. Only its plain text was pasted, if it has any.",
+        "column-full": "This field has no room for more text.",
+    },
+    keyboardHint: "Ctrl+Enter opens the link at the caret or ticks the task on its line.",
+    preview: DEFAULT_PREVIEW_STRINGS,
+};

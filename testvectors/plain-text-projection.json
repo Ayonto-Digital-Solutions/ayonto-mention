@@ -1,0 +1,1206 @@
+{
+  "cases": [
+    {
+      "name": "heading-1-capitals",
+      "rule": "heading",
+      "markdown": "# Angebot für Kunde",
+      "plainText": "ANGEBOT FÜR KUNDE",
+      "segments": [
+        ["mark", 0, 0, 0, 2],
+        ["text", 0, 17, 2, 19]
+      ]
+    },
+    {
+      "name": "heading-2-plain",
+      "rule": "heading",
+      "markdown": "## Leistungen",
+      "plainText": "Leistungen"
+    },
+    {
+      "name": "heading-3-sign",
+      "rule": "heading",
+      "markdown": "### Zahlung",
+      "plainText": "▸ Zahlung",
+      "segments": [
+        ["mark", 0, 2, 0, 4],
+        ["text", 2, 9, 4, 11]
+      ]
+    },
+    {
+      "name": "heading-6-sign",
+      "rule": "heading",
+      "markdown": "###### Ganz tief",
+      "plainText": "▸ Ganz tief"
+    },
+    {
+      "name": "heading-closing-marks",
+      "rule": "heading",
+      "markdown": "## Titel ##",
+      "plainText": "Titel"
+    },
+    {
+      "name": "heading-1-eszett",
+      "rule": "heading",
+      "markdown": "# Straße und Maß",
+      "plainText": "STRASSE UND MASS"
+    },
+    {
+      "name": "heading-1-code-and-address-keep-case",
+      "rule": "heading",
+      "markdown": "# Aufruf von `npm test` auf https://example.com/Pfad",
+      "plainText": "AUFRUF VON npm test AUF https://example.com/Pfad"
+    },
+    {
+      "name": "heading-1-with-emphasis",
+      "rule": "heading",
+      "markdown": "# Sehr **wichtig**",
+      "plainText": "SEHR WICHTIG"
+    },
+    {
+      "name": "heading-1-capital-of-a-character-reference",
+      "rule": "heading",
+      "markdown": "# caf&#233;",
+      "plainText": "CAFÉ",
+      "segments": [
+        ["mark", 0, 0, 0, 2],
+        ["text", 0, 3, 2, 5],
+        ["mark", 3, 4, 5, 11]
+      ]
+    },
+    {
+      "name": "heading-1-eszett-of-a-character-reference",
+      "rule": "heading",
+      "markdown": "# stra&#223;e",
+      "plainText": "STRASSE",
+      "segments": [
+        ["mark", 0, 0, 0, 2],
+        ["text", 0, 4, 2, 6],
+        ["mark", 4, 6, 6, 12],
+        ["text", 6, 7, 12, 13]
+      ]
+    },
+    {
+      "name": "heading-setext-1",
+      "rule": "heading",
+      "markdown": "Titel\n=====",
+      "plainText": "TITEL"
+    },
+    {
+      "name": "heading-setext-2",
+      "rule": "heading",
+      "markdown": "Titel\n-----",
+      "plainText": "Titel"
+    },
+    {
+      "name": "heading-own-paragraph",
+      "rule": "heading",
+      "markdown": "Davor\n\n# Titel\n\nDanach",
+      "plainText": "Davor\n\nTITEL\n\nDanach"
+    },
+    {
+      "name": "bold",
+      "rule": "emphasis",
+      "markdown": "Das ist **fett**.",
+      "plainText": "Das ist fett.",
+      "segments": [
+        ["text", 0, 8, 0, 8],
+        ["mark", 8, 8, 8, 10],
+        ["text", 8, 12, 10, 14],
+        ["mark", 12, 12, 14, 16],
+        ["text", 12, 13, 16, 17]
+      ]
+    },
+    {
+      "name": "bold-underscores",
+      "rule": "emphasis",
+      "markdown": "Das ist __fett__.",
+      "plainText": "Das ist fett."
+    },
+    {
+      "name": "italic",
+      "rule": "emphasis",
+      "markdown": "Das ist *kursiv* und _auch_.",
+      "plainText": "Das ist kursiv und auch."
+    },
+    {
+      "name": "bold-italic",
+      "rule": "emphasis",
+      "markdown": "***beides***",
+      "plainText": "beides"
+    },
+    {
+      "name": "strikethrough",
+      "rule": "emphasis",
+      "markdown": "Das ist ~~gestrichen~~.",
+      "plainText": "Das ist gestrichen."
+    },
+    {
+      "name": "highlight",
+      "rule": "emphasis",
+      "markdown": "Das ist ==markiert==.",
+      "plainText": "Das ist markiert."
+    },
+    {
+      "name": "nested",
+      "rule": "emphasis",
+      "markdown": "**fett und *kursiv* und ~~weg~~**",
+      "plainText": "fett und kursiv und weg"
+    },
+    {
+      "name": "intraword-underscore-is-text",
+      "rule": "emphasis",
+      "markdown": "snake_case_name",
+      "plainText": "snake_case_name"
+    },
+    {
+      "name": "unmatched-marks-are-text",
+      "rule": "emphasis",
+      "markdown": "2 * 3 = 6 und a == b",
+      "plainText": "2 * 3 = 6 und a == b"
+    },
+    {
+      "name": "bullets",
+      "rule": "list",
+      "markdown": "- eins\n- zwei\n- drei",
+      "plainText": "• eins\n• zwei\n• drei",
+      "segments": [
+        ["mark", 0, 1, 0, 1],
+        ["text", 1, 7, 1, 7],
+        ["mark", 7, 8, 7, 8],
+        ["text", 8, 14, 8, 14],
+        ["mark", 14, 15, 14, 15],
+        ["text", 15, 20, 15, 20]
+      ]
+    },
+    {
+      "name": "bullets-star-and-plus",
+      "rule": "list",
+      "markdown": "* eins\n* zwei\n\n+ drei",
+      "plainText": "• eins\n• zwei\n\n• drei"
+    },
+    {
+      "name": "bullets-nested",
+      "rule": "list",
+      "markdown": "- eins\n  - innen\n    - tiefer\n- zwei",
+      "plainText": "• eins\n  ◦ innen\n    ◦ tiefer\n• zwei"
+    },
+    {
+      "name": "numbered",
+      "rule": "list",
+      "markdown": "1. eins\n2. zwei\n3. drei",
+      "plainText": "1. eins\n2. zwei\n3. drei"
+    },
+    {
+      "name": "numbered-counts-on",
+      "rule": "list",
+      "markdown": "1. eins\n1. zwei\n1. drei",
+      "plainText": "1. eins\n2. zwei\n3. drei"
+    },
+    {
+      "name": "numbered-start",
+      "rule": "list",
+      "markdown": "7. sieben\n8. acht",
+      "plainText": "7. sieben\n8. acht"
+    },
+    {
+      "name": "numbered-parenthesis",
+      "rule": "list",
+      "markdown": "1) eins\n2) zwei",
+      "plainText": "1. eins\n2. zwei"
+    },
+    {
+      "name": "numbered-nested-bullets",
+      "rule": "list",
+      "markdown": "1. eins\n   - innen\n2. zwei",
+      "plainText": "1. eins\n   ◦ innen\n2. zwei"
+    },
+    {
+      "name": "tasks",
+      "rule": "list",
+      "markdown": "- [ ] offen\n- [x] fertig\n- [X] auch fertig",
+      "plainText": "☐ offen\n☑ fertig\n☑ auch fertig",
+      "segments": [
+        ["mark", 0, 1, 0, 5],
+        ["text", 1, 8, 5, 12],
+        ["mark", 8, 9, 12, 17],
+        ["text", 9, 17, 17, 25],
+        ["mark", 17, 18, 25, 30],
+        ["text", 18, 30, 30, 42]
+      ]
+    },
+    {
+      "name": "tasks-numbered",
+      "rule": "list",
+      "markdown": "1. [ ] offen\n2. [x] fertig",
+      "plainText": "1. ☐ offen\n2. ☑ fertig"
+    },
+    {
+      "name": "item-with-two-paragraphs",
+      "rule": "list",
+      "markdown": "- eins\n\n  weiter\n- zwei",
+      "plainText": "• eins\n\n  weiter\n• zwei"
+    },
+    {
+      "name": "quote",
+      "rule": "quote",
+      "markdown": "> Erste Zeile\n> Zweite Zeile",
+      "plainText": "│ Erste Zeile\n│ Zweite Zeile",
+      "segments": [
+        ["mark", 0, 1, 0, 1],
+        ["text", 1, 14, 1, 14],
+        ["mark", 14, 15, 14, 15],
+        ["text", 15, 28, 15, 28]
+      ]
+    },
+    {
+      "name": "quote-nested",
+      "rule": "quote",
+      "markdown": "> außen\n> > innen",
+      "plainText": "│ außen\n│ │ innen"
+    },
+    {
+      "name": "quote-lazy-line",
+      "rule": "quote",
+      "markdown": "> Erste Zeile\nZweite Zeile",
+      "plainText": "│ Erste Zeile\nZweite Zeile"
+    },
+    {
+      "name": "quote-with-list",
+      "rule": "quote",
+      "markdown": "> - eins\n> - zwei",
+      "plainText": "│ • eins\n│ • zwei"
+    },
+    {
+      "name": "quote-empty-line",
+      "rule": "quote",
+      "markdown": "> eins\n>\n> zwei",
+      "plainText": "│ eins\n│\n│ zwei"
+    },
+    {
+      "name": "hint-note",
+      "rule": "hint",
+      "markdown": "> [!NOTE]\n> Bitte beachten.",
+      "plainText": "Hinweis: Bitte beachten.",
+      "segments": [
+        ["mark", 0, 8, 0, 9],
+        ["mark", 8, 9, 9, 12],
+        ["text", 9, 24, 12, 27]
+      ]
+    },
+    {
+      "name": "hint-tip",
+      "rule": "hint",
+      "markdown": "> [!TIP]\n> Ein Tipp.",
+      "plainText": "Tipp: Ein Tipp."
+    },
+    {
+      "name": "hint-important",
+      "rule": "hint",
+      "markdown": "> [!IMPORTANT]\n> Das zählt.",
+      "plainText": "Wichtig: Das zählt."
+    },
+    {
+      "name": "hint-warning",
+      "rule": "hint",
+      "markdown": "> [!WARNING]\n> Vorsicht.",
+      "plainText": "Warnung: Vorsicht."
+    },
+    {
+      "name": "hint-caution",
+      "rule": "hint",
+      "markdown": "> [!CAUTION]\n> Gefahr.",
+      "plainText": "Achtung: Gefahr."
+    },
+    {
+      "name": "hint-unknown-kind",
+      "rule": "hint",
+      "markdown": "> [!INFO]\n> Allgemein.",
+      "plainText": "Hinweis: Allgemein."
+    },
+    {
+      "name": "hint-lower-case",
+      "rule": "hint",
+      "markdown": "> [!note]\n> klein geschrieben",
+      "plainText": "Hinweis: klein geschrieben"
+    },
+    {
+      "name": "hint-text-on-marker-line",
+      "rule": "hint",
+      "markdown": "> [!NOTE] Gleich dahinter.",
+      "plainText": "Hinweis: Gleich dahinter."
+    },
+    {
+      "name": "hint-further-lines",
+      "rule": "hint",
+      "markdown": "> [!WARNING]\n> Erste Zeile\n> Zweite Zeile",
+      "plainText": "Warnung: Erste Zeile\n│ Zweite Zeile"
+    },
+    {
+      "name": "hint-alone",
+      "rule": "hint",
+      "markdown": "> [!NOTE]",
+      "plainText": "Hinweis:"
+    },
+    {
+      "name": "code-inline",
+      "rule": "code",
+      "markdown": "Aufruf mit `npm test` starten.",
+      "plainText": "Aufruf mit npm test starten.",
+      "segments": [
+        ["text", 0, 11, 0, 11],
+        ["mark", 11, 11, 11, 12],
+        ["text", 11, 19, 12, 20],
+        ["mark", 19, 19, 20, 21],
+        ["text", 19, 28, 21, 30]
+      ]
+    },
+    {
+      "name": "code-inline-keeps-markup",
+      "rule": "code",
+      "markdown": "`**nicht fett** <b>`",
+      "plainText": "**nicht fett** ‹b›"
+    },
+    {
+      "name": "code-fenced",
+      "rule": "code",
+      "markdown": "```\nconst a = 1;\nconst b = 2;\n```",
+      "plainText": "    const a = 1;\n    const b = 2;",
+      "segments": [
+        ["mark", 0, 0, 0, 4],
+        ["mark", 0, 4, 4, 4],
+        ["text", 4, 17, 4, 17],
+        ["mark", 17, 21, 17, 17],
+        ["text", 21, 33, 17, 29],
+        ["mark", 33, 33, 29, 33]
+      ]
+    },
+    {
+      "name": "code-fenced-language",
+      "rule": "code",
+      "markdown": "```ts\nlet x: number;\n```",
+      "plainText": "    let x: number;"
+    },
+    {
+      "name": "code-fenced-tildes",
+      "rule": "code",
+      "markdown": "~~~\nx\n~~~",
+      "plainText": "    x"
+    },
+    {
+      "name": "code-fenced-blank-line",
+      "rule": "code",
+      "markdown": "```\na\n\nb\n```",
+      "plainText": "    a\n\n    b"
+    },
+    {
+      "name": "code-fenced-unclosed",
+      "rule": "code",
+      "markdown": "```\noffen",
+      "plainText": "    offen"
+    },
+    {
+      "name": "code-fenced-empty",
+      "rule": "code",
+      "markdown": "```\n```",
+      "plainText": ""
+    },
+    {
+      "name": "code-fenced-between-text",
+      "rule": "code",
+      "markdown": "Davor\n\n```\nx < y\n```\n\nDanach",
+      "plainText": "Davor\n\n    x ‹ y\n\nDanach"
+    },
+    {
+      "name": "code-indented",
+      "rule": "code",
+      "markdown": "Text\n\n    eingerückt\n    zweite Zeile",
+      "plainText": "Text\n\n    eingerückt\n    zweite Zeile"
+    },
+    {
+      "name": "code-in-quote",
+      "rule": "code",
+      "markdown": "> ```\n> x\n> ```",
+      "plainText": "│     x"
+    },
+    {
+      "name": "code-in-list",
+      "rule": "code",
+      "markdown": "- so:\n  ```\n  x\n  ```",
+      "plainText": "• so:\n      x"
+    },
+    {
+      "name": "table",
+      "rule": "table",
+      "markdown": "| Name | Wert |\n|------|------|\n| a | 1 |\n| b | 2 |",
+      "plainText": "Name\tWert\na\t1\nb\t2",
+      "segments": [
+        ["mark", 0, 0, 0, 2],
+        ["text", 0, 4, 2, 6],
+        ["mark", 4, 5, 6, 9],
+        ["text", 5, 9, 9, 13],
+        ["mark", 9, 9, 13, 15],
+        ["mark", 9, 9, 15, 31],
+        ["text", 9, 10, 31, 32],
+        ["mark", 10, 10, 32, 34],
+        ["text", 10, 11, 34, 35],
+        ["mark", 11, 12, 35, 38],
+        ["text", 12, 13, 38, 39],
+        ["mark", 13, 13, 39, 41],
+        ["text", 13, 14, 41, 42],
+        ["mark", 14, 14, 42, 44],
+        ["text", 14, 15, 44, 45],
+        ["mark", 15, 16, 45, 48],
+        ["text", 16, 17, 48, 49],
+        ["mark", 17, 17, 49, 51]
+      ]
+    },
+    {
+      "name": "table-without-outer-pipes",
+      "rule": "table",
+      "markdown": "Name | Wert\n--- | ---\na | 1",
+      "plainText": "Name\tWert\na\t1"
+    },
+    {
+      "name": "table-alignment-row",
+      "rule": "table",
+      "markdown": "| l | m | r |\n|:--|:-:|--:|\n| 1 | 2 | 3 |",
+      "plainText": "l\tm\tr\n1\t2\t3"
+    },
+    {
+      "name": "table-empty-cells",
+      "rule": "table",
+      "markdown": "| a | b | c |\n|---|---|---|\n|   | 2 |   |",
+      "plainText": "a\tb\tc\n\t2\t"
+    },
+    {
+      "name": "table-formatted-cells",
+      "rule": "table",
+      "markdown": "| **a** | `b` |\n|---|---|\n| [x](https://example.com) | \\| |",
+      "plainText": "a\tb\nx (https://example.com)\t|"
+    },
+    {
+      "name": "link",
+      "rule": "link",
+      "markdown": "Siehe [Handbuch](https://example.com/doku).",
+      "plainText": "Siehe Handbuch (https://example.com/doku).",
+      "segments": [
+        ["text", 0, 6, 0, 6],
+        ["mark", 6, 6, 6, 7],
+        ["text", 6, 14, 7, 15],
+        ["mark", 14, 16, 15, 17],
+        ["text", 16, 40, 17, 41],
+        ["mark", 40, 41, 41, 42],
+        ["text", 41, 42, 42, 43]
+      ]
+    },
+    {
+      "name": "link-with-title",
+      "rule": "link",
+      "markdown": "[Handbuch](https://example.com \"Titel\")",
+      "plainText": "Handbuch (https://example.com)"
+    },
+    {
+      "name": "link-angle-destination",
+      "rule": "link",
+      "markdown": "[Handbuch](<https://example.com/a b>)",
+      "plainText": "Handbuch (https://example.com/a b)"
+    },
+    {
+      "name": "link-text-is-address",
+      "rule": "link",
+      "markdown": "[https://example.com](https://example.com)",
+      "plainText": "https://example.com"
+    },
+    {
+      "name": "link-empty-text",
+      "rule": "link",
+      "markdown": "[](https://example.com)",
+      "plainText": "https://example.com"
+    },
+    {
+      "name": "link-formatted-text",
+      "rule": "link",
+      "markdown": "[**fettes** Handbuch](https://example.com)",
+      "plainText": "fettes Handbuch (https://example.com)"
+    },
+    {
+      "name": "link-reference",
+      "rule": "link",
+      "markdown": "Siehe [Handbuch][doku].\n\n[doku]: https://example.com/doku",
+      "plainText": "Siehe Handbuch (https://example.com/doku).\n\n[doku]: https://example.com/doku"
+    },
+    {
+      "name": "link-reference-collapsed",
+      "rule": "link",
+      "markdown": "Siehe [Handbuch][].\n\n[handbuch]: https://example.com",
+      "plainText": "Siehe Handbuch (https://example.com).\n\n[handbuch]: https://example.com"
+    },
+    {
+      "name": "link-reference-shortcut",
+      "rule": "link",
+      "markdown": "Siehe [Handbuch].\n\n[Handbuch]: <https://example.com> 'Titel'",
+      "plainText": "Siehe Handbuch (https://example.com).\n\n[Handbuch]: ‹https://example.com› 'Titel'"
+    },
+    {
+      "name": "link-reference-undefined",
+      "rule": "link",
+      "markdown": "Siehe [Handbuch][fehlt] und [nichts].",
+      "plainText": "Siehe [Handbuch][fehlt] und [nichts]."
+    },
+    {
+      "name": "autolink",
+      "rule": "link",
+      "markdown": "Siehe <https://example.com> oder <post@example.com>.",
+      "plainText": "Siehe https://example.com oder post@example.com."
+    },
+    {
+      "name": "autolink-bare",
+      "rule": "link",
+      "markdown": "Siehe https://example.com/a_b und www.example.com.",
+      "plainText": "Siehe https://example.com/a_b und www.example.com."
+    },
+    {
+      "name": "image",
+      "rule": "image",
+      "markdown": "![Logo der Firma](logo.png)",
+      "plainText": "[Bild: Logo der Firma]",
+      "segments": [
+        ["mark", 0, 7, 0, 2],
+        ["text", 7, 21, 2, 16],
+        ["mark", 21, 22, 16, 27]
+      ]
+    },
+    {
+      "name": "image-without-alt",
+      "rule": "image",
+      "markdown": "![](logo.png)",
+      "plainText": "[Bild]"
+    },
+    {
+      "name": "image-formatted-alt",
+      "rule": "image",
+      "markdown": "![Das *neue* Logo](logo.png \"Titel\")",
+      "plainText": "[Bild: Das neue Logo]"
+    },
+    {
+      "name": "image-in-text",
+      "rule": "image",
+      "markdown": "Vorher ![Skizze](a.png) nachher",
+      "plainText": "Vorher [Bild: Skizze] nachher"
+    },
+    {
+      "name": "image-in-link",
+      "rule": "image",
+      "markdown": "[![Logo](logo.png)](https://example.com)",
+      "plainText": "[Bild: Logo] (https://example.com)"
+    },
+    {
+      "name": "footnote",
+      "rule": "footnote",
+      "markdown": "Ein Satz[^1].\n\n[^1]: Die Anmerkung.",
+      "plainText": "Ein Satz[1].\n\n[1] Die Anmerkung.",
+      "segments": [
+        ["text", 0, 8, 0, 8],
+        ["mark", 8, 11, 8, 12],
+        ["text", 11, 14, 12, 15],
+        ["mark", 14, 18, 15, 21],
+        ["text", 18, 32, 21, 35]
+      ]
+    },
+    {
+      "name": "footnotes-numbered-by-first-reference",
+      "rule": "footnote",
+      "markdown": "Erst[^b], dann[^a].\n\n[^a]: Note A\n[^b]: Note B",
+      "plainText": "Erst[1], dann[2].\n\n[1] Note B\n[2] Note A"
+    },
+    {
+      "name": "footnote-referred-twice",
+      "rule": "footnote",
+      "markdown": "Hier[^n] und dort[^n].\n\n[^n]: Einmal.",
+      "plainText": "Hier[1] und dort[1].\n\n[1] Einmal."
+    },
+    {
+      "name": "footnote-definition-in-the-middle",
+      "rule": "footnote",
+      "markdown": "Oben[^1].\n\n[^1]: Die Anmerkung.\n\nUnten.",
+      "plainText": "Oben[1].\n\n\nUnten.\n[1] Die Anmerkung."
+    },
+    {
+      "name": "footnote-formatted",
+      "rule": "footnote",
+      "markdown": "Satz[^1].\n\n[^1]: Mit **fett** und [Link](https://example.com).",
+      "plainText": "Satz[1].\n\n[1] Mit fett und Link (https://example.com)."
+    },
+    {
+      "name": "footnote-unreferenced",
+      "rule": "footnote",
+      "markdown": "Kein Verweis.\n\n[^x]: Trotzdem da.",
+      "plainText": "Kein Verweis.\n\n[1] Trotzdem da."
+    },
+    {
+      "name": "footnote-undefined-reference",
+      "rule": "footnote",
+      "markdown": "Ohne Note[^fehlt].",
+      "plainText": "Ohne Note[^fehlt]."
+    },
+    {
+      "name": "footnote-text-ends-with-line-break",
+      "rule": "footnote",
+      "markdown": "Satz[^1].\n\n[^1]: Note\n",
+      "plainText": "Satz[1].\n\n[1] Note"
+    },
+    {
+      "name": "angle-brackets-in-text",
+      "rule": "angle",
+      "markdown": "a < b und c > d",
+      "plainText": "a ‹ b und c › d"
+    },
+    {
+      "name": "angle-brackets-html",
+      "rule": "angle",
+      "markdown": "<div>Text</div> und <br>",
+      "plainText": "‹div›Text‹/div› und ‹br›"
+    },
+    {
+      "name": "angle-brackets-in-code",
+      "rule": "angle",
+      "markdown": "`a<b>` und\n\n```\n<script>\n```",
+      "plainText": "a‹b› und\n\n    ‹script›"
+    },
+    {
+      "name": "angle-brackets-entities",
+      "rule": "angle",
+      "markdown": "&lt;tag&gt;",
+      "plainText": "‹tag›"
+    },
+    {
+      "name": "paragraphs",
+      "rule": "text",
+      "markdown": "Erster Absatz.\n\nZweiter Absatz.",
+      "plainText": "Erster Absatz.\n\nZweiter Absatz."
+    },
+    {
+      "name": "soft-line-break",
+      "rule": "text",
+      "markdown": "Erste Zeile\nzweite Zeile",
+      "plainText": "Erste Zeile\nzweite Zeile"
+    },
+    {
+      "name": "hard-line-break-blanks",
+      "rule": "text",
+      "markdown": "Erste Zeile  \nzweite Zeile",
+      "plainText": "Erste Zeile  \nzweite Zeile"
+    },
+    {
+      "name": "hard-line-break-backslash",
+      "rule": "text",
+      "markdown": "Erste Zeile\\\nzweite Zeile",
+      "plainText": "Erste Zeile\nzweite Zeile"
+    },
+    {
+      "name": "blank-lines-kept",
+      "rule": "text",
+      "markdown": "a\n\n\n\nb",
+      "plainText": "a\n\n\n\nb"
+    },
+    {
+      "name": "escapes",
+      "rule": "text",
+      "markdown": "\\*kein Stern\\* und \\# keine Raute \\\\",
+      "plainText": "*kein Stern* und # keine Raute \\"
+    },
+    {
+      "name": "entities",
+      "rule": "text",
+      "markdown": "AT&amp;T, &quot;Zitat&quot;, &#8364; und &#x20AC;, &nbsp;, &copy;",
+      "plainText": "AT&T, \"Zitat\", € und €, \u00a0, ＆copy;"
+    },
+    {
+      "name": "entity-names-every-object-has",
+      "rule": "text",
+      "markdown": "A &constructor; &toString; &__proto__; &hasOwnProperty; B",
+      "plainText": "A ＆constructor; ＆toString; ＆__proto__; ＆hasOwnProperty; B"
+    },
+    {
+      "name": "rule",
+      "rule": "text",
+      "markdown": "Davor\n\n---\n\nDanach",
+      "plainText": "Davor\n\n───\n\nDanach"
+    },
+    {
+      "name": "rule-stars",
+      "rule": "text",
+      "markdown": "***",
+      "plainText": "───"
+    },
+    {
+      "name": "html-comment-stays",
+      "rule": "text",
+      "markdown": "<!-- Notiz -->",
+      "plainText": "‹!-- Notiz --›"
+    },
+    {
+      "name": "link-definition-stays",
+      "rule": "text",
+      "markdown": "[doku]: https://example.com",
+      "plainText": "[doku]: https://example.com"
+    },
+    {
+      "name": "empty",
+      "rule": "text",
+      "markdown": "",
+      "plainText": ""
+    },
+    {
+      "name": "only-line-breaks",
+      "rule": "text",
+      "markdown": "\n\n",
+      "plainText": "\n\n"
+    },
+    {
+      "name": "mention-is-text",
+      "rule": "text",
+      "markdown": "Bitte @Erika Mustermann fragen.",
+      "plainText": "Bitte @Erika Mustermann fragen."
+    },
+    {
+      "name": "emoji",
+      "rule": "text",
+      "markdown": "Fertig 😀 **gut**",
+      "plainText": "Fertig 😀 gut"
+    },
+    {
+      "name": "document",
+      "rule": "document",
+      "markdown": "# Angebot\n\nGuten Tag,\n\nanbei das **Angebot** für:\n\n- Beratung\n- Umsetzung\n\n> [!NOTE]\n> Gültig bis Monatsende.\n\n| Posten | Preis |\n|---|---|\n| Beratung | 100 |\n\nDetails im [Portal](https://example.com)[^1].\n\n[^1]: Zugang auf Anfrage.\n",
+      "plainText": "ANGEBOT\n\nGuten Tag,\n\nanbei das Angebot für:\n\n• Beratung\n• Umsetzung\n\nHinweis: Gültig bis Monatsende.\n\nPosten\tPreis\nBeratung\t100\n\nDetails im Portal (https://example.com)[1].\n\n[1] Zugang auf Anfrage."
+    },
+    {
+      "name": "task-in-second-paragraph",
+      "rule": "list",
+      "markdown": "- Einkauf\n\n  [x] Milch",
+      "plainText": "• Einkauf\n\n  ☑ Milch"
+    },
+    {
+      "name": "task-under-heading-in-item",
+      "rule": "list",
+      "markdown": "- # Titel\n  [ ] Punkt",
+      "plainText": "• TITEL\n  ☐ Punkt"
+    },
+    {
+      "name": "task-ordered-second-paragraph",
+      "rule": "list",
+      "markdown": "1. [x] a\n\n   [ ] b",
+      "plainText": "1. ☑ a\n\n   ☐ b"
+    },
+    {
+      "name": "task-box-on-the-line-below-the-marker",
+      "rule": "list",
+      "markdown": "-\n  [ ] a",
+      "plainText": "•\n  ☐ a"
+    },
+    {
+      "name": "entity-carriage-return-stays",
+      "rule": "text",
+      "markdown": "a&#13;b&#xD;c",
+      "plainText": "a＆#13;b＆#xD;c"
+    },
+    {
+      "name": "entity-line-feed-stays",
+      "rule": "text",
+      "markdown": "a&#10;b&#xA;c",
+      "plainText": "a＆#10;b＆#xA;c"
+    },
+    {
+      "name": "entity-control-characters-stay",
+      "rule": "text",
+      "markdown": "a&#1;b&#11;c&#xFFFE;d&#xFFFF;e",
+      "plainText": "a＆#1;b＆#11;c＆#xFFFE;d＆#xFFFF;e"
+    },
+    {
+      "name": "entity-zero-surrogate-beyond-unicode",
+      "rule": "text",
+      "markdown": "&#0; &#xD800; &#1114112;",
+      "plainText": "＆#0; ＆#xD800; ＆#1114112;"
+    },
+    {
+      "name": "entity-tab-and-space",
+      "rule": "text",
+      "markdown": "&#9;x &#32;y",
+      "plainText": "\tx  y"
+    },
+    {
+      "name": "entity-in-code",
+      "rule": "code",
+      "markdown": "`&nbsp;` und `&#65;`",
+      "plainText": "＆nbsp; und ＆#65;"
+    },
+    {
+      "name": "entity-in-code-block",
+      "rule": "code",
+      "markdown": "```\n&lt;b&gt;\n```",
+      "plainText": "    ＆lt;b＆gt;"
+    },
+    {
+      "name": "entity-escaped",
+      "rule": "text",
+      "markdown": "\\&nbsp;",
+      "plainText": "＆nbsp;"
+    },
+    {
+      "name": "entity-written-twice",
+      "rule": "text",
+      "markdown": "&amp;nbsp; &#38;lt; &amp;#65;",
+      "plainText": "＆nbsp; ＆lt; ＆#65;"
+    },
+    {
+      "name": "ampersand-alone-stays",
+      "rule": "text",
+      "markdown": "R&D; &; &#; &#x; Tom & Jerry, AT&T",
+      "plainText": "R＆D; &; &#; &#x; Tom & Jerry, AT&T"
+    },
+    {
+      "name": "control-characters",
+      "rule": "text",
+      "markdown": "a\u0001b\u000bc\u001fd\ufffee\uffff",
+      "plainText": "a\ufffdb\ufffdc\ufffdd\ufffde\ufffd"
+    },
+    {
+      "name": "no-break-spaces-kept",
+      "rule": "text",
+      "markdown": "a\u00a0b\u202fc&nbsp;d",
+      "plainText": "a\u00a0b\u202fc\u00a0d"
+    },
+    {
+      "name": "carriage-returns",
+      "rule": "text",
+      "markdown": "eins\r\nzwei\rdrei",
+      "plainText": "eins\nzwei\ndrei"
+    },
+    {
+      "name": "carriage-returns-in-blocks",
+      "rule": "document",
+      "markdown": "# Titel\r\n\r\n- a\r\n- b\r\n",
+      "plainText": "TITEL\n\n• a\n• b\n"
+    },
+    {
+      "name": "footnote-definition-behind-list-marker",
+      "rule": "footnote",
+      "markdown": "- [^1]: Note\n- zwei",
+      "plainText": "• \n• zwei\n[1] Note"
+    },
+    {
+      "name": "footnote-in-list",
+      "rule": "footnote",
+      "markdown": "- Punkt[^1]\n\n  [^1]: Note in der Liste",
+      "plainText": "• Punkt[1]\n\n[1] Note in der Liste"
+    },
+    {
+      "name": "footnote-in-quote",
+      "rule": "footnote",
+      "markdown": "> Zitat[^1]\n>\n> [^1]: Note im Zitat",
+      "plainText": "│ Zitat[1]\n│\n[1] Note im Zitat"
+    },
+    {
+      "name": "inline-code-across-quote-lines",
+      "rule": "quote",
+      "markdown": "> `a\n> b`",
+      "plainText": "│ a\n│ b"
+    },
+    {
+      "name": "image-reference",
+      "rule": "image",
+      "markdown": "![Logo][r]\n\n[r]: logo.png",
+      "plainText": "[Bild: Logo]\n\n[r]: logo.png"
+    },
+    {
+      "name": "link-empty-address",
+      "rule": "link",
+      "markdown": "[Text]()",
+      "plainText": "Text"
+    },
+    {
+      "name": "table-in-quote",
+      "rule": "table",
+      "markdown": "> | a | b |\n> |---|---|\n> | 1 | 2 |",
+      "plainText": "│ a\tb\n│ 1\t2"
+    },
+    {
+      "name": "table-in-quote-in-list",
+      "rule": "table",
+      "markdown": "- Liste\n  > | a | b |\n  > |---|---|\n  > | 1 | 2 |",
+      "plainText": "• Liste\n  │ a\tb\n  │ 1\t2"
+    },
+    {
+      "name": "code-in-quote-in-list",
+      "rule": "code",
+      "markdown": "- Punkt\n  > ```\n  > code\n  > ```",
+      "plainText": "• Punkt\n  │     code"
+    },
+    {
+      "name": "table-row-longer-than-header",
+      "rule": "table",
+      "markdown": "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| 4 |",
+      "plainText": "a\tb\n1\t2\t3\n4"
+    },
+    {
+      "name": "table-with-carriage-returns",
+      "rule": "table",
+      "markdown": "| a | b |\r\n|---|---|\r\n| 1 | 2 |",
+      "plainText": "a\tb\n1\t2"
+    },
+    {
+      "name": "hard-break-backslash-with-carriage-return",
+      "rule": "text",
+      "markdown": "eins\\\r\nzwei",
+      "plainText": "eins\nzwei"
+    },
+    {
+      "name": "code-empty-line-with-carriage-returns",
+      "rule": "code",
+      "markdown": "```\r\na\r\n\r\nb\r\n```",
+      "plainText": "    a\n\n    b"
+    },
+    {
+      "name": "code-in-quote-behind-list-marker",
+      "rule": "code",
+      "markdown": "- > ```\n  > code\n  > mehr\n  > ```",
+      "plainText": "• │     code\n  │     mehr"
+    },
+    {
+      "name": "code-in-list-inside-quote",
+      "rule": "code",
+      "markdown": "> - ```\n>   code\n>   ```",
+      "plainText": "│ •       code"
+    },
+    {
+      "name": "link-address-on-the-next-line",
+      "rule": "link",
+      "markdown": "[a](\nhttps://example.com) b",
+      "plainText": "a (https://example.com) b"
+    },
+    {
+      "name": "link-with-an-address-in-its-text",
+      "rule": "link",
+      "markdown": "[Info auf www.example.org lesen](https://example.com/)",
+      "plainText": "Info auf www.example.org lesen (https://example.com/)",
+      "segments": [
+        ["mark", 0, 0, 0, 1],
+        ["text", 0, 30, 1, 31],
+        ["mark", 30, 32, 31, 33],
+        ["text", 32, 52, 33, 53],
+        ["mark", 52, 53, 53, 54]
+      ]
+    },
+    {
+      "name": "link-with-two-addresses-in-its-text",
+      "rule": "link",
+      "markdown": "[name@example.com und www.example.org](https://example.com/)",
+      "plainText": "name@example.com und www.example.org (https://example.com/)"
+    },
+    {
+      "name": "link-text-is-another-address",
+      "rule": "link",
+      "markdown": "[www.example.org](https://example.com/ziel)",
+      "plainText": "www.example.org (https://example.com/ziel)"
+    },
+    {
+      "name": "link-text-is-nearly-its-address",
+      "rule": "link",
+      "markdown": "[www.example.com](https://www.example.com/)",
+      "plainText": "www.example.com"
+    },
+    {
+      "name": "link-text-is-the-mail-address-it-writes-to",
+      "rule": "link",
+      "markdown": "[name@example.com](mailto:name@example.com)",
+      "plainText": "name@example.com"
+    },
+    {
+      "name": "link-with-an-address-in-its-text-and-none-behind-it",
+      "rule": "link",
+      "markdown": "[Info www.example.org]()",
+      "plainText": "Info www.example.org"
+    },
+    {
+      "name": "link-with-an-address-in-its-text-and-its-title",
+      "rule": "link",
+      "markdown": "[www.example.org](https://example.com/ \"www.example.net\")",
+      "plainText": "www.example.org (https://example.com/)"
+    },
+    {
+      "name": "link-with-an-address-in-its-text-over-two-lines",
+      "rule": "link",
+      "markdown": "> [a www.example.org\n> b](https://example.com/)",
+      "plainText": "│ a www.example.org\n│ b (https://example.com/)"
+    },
+    {
+      "name": "link-with-an-image-and-an-address-in-its-text",
+      "rule": "link",
+      "markdown": "[![www.example.org](a.png) www.example.net](https://example.com/)",
+      "plainText": "[Bild: www.example.org] www.example.net (https://example.com/)"
+    },
+    {
+      "name": "link-reference-with-an-address-in-its-text",
+      "rule": "link",
+      "markdown": "[Info www.example.org][r]\n\n[r]: https://example.com/",
+      "plainText": "Info www.example.org (https://example.com/)\n\n[r]: https://example.com/"
+    },
+    {
+      "name": "heading-1-link-with-an-address-in-its-text",
+      "rule": "heading",
+      "markdown": "# [Info www.example.org](https://example.com/x)",
+      "plainText": "INFO www.example.org (https://example.com/x)"
+    },
+    {
+      "name": "table-link-with-an-address-in-its-text",
+      "rule": "table",
+      "markdown": "| [www.example.org](https://example.com/) | b |\n|---|---|",
+      "plainText": "www.example.org (https://example.com/)\tb"
+    },
+    {
+      "name": "image-with-an-address-in-its-alternative-text",
+      "rule": "image",
+      "markdown": "![www.example.org](https://example.com/a.png)",
+      "plainText": "[Bild: www.example.org]"
+    },
+    {
+      "name": "footnote-link-with-an-address-in-its-text",
+      "rule": "footnote",
+      "markdown": "Satz[^1].\n\n[^1]: Siehe [www.example.org](https://example.com/).",
+      "plainText": "Satz[1].\n\n[1] Siehe www.example.org (https://example.com/)."
+    },
+    {
+      "name": "link-text-is-its-address-without-http-and-slash",
+      "rule": "link",
+      "markdown": "Siehe [www.example.com](http://www.example.com/ \"Titel\").",
+      "plainText": "Siehe www.example.com."
+    },
+    {
+      "name": "link-text-is-its-address-without-the-slash",
+      "rule": "link",
+      "markdown": "[https://example.com](https://example.com/)",
+      "plainText": "https://example.com"
+    },
+    {
+      "name": "link-reference-text-is-nearly-its-address",
+      "rule": "link",
+      "markdown": "[www.example.com][r]\n\n[r]: <https://www.example.com/>",
+      "plainText": "www.example.com\n\n[r]: ‹https://www.example.com/›"
+    },
+    {
+      "name": "link-text-is-the-host-of-its-address",
+      "rule": "link",
+      "markdown": "[example.com](https://example.com/pfad)",
+      "plainText": "example.com (https://example.com/pfad)"
+    },
+    {
+      "name": "link-text-is-another-host",
+      "rule": "link",
+      "markdown": "[www.a.example](https://www.b.example)",
+      "plainText": "www.a.example (https://www.b.example)"
+    },
+    {
+      "name": "link-text-is-another-mail-address",
+      "rule": "link",
+      "markdown": "[a@example.com](mailto:b@example.com)",
+      "plainText": "a@example.com (mailto:b@example.com)"
+    },
+    {
+      "name": "link-text-is-a-mail-address-without-its-subject",
+      "rule": "link",
+      "markdown": "[a@example.com](mailto:a@example.com?subject=x)",
+      "plainText": "a@example.com (mailto:a@example.com?subject=x)"
+    },
+    {
+      "name": "link-text-is-its-address-in-bold",
+      "rule": "link",
+      "markdown": "[**www.a.example**](https://www.a.example)",
+      "plainText": "www.a.example"
+    },
+    {
+      "name": "link-text-is-its-address-in-another-case",
+      "rule": "link",
+      "markdown": "[WWW.example.com](https://www.example.com)",
+      "plainText": "WWW.example.com (https://www.example.com)"
+    },
+    {
+      "name": "link-text-has-another-start-than-its-address",
+      "rule": "link",
+      "markdown": "[http://example.com](https://example.com)",
+      "plainText": "http://example.com (https://example.com)"
+    },
+    {
+      "name": "link-text-has-a-slash-its-address-has-not",
+      "rule": "link",
+      "markdown": "[https://example.com/](https://example.com)",
+      "plainText": "https://example.com/ (https://example.com)"
+    },
+    {
+      "name": "link-text-lacks-two-slashes-of-its-address",
+      "rule": "link",
+      "markdown": "[www.example.com](https://www.example.com//)",
+      "plainText": "www.example.com (https://www.example.com//)"
+    },
+    {
+      "name": "link-empty-address-in-angle-brackets",
+      "rule": "link",
+      "markdown": "[Text](<>)",
+      "plainText": "Text"
+    },
+    {
+      "name": "link-reference-to-an-empty-address",
+      "rule": "link",
+      "markdown": "[Text][r]\n\n[r]: <>",
+      "plainText": "Text\n\n[r]: ‹›"
+    },
+    {
+      "name": "heading-1-link-text-is-its-address",
+      "rule": "heading",
+      "markdown": "# Siehe [example.com/Pfad](https://example.com/Pfad)",
+      "plainText": "SIEHE example.com/Pfad"
+    },
+    {
+      "name": "link-text-shows-another-mail-address",
+      "rule": "link",
+      "markdown": "[_info_@example.com](mailto:_info_@example.com)",
+      "plainText": "info@example.com (mailto:_info_@example.com)"
+    },
+    {
+      "name": "link-text-shows-another-path",
+      "rule": "link",
+      "markdown": "[example.com/x/__init__.py](https://example.com/x/__init__.py)",
+      "plainText": "example.com/x/init.py (https://example.com/x/__init__.py)"
+    },
+    {
+      "name": "link-text-is-its-address-escaped",
+      "rule": "link",
+      "markdown": "[\\_info\\_@example.com](mailto:_info_@example.com)",
+      "plainText": "_info_@example.com"
+    },
+    {
+      "name": "link-reference-text-shows-another-address",
+      "rule": "link",
+      "markdown": "[_info_@example.com][r]\n\n[r]: mailto:_info_@example.com",
+      "plainText": "info@example.com (mailto:_info_@example.com)\n\n[r]: mailto:_info_@example.com"
+    },
+    {
+      "name": "link-text-is-a-mail-address-and-opens-a-page",
+      "rule": "link",
+      "markdown": "[name@example.com](https://name@example.com/)",
+      "plainText": "name@example.com (https://name@example.com/)"
+    },
+    {
+      "name": "link-text-is-an-address-with-a-name-behind-its-slash",
+      "rule": "link",
+      "markdown": "[example.com/@name](https://example.com/@name)",
+      "plainText": "example.com/@name"
+    },
+    {
+      "name": "link-reference-nobody-defined-over-two-lines-of-a-quote",
+      "rule": "link",
+      "markdown": "> Siehe [Handbuch][das\n> Kapitel].",
+      "plainText": "│ Siehe [Handbuch][das\n│ Kapitel]."
+    }
+  ]
+}

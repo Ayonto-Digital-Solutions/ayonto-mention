@@ -14,9 +14,11 @@
 # only carry what the workflow remembers to hand it.
 #
 # From v1.1.0 the source is checked in, so what ships is what can be read in the
-# repository: the tables under powerplatform/src — ayonto_mention and
-# ayonto_mentionevent — and the code component through the project reference in
-# the cdsproj. This workflow only stamps the version and builds.
+# repository: the three tables under powerplatform/src — ayonto_mention,
+# ayonto_mentionevent and ayonto_text —, the two security roles of ayonto_text,
+# the registration of the plug-in that guards it, and the code component and the
+# plug-in assembly through the project references in the cdsproj. This workflow
+# only stamps the version and builds.
 name: Release
 
 on:
@@ -281,6 +283,28 @@ jobs:
       # never be cut from a commit that would have failed its pull request.
       - name: Run the quality gates
         run: |
+          # First what costs seconds. The derived table sources and the
+          # registration of the plug-in have to be what their generators write:
+          # a contract nobody regenerated from, or generated XML edited by hand,
+          # would otherwise be packed as it is. `git status` is asked as well,
+          # because `git diff` does not see a file a generator wrote and nobody
+          # committed.
+          python3 tools/powerplatform/generate-mentionevent-entity.py
+          python3 tools/powerplatform/generate-text-entity.py
+          python3 tools/powerplatform/generate-plugin-registration.py
+          generated="powerplatform/src/Entities/ayonto_MentionEvent/Entity.xml powerplatform/src/Entities/ayonto_Text powerplatform/src/Roles powerplatform/src/Other/Relationships.xml powerplatform/src/PluginAssemblies powerplatform/src/SdkMessageProcessingSteps powerplatform/src/Other/Solution.xml"
+          git diff --exit-code -- ${generated}
+          untracked=$(git status --porcelain -- ${generated})
+          if [ -n "${untracked}" ]; then
+            echo "::error::the generators wrote files that are not committed:"
+            echo "${untracked}"
+            exit 1
+          fi
+          # The checks of this repository itself, the tests of the package
+          # checker among them: what refuses a package further down has to have
+          # been proven on the commit that is being released.
+          python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
           npm ci --prefix pcf
           # The manifest types are generated, not committed, and linting and
           # type-checking need them: without them every IInputs is an unresolved
@@ -383,21 +407,47 @@ jobs:
           sha256sum dist/*.zip
 
       # The packages are opened and read before anyone is told what they contain.
+      #
+      # Everything in dist is checked, because everything in dist is uploaded and
+      # later published: the two steps that follow take `dist/*.zip`. So there
+      # have to be exactly the two packages, under the names they are published
+      # by, and no third file that nothing has read.
+      #
+      # The checker says more than pass or fail. A package that carries the roles
+      # of the tool table without the plug-in that guards it is refused when the
+      # run would publish it, and let through with a warning otherwise. The
+      # warning also goes onto the summary page of the run, and the step reports
+      # `text-guard=missing`, which marks the artifact below by name.
       - name: Check what was built
+        id: built
         env:
           SOLUTION_VERSION: ${{ steps.version.outputs.solution-version }}
           CONTROL_VERSION: ${{ steps.version.outputs.control-version }}
         run: |
-          python3 .github/scripts/check-release-package.py \
-            "dist/${SOLUTION_NAME}_${SOLUTION_VERSION}_managed.zip" \
-            --version "${SOLUTION_VERSION}" --control-version "${CONTROL_VERSION}" --managed
-          python3 .github/scripts/check-release-package.py \
-            "dist/${SOLUTION_NAME}_${SOLUTION_VERSION}.zip" \
-            --version "${SOLUTION_VERSION}" --control-version "${CONTROL_VERSION}" --unmanaged
+          shopt -s nullglob
+          packages=(dist/*)
+          managed="dist/${SOLUTION_NAME}_${SOLUTION_VERSION}_managed.zip"
+          unmanaged="dist/${SOLUTION_NAME}_${SOLUTION_VERSION}.zip"
+          if [ "${#packages[@]}" -ne 2 ] || [ ! -f "${managed}" ] || [ ! -f "${unmanaged}" ]; then
+            echo "::error::dist holds [${packages[*]}], expected exactly ${unmanaged} and ${managed}"
+            exit 1
+          fi
+          for package in "${packages[@]}"; do
+            case "${package}" in
+              *_managed.zip) state="--managed" ;;
+              *)             state="--unmanaged" ;;
+            esac
+            python3 .github/scripts/check-release-package.py "${package}" \
+              --version "${SOLUTION_VERSION}" --control-version "${CONTROL_VERSION}" "${state}"
+          done
 
+      # While the guard is missing, the artifact says so in its name: the
+      # packages inside carry a version that reads like a release. The publish
+      # job asks for the plain name. It only runs for a tag, and for a tag the
+      # step above has refused such a package, so the two cannot meet.
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.SOLUTION_NAME }}-${{ steps.version.outputs.solution-version }}
+          name: ${{ env.SOLUTION_NAME }}-${{ steps.version.outputs.solution-version }}${{ steps.built.outputs.text-guard == 'missing' && '-NOT-FOR-RELEASE' || '' }}
           path: dist/*.zip
           if-no-files-found: error
 
@@ -485,22 +535,29 @@ jobs:
           sha256sum dist/*.zip
           # What the packages are, said on the release page itself rather than
           # left to a generated changelog that only lists commits.
-          cat > /tmp/notes.md <<NOTES
-          **Ayonto Mention.** This package installs the Power Apps code component
-          and two Dataverse tables: **\`ayonto_mention\`** and
-          **\`ayonto_mentionevent\`**, the product's own event table, which is
-          organization-owned.
-
-          **It does not send notifications.** Selecting a mention writes the bound
-          text and the companion metadata onto the record being edited, and
-          nothing else — it does **not** create a row in either table. Saving the
-          record remains the only commit boundary.
-
-          **The server-side ingest is implemented in the repository, but it is not
-          in this package and no step is registered.** Nothing in this package
-          writes to either table, and there is no dispatcher and no e-mail, Teams
-          or in-app delivery. See \`server/README.md\` for what the ingest does and
-          what still has to happen in an environment before it can run.
+          #
+          # What they install is not written here a second time. It is printed
+          # by the checker, from the statements these very packages were held
+          # against before they could get this far: the tables, the roles, the
+          # plug-in of the tool table and whether the ingest is packed. A text
+          # typed here stayed at "two tables" after the third one and the roles
+          # had arrived.
+          #
+          # The one sentence nothing can derive is the one about notifications.
+          # The release that ships delivery has to change it.
+          {
+            echo "**Ayonto Mention.**"
+            echo
+            python3 .github/scripts/check-release-package.py --describe
+            echo
+          } > /tmp/notes.md
+          cat >> /tmp/notes.md <<NOTES
+          **It contains no mentions yet, and sends no notifications.** On forms
+          that used the \`@\` picker of 1.x, the picker is gone after the update.
+          Mentions and their delivery come with a later version. Installing,
+          switching columns on and coming from 1.x are described in
+          \`docs/INSTALLATION-2.0.de.md\` (in German). Install in a development
+          environment first.
 
           Solution version \`${SOLUTION_VERSION}\`, code component version
           \`${CONTROL_VERSION}\`. The two are versioned separately: a Dataverse
@@ -513,6 +570,9 @@ jobs:
             that are not where this control is developed.
           * \`${SOLUTION_NAME}_${SOLUTION_VERSION}.zip\` — unmanaged, for a
             development environment or to inspect the package.
+
+          The control contains code of the CodeMirror project, under the MIT
+          License: see \`THIRD-PARTY-NOTICES.md\`.
           NOTES
           gh release create "${TAG}" dist/*.zip \
             --verify-tag \

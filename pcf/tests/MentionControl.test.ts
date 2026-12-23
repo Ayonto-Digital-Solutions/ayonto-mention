@@ -1,544 +1,755 @@
-import * as React from "react";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import * as ReactDOM from "react-dom";
-import { Simulate, act } from "react-dom/test-utils";
+import { act } from "react-dom/test-utils";
+import { undo } from "@codemirror/commands";
+import * as ts from "typescript";
 
-import { AyontoMentionControl } from "../MentionControl/index";
-import type { IInputs } from "../MentionControl/generated/ManifestTypes";
-import type { MentionEditorProps } from "../src/components/MentionEditor";
+import type { AyontoMentionControl } from "../MentionControl/index";
+import { MAX_TEXT_LENGTH, canonicalPlainText, readMarkdown } from "../src/domain/plainText";
 import type { MentionRecordContext } from "../src/domain/recordContext";
-import { MENTION_SEARCH_DEBOUNCE_MS } from "../src/hooks/useMentionSearch";
-import { resourceValue } from "./support/resources";
+import {
+    RECORD_A,
+    RECORD_B,
+    blurEditor,
+    editor,
+    fieldProps,
+    focusEditor,
+    held,
+    host,
+    makeContext,
+    modeSwitch,
+    newControl,
+    retype,
+    stage,
+    start,
+    type,
+    useControlStage,
+} from "./editor/controlStage";
+import { withoutKeyborgNoise } from "./editor/support";
+import { readResources, resourceValue } from "./support/resources";
 
-interface HostOptions {
-    readonly value?: string | null;
-    readonly disabled?: boolean;
-    readonly editable?: boolean;
-    readonly maxLength?: number;
-    readonly label?: string;
-    readonly webApi?: ComponentFramework.WebApi;
-    readonly recordId?: string | null;
-    readonly recordTable?: string | null;
-    /** Logical name of the bound column, as the field metadata reports it. */
-    readonly logicalName?: string | null;
-    /** Omits the field metadata entirely, as a host may do. */
-    readonly withoutAttributes?: boolean;
-    /** The host reports the client as offline. */
-    readonly offline?: boolean;
-    /** The host reports no network. */
-    readonly networkAvailable?: boolean;
-    /** The host says the bound column may not be read. */
-    readonly readable?: boolean;
-    /** What the host holds in the companion column. */
-    readonly metadata?: string;
-    /** Set when the host states whether the companion column may be written. */
-    readonly metadataEditable?: boolean;
-    /**
-     * The platform's Fluent theme, as a host with modern theming reports it.
-     * Left out together with `isDarkTheme`, the host reports no design language
-     * at all — which is what an older host, or an app with modern theming
-     * switched off, looks like.
-     */
-    readonly designTheme?: Record<string, string>;
-    /** What the host says about dark mode. */
-    readonly isDarkTheme?: boolean;
-}
-
-/** Records every Web API call the control makes. */
-interface RecordedCall {
-    readonly entity: string;
-    readonly options: string;
-}
-
-function makeWebApi(recorded: RecordedCall[] = []): ComponentFramework.WebApi {
-    return {
-        retrieveMultipleRecords: jest.fn((entity: string, options?: string) => {
-            recorded.push({ entity, options: options ?? "" });
-            return Promise.resolve({ entities: [], nextLink: "" });
-        }),
-    } as unknown as ComponentFramework.WebApi;
-}
-
-/** A host context. Every value is fictional. */
-function makeContext(options: HostOptions = {}): ComponentFramework.Context<IInputs> {
-    return {
-        parameters: {
-            field: {
-                raw: options.value === undefined ? "" : options.value,
-                // A host normally reports the bound column's metadata, but it is
-                // optional in the framework's own typings.
-                attributes:
-                    options.withoutAttributes === true
-                        ? undefined
-                        : {
-                              MaxLength: options.maxLength,
-                              LogicalName:
-                                  options.logicalName === undefined
-                                      ? "description"
-                                      : options.logicalName,
-                          },
-                security:
-                    options.editable === undefined && options.readable === undefined
-                        ? undefined
-                        : {
-                              editable: options.editable ?? true,
-                              readable: options.readable ?? true,
-                              secured: false,
-                          },
-            },
-            recordId: { raw: options.recordId === undefined ? "" : options.recordId },
-            recordTable: {
-                raw: options.recordTable === undefined ? "account" : options.recordTable,
-            },
-            mentionMetadata: {
-                raw: options.metadata ?? "",
-                security:
-                    options.metadataEditable === undefined
-                        ? undefined
-                        : { editable: options.metadataEditable, readable: true, secured: false },
-            },
-        },
-        mode: {
-            isControlDisabled: options.disabled ?? false,
-            label: options.label ?? "Comment",
-        },
-        client: {
-            disableScroll: false,
-            getClient: () => "Web",
-            getFormFactor: () => 1,
-            isOffline: () => options.offline === true,
-            isNetworkAvailable: () => options.networkAvailable !== false,
-        },
-        resources: { getString: (id: string) => resourceValue(id) },
-        formatting: { formatInteger: (value: number) => value.toString() },
-        webAPI: options.webApi ?? makeWebApi(),
-        // Optional in the framework's own typings, so a host may report nothing
-        // here at all. Both halves are left out together, because a host that
-        // has no design language has no dark-mode flag either.
-        fluentDesignLanguage:
-            options.designTheme === undefined && options.isDarkTheme === undefined
-                ? undefined
-                : { tokenTheme: options.designTheme, isDarkTheme: options.isDarkTheme },
-    } as unknown as ComponentFramework.Context<IInputs>;
-}
-
-let container: HTMLDivElement;
-let notifyCount = 0;
-
-/** jsdom implements no scrollIntoView, and SuggestionList uses it. */
-const originalScrollIntoView = Object.getOwnPropertyDescriptor(
-    Element.prototype,
-    "scrollIntoView"
-);
-
-function start(options: HostOptions = {}): {
-    control: AyontoMentionControl;
-    context: ComponentFramework.Context<IInputs>;
-} {
-    const control = new AyontoMentionControl();
-    const context = makeContext(options);
-    control.init(
-        context,
-        () => {
-            notifyCount += 1;
-        },
-        {}
-    );
-    render(control, context);
-    return { control, context };
-}
-
-function render(control: AyontoMentionControl, context: ComponentFramework.Context<IInputs>): void {
-    act(() => {
-        ReactDOM.render(control.updateView(context), container);
-    });
-}
-
-function field(): HTMLTextAreaElement {
-    const element = container.querySelector("textarea");
-    if (element === null) {
-        throw new Error("no textarea rendered");
-    }
-    return element;
-}
-
-/** Replaces the text as a keystroke would, leaving the caret at the end. */
-function type(next: string): void {
-    const element = field();
-    act(() => {
-        element.value = next;
-        element.setSelectionRange(next.length, next.length);
-        Simulate.change(element);
-    });
-}
-
-/** Really focuses the textarea, so the editor treats what follows as editing. */
-function focusField(): void {
-    act(() => {
-        Simulate.focus(field());
-    });
-}
-
-function blurField(): void {
-    act(() => {
-        Simulate.blur(field());
-    });
-}
-
-function advance(ms: number = MENTION_SEARCH_DEBOUNCE_MS): void {
-    act(() => {
-        jest.advanceTimersByTime(ms);
-    });
-}
+withoutKeyborgNoise();
+useControlStage();
 
 /**
  * TEST ONLY. Reads the adapter's private record context.
  *
  * `private` is a compile-time notion, so the field is there at runtime. Reaching
  * it through a cast confined to this file keeps the production class API to the
- * four framework lifecycle methods: the control exposes no accessor that exists
- * only so a test can look inside, and the persistence step will read the field
- * directly from within the class.
+ * four framework lifecycle methods.
  */
 function recordContextOf(control: AyontoMentionControl): MentionRecordContext | null {
     return (control as unknown as { recordContext: MentionRecordContext | null }).recordContext;
 }
 
-/** Reads the props the adapter hands to the editor, without rendering them. */
-function editorProps(
-    control: AyontoMentionControl,
-    context: ComponentFramework.Context<IInputs>
-): MentionEditorProps {
-    return control.updateView(context).props as MentionEditorProps;
-}
+describe("opening a field", () => {
+    it("shows the text of the bound column", async () => {
+        await start({ value: "Ein Satz.\r\nNoch einer." });
 
-beforeEach(() => {
-    jest.useFakeTimers();
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    notifyCount = 0;
-
-    Object.defineProperty(Element.prototype, "scrollIntoView", {
-        configurable: true,
-        writable: true,
-        value: function stubbedScrollIntoView(): void {
-            // Scrolling is not what these tests are about.
-        },
-    });
-});
-
-afterEach(() => {
-    act(() => {
-        ReactDOM.unmountComponentAtNode(container);
-    });
-    container.remove();
-    jest.useRealTimers();
-
-    if (originalScrollIntoView === undefined) {
-        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-    } else {
-        Object.defineProperty(Element.prototype, "scrollIntoView", originalScrollIntoView);
-    }
-});
-
-describe("AyontoMentionControl adapter", () => {
-    it("renders the bound value it was initialized with", () => {
-        start({ value: "Hello from the host" });
-
-        expect(field().value).toBe("Hello from the host");
+        expect(held()).toBe("Ein Satz.\nNoch einer.");
+        expect(readMarkdown(held()).projection?.text).toBe("Ein Satz.\nNoch einer.");
     });
 
-    it("treats an empty bound column as an empty string", () => {
-        const { control } = start({ value: null });
+    it("draws Markdown that is typed, by the classes the tests around here look for", async () => {
+        await start({ value: "" });
 
-        expect(field().value).toBe("");
+        type("# Titel\n\n*kursiv* und **fett**\n\n![Bild](bild.png)\n\nEnde");
+
+        for (const drawn of [".cm-ay-heading", ".cm-ay-em", ".cm-ay-strong", ".cm-ay-image"]) {
+            expect({ drawn, there: stage.container.querySelector(drawn) !== null }).toEqual({ drawn, there: true });
+        }
+    });
+
+    it("shows what looks like Markdown in the column as the text it is", async () => {
+        await start({ value: "# kein Titel\n- [x] *keine* Aufgabe und [kein](ziel) Link, ![kein](bild.png) Bild" });
+
+        expect(stage.container.querySelector(".cm-ay-heading, .cm-ay-em, .cm-ay-image, a, input")).toBeNull();
+        expect(readMarkdown(held()).projection?.text).toBe("# kein Titel\n- [x] *keine* Aufgabe und [kein](ziel) Link, ![kein](bild.png) Bild");
+    });
+
+    it("links an address that stands in the column's text, as Markdown does anywhere, and only one the URL check allows", async () => {
+        await start({ value: "Siehe https://example.com/seite und http://0x7f.0.0.1/admin." });
+
+        const links = [...stage.container.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+
+        // The one the check refuses stays the ordinary text it is in the column.
+        expect(links).toEqual(["https://example.com/seite"]);
+        expect(stage.container.textContent).toContain("http://0x7f.0.0.1/admin");
+    });
+
+    it("treats an empty bound column as an empty field, with the placeholder of the resources", async () => {
+        const control = await start({ value: null });
+
+        expect(held()).toBe("");
         expect(control.getOutputs().field).toBe("");
+        expect(stage.container.querySelector(".cm-placeholder")?.textContent).toBe(resourceValue("Editor_Placeholder"));
+    });
+
+    it("opens a column whose text is too long for formatting as plain text, and says so with the limit", async () => {
+        const long = "a".repeat(MAX_TEXT_LENGTH + 1);
+
+        await start({ value: long });
+
+        expect(held()).toBe(long);
+        expect(stage.container.querySelector('[role="tablist"]')).toBeNull();
+        expect(stage.container.textContent).toContain(resourceValue("Editor_PlainTooLong").replace("{0}", MAX_TEXT_LENGTH.toString()));
     });
 
     it("returns a React element from updateView", () => {
-        const { control, context } = start();
+        const control = newControl();
+        const context = makeContext({ value: "Hallo" });
+        control.init(context, () => undefined);
 
-        expect(React.isValidElement(control.updateView(context))).toBe(true);
+        expect(typeof control.updateView(context).type).not.toBe("string");
+        expect(control.updateView(context).props).toMatchObject({ label: "Comment", masked: false, readOnly: false });
     });
 
-    it("never notifies the framework just for rendering", () => {
-        const { control, context } = start({ value: "A" });
+    it("never notifies the framework just for rendering", async () => {
+        const control = await start({ value: "Hallo" });
 
-        render(control, context);
-        render(control, context);
-        render(control, makeContext({ value: "B" }));
+        await host(control, { value: "Hallo" });
+        await host(control, { value: "Hallo" });
 
-        expect(notifyCount).toBe(0);
+        expect(stage.notified).toBe(0);
     });
 
-    it("notifies the framework exactly once for a local edit", () => {
-        start({ value: "A" });
+    it("reports the column's text back exactly as the host holds it until somebody edits", async () => {
+        // A record is opened, not rewritten: neither its line ends nor a character the editor would write differently.
+        const control = await start({ value: "eins\r\nzwei <b> &amp;" });
 
-        type("AB");
+        expect(control.getOutputs()).toEqual({ field: "eins\r\nzwei <b> &amp;" });
+        expect(stage.notified).toBe(0);
+    });
+});
 
-        expect(notifyCount).toBe(1);
+describe("an edit made in the field", () => {
+    it("notifies the framework exactly once", async () => {
+        await start({ value: "Hallo" });
+
+        type(" Welt");
+
+        expect(stage.notified).toBe(1);
     });
 
-    it("reports the edited value as its output", () => {
-        const { control } = start({ value: "A" });
+    it("reports the plain text as the output, not the Markdown", async () => {
+        const control = await start({ value: "" });
 
-        type("AB");
+        const markdown = "# Titel\n\nEin **fetter** Satz mit [Link](https://example.com/).";
 
-        expect(control.getOutputs().field).toBe("AB");
+        type(markdown);
+
+        // The rules of the plain text are not this control's: it reports what they give.
+        expect(control.getOutputs()).toEqual({ field: readMarkdown(markdown).projection?.text });
+        expect(control.getOutputs().field).toBe("TITEL\n\nEin fetter Satz mit Link (https://example.com/).");
     });
 
-    it("does not let a stale host echo revert the local edit", () => {
-        const { control } = start({ value: "A" });
-        type("AB");
+    it("tells the host nothing when only the formatting changed", async () => {
+        const control = await start({ value: "fett" });
 
-        // The host has not caught up yet and still reports the old value.
-        render(control, makeContext({ value: "A" }));
+        type("**", 0);
+        type("**");
 
-        expect(control.getOutputs().field).toBe("AB");
-        expect(field().value).toBe("AB");
+        expect(held()).toBe("**fett**");
+        expect(control.getOutputs().field).toBe("fett");
+        // The first of the two changed the text for a moment: "**fett" is no formatting yet.
+        expect(stage.notified).toBe(2);
     });
 
-    it("treats the host reporting the local value as an acknowledgement", () => {
-        const { control } = start({ value: "A" });
-        type("AB");
+    it("says nothing at all for formatting that leaves the text as it was from the first keystroke", async () => {
+        const control = await start({ value: "a b" });
 
-        render(control, makeContext({ value: "AB" }));
+        // One change, as a paste or a shortcut makes it: both signs at once.
+        act(() => {
+            editor().dispatch({ changes: [{ from: 0, insert: "*" }, { from: 1, insert: "*" }], userEvent: "input" });
+        });
 
-        expect(control.getOutputs().field).toBe("AB");
-        expect(field().value).toBe("AB");
+        expect(held()).toBe("*a* b");
+        expect(control.getOutputs().field).toBe("a b");
+        expect(stage.notified).toBe(0);
     });
 
-    it("accepts a previously used value again once the edit was acknowledged", () => {
-        const { control } = start({ value: "A" });
-        type("AB");
-        // A real acknowledgement reports the whole output back, both columns.
-        render(
-            control,
-            makeContext({ value: "AB", metadata: control.getOutputs().mentionMetadata ?? "" })
-        );
+    it("brings a column into the one form plain text has with the first change, also when that is formatting alone", async () => {
+        const control = await start({ value: "a <b> c" });
+        await host(control, { value: "a <b> c" });
+        // Opening a record writes nothing.
+        expect(stage.notified).toBe(0);
+        expect(control.getOutputs().field).toBe("a <b> c");
 
-        // "A" was the value before the edit, but nothing is outstanding any more,
-        // so this is the host deciding, not an echo.
-        render(control, makeContext({ value: "A" }));
+        const at = held().lastIndexOf("c");
+        act(() => {
+            editor().dispatch({ changes: [{ from: at, insert: "**" }, { from: at + 1, insert: "**" }], userEvent: "input" });
+        });
 
+        expect(stage.container.querySelector(".cm-ay-strong")?.textContent).toBe("c");
+        expect(control.getOutputs().field).toBe("a ‹b› c");
+        expect(stage.notified).toBe(1);
+
+        // From then on formatting is no news.
+        act(() => {
+            editor().dispatch({ changes: [{ from: 0, insert: "*" }, { from: 1, insert: "*" }], userEvent: "input" });
+        });
+        expect(stage.notified).toBe(1);
+    });
+
+    it("writes the one form plain text has: its own line ends, and no character that could be read as markup", async () => {
+        const control = await start({ value: "" });
+
+        type("eins\nzwei \\<b\\> &amp;");
+
+        expect(control.getOutputs().field).toBe("eins\nzwei ‹b› &");
+    });
+});
+
+describe("a text that grows past what can be formatted", () => {
+    const opening = "[Ticket 4711] 2*3*4 a|b <x> &lt;\r\n    - [x] # _so_\r\n";
+    const column = opening + "Wort ".repeat(1960);
+
+    it("reports the column's text and what was typed, without a character of masking", async () => {
+        const control = await start({ value: column });
+        const typed = "y [z] *".repeat(60);
+
+        type(typed);
+
+        expect(control.getOutputs().field).toBe(canonicalPlainText(column) + typed);
+        expect(held()).toBe(canonicalPlainText(column) + typed);
+        expect(stage.notified).toBe(1);
+        expect(stage.container.querySelector('[role="tablist"]')).toBeNull();
+        expect(stage.container.textContent).toContain(resourceValue("Editor_DroppedTooLong").replace("{0}", MAX_TEXT_LENGTH.toString()));
+    });
+
+    it("reports formatted text without its markup, and gives the formatting back with one step", async () => {
+        const control = await start({ value: "" });
+        const markdown = `**fett** und [Link](https://example.com/) ${"wort ".repeat(1980)}`;
+        type(markdown);
+        const before = control.getOutputs().field;
+
+        type("z".repeat(100));
+
+        expect(control.getOutputs().field).toBe(`${before ?? ""}${"z".repeat(100)}`);
+        expect(control.getOutputs().field).not.toContain("**");
+
+        act(() => {
+            undo(editor());
+        });
+        expect(held()).toBe(markdown);
+        expect(control.getOutputs().field).toBe(before);
+        expect(stage.container.querySelector('[role="tablist"]')).not.toBeNull();
+    });
+
+    it("has its formatting back once it is short enough again, with what was typed on the way", async () => {
+        const control = await start({ value: "" });
+        type(`**fett** und ${"wort ".repeat(1995)}`);
+        type("z".repeat(100));
+        expect(modeSwitch()).toBe("none");
+
+        type("", 1000, 6000);
+
+        expect(modeSwitch()).toBe("in use");
+        expect(stage.container.querySelector(".cm-ay-strong")?.textContent).toBe("fett");
+        expect(held().endsWith("z".repeat(100))).toBe(true);
+        expect(control.getOutputs().field).toBe(readMarkdown(held()).projection?.text);
+    });
+
+    it("is taken over as text where it never had any formatting", async () => {
+        const control = await start({ value: "*".repeat(6000) });
+        expect(modeSwitch()).toBe("none");
+
+        type("", 0, 5000);
+
+        expect(modeSwitch()).toBe("in use");
+        expect(readMarkdown(held()).projection?.text).toBe("*".repeat(1000));
+        expect(control.getOutputs().field).toBe("*".repeat(1000));
+    });
+});
+
+describe("what the host reports while somebody is typing", () => {
+    it("does not let a stale host echo revert the local edit", async () => {
+        const control = await start({ value: "Hallo" });
+        type(" Welt");
+
+        // The host re-renders with the value from before the edit.
+        await host(control, { value: "Hallo" });
+
+        expect(held()).toBe("Hallo Welt");
+        expect(control.getOutputs().field).toBe("Hallo Welt");
+    });
+
+    it("treats the host reporting the local value as an acknowledgement, and keeps the formatting", async () => {
+        const control = await start({ value: "" });
+        type("Ein **fetter** Satz");
+
+        await host(control, { value: "Ein fetter Satz" });
+
+        expect(held()).toBe("Ein **fetter** Satz");
+        expect(stage.container.querySelector(".cm-ay-strong")?.textContent).toBe("fetter");
+        expect(stage.notified).toBe(1);
+    });
+
+    it("takes the line ends a column gives back for the same text, and keeps the formatting", async () => {
+        const control = await start({ value: "" });
+        type("**eins**\n\nzwei");
+        expect(control.getOutputs().field).toBe("eins\n\nzwei");
+
+        // Dataverse returns "\r\n" where "\n" was saved.
+        await host(control, { value: "eins\r\n\r\nzwei" });
+        await host(control, { value: "eins\r\n\r\nzwei" });
+
+        expect(held()).toBe("**eins**\n\nzwei");
+        expect(stage.notified).toBe(1);
+    });
+
+    it("accepts a previously used value again once the edit was acknowledged", async () => {
+        const control = await start({ value: "A" });
+        retype("B");
+        await host(control, { value: "B" });
+
+        // No edit outstanding: the host setting "A" again is a real change.
+        await host(control, { value: "A" });
+
+        expect(held()).toBe("A");
         expect(control.getOutputs().field).toBe("A");
-        expect(field().value).toBe("A");
     });
 
-    it("ignores a host report of an earlier output while a newer one is pending", () => {
-        // A -> AB -> ABC, and the host is still two keystrokes behind.
-        const { control } = start({ value: "A" });
-        type("AB");
-        type("ABC");
+    it("ignores a host report of an earlier output while a newer one is pending", async () => {
+        const control = await start({ value: "A" });
+        retype("AB");
+        retype("ABC");
 
-        render(control, makeContext({ value: "AB" }));
+        await host(control, { value: "AB" });
 
-        expect(field().value).toBe("ABC");
+        expect(held()).toBe("ABC");
         expect(control.getOutputs().field).toBe("ABC");
     });
 
-    it("keeps the edit outstanding after ignoring an earlier output echo", () => {
-        const { control } = start({ value: "A" });
-        type("AB");
-        type("ABC");
-        render(control, makeContext({ value: "AB" }));
+    it("keeps the edit outstanding after ignoring an earlier output echo", async () => {
+        const control = await start({ value: "A" });
+        retype("AB");
+        retype("ABC");
+        await host(control, { value: "AB" });
 
-        // Still waiting: the acknowledgement of the current output still lands.
-        render(control, makeContext({ value: "ABC" }));
+        // Still the same cycle: the value it started from is an echo too.
+        await host(control, { value: "A" });
 
-        expect(control.getOutputs().field).toBe("ABC");
-        expect(field().value).toBe("ABC");
+        expect(held()).toBe("ABC");
     });
 
-    it("accepts an earlier output as a genuine host value once the cycle closed", () => {
-        const { control } = start({ value: "A" });
-        type("AB");
-        type("ABC");
-        render(
-            control,
-            makeContext({ value: "ABC", metadata: control.getOutputs().mentionMetadata ?? "" })
-        );
+    it("accepts an earlier output as a genuine host value once the cycle closed", async () => {
+        const control = await start({ value: "A" });
+        retype("AB");
+        retype("ABC");
+        await host(control, { value: "ABC" });
 
-        // The cycle is closed, so "AB" is the host deciding, not a late echo.
-        render(control, makeContext({ value: "AB" }));
+        await host(control, { value: "AB" });
 
+        expect(held()).toBe("AB");
         expect(control.getOutputs().field).toBe("AB");
-        expect(field().value).toBe("AB");
     });
 
-    it("acknowledges an output that happens to equal the value the cycle started from", () => {
-        // A -> AB -> back to A. The host reporting "A" acknowledges the current
-        // output; reading it as the pre-edit baseline would leave the control
-        // waiting for an acknowledgement that already arrived.
-        const { control } = start({ value: "A" });
-        type("AB");
-        type("A");
+    it("acknowledges an output that happens to equal the value the cycle started from", async () => {
+        const control = await start({ value: "A" });
+        retype("AB");
+        retype("A");
 
-        render(control, makeContext({ value: "A" }));
-        expect(control.getOutputs().field).toBe("A");
+        await host(control, { value: "A" });
+        // The cycle is closed: a different value now is somebody else's.
+        await host(control, { value: "X" });
 
-        // The cycle closed, so an ordinary host value applies again at once.
-        render(control, makeContext({ value: "Set elsewhere" }));
-
-        expect(control.getOutputs().field).toBe("Set elsewhere");
-        expect(field().value).toBe("Set elsewhere");
+        expect(held()).toBe("X");
     });
 
-    it("adopts a genuinely different host value while an edit is outstanding", () => {
-        const { control } = start({ value: "A" });
-        type("AB");
+    it("closes the cycle on such an acknowledgement: what was typed on the way is no echo any more", async () => {
+        const control = await start({ value: "A" });
+        retype("AB");
+        retype("A");
 
-        // Neither the outstanding edit nor the value it replaced: a business rule
-        // or another control decided this.
-        render(control, makeContext({ value: "Set elsewhere" }));
+        await host(control, { value: "A" });
+        // Taken for a late echo of the value the cycle started from, the cycle
+        // would still be open, and "AB" one of its own outputs.
+        await host(control, { value: "AB" });
 
-        expect(control.getOutputs().field).toBe("Set elsewhere");
-        expect(field().value).toBe("Set elsewhere");
-    });
-
-    it("keeps a newer local edit ahead of an older host value", () => {
-        const { control } = start({ value: "A" });
-        type("AB");
-        render(control, makeContext({ value: "A" }));
-
-        // Editing carries on while the host is still behind.
-        type("ABC");
-        render(control, makeContext({ value: "A" }));
-
-        expect(control.getOutputs().field).toBe("ABC");
-        expect(field().value).toBe("ABC");
-        expect(notifyCount).toBe(2);
-    });
-
-    it("disables the editor when the host disables the control", () => {
-        start({ value: "A", disabled: true });
-
-        expect(field().disabled).toBe(true);
-    });
-
-    it("disables the editor for a column the user may not write to", () => {
-        start({ value: "A", editable: false });
-
-        expect(field().disabled).toBe(true);
-    });
-
-    it("passes the column length limit on to the editor", () => {
-        start({ value: "A", maxLength: 250 });
-
-        expect(field().getAttribute("maxlength")).toBe("250");
-    });
-
-    it("uses the host label as the accessible name", () => {
-        start({ value: "A", label: "Internal note" });
-
-        expect(field().getAttribute("aria-label")).toBe("Internal note");
-    });
-
-    it("falls back to a neutral name when the host label is empty", () => {
-        start({ value: "A", label: "   " });
-
-        expect(field().getAttribute("aria-label")).toBe("Ayonto Mention");
-    });
-
-    it("hands the platform's Fluent theme to the editor", () => {
-        // The suggestion list is portalled out of the control's subtree, and a
-        // portal inherits no CSS custom properties. Fluent themes it from the
-        // nearest provider in the React tree, so the theme has to travel as a
-        // prop — the editor cannot find it on its own.
-        const designTheme = { colorNeutralBackground1: "rgb(1, 2, 3)" };
-        const { control, context } = start({ designTheme, isDarkTheme: true });
-
-        const props = editorProps(control, context);
-        expect(props.theme).toBe(designTheme);
-        expect(props.isDarkTheme).toBe(true);
-    });
-
-    it("says nothing about a theme when the host reports no design language", () => {
-        // An older host, or an app with modern theming switched off. The adapter
-        // passes the absence on rather than inventing a theme: choosing one is
-        // the editor's fallback to make, and it is documented there.
-        const { control, context } = start();
-
-        const props = editorProps(control, context);
-        expect(props.theme).toBeUndefined();
-        expect(props.isDarkTheme).toBeUndefined();
-    });
-
-    it("follows a theme the host changes under a running control", () => {
-        // Read on every update rather than captured once: an app's theme can
-        // change while a control is alive, and the popup has to follow it.
-        const { control } = start({ designTheme: { colorNeutralBackground1: "rgb(1, 2, 3)" } });
-        const dark = { colorNeutralBackground1: "rgb(9, 9, 9)" };
-
-        expect(editorProps(control, makeContext({ designTheme: dark })).theme).toBe(dark);
-    });
-
-    it("gives two controls on one form different listbox ids", () => {
-        const first = new AyontoMentionControl();
-        const second = new AyontoMentionControl();
-        const context = makeContext({ value: "A" });
-        first.init(context, () => undefined, {});
-        second.init(context, () => undefined, {});
-
-        const firstId = editorProps(first, context).listboxId;
-        const secondId = editorProps(second, context).listboxId;
-
-        expect(firstId).toBeDefined();
-        expect(secondId).toBeDefined();
-        expect(firstId).not.toBe(secondId);
-    });
-
-    it("keeps the same listbox id across renders of one control", () => {
-        const { control, context } = start({ value: "A" });
-
-        expect(editorProps(control, context).listboxId).toBe(
-            editorProps(control, context).listboxId
-        );
-    });
-
-    it("looks people up through the Web API the host supplied", () => {
-        const recorded: RecordedCall[] = [];
-        start({ value: "", webApi: makeWebApi(recorded) });
-
-        type("@Da");
-        advance();
-
-        expect(recorded).toHaveLength(1);
-        expect(recorded[0]?.entity).toBe("systemuser");
-        expect(recorded[0]?.options).toContain("contains(fullname,'Da')");
-        expect(recorded[0]?.options).toContain("isdisabled eq false");
-    });
-
-    it("protects real editing from a host value and lets a newer edit supersede it", () => {
-        const { control } = start({ value: "A" });
-
-        // Genuinely focused: Simulate.change alone does not make the editor treat
-        // the field as being edited.
-        focusField();
-        type("AB");
+        expect(held()).toBe("AB");
         expect(control.getOutputs().field).toBe("AB");
-
-        // An external decision arrives mid-edit. The adapter accepts it, but the
-        // editor must not pull it out from under the caret.
-        render(control, makeContext({ value: "Set elsewhere" }));
-        expect(field().value).toBe("AB");
-
-        // The user types on, which supersedes the queued host value.
-        type("ABX");
-        blurField();
-        render(control, makeContext({ value: "Set elsewhere" }));
-
-        expect(field().value).toBe("ABX");
-        expect(control.getOutputs().field).toBe("ABX");
-
-        // The host catches up with the value actually typed.
-        render(control, makeContext({ value: "ABX" }));
-
-        expect(field().value).toBe("ABX");
-        expect(control.getOutputs().field).toBe("ABX");
     });
 
-    it("can be destroyed after initialization", () => {
-        const { control } = start({ value: "A" });
+    it("adopts a genuinely different host value while an edit is outstanding", async () => {
+        const control = await start({ value: "Hallo" });
+        type(" Welt");
+
+        await host(control, { value: "Von einer Regel gesetzt" });
+
+        expect(held()).toBe("Von einer Regel gesetzt");
+        expect(control.getOutputs().field).toBe("Von einer Regel gesetzt");
+    });
+
+    it("shows a text somebody else decided as text, whatever looks like Markdown in it", async () => {
+        const control = await start({ value: "" });
+        type("Ein **fetter** Satz");
+        await host(control, { value: "Ein fetter Satz" });
+
+        await host(control, { value: "Ein fetter Satz mit *neuem* Ende" });
+
+        expect(readMarkdown(held()).projection?.text).toBe("Ein fetter Satz mit *neuem* Ende");
+        expect(stage.container.querySelector(".cm-ay-em")).toBeNull();
+        // What it did not touch keeps its formatting.
+        expect(stage.container.querySelector(".cm-ay-strong")?.textContent).toBe("fetter");
+    });
+
+    it("does not notify the framework for a value the host decided", async () => {
+        const control = await start({ value: "Hallo" });
+
+        await host(control, { value: "Anders" });
+
+        expect(stage.notified).toBe(0);
+    });
+
+    it("lets a host value wait while the caret is in the text, and takes it when the caret leaves", async () => {
+        const control = await start({ value: "Hallo" });
+        await focusEditor();
+
+        await host(control, { value: "Von einer Regel gesetzt" });
+        expect(held()).toBe("Hallo");
+
+        await blurEditor();
+
+        expect(held()).toBe("Von einer Regel gesetzt");
+        expect(control.getOutputs().field).toBe("Von einer Regel gesetzt");
+        expect(stage.notified).toBe(0);
+    });
+
+    it("lets a newer edit supersede a host value that was waiting", async () => {
+        const control = await start({ value: "Hallo" });
+        await focusEditor();
+        await host(control, { value: "Von einer Regel gesetzt" });
+
+        type(" Welt");
+        await blurEditor();
+
+        expect(held()).toBe("Hallo Welt");
+        expect(control.getOutputs().field).toBe("Hallo Welt");
+        expect(stage.notified).toBe(1);
+    });
+
+    it("keeps a newer local edit ahead of an older host value", async () => {
+        const control = await start({ value: "A" });
+        retype("AB");
+        await host(control, { value: "Extern" });
+
+        retype("Extern und mehr");
+        await host(control, { value: "Extern" });
+
+        expect(held()).toBe("Extern und mehr");
+        expect(control.getOutputs().field).toBe("Extern und mehr");
+    });
+});
+
+describe("the record a field belongs to", () => {
+    it("is resolved from the configured record, the table and the column of the field", async () => {
+        const control = await start({ recordId: `{${RECORD_A.toUpperCase()}}`, recordTable: " Account ", logicalName: "description" });
+
+        expect(recordContextOf(control)).toEqual({ recordId: RECORD_A, recordTable: "account", sourceField: "description" });
+    });
+
+    it("is unknown, without failing, while the record has no id", async () => {
+        expect(recordContextOf(await start({ recordId: "" }))).toBeNull();
+        expect(recordContextOf(await start({ recordId: null }))).toBeNull();
+    });
+
+    it("is unknown when the host reports no field metadata or no table", async () => {
+        expect(recordContextOf(await start({ recordId: RECORD_A, withoutAttributes: true }))).toBeNull();
+        expect(recordContextOf(await start({ recordId: RECORD_A, logicalName: null }))).toBeNull();
+        expect(recordContextOf(await start({ recordId: RECORD_A, recordTable: "" }))).toBeNull();
+    });
+
+    it("keeps the editor, the text and its formatting when the record is saved for the first time", async () => {
+        const control = await start({ recordId: "", value: "" });
+        type("Ein **fetter** Satz");
+        const before = editor();
+
+        await host(control, { recordId: RECORD_A, value: "Ein fetter Satz" });
+
+        expect(editor() === before).toBe(true);
+        expect(held()).toBe("Ein **fetter** Satz");
+        expect(recordContextOf(control)?.recordId).toBe(RECORD_A);
+    });
+
+    it.each([
+        ["another record", { recordId: RECORD_B }],
+        ["another table", { recordId: RECORD_A, recordTable: "contact" }],
+        ["another column", { recordId: RECORD_A, logicalName: "ayonto_note" }],
+        ["no record at all", { recordId: "" }],
+    ] as const)("builds the editor anew for %s, and shows that record's text", async (_what, next) => {
+        const control = await start({ recordId: RECORD_A, value: "" });
+        type("Text des **ersten** Datensatzes");
+        const before = editor();
+
+        await host(control, { ...next, value: "Text des zweiten" });
+
+        expect(editor() === before).toBe(false);
+        expect(held()).toBe("Text des zweiten");
+        expect(control.getOutputs().field).toBe("Text des zweiten");
+    });
+
+    it("takes nothing of the record it leaves along: no formatting, no history, no mode", async () => {
+        const control = await start({ recordId: RECORD_A, value: "" });
+        type("**fett**");
+        await host(control, { recordId: RECORD_A, value: "fett" });
+        act(() => {
+            [...stage.container.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.getAttribute("value") === "source")?.click();
+        });
+        expect(stage.container.querySelector("[data-ayonto-editor]")?.getAttribute("data-ayonto-editor")).toBe("source");
+
+        await host(control, { recordId: RECORD_B, value: "fett" });
+        act(() => {
+            undo(editor());
+        });
+
+        expect(held()).toBe("fett");
+        expect(stage.container.querySelector(".cm-ay-strong")).toBeNull();
+        expect(stage.container.querySelector("[data-ayonto-editor]")?.getAttribute("data-ayonto-editor")).toBe("edit");
+    });
+
+    it("takes the new record's text as the truth even where the old record would call it an echo", async () => {
+        const control = await start({ recordId: RECORD_A, value: "x" });
+        type("y");
+
+        // "x" is what the cycle of the first record started from.
+        await host(control, { recordId: RECORD_B, value: "x" });
+
+        expect(held()).toBe("x");
+        expect(control.getOutputs().field).toBe("x");
+    });
+
+    it("does not let an edit of the old record wait for an answer in the new one", async () => {
+        const control = await start({ recordId: RECORD_A, value: "x" });
+        type("y");
+        await host(control, { recordId: RECORD_B, value: "anders" });
+
+        // No cycle is open: what the host sets now is the host's.
+        await host(control, { recordId: RECORD_B, value: "xy" });
+
+        expect(held()).toBe("xy");
+    });
+
+    it("shows the new record at once, also with the caret in the text and a host value waiting", async () => {
+        const control = await start({ recordId: RECORD_A, value: "Hallo" });
+        await focusEditor();
+        await host(control, { recordId: RECORD_A, value: "Von einer Regel gesetzt" });
+        expect(held()).toBe("Hallo");
+
+        await host(control, { recordId: RECORD_B, value: "Der andere Datensatz" });
+
+        expect(held()).toBe("Der andere Datensatz");
+        expect(control.getOutputs().field).toBe("Der andere Datensatz");
+        expect(stage.notified).toBe(0);
+    });
+
+    it("does not let the editor of the record it leaves speak once more on its way out", async () => {
+        const failures = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const control = await start({ recordId: RECORD_A, value: "Hallo" });
+        await focusEditor();
+        await host(control, { recordId: RECORD_A, value: "Von einer Regel gesetzt" });
+        const leaving = editor();
+
+        await host(control, { recordId: RECORD_B, value: "Der andere Datensatz" });
+
+        expect(editor() === leaving).toBe(false);
+        expect(leaving.state.doc.toString()).toBe("Hallo");
+        // Fluent's two copies of keyborg take each other's leave badly in a test build; that line is theirs.
+        expect(failures.mock.calls.filter(([line]) => !String(line).startsWith("Keyborg instance"))).toEqual([]);
+    });
+
+    it("does not notify the framework for a change of record", async () => {
+        const control = await start({ recordId: RECORD_A, value: "eins" });
+
+        await host(control, { recordId: RECORD_B, value: "zwei" });
+
+        expect(stage.notified).toBe(0);
+    });
+});
+
+describe("a column the user may not read", () => {
+    const secret = "Geheimer Wert 4711";
+
+    it("never puts the value anywhere on the page", async () => {
+        await start({ value: secret, readable: false });
+
+        expect(stage.container.querySelector(".cm-editor")).toBeNull();
+        expect(document.body.innerHTML).not.toContain("Geheim");
+        expect(document.body.innerHTML).not.toContain("4711");
+    });
+
+    it("shows the masked placeholder instead, under the field's name", async () => {
+        await start({ value: secret, readable: false, label: "Internal note" });
+
+        expect(stage.container.querySelector('[aria-label="Internal note"]')?.textContent).toBe(resourceValue("Editor_MaskedValue"));
+    });
+
+    it("gives the placeholder a role, so that its name is read out", async () => {
+        await start({ value: secret, readable: false, label: "Internal note" });
+
+        expect(stage.container.querySelector('[aria-label="Internal note"]')?.getAttribute("role")).toBe("img");
+    });
+
+    it("does not hand the value to the field at all", () => {
+        const control = newControl();
+        control.init(makeContext({ value: secret, readable: false }), () => undefined);
+
+        const props = fieldProps(control, { value: secret, readable: false });
+
+        expect(props.masked).toBe(true);
+        expect(JSON.stringify(props)).not.toContain("Geheim");
+        expect(props.source).toBeNull();
+    });
+
+    it("keeps the value exactly as the host holds it, and says nothing to the host", async () => {
+        const control = await start({ value: secret, readable: false });
+
+        await host(control, { value: secret, readable: false });
+
+        expect(control.getOutputs().field).toBe(secret);
+        expect(stage.notified).toBe(0);
+    });
+
+    it("shows the value once the column becomes readable", async () => {
+        const control = await start({ value: secret, readable: false });
+
+        await host(control, { value: secret, readable: true });
+
+        expect(readMarkdown(held()).projection?.text).toBe(secret);
+    });
+
+    it("takes the value off the page when the column is masked while it is shown, and brings back what was typed", async () => {
+        const control = await start({ value: "" });
+        type("Ein **fetter** Satz 4711");
+        await host(control, { value: "Ein fetter Satz 4711" });
+
+        await host(control, { value: "Ein fetter Satz 4711", readable: false });
+        expect(document.body.innerHTML).not.toContain("4711");
+        expect(control.getOutputs().field).toBe("Ein fetter Satz 4711");
+
+        await host(control, { value: "Ein fetter Satz 4711", readable: true });
+
+        expect(held()).toBe("Ein **fetter** Satz 4711");
+        expect(stage.notified).toBe(1);
+    });
+
+    it("shows what the host decided in the meantime when it is readable again", async () => {
+        const control = await start({ value: "alt" });
+        await host(control, { value: "alt", readable: false });
+        await host(control, { value: "neu 4711", readable: false });
+        expect(document.body.innerHTML).not.toContain("4711");
+
+        await host(control, { value: "neu 4711", readable: true });
+
+        expect(held()).toBe("neu 4711");
+    });
+});
+
+describe("a field that must not change", () => {
+    it.each([
+        ["the host disables the control", { disabled: true }],
+        ["the user may not write to the column", { editable: false }],
+    ] as const)("is locked in the editor itself when %s", async (_why, options) => {
+        const control = await start({ value: "Text", ...options });
+
+        type(" und mehr");
+
+        expect(editor().state.readOnly).toBe(true);
+        expect(editor().contentDOM.getAttribute("contenteditable")).toBe("false");
+        expect(held()).toBe("Text");
+        expect(control.getOutputs().field).toBe("Text");
+        expect(stage.notified).toBe(0);
+    });
+
+    it("offers no editing, and is shown for reading", async () => {
+        await start({ value: "Text", disabled: true });
+
+        const values = [...stage.container.querySelectorAll('[role="tab"]')].map((tab) => tab.getAttribute("value"));
+
+        expect(values).toEqual(["source", "read"]);
+        expect(stage.container.querySelector("[data-ayonto-editor]")?.getAttribute("data-ayonto-editor")).toBe("read");
+    });
+
+    it("can be edited again once the host allows it", async () => {
+        const control = await start({ value: "Text", disabled: true });
+
+        await host(control, { value: "Text" });
+        type(" und mehr");
+
+        expect(held()).toBe("Text und mehr");
+        expect(stage.notified).toBe(1);
+    });
+});
+
+describe("a client with no connection", () => {
+    it("says so, in the words of the resources", async () => {
+        await start({ value: "Text", offline: true });
+
+        expect(stage.container.textContent).toContain(resourceValue("Editor_OfflineNotice"));
+    });
+
+    it("treats an unavailable network the same way", async () => {
+        await start({ value: "Text", networkAvailable: false });
+
+        expect(stage.container.textContent).toContain(resourceValue("Editor_OfflineNotice"));
+    });
+
+    it("leaves the text editable, and still reports what is typed", async () => {
+        const control = await start({ value: "Text", offline: true });
+
+        type(" und mehr");
+
+        expect(control.getOutputs().field).toBe("Text und mehr");
+        expect(stage.notified).toBe(1);
+    });
+
+    it("takes the notice away when the connection is back", async () => {
+        const control = await start({ value: "Text", offline: true });
+
+        await host(control, { value: "Text" });
+
+        expect(stage.container.textContent).not.toContain(resourceValue("Editor_OfflineNotice"));
+    });
+
+    it("says nothing when the host does not answer the question", async () => {
+        await start({ value: "Text", withoutConnectionAnswers: true });
+
+        expect(stage.container.textContent).not.toContain(resourceValue("Editor_OfflineNotice"));
+    });
+});
+
+describe("what the control asks of the framework", () => {
+    it("is its parameters and the Web API: no navigation, no device, no companion column, with or without a connection", async () => {
+        for (const options of [{}, { offline: true }, { recordId: RECORD_A }, { readable: false }, { disabled: true }] as const) {
+            const control = await start({ value: "Text mit [Link](https://example.com/)", ...options });
+            await host(control, { value: "Anders", ...options });
+            if (options === undefined || !("readable" in options)) {
+                await focusEditor();
+                type(" und mehr");
+                await blurEditor();
+            }
+            // Nor is there anything the host would write into that column.
+            expect(Object.keys(control.getOutputs())).toEqual(["field"]);
+            control.destroy();
+        }
+
+        expect(stage.touched).toEqual([]);
+    });
+
+    it("keeps nothing in the browser", async () => {
+        const control = await start({ value: "Text", recordId: RECORD_A });
+        type(" und mehr");
+        await host(control, { value: "Anders", recordId: RECORD_B });
+
+        expect(window.sessionStorage).toHaveLength(0);
+        expect(window.localStorage).toHaveLength(0);
+    });
+
+    it("can be destroyed after initialization, and before it was ever drawn", () => {
+        const control = newControl();
+        control.init(makeContext({ value: "Hallo" }), () => undefined);
 
         expect(() => {
             control.destroy();
@@ -546,104 +757,238 @@ describe("AyontoMentionControl adapter", () => {
     });
 });
 
-describe("AyontoMentionControl record context", () => {
-    const GUID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+describe("what the control hands to the field", () => {
+    it("is the column's length limit, counted on the plain text", async () => {
+        await start({ value: "", maxLength: 100 });
 
-    it("resolves a configured record into a normalized context", () => {
-        const { control } = start({
-            recordId: `{${GUID.toUpperCase()}}`,
-            recordTable: "Account",
-            logicalName: "Description",
+        type("**fett**");
+
+        expect(stage.container.textContent).toContain(resourceValue("Editor_CharactersLeft").replace("{0}", "96"));
+    });
+
+    it("is no limit where the column sets none", async () => {
+        const control = await start({ value: "Text" });
+
+        expect(fieldProps(control, { value: "Text" }).columnLimit).toBeUndefined();
+        expect(fieldProps(control, { value: "Text", withoutAttributes: true }).columnLimit).toBeUndefined();
+    });
+
+    it("refuses what the column has no room for, and says so", async () => {
+        const control = await start({ value: "12345678", maxLength: 10 });
+
+        type("901");
+
+        expect(held()).toBe("12345678");
+        expect(control.getOutputs().field).toBe("12345678");
+        expect(stage.notified).toBe(0);
+        expect(stage.container.textContent).toContain(resourceValue("Editor_ColumnFull"));
+    });
+
+    it("is the host's label as the accessible name", async () => {
+        await start({ value: "Text", label: "Internal note" });
+
+        expect(editor().contentDOM.getAttribute("aria-label")).toBe("Internal note");
+    });
+
+    it("is a neutral name when the host label is empty", async () => {
+        await start({ value: "Text", label: "   " });
+
+        expect(editor().contentDOM.getAttribute("aria-label")).toBe("Ayonto Mention");
+    });
+
+    it("is the platform's Fluent theme", async () => {
+        const control = await start({ value: "Text" });
+        const theme = { colorNeutralBackground1: "rgb(1, 2, 3)" };
+
+        const props = fieldProps(control, { value: "Text", designTheme: theme, isDarkTheme: true });
+
+        expect(props.theme).toBe(theme);
+        expect(props.isDarkTheme).toBe(true);
+    });
+
+    it("is no theme when the host reports no design language", async () => {
+        const control = await start({ value: "Text" });
+
+        const props = fieldProps(control, { value: "Text" });
+
+        expect(props.theme).toBeUndefined();
+        expect(props.isDarkTheme).toBeUndefined();
+    });
+
+    it("follows a theme the host changes under a running control", async () => {
+        const control = await start({ value: "Text", designTheme: { colorNeutralBackground1: "rgb(1, 2, 3)" } });
+        const next = { colorNeutralBackground1: "rgb(9, 8, 7)" };
+
+        expect(fieldProps(control, { value: "Text", designTheme: next }).theme).toBe(next);
+    });
+
+    it.each([
+        ["nothing was configured", null, 3],
+        ["the form has no such property", undefined, 3],
+        ["the maker configured seven", 7, 7],
+        ["the maker configured more than a form can carry", 500, 30],
+        ["the maker configured less than a row", -4, 1],
+        ["the value is of no use", Number.NaN, 3],
+    ] as const)("is a height in rows: %s", async (_case, minRows, rows) => {
+        const control = await start({ value: "Text" });
+
+        expect(fieldProps(control, { value: "Text", ...(minRows === undefined ? {} : { minRows }) }).minRows).toBe(rows);
+    });
+
+    it("is every word the field shows, from the resources", async () => {
+        await start({ value: "Text" });
+
+        const names = [...stage.container.querySelectorAll('[role="tab"]')].map((tab) => tab.firstElementChild?.textContent);
+
+        expect(stage.container.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe(resourceValue("Editor_Modes"));
+        expect(names).toEqual([resourceValue("Editor_ModeEdit"), resourceValue("Editor_ModeSource"), resourceValue("Editor_ModeRead")]);
+        expect(stage.container.textContent).toContain(resourceValue("Editor_KeyboardHint"));
+    });
+});
+
+describe("two controls on one form", () => {
+    it("keep their own text and their own ids", async () => {
+        const second = document.createElement("div");
+        document.body.appendChild(second);
+        const one = await start({ value: "eins" });
+        const two = await start({ value: "zwei" }, second);
+
+        type(" und mehr");
+        const ids = [stage.container, second].map((root) => root.querySelector(".cm-content")?.getAttribute("aria-describedby"));
+
+        expect(one.getOutputs().field).toBe("eins und mehr");
+        expect(two.getOutputs().field).toBe("zwei");
+        expect(held(second)).toBe("zwei");
+        expect(ids[0]).toBeTruthy();
+        expect(ids[0]).not.toBe(ids[1]);
+        act(() => {
+            ReactDOM.unmountComponentAtNode(second);
         });
+        second.remove();
+    });
+});
 
-        expect(recordContextOf(control)).toEqual({
-            recordId: GUID,
-            recordTable: "account",
-            sourceField: "description",
+describe("the strings the editor ships", () => {
+    const english = readResources("1033");
+    const german = readResources("1031");
+    const editorKeys = [
+        "Editor_Placeholder", "Editor_MaskedValue", "Editor_OfflineNotice", "Editor_IncompleteNotice", "Editor_UnavailableNotice",
+        "Editor_OtherVersionNotice", "Editor_OutsidePartlyNotice", "Editor_OutsideReplacedNotice", "Editor_NotStoredNotice", "Editor_CharactersLeft",
+        "Editor_Modes", "Editor_ModeEdit", "Editor_ModeSource", "Editor_ModeRead",
+        "Editor_PlainTooLong", "Editor_PlainUnreadable", "Editor_PlainLimit", "Editor_PlainError", "Editor_NearLimit", "Editor_ColumnFull",
+        "Editor_DroppedTooLong", "Editor_DroppedFormatting",
+        "Editor_PasteTooLarge", "Editor_PasteOverLimit", "Editor_PasteFailed", "Editor_KeyboardHint",
+        "Editor_Image", "Editor_ImageNoText", "Editor_LinkBlocked", "Editor_OpenLinkHint", "Editor_Task",
+        "Editor_HintNote", "Editor_HintTip", "Editor_HintImportant", "Editor_HintWarning", "Editor_HintCaution",
+    ];
+
+    it("are every string the control asks for, in both languages", () => {
+        const source = fs.readFileSync(path.join(__dirname, "..", "MentionControl", "index.ts"), "utf8");
+        const asked = [...source.matchAll(/(?:text|getString)\("([A-Za-z_]+)"\)/g)].map((match) => match[1] ?? "");
+
+        expect([...new Set(asked)].sort()).toEqual([...editorKeys].sort());
+        for (const key of asked) {
+            expect({ key, english: (english.get(key) ?? "").length > 0, german: (german.get(key) ?? "").length > 0 }).toEqual({ key, english: true, german: true });
+        }
+    });
+
+    it("keep the placeholder in the strings that take a value", () => {
+        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image"]) {
+            expect(english.get(key)).toContain("{0}");
+            expect(german.get(key)).toContain("{0}");
+        }
+    });
+
+    it("take a value as the characters it is: a dollar sign is no pattern", async () => {
+        await start({ value: "Zeile" });
+
+        type("\n\n![a$$b $& c](bild.png)");
+
+        expect(stage.container.querySelector(".cm-ay-image")?.textContent).toBe(
+            resourceValue("Editor_Image").split("{0}").join("a$$b $& c"),
+        );
+    });
+
+    it("are translated, not copied", () => {
+        for (const key of editorKeys.filter((name) => !["Editor_MaskedValue", "Editor_Task"].includes(name))) {
+            expect({ key, same: english.get(key) === german.get(key) }).toEqual({ key, same: false });
+        }
+    });
+
+    it("say that the companion column of 1.x is not used and stays empty", () => {
+        expect(english.get("MentionMetadata_Desc_Key")).toMatch(/^No longer used, leave empty\./);
+        expect(german.get("MentionMetadata_Desc_Key")).toMatch(/^Nicht mehr verwendet, leer lassen\./);
+    });
+
+    it("promise a maker nothing this version does not do", () => {
+        for (const strings of [english, german]) {
+            expect(strings.get("MentionControl_Desc_Key")).toMatch(/format/i);
+            expect(strings.get("MentionControl_Desc_Key")).not.toMatch(/@|mention|erwähn/i);
+        }
+    });
+});
+
+describe("what the control loads", () => {
+    const root = path.join(__dirname, "..");
+
+    /** Every source file the control's entry point reaches through its own imports. */
+    function reached(): string[] {
+        const seen = new Set<string>();
+        const queue = [path.join(root, "MentionControl", "index.ts")];
+        for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+            if (seen.has(file)) {
+                continue;
+            }
+            seen.add(file);
+            const source = fs.readFileSync(file, "utf8");
+            for (const match of source.matchAll(/(?:from|import)\s+"(\.{1,2}\/[^"]+)"/g)) {
+                const target = path.resolve(path.dirname(file), match[1] ?? "");
+                const found = [`${target}.ts`, `${target}.tsx`, path.join(target, "index.ts")].find((candidate) => fs.existsSync(candidate));
+                if (found !== undefined && !found.includes(`${path.sep}generated${path.sep}`)) {
+                    queue.push(found);
+                }
+            }
+        }
+        return [...seen].map((file) => path.relative(root, file)).sort();
+    }
+
+    /** The source without its comments, which may name what the code must not use. */
+    function codeOf(file: string): string {
+        return ts.transpile(fs.readFileSync(path.join(root, file), "utf8"), {
+            jsx: ts.JsxEmit.React,
+            removeComments: true,
+            target: ts.ScriptTarget.ESNext,
         });
+    }
+
+    it("is the editor, what the editor is built from, and the connection to the tool table", () => {
+        const files = reached();
+
+        expect(files).toEqual(expect.arrayContaining(["MentionControl/fieldConnection.ts", "src/textfield/textFieldController.ts", "src/services/text/transport.ts"]));
+        expect(files).toEqual(expect.arrayContaining(["MentionControl/index.ts", "src/components/MarkdownField.tsx", "src/components/MarkdownEditor.tsx", "src/editor/setup.ts", "src/domain/plainText.ts", "src/domain/pasteToMarkdown.ts", "src/domain/urlPolicy.ts"]));
+        expect(files.length).toBeGreaterThan(20);
     });
 
-    it("takes the column name from the bound field metadata", () => {
-        const { control } = start({
-            recordId: GUID,
-            recordTable: "contact",
-            logicalName: "ayonto_comment",
-        });
+    it("keeps nothing in the browser, in none of the files it reaches", () => {
+        const storage = /sessionStorage|localStorage|indexedDB|document\.cookie|caches\.open/;
+        const files = reached();
 
-        expect(recordContextOf(control)?.sourceField).toBe("ayonto_comment");
+        expect(files.filter((file) => storage.test(codeOf(file)))).toEqual([]);
+        // The rule is worth nothing if the walk stops at the editor's door.
+        expect(files.filter((file) => file.startsWith(`src${path.sep}domain${path.sep}`)).length).toBeGreaterThan(3);
     });
 
-    it("reports no context, without failing, while the record has no id", () => {
-        // A form for a record Dataverse has not saved yet.
-        const { control } = start({ value: "A", recordId: "" });
-
-        expect(recordContextOf(control)).toBeNull();
-        expect(field().value).toBe("A");
+    it("is nothing of the fake the tests answer with", () => {
+        expect(reached().filter((file) => file.split(path.sep).includes("fake"))).toEqual([]);
     });
 
-    it("copes with a host that reports no field metadata at all", () => {
-        const { control } = start({ value: "A", recordId: GUID, withoutAttributes: true });
+    it("is nothing of the mentions of 1.x: they stay in the repository and come back with the next milestone", () => {
+        const mention = /mention(?!Control)|userSearch|SuggestionList|eventId/i;
 
-        // No column name to anchor a mention to, and no length limit to apply.
-        expect(recordContextOf(control)).toBeNull();
-        expect(field().getAttribute("maxlength")).toBeNull();
-        expect(field().value).toBe("A");
-    });
-
-    it("reports no context when the column metadata is unavailable", () => {
-        const { control } = start({ recordId: GUID, logicalName: null });
-
-        expect(recordContextOf(control)).toBeNull();
-    });
-
-    it("reports no context without a configured table", () => {
-        const { control } = start({ recordId: GUID, recordTable: "" });
-
-        expect(recordContextOf(control)).toBeNull();
-    });
-
-    it("recognises a record id that only appears on a later update", () => {
-        // The record is saved while the form is open, and the host starts
-        // reporting its id.
-        const { control } = start({ recordId: "" });
-        expect(recordContextOf(control)).toBeNull();
-
-        render(control, makeContext({ recordId: `{${GUID.toUpperCase()}}` }));
-
-        expect(recordContextOf(control)).toEqual({
-            recordId: GUID,
-            recordTable: "account",
-            sourceField: "description",
-        });
-    });
-
-    it("follows a change of the configured table", () => {
-        const { control } = start({ recordId: GUID, recordTable: "account" });
-        expect(recordContextOf(control)?.recordTable).toBe("account");
-
-        render(control, makeContext({ recordId: GUID, recordTable: "Contact" }));
-
-        expect(recordContextOf(control)?.recordTable).toBe("contact");
-    });
-
-    it("does not notify the framework for a record-context change", () => {
-        const { control } = start({ recordId: "" });
-
-        render(control, makeContext({ recordId: GUID }));
-        render(control, makeContext({ recordId: GUID, recordTable: "contact" }));
-
-        expect(recordContextOf(control)).not.toBeNull();
-        expect(notifyCount).toBe(0);
-    });
-
-    it("does not call the Web API merely to resolve a record context", () => {
-        const recorded: RecordedCall[] = [];
-        const { control } = start({ recordId: GUID, webApi: makeWebApi(recorded) });
-
-        render(control, makeContext({ recordId: GUID, recordTable: "contact" }));
-        advance();
-
-        expect(recordContextOf(control)).not.toBeNull();
-        expect(recorded).toEqual([]);
+        expect(reached().filter((file) => mention.test(file))).toEqual([]);
+        // What is not loaded is still there.
+        for (const kept of ["src/domain/mentionEpisodes.ts", "src/domain/mentionMetadata.ts", "src/components/MentionEditor.tsx", "src/hooks/useMentionSearch.ts", "src/services/dataverseUserSearchService.ts"]) {
+            expect({ kept, there: fs.existsSync(path.join(root, kept)) }).toEqual({ kept, there: true });
+        }
     });
 });

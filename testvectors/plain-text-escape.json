@@ -1,0 +1,209 @@
+{
+  "cases": [
+    {
+      "name": "prose",
+      "plainText": "Guten Tag, das ist ein ganz normaler Satz - mit Preis: 5,00 € (netto).",
+      "markdown": "Guten Tag, das ist ein ganz normaler Satz - mit Preis: 5,00 € (netto)."
+    },
+    {
+      "name": "lines",
+      "plainText": "Erste Zeile\nZweite Zeile\n\nNeuer Absatz",
+      "markdown": "Erste Zeile\nZweite Zeile\n\nNeuer Absatz"
+    },
+    {
+      "name": "heading-sign",
+      "plainText": "# kein Titel",
+      "markdown": "\\# kein Titel"
+    },
+    {
+      "name": "hashtag",
+      "plainText": "#hashtag und C# bleiben",
+      "markdown": "#hashtag und C# bleiben"
+    },
+    {
+      "name": "bullet-dash",
+      "plainText": "- kein Listenpunkt",
+      "markdown": "\\- kein Listenpunkt"
+    },
+    {
+      "name": "bullet-plus",
+      "plainText": "+ kein Listenpunkt",
+      "markdown": "\\+ kein Listenpunkt"
+    },
+    {
+      "name": "bullet-star",
+      "plainText": "* kein Listenpunkt",
+      "markdown": "\\* kein Listenpunkt"
+    },
+    {
+      "name": "dash-in-text",
+      "plainText": "Hin - und zurück",
+      "markdown": "Hin - und zurück"
+    },
+    {
+      "name": "numbered",
+      "plainText": "1. keine Liste",
+      "markdown": "1\\. keine Liste"
+    },
+    {
+      "name": "numbered-parenthesis",
+      "plainText": "2) keine Liste",
+      "markdown": "2\\) keine Liste"
+    },
+    {
+      "name": "number-in-text",
+      "plainText": "Am 3. Mai, 1.5 Liter",
+      "markdown": "Am 3. Mai, 1.5 Liter"
+    },
+    {
+      "name": "rule",
+      "plainText": "---",
+      "markdown": "\\---"
+    },
+    {
+      "name": "underline",
+      "plainText": "Titel\n===",
+      "markdown": "Titel\n\\=\\=\\="
+    },
+    {
+      "name": "asterisks",
+      "plainText": "2 * 3 * 4 und *betont*",
+      "markdown": "2 \\* 3 \\* 4 und \\*betont\\*"
+    },
+    {
+      "name": "underscores",
+      "plainText": "snake_case, _vorn und hinten_",
+      "markdown": "snake_case, \\_vorn und hinten\\_"
+    },
+    {
+      "name": "backticks",
+      "plainText": "`code`",
+      "markdown": "\\`code\\`"
+    },
+    {
+      "name": "brackets",
+      "plainText": "[Text](https://example.com) und ![Bild](a.png)",
+      "markdown": "\\[Text\\](https://example.com) und !\\[Bild\\](a.png)"
+    },
+    {
+      "name": "footnote-like",
+      "plainText": "[^1] und [1]",
+      "markdown": "\\[^1\\] und \\[1\\]"
+    },
+    {
+      "name": "definition-like",
+      "plainText": "[doku]: https://example.com",
+      "markdown": "\\[doku\\]: https://example.com"
+    },
+    {
+      "name": "pipe",
+      "plainText": "a | b",
+      "markdown": "a \\| b"
+    },
+    {
+      "name": "tildes-and-equals",
+      "plainText": "~~weg~~ ==an== aber a = b und ~5",
+      "markdown": "\\~\\~weg\\~\\~ \\=\\=an\\=\\= aber a = b und ~5"
+    },
+    {
+      "name": "backslash",
+      "plainText": "C:\\Ordner\\Datei",
+      "markdown": "C:\\\\Ordner\\\\Datei"
+    },
+    {
+      "name": "entity",
+      "plainText": "AT&T und &amp; und &#65;",
+      "markdown": "AT&T und ＆amp; und ＆#65;"
+    },
+    {
+      "name": "angle-brackets",
+      "plainText": "<b>fett</b> und a > b",
+      "markdown": "‹b›fett‹/b› und a › b"
+    },
+    {
+      "name": "quote-sign",
+      "plainText": "> kein Zitat",
+      "markdown": "› kein Zitat"
+    },
+    {
+      "name": "indented",
+      "plainText": "    vier Leerzeichen",
+      "markdown": "&#32;   vier Leerzeichen"
+    },
+    {
+      "name": "indented-tab",
+      "plainText": "\tTabulator",
+      "markdown": "&#9;Tabulator"
+    },
+    {
+      "name": "indented-three",
+      "plainText": "   drei Leerzeichen",
+      "markdown": "   drei Leerzeichen"
+    },
+    {
+      "name": "own-signs",
+      "plainText": "• Punkt\n☐ offen\n│ Zitat\n▸ Titel\n───",
+      "markdown": "• Punkt\n☐ offen\n│ Zitat\n▸ Titel\n───"
+    },
+    {
+      "name": "trailing-blanks",
+      "plainText": "Zeile mit zwei Leerzeichen  \nnächste",
+      "markdown": "Zeile mit zwei Leerzeichen  \nnächste"
+    },
+    {
+      "name": "address",
+      "plainText": "https://example.com/a_b?c=d&e=f",
+      "markdown": "https://example.com/a_b?c=d&e=f"
+    },
+    {
+      "name": "line-ends",
+      "plainText": "eins\r\nzwei\rdrei",
+      "markdown": "eins\nzwei\ndrei"
+    },
+    {
+      "name": "empty",
+      "plainText": "",
+      "markdown": ""
+    },
+    {
+      "name": "blank-lines",
+      "plainText": "\n\na\n\n",
+      "markdown": "\n\na\n\n"
+    },
+    {
+      "name": "table-like",
+      "plainText": "a | b\n--- | ---\n1 | 2",
+      "markdown": "a \\| b\n--- \\| ---\n1 \\| 2"
+    },
+    {
+      "name": "fence-like",
+      "plainText": "```\ncode\n```",
+      "markdown": "\\`\\`\\`\ncode\n\\`\\`\\`"
+    },
+    {
+      "name": "task-like",
+      "plainText": "- [ ] offen",
+      "markdown": "\\- \\[ \\] offen"
+    },
+    {
+      "name": "html-like",
+      "plainText": "<!-- Kommentar -->",
+      "markdown": "‹!-- Kommentar --›"
+    },
+    {
+      "name": "emphasis-around-space",
+      "plainText": "a * b",
+      "markdown": "a \\* b"
+    },
+    {
+      "name": "hint-like",
+      "plainText": "> [!NOTE]\n> Hinweis",
+      "markdown": "› \\[!NOTE\\]\n› Hinweis"
+    },
+    {
+      "name": "characters-xml-does-not-allow",
+      "plainText": "a\u0001b\uffffc",
+      "markdown": "a\ufffdb\ufffdc"
+    }
+  ]
+}

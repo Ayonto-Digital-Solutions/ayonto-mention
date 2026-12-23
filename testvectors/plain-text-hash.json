@@ -1,0 +1,228 @@
+{
+  "cases": [
+    {
+      "name": "empty",
+      "note": "The empty text.",
+      "text": "",
+      "normalized": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "utf8Length": 0
+    },
+    {
+      "name": "ascii",
+      "note": "FIPS 180-4 test message.",
+      "text": "abc",
+      "normalized": "abc",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "utf8Length": 3
+    },
+    {
+      "name": "two-blocks",
+      "note": "FIPS 180-4 test message that fills more than one block.",
+      "text": "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+      "normalized": "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+      "sha256": "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+      "utf8Length": 56
+    },
+    {
+      "name": "padding-55",
+      "note": "55 bytes: the longest message that fits one block with its padding.",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "normalized": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sha256": "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318",
+      "utf8Length": 55
+    },
+    {
+      "name": "padding-56",
+      "note": "56 bytes: the padding needs a second block.",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "normalized": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sha256": "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a",
+      "utf8Length": 56
+    },
+    {
+      "name": "padding-64",
+      "note": "64 bytes: exactly one block of message.",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "normalized": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sha256": "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
+      "utf8Length": 64
+    },
+    {
+      "name": "line-ends-lf",
+      "note": "Line ends as the editor holds them.",
+      "text": "Erste Zeile\nZweite Zeile\n",
+      "normalized": "Erste Zeile\nZweite Zeile\n",
+      "sha256": "e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554",
+      "utf8Length": 25
+    },
+    {
+      "name": "line-ends-crlf",
+      "note": "The same text as Dataverse returns it. Same hash as line-ends-lf.",
+      "text": "Erste Zeile\r\nZweite Zeile\r\n",
+      "normalized": "Erste Zeile\nZweite Zeile\n",
+      "sha256": "e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554",
+      "utf8Length": 25
+    },
+    {
+      "name": "line-ends-cr",
+      "note": "The same text with lone carriage returns. Same hash as line-ends-lf.",
+      "text": "Erste Zeile\rZweite Zeile\r",
+      "normalized": "Erste Zeile\nZweite Zeile\n",
+      "sha256": "e7c4a9bdf235e5a51b0740cbdb879d0aeae0093f9df6f4b42bd62e5369c72554",
+      "utf8Length": 25
+    },
+    {
+      "name": "line-ends-mixed",
+      "note": "A lone CR next to a CR LF pair is two line ends, not one.",
+      "text": "a\r\r\nb\n\rc",
+      "normalized": "a\n\nb\n\nc",
+      "sha256": "12f8580f598888bc1579dc0ea62275fcf70ffdbefcab8df6b5df8a5bf5c4bb82",
+      "utf8Length": 7
+    },
+    {
+      "name": "umlauts-composed",
+      "note": "Umlauts as single code points: normalization form C.",
+      "text": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
+      "normalized": "Gr\u00f6\u00dfe: f\u00fcnf \u00c4pfel",
+      "sha256": "32217c84343516d90dc2202bb4e28486249d5e30220a9a871cba40b3e238a3a5",
+      "utf8Length": 21
+    },
+    {
+      "name": "umlauts-decomposed",
+      "note": "The same words with combining diaereses: normalization form D. The form is not changed, so this is another text with another hash than umlauts-composed.",
+      "text": "Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel",
+      "normalized": "Gro\u0308\u00dfe: fu\u0308nf A\u0308pfel",
+      "sha256": "62503820ec1be109cef60a00575f38f70a2172eae9e746ecdf83228cfe81b853",
+      "utf8Length": 24
+    },
+    {
+      "name": "combining-order",
+      "note": "Combining marks stay in the order they were written in.",
+      "text": "q\u0307\u0323",
+      "normalized": "q\u0307\u0323",
+      "sha256": "b210e4a98f0196bd426129be8042a79ca1705ec5776124be4f8c213c1d707fa6",
+      "utf8Length": 5
+    },
+    {
+      "name": "hangul",
+      "note": "Decomposed Hangul stays decomposed.",
+      "text": "\u1112\u1161\u11ab",
+      "normalized": "\u1112\u1161\u11ab",
+      "sha256": "006307c2c57247d4f38bbaadbc95e5be2e132365a61452e36ae912f79abfaa96",
+      "utf8Length": 9
+    },
+    {
+      "name": "compatibility-kept",
+      "note": "A ligature and a superscript stay what they are.",
+      "text": "\ufb01 x\u00b2",
+      "normalized": "\ufb01 x\u00b2",
+      "sha256": "e75dbfe1453ce262c01920330d30e80aed7bc1f18233a0683c965cd2c1cd2cd1",
+      "utf8Length": 7
+    },
+    {
+      "name": "signs",
+      "note": "The signs the plain text uses.",
+      "text": "\u2022 eins\n\u25e6 zwei\n\u2610 offen\n\u2611 fertig\n\u2502 Zitat\n\u25b8 Titel\n\u2500\u2500\u2500\n\u2039b\u203a",
+      "normalized": "\u2022 eins\n\u25e6 zwei\n\u2610 offen\n\u2611 fertig\n\u2502 Zitat\n\u25b8 Titel\n\u2500\u2500\u2500\n\u2039b\u203a",
+      "sha256": "35ca19dc0c43581d638d9b51648b8de21d6b959105e642aa12f092109f201842",
+      "utf8Length": 76
+    },
+    {
+      "name": "tab-and-nbsp",
+      "note": "Tabs and no-break spaces are kept.",
+      "text": "a\tb\u00a0c",
+      "normalized": "a\tb\u00a0c",
+      "sha256": "03be47e76c3147e4527d41bc1f5c30e83d20dcf4eed3511e08dbba2ada9d3be0",
+      "utf8Length": 6
+    },
+    {
+      "name": "trailing-blanks",
+      "note": "Blanks at the end of a line and of the text are part of it.",
+      "text": "a  \nb \n",
+      "normalized": "a  \nb \n",
+      "sha256": "910fae13908320507297b2f20c8b2fc08e36d692e198daa66f59c136d5382815",
+      "utf8Length": 7
+    },
+    {
+      "name": "astral",
+      "note": "A character outside the basic plane is four UTF-8 bytes.",
+      "text": "\ud83d\ude00 \ud834\udd1e",
+      "normalized": "\ud83d\ude00 \ud834\udd1e",
+      "sha256": "cab3ca2cf6a606423fe23237c269a45db06dd2086870b0db7ab8aab2eac04dfd",
+      "utf8Length": 9
+    },
+    {
+      "name": "lone-high-surrogate",
+      "note": "A high surrogate without its partner is hashed as U+FFFD.",
+      "codeUnits": [97, 55357, 122],
+      "normalized": "a\ufffdz",
+      "sha256": "e8fff752ac049add9f1a7b5b5265741e2b8272d42eca393d65097e5bff0b64e4",
+      "utf8Length": 5
+    },
+    {
+      "name": "lone-low-surrogate",
+      "note": "A low surrogate without its partner is hashed as U+FFFD.",
+      "codeUnits": [97, 56832, 122],
+      "normalized": "a\ufffdz",
+      "sha256": "e8fff752ac049add9f1a7b5b5265741e2b8272d42eca393d65097e5bff0b64e4",
+      "utf8Length": 5
+    },
+    {
+      "name": "swapped-surrogates",
+      "note": "A low surrogate followed by a high one are two lone surrogates.",
+      "codeUnits": [56832, 55357],
+      "normalized": "\ufffd\ufffd",
+      "sha256": "52793f8dc1d85e409f8c88be99d8b31d58f676246340150f406289e04a11151e",
+      "utf8Length": 6
+    },
+    {
+      "name": "replacement-character",
+      "note": "U+FFFD itself. Same hash as lone-high-surrogate.",
+      "text": "a\ufffdz",
+      "normalized": "a\ufffdz",
+      "sha256": "e8fff752ac049add9f1a7b5b5265741e2b8272d42eca393d65097e5bff0b64e4",
+      "utf8Length": 5
+    },
+    {
+      "name": "long",
+      "note": "100 times a three-byte character: five blocks.",
+      "text": "\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac",
+      "normalized": "\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac",
+      "sha256": "dc4bc6da424b776927f8b0836ba94be7ab9e379f9e96fc813c7e4d75e4622998",
+      "utf8Length": 300
+    },
+    {
+      "name": "noncharacter-ffff",
+      "note": "U+FFFF is hashed as it stands. The plain text rules never write it; the hash does not judge.",
+      "text": "a\uffffb",
+      "normalized": "a\uffffb",
+      "sha256": "46ffba3ea87983b1b8f44479d275dfd9612040248490ec3612c3d31cbd2631b6",
+      "utf8Length": 5
+    },
+    {
+      "name": "noncharacter-fdd0",
+      "note": "U+FDD0, a code point that is no character, is hashed as it stands.",
+      "text": "a\ufdd0b",
+      "normalized": "a\ufdd0b",
+      "sha256": "7ced2022c784a3d901dc20ffc95a7a6328e6efe8ce25965f0e47eb57978045ff",
+      "utf8Length": 5
+    },
+    {
+      "name": "emoji-unicode-15",
+      "note": "U+1FAE8, added in Unicode 15.0. Nothing is looked up in a table, so a runtime that does not know it hashes it the same.",
+      "text": "\ud83e\udee8",
+      "normalized": "\ud83e\udee8",
+      "sha256": "5506a238f422414bf1afe8e0b636b1fc233e7631f3f46ce3abab4f00ddd2e92b",
+      "utf8Length": 4
+    },
+    {
+      "name": "emoji-zwj-sequence",
+      "note": "One emoji made of two with a zero width joiner between them. All three code points are hashed.",
+      "text": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "normalized": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "sha256": "427274538f1f24ef137872891551ffb4263f6edd90c80c533534578e8a5a9893",
+      "utf8Length": 11
+    }
+  ]
+}

@@ -65,6 +65,8 @@ class GeneratorOwnership(unittest.TestCase):
             [sys.executable, str(generator)],
             capture_output=True,
             text=True,
+            # So that a process that hangs ends the test instead of the run.
+            timeout=120,
         )
         self.assertEqual(finished.returncode, 0, finished.stderr)
         self.said = finished.stdout
@@ -101,8 +103,8 @@ class CheckerOwnership(unittest.TestCase):
         self.package = load("check-release-package")
 
     def source_table(self, logical: str):
-        found = [t for t in self.source.EXPECTED_TABLES if t.logical == logical]
-        self.assertEqual(len(found), 1, f"{logical} is not in EXPECTED_TABLES")
+        found = [t for t in self.source.expected_tables() if t.logical == logical]
+        self.assertEqual(len(found), 1, f"{logical} is not among the expected tables")
         return found[0]
 
     def test_source_checker_expects_the_serialized_value(self) -> None:

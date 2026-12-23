@@ -1,0 +1,1414 @@
+{
+  "cases": [
+    {
+      "name": "unchanged",
+      "note": "The column holds the Markdown's own plain text.",
+      "markdown": "Das ist **fett**.",
+      "plainText": "Das ist fett.",
+      "result": {
+        "markdown": "Das ist **fett**.",
+        "plainText": "Das ist fett.",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "unchanged-crlf",
+      "note": "Dataverse returns CR LF; that is no change.",
+      "markdown": "Zeile eins\nZeile **zwei**",
+      "plainText": "Zeile eins\r\nZeile zwei",
+      "result": {
+        "markdown": "Zeile eins\nZeile **zwei**",
+        "plainText": "Zeile eins\nZeile zwei",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-corrected-in-bold",
+      "note": "A corrected word keeps its formatting.",
+      "markdown": "Das ist **fett** und *kursiv*.",
+      "plainText": "Das ist fetter und kursiv.",
+      "result": {
+        "markdown": "Das ist **fetter** und *kursiv*.",
+        "plainText": "Das ist fetter und kursiv.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-replaced-in-bold",
+      "note": "So does a replaced one.",
+      "markdown": "Der **alte** Preis",
+      "plainText": "Der neue Preis",
+      "result": {
+        "markdown": "Der **neue** Preis",
+        "plainText": "Der neue Preis",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-deleted-with-its-marks",
+      "note": "Deleting all of a bold word takes the asterisks along.",
+      "markdown": "Das ist **fett** und gut.",
+      "plainText": "Das ist und gut.",
+      "result": {
+        "markdown": "Das ist und gut.",
+        "plainText": "Das ist und gut.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-inserted-before-bold",
+      "note": "Text in front of a bold word is not bold.",
+      "markdown": "Das ist **fett**.",
+      "plainText": "Das ist sehr fett.",
+      "result": {
+        "markdown": "Das ist sehr **fett**.",
+        "plainText": "Das ist sehr fett.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "text-appended-to-bold",
+      "note": "Text typed behind a bold word continues it, as in an editor.",
+      "markdown": "Hallo **Welt**",
+      "plainText": "Hallo Welten",
+      "result": {
+        "markdown": "Hallo **Welten**",
+        "plainText": "Hallo Welten",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "sentence-appended",
+      "note": "A sentence added at the end.",
+      "markdown": "Das ist **fett** und *kursiv*.",
+      "plainText": "Das ist fett und kursiv. Mehr nicht.",
+      "result": {
+        "markdown": "Das ist **fett** und *kursiv*. Mehr nicht.",
+        "plainText": "Das ist fett und kursiv. Mehr nicht.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-appended",
+      "note": "The standard case: a flow appends a line.",
+      "markdown": "# Titel\n\nText mit **Format**.",
+      "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
+      "result": {
+        "markdown": "# Titel\n\nText mit **Format**.\nVom Flow ergänzt",
+        "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-appended-crlf",
+      "note": "The same, as Dataverse returns it.",
+      "markdown": "# Titel\n\nText mit **Format**.",
+      "plainText": "TITEL\r\n\r\nText mit Format.\r\nVom Flow ergänzt",
+      "result": {
+        "markdown": "# Titel\n\nText mit **Format**.\nVom Flow ergänzt",
+        "plainText": "TITEL\n\nText mit Format.\nVom Flow ergänzt",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "paragraph-appended",
+      "note": "A paragraph added at the end.",
+      "markdown": "Erster *Absatz*.",
+      "plainText": "Erster Absatz.\n\nZweiter Absatz.",
+      "result": {
+        "markdown": "Erster *Absatz*.\n\nZweiter Absatz.",
+        "plainText": "Erster Absatz.\n\nZweiter Absatz.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-prepended",
+      "note": "A line added at the start.",
+      "markdown": "Text mit **Format**.",
+      "plainText": "Neu davor\nText mit Format.",
+      "result": {
+        "markdown": "Neu davor\nText mit **Format**.",
+        "plainText": "Neu davor\nText mit Format.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "paragraph-inserted",
+      "note": "A paragraph added in the middle.",
+      "markdown": "Absatz eins.\n\nAbsatz **zwei**.",
+      "plainText": "Absatz eins.\n\nDazwischen.\n\nAbsatz zwei.",
+      "result": {
+        "markdown": "Absatz eins.\n\nDazwischen.\n\nAbsatz **zwei**.",
+        "plainText": "Absatz eins.\n\nDazwischen.\n\nAbsatz zwei.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "paragraph-deleted",
+      "note": "A paragraph removed.",
+      "markdown": "Absatz eins.\n\nAbsatz **zwei**.\n\nAbsatz drei.",
+      "plainText": "Absatz eins.\n\nAbsatz drei.",
+      "result": {
+        "markdown": "Absatz eins.\n\nAbsatz drei.",
+        "plainText": "Absatz eins.\n\nAbsatz drei.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "everything-deleted",
+      "note": "The column was emptied.",
+      "markdown": "# Titel\n\nText",
+      "plainText": "",
+      "result": {
+        "markdown": "",
+        "plainText": "",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "heading-1-edited",
+      "note": "Text typed into a level 1 heading; its capitals are the heading's.",
+      "markdown": "# Angebot\n\nText",
+      "plainText": "ANGEBOT NEU\n\nText",
+      "result": {
+        "markdown": "# Angebot NEU\n\nText",
+        "plainText": "ANGEBOT NEU\n\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "heading-1-lower-case",
+      "note": "A level 1 heading that is no longer in capitals is no heading.",
+      "markdown": "# Angebot\n\nText mit **Format**.",
+      "plainText": "Angebot\n\nText mit Format.",
+      "result": {
+        "markdown": "Angebot\n\nText mit **Format**.",
+        "plainText": "Angebot\n\nText mit Format.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [0, 7]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "heading-3-edited",
+      "note": "A word changed behind the heading sign.",
+      "markdown": "### Zahlung\n\nText",
+      "plainText": "▸ Zahlungen\n\nText",
+      "result": {
+        "markdown": "### Zahlungen\n\nText",
+        "plainText": "▸ Zahlungen\n\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "list-item-edited",
+      "note": "A word changed in a list item.",
+      "markdown": "- eins\n- zwei\n- drei",
+      "plainText": "• eins\n• zwo\n• drei",
+      "result": {
+        "markdown": "- eins\n- zwo\n- drei",
+        "plainText": "• eins\n• zwo\n• drei",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "list-item-deleted",
+      "note": "A list item removed with its bullet.",
+      "markdown": "- eins\n- zwei\n- drei",
+      "plainText": "• eins\n• drei",
+      "result": {
+        "markdown": "- eins\n- drei",
+        "plainText": "• eins\n• drei",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "list-line-appended",
+      "note": "A line added behind a list is text, also when it starts with a bullet.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n• zwei\n• drei",
+      "result": {
+        "markdown": "- eins\n- zwei\n• drei",
+        "plainText": "• eins\n• zwei\n• drei",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [14, 20]
+        ]
+      }
+    },
+    {
+      "name": "list-bullet-removed",
+      "note": "A bullet removed: the item becomes ordinary text.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "eins\n• zwei",
+      "result": {
+        "markdown": "eins\n- zwei",
+        "plainText": "eins\n• zwei",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "list-bullet-typed-over",
+      "note": "A bullet typed over: the sign is gone and its formatting with it.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n* zwei",
+      "result": {
+        "markdown": "- eins\n\\* zwei",
+        "plainText": "• eins\n* zwei",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [7, 8]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "numbered-item-appended",
+      "note": "A numbered line added behind a numbered list is text.",
+      "markdown": "1. eins\n2. zwei",
+      "plainText": "1. eins\n2. zwei\n3. drei",
+      "result": {
+        "markdown": "1. eins\n2. zwei\n3\\. drei",
+        "plainText": "1. eins\n2. zwei\n3. drei",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [16, 23]
+        ]
+      }
+    },
+    {
+      "name": "task-ticked",
+      "note": "A task ticked in the plain text is ticked in the Markdown.",
+      "markdown": "- [ ] Angebot senden\n- [ ] Nachfassen",
+      "plainText": "☑ Angebot senden\n☐ Nachfassen",
+      "result": {
+        "markdown": "- [x] Angebot senden\n- [ ] Nachfassen",
+        "plainText": "☑ Angebot senden\n☐ Nachfassen",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "task-unticked",
+      "note": "And unticked.",
+      "markdown": "- [x] Angebot senden",
+      "plainText": "☐ Angebot senden",
+      "result": {
+        "markdown": "- [ ] Angebot senden",
+        "plainText": "☐ Angebot senden",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "quote-line-edited",
+      "note": "A word changed in a quote.",
+      "markdown": "> Erste Zeile\n> Zweite Zeile",
+      "plainText": "│ Erste Zeile\n│ Zweite Zeile geändert",
+      "result": {
+        "markdown": "> Erste Zeile\n> Zweite Zeile geändert",
+        "plainText": "│ Erste Zeile\n│ Zweite Zeile geändert",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "code-edited",
+      "note": "Code changed: nothing is escaped inside a code block.",
+      "markdown": "```\nconst a = 1;\n```",
+      "plainText": "    const a = 2 * b;",
+      "result": {
+        "markdown": "```\nconst a = 2 * b;\n```",
+        "plainText": "    const a = 2 * b;",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "table-cell-edited",
+      "note": "A table cell changed.",
+      "markdown": "| Name | Wert |\n|---|---|\n| a | 1 |",
+      "plainText": "Name\tWert\na\t100",
+      "result": {
+        "markdown": "| Name | Wert |\n|---|---|\n| a | 100 |",
+        "plainText": "Name\tWert\na\t100",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "link-text-edited",
+      "note": "The text of a link changed.",
+      "markdown": "Siehe [Handbuch](https://example.com).",
+      "plainText": "Siehe Leitfaden (https://example.com).",
+      "result": {
+        "markdown": "Siehe [Leitfaden](https://example.com).",
+        "plainText": "Siehe Leitfaden (https://example.com).",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "link-address-edited",
+      "note": "The address of a link changed.",
+      "markdown": "Siehe [Handbuch](https://example.com).",
+      "plainText": "Siehe Handbuch (https://example.org).",
+      "result": {
+        "markdown": "Siehe [Handbuch](https://example.org).",
+        "plainText": "Siehe Handbuch (https://example.org).",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "link-address-removed",
+      "note": "The address removed: the link cannot be kept and becomes text. Nothing around it does.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [Handbuch](https://example.com).",
+      "plainText": "Vorab wichtig.\n\nSiehe Handbuch.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe Handbuch.",
+        "plainText": "Vorab wichtig.\n\nSiehe Handbuch.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 30]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "markup-characters-inserted",
+      "note": "Inserted characters that would be markup are escaped.",
+      "markdown": "Ein Satz.",
+      "plainText": "Ein *Satz* mit # und [Klammern].",
+      "result": {
+        "markdown": "Ein \\*Satz\\* mit # und \\[Klammern\\].",
+        "plainText": "Ein *Satz* mit # und [Klammern].",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "heading-sign-at-line-start",
+      "note": "A new line starting with a heading sign stays a line of text.",
+      "markdown": "Text",
+      "plainText": "Text\n# kein Titel",
+      "result": {
+        "markdown": "Text\n\\# kein Titel",
+        "plainText": "Text\n# kein Titel",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "angle-brackets-typed",
+      "note": "Angle brackets typed outside arrive as the signs the plain text uses.",
+      "markdown": "a und b",
+      "plainText": "a < b und b > a",
+      "result": {
+        "markdown": "a ‹ b und b › a",
+        "plainText": "a ‹ b und b › a",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "entity-edited",
+      "note": "A character written as an entity is replaced like any other.",
+      "markdown": "AT&amp;T ist **groß**.",
+      "plainText": "AT+T ist groß.",
+      "result": {
+        "markdown": "AT+T ist **groß**.",
+        "plainText": "AT+T ist groß.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "two-changes",
+      "note": "Two changes in different places.",
+      "markdown": "# Titel\n\nDas ist **fett**.\n\n- eins\n- zwei",
+      "plainText": "TITEL\n\nDas ist sehr fett.\n\n• eins\n• zwei und mehr",
+      "result": {
+        "markdown": "# Titel\n\nDas ist sehr **fett**.\n\n- eins\n- zwei und mehr",
+        "plainText": "TITEL\n\nDas ist sehr fett.\n\n• eins\n• zwei und mehr",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-replaced-throughout",
+      "note": "A word replaced in many places is carried in one go.",
+      "markdown": "**Müller** ruft an.\n\n- Müller fragt\n- *Müller* wartet\n\n> Müller",
+      "plainText": "Meier ruft an.\n\n• Meier fragt\n• Meier wartet\n\n│ Meier",
+      "result": {
+        "markdown": "**Meier** ruft an.\n\n- Meier fragt\n- *Meier* wartet\n\n> Meier",
+        "plainText": "Meier ruft an.\n\n• Meier fragt\n• Meier wartet\n\n│ Meier",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "footnote-line-appended",
+      "note": "A line behind the list of footnotes has no place in the Markdown: the footnotes become text, the rest keeps its formatting.",
+      "markdown": "Ein **Satz**[^1].\n\n[^1]: Die Anmerkung.",
+      "plainText": "Ein Satz[1].\n\n[1] Die Anmerkung.\nVom Flow ergänzt",
+      "result": {
+        "markdown": "Ein **Satz**\\[1\\].\n\n\\[1\\] Die Anmerkung.\nVom Flow ergänzt",
+        "plainText": "Ein Satz[1].\n\n[1] Die Anmerkung.\nVom Flow ergänzt",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [8, 11],
+          [14, 32]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "footnote-text-edited",
+      "note": "The text of a footnote changed.",
+      "markdown": "Ein Satz[^1].\n\n[^1]: Die Anmerkung.",
+      "plainText": "Ein Satz[1].\n\n[1] Die neue Anmerkung.",
+      "result": {
+        "markdown": "Ein Satz[^1].\n\n[^1]: Die neue Anmerkung.",
+        "plainText": "Ein Satz[1].\n\n[1] Die neue Anmerkung.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "first-text",
+      "note": "Plain text for a field that has no Markdown yet.",
+      "markdown": "",
+      "plainText": "Erste Zeile\n# keine Überschrift\n- kein Punkt",
+      "result": {
+        "markdown": "Erste Zeile\n\\# keine Überschrift\n\\- kein Punkt",
+        "plainText": "Erste Zeile\n# keine Überschrift\n- kein Punkt",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "entity-like-name-typed",
+      "note": "Text typed from outside that looks like a character reference. Its \"&\" becomes \"＆\" in the plain text, and so in the Markdown, so that no export takes it for one.",
+      "markdown": "A & **B**",
+      "plainText": "A &constructor; B",
+      "result": {
+        "markdown": "A ＆constructor; **B**",
+        "plainText": "A ＆constructor; B",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "rewritten",
+      "note": "A text rewritten from top to bottom.",
+      "markdown": "# Alt\n\n- eins\n- zwei",
+      "plainText": "Ganz neuer Text\nohne jede Ähnlichkeit",
+      "result": {
+        "markdown": "Ganz neuer Text\nohne jede Ähnlichkeit",
+        "plainText": "Ganz neuer Text\nohne jede Ähnlichkeit",
+        "outcome": "replaced",
+        "reason": "rewritten",
+        "unformatted": [
+          [0, 37]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-holds-a-reference-as-typed",
+      "note": "The column holds a reference the Markdown holds too. In canonical form that is the Markdown's own plain text.",
+      "markdown": "a&#13;b &copy;",
+      "plainText": "a&#13;b &copy;",
+      "result": {
+        "markdown": "a&#13;b &copy;",
+        "plainText": "a＆#13;b ＆copy;",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-reference-typed",
+      "note": "References typed into the column are text, none of them a character.",
+      "markdown": "# Titel\n\nPreis",
+      "plainText": "TITEL\n\nPreis &nbsp;&euro; &#8364;",
+      "result": {
+        "markdown": "# Titel\n\nPreis ＆nbsp;＆euro; ＆#8364;",
+        "plainText": "TITEL\n\nPreis ＆nbsp;＆euro; ＆#8364;",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-control-characters",
+      "note": "Characters XML does not allow, written into the column, become U+FFFD.",
+      "markdown": "Text",
+      "plainText": "Text\u0001\u000b mehr\uffff",
+      "result": {
+        "markdown": "Text\ufffd\ufffd mehr\ufffd",
+        "plainText": "Text\ufffd\ufffd mehr\ufffd",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "column-lone-carriage-returns",
+      "note": "Lone carriage returns are line ends.",
+      "markdown": "eins\n\n**zwei**",
+      "plainText": "eins\r\rzwei",
+      "result": {
+        "markdown": "eins\n\n**zwei**",
+        "plainText": "eins\n\nzwei",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "markdown-with-carriage-returns",
+      "note": "Markdown as Dataverse returns it. The result has the line ends the editor holds, and that is no change.",
+      "markdown": "# Titel\r\n\r\n**fett**\r\n",
+      "plainText": "TITEL\r\n\r\nfett\r\n",
+      "result": {
+        "markdown": "# Titel\n\n**fett**\n",
+        "plainText": "TITEL\n\nfett\n",
+        "outcome": "unchanged",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "task-ticked-in-second-paragraph",
+      "note": "A box that does not stand behind the marker of its item is ticked like any other.",
+      "markdown": "- Einkauf\n\n  [ ] Milch",
+      "plainText": "• Einkauf\n\n  ☑ Milch",
+      "result": {
+        "markdown": "- Einkauf\n\n  [x] Milch",
+        "plainText": "• Einkauf\n\n  ☑ Milch",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-under-table-joins-it",
+      "note": "A line a flow appended under a table. The text is right, but the line is a row of the table now.",
+      "markdown": "| a | b |\n|---|---|\n| 1 | 2 |",
+      "plainText": "a\tb\n1\t2\nStatus: versendet",
+      "result": {
+        "markdown": "| a | b |\n|---|---|\n| 1 | 2 |\nStatus: versendet",
+        "plainText": "a\tb\n1\t2\nStatus: versendet",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 25]
+        ]
+      }
+    },
+    {
+      "name": "line-under-quote-joins-it",
+      "note": "A line appended under a quote belongs to the quote.",
+      "markdown": "> Zitat",
+      "plainText": "│ Zitat\nStatus: versendet",
+      "result": {
+        "markdown": "> Zitat\nStatus: versendet",
+        "plainText": "│ Zitat\nStatus: versendet",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 25]
+        ]
+      }
+    },
+    {
+      "name": "line-under-hint-joins-it",
+      "note": "A line appended under a hint block belongs to the hint.",
+      "markdown": "> [!NOTE]\n> Text",
+      "plainText": "Hinweis: Text\nNeu",
+      "result": {
+        "markdown": "> [!NOTE]\n> Text\nNeu",
+        "plainText": "Hinweis: Text\nNeu",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [14, 17]
+        ]
+      }
+    },
+    {
+      "name": "line-under-list-joins-last-item",
+      "note": "A line appended under a list belongs to its last item.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n• zwei\nStatus",
+      "result": {
+        "markdown": "- eins\n- zwei\nStatus",
+        "plainText": "• eins\n• zwei\nStatus",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [14, 20]
+        ]
+      }
+    },
+    {
+      "name": "line-of-quote-joins-list-item",
+      "note": "The empty line between a list and a quote removed, and the bar of the quote with it. The line was in a quote and goes on the item now: a block of another kind took it in.",
+      "markdown": "- a\n\n> b",
+      "plainText": "• a\nb",
+      "result": {
+        "markdown": "- a\nb",
+        "plainText": "• a\nb",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 5]
+        ]
+      }
+    },
+    {
+      "name": "quote-joins-hint-block",
+      "note": "The empty line between a hint block and a quote removed. A quote and a hint block are two kinds: the line shows in the hint block now.",
+      "markdown": "> [!NOTE]\n> a\n\n> b",
+      "plainText": "Hinweis: a\n│ b",
+      "result": {
+        "markdown": "> [!NOTE]\n> a\n> b",
+        "plainText": "Hinweis: a\n│ b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [11, 14]
+        ]
+      }
+    },
+    {
+      "name": "numbered-item-joins-bulleted-item",
+      "note": "The empty line between a list with bullets and one with numbers removed. A number other than 1 starts no list right under text, so the line goes on the item above it. The two lists are two kinds.",
+      "markdown": "- a\n\n2. b",
+      "plainText": "• a\n2. b",
+      "result": {
+        "markdown": "- a\n2. b",
+        "plainText": "• a\n2. b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 8]
+        ]
+      }
+    },
+    {
+      "name": "quote-joins-quote-of-its-kind",
+      "note": "The empty line between two quotes removed. The line was in a quote and is in one: no block of another kind took it in.",
+      "markdown": "> a\n\n> b",
+      "plainText": "│ a\n│ b",
+      "result": {
+        "markdown": "> a\n> b",
+        "plainText": "│ a\n│ b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-typed-into-list-joins-item",
+      "note": "A line typed between two items, bullet and all, is text in the item above it.",
+      "markdown": "- eins\n- zwei",
+      "plainText": "• eins\n• neu\n• zwei",
+      "result": {
+        "markdown": "- eins\n• neu\n- zwei",
+        "plainText": "• eins\n• neu\n• zwei",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [7, 12]
+        ]
+      }
+    },
+    {
+      "name": "line-under-paragraph-joins-nothing",
+      "note": "A line under a paragraph is a line of the paragraph. Nothing to report.",
+      "markdown": "**Absatz**",
+      "plainText": "Absatz\nStatus",
+      "result": {
+        "markdown": "**Absatz**\nStatus",
+        "plainText": "Absatz\nStatus",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-behind-blank-line-joins-nothing",
+      "note": "Behind a blank line the table has ended.",
+      "markdown": "| a |\n|---|\n| 1 |",
+      "plainText": "a\n1\n\nStatus",
+      "result": {
+        "markdown": "| a |\n|---|\n| 1 |\n\nStatus",
+        "plainText": "a\n1\n\nStatus",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "blank-line-under-table-removed",
+      "note": "The empty line between a table and the paragraph under it was removed. Nothing was added, but both lines of the paragraph are rows of the table now.",
+      "markdown": "| a | b |\n| - | - |\n| c | d |\n\nText\nmehr\n\nEnde",
+      "plainText": "a\tb\nc\td\nText\nmehr\n\nEnde",
+      "result": {
+        "markdown": "| a | b |\n| - | - |\n| c | d |\nText\nmehr\n\nEnde",
+        "plainText": "a\tb\nc\td\nText\nmehr\n\nEnde",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 12],
+          [13, 17]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-table-filled",
+      "note": "Text typed into the empty line under a table. The new line is a row of the table, and so is the paragraph that the empty line had kept apart.",
+      "markdown": "| a | b |\n| - | - |\n| c | d |\n\nText",
+      "plainText": "a\tb\nc\td\nneu\nText",
+      "result": {
+        "markdown": "| a | b |\n| - | - |\n| c | d |\nneu\nText",
+        "plainText": "a\tb\nc\td\nneu\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 11],
+          [12, 16]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-list-removed",
+      "note": "The empty line under a list was removed: the paragraph belongs to the last item now.",
+      "markdown": "- a\n- b\n\nText",
+      "plainText": "• a\n• b\nText",
+      "result": {
+        "markdown": "- a\n- b\nText",
+        "plainText": "• a\n• b\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 12]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-quote-removed",
+      "note": "The empty line under a quote was removed: the paragraph is part of the quote now.",
+      "markdown": "> Zitat\n\nText",
+      "plainText": "│ Zitat\nText",
+      "result": {
+        "markdown": "> Zitat\nText",
+        "plainText": "│ Zitat\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [8, 12]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-under-hint-removed",
+      "note": "The empty line under a hint block was removed: the paragraph is part of the hint now.",
+      "markdown": "> [!NOTE]\n> Achtung\n\nText",
+      "plainText": "Hinweis: Achtung\nText",
+      "result": {
+        "markdown": "> [!NOTE]\n> Achtung\nText",
+        "plainText": "Hinweis: Achtung\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [17, 21]
+        ]
+      }
+    },
+    {
+      "name": "blank-line-between-paragraphs-removed-joins-nothing",
+      "note": "Two paragraphs that became one. No table, quote or list took anything in.",
+      "markdown": "Absatz\n\nText",
+      "plainText": "Absatz\nText",
+      "result": {
+        "markdown": "Absatz\nText",
+        "plainText": "Absatz\nText",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "line-typed-into-empty-line-of-list",
+      "note": "Text typed into the empty line between two list items, without a line break of its own. It is part of the first item now.",
+      "markdown": "- a\n\n- b",
+      "plainText": "• a\nneu\n• b",
+      "result": {
+        "markdown": "- a\nneu\n- b",
+        "plainText": "• a\nneu\n• b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 7]
+        ]
+      }
+    },
+    {
+      "name": "table-row-typed-over-joins-nothing",
+      "note": "A whole row typed over. The row was a row before; it lost its cells, and nothing joined the table.",
+      "markdown": "| a | b |\n| - | - |\n| c | d |",
+      "plainText": "a\tb\nneu",
+      "result": {
+        "markdown": "| a | b |\n| - | - |\n| neu |",
+        "plainText": "a\tb\nneu",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [4, 7]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "list-item-and-paragraph-below-changed-at-once",
+      "note": "The last item of a list and the paragraph under it were changed and the empty line between them was removed, in one change. The line starts with new text and goes on with text of the paragraph, which belongs to the item now.",
+      "markdown": "- a\n\nAbsatz",
+      "plainText": "• Z\nXbsatz",
+      "result": {
+        "markdown": "- Z\nXbsatz",
+        "plainText": "• Z\nXbsatz",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": [
+          [4, 10]
+        ]
+      }
+    },
+    {
+      "name": "line-split-off-an-item-joins-nothing",
+      "note": "An item split in two lines, the second starting with new text. It goes on with text of the item, which was in the list before.",
+      "markdown": "- a b",
+      "plainText": "• a\nneu b",
+      "result": {
+        "markdown": "- a\nneu b",
+        "plainText": "• a\nneu b",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "link-with-an-address-in-its-text-stays",
+      "note": "Text added behind a link that has an address in its text. The link stays as it is.",
+      "markdown": "Siehe [Info auf www.example.org lesen](https://example.com/).",
+      "plainText": "Siehe Info auf www.example.org lesen (https://example.com/). Danke.",
+      "result": {
+        "markdown": "Siehe [Info auf www.example.org lesen](https://example.com/). Danke.",
+        "plainText": "Siehe Info auf www.example.org lesen (https://example.com/). Danke.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "words-next-to-an-address-in-a-link-edited",
+      "note": "A word between two addresses in the text of a link changed.",
+      "markdown": "[name@example.com und www.example.org](https://example.com/)",
+      "plainText": "name@example.com oder www.example.org (https://example.com/)",
+      "result": {
+        "markdown": "[name@example.com oder www.example.org](https://example.com/)",
+        "plainText": "name@example.com oder www.example.org (https://example.com/)",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-the-text-of-a-link-edited",
+      "note": "The address in the text of a link changed. The one it points to does not.",
+      "markdown": "Siehe [www.example.org](https://example.com/ziel).",
+      "plainText": "Siehe www.example.net (https://example.com/ziel).",
+      "result": {
+        "markdown": "Siehe [www.example.net](https://example.com/ziel).",
+        "plainText": "Siehe www.example.net (https://example.com/ziel).",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-behind-an-address-edited",
+      "note": "The address a link points to changed. The one in its text does not.",
+      "markdown": "Siehe [www.example.org](https://example.com/ziel).",
+      "plainText": "Siehe www.example.org (https://example.com/neu).",
+      "result": {
+        "markdown": "Siehe [www.example.org](https://example.com/neu).",
+        "plainText": "Siehe www.example.org (https://example.com/neu).",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-that-is-its-own-text-edited",
+      "note": "A link whose text is its address shows it once. Another address in its place must not become the text of a link that still points to the old one: the link becomes text.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [https://example.com/a](https://example.com/a).",
+      "plainText": "Vorab wichtig.\n\nSiehe https://example.com/b.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe https://example.com/b.",
+        "plainText": "Vorab wichtig.\n\nSiehe https://example.com/b.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 43]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "mail-address-of-a-link-edited",
+      "note": "A mail link shows its address once. Another address typed over it is not made the text of a link that still writes to the old one: the link becomes text.",
+      "markdown": "Vorab **wichtig**.\n\nMail an [name@example.com](mailto:name@example.com).",
+      "plainText": "Vorab wichtig.\n\nMail an nome@example.com.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nMail an nome@example.com.",
+        "plainText": "Vorab wichtig.\n\nMail an nome@example.com.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [24, 40]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "www-address-of-a-link-edited",
+      "note": "The same for the address of a page that is written without its start.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [www.example.com](https://www.example.com/).",
+      "plainText": "Vorab wichtig.\n\nSiehe www.example.org.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe www.example.org.",
+        "plainText": "Vorab wichtig.\n\nSiehe www.example.org.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 37]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "mail-address-of-a-link-with-more-in-front",
+      "note": "Letters put in front of a mail address make another address of it. They are not put in front of the link, which would read as the new address and write to the old one.",
+      "markdown": "Vorab **wichtig**.\n\nMail an [name@example.com](mailto:name@example.com).",
+      "plainText": "Vorab wichtig.\n\nMail an vorname@example.com.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nMail an vorname@example.com.",
+        "plainText": "Vorab wichtig.\n\nMail an vorname@example.com.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [24, 43]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "www-address-of-a-link-with-more-behind",
+      "note": "The same for an address that goes on behind its link.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [www.example.com](https://www.example.com/).",
+      "plainText": "Vorab wichtig.\n\nSiehe www.example.com.example.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe www.example.com.example.",
+        "plainText": "Vorab wichtig.\n\nSiehe www.example.com.example.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 45]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "start-of-an-address-written-out",
+      "note": "The start of the address added to the text of a link. It is the same address, and the link stays.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/).",
+      "plainText": "Siehe https://www.example.com.",
+      "result": {
+        "markdown": "Siehe [https://www.example.com](https://www.example.com/).",
+        "plainText": "Siehe https://www.example.com.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "text-behind-a-mail-link",
+      "note": "Text added behind a link that shows its address once. The link stays.",
+      "markdown": "Mail an [name@example.com](mailto:name@example.com).",
+      "plainText": "Mail an name@example.com oder anrufen.",
+      "result": {
+        "markdown": "Mail an [name@example.com](mailto:name@example.com) oder anrufen.",
+        "plainText": "Mail an name@example.com oder anrufen.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "slash-behind-the-address-of-a-link",
+      "note": "A sign that ends no sentence makes another address as well: the link would read \"/a/\" and open \"/a\".",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [https://example.com/a](https://example.com/a).",
+      "plainText": "Vorab wichtig.\n\nSiehe https://example.com/a/.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe https://example.com/a/.",
+        "plainText": "Vorab wichtig.\n\nSiehe https://example.com/a/.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 44]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "accent-behind-the-address-of-a-link",
+      "note": "So does an accent that goes on the last letter as a character of its own.",
+      "markdown": "Vorab **wichtig**.\n\nSiehe [www.example.com/cafe](https://www.example.com/cafe).",
+      "plainText": "Vorab wichtig.\n\nSiehe www.example.com/cafe\u0301.",
+      "result": {
+        "markdown": "Vorab **wichtig**.\n\nSiehe www.example.com/cafe\u0301.",
+        "plainText": "Vorab wichtig.\n\nSiehe www.example.com/cafe\u0301.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [22, 43]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-a-table-edited",
+      "note": "Only the link becomes text. The table, the other link and the bold words stay.",
+      "markdown": "| Name | Mail |\n| --- | --- |\n| **A** | [m@example.com](mailto:m@example.com) |\n| **B** | [n@example.com](mailto:n@example.com) |",
+      "plainText": "Name\tMail\nA\tk@example.com\nB\tn@example.com",
+      "result": {
+        "markdown": "| Name | Mail |\n| --- | --- |\n| **A** | k@example.com |\n| **B** | [n@example.com](mailto:n@example.com) |",
+        "plainText": "Name\tMail\nA\tk@example.com\nB\tn@example.com",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [12, 25]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "two-addresses-in-a-row-edited",
+      "note": "Each cell is changed in itself, and the row keeps its cells.",
+      "markdown": "| Name | Mail | Web |\n| --- | --- | --- |\n| **A** | [m@example.com](mailto:m@example.com) | [www.example.com](https://www.example.com/) |",
+      "plainText": "Name\tMail\tWeb\nA\tk@example.com\twww.example.org",
+      "result": {
+        "markdown": "| Name | Mail | Web |\n| --- | --- | --- |\n| **A** | k@example.com | www.example.org |",
+        "plainText": "Name\tMail\tWeb\nA\tk@example.com\twww.example.org",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [16, 29],
+          [30, 45]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-a-list-edited",
+      "note": "The same in a list.",
+      "markdown": "- **a** [m@example.com](mailto:m@example.com)\n- *b*",
+      "plainText": "• a k@example.com\n• b",
+      "result": {
+        "markdown": "- **a** k@example.com\n- *b*",
+        "plainText": "• a k@example.com\n• b",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [4, 17]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-in-a-formatted-paragraph-edited",
+      "note": "The same in a paragraph that has other formatting.",
+      "markdown": "Siehe **heute** [www.example.com](https://www.example.com/) und *morgen*.",
+      "plainText": "Siehe heute www.example.org und morgen.",
+      "result": {
+        "markdown": "Siehe **heute** www.example.org und *morgen*.",
+        "plainText": "Siehe heute www.example.org und morgen.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [12, 27]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "address-of-a-link-by-reference-removed",
+      "note": "The address a link by reference shows was removed. The link becomes text, its definition stays.",
+      "markdown": "Siehe **heute** [Handbuch][r].\n\n[r]: https://example.com",
+      "plainText": "Siehe heute Handbuch.\n\n[r]: https://example.com",
+      "result": {
+        "markdown": "Siehe **heute** Handbuch.\n\n[r]: https://example.com",
+        "plainText": "Siehe heute Handbuch.\n\n[r]: https://example.com",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [12, 20]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-with-a-colon-in-front-of-a-mail-link",
+      "note": "A word with a colon is no part of a mail address. The link stays.",
+      "markdown": "Kontakt [name@example.com](mailto:name@example.com)",
+      "plainText": "Kontakt E-Mail:name@example.com",
+      "result": {
+        "markdown": "Kontakt E-Mail:[name@example.com](mailto:name@example.com)",
+        "plainText": "Kontakt E-Mail:name@example.com",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "dash-behind-the-address-of-a-link",
+      "note": "A dash without a blank ends an address too.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/) hier.",
+      "plainText": "Siehe www.example.com–hier.",
+      "result": {
+        "markdown": "Siehe [www.example.com](https://www.example.com/)–hier.",
+        "plainText": "Siehe www.example.com–hier.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "brackets-around-the-address-of-a-link",
+      "note": "Brackets typed around a link that shows its address once stand around the link.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/).",
+      "plainText": "Siehe (www.example.com).",
+      "result": {
+        "markdown": "Siehe ([www.example.com](https://www.example.com/)).",
+        "plainText": "Siehe (www.example.com).",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "link-typed-over-with-the-line-around-it",
+      "note": "The line is one change that takes the link in as a whole. Nobody typed over the link alone, but it is gone, and that is said.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/) hier.",
+      "plainText": "Lies www.example.org dort.",
+      "result": {
+        "markdown": "Lies www.example.org dort.",
+        "plainText": "Lies www.example.org dort.",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [0, 25]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "bold-word-lost-in-a-line-typed-over",
+      "note": "The same for markup that shows nothing of itself: the word is still there, but not bold any more. Nothing in the text is formatted now, so it counts as rewritten.",
+      "markdown": "Ein **wichtiger** Termin heute",
+      "plainText": "Kein wichtiger Termin morgen",
+      "result": {
+        "markdown": "Kein wichtiger Termin morgen",
+        "plainText": "Kein wichtiger Termin morgen",
+        "outcome": "replaced",
+        "reason": "rewritten",
+        "unformatted": [
+          [0, 28]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "word-with-a-colon-in-front-of-a-www-link",
+      "note": "A word with a colon is no part of the address of a page either. The link stays.",
+      "markdown": "Siehe [www.example.com](https://www.example.com/) hier.",
+      "plainText": "Siehe Web:www.example.com hier.",
+      "result": {
+        "markdown": "Siehe Web:[www.example.com](https://www.example.com/) hier.",
+        "plainText": "Siehe Web:www.example.com hier.",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "bold-word-lost-in-a-heading-typed-over",
+      "note": "The word is not bold any more, and the heading stays one.",
+      "markdown": "## Ein **wichtiger** Termin heute",
+      "plainText": "Kein wichtiger Termin morgen",
+      "result": {
+        "markdown": "## Kein wichtiger Termin morgen",
+        "plainText": "Kein wichtiger Termin morgen",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [0, 28]
+        ],
+        "joined": []
+      }
+    }
+  ]
+}

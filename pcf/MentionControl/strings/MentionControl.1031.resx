@@ -121,7 +121,7 @@
     <value>Ayonto Mention</value>
   </data>
   <data name="MentionControl_Desc_Key" xml:space="preserve">
-    <value>Dataverse-Benutzer mit @ in einer Textspalte erwähnen.</value>
+    <value>Texteditor mit Formatierung für eine Textspalte. In der Spalte steht der Text ohne Formatierung.</value>
   </data>
   <data name="Field_Display_Key" xml:space="preserve">
     <value>Textspalte</value>
@@ -145,7 +145,7 @@
     <value>Spalte für Erwähnungsdaten</value>
   </data>
   <data name="MentionMetadata_Desc_Key" xml:space="preserve">
-    <value>Ausgeblendete Textspalte (mehrere Zeilen), die die Erwähnungen dieser Textspalte trägt. Pro erwähnungsfähiger Textspalte eine eigene Datenspalte verwenden.</value>
+    <value>Nicht mehr verwendet, leer lassen. Das Steuerelement liest und schreibt diese Spalte seit Version 2.0 nicht mehr.</value>
   </data>
   <data name="MinRows_Display_Key" xml:space="preserve">
     <value>Mindesthöhe in Zeilen</value>
@@ -226,7 +226,7 @@
     <value>Text des Links zurück zum Datensatz, verwendet in In-App-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
   </data>
   <data name="Editor_Placeholder" xml:space="preserve">
-    <value>Mit @ jemanden erwähnen</value>
+    <value>Text eingeben</value>
   </data>
   <data name="Editor_NoResults" xml:space="preserve">
     <value>Keine Personen gefunden</value>
@@ -253,12 +253,108 @@
     <value>Noch {0} Zeichen</value>
   </data>
   <data name="Editor_OfflineNotice" xml:space="preserve">
-    <value>Keine Verbindung. Erwähnungen sind offline nicht verfügbar.</value>
+    <value>Keine Verbindung. Der Text lässt sich weiter bearbeiten.</value>
+  </data>
+  <data name="Editor_IncompleteNotice" xml:space="preserve">
+    <value>Dieses Feld ist nicht vollständig eingerichtet. Der Text wird normal gespeichert, ohne Formatierung.</value>
+  </data>
+  <data name="Editor_UnavailableNotice" xml:space="preserve">
+    <value>Formatierung ist zurzeit nicht verfügbar. Der Text wird normal gespeichert.</value>
+  </data>
+  <data name="Editor_OtherVersionNotice" xml:space="preserve">
+    <value>Inzwischen wurde eine neuere Fassung gespeichert. Das Feld zeigt deren Formatierung; die hier vorgenommene wurde nicht übernommen.</value>
+  </data>
+  <data name="Editor_OutsidePartlyNotice" xml:space="preserve">
+    <value>Der Text wurde außerhalb dieses Felds geändert. Dabei ging ein Teil der Formatierung verloren.</value>
+  </data>
+  <data name="Editor_OutsideReplacedNotice" xml:space="preserve">
+    <value>Der Text wurde außerhalb dieses Felds geändert. Die Formatierung ließ sich nicht übernehmen.</value>
+  </data>
+  <data name="Editor_NotStoredNotice" xml:space="preserve">
+    <value>Die Formatierung ist noch nicht gesichert. Der Text ist davon nicht betroffen.</value>
   </data>
   <data name="Editor_OpenMentionedUser" xml:space="preserve">
     <value>{0} öffnen</value>
   </data>
   <data name="Editor_MaskedValue" xml:space="preserve">
     <value>* * * * *</value>
+  </data>
+  <data name="Editor_Modes" xml:space="preserve">
+    <value>Ansicht</value>
+  </data>
+  <data name="Editor_ModeEdit" xml:space="preserve">
+    <value>Bearbeiten</value>
+  </data>
+  <data name="Editor_ModeSource" xml:space="preserve">
+    <value>Quelltext</value>
+  </data>
+  <data name="Editor_ModeRead" xml:space="preserve">
+    <value>Lesen</value>
+  </data>
+  <data name="Editor_PlainTooLong" xml:space="preserve">
+    <value>Dieser Text ist für die Formatierung zu lang (Grenze: {0} Zeichen). Er wird als reiner Text bearbeitet.</value>
+  </data>
+  <data name="Editor_PlainUnreadable" xml:space="preserve">
+    <value>Dieser Text ist zu tief verschachtelt, um formatiert zu werden. Er wird als reiner Text bearbeitet.</value>
+  </data>
+  <data name="Editor_PlainLimit" xml:space="preserve">
+    <value>Dieser Text ließ sich nicht für die Formatierung aufbereiten. Er wird als reiner Text bearbeitet.</value>
+  </data>
+  <data name="Editor_PlainError" xml:space="preserve">
+    <value>Dieser Text ließ sich nicht lesen. Er wird als reiner Text bearbeitet.</value>
+  </data>
+  <data name="Editor_DroppedTooLong" xml:space="preserve">
+    <value>Die Formatierung ist wegen der Länge entfallen (Grenze: {0} Zeichen). Der Text wird als reiner Text bearbeitet; Rückgängig holt die Formatierung zurück.</value>
+  </data>
+  <data name="Editor_DroppedFormatting" xml:space="preserve">
+    <value>Die Formatierung ließ sich nicht halten. Der Text wird als reiner Text bearbeitet; Rückgängig holt die Formatierung zurück.</value>
+  </data>
+  <data name="Editor_NearLimit" xml:space="preserve">
+    <value>Dieser Text nähert sich der Grenze von {0} Zeichen. Darüber wird er ohne Formatierung bearbeitet.</value>
+  </data>
+  <data name="Editor_ColumnFull" xml:space="preserve">
+    <value>In dieses Feld passt kein weiterer Text.</value>
+  </data>
+  <data name="Editor_PasteTooLarge" xml:space="preserve">
+    <value>Der kopierte Inhalt ist zu groß oder zu komplex, um seine Formatierung zu behalten. Er wurde als reiner Text eingefügt.</value>
+  </data>
+  <data name="Editor_PasteOverLimit" xml:space="preserve">
+    <value>Mit Formatierung wäre der Text zu lang. Er wurde als reiner Text eingefügt.</value>
+  </data>
+  <data name="Editor_PasteFailed" xml:space="preserve">
+    <value>Der kopierte Inhalt ließ sich nicht umwandeln. Eingefügt wurde nur sein reiner Text, soweit vorhanden.</value>
+  </data>
+  <data name="Editor_KeyboardHint" xml:space="preserve">
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
+  </data>
+  <data name="Editor_Image" xml:space="preserve">
+    <value>Bild: {0}</value>
+  </data>
+  <data name="Editor_ImageNoText" xml:space="preserve">
+    <value>Bild</value>
+  </data>
+  <data name="Editor_LinkBlocked" xml:space="preserve">
+    <value>Dieser Link wird nicht geöffnet.</value>
+  </data>
+  <data name="Editor_OpenLinkHint" xml:space="preserve">
+    <value>Strg+Klick (Mac: Cmd+Klick) öffnet den Link</value>
+  </data>
+  <data name="Editor_Task" xml:space="preserve">
+    <value>Aufgabe erledigt</value>
+  </data>
+  <data name="Editor_HintNote" xml:space="preserve">
+    <value>Hinweis</value>
+  </data>
+  <data name="Editor_HintTip" xml:space="preserve">
+    <value>Tipp</value>
+  </data>
+  <data name="Editor_HintImportant" xml:space="preserve">
+    <value>Wichtig</value>
+  </data>
+  <data name="Editor_HintWarning" xml:space="preserve">
+    <value>Warnung</value>
+  </data>
+  <data name="Editor_HintCaution" xml:space="preserve">
+    <value>Achtung</value>
   </data>
 </root>

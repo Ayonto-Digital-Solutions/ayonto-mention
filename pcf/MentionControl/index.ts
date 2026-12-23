@@ -1,386 +1,388 @@
 import * as React from "react";
+import type { Theme } from "@fluentui/react-components";
 
 import { IInputs, IOutputs } from "./generated/ManifestTypes";
-import { MentionEditor } from "../src/components/MentionEditor";
-import type {
-    MentionEditorState,
-    MentionEditorStrings,
-} from "../src/components/MentionEditor";
-import { DataverseUserSearchService } from "../src/services/dataverseUserSearchService";
-import { createEventId } from "../src/services/eventId";
-import { MentionEpisodeTracker } from "../src/domain/mentionEpisodes";
+import { ConnectedField } from "../src/components/ConnectedField";
 import { clampFieldRows } from "../src/domain/fieldRows";
-import { hydratePersistedMentions } from "../src/domain/mentionHydration";
-import type { MentionOccurrence } from "../src/domain/mentionLifecycle";
-import { serializeMentionMetadata } from "../src/domain/mentionMetadata";
-import {
-    isDataverseId,
-    normalizeDataverseId,
-    resolveRecordContext,
-    sameRecordContext,
-} from "../src/domain/recordContext";
+import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
+import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
 import type { MentionRecordContext } from "../src/domain/recordContext";
-import type { UserDirectory, UserSearchProvider } from "../src/domain/userSearch";
+import type { EditorChange } from "../src/editor/content";
+import type { MarkdownFieldStrings } from "../src/editor/strings";
+import { FieldConnection } from "./fieldConnection";
+import type { ConnectionOptions } from "./fieldConnection";
+import { SaveWatch } from "./saveWatch";
+import type { HostColumn, SaveQuestion } from "./saveWatch";
 
 /** Accessible name used when the host supplies no column label. */
 const FALLBACK_LABEL = "Ayonto Mention";
 
-/**
- * One output of this control: the text and the mentions made in it, which are
- * two halves of a single editor state and are reconciled as one.
- */
+/** What the form says a field belongs to. A record that was never saved has no id. */
+interface FieldTarget extends Omit<HostColumn, "recordId"> {
+    readonly recordId: string | null;
+}
+
+/** Null where the form does not say enough for the field to be found in the tool table. */
+function targetOf({ field, recordId, recordTable }: IInputs): FieldTarget | null {
+    const id = normalizeDataverseId(recordId.raw ?? "");
+    const table = (recordTable.raw ?? "").trim().toLowerCase();
+    const column = (field.attributes?.LogicalName ?? "").trim().toLowerCase();
+    if (table === "" || column === "" || (id !== "" && !isDataverseId(id))) {
+        return null;
+    }
+    return { recordTable: table, recordId: id === "" ? null : id, sourceField: column };
+}
+
 /**
  * What one `updateView` turned out to be, from the control's point of view.
  *
- * The distinction matters because only one of the four says anything new about
- * *who* is mentioned. `unchanged` is the ordinary case by far — the framework
- * re-renders a control for all sorts of reasons, and the pair it reports is
- * usually the very pair already accepted. An acknowledgement is this control's
- * own state coming back; an echo is a value the user has already moved past.
- * None of those is a reason to read identities out of the payload again — doing
- * so on an acknowledgement would replace the session's live mentions with a
- * re-reading of its own output on every keystroke. Only a pair somebody else
- * decided is new, and that one has to be taken up whole.
+ * `unchanged` is the ordinary case by far — the framework re-renders a control
+ * for all sorts of reasons, and the text it reports is usually the very text
+ * already accepted. An acknowledgement is this control's own output coming
+ * back; an echo is a value the user has already moved past. Only a text
+ * somebody else decided is news, and only that one replaces what the editor
+ * holds.
  */
 type ReconcileVerdict = "unchanged" | "acknowledged" | "echo" | "external";
 
-interface OutputPair {
-    readonly field: string;
-    readonly metadata: string;
+/**
+ * The host's theme as a Fluent theme. The platform types it as `any`; anything
+ * that is not a bag of tokens at all is no theme, and the editor falls back.
+ */
+function asTheme(value: unknown): Theme | undefined {
+    return typeof value === "object" && value !== null ? (value as Theme) : undefined;
 }
-
-const EMPTY_PAIR: OutputPair = { field: "", metadata: "" };
 
 /** Puts one value into a resource string that carries a `{0}` placeholder. */
 function interpolate(template: string, value: string): string {
-    return template.replace("{0}", value);
+    // By a function: a "$" in the value is a character, not a pattern.
+    return template.replace("{0}", () => value);
 }
 
 /**
- * Gives every control instance its own ARIA ids, so two editors on one form
- * never point at the same listbox.
- *
- * `React.useId` is deliberately not used: it does not exist in React 16, which
- * is the version the Power Apps platform library provides.
+ * A column's text with the line ends the editor writes. A Dataverse column
+ * returns "\r\n" where "\n" was saved, and that is the same text: compared as
+ * they are, every save would look like somebody else's change.
  */
-let instanceCount = 0;
+function sameLineEnds(text: string): string {
+    return text.replace(/\r\n?/g, "\n");
+}
 
 /**
  * Power Apps component framework adapter for the Ayonto Mention control.
  *
  * Deliberately thin: it implements the framework lifecycle, owns the one piece
  * of state the framework forces on it — reconciling host values against local
- * edits — and delegates everything else to the React components under `src/`.
+ * edits — and delegates everything else to the editor under `src/`.
  *
- * It writes nothing to Dataverse. A mention becomes a notification by travelling
- * out with the record: the text and the mentions made in it are two bound
- * outputs of this control, they are saved by the same save, and a server-side
- * step turns the committed pair into notifications. A form that is discarded
- * commits neither, which is the whole point.
+ * It writes one thing: the plain text of the field, into the bound column. The
+ * Markdown is kept beside it, in the tool table, by the `FieldConnection`; the
+ * column does not wait for that, and is written whatever becomes of it.
  */
 export class AyontoMentionControl implements ComponentFramework.ReactControl<IInputs, IOutputs> {
     private notifyOutputChanged: () => void;
-    private userSearch: UserSearchProvider & UserDirectory;
-    private readonly listboxId: string;
 
     /**
-     * What `getOutputs` reports: the text and the payload that belongs to it.
+     * What `getOutputs` reports: the text of the bound column.
      *
-     * Until this session changes the mentions, the payload is whatever the host
-     * holds: a record is opened, not rewritten, and emitting an empty payload on
-     * every form load would make the form dirty for nothing. From the first
-     * change on, it is this session's own — including an empty set, which says
-     * that the session now means to notify nobody.
+     * Until this session changes the text it is whatever the host holds, as the
+     * host holds it: a record is opened, not rewritten.
      */
-    private current: OutputPair = EMPTY_PAIR;
+    private current = "";
     /**
-     * The pair that opened the current reconciliation cycle: the last one this
+     * The text that opened the current reconciliation cycle: the last one this
      * control actually accepted. It is the baseline a cycle is measured against
      * and is deliberately **not** touched by local edits, nor by a host report
      * that was classified as stale — a stale update must never become the new
      * baseline merely because `updateView` happened to see it.
      */
-    private accepted: OutputPair = EMPTY_PAIR;
-    /**
-     * The most recent local output awaiting acknowledgement, or null when no
-     * cycle is open.
-     */
-    private pending: OutputPair | null = null;
+    private accepted = "";
+    /** The most recent local output awaiting acknowledgement, or null when no cycle is open. */
+    private pending: string | null = null;
     /**
      * Every text this control emitted during the current cycle, the newest
-     * included. The host may report any of them late, and each such report is an
-     * echo of a value the user has already moved past.
-     *
-     * Texts, not pairs: the lineage answers one question — did this field value
-     * come from us during this cycle — and the payload has no say in it.
+     * included. The host may report any of them late, and each such report is
+     * an echo of a value the user has already moved past.
      */
-    private readonly emittedFieldsInCycle = new Set<string>();
+    private readonly emittedInCycle = new Set<string>();
     /**
-     * The record a mention would be written against, or null while there is
-     * none. Re-resolved on every `updateView`, never frozen at init: on a form
-     * for a new record the id only appears once Dataverse has saved it, and the
-     * table or column configuration can change too.
+     * The record the field belongs to, or null while there is none.
+     * Re-resolved on every `updateView`, never frozen at init: on a form for a
+     * new record the id only appears once Dataverse has saved it.
      *
      * Nothing is written with it. It marks record boundaries, which is what
-     * keeps one record's mention identities from following the editor to the
-     * next, and it names the column the payload belongs to.
+     * keeps one record's text and its undo history from following the editor
+     * to the next.
      */
     private recordContext: MentionRecordContext | null = null;
     /**
-     * One notification per person for as long as that person stays mentioned.
-     * Belongs to the record being edited and is emptied at a boundary.
-     */
-    private readonly episodes = new MentionEpisodeTracker(createEventId);
-    /** The column the payload names. Read from the bound field's own metadata. */
-    private sourceField = "";
-    /**
-     * False when the host will not let this control write the companion column
-     * while the text itself is editable. A mention could then be made but never
-     * recorded, so none may be made at all.
-     */
-    private mentionsAllowed = true;
-    /**
-     * Bumped when the editor moves to a different record, so React remounts it.
-     *
-     * The editor tracks which person each written mention means, and that cannot
-     * be recovered from the text — "@Robin Fox" alone never says which Robin Fox.
-     * Carrying it across records would attach one record's identities to another,
-     * so the boundary is a remount rather than a reset method added to the editor
-     * for the adapter's benefit.
+     * Bumped when the editor moves to a different record, so React remounts
+     * it. Whatever the editor holds beyond the text — its history, its mode,
+     * content still waiting for the caret to leave — belongs to the record it
+     * was made for.
      */
     private editorGeneration = 0;
+    /** Holds what the editor shows, and keeps it in the tool table. */
+    private connection: FieldConnection;
+    /**
+     * What the connection is still to be asked for: to load a field it was not
+     * told of yet, or to read the one it has again. Null when it is up to date.
+     * It waits while the column may not be read: nothing is asked for a value
+     * the user may not see.
+     */
+    private due: "load" | "opened" | null = "load";
+    /** What the form said last: what the field belongs to, and whether the user may edit and read it. */
+    private target: FieldTarget | null = null;
+    private readOnly = false;
+    private masked = false;
+    /** Finds out when the form was saved. */
+    private saves: SaveWatch;
+    /** True while the connection holds the field of a record that has no id yet. */
+    private isNew = false;
+    /** The id a new record was saved under, until the connection was told. */
+    private savedAs: string | null = null;
     /**
      * The localized strings the editor shows. Resource lookups do not change
      * over the life of a control instance, so they are read once.
      */
-    private strings: MentionEditorStrings | undefined;
-    /**
-     * The mentions the record already carried, handed to the editor together
-     * with the text they belong to. Re-read only when an authoritative pair
-     * arrives: re-reading it on an ordinary `updateView` would talk over what
-     * the user has done since.
-     */
-    private hydrated: readonly MentionOccurrence[] = [];
-    /**
-     * Names the authoritative pair the editor was last given. Bumped only where
-     * a pair is taken up whole, which is the only thing that can change who a
-     * mention means.
-     *
-     * The text alone cannot carry that news. The same record can be saved again
-     * with the same words and a different person behind them — two people share
-     * a display name often enough that "@Robin Fox" says nothing about which
-     * Robin Fox — and an editor watching only the text string would keep the
-     * identity it already had, show a token for the wrong person, and write that
-     * person back on the next edit.
-     */
-    private hostRevision = 0;
-    /** Opens the person a mention names. Replaced on every update view. */
-    private navigation: ComponentFramework.Navigation;
+    private strings: MarkdownFieldStrings | undefined;
 
-    constructor() {
-        instanceCount += 1;
-        this.listboxId = `ayonto-mention-suggestions-${instanceCount.toString()}`;
-    }
+    /** @param runsOn What the connection runs on in a test. The framework hands nothing in. */
+    constructor(private readonly runsOn: ConnectionOptions = {}) {}
 
     /**
      * Initializes the control instance.
      * @param context Property bag provided by the framework.
      * @param notifyOutputChanged Callback used to signal new outputs.
-     * @param state Session state for a single user.
      */
-    public init(
-        context: ComponentFramework.Context<IInputs>,
-        notifyOutputChanged: () => void,
-        state: ComponentFramework.Dictionary
-    ): void {
+    public init(context: ComponentFramework.Context<IInputs>, notifyOutputChanged: () => void): void {
         this.notifyOutputChanged = notifyOutputChanged;
-        // One service per control instance, over the framework's supported Web
-        // API. It looks up people; nothing else here reads or writes Dataverse.
-        this.userSearch = new DataverseUserSearchService(context.webAPI);
 
-        this.navigation = context.navigation;
-        this.sourceField = (context.parameters.field.attributes?.LogicalName ?? "")
-            .trim()
-            .toLowerCase();
-
-        const opened: OutputPair = {
-            field: context.parameters.field.raw ?? "",
-            metadata: context.parameters.mentionMetadata.raw ?? "",
-        };
-        this.acceptPair(opened);
-        this.hydrate(opened);
+        this.accept(context.parameters.field.raw ?? "");
+        // Not every host has every part of the context.
+        const { webAPI, userSettings }: Partial<ComponentFramework.Context<IInputs>> = context;
+        const options: ConnectionOptions = { api: webAPI, userId: userSettings?.userId ?? null, ...this.runsOn };
+        this.connection = new FieldConnection(options);
+        this.saves = new SaveWatch(options);
     }
 
     /**
-     * Takes a pair as the truth and closes any cycle that was open: it becomes
-     * the new baseline, nothing is outstanding, and the texts emitted during the
-     * closed cycle are forgotten. Past this point the host may legitimately set
-     * one of those values again.
+     * Has the connection load the field, or read it again, when that is due.
+     *
+     * Which record it is only shows once the control is drawn, so the first
+     * loading is asked for by the first `updateView` and not by `init`. A new
+     * record has no id yet, and is loaded without one. Once it has one it was
+     * saved, and that comes first: only then the field is the record's.
      */
-    private acceptPair(pair: OutputPair): void {
-        this.current = pair;
-        this.accepted = pair;
+    private openField(): void {
+        const { target } = this;
+        if (this.masked || this.savedAs !== null) {
+            return;
+        }
+        if (this.isNew && this.due !== "load" && target !== null && target.recordId !== null) {
+            this.isNew = false;
+            this.due = "opened";
+            if (this.connection.isInUse) {
+                this.takeFirstSave({ ...target, recordId: target.recordId });
+                return;
+            }
+        }
+        if (this.due === null) {
+            return;
+        }
+        if (target === null) {
+            // It stays due: a host may say the rest later.
+            this.due = "load";
+            this.connection.openWithoutTarget(this.current);
+            return;
+        }
+        const input = { ...target, columnText: this.current, readOnly: this.readOnly };
+        if (this.due === "load") {
+            this.connection.load(input);
+        } else {
+            this.connection.opened(input);
+        }
+        this.due = null;
+        this.isNew = target.recordId === null;
+    }
+
+    /** A new record was saved: the connection is told with what, and the field is read as the record's after that. */
+    private takeFirstSave(column: HostColumn): void {
+        this.savedAs = column.recordId;
+        this.saves.readFirstSave(column, (columnText) => {
+            this.tellFirstSave(columnText);
+            this.openField();
+        });
+    }
+
+    private tellFirstSave(columnText: string | null): void {
+        const recordId = this.savedAs;
+        this.savedAs = null;
+        if (recordId !== null) {
+            this.connection.saved({ recordId, columnText });
+        }
+    }
+
+    /**
+     * The record is left, or the control is. A first save that was not told yet
+     * is told now, without the text: the formatting would stay with a record
+     * that does not exist.
+     */
+    private leaveRecord(): void {
+        this.tellFirstSave(null);
+        this.saves.forget();
+    }
+
+    /**
+     * What to find out after this drawing, or null. A save is worth finding out
+     * where something waits for it, and can be told where the form holds the
+     * text of the user: while that is still on its way, the form cannot have
+     * saved it.
+     */
+    private saveQuestion(): SaveQuestion | null {
+        const { target } = this;
+        const text = (): string | null => (this.pending === null && this.connection.commitPending ? this.current : null);
+        if (target === null || target.recordId === null || this.masked || this.savedAs !== null || text() === null) {
+            return null;
+        }
+        const { recordId } = target;
+        return {
+            column: { ...target, recordId },
+            text,
+            report: (columnText) => {
+                this.connection.saved({ recordId, columnText });
+            },
+        };
+    }
+
+    /** One change made in the editor. Its plain text goes to the bound column, first of all. */
+    private readonly fieldChanged = (change: EditorChange): void => {
+        // Told when the column does not hold this text, character for
+        // character. A change to the formatting alone is then no news — but
+        // for the first change after opening: a column that is not yet in the
+        // one form plain text has ("‹" for "<") is brought into it, whatever
+        // was changed. Formatting can only be kept for a column in that form.
+        // Opening alone writes nothing.
+        if (change.plainText !== sameLineEnds(this.current)) {
+            this.emit(change.plainText);
+        }
+        this.saves.userChanged();
+        this.connection.change(change);
+    };
+
+    /** The focus left the field, and content that waited for that is in place. */
+    private readonly fieldLeft = (): void => {
+        this.connection.leave();
+    };
+
+    /**
+     * Takes a text as the truth and closes any cycle that was open: it becomes
+     * the new baseline, nothing is outstanding, and the texts emitted during
+     * the closed cycle are forgotten. Past this point the host may legitimately
+     * set one of those values again.
+     */
+    private accept(text: string): void {
+        this.current = text;
+        this.accepted = sameLineEnds(text);
         this.pending = null;
-        this.emittedFieldsInCycle.clear();
+        this.emittedInCycle.clear();
     }
 
     /**
      * Hands one output to the framework and keeps it outstanding until the host
      * reports exactly it back.
      */
-    private emit(pair: OutputPair): void {
-        this.current = pair;
-        this.pending = pair;
+    private emit(text: string): void {
+        this.current = text;
+        this.pending = text;
         // The lineage grows; the cycle's baseline deliberately does not move.
-        this.emittedFieldsInCycle.add(pair.field);
+        this.emittedInCycle.add(text);
         this.notifyOutputChanged();
     }
 
     /**
-     * Reconciles what the host reports against the output that may not have been
-     * acknowledged yet.
+     * Reconciles what the host reports against the output that may not have
+     * been acknowledged yet.
      *
      * The framework does not tell a control whether an `updateView` carries the
      * result of its own last output or a value decided elsewhere, and it may
      * report any earlier value for a render or two after `notifyOutputChanged`.
-     * It may also report the two halves of one output at different times: the
-     * text of the newest one beside the payload of the one before it. A
-     * reconciliation *cycle* therefore runs from the last pair this control
-     * accepted until one of its own outputs is acknowledged **whole**, or the
-     * host decides a text of its own. Five cases, in this order and with no
-     * timers involved:
+     * A reconciliation *cycle* therefore runs from the last text this control
+     * accepted until its newest output is acknowledged, or the host decides a
+     * text of its own. Four cases, in this order and with no timers involved:
      *
-     * 1. **Acknowledgement of the current output** — both halves match what is
-     *    outstanding. The only thing that closes a cycle from the control's own
-     *    side. Checked first, and first on purpose: an edit may legitimately
-     *    return the text to the value the cycle started from while changing the
-     *    payload, and that is an acknowledgement, not an echo.
-     * 2. **An incomplete echo of the current text** — the right text with a
-     *    payload that is not the one that belongs to it. The host is repeating
-     *    one half of what it was given, and half an output is no news. It is
-     *    dropped whole, and the cycle stays open however often it repeats: a
-     *    payload the user has moved past must never come back because the text
-     *    beside it happened to be current.
-     * 3. **Stale pre-edit echo** — the text the cycle started from. The user has
-     *    moved past it.
-     * 4. **Stale earlier-output echo** — a text emitted earlier in this cycle.
+     * 1. **Acknowledgement of the current output.** The only thing that closes
+     *    a cycle from the control's own side. Checked first, and first on
+     *    purpose: an edit may legitimately return the text to the value the
+     *    cycle started from.
+     * 2. **Stale pre-edit echo** — the text the cycle started from. The user
+     *    has moved past it.
+     * 3. **Stale earlier-output echo** — a text emitted earlier in this cycle.
      *    Typing "A" to "AB" to "ABC" leaves the host free to report "AB" late,
      *    and taking it would drag the text back a keystroke.
-     * 5. **A genuinely external text** — anything else. It wins, even over an
+     * 4. **A genuinely external text** — anything else. It wins, even over an
      *    outstanding edit, because a business rule or another control may have
-     *    set it deliberately, and it closes the cycle. Both halves come with it.
+     *    set it deliberately, and it closes the cycle.
      *
-     * The text decides all five. That rests on an assumption this architecture
-     * makes explicit: **the companion column belongs to this control.** Nothing
-     * else writes it, so a payload arriving on its own carries no decision, and
-     * while an output is outstanding only a genuinely different text can
-     * override the local state. What a stored payload says about who was
-     * mentioned is never read: identity belongs to the session that wrote it.
+     * Texts are compared with the same line ends, because a column gives back
+     * "\r\n" for the "\n" it was given. Taking that for somebody else's change
+     * would cost a field its formatting on every save.
      *
      * One ambiguity cannot be resolved without guessing: an external system may
      * deliberately choose a text identical to an earlier local output while a
      * newer one is still pending. Inside an open cycle that reading loses to
-     * case 4, because silently dragging the text back a keystroke under the
+     * case 3, because silently dragging the text back a keystroke under the
      * user's hands is the worse failure. Once the cycle closes, the same value
      * is accepted normally.
      */
-    private reconcile(host: OutputPair): ReconcileVerdict {
+    private reconcile(reported: string): ReconcileVerdict {
+        const host = sameLineEnds(reported);
         const pending = this.pending;
         if (pending === null) {
-            // No cycle open: the host is authoritative. But the pair already
-            // accepted is not news about anything, and treating every render as
-            // a fresh decision would re-read the payload — and with it every
-            // identity — over and over for nothing.
-            if (host.field === this.accepted.field && host.metadata === this.accepted.metadata) {
+            // No cycle open: the host is authoritative. But the text already
+            // accepted is not news about anything.
+            if (host === this.accepted) {
                 return "unchanged";
             }
-            this.acceptPair(host);
+            this.accept(reported);
             return "external";
         }
 
-        if (host.field === pending.field && host.metadata === pending.metadata) {
-            // 1: the whole output came back.
-            this.acceptPair(pending);
+        if (host === pending) {
+            // 1: the output came back. What is reported stays the editor's own
+            // text; the cycle closes on it.
+            this.accepted = pending;
+            this.pending = null;
+            this.emittedInCycle.clear();
             return "acknowledged";
         }
 
-        if (host.field === pending.field) {
-            // 2: one half of it came back.
+        if (host === this.accepted || this.emittedInCycle.has(host)) {
+            // 2 and 3: a text the user has moved past.
             return "echo";
         }
 
-        if (host.field === this.accepted.field) {
-            // 3: the text this cycle started from.
-            return "echo";
-        }
-
-        if (this.emittedFieldsInCycle.has(host.field)) {
-            // 4: a text from earlier in this cycle.
-            return "echo";
-        }
-
-        // 5: a genuinely external text closes the cycle.
-        this.acceptPair(host);
+        // 4: a genuinely external text closes the cycle.
+        this.accept(reported);
         return "external";
     }
 
     /**
-     * The payload for a set of mentions, or the one already held when this
-     * control may not write the companion column at all.
+     * Moves the editor to the record the host now reports, and says whether
+     * that crossed a real record boundary.
      *
-     * Where the host refuses the companion value, deriving one would replace
-     * what is stored there with this session's own — and this session was never
-     * allowed to make a mention in the first place. The episode tracker is left
-     * untouched for the same reason: nothing happened that it should record.
-     */
-    private deriveMetadata(mentions: readonly MentionOccurrence[]): string {
-        return this.mentionsAllowed
-            ? serializeMentionMetadata(this.sourceField, this.episodes.update(mentions))
-            : this.current.metadata;
-    }
-
-    /**
-     * Takes one local edit: the text the user produced and the mentions standing
-     * in it, as one state.
+     * Going from "no id yet" to a real id is **not** a boundary: that is the
+     * same editing session finally becoming persistable, and what was typed in
+     * it — with its formatting — must stay. A host that kept this instance and
+     * went from an unsaved record to another, existing one would look the
+     * same, and nothing it reports could tell the two apart. Of the two, the
+     * record that was saved while somebody types on is the common one, and the
+     * one where text would be lost. Whether a host does the other at all is a
+     * point of the checklist for the target environment.
      *
-     * Both halves are settled here before the framework is told anything, so a
-     * `getOutputs` answered at that instant describes one moment of the editor
-     * and not two. The framework is told exactly once per edit, and `updateView`
-     * never calls it.
-     */
-    private readonly handleLocalEdit = (state: MentionEditorState): void => {
-        this.emit({ field: state.text, metadata: this.deriveMetadata(state.mentions) });
-    };
-
-    /**
-     * Takes the state a host value left behind.
-     *
-     * The text is already this control's own — it accepted it in `updateView` —
-     * but a host value can take a mention out from under the editor, and then
-     * the payload no longer describes the text it will be saved with. Saying so
-     * is not a text change, and the framework is only told when the payload
-     * actually moved. It is an output like any other: it stays outstanding until
-     * the host reports it back, or the host would hand the old payload straight
-     * back on its next update.
-     */
-    private readonly handleHostValueAdopted = (state: MentionEditorState): void => {
-        const metadata = this.deriveMetadata(state.mentions);
-        if (metadata === this.current.metadata) {
-            return;
-        }
-        this.emit({ field: this.current.field, metadata });
-    };
-
-    /**
-     * Moves the editor to the record the host now reports, and says whether that
-     * crossed a real record boundary.
-     *
-     * Going from "no id yet" to a real id is **not** a boundary: that is the same
-     * editing session finally becoming persistable, and the mentions already
-     * made in it must survive to be saved with the record — with the identifiers
-     * they were given before the save. Anything else — another record, another
-     * table, another column, or losing the context entirely — is a boundary, and
-     * nothing from the old scope may follow.
+     * Anything else — another record, another table, another column, or losing
+     * the context entirely — is a boundary, and nothing from the old scope may
+     * follow.
      *
      * The answer is returned rather than recomputed by the caller, so the rule
      * for what counts as a boundary lives in exactly one place.
@@ -391,53 +393,11 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
 
         const crossedBoundary = previous !== null && !sameRecordContext(previous, next);
         if (crossedBoundary) {
-            this.episodes.reset();
-            this.hydrated = [];
             this.editorGeneration += 1;
         }
 
         return crossedBoundary;
     }
-
-    /**
-     * Takes up the mentions a saved record already carried.
-     *
-     * The payload is read exactly once per record, against the text and the
-     * column it was written for, and only what survives that check becomes a
-     * mention. The identifiers come with it, so reopening a record continues the
-     * notifications it already had instead of starting new ones — and nothing is
-     * written back: taking a record up is not editing it.
-     */
-    private hydrate(pair: OutputPair): void {
-        const { mentions, episodes } = hydratePersistedMentions(
-            pair.metadata,
-            this.sourceField,
-            pair.field
-        );
-        this.hydrated = mentions;
-        this.episodes.adopt(episodes);
-        // Text and identities are one state, and this is the moment it changes.
-        this.hostRevision += 1;
-    }
-
-    /**
-     * Opens the Dataverse user a mention names, through the framework's own
-     * navigation. A failure is consumed: it can carry the environment URL with
-     * it, the text is still perfectly readable, and there is nothing the person
-     * reading it could do about it anyway.
-     */
-    private readonly handleOpenUser = (userId: string): void => {
-        const entityId = normalizeDataverseId(userId);
-        // Last check before the platform is asked to go somewhere. Nothing that
-        // is not a record id is worth a navigation, and the editor is not the
-        // only thing that could ever hand one over.
-        if (!isDataverseId(entityId)) {
-            return;
-        }
-
-        void this.navigation.openForm({ entityName: "systemuser", entityId })
-            .catch(() => undefined);
-    };
 
     /**
      * Called whenever a value in the property bag changes.
@@ -446,16 +406,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      */
     public updateView(context: ComponentFramework.Context<IInputs>): React.ReactElement {
         const field = context.parameters.field;
-        const metadata = context.parameters.mentionMetadata;
-        const host: OutputPair = {
-            field: field.raw ?? "",
-            metadata: metadata.raw ?? "",
-        };
-
-        // The column the payload names comes from the bound field's own metadata,
-        // which the framework documents and types, so the maker does not have to
-        // configure it and no host internals are touched.
-        this.sourceField = (field.attributes?.LogicalName ?? "").trim().toLowerCase();
+        const host = field.raw ?? "";
 
         // Which record this is gets settled first, because it decides how the
         // value is to be read.
@@ -464,102 +415,79 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 recordId: context.parameters.recordId.raw,
                 recordTable: context.parameters.recordTable.raw,
                 sourceField: field.attributes?.LogicalName,
-            })
+            }),
         );
 
         if (crossedBoundary) {
             // A different record's value is simply the truth, and it has to be
-            // taken as such before anything compares it to the record just left.
-            // Judged against the old lineage it could look like a stale echo of
-            // that record's baseline, or of something it emitted, and this
-            // control would carry the previous record's text into this one.
-            // Accepting it also ends the old reconciliation cycle outright:
-            // pending output, emitted lineage and baseline all belong to a record
-            // that is no longer open. The payload of the record now open comes
-            // with it, and this session has made no mentions on it yet.
-            this.acceptPair(host);
-            // Another record, another set of mentions to take up.
-            this.hydrate(host);
+            // taken as such before anything compares it to the record just
+            // left. Judged against the old lineage it could look like a stale
+            // echo of that record's baseline, or of something it emitted, and
+            // this control would carry the previous record's text into this
+            // one. Accepting it also ends the old reconciliation cycle
+            // outright: pending output, emitted lineage and baseline all belong
+            // to a record that is no longer open.
+            this.connection.quietly(() => {
+                this.leaveRecord();
+            });
+            this.accept(host);
+            this.due = "load";
         } else if (this.reconcile(host) === "external") {
-            // Somebody else decided this record's pair, and the payload beside
-            // the text describes *that* text. Reading it here, in the same step
-            // that accepted it, is what keeps the two halves one state: the
-            // editor is never handed one save's words with another save's people
-            // attached to them. That holds when only the payload changed, too —
-            // the same sentence can be saved again meaning a different person.
-            // An acknowledgement, a late echo and a pair already accepted change
-            // nothing, so none of them disturbs what the session is holding.
-            this.hydrate(this.current);
+            // Somebody else decided this record's text. An acknowledgement, a
+            // late echo and a text already accepted change nothing, so none of
+            // them disturbs what the editor is holding.
+            this.due ??= "opened";
         }
-        this.navigation = context.navigation;
 
-        // A column the user may not write to is read-only even when the form as a
-        // whole is editable.
+        // A column the user may not write to is read-only even when the form as
+        // a whole is editable.
         const disabled = context.mode.isControlDisabled || field.security?.editable === false;
-        // A column the user may not read shows nothing at all. The value stays in
-        // this control's own state and is still reported back unchanged by
-        // `getOutputs`; it simply never reaches the editor, and therefore never
-        // reaches the DOM.
+        if (disabled !== this.readOnly) {
+            this.readOnly = disabled;
+            this.due ??= "opened";
+        }
+        // A column the user may not read shows nothing at all. The value stays
+        // in this control's own state and is still reported back unchanged by
+        // `getOutputs`; it is not handed to the editor, and therefore never
+        // reaches the page.
         const masked = field.security?.readable === false;
-        // A mention has to be recorded somewhere to mean anything later. Where
-        // the host will not accept the companion value, the safe answer is to
-        // offer nobody rather than to create an identity that is silently lost.
-        this.mentionsAllowed = metadata.security?.editable !== false;
-        // Without a connection the user lookup cannot run, so the picker stays
-        // shut and says why. Typing is untouched: an offline field is still a
-        // field. The platform is asked, never the browser — `navigator.onLine`
-        // reports a network interface, not whether Dataverse can be reached.
+        this.masked = masked;
+        this.target = targetOf(context.parameters);
+        this.connection.quietly(() => {
+            this.openField();
+        });
+        this.saves.look(this.saveQuestion());
+        const strings = this.getStrings(context);
+        // Without a connection the field says so. Typing is untouched: an
+        // offline field is still a field. The platform is asked, never the
+        // browser — `navigator.onLine` reports a network interface, not whether
+        // Dataverse can be reached.
         const offline = this.isOffline(context);
-        const notice = offline ? this.getStrings(context).offlineNotice : undefined;
         const hostLabel = context.mode.label;
-        // The theme the suggestion popup is drawn in. Read on every update
-        // rather than once: an app's theme can change under a running control,
-        // and the popup has to follow it.
+        // The theme is read on every update rather than once: an app's theme
+        // can change under a running control. Both values are optional on the
+        // context, so a host that predates modern theming, or an app with it
+        // switched off, simply says nothing and the editor falls back.
+        // https://learn.microsoft.com/power-apps/developer/component-framework/fluent-modern-theming
         const design = context.fluentDesignLanguage;
+        const tokenTheme: unknown = design?.tokenTheme;
 
-        return React.createElement(MentionEditor, {
-            // Changing on a record boundary, so React remounts the editor and its
-            // mention identities start empty for the new record.
-            key: `mention-editor-${this.editorGeneration.toString()}`,
-            // The value is handed over as it is, masked or not. Masking is how the
-            // field is *shown*, not a change to what it holds: telling the editor
-            // the host value had become empty would make it adopt that emptiness,
-            // reanchor every tracked mention away and report a set of mentions
-            // nobody edited — turning a security setting into a data change.
-            value: this.current.field,
-            disabled: disabled || masked,
+        return React.createElement(ConnectedField, {
+            // Changing on a record boundary, so React remounts the editor and
+            // nothing of the record just left stays in it.
+            key: `markdown-field-${this.editorGeneration.toString()}`,
+            source: masked ? null : this.connection,
+            readOnly: disabled,
             masked,
-            notice,
-            canMention: this.mentionsAllowed && !masked && notice === undefined,
-            maxLength: field.attributes?.MaxLength,
+            notices: offline ? ["offline"] : [],
+            columnLimit: field.attributes?.MaxLength,
             minRows: this.configuredRows(context),
             label: hostLabel.trim().length > 0 ? hostLabel : FALLBACK_LABEL,
-            listboxId: this.listboxId,
-            strings: this.getStrings(context),
-            userSearchProvider: this.userSearch,
-            userDirectory: this.userSearch,
-            // Asked of the platform, not read back out of a message shown to the
-            // user: a localized sentence is for reading, not for deciding with.
-            // Offline, a recorded mention simply reads as text — the record is
-            // not touched, and the question is put again once there is somewhere
-            // to put it.
-            canVerifyPersistedMentions: !offline,
-            initialMentions: this.hydrated,
-            hostRevision: this.hostRevision,
-            // The platform's own Fluent theme, handed over rather than left to
-            // be inherited. The suggestion list is portalled out of this
-            // control's subtree, and a portal inherits no CSS custom properties
-            // — Fluent themes it by copying the nearest provider's class onto
-            // the portal node, and it can only find that provider through React.
-            // Both are optional on the context, so a host that predates modern
-            // theming, or an app with it switched off, simply says nothing and
-            // the editor falls back.
-            // https://learn.microsoft.com/power-apps/developer/component-framework/fluent-modern-theming
-            theme: design?.tokenTheme,
+            strings,
+            theme: asTheme(tokenTheme),
             isDarkTheme: design?.isDarkTheme,
-            onLocalEdit: this.handleLocalEdit,
-            onHostValueAdopted: this.handleHostValueAdopted,
-            onOpenUser: this.handleOpenUser,
+            onChange: this.fieldChanged,
+            onBlur: this.fieldLeft,
         });
     }
 
@@ -572,11 +500,11 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * component to measure the box it was given is not supported. So the maker
      * says it instead.
      *
-     * Read through a partial view of the property bag deliberately. The property
-     * is optional and was added after the control first existed, so a form
-     * configured before it — or a host that simply does not pass it — has no
-     * entry there at all, and that is one more value to fall back from rather
-     * than something to fail on.
+     * Read through a partial view of the property bag deliberately. The
+     * property is optional and was added after the control first existed, so a
+     * form configured before it — or a host that simply does not pass it — has
+     * no entry there at all, and that is one more value to fall back from
+     * rather than something to fail on.
      */
     private configuredRows(context: ComponentFramework.Context<IInputs>): number {
         const parameters: Partial<IInputs> = context.parameters;
@@ -597,55 +525,81 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     }
 
     /** The localized strings for the editor, read from the control's resources. */
-    private getStrings(context: ComponentFramework.Context<IInputs>): MentionEditorStrings {
+    private getStrings(context: ComponentFramework.Context<IInputs>): MarkdownFieldStrings {
         const resources = context.resources;
         const formatting = context.formatting;
-        const strings: MentionEditorStrings = (this.strings ??= {
-            placeholder: resources.getString("Editor_Placeholder"),
-            noResults: resources.getString("Editor_NoResults"),
-            searching: resources.getString("Editor_Searching"),
-            lookupFailed: resources.getString("Editor_LookupFailed"),
-            mentionTooLong: resources.getString("Editor_MentionTooLong"),
-            moreResults: resources.getString("Editor_MoreResults"),
-            maskedValue: resources.getString("Editor_MaskedValue"),
-            offlineNotice: resources.getString("Editor_OfflineNotice"),
-            openMentionedUser: (name: string) =>
-                interpolate(resources.getString("Editor_OpenMentionedUser"), name),
-            suggestionsAvailable: (count: number) =>
-                interpolate(
-                    resources.getString(
-                        count === 1 ? "Editor_SuggestionCountOne" : "Editor_SuggestionCount"
-                    ),
-                    formatting.formatInteger(count)
-                ),
+        const text = (id: string): string => resources.getString(id);
+        const limit = formatting.formatInteger(MAX_TEXT_LENGTH);
+        const strings: MarkdownFieldStrings = (this.strings ??= {
+            placeholder: text("Editor_Placeholder"),
+            maskedValue: text("Editor_MaskedValue"),
+            modes: text("Editor_Modes"),
+            modeNames: {
+                edit: text("Editor_ModeEdit"),
+                source: text("Editor_ModeSource"),
+                read: text("Editor_ModeRead"),
+            },
+            plainNotices: {
+                "too-long": interpolate(text("Editor_PlainTooLong"), limit),
+                unreadable: text("Editor_PlainUnreadable"),
+                limit: text("Editor_PlainLimit"),
+                error: text("Editor_PlainError"),
+            },
+            droppedNotices: {
+                "too-long": interpolate(text("Editor_DroppedTooLong"), limit),
+                unreadable: text("Editor_DroppedFormatting"),
+                limit: text("Editor_DroppedFormatting"),
+                error: text("Editor_DroppedFormatting"),
+            },
+            nearLimit: interpolate(text("Editor_NearLimit"), limit),
             charactersLeft: (remaining: number) =>
-                interpolate(
-                    resources.getString("Editor_CharactersLeft"),
-                    formatting.formatInteger(remaining)
-                ),
+                interpolate(text("Editor_CharactersLeft"), formatting.formatInteger(remaining)),
+            fieldNotices: {
+                offline: text("Editor_OfflineNotice"),
+                incomplete: text("Editor_IncompleteNotice"),
+                unavailable: text("Editor_UnavailableNotice"),
+                "other-version": text("Editor_OtherVersionNotice"),
+                "outside-partly": text("Editor_OutsidePartlyNotice"),
+                "outside-replaced": text("Editor_OutsideReplacedNotice"),
+                "not-stored": text("Editor_NotStoredNotice"),
+            },
+            notices: {
+                "paste-too-large": text("Editor_PasteTooLarge"),
+                "paste-over-limit": text("Editor_PasteOverLimit"),
+                "paste-failed": text("Editor_PasteFailed"),
+                "column-full": text("Editor_ColumnFull"),
+            },
+            keyboardHint: text("Editor_KeyboardHint"),
+            preview: {
+                image: (alternativeText: string) =>
+                    alternativeText === ""
+                        ? text("Editor_ImageNoText")
+                        : interpolate(text("Editor_Image"), alternativeText),
+                linkBlocked: text("Editor_LinkBlocked"),
+                openLinkHint: text("Editor_OpenLinkHint"),
+                task: text("Editor_Task"),
+                hints: {
+                    note: text("Editor_HintNote"),
+                    tip: text("Editor_HintTip"),
+                    important: text("Editor_HintImportant"),
+                    warning: text("Editor_HintWarning"),
+                    caution: text("Editor_HintCaution"),
+                },
+            },
         });
         return strings;
     }
 
-    /**
-     * @returns The outputs defined as "bound" or "output" in the manifest.
-     *
-     * Both describe the same moment of the editor: they are set together, by the
-     * same local edit, before the framework is ever told there is something new.
-     */
+    /** @returns The outputs defined as "bound" or "output" in the manifest. */
     public getOutputs(): IOutputs {
-        return { field: this.current.field, mentionMetadata: this.current.metadata };
+        return { field: this.current };
     }
 
-    /**
-     * Called when the control is removed from the DOM tree.
-     *
-     * Nothing to tear down. Mentions made in this session live in the outputs
-     * this control has already handed to the form; whether they become
-     * notifications is decided by whether the record is saved, which is not this
-     * control's to know and no longer its to guess.
-     */
+    /** Called when the control is removed from the DOM tree. */
     public destroy(): void {
-        this.episodes.reset();
+        this.pending = null;
+        this.emittedInCycle.clear();
+        this.leaveRecord();
+        this.connection.dispose();
     }
 }

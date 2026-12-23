@@ -1,0 +1,378 @@
+import * as React from "react";
+import { Text, makeStyles, tokens } from "@fluentui/react-components";
+import type { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+
+import { DEFAULT_FIELD_ROWS } from "../domain/fieldRows";
+import { changeOf, isTold, lengthShare } from "../editor/content";
+import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../editor/content";
+import { columnRemaining, editorNotice, fieldReading, plainField, setFocused } from "../editor/fieldState";
+import type { EditorNotice, LinkOpener } from "../editor/fieldState";
+import { LENGTH_WARNING_SHARE } from "../editor/limits";
+import { applyUnlessLocked, isLocked } from "../editor/lock";
+import { createEditorState, reconfigure } from "../editor/setup";
+import type { EditorSetup } from "../editor/setup";
+import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
+import type { MarkdownFieldStrings } from "../editor/strings";
+import { isSameContent, isSameText, selectionIn } from "../editor/takeOver";
+
+/** What the editor says about its field, beyond the text. */
+export interface FieldStatus {
+    /** Why the field has no formatting, or null when it has. */
+    readonly plain: PlainReason | null;
+    /** True when a change made here cost the field its formatting: undoing it brings that back. */
+    readonly dropped: boolean;
+    /** True when a field with formatting is close to the length limit. */
+    readonly nearLimit: boolean;
+    /** How many characters the column still takes, or null when it sets no limit. */
+    readonly remaining: number | null;
+}
+
+const NO_STATUS: FieldStatus = { plain: null, dropped: false, nearLimit: false, remaining: null };
+
+function statusOf(state: EditorState): FieldStatus {
+    const reading = state.field(fieldReading);
+    return {
+        plain: reading.kind === "plain" ? reading.reason : null,
+        dropped: state.field(plainField)?.dropped === true,
+        nearLimit: lengthShare(reading) >= LENGTH_WARNING_SHARE,
+        remaining: columnRemaining(state),
+    };
+}
+
+function sameStatus(left: FieldStatus, right: FieldStatus): boolean {
+    return (
+        left.plain === right.plain &&
+        left.dropped === right.dropped &&
+        left.nearLimit === right.nearLimit &&
+        left.remaining === right.remaining
+    );
+}
+
+export interface MarkdownEditorProps {
+    /**
+     * What the field holds. Taken up when the editor is built and when
+     * `revision` changes, and at no other time. Whoever may build the editor
+     * anew — by mounting it again, or by masking and unmasking it — has to hand
+     * it what `onChange` last reported (see `contentAfter`).
+     */
+    readonly content: EditorContent;
+    /**
+     * Counts the times the content was replaced from outside. The editor holds
+     * its own document from the moment it is given one; only a new count makes
+     * it take `content` again.
+     */
+    readonly revision: number;
+    readonly mode: EditorMode;
+    /** True for a field that must not change. */
+    readonly readOnly: boolean;
+    /** True for a field whose value the user may not read. Nothing of it reaches the page. */
+    readonly masked: boolean;
+    /** The accessible name of the field. */
+    readonly label: string;
+    readonly minRows?: number | undefined;
+    /** The longest plain text the bound column takes. */
+    readonly columnLimit?: number | undefined;
+    readonly strings?: MarkdownFieldStrings | undefined;
+    /** Told about every change the person makes, with the plain text that belongs to it. */
+    readonly onChange: (change: EditorChange) => void;
+    /** Told when the caret leaves the text. */
+    readonly onBlur?: (() => void) | undefined;
+    /** Told when the field gains or loses its formatting, or nears a limit. */
+    readonly onStatus?: ((status: FieldStatus) => void) | undefined;
+    /** Opens a link whose address was checked. Without it, links open in a new tab. */
+    readonly openLink?: LinkOpener | undefined;
+}
+
+const useStyles = makeStyles({
+    root: {
+        display: "flex",
+        flexDirection: "column",
+        minWidth: 0,
+        rowGap: tokens.spacingVerticalXS,
+        width: "100%",
+    },
+    editor: {
+        minWidth: 0,
+        width: "100%",
+    },
+    footer: {
+        alignItems: "baseline",
+        columnGap: tokens.spacingHorizontalS,
+        display: "flex",
+        flexWrap: "wrap",
+    },
+    messages: {
+        display: "flex",
+        flexDirection: "column",
+        minWidth: 0,
+    },
+    message: {
+        color: tokens.colorNeutralForeground2,
+    },
+    counter: {
+        color: tokens.colorNeutralForeground3,
+        marginInlineStart: "auto",
+    },
+    masked: {
+        color: tokens.colorNeutralForeground3,
+        display: "block",
+    },
+    /** Read by a screen reader, seen by nobody. */
+    srOnly: {
+        clip: "rect(0 0 0 0)",
+        clipPath: "inset(50%)",
+        height: "1px",
+        overflow: "hidden",
+        position: "absolute",
+        whiteSpace: "nowrap",
+        width: "1px",
+    },
+});
+
+/**
+ * Gives every editor its own ids, so two fields on one form never describe
+ * each other. `React.useId` does not exist in React 16, the version the Power
+ * Apps platform library provides.
+ */
+let editorCount = 0;
+
+/**
+ * The Markdown editor of a field: CodeMirror, bound to React.
+ *
+ * It knows nothing of Dataverse. It is given content and told when that
+ * content was replaced; from then on the document is its own, and every change
+ * to it is reported with the plain text derived from it.
+ *
+ * Content that arrives while the person is typing is not taken at once when
+ * its text is another one: it would move the text out from under their hands.
+ * It waits until the caret leaves the field, and is dropped if they typed in the
+ * meantime — they acted after it arrived. A locked field takes it at once.
+ *
+ * Content with the very text the field shows is taken at once, too, with the
+ * caret where it was: only the formatting comes or changes. Content that is
+ * what the field holds already changes nothing, and the history stays.
+ */
+export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
+    const styles = useStyles();
+    const strings = props.strings ?? DEFAULT_MARKDOWN_FIELD_STRINGS;
+
+    const idRef = React.useRef("");
+    if (idRef.current === "") {
+        editorCount += 1;
+        idRef.current = `ayonto-editor-${editorCount.toString()}`;
+    }
+    const hintId = `${idRef.current}-keys`;
+
+    const setup: EditorSetup = {
+        content: props.content,
+        mode: props.mode,
+        readOnly: props.readOnly,
+        columnLimit: props.columnLimit ?? null,
+        label: props.label,
+        placeholder: strings.placeholder,
+        describedBy: hintId,
+        strings: strings.preview,
+        openLink: props.openLink ?? null,
+    };
+
+    const host = React.useRef<HTMLDivElement | null>(null);
+    const view = React.useRef<EditorView | null>(null);
+    /** What the view was last built from or brought in line with. */
+    const shown = React.useRef<{ setup: EditorSetup; revision: number } | null>(null);
+    /**
+     * Builds a state for the newest content and shows it; set while a view
+     * exists. Asked to leave a text that is being edited alone, it does nothing
+     * when the new one is another, and says so.
+     */
+    const adopt = React.useRef<((leaveText: boolean) => boolean) | null>(null);
+    const latest = React.useRef({ props, setup });
+    latest.current = { props, setup };
+
+    const [status, setStatus] = React.useState<FieldStatus>(NO_STATUS);
+    const [notice, setNotice] = React.useState<EditorNotice | null>(null);
+
+    const { masked } = props;
+
+    React.useLayoutEffect(() => {
+        const parent = host.current;
+        if (masked || parent === null) {
+            return undefined;
+        }
+
+        const report = (state: EditorState): void => {
+            const next = statusOf(state);
+            setStatus((previous) => (sameStatus(previous, next) ? previous : next));
+            latest.current.props.onStatus?.(next);
+        };
+
+        const listeners = [
+            // Called when the view is done with an update, so whoever is told
+            // here may answer at once: with new content, with another mode.
+            EditorView.updateListener.of((update) => {
+                let told: EditorNotice | null = null;
+                for (const transaction of update.transactions) {
+                    for (const effect of transaction.effects) {
+                        if (effect.is(editorNotice)) {
+                            told = effect.value;
+                        }
+                    }
+                }
+                if (update.docChanged || told !== null) {
+                    // A notice is about one change and goes with the next one.
+                    setNotice(told);
+                }
+                if (update.docChanged || update.transactions.some((transaction) => transaction.reconfigured)) {
+                    report(update.state);
+                }
+                if (update.docChanged) {
+                    // Content that was waiting for the caret to leave is no
+                    // longer the newer of the two.
+                    if (shown.current !== null) {
+                        shown.current = { ...shown.current, revision: latest.current.props.revision };
+                    }
+                    // Last: what the caller does with it is the caller's, and
+                    // must not keep the field from saying where it stands.
+                    latest.current.props.onChange(changeOf(update.state.field(fieldReading)));
+                }
+            }),
+        ];
+
+        const editor = new EditorView({
+            parent,
+            state: createEditorState(latest.current.setup, listeners),
+            dispatchTransactions(transactions, target) {
+                applyUnlessLocked(transactions, target);
+            },
+        });
+        view.current = editor;
+        shown.current = { setup: latest.current.setup, revision: latest.current.props.revision };
+        adopt.current = (leaveText) => {
+            const current = latest.current;
+            const before = editor.state;
+            const next = createEditorState(current.setup, listeners);
+            if (isSameContent(before, next)) {
+                shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
+                return false;
+            }
+            const sameText = isSameText(before, next);
+            if (leaveText && (!sameText || editor.composing)) {
+                return false;
+            }
+            editor.setState(
+                next.update({
+                    ...(sameText ? { selection: selectionIn(next, before) } : {}),
+                    // The focus stays where it is, and the new state has to know of it.
+                    effects: setFocused.of(editor.hasFocus),
+                }).state,
+            );
+            shown.current = { setup: current.setup, revision: current.props.revision };
+            setNotice(null);
+            report(editor.state);
+            return true;
+        };
+        report(editor.state);
+
+        return () => {
+            // First, because an editor that is taken away gives up the focus on
+            // its way out. Nobody left the field then, and there is no field
+            // any more to take new content.
+            view.current = null;
+            shown.current = null;
+            adopt.current = null;
+            editor.destroy();
+        };
+    }, [masked]);
+
+    // The focus leaves the text. React hands this from the inside out: whoever
+    // listens around this editor hears of it when the content that waited is
+    // in place, and asks the field what it holds after that. A listener of the
+    // editor's own would come last, behind all of them.
+    const handleBlur = React.useCallback((): void => {
+        if (shown.current === null) {
+            return;
+        }
+        if (shown.current.revision !== latest.current.props.revision) {
+            adopt.current?.(false);
+        }
+        latest.current.props.onBlur?.();
+    }, []);
+
+    // Brings the view in line with what was handed in. After every render:
+    // what there is to compare is a handful of values.
+    React.useEffect(() => {
+        const editor = view.current;
+        if (editor === null || shown.current === null) {
+            return;
+        }
+        if (props.revision !== shown.current.revision) {
+            // In a locked field nobody types, and nothing is moved out from
+            // under their hands: what it shows is what the caller holds. The
+            // lock may come with the content, in one and the same render.
+            const locks = setup.readOnly || setup.mode === "read";
+            const isEdited = editor.hasFocus && !locks && !isLocked(editor.state);
+            if (adopt.current?.(isEdited) === true) {
+                return;
+            }
+        }
+        const current = shown.current;
+        // The content is not compared: it is taken up by its count alone.
+        const next: EditorSetup = { ...setup, content: current.setup.content };
+        const effects = reconfigure(current.setup, next);
+        if (effects.length > 0) {
+            editor.dispatch({ effects });
+        }
+        shown.current = { ...current, setup: next };
+    });
+
+    // A column the host will not let this user read shows nothing of its value:
+    // not in the field, not in the page, not in any attribute. No editor exists
+    // while the field is masked.
+    if (masked) {
+        return (
+            <div className={styles.root}>
+                <Text aria-label={props.label} className={styles.masked} role="img" size={300}>
+                    {strings.maskedValue}
+                </Text>
+            </div>
+        );
+    }
+
+    const rows = (props.minRows ?? DEFAULT_FIELD_ROWS).toString();
+    const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${tokens.spacingVerticalSNudge} * 2 + 2px)`;
+    const reason = status.plain;
+    const plainNotices = status.dropped ? strings.droppedNotices : strings.plainNotices;
+
+    return (
+        <div className={styles.root}>
+            <div className={styles.editor} data-ayonto-editor={props.mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
+            <span className={styles.srOnly} id={hintId}>
+                {strings.keyboardHint}
+            </span>
+            <div className={styles.footer}>
+                <div aria-live="polite" className={styles.messages} role="status">
+                    {reason === null || !isTold(reason) ? null : (
+                        <Text className={styles.message} size={200}>
+                            {plainNotices[reason]}
+                        </Text>
+                    )}
+                    {reason === null && status.nearLimit ? (
+                        <Text className={styles.message} size={200}>
+                            {strings.nearLimit}
+                        </Text>
+                    ) : null}
+                    {notice === null ? null : (
+                        <Text className={styles.message} size={200}>
+                            {strings.notices[notice]}
+                        </Text>
+                    )}
+                </div>
+                {status.remaining === null ? null : (
+                    <Text className={styles.counter} size={200}>
+                        {strings.charactersLeft(status.remaining)}
+                    </Text>
+                )}
+            </div>
+        </div>
+    );
+};

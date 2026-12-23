@@ -2,6 +2,14 @@
 
 How a mention becomes a notification, and which solution owns which part of that.
 
+**This document was written for 1.x, and 2.0 goes another way.** Version 2.0 keeps
+everything beside the text in its own table `ayonto_text`, guarded by a plug-in the
+product registers itself: no companion column, and no step on a host table. That is
+described in [its own section](#20-the-request-plug-in) and decided in the
+[concept](v2-concept.de.md). Until the mentions of 2.0 are built, the sections in
+between record the design of the 1.x ingest and the reasons behind it. The control of
+2.0.0 writes no companion column, so nothing feeds that ingest any more.
+
 **Some of this now exists, and it is worth being exact about which.** From
 v1.1.0 the solution package installs the central `ayonto_mention` table, and the
 1.1.0.1 candidate adds the product's own `ayonto_mentionevent` alongside it: both
@@ -10,10 +18,10 @@ schemas are in the package.
 **The ingest described below is now implemented in code.** It lives in
 [`server/`](../server/README.md) as a net48 plug-in assembly with unit tests, and it
 creates `ayonto_mentionevent` rows and nothing else. What it has not done is run:
-the assembly is not in the solution package yet, no step is registered anywhere, and
-no event row has ever been created in a Dataverse environment. The reason the
-assembly is not packaged is a prerequisite only an environment can produce, and it is
-written down in [`server/README.md`](../server/README.md) rather than glossed here.
+the assembly is in the solution package and has never been imported, its type is not
+registered with it, no step is registered anywhere, and no event row has ever been
+created in a Dataverse environment. What the ingest still needs is written down in
+[`server/README.md`](../server/README.md#what-the-ingest-still-needs).
 
 The dispatcher and every delivery channel described below are still designed and
 unbuilt, so a mention still becomes a bound output on a business record and stops
@@ -31,19 +39,20 @@ the `OrgOwned` serialization corrected after v1.1.0.1's `0x80044150` rejection. 
 event table is no longer only a file in this repository.
 
 **What that import did not cover is everything added since.** The alternate key on
-`ayonto_EventId` is new in the source and has never been imported anywhere, and the
-plug-in assembly is not in a package at all. A component's presence in a package is
-still not evidence that Dataverse accepts it — the point simply moved rather than
-went away.
+`ayonto_EventId` is new in the source and has never been imported anywhere, and
+neither has the plug-in assembly, which is in the package now. A component's
+presence in a package is still not evidence that Dataverse accepts it — the point
+simply moved rather than went away.
 
 The rest is written down so that the implementation, when it happens, is the
 implementation of a decision rather than a rediscovery of one — and so that the
 routes already considered and rejected stay rejected.
 
-The client half is documented in the [README](../README.md). It ends where this
-document begins: the control writes a text column and a companion metadata
-column as bound outputs, the host form saves the record, and that save is the
-only commit boundary there is.
+The client half ends where this document begins: the control of 1.x writes a text
+column and a companion metadata column as bound outputs, the host form saves the
+record, and that save is the only commit boundary there is. The format of that column
+is in `pcf/src/domain/mentionMetadata.ts`. What the control does since 2.0 is in the
+[README](../README.md).
 
 ## Target architecture
 
@@ -103,14 +112,8 @@ and reusing another product's table is not the target.
 
 ### Two version numbers, and they are not the same number
 
-The target Dataverse solution and release version is **`1.1.0.3`** — a revision on
-top of the `1.1.0.2` a real environment imported, because what the package gained
-since is the ledger's alternate key and nothing else. It is deliberately not a minor
-version: the server-side ingest exists in this repository but not in the package, so
-a number that read as "the server ships now" would be a claim rather than a version.
-See [`server/README.md`](../server/README.md).
-
-That is an ordinary solution version, not an unusual one. *"A solution's version
+The Dataverse solution and the release carry **`2.0.0.0`**. The last version a real
+environment imported is `1.1.0.2`. *"A solution's version
 has the following format: major.minor.build.revision"*, and the article's own
 example of a small update on top of `3.1.5.7` is `3.1.5.8`
 ([Update a solution](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/update-solutions)).
@@ -121,12 +124,8 @@ Semantic Versioning"*
 ([control element](https://learn.microsoft.com/en-us/power-apps/developer/component-framework/manifest-schema-reference/control)),
 which is three-part `MAJOR.MINOR.PATCH`.
 
-Both are correct; they are simply not the same thing. This repository's release
-tooling currently treats them as one, deriving the solution version from the
-product version as `<version>.0`, which cannot express a revision. **Separating
-them is implementation work on the tooling, not a reopened product decision**, and
-it is not done in this documentation change. The component's own next patch
-number is deliberately not named here.
+Both are correct; they are simply not the same thing. The component is at `2.0.0`,
+and a revision of the solution alone leaves it there.
 
 ### One event row means one recipient in one episode
 
@@ -461,16 +460,17 @@ trade a solved problem for an unsolved one.
 | **End state** | manual companion-column configuration disappears from maker setup |
 | **Open** | what replaces it, while preserving recipient identity, `eventId`, readback identity **and** the save commit boundary |
 
-**The replacement mechanism is an open architecture decision.** It is not
-implemented, and nothing here should be read as saying it is.
+**The decision has been made since.** In 2.0 the tool table takes the place of the
+column: the control reports a mention with a request row in `ayonto_text`, and the
+plug-in checks it. The [concept](v2-concept.de.md) says how; it is not built yet.
 
-### Current release against target, plainly
+### Release 1.x against its target, plainly
 
 | | Current release | Target |
 |---|---|---|
 | Code component | `Ayonto.AyontoMentionControl` | unchanged |
 | Product table | the legacy-derived table, **UserOwned**, plus `ayonto_mentionevent`, **Organization-owned** — import-proven by the real `v1.1.0.2` managed import; its new alternate key is not | `ayonto_mentionevent` alone, once the legacy table is retired |
-| Ingest | implemented in code under `server/`, not packaged, not registered, never run | async PostOperation step, host-registered |
+| Ingest | implemented in code under `server/`, its assembly packaged, not registered, never run | async PostOperation step, host-registered |
 | Dispatcher | none | one universal solution-aware flow, in its own central automation solution |
 | Delivery | none | e-mail · Teams · in-app, state per channel |
 | Maker notification config | the twelve manifest settings exist; the server-side resolution is implemented in code | set on the component, resolved server-side from published `FormXml` per `recordTable + sourceField` |
@@ -519,9 +519,9 @@ Owns everything that is the same for every host:
   reused unchanged from that product's export and shipped since v1.1.0;
   **targeted** to become the product-owned `ayonto_mentionevent` described in
   Target architecture above
-- the plug-in assembly and plug-in types — **the assembly exists in
-  [`server/`](../server/README.md); packaging it into this solution is blocked on a
-  registration configuration only an environment produces**
+- the plug-in assembly and plug-in types — **the assembly is built from
+  [`server/`](../server/README.md) into every package; registered is the type for
+  `ayonto_text`, and the type of the ingest not yet**
 - the security components the ledger needs
 - later: the dispatcher and per-channel delivery state
 
@@ -992,3 +992,221 @@ The ingest's own list of those proofs, and the exact registration a host has to
 make, is in [`server/README.md`](../server/README.md). No production solution source
 is hand-authored for any of it. See
 [`powerplatform/README.md`](../powerplatform/README.md).
+
+## 2.0: the request plug-in
+
+Everything above is about mentions becoming notifications. This section is about a
+different part of the server, new with 2.0: the plug-in that guards and answers the
+tool table `ayonto_text`. It shares the ingest's assembly and nothing else.
+
+The table holds what the host's plain-text column cannot: the Markdown that belongs
+to a field, drafts, and the settings per column. What a row means, which columns it
+has and which requests exist is the data contract,
+[`v2-data-contract.de.md`](v2-data-contract.de.md), with its machine-readable form
+in `powerplatform/contract/ayonto_text.contract.json`. That document decides; this
+section says how the server side is built and why. The code and the values a
+registration needs are in [`server/README.md`](../server/README.md#20-the-request-plug-in-of-ayonto_text).
+
+**It is implemented and tested, and it has not run.** The assembly and five of the
+six steps are in the solution package, no environment has imported it, and no request
+row has been created in a Dataverse environment.
+
+### One table, one door
+
+Nobody writes content into `ayonto_text`, and nobody reads content out of it
+directly — not the control, not an administrator, not another plug-in. A caller
+creates a **request row** that says what it wants. The plug-in carries the request
+out as SYSTEM while that row is being created, and the answer is in the row the
+caller gets back or reads next. Every other write to the table is refused.
+
+That is the whole security design in one sentence, and it is why the role of an
+ordinary user can be as small as Create, Read and Delete on the table: Create is the
+door, Read fetches the answer, Delete removes the caller's own request. What the
+caller may see or change on the *host* record is decided per request, against the
+host table's own rights, and never by a privilege on the tool table.
+
+```mermaid
+flowchart TD
+    control["control"] -->|"Create: request row"| guard["guard<br/>stage 10"]
+    guard -->|"well-formed, the caller's own"| processing["processing<br/>stage 20, in the transaction"]
+    processing -->|"as SYSTEM"| rows["service rows:<br/>settings · field state · draft<br/>usage · clean-up lock"]
+    processing -->|"status, code, stored result"| request["request row, stored"]
+    control -->|"Retrieve"| result["result<br/>stage 40"]
+    request --> result
+    result -->|"computed for the creator, not stored"| control
+    other["any other Update · Delete · Restore"] --> protect["write protection · delete protection · restore block<br/>stage 10"]
+```
+
+### The steps, and why each sits where it does
+
+Six steps, all synchronous, all on `ayonto_text`, all served by one type.
+
+- **`guard`, `Create`, stage 10.** The first thing that sees a request. It decides
+  by the form of the row alone whether this is a request the protocol knows, sent by
+  the user it claims to be from, and it refuses in a fixed order so that the same
+  mistake always has the same code. It runs before the platform checks rights and,
+  for a direct call, outside the transaction, so a malformed request costs nothing
+  and stores nothing. It relies on neither: called from somebody else's logic or
+  inside a change set it is inside a transaction, and it behaves the same.
+- **`processing`, `Create`, stage 20.** Inside the transaction, before the request
+  row is written. Because the row is not stored yet, the outcome — status, code,
+  stored result, expiry — goes into the very row that is being created, with no
+  second write to it; and because everything happens in one transaction, a request
+  either took effect completely or left nothing. It does not take the guard's word
+  for anything it builds a key from: caller, form and the request limit are checked
+  again here, where the count also sees rows the same call has already inserted.
+- **`writeProtection`, `deleteProtection`, `restoreBlock`, stage 10.** The table
+  has one door, and these close the others. An update is the plug-in's own or it is
+  refused. A delete is the plug-in's own, the caller's own request row, or a row
+  whose expiry is reached. A restore is always refused: a restored row would bring
+  back content that was removed on purpose, under a key that may be in use again.
+- **`result`, `Retrieve`, stage 40.** A reading request stores no answer. The
+  answer is worked out when the row is read, with the rights the reader has at that
+  moment, for the user who created the row and for nobody else, and not at all once
+  the row's expiry is reached. Storing it instead would make the table a cache of
+  host content that outlives the right to see it. The step looks at the column
+  selection of the retrieve and delivers only what was asked for.
+
+A reading request still does work at stage 20 where a service row has to change —
+`field.read` adopts a draft late, or notes that a version no longer belongs to the
+field. What it returns is computed at stage 40 all the same.
+
+What a request leaves behind is settled before it runs. A request that was worked
+on wrote the rows its kind writes, in one fixed order. A rejection wrote nothing but
+its own row, with the one exception the contract names: the request that meets the
+daily amount had to write the usage row to queue at it before it could read the
+amount, so that row carries the time of the request and nothing else of it. An
+exception wrote nothing at all, and each of its codes leaves only at the messages
+the contract lists for that code.
+
+### One type, in the assembly that was already there
+
+The contract fixes it: one signed net48 assembly for the product, and one plug-in
+type for every step on the tool table. The reasons are the ones this repository has
+already paid for. A second assembly is a second registration, a second identity and
+a second file that has to agree with both, in the way `server/README.md` describes
+under "Packaging"; a dependent assembly or a merged DLL is a build step whose output
+nobody reads.
+
+One type for six steps means the type has to know which step a call is. It reads
+that from message, stage, mode and table, and **every combination the contract does
+not list fails.** A step somebody registers by hand on another message or another
+table gets `INTERNAL` and does nothing — which matters because the checks of one
+step are the only thing standing between a caller and the work of another.
+
+The 1.x ingest is not part of this. `MentionIngestPlugin` is neither changed nor
+rebuilt nor registered by anything here, and no class is shared.
+
+### Logic without the SDK, a thin shell with it
+
+Everything that decides anything is written against four small interfaces — rows
+of the tool table, host records, rights, metadata — plus the id of SYSTEM and the
+time as values handed in. The class the platform loads and the adapters behind those
+interfaces are the only files that reference the SDK, and they are as thin as they
+can be made. They translate, and what the contract decides they do not decide: an
+adapter hands on the error code of a fault, the type of a table, the format of a
+column, the name of a privilege, and the meaning of each is settled on the other
+side of the interface — which fault is the expected conflict for which write, what
+makes a column supported, that a privilege the metadata do not name is held by
+nobody. A test reads the adapters' sources and fails if one of those decisions
+moves back.
+
+That split is what makes the rules testable at all. The logic compiles a second
+time without the SDK and runs against a model of the organization service that
+does what the contract says the platform does: a failed service call dooms the
+transaction, a second create under one key fails, a write of the plug-in runs the
+steps again. The model is not the platform, and the list of what it assumes is kept
+next to the code. But a rule that exists only inside `Execute` could not be broken
+on purpose to see whether a test notices, and every rule here has been.
+
+Three things follow from the same idea:
+
+- **Constants are code.** The plug-in reads no file and no configuration at run
+  time; a step that depends on a file is a step that can be given another file. The
+  contract stays the authority through a test that reads it and fails on every value
+  that differs.
+- **One clock.** The shell reads UTC once per step and hands it in. Every time a
+  request writes is that one value, and no test waits.
+- **No parser.** The server never derives plain text from Markdown. A version
+  belongs to a field if the hash of the field's plain text is the one stored with
+  the version, and the control is the only place that knows how the two relate.
+
+### What the plug-in believes
+
+**Not the request row.** Every attribute of it is a claim: the kind, the record, the
+field, the hash, the version. The guard checks form; whether the caller may do what
+the row asks is checked against the host table — whether the column is switched on,
+whether the column is of a supported kind, whether the caller can read the record,
+and where something is written, whether the caller or the draft's editor can write
+it. None of these checks is steered by a caught fault: each asks a question that
+has an answer for "no".
+
+**Not the rows of its own table either, unless SYSTEM made them.** Anybody with the
+user role can create a row, and while the steps are not registered or not active,
+nothing stops a row with a service key. So a settings row, a field state, a draft, a
+usage row or the clean-up lock counts only if SYSTEM owns it *and* SYSTEM created
+it. Any other row under such a key is absent when read and replaced when written.
+
+**The execution context, and only for what it is.** The calling user and the
+initiating user come from the context and from nowhere else. Depth is not used for
+anything: an own write is one that runs as SYSTEM under a step of this table that
+left a marker in its shared variables, and a caller can produce neither. The
+contexts above a write are read from the nearest upwards and only as long as they
+belong to this table, so a write that somebody else's logic makes further down the
+chain is not taken for one of the plug-in's.
+
+**Two requests at one row are expected, not exceptional.** Rows that many requests
+change — the usage of a user, the lock of the clean-up — are written first and read
+afterwards, so the second request waits at the row and then sees the first one's
+value. Rows with one legitimate writer at a time are changed under their row
+version, and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking
+again. A row that was read without a row version is not written under none: the
+request ends as `INTERNAL`. Every request touches service rows in one fixed order,
+so two of them cannot wait for each other.
+
+**The Markdown is nobody's to touch.** It is stored and delivered character for
+character: no line end is made alike, no blank trimmed, no Unicode form changed —
+on the way into a draft, from a draft into a version, from the draft of an unsaved
+record to that of the saved one, and out again. The length is counted as if line
+ends were alike, without changing the text. Only the empty Markdown does not stay a
+text: a column holds a text or nothing. The control compares what it reads with
+what it sent, and decides by that, the version number and the editor's id whether
+its own adoption took effect; so every answer that delivers Markdown names all of
+them, and the number of the reader's own draft that is not expired.
+
+**Nothing it traces or reports is content.** An error is a code and the contract's
+sentence for it. A trace line is the step, the kind and id of the request, the code
+and the duration; an unexpected error adds the type of the exception and never its
+text, because the text of a platform fault can quote the value that caused it.
+
+### What is deliberately missing
+
+- **The request kinds of the later milestones.** Registering and listing mentions
+  and uploading and reading images are in the contract and not in the code. The
+  guard accepts their form; the processing step answers `NOT_AVAILABLE`.
+- **The delivery of mentions.** It gets a step of its own, asynchronous, in a later
+  milestone. Nothing here notifies anybody, and nothing here writes
+  `ayonto_mentionevent`.
+- **The step on `Restore` in the package.** The plug-in answers it, and the contract
+  holds its registration back until an environment has shown that the message can be
+  registered for the table.
+- **Any knowledge of a host.** No table name, no column name, no form. A host column
+  takes part because an administrator switched it on through a request, and for no
+  other reason.
+- **A scheduler for the clean-up.** The clean-up is a request like the others, sent
+  by a control when one is due. Nothing runs when nobody uses the product.
+
+### What only an environment can show
+
+The adapters are compiled and never run, and the model of the organization service
+is a statement of what the platform is believed to do. The list of those beliefs —
+beginning with what `Target` holds at stage 10 of a create, whether a key can be
+used again after its row was deleted while the recycle bin is on, and whether the
+marker of a step is visible to the writes that step makes while it still runs — is in
+[`server/README.md`](../server/README.md#what-must-still-be-proven-in-an-environment-for-the-request-plug-in).
+Where the model cannot know the answer it has a switch, and a test shows what the
+plug-in does on either side of it: it fails closed where it can, and where it
+cannot — the request limit within one call of several rows — the test says by how
+much.
+Until they have been looked at in an environment, this is an implementation of the
+contract, not a working tool table.
