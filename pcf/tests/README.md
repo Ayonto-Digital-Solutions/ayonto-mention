@@ -16,6 +16,7 @@ No test depends on the clock.
 | ---------------------------- | --------------------------------------------------------------------- |
 | `*.test.ts(x)`               | The modules under `../src/domain`, `../src/services`, `../src/hooks`, and the 1.x components. |
 | `MentionControl.test.ts`     | The adapter of 2.0: loading, reconciling host values against typing, record change, masking, locks, offline, and what it loads. |
+| `controlIdentity.test.ts`    | The name in the manifest, and the properties of 1.1.0.3: all there, unchanged, nothing new required. |
 | `editor/`                    | The Markdown editor.                                                  |
 | `support/`                   | Helpers shared by tests. Nothing here is a test.                      |
 | `setup/`                     | What jsdom lacks, added before the tests run.                         |
@@ -26,14 +27,16 @@ No test depends on the clock.
 | ------------------------- | --------------------------------------------------------------------------- |
 | `syntaxTree.test.ts`      | The editor's tree equals `markdownParser`'s for every document of `testvectors/plain-text-projection.json`. |
 | `field.test.ts`           | Reading a field, the fall back to plain text, the length limit and its warning, the column limit, modes. |
+| `dropFormatting.test.ts`  | A change that costs the field its formatting: what stands in the field and in the column, undo and redo, random texts and changes. |
 | `preview.test.ts`         | What each mode draws and hides.                                             |
-| `links.test.ts`           | Link targets, the URL check at drawing and at opening, no nested anchors.   |
+| `links.test.ts`           | Link targets, the URL check at drawing and at opening, no nested anchors, clicks on what is drawn inside a link. |
 | `readOnly.test.ts`        | A locked document does not change: typing, paste, drop, undo and redo, task box, key bindings, composition — and each layer of the lock on its own. |
-| `paste.test.ts`           | Pasting HTML and text, both limits, and where the Markdown made from HTML is put. |
-| `noExecution.test.ts`     | Reads the editor's source for what must not be there, and mounts a hostile document in every mode. |
+| `paste.test.ts`           | Pasting HTML and text, both limits, where the Markdown made from HTML is put, and pastes that come to nothing. |
+| `listPaste.test.ts`       | Pasting a list behind, in front of, into and over a list of its kind, both kinds, nested, and random lists at random places. |
+| `noExecution.test.ts`     | Reads the editor's source for what must not be there, and mounts a hostile document in every mode. Every forbidden spelling carries an example it has to find. |
 | `pasteRoundTrip.test.ts`  | Random HTML through `pasteToMarkdown` and back through the parser, with a fixed seed. |
 | `MarkdownEditor.test.tsx` | The React binding: content by revision, changes reported, masking.          |
-| `MarkdownField.test.tsx`  | The field: mode switch, notice, theme, leaving the field.                   |
+| `MarkdownField.test.tsx`  | The field: mode switch, notice, theme, leaving the field after waiting content is in place. |
 | `support.ts`              | Mounting an editor in jsdom, fake clipboard and drop data.                  |
 
 ## The 1.x adapter as a test carrier

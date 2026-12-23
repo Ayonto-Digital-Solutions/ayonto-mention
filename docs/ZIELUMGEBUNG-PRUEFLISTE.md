@@ -222,3 +222,28 @@ damit die offenen Annahmen aus Vertrag §14 nicht verloren gehen.
 |---|---|---|---|---|---|
 | 12.1 | M2 | Den Systemauftrag eines asynchronen Schritts auf `ayonto_text` ansehen: Was vom Kontext liegt in der Umgebung, und wer kann es lesen? | Kein Inhalt eines Felds, nur Kennungen und Status (Vertrag §14 Punkt 13). | Der Auslöser wird so gewählt, dass der Kontext keine Inhaltsspalte trägt: Schritt auf Update, gefiltert auf die Kanalstatus-Spalten (§14 Punkt 2). | |
 | 12.2 | M2 | Als SYSTEM eine In-App-Benachrichtigung für einen Benutzer anlegen, mit der größten Lebensdauer, die die Einstellung erlaubt (90 Tage). | Gelingt. Die Lebensdauer wird angenommen. Nötige Rechte notieren. | Nimmt die Plattform weniger an: Obergrenze der Einstellung im Vertrag senken (§9.2). Fehlen Rechte: in die Installationsanleitung. | |
+
+## P5 – Control 2.0 auf Formularen
+
+Grundlage: `pcf/MentionControl/ControlManifest.Input.xml`. Die Version 2.0
+liest und schreibt nur noch die gebundene Textspalte. Die Eigenschaft
+`mentionMetadata` aus 1.x bleibt im Manifest, weil die Plattform das Entfernen
+nach einem Import nicht erlaubt
+([FAQ](https://learn.microsoft.com/en-us/power-apps/developer/component-framework/faq));
+sie ist nicht mehr Pflicht und ausgeblendet.
+
+Lokal belegt und deshalb hier nicht aufgeführt: Das Manifest nennt jede
+Eigenschaft aus 1.1.0.3 mit gleichem Namen, Typ und gleicher Verwendung, und
+keine neue ist Pflicht. Das Control fragt `mentionMetadata` nie ab und gibt
+keinen Wert dafür zurück.
+
+### 13. Umstieg von 1.x und Wechsel des Datensatzes
+
+| Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
+|---|---|---|---|---|---|
+| 13.1 | M1 | In einer Umgebung mit 1.x (zuletzt 1.1.0.3) ein Formular mit dem Control und einer gebundenen, gefüllten Begleitspalte bereitstellen. 2.0 darüber importieren. | Der Import gelingt ohne Hinweis auf eine entfernte oder geänderte Eigenschaft. | Fehlertext notieren. Nennt er eine Eigenschaft, das Manifest an 1.1.0.3 angleichen; kein Release bis dahin. | |
+| 13.2 | M1 | Auf dem Formular aus 13.1, ohne es im Designer anzufassen: Datensatz öffnen, Text ändern, speichern, neu laden. Vorher und nachher den Wert der Begleitspalte über die Web-API lesen. | Das Feld zeigt den Text der Spalte und speichert die Änderung. Der Wert der Begleitspalte ist unverändert. | Ändert sich die Begleitspalte, meldet der Host einen Wert, den das Control nicht gibt: Ausgabe des Controls im Browser festhalten, kein Release. | |
+| 13.3 | M1 | Dasselbe Formular im Designer öffnen, die Eigenschaften des Controls ansehen, das Formular speichern und veröffentlichen. 13.2 wiederholen. | `mentionMetadata` ist ausgeblendet oder darf leer sein. Speichern und Veröffentlichen gelingen. Festhalten, ob die alte Bindung im Formular-XML stehen bleibt. | Zeigt der Designer die Eigenschaft, genügt die Beschreibung „nicht mehr verwendet, leer lassen“. Verlangt er einen Wert: in die Installationsanleitung, und die Angabe `hidden` prüfen. | |
+| 13.4 | M1 | Das Control auf einem neuen Formular an eine Textspalte binden, ohne `mentionMetadata`. Speichern, veröffentlichen, Datensatz öffnen, ändern, speichern. | Gelingt ohne Begleitspalte. | Verlangt der Designer oder das Formular die Spalte: wie 13.3. | |
+| 13.5 | M1 | Einen neuen, ungespeicherten Datensatz öffnen und Text ins Feld schreiben, ohne zu speichern. Dann auf einen vorhandenen Datensatz derselben Tabelle wechseln, über jeden Weg, den die App anbietet: Liste, Suche, Datensatzwechsler neben dem Formular, Zurück. Festhalten, ob der Host dieselbe Instanz des Controls weiterverwendet (`init` läuft nicht noch einmal) und welchen Text das Feld dann zeigt. | Der Host baut das Control neu auf, oder er meldet den neuen Text zusammen mit der neuen Id. In beiden Fällen zeigt das Feld den Text des vorhandenen Datensatzes. | Zeigt das Feld den Text des ungespeicherten Datensatzes: kein Release. Der Übergang „keine Id“ → Id gilt im Control als derselbe Datensatz, der gerade gespeichert wurde (`applyRecordContext`); dann braucht er ein weiteres Merkmal. | |
+| 13.6 | M1 | Einen neuen Datensatz anlegen, Text mit Formatierung schreiben, speichern und dabei weitertippen. | Der Text samt Formatierung und das während des Speicherns Getippte bleiben im Feld. | Geht Text verloren: Reihenfolge der Meldungen des Hosts festhalten (Id, Wert), kein Release. | |
