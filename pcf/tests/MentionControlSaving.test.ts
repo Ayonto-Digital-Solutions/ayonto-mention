@@ -2,6 +2,7 @@ import { act } from "react-dom/test-utils";
 
 import type { AyontoMentionControl } from "../MentionControl/index";
 import { readMarkdown } from "../src/domain/plainText";
+import { plainTextHash } from "../src/domain/plainTextHash";
 import { COLUMN, LIMITS } from "../src/services/text/contract";
 import type { FakeField, FakeVersion } from "../src/services/text/fake/fakeTextFields";
 import { TextFieldController } from "../src/textfield";
@@ -97,6 +98,25 @@ describe("a whole session", () => {
         expect(version()?.markdown).toBe(form.held());
         expect(form.held()).toContain("- **drei**");
         expect(readMarkdown(form.held()).projection?.text).toBe("eins\nzwei\n\n• drei");
+    });
+
+    it("has formatting there that was put on a text without changing it: no save is needed, and none is looked for", async () => {
+        stored();
+        const form = await Form.open({ recordId: RECORD_A });
+        type("*Welt*", STORED_MARKDOWN.indexOf("Welt"), STORED_MARKDOWN.length);
+        await pass(300);
+
+        // The column has nothing new to hold, so the form has nothing to save.
+        expect(form.reported).toBe(0);
+        expect(form.values.get("description")).toBe(STORED_TEXT);
+        expect(version()).toMatchObject({ version: 2, markdown: "**Hallo** *Welt*", plainHash: plainTextHash(STORED_TEXT) });
+        form.draw();
+        await pass(5000);
+        expect(stage.hostTable.reads).toEqual([]);
+        expect(commits()).toBe(1);
+        await form.close();
+
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe("**Hallo** *Welt*");
     });
 
     it("goes on through several saves, each of them made a version once", async () => {
@@ -446,6 +466,55 @@ describe("a record that is new", () => {
         expect((await Form.open({ recordId: RECORD_A })).held()).toBe("Neu und **fett** *weiter*");
     });
 
+    it.each([
+        ["after its draft was stored", 300],
+        ["while its draft still waits", 0],
+    ])("leaves nothing behind that is taken for a record when it is closed without ever being saved, %s", async (_when, wait) => {
+        const calls = order();
+        const form = await Form.open({ recordId: null });
+        form.type("**verworfen**");
+        await pass(wait);
+
+        await form.close();
+        await pass(10_000);
+
+        expect(calls()).toEqual([]);
+        expect(stage.hostTable.reads).toEqual([]);
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect(commits()).toBe(0);
+        // The next new record is another one, and begins empty.
+        const next = await Form.open({ recordId: null });
+        expect(next.held()).toBe("");
+        next.type("*neu*");
+        await pass(300);
+        await next.save(RECORD_A);
+        expect(version()).toMatchObject({ version: 1, markdown: "*neu*" });
+    });
+
+    it("keeps its formatting when the first save fails, and has it with the one that does not", async () => {
+        const calls = order();
+        const form = await Form.open({ recordId: null });
+        form.type("**eins**");
+        await pass(300);
+
+        // A form whose save failed draws its fields again, and still has no id.
+        form.draw();
+        await pass(5000);
+        expect(calls()).toEqual([]);
+        expect(stage.hostTable.reads).toEqual([]);
+        expect(form.held()).toBe("**eins**");
+
+        form.type(" *zwei*");
+        await pass(300);
+        await form.save(RECORD_A);
+
+        expect(calls()).toEqual([`saved ${RECORD_A} "eins zwei"`, `opened ${RECORD_A} "eins zwei"`]);
+        expect(version()).toMatchObject({ version: 1, markdown: "**eins** *zwei*" });
+        expect(stage.fields.unboundDrafts()).toEqual([]);
+        await form.close();
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe("**eins** *zwei*");
+    });
+
     it("is told as saved without the text where the column cannot be read", async () => {
         const calls = order();
         stage.hostTable.answers = "with an error";
@@ -599,7 +668,7 @@ describe("two fields on one form", () => {
         await form.save();
         await pass(5000);
 
-        expect(version()?.plainHash).toBe(stage.fields.versionOf(A)?.plainHash);
+        expect(version()?.plainHash).toBe(plainTextHash("Hallo Welt neu"));
         expect(readMarkdown(version()?.markdown ?? "").projection?.text).toBe("Hallo Welt neu");
         expect(form.held()).toBe(`${STORED_MARKDOWN} **neu**`);
         await form.close();

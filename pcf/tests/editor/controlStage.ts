@@ -347,6 +347,8 @@ export interface FormOptions {
  */
 export class Form {
     recordId: string | null;
+    /** How often a control reported that it has something new for its column. */
+    reported = 0;
     /** The text of every column, as the form holds it. */
     readonly values = new Map<string, string>();
     private readonly fields: { readonly column: string; readonly control: AyontoMentionControl; readonly root: HTMLElement }[] = [];
@@ -363,6 +365,7 @@ export class Form {
             stage.container.appendChild(root);
             const control = newControl();
             control.init(makeContext(this.contextOf(column)), () => {
+                this.reported += 1;
                 this.values.set(column, control.getOutputs().field ?? "");
                 void this.drawLater();
             });

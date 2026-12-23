@@ -628,6 +628,27 @@ describe("a tool table that cannot be had", () => {
         },
     );
 
+    it.each([
+        ["when it is told of it", "opened"],
+        ["before it was answered", "leave"],
+    ] as const)("because the controller fails %s: the field shows the text the form holds now, and goes on from that", async (_when, method) => {
+        stored();
+        const control = await start(FORM);
+        await focusEditor();
+        jest.spyOn(TextFieldController.prototype, method).mockImplementation(() => {
+            throw new Error("a fault in the controller");
+        });
+
+        draw(control, { ...FORM, value: "Von einer Regel gesetzt" });
+        await blurEditor();
+
+        expect(held()).toBe("Von einer Regel gesetzt");
+        expect(modeSwitch()).toBe("none");
+        expect(fieldNotices()).toEqual([resourceValue("Editor_UnavailableNotice")]);
+        type("!");
+        expect(control.getOutputs().field).toBe("Von einer Regel gesetzt!");
+    });
+
     it("keeps what was typed when the controller fails on it", async () => {
         stored();
         const control = await start(FORM);
