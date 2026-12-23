@@ -305,9 +305,22 @@ REREAD_MARKDOWN_WORDS = {"kept": "behalten", "replaced": "ersetzt"}
 #: When the control stores what it carried over while loading, without the user having changed anything.
 STORE_ON_LOAD = {
     "requests": ["draft.save", "draft.commit"],
-    "when": ["staleWithMarkdown", "carriedOrPartly", "columnNeedsNoRewrite", "resultHashIsColumnHash", "fieldWritable", "settingsEnabled"],
+    "when": [
+        "staleWithMarkdown", "carriedOrPartly", "columnNeedsNoRewrite", "hashesAgree", "fieldWritable", "settingsEnabled",
+        "noLivingOwnDraft",
+    ],
+    # The three values that are one hash. The first is a field of what `field.read` answers.
+    "hashes": ["storedHash", "columnAsSeen", "plainTextOfResult"],
+    # A draft of the user's own may belong to another window whose form is not saved yet: storing here would replace it
+    # with `draft.save` and delete it with `draft.commit`.
+    "ownDraft": {"field": "draftSequence", "is": 0},
     "coreOutcomes": {"stored": ["carried", "partly"], "neverWithoutUserChange": ["replaced", "unchanged"]},
-    "atMost": "oncePerLoadAndField",
+    "atMost": "oneAttemptPerFormLoadAndField",
+    "commitFollows": "saveDone",
+    # No pushing with a higher sequence number after DRAFT_OUTDATED: what is stored then is the newer draft of another session.
+    "notApplied": ["resendOnce"],
+    "instead": "givesUpThisState",
+    "stillApplied": ["retryAfter", "rereadOnce", "afterReread"],
     "otherwise": "versionStaysStale",
     "staleLimit": "staleVersionDays",
 }
@@ -1155,6 +1168,29 @@ def internal_problems(contract: dict) -> list[str]:
             say("client: what is stored on load is stored with requests the control sends in M1")
         if limit_units.get(store["staleLimit"]) != "days":
             say("client: the limit for a version that stays stale is one of the limits, in days")
+        # The two values the control reads out of the answer are fields of the answer it stores on: a stale version with its Markdown.
+        request_named = {request["name"]: request for request in contract["requestKinds"]}
+        read_stale = next(
+            (
+                case["fields"]
+                for case in request_named.get("field.read", {}).get("resultCases") or []
+                if case.get("when") == {"state": "stale", "withheld": False}
+            ),
+            [],
+        )
+        if store["ownDraft"]["field"] not in read_stale:
+            say("client: the field that tells of an own draft is a field of what field.read answers for a stale version with its Markdown")
+        if store["hashes"][0] not in read_stale:
+            say("client: the first of the hashes that agree is a field of what field.read answers for a stale version with its Markdown")
+        # A class that is switched off here has to be one both requests can end in; otherwise the exception says nothing.
+        for word in store["notApplied"]:
+            if not classes.get(word) or [
+                name for name in store["requests"] if not set(classes[word]) <= set(request_named.get(name, {}).get("rejections") or [])
+            ]:
+                say(f"client: {word}, which does not apply when storing on load, is a class whose codes both requests can end with")
+        for word in store["stillApplied"]:
+            if word not in classes and word not in client and word not in reactions:
+                say(f"client: {word}, which still applies when storing on load, is a class, a rule of the client or a rule of the reactions")
 
     # When the control starts cleaning up, and from when a clean-up is overdue.
     if not same(client.get("cleanupSequence"), CLEANUP_SEQUENCE):
@@ -3407,8 +3443,24 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (follows, lambda c: store(c)["coreOutcomes"]["stored"].append("replaced")),
             (follows, lambda c: store(c)["coreOutcomes"]["neverWithoutUserChange"].remove("unchanged")),
             (follows, lambda c: store(c).update(atMost="oncePerChange")),
+            # One attempt for each load of the form, not one for each read.
+            (follows, lambda c: store(c).update(atMost="oncePerLoadAndField")),
             (follows, lambda c: store(c).update(staleLimit="cleanupOverdueDays")),
             (follows, lambda c: store(c).update(otherwise="versionIsEmptied")),
+            # The seventh condition: no living draft of the user's own, read from `draftSequence`.
+            (follows, lambda c: store(c)["when"].remove("noLivingOwnDraft")),
+            (follows, lambda c: store(c).pop("ownDraft")),
+            (follows, lambda c: store(c)["ownDraft"].update({"is": 1})),
+            # In Python `False == 0`; the contract says the number.
+            (follows, lambda c: store(c)["ownDraft"].update({"is": False})),
+            # Three values are one hash, not two.
+            (follows, lambda c: store(c)["hashes"].remove("columnAsSeen")),
+            (follows, lambda c: store(c)["when"].remove("hashesAgree")),
+            # No pushing after DRAFT_OUTDATED, and the commit only after a save that went through.
+            (follows, lambda c: store(c)["notApplied"].clear()),
+            (follows, lambda c: store(c).update(instead="resendsOnce")),
+            (follows, lambda c: store(c).update(commitFollows="always")),
+            (follows, lambda c: store(c)["stillApplied"].remove("rereadOnce")),
         ):
             with self.subTest(words):
                 broken = copy.deepcopy(self.contract)
@@ -3420,6 +3472,21 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("stored with requests the control sends in M1", lambda: self.contract["client"]["reactions"]["kinds"].remove("draft.commit")),
             ("the limit for a version that stays stale is one of the limits, in days", lambda: STORE_ON_LOAD.update(staleLimit="staleDays")),
             ("the limit for a version that stays stale is one of the limits, in days", lambda: STORE_ON_LOAD.update(staleLimit="draftTtlHours")),
+            (
+                "the field that tells of an own draft is a field of what field.read answers",
+                lambda: STORE_ON_LOAD.update(ownDraft={"field": "draftNumber", "is": 0}),
+            ),
+            (
+                "the first of the hashes that agree is a field of what field.read answers",
+                lambda: STORE_ON_LOAD.update(hashes=["plainHash", "columnAsSeen", "plainTextOfResult"]),
+            ),
+            # A class nobody defined, and a class whose codes `draft.save` never ends with.
+            ("resendTwice, which does not apply when storing on load, is a class", lambda: STORE_ON_LOAD.update(notApplied=["resendTwice"])),
+            ("rereadOnce, which does not apply when storing on load, is a class", lambda: STORE_ON_LOAD.update(notApplied=["rereadOnce"])),
+            (
+                "rereadTwice, which still applies when storing on load, is a class",
+                lambda: STORE_ON_LOAD.update(stillApplied=["retryAfter", "rereadTwice", "afterReread"]),
+            ),
         ):
             with self.subTest(words):
                 kept = (copy.deepcopy(self.contract), list(CORE_OUTCOMES), dict(STORE_ON_LOAD))
@@ -3489,8 +3556,11 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("scenario format", "| `system` | `SYSTEM` |", "| `system` | `00000000-0000-0000-0000-000000000000` |"),
             # J8b: what the control stores on load.
             ("client storeonload", "| `coreOutcomes.stored` | `carried`, `partly` |", "| `coreOutcomes.stored` | `carried`, `partly`, `replaced` |"),
-            ("client storeonload", "| `atMost` | `oncePerLoadAndField` |", "| `atMost` | `oncePerChange` |"),
-            ("client storeonload", "`resultHashIsColumnHash`, `fieldWritable`, `settingsEnabled` |", "`fieldWritable`, `settingsEnabled` |"),
+            ("client storeonload", "| `atMost` | `oneAttemptPerFormLoadAndField` |", "| `atMost` | `oncePerLoadAndField` |"),
+            ("client storeonload", "`hashesAgree`, `fieldWritable`, `settingsEnabled`, `noLivingOwnDraft` |", "`hashesAgree`, `fieldWritable`, `settingsEnabled` |"),
+            ("client storeonload", "| `ownDraft.is` | `0` |", "| `ownDraft.is` | `1` |"),
+            ("client storeonload", "| `notApplied` | `resendOnce` |", "| `notApplied` | `rereadOnce` |"),
+            ("client storeonload", "| `commitFollows` | `saveDone` |", "| `commitFollows` | `always` |"),
             # A truth value the way Python prints it is not the way the contract file writes it.
             ("client", "| `cleanupSequence.needsEnabledColumn` | `false` |", "| `cleanupSequence.needsEnabledColumn` | `False` |"),
         ):

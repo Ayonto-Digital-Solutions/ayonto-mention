@@ -1126,10 +1126,20 @@
         "staleWithMarkdown",
         "carriedOrPartly",
         "columnNeedsNoRewrite",
-        "resultHashIsColumnHash",
+        "hashesAgree",
         "fieldWritable",
-        "settingsEnabled"
+        "settingsEnabled",
+        "noLivingOwnDraft"
       ],
+      "hashes": [
+        "storedHash",
+        "columnAsSeen",
+        "plainTextOfResult"
+      ],
+      "ownDraft": {
+        "field": "draftSequence",
+        "is": 0
+      },
       "coreOutcomes": {
         "stored": [
           "carried",
@@ -1140,7 +1150,17 @@
           "unchanged"
         ]
       },
-      "atMost": "oncePerLoadAndField",
+      "atMost": "oneAttemptPerFormLoadAndField",
+      "commitFollows": "saveDone",
+      "notApplied": [
+        "resendOnce"
+      ],
+      "instead": "givesUpThisState",
+      "stillApplied": [
+        "retryAfter",
+        "rereadOnce",
+        "afterReread"
+      ],
       "otherwise": "versionStaysStale",
       "staleLimit": "staleVersionDays"
     },

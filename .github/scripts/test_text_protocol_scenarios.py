@@ -870,13 +870,23 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
     by_kind = {name: [scenario for scenario in whole if scenario["request"]["kind"] == name] for name in ("field.read", "draft.save", "draft.commit")}
     # A read that withheld the Markdown names no version (result case 3), so it cannot begin a chain:
     # the draft that follows has to rest on the version that was read.
+    # The chain begins where the control may store at all: the read names no living draft of the caller's own
+    # (client.storeOnLoad.ownDraft), and the draft.save that follows carries the next number, which is the first.
+    own_draft = contract["client"]["storeOnLoad"]["ownDraft"]
+
+    def exactly(left, right) -> bool:
+        """Equal as JSON writes it: in Python `False == 0`, in the file they are not the same."""
+        return json.dumps(left) == json.dumps(right)
+
     chains = [
         (stale, save, commit, current)
         for stale in by_kind["field.read"]
         if answered(stale, "state") == "stale"
+        and exactly(answered(stale, own_draft["field"]), own_draft["is"])
         for save in by_kind["draft.save"]
         if continues(stale, save) and save["caller"] == stale["caller"]
         and asked(save, "ayonto_plainhash") == answered(stale, "storedHash") and asked(save, "ayonto_version") == answered(stale, "version")
+        and exactly(asked(save, "ayonto_sequence"), own_draft["is"] + 1)
         for commit in by_kind["draft.commit"]
         if continues(save, commit) and commit["caller"] == save["caller"] and asked(commit, "ayonto_sequence") == asked(save, "ayonto_sequence")
         for current in by_kind["field.read"]
@@ -884,9 +894,10 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
         and current["expect"]["outputColumns"].get("ayonto_markdown") == asked(save, "ayonto_markdown")
     ]
     if not chains:
-        say("coverage: there is no chain from stale to current (client.storeOnLoad): a field.read that answers stale with its Markdown, "
-            "the draft.save and the draft.commit of the same caller that store what was carried over, and a field.read that answers "
-            "current with that Markdown, each starting from the rows and the host record the one before left")
+        say("coverage: there is no chain from stale to current (client.storeOnLoad): a field.read that answers stale with its Markdown "
+            "and names no draft of the caller's own, the draft.save with the next sequence number and the draft.commit of the same caller "
+            "that store what was carried over, and a field.read that answers current with that Markdown, each starting from the rows "
+            "and the host record the one before left")
 
     for item in sorted({item for item in left if left.count(item) > 1}, key=str):
         say(f"leftOut: {item} is there twice")
@@ -1537,6 +1548,12 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (words, lambda d: s(d, self.CHAIN[2])["caller"].update(admin=True)),
             # The chain begins with a version that is stale, not with any read.
             (words, lambda d: s(d, self.CHAIN[0])["expect"]["result"].update(state="current")),
+            # It begins without a living draft of the caller's own: with one, the control does not store on load.
+            (words, lambda d: s(d, self.CHAIN[0])["expect"]["result"].update(draftSequence=1)),
+            # The draft.save carries the first number, not any number the two requests agree on.
+            (words, lambda d: [s(d, name)["request"]["columns"].update(ayonto_sequence=2) for name in self.CHAIN[1:3]]),
+            # No draft is the number 0. In Python `False == 0`; in the file they are not the same.
+            (words, lambda d: s(d, self.CHAIN[0])["expect"]["result"].update(draftSequence=False)),
         ])
         # Somebody who gets no Markdown has nothing to carry a change into: such a read names no version to rest a draft on.
         read = next(kind for kind in self.contract["requestKinds"] if kind["name"] == "field.read")
