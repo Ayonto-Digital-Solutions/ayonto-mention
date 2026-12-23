@@ -552,10 +552,12 @@ jobs:
             echo
           } > /tmp/notes.md
           cat >> /tmp/notes.md <<NOTES
-          **It does not send notifications.** There is no dispatcher and no e-mail,
-          Teams or in-app delivery in this package. See \`server/README.md\` for
-          what the ingest does and what still has to happen in an environment
-          before it can run.
+          **It contains no mentions yet, and sends no notifications.** On forms
+          that used the \`@\` picker of 1.x, the picker is gone after the update.
+          Mentions and their delivery come with a later version. Installing,
+          switching columns on and coming from 1.x are described in
+          \`docs/INSTALLATION-2.0.de.md\` (in German). Install in a development
+          environment first.
 
           Solution version \`${SOLUTION_VERSION}\`, code component version
           \`${CONTROL_VERSION}\`. The two are versioned separately: a Dataverse

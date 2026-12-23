@@ -172,4 +172,6 @@ Abgenommen am 22.12.2026.
 - Erledigt:
   - SDK-Fix (#58), die offenen PRs #52, #54, #55 und #57 sowie das Sicherheits-Update der Entwicklungswerkzeuge (#60) sind gemergt.
   - Server-Tests ohne Windows: `Ayonto.Mention.Core` und `Ayonto.Mention.Core.Tests`, auch in der CI und in den Release-Prüfungen.
-- Offen: Entscheidung zu PR #47. Die Attrappen für das Control (§10) entstehen mit dem Editor-Kern in M1.
+- PR #47 ist geschlossen: Er hätte die alte Begleitspalte ausgeliefert.
+
+**M1, Stand 23.12.2026:** Editor, Klartext-Kern, Tooltabelle mit Rollen, Anfrage-Plug-in und Anbindung sind gebaut und lokal geprüft (Lösungsversion 2.0.0.0). In eine Umgebung importiert ist noch nichts; was nur dort zu sehen ist, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md). Abweichung von §4: Aufgeräumt wird ohne wiederkehrenden Löschjob, das Plug-in löscht Abgelaufenes selbst (Plan, §5).

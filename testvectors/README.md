@@ -2,14 +2,15 @@
 
 Inputs and the results they must give, as JSON. The files live at the top of
 the repository and not inside one of its projects because more than one
-implementation can have to agree on them. The two files in the table are read
-by the control alone so far: the server checks no addresses and converts no
+implementation can have to agree on them. The first two files in the table are
+read by the control alone so far: the server checks no addresses and converts no
 clipboard.
 
 | File | What it pins down | Read by |
 | --- | --- | --- |
 | `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`. No second implementation reads it yet; the rules below are written so that one could, without guessing |
 | `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` |
+| `text-protocol.json` | Requests to `ayonto_text`: the state before, the request, and the outcome. It holds `scenarios` instead of `cases`, and says in `leftOut` what it does not cover; the format is in §6.13 of the [data contract](../docs/v2-data-contract.de.md) | the tests of the plug-in under `server/`, and the stand-in of the control under `pcf/src/services/text/fake/` |
 
 The vector files of the plain text core (`plain-text-*.json`,
 `outside-changes.json`) follow the same rules; their formats are described in

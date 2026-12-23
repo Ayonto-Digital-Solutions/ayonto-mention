@@ -2,6 +2,14 @@
 
 How a mention becomes a notification, and which solution owns which part of that.
 
+**This document was written for 1.x, and 2.0 goes another way.** Version 2.0 keeps
+everything beside the text in its own table `ayonto_text`, guarded by a plug-in the
+product registers itself: no companion column, and no step on a host table. That is
+described in [its own section](#20-the-request-plug-in) and decided in the
+[concept](v2-concept.de.md). Until the mentions of 2.0 are built, the sections in
+between record the design of the 1.x ingest and the reasons behind it. The control of
+2.0.0 writes no companion column, so nothing feeds that ingest any more.
+
 **Some of this now exists, and it is worth being exact about which.** From
 v1.1.0 the solution package installs the central `ayonto_mention` table, and the
 1.1.0.1 candidate adds the product's own `ayonto_mentionevent` alongside it: both
@@ -40,10 +48,11 @@ The rest is written down so that the implementation, when it happens, is the
 implementation of a decision rather than a rediscovery of one — and so that the
 routes already considered and rejected stay rejected.
 
-The client half is documented in the [README](../README.md). It ends where this
-document begins: the control writes a text column and a companion metadata
-column as bound outputs, the host form saves the record, and that save is the
-only commit boundary there is.
+The client half ends where this document begins: the control of 1.x writes a text
+column and a companion metadata column as bound outputs, the host form saves the
+record, and that save is the only commit boundary there is. The format of that column
+is in `pcf/src/domain/mentionMetadata.ts`. What the control does since 2.0 is in the
+[README](../README.md).
 
 ## Target architecture
 
@@ -103,14 +112,8 @@ and reusing another product's table is not the target.
 
 ### Two version numbers, and they are not the same number
 
-The target Dataverse solution and release version is **`1.1.0.3`** — a revision on
-top of the `1.1.0.2` a real environment imported, because what the package gained
-since is the ledger's alternate key and nothing else. It is deliberately not a minor
-version: the server-side ingest exists in this repository but not in the package, so
-a number that read as "the server ships now" would be a claim rather than a version.
-See [`server/README.md`](../server/README.md).
-
-That is an ordinary solution version, not an unusual one. *"A solution's version
+The Dataverse solution and the release carry **`2.0.0.0`**. The last version a real
+environment imported is `1.1.0.2`. *"A solution's version
 has the following format: major.minor.build.revision"*, and the article's own
 example of a small update on top of `3.1.5.7` is `3.1.5.8`
 ([Update a solution](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/update-solutions)).
@@ -121,12 +124,8 @@ Semantic Versioning"*
 ([control element](https://learn.microsoft.com/en-us/power-apps/developer/component-framework/manifest-schema-reference/control)),
 which is three-part `MAJOR.MINOR.PATCH`.
 
-Both are correct; they are simply not the same thing. This repository's release
-tooling currently treats them as one, deriving the solution version from the
-product version as `<version>.0`, which cannot express a revision. **Separating
-them is implementation work on the tooling, not a reopened product decision**, and
-it is not done in this documentation change. The component's own next patch
-number is deliberately not named here.
+Both are correct; they are simply not the same thing. The component is at `2.0.0`,
+and a revision of the solution alone leaves it there.
 
 ### One event row means one recipient in one episode
 
@@ -461,10 +460,11 @@ trade a solved problem for an unsolved one.
 | **End state** | manual companion-column configuration disappears from maker setup |
 | **Open** | what replaces it, while preserving recipient identity, `eventId`, readback identity **and** the save commit boundary |
 
-**The replacement mechanism is an open architecture decision.** It is not
-implemented, and nothing here should be read as saying it is.
+**The decision has been made since.** In 2.0 the tool table takes the place of the
+column: the control reports a mention with a request row in `ayonto_text`, and the
+plug-in checks it. The [concept](v2-concept.de.md) says how; it is not built yet.
 
-### Current release against target, plainly
+### Release 1.x against its target, plainly
 
 | | Current release | Target |
 |---|---|---|
