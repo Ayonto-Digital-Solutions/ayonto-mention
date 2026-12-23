@@ -214,105 +214,60 @@ runs from December on, when the runner image's SDK 11 won over the 10.0.401 the
 workflow had installed. Both workflows install from `global.json`, and
 `.github/scripts/test_dotnet_sdk_pin.py` fails if any of them names another version.
 
-## Packaging: a confirmed tooling defect, twice attempted
+## Packaging
 
-**The assembly is not in the solution package.** The documented mechanism was
-followed to the end, twice, in both of the configurations Microsoft's own tooling
-produces — and it fails at the same place both times. Attempting it a third way is
-not the next useful thing to do.
+**The assembly is in the solution package, and the ingest is not registered.** The
+solution project references `Ayonto.Mention.Ingest.csproj`, so every package carries
+the assembly, built from the source beside it. What the package registers is one of
+its two plug-in types: `TextRequestPlugin`, with five steps on `ayonto_text`
+([its own section](#20-the-request-plug-in-of-ayonto_text)). `MentionIngestPlugin` is
+code in the same file and nothing more: Dataverse is not told about the type, so no
+step can name it.
 
-`pac solution add-reference` is the supported way to put a plug-in project into a
-solution project: *"if you want to associate a newly created plug-in with this
-solution … you can use the `pac solution add-reference` command to update the
-`.cdsproj` file to add the new plug-in"*
-([pac solution](https://learn.microsoft.com/power-platform/developer/cli/reference/solution)).
-Running it against this project writes the reference, and the solution build then
-gets two steps further and stops:
+### How the assembly gets in
 
-1. **NuGet refuses the reference across frameworks.**
+Three things have to agree, and the build stops when one of them does not:
 
-   ```
-   error NU1201: Project Ayonto.Mention.Ingest is not compatible with net462.
-   Project Ayonto.Mention.Ingest supports: net48
-   ```
+1. **The framework.** `AyontoMentionSolution.cdsproj` targets `net48`, like the
+   assembly. `pac solution init` writes `net462`, and NuGet refuses the reference
+   from there (`NU1201`).
+2. **The registration.** For the assembly it is given, SolutionPackager looks under
+   `powerplatform/src/PluginAssemblies` for a `*.dll.data.xml` with the same full
+   name: name, version, culture and public key token. Without one it says
+   `Unable to find assembly registration configuration`.
+3. **The file name.** It copies the assembly beside that file under the assembly's
+   own name, `Ayonto.Mention.Ingest.dll`, and then reads the file `<FileName>` names.
+   An export writes that name without the dots. With the name an export writes the
+   build ends in `Cannot find required file`.
 
-   `AyontoMentionSolution.cdsproj` declares `net462`, which is what
-   `pac solution init` writes. Raising it to `net48` clears this, and was verified
-   to clear it.
+This section used to call the second message a confirmed defect of the tooling. It is
+none. The registration was missing, and nothing said that it may come from anywhere
+but an export.
 
-2. **SolutionPackager needs a registration configuration that does not exist yet.**
+`tools/powerplatform/generate-plugin-registration.py` writes the registration and the
+steps from the data contract, with identifiers assigned once and pinned in the script.
+The assembly itself is never committed. Three checks hold them together:
+`check-solution-source.py` compares the source with the contract,
+`test_plugin_registration.py` compares the contract with this project's version and
+key, and `check-release-package.py` opens the assembly in the package and compares the
+name it carries with the one it is registered under.
 
-   ```
-   error : Unable to find assembly registration configuration for
-   .../Ayonto.Mention.Ingest.dll in the destination: obj/Release/Metadata/PluginAssemblies
-   ```
+**The assembly version stays `1.0.0.0`.** It is part of the full name, and so of the
+registration and of every step. The number that says which release this is, is the
+solution version.
 
-   The solution targets look for `PluginAssemblies/**/*.dll.data.xml` in the
-   solution source and match it to the assembly by full name. That file is an
-   **export artifact**: it carries the `PluginAssembly` and `PluginType` identifiers
-   a Dataverse environment assigned when the assembly was registered there.
+### What the ingest still needs
 
-**Both routes were tried, with the versions the current toolchain actually
-resolves.** `pac` 2.12.1's own `pac plugin init` template asks for
-`Microsoft.PowerApps.MSBuild.Plugin` `1.*`, which resolves to 1.52.1, the same
-generation as the solution project's `Microsoft.PowerApps.MSBuild.Solution` `1.*`.
-The second attempt used that template's plug-in **package** configuration —
-`GeneratePackageOnBuild` on, so the build also produces the NuGet package the
-dependent-assemblies capability uses — and the solution build failed with the
-identical error. That is consistent with what the solution targets contain: the
-MSBuild task that processes a project reference looks for `PluginAssemblies` and
-`*dll.data.xml` and has no notion of a plug-in package at all.
+1. Its type in the registration, beside the one that is there. The generator writes
+   one type today, and both checkers accept exactly that one.
+2. The expectation of the package checker: `PLUGIN_ASSEMBLY_REQUIRED` in
+   `check-release-package.py`. The flag alone opens nothing. What stands behind it was
+   written for an assembly that is the ingest's alone.
+3. An import that shows it.
 
-So the reference is **not** committed, and the `cdsproj` is unchanged: leaving a
-reference in place that fails the build would break the release workflow, which
-packs the solution on every pull request. Hand-writing the missing XML is the other
-way through, and it is the one this repository refuses — *"Do not hand-author table
-metadata in this tree"*, for the reason that hand-written metadata drifts from the
-schema and breaks import. The `ayonto_mentionevent` table is the one documented
-exception, and it is derived by a committed script from a real export rather than
-typed.
-
-**What that means for the version number.** The built package carries no server
-component, so this work is not released as a server release. The solution version is
-`1.1.0.3` — a revision on top of the `1.1.0.2` that a real environment imported, and
-the package genuinely does differ from it by the alternate key. It is deliberately
-**not** `1.2.0.0`: a minor version would read as "the server ships now", and it does
-not. Reusing `1.1.0.2` was the other option and is worse — that version is published,
-and two different packages under one version is exactly what this repository's release
-workflow refuses to allow.
-
-### What unblocks it, in order
-
-1. Register the assembly in the Ayonto DEV environment — the Plug-in Registration
-   tool, or `pac plugin push`.
-2. Add it to the unmanaged `AyontoMention` solution there and export.
-3. Take the exported `PluginAssemblies/…/Ayonto.Mention.Ingest.dll.data.xml` into
-   `powerplatform/src/`, unchanged.
-4. Raise the `cdsproj` to `net48` and add the project reference with
-   `pac solution add-reference --path ../server/Ayonto.Mention.Ingest`.
-5. Rewrite what `.github/scripts/check-release-package.py` expects of the assembly,
-   and set `PLUGIN_ASSEMBLY_REQUIRED` to `True` in the same change. The flag alone
-   no longer opens anything. The expectation behind it was written for an assembly
-   that is the ingest's alone: exactly this assembly, exactly one plug-in type, and
-   no SDK message processing step. That is not the assembly any more. Since 2.0 it
-   also carries the request plug-in of the tool table, `TextRequestPlugin`, as a
-   second type, and that type has steps — on the product's own table `ayonto_text`,
-   never on a host table. The checker already reads that plug-in on its own, against
-   the data contract, and refuses an open gate for a package that carries it. What
-   the shared assembly is expected to declare — both types, and steps for one of
-   them only — is written together with the entry of assembly and steps into the
-   solution source, which is outside this directory. What stays true for the ingest:
-   it brings no step, because a step of the ingest names a host table, and this
-   solution is reusable.
-6. Then, and only then, the solution version becomes a minor one: the package
-   carries a server component for the first time.
-
-Steps 1 to 3 need an environment. Steps 4 to 6 are one commit once they are done.
-
-The alternative worth watching rather than working around: the defect is in the
-solution project's plug-in handling, so a later
-`Microsoft.PowerApps.MSBuild.Solution` may simply fix it. Re-running step 4 against a
-newer package is a cheap thing to retry; inventing registration XML is not.
+Until then no host can register the steps below. They would name a type that no
+environment knows. Steps of the ingest never come with this solution: a step names a
+host table, and this solution is reusable.
 
 ## The registration a host has to make
 

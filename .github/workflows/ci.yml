@@ -82,6 +82,21 @@ jobs:
             exit 1
           fi
 
+      # The registration of the plug-in that guards the tool table comes from the
+      # same contract: which assembly, which type, which steps. Edited by hand it
+      # could leave a step out, and nothing would say so before the import.
+      - name: Check the plug-in registration is what the data contract produces
+        run: |
+          python3 tools/powerplatform/generate-plugin-registration.py
+          generated="powerplatform/src/PluginAssemblies powerplatform/src/SdkMessageProcessingSteps powerplatform/src/Other/Solution.xml"
+          git diff --exit-code -- ${generated}
+          untracked=$(git status --porcelain -- ${generated})
+          if [ -n "${untracked}" ]; then
+            echo "::error::the generator wrote files that are not committed:"
+            echo "${untracked}"
+            exit 1
+          fi
+
       # The version contract: a four-part solution version, a three-part control
       # version, and nothing deriving one from the other. These run here rather
       # than only in the release workflow, because the release workflow is the

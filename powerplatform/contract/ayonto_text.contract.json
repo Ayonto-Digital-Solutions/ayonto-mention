@@ -792,6 +792,8 @@
   },
   "plugin": {
     "assembly": "Ayonto.Mention.Ingest",
+    "version": "1.0.0.0",
+    "publicKeyToken": "0e66244ba4f12435",
     "type": "Ayonto.Mention.Ingest.TextRequestPlugin",
     "targetFramework": "net48",
     "signed": true

@@ -43,6 +43,13 @@ in so many words: the ownership model, the view and what it shows, the
 relationships, the switches of the table, that nothing of it is audited or
 searched, and the two security roles down to each privilege.
 
+The plug-in that guards the table is registered in this source as well: one
+assembly with one type, and the steps the contract packages. Which they are, the
+contract says under `plugin` and `steps`; what a registration looks like, and
+every value that decides when and as whom a step runs, is stated below. The
+assembly itself is built with every package and never committed, so a `.dll` in
+the source is refused.
+
 Every XML file is read through `read_xml`, which refuses a document type and an
 entity declaration before the parser sees the file. This checker runs on pull
 requests, and the files it reads are the pull request's.
@@ -53,6 +60,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 import sys
 import traceback
 import xml.etree.ElementTree as ET
@@ -64,6 +72,11 @@ SRC = ROOT / "src"
 ENTITY_COMPONENT_TYPE = "1"
 
 ROLE_COMPONENT_TYPE = "20"
+#: 90 is a plug-in type. The packer declares none for an assembly's types, and a
+#: source that does carries something this file has not read.
+PLUGIN_COMPONENT_TYPES = frozenset({"90", "91", "92"})
+PLUGIN_ASSEMBLY_COMPONENT_TYPE = "91"
+STEP_COMPONENT_TYPE = "92"
 
 #: The data contract of `ayonto_text`. Not under SOLUTION_SOURCE on purpose: it is
 #: the expectation, not the thing being checked, so a source tree handed in for
@@ -532,9 +545,78 @@ SYSTEM_RELATIONSHIP_TARGETS = frozenset({"businessunit", "systemuser", "team", "
 
 #: Sections of Customizations.xml that stay childless in the source. Listed so
 #: that the day one of them gains a child, somebody reads this line before it
-#: ships. `Roles` is here although the solution has roles: like the tables, they
-#: are files of their own, under src/Roles, and the packer merges them in.
-MUST_BE_EMPTY = ("Entities", "Roles", "Workflows", "SolutionPluginAssemblies")
+#: ships. `Roles` and the two of the plug-in are here although the solution has
+#: roles, an assembly and steps: like the tables, they are files of their own,
+#: and the packer merges them in. It does so only where the section is there.
+MUST_BE_EMPTY = ("Entities", "Roles", "Workflows", "SolutionPluginAssemblies", "SdkMessageProcessingSteps")
+#: Where the files of such a section are.
+FILES_OF_SECTION = {
+    "Roles": "src/Roles",
+    "SolutionPluginAssemblies": "src/PluginAssemblies",
+    "SdkMessageProcessingSteps": "src/SdkMessageProcessingSteps",
+}
+
+#: The identifiers Dataverse gives its messages, the same in every environment.
+#: Where each comes from stands beside `SDK_MESSAGE_IDS` in
+#: `check-release-package.py`; a test holds the two and the generator together.
+SDK_MESSAGE_IDS = {
+    "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Delete": "a1bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
+}
+STEP_MODES = {"synchronous": "0", "asynchronous": "1"}
+#: By stage, as every published export that was looked at has it for these stages
+#: and for a step that answers a retrieve. A stage that is not here is looked up
+#: before a step is registered in it.
+INVOCATION_SOURCES = {10: "0", 20: "1", 40: "0"}
+
+#: The one step the contract may hold back. Why, and why no other, stands beside
+#: the same name in `check-release-package.py`; a test holds the two together.
+MAY_BE_HELD_BACK = frozenset({"restoreBlock"})
+
+#: An identifier the way this source writes one: lower case, without braces.
+IDENTIFIER = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+#: What the registration of the assembly holds besides names and identifiers.
+#: Isolation mode 2 is the sandbox, source type 0 the database: nothing else
+#: runs in the cloud.
+ASSEMBLY_ATTRIBUTES = frozenset({"FullName", "PluginAssemblyId", "CustomizationLevel"})
+ASSEMBLY_VALUES = {"IsolationMode": "2", "SourceType": "0", "IntroducedVersion": "1.0"}
+TYPE_ATTRIBUTES = frozenset({"AssemblyQualifiedName", "PluginTypeId", "Name"})
+
+#: What every step holds besides what the contract says of it. A step has exactly
+#: these elements and the ones `expected_registration` adds. So
+#: `ImpersonatingUserIdName` is refused, and with it a step that runs as somebody
+#: else than the calling user; and so is a `Configuration`, which the plug-in does
+#: not read. `FilteringAttributes` is empty: a guard that looks away for some
+#: columns is no guard. 4602 is a plug-in type, and no service endpoint.
+STEP_ATTRIBUTES = frozenset({"Name", "SdkMessageProcessingStepId"})
+STEP_VALUES = {
+    "AsyncAutoDelete": "0",
+    "FilteringAttributes": "",
+    "Rank": "1",
+    "EventHandlerTypeCode": "4602",
+    "IsCustomizable": "1",
+    "IsHidden": "0",
+    "SupportedDeployment": "0",
+    "IntroducedVersion": "1.0",
+    "SdkMessageProcessingStepImages": "",
+}
+
+
+class Registration(NamedTuple):
+    """The plug-in as the contract has it registered."""
+
+    assembly: str
+    #: Name, version, culture and token: what Dataverse knows an assembly by.
+    full_name: str
+    type_name: str
+    #: The name of a packaged step and its values, by message, stage and mode.
+    steps: dict[tuple[str, str, str], tuple[str, dict[str, str]]]
+    #: The names of the steps the contract holds back.
+    held_back: tuple[str, ...]
 
 
 class Role(NamedTuple):
@@ -621,6 +703,46 @@ def read_xml(path: Path) -> ET.Element:
         fail(f"{where} is not well-formed XML: {error}")
 
 
+def files_under(folder: Path) -> list[Path]:
+    """Everything below a folder that is not a folder itself: files, and links wherever they lead."""
+    if not folder.is_dir():
+        return []
+    return sorted(
+        path
+        for path in folder.rglob("*")
+        if (path.is_symlink() or not path.is_dir()) and not left_by_a_file_manager(path)
+    )
+
+
+def flat_values(node: ET.Element, where: object) -> dict[str, str]:
+    """The children of an element as names and values, where each is a value and is there once."""
+    values: dict[str, str] = {}
+    for child in node:
+        if child.attrib or len(child) > 0:
+            fail(f"{where}: <{child.tag}> carries something inside, where only a value is read")
+        if child.tag in values:
+            fail(f"{where}: <{child.tag}> is there twice, and only one of them would count")
+        values[child.tag] = (child.text or "").strip()
+    return values
+
+
+def identifier_of(value: str | None, what: str, where: object) -> str:
+    """An identifier, lower case and without its braces."""
+    found = (value or "").removeprefix("{").removesuffix("}")
+    if not IDENTIFIER.fullmatch(found):
+        fail(f"{where}: {what} is {value!r}, which is no identifier in lower case")
+    return found
+
+
+def compare_values(where: object, found: dict[str, str], expected: dict[str, str]) -> None:
+    lacking, stray = sorted(set(expected) - set(found)), sorted(set(found) - set(expected))
+    if lacking or stray:
+        fail(f"{where}: the elements drifted — missing {lacking}, unexpected {stray}")
+    for name, value in expected.items():
+        if found[name] != value:
+            fail(f"{where}: {name} is {found[name]!r}, expected {value!r}")
+
+
 def check_xml_well_formed() -> int:
     files = sorted(SRC.rglob("*.xml"))
     if not files:
@@ -630,7 +752,7 @@ def check_xml_well_formed() -> int:
     return len(files)
 
 
-def check_manifest() -> tuple[set[str], set[str]]:
+def check_manifest() -> tuple[set[str], set[str], list[tuple[str, str, str]]]:
     manifest = SRC / "Other" / "Solution.xml"
     if not manifest.is_file():
         fail("src/Other/Solution.xml is missing")
@@ -676,7 +798,13 @@ def check_manifest() -> tuple[set[str], set[str]]:
         for component in section.iter("RootComponent")
         if component.get("type") == ROLE_COMPONENT_TYPE
     }
-    return declared, roles
+    # A list and not a set: a component that is declared twice is one too many.
+    plugin = sorted(
+        (component.get("type", ""), component.get("id", ""), component.get("schemaName", ""))
+        for component in section.iter("RootComponent")
+        if component.get("type") in PLUGIN_COMPONENT_TYPES
+    )
+    return declared, roles, plugin
 
 
 def check_tables(declared: set[str]) -> None:
@@ -1234,6 +1362,153 @@ def check_roles(declared: set[str]) -> None:
     print(f"  roles: {len(found)}, each at {OWN_ROWS} depth only")
 
 
+def expected_registration() -> Registration:
+    """The plug-in and its steps, read out of the contract."""
+
+    def read(contract: dict) -> Registration:
+        plugin = contract["plugin"]
+        assembly, type_name = plugin["assembly"], plugin["type"]
+        full_name = f"{assembly}, Version={plugin['version']}, Culture=neutral, PublicKeyToken={plugin['publicKeyToken']}"
+        steps, held_back = {}, []
+        for step in contract["steps"]:
+            packaged = step.get("packaged", True)
+            if not isinstance(packaged, bool):
+                raise TypeError(f"true or false as 'packaged' of the step {step['name']!r}")
+            if not packaged:
+                held_back.append(step["name"])
+                continue
+            values = {
+                **STEP_VALUES,
+                "SdkMessageId": SDK_MESSAGE_IDS[step["message"]],
+                "PluginTypeName": f"{type_name}, {full_name}",
+                "PrimaryEntity": step["table"],
+                "InvocationSource": INVOCATION_SOURCES[step["stage"]],
+                "Mode": STEP_MODES[step["mode"]],
+                "Stage": str(step["stage"]),
+            }
+            steps[values["SdkMessageId"], values["Stage"], values["Mode"]] = (step["name"], values)
+        return Registration(assembly, full_name, type_name, steps, tuple(held_back))
+
+    return stated_by_the_contract(read)
+
+
+def check_registration(declared: list[tuple[str, str, str]]) -> None:
+    """The plug-in that guards the tool table: one assembly, one type, and the steps the contract packages.
+
+    Exact in both directions, like the roles. A step that is missing leaves a way
+    into the table that nobody guards. A step, a type or an assembly nobody asked
+    for is code that runs with every write of everybody. And the packer packs
+    either without a word.
+    """
+    wanted = expected_registration()
+    stray = sorted(set(wanted.held_back) - MAY_BE_HELD_BACK)
+    if stray:
+        fail(
+            f"the data contract {TEXT_CONTRACT.name} holds back the step(s) {stray}, and a package may lack only "
+            f"{sorted(MAY_BE_HELD_BACK)}"
+        )
+
+    # The assembly.
+    folder = SRC / "PluginAssemblies"
+    found = files_under(folder)
+    built = [str(path.relative_to(SRC)) for path in files_under(SRC) if path.suffix.lower() == ".dll"]
+    if built:
+        fail(
+            f"src holds {built}. The assembly is built from server/ with every package and never committed: "
+            "what is packed would otherwise be whatever somebody built last"
+        )
+    if len(found) != 1:
+        fail(
+            f"src/PluginAssemblies holds {[str(path.relative_to(folder)) for path in found]}, expected exactly one "
+            f"file, the registration of {wanted.assembly!r}"
+        )
+    path = found[0]
+    where = path.relative_to(ROOT)
+    root = read_xml(path)
+    if root.tag != "PluginAssembly" or set(root.attrib) != ASSEMBLY_ATTRIBUTES:
+        fail(f"{where}: <{root.tag}> with {sorted(root.attrib)}, expected <PluginAssembly> with {sorted(ASSEMBLY_ATTRIBUTES)}")
+    if root.get("FullName") != wanted.full_name:
+        fail(f"{where}: the assembly is {root.get('FullName')!r}, and the contract names {wanted.full_name!r}")
+    if root.get("CustomizationLevel") != "1":
+        fail(f"{where}: CustomizationLevel is {root.get('CustomizationLevel')!r}, expected '1', which is what a solution registers")
+    assembly_id = identifier_of(root.get("PluginAssemblyId"), "PluginAssemblyId", where)
+    place = f"{wanted.assembly.replace('.', '')}-{assembly_id.upper()}"
+    if path != folder / place / f"{wanted.assembly}.dll.data.xml":
+        fail(f"{where} is not where the packer looks for it, expected PluginAssemblies/{place}/{wanted.assembly}.dll.data.xml")
+
+    sections = root.findall("PluginTypes")
+    if len(sections) != 1:
+        fail(f"{where}: the assembly carries {len(sections)} <PluginTypes>, expected one")
+    types = list(sections[0])
+    root.remove(sections[0])
+    # The packer puts the assembly there under its own name, dots included. The
+    # name without dots an export has finds no assembly, and the pack stops.
+    file_name = f"/PluginAssemblies/{place}/{wanted.assembly}.dll"
+    compare_values(where, flat_values(root, where), {**ASSEMBLY_VALUES, "FileName": file_name})
+    names = [node.get("Name") for node in types]
+    if names != [wanted.type_name]:
+        fail(
+            f"{where}: the assembly registers the types {names}, expected exactly [{wanted.type_name!r}] — "
+            "a type nobody named is a handler nobody reviewed"
+        )
+    handler = types[0]
+    if handler.tag != "PluginType" or set(handler.attrib) != TYPE_ATTRIBUTES:
+        fail(f"{where}: <{handler.tag}> with {sorted(handler.attrib)}, expected <PluginType> with {sorted(TYPE_ATTRIBUTES)}")
+    qualified = f"{wanted.type_name}, {wanted.full_name}"
+    if handler.get("AssemblyQualifiedName") != qualified:
+        fail(f"{where}: the type is {handler.get('AssemblyQualifiedName')!r}, expected {qualified!r}")
+    type_id = identifier_of(handler.get("PluginTypeId"), "PluginTypeId", where)
+    friendly = flat_values(handler, where)
+    compare_values(where, friendly, {"FriendlyName": friendly.get("FriendlyName", "")})
+
+    # The steps.
+    folder = SRC / "SdkMessageProcessingSteps"
+    seen: dict[tuple[str, str, str], str] = {}
+    for path in files_under(folder):
+        where = path.relative_to(ROOT)
+        if path.parent != folder or path.suffix != ".xml":
+            fail(f"{where} is not a step: src/SdkMessageProcessingSteps holds one .xml file per step and nothing else")
+        root = read_xml(path)
+        if root.tag != "SdkMessageProcessingStep" or set(root.attrib) != STEP_ATTRIBUTES:
+            fail(f"{where}: <{root.tag}> with {sorted(root.attrib)}, expected <SdkMessageProcessingStep> with {sorted(STEP_ATTRIBUTES)}")
+        step_id = identifier_of(root.get("SdkMessageProcessingStepId"), "SdkMessageProcessingStepId", where)
+        if path.name != f"{{{step_id}}}.xml":
+            fail(f"{where} holds the step {step_id}; the file of a step is named after its identifier, in braces")
+        values = flat_values(root, where)
+        key = (values.get("SdkMessageId", ""), values.get("Stage", ""), values.get("Mode", ""))
+        if key not in wanted.steps:
+            fail(
+                f"{where}: the step {root.get('Name')!r} (message {key[0]}, stage {key[1]}, mode {key[2]}) is none the "
+                f"contract packages. Held back there: {list(wanted.held_back)}"
+            )
+        name, expected = wanted.steps[key]
+        if key in seen:
+            fail(f"{where}: the step {name!r} is there twice")
+        compare_values(f"{where} ({name})", values, {**expected, "PluginTypeId": type_id})
+        seen[key] = step_id
+    lacking = [name for key, (name, _) in wanted.steps.items() if key not in seen]
+    if lacking:
+        fail(f"src/SdkMessageProcessingSteps lacks the steps {lacking} — the table would be open where they guard it")
+    identifiers = [assembly_id, type_id, *seen.values()]
+    if len(set(identifiers)) != len(identifiers):
+        fail(f"the assembly, its type and its steps share an identifier: {sorted(identifiers)}")
+
+    # Like a role: declared without a file, or a file nobody declared, is not the package described here.
+    expected_components = sorted(
+        [(PLUGIN_ASSEMBLY_COMPONENT_TYPE, f"{{{assembly_id}}}", wanted.full_name)]
+        + [(STEP_COMPONENT_TYPE, f"{{{step_id}}}", "") for step_id in seen.values()]
+    )
+    if declared != expected_components:
+        fail(
+            "Solution.xml and the registration of the plug-in disagree — declared "
+            f"{declared}, expected {expected_components}"
+        )
+    print(
+        f"  plug-in: {wanted.assembly} with one type and {len(seen)} step(s); "
+        f"held back by the contract: {', '.join(wanted.held_back) or 'none'}"
+    )
+
+
 def check_customizations() -> None:
     path = SRC / "Other" / "Customizations.xml"
     if not path.is_file():
@@ -1250,10 +1525,10 @@ def check_customizations() -> None:
                     "src/Other/Customizations.xml must keep <Entities /> childless — "
                     "the packer drops the Entities folder otherwise and ships no table"
                 )
-            if name == "Roles":
+            if name in FILES_OF_SECTION:
                 fail(
-                    "src/Other/Customizations.xml must keep <Roles /> childless — the roles are "
-                    "files under src/Roles, and a role written here is checked by nothing"
+                    f"src/Other/Customizations.xml must keep <{name} /> childless — what belongs there are "
+                    f"files under {FILES_OF_SECTION[name]}, and whatever is written here is checked by nothing"
                 )
             fail(f"src/Other/Customizations.xml declares {len(node)} <{name}> child(ren); this release carries none")
 
@@ -1261,7 +1536,7 @@ def check_customizations() -> None:
         node = root.find(unexpected)
         if node is not None and len(node) > 0:
             fail(f"src/Other/Customizations.xml declares <{unexpected}>; this release carries none")
-    print("  customizations: Entities and Roles childless, no workflows, plug-in assemblies, connections or variables")
+    print("  customizations: every section childless that is filled from files, no workflows, connections or variables")
 
 
 def main() -> None:
@@ -1271,10 +1546,11 @@ def main() -> None:
     if not SRC.is_dir():
         fail(f"{SRC} does not exist")
     files = check_xml_well_formed()
-    declared, declared_roles = check_manifest()
+    declared, declared_roles, declared_plugin = check_manifest()
     check_tables(declared)
     check_relationships()
     check_roles(declared_roles)
+    check_registration(declared_plugin)
     check_customizations()
     print(f"solution source: {files} XML file(s) checked, {SOLUTION_UNIQUE_NAME} contract holds")
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PluginAssembly FullName="Ayonto.Mention.Ingest, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0e66244ba4f12435" PluginAssemblyId="ffb3d092-8b71-45b7-bbbe-08bccad518ab" CustomizationLevel="1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <IsolationMode>2</IsolationMode>
+  <SourceType>0</SourceType>
+  <IntroducedVersion>1.0</IntroducedVersion>
+  <FileName>/PluginAssemblies/AyontoMentionIngest-FFB3D092-8B71-45B7-BBBE-08BCCAD518AB/Ayonto.Mention.Ingest.dll</FileName>
+  <PluginTypes>
+    <PluginType AssemblyQualifiedName="Ayonto.Mention.Ingest.TextRequestPlugin, Ayonto.Mention.Ingest, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0e66244ba4f12435" PluginTypeId="0b0e66e4-2c69-42de-a124-400a87753952" Name="Ayonto.Mention.Ingest.TextRequestPlugin">
+      <FriendlyName>566ba517-63e9-4e5d-a587-97ef8a41119b</FriendlyName>
+    </PluginType>
+  </PluginTypes>
+</PluginAssembly>

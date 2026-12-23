@@ -28,16 +28,19 @@ powerplatform/
     │   ├── ayonto_MentionEvent/Entity.xml   # the event ledger, derived by a generator
     │   └── ayonto_Text/Entity.xml           # the tool table, generated from the contract
     ├── Roles/                      # the two roles of the tool table, generated
+    ├── PluginAssemblies/           # the registration of the plug-in, generated; never the .dll
+    ├── SdkMessageProcessingSteps/  # its steps, one file each, generated
     └── Other/
         ├── Solution.xml            # AyontoMention identity, publisher, root components
-        ├── Customizations.xml      # <Entities /> and <Roles /> stay childless — see below
+        ├── Customizations.xml      # its sections stay childless — see below
         └── Relationships.xml       # the ownership relationships of the three tables
 ```
 
-`ayonto_Mention/Entity.xml` and `Customizations.xml` are byte-for-byte the files
-the legacy solution exports, and so are the six `ayonto_mention` relationships in
-`Relationships.xml`. `Solution.xml` differs in the unique name, the display name,
-the version and the root components. No metadata of the legacy table was touched.
+`ayonto_Mention/Entity.xml` is byte-for-byte the file the legacy solution
+exports, and so are the six `ayonto_mention` relationships in `Relationships.xml`.
+`Customizations.xml` has one line more, the empty `<SdkMessageProcessingSteps />`
+the packer fills. `Solution.xml` differs in the unique name, the display name, the
+version and the root components. No metadata of the legacy table was touched.
 
 ## The table is UserOwned, and that is a decision rather than an omission
 
@@ -94,9 +97,12 @@ through. What it is, is decided in one place:
 Nothing under `src/` that belongs to this table is written by hand.
 `tools/powerplatform/generate-text-entity.py` writes `Entities/ayonto_Text/Entity.xml`,
 the table's six ownership relationships and both files under `Roles/` from the
-contract. To change the table, change the document and the contract, run the
-generator and commit all of it; CI fails when the committed source is not what the
-generator produces.
+contract. `tools/powerplatform/generate-plugin-registration.py` writes the
+registration of the plug-in that guards the table, from the same contract:
+`PluginAssemblies/`, `SdkMessageProcessingSteps/` and the matching root components
+in `Other/Solution.xml`. To change one of them, change the document and the
+contract, run the generator and commit all of it; CI fails when the committed
+source is not what the generators produce.
 
 Four properties are deliberate and checked, in the source and in the built package:
 
@@ -123,13 +129,15 @@ touch `ayonto_mention` or `ayonto_mentionevent`.
 
 **The roles are not released without the plug-in that guards the table.** Both
 grant Create, because the control asks the plug-in for something by creating a
-request row. That a holder can create nothing *but* a request is the guard's doing,
-and the plug-in is not in the package yet. `check-release-package.py` therefore
-refuses a published build that carries the roles without it; a pull request, a
-candidate and a local build pass with a warning, so the package can be tried in a
-development environment. Do not assign the roles to ordinary users there. In a
-workflow run the warning is also on the summary page, and the artifact is named
-`…-NOT-FOR-RELEASE`.
+request row. That a holder can create nothing *but* a request is the guard's doing.
+The plug-in is in every package this tree builds. Should it ever be missing,
+`check-release-package.py` refuses a published build that carries the roles
+without it; a pull request, a candidate and a local build pass with a warning, so
+that such a package can still be tried in a development environment. In a workflow
+run the warning is also on the summary page, and the artifact is named
+`…-NOT-FOR-RELEASE`. Do not assign the roles to ordinary users before an
+environment has shown that the steps are there and active after the import
+(checklist 9.3).
 
 There is no switch for this. Whether the guard is in a package is read from the
 package: the assembly `Ayonto.Mention.Ingest`, in it the plug-in type
@@ -142,10 +150,12 @@ every kind of build. A packed step names its message by identifier; the checker
 holds the identifiers of the five messages in `SDK_MESSAGE_IDS` and refuses a step
 on any other. It reads a step as strictly as a role: an element it does not know,
 another identity than the calling user's or another build of the assembly is
-refused.
+refused. And it reads the assembly file itself: the file has to carry the full name
+it is registered under and to contain the type every step names.
 
 **None of this has been imported anywhere yet.** A local build proves that the
-table, the roles and the key pack; it does not prove that Dataverse accepts them.
+table, the roles, the key and the plug-in pack; it does not prove that Dataverse
+accepts them.
 What only an import can show is listed in
 [`../docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md).
 
@@ -384,6 +394,14 @@ release build.
 A hand-written `RibbonDiff.xml` is a fourth: the packer answers it with a
 `NullReferenceException` that names only the entity it was processing.
 
+**The name of the plug-in's file is a fifth, and it looks like a defect of the
+tool.** For the assembly the solution project references, the packer looks under
+`src/PluginAssemblies` for a `*.dll.data.xml` with the same full name, and copies
+the assembly beside it *under the assembly's own file name*. `<FileName>` therefore
+ends in `Ayonto.Mention.Ingest.dll`. An export writes the name without the dots;
+with that one the packer reports that it cannot find the file. The source checker
+expects the name with dots.
+
 ## Conventions
 
 | Setting                      | Value           |
@@ -399,6 +417,7 @@ A hand-written `RibbonDiff.xml` is a fourth: the packer answers it with a
 | Table (tool, 2.0)             | `ayonto_text`, **UserOwned**, generated from its data contract — **not yet imported anywhere** |
 | Alternate key                 | `ayonto_text_ak_key` on `ayonto_Key` — the row key |
 | Security roles                | `Ayonto Text – Benutzer` and `Ayonto Text – Verwaltung`, privileges on `ayonto_text` only, `Basic` depth only |
+| Plug-in assembly (2.0)        | `Ayonto.Mention.Ingest`, version `1.0.0.0` in every release, signed, with one registered type and five synchronous steps on `ayonto_text` — **not yet imported anywhere** |
 | Ownership, as solution XML spells it | `<OwnershipTypeMask>OrgOwned</OwnershipTypeMask>` — the serialization of the `OrganizationOwned` model; v1.1.0.1 wrote the model's name instead and the real import rejected the table with `0x80044150` ([why](../docs/server-architecture.md#the-product-event-table)) |
 
 **The choice value prefix is taken from the publisher that already exists.**
@@ -509,6 +528,13 @@ rather than a flow per table, is in
   there. The table is user-owned like the export it is derived from, so nothing
   about ownership had to be reasoned. What decides whether the derivation is
   right is, again, the import.
+
+  **The registration of the plug-in is the third.** The assembly has never been
+  registered in an environment, so there is no export of it either.
+  `tools/powerplatform/generate-plugin-registration.py` writes it in the shape of
+  the published solution exports named there, with identifiers assigned once and
+  pinned in the script. They never change: Dataverse knows a step by its
+  identifier, and a new one would leave the old step registered beside it.
 - The control is contributed by the PCF project in [`../pcf`](../pcf) and is
   referenced from the solution project rather than copied here.
 - Keep this tree customer-neutral: no tenant or environment IDs, no connection
@@ -565,16 +591,18 @@ changed to avoid taking that test.
 
 ## What this solution does not carry
 
-No flows, no plug-in assemblies, no SDK message processing steps, no connection
-references, no environment variables. The import asks for no connection, because
-nothing in it needs one.
+No flows, no connection references, no environment variables. The import asks for
+no connection, because nothing in it needs one.
 
 It carries two security roles, and they are about `ayonto_text` only. No role for
 `ayonto_mention` or `ayonto_mentionevent` ships, and what is said above about the
 privileges on those tables is unchanged.
 
-The plug-in that reads and writes `ayonto_text` is not here either. Its steps are
-listed in the contract (`steps`), and the plug-in package registers from that list.
+It carries one plug-in assembly, `Ayonto.Mention.Ingest`, and registers one type of
+it, the plug-in that guards and serves `ayonto_text`, with five steps on that
+table. The step on Restore is held back (contract §6.2). No step on any other table
+ships.
+
 No bulk-delete job comes with the solution. Such a job can be put into a
 solution, but what an uninstall does with it is not documented, and an imported
 job runs at once (contract §13, F10; checklist 6.3). Rows past their expiry are
@@ -582,16 +610,14 @@ dead, not deleted; the plug-in removes them
 when a control sends `cleanup.run`, and an administrator may run a job of their
 own on "`ayonto_expireson` is in the past" in addition (contract §8).
 
-**The missing plug-in assembly is a packaging gate rather than missing code.** The
-server-side ingest is implemented and unit-tested in [`../server`](../server/README.md),
-and this solution is where its assembly belongs. It is not here because
-SolutionPackager will not pack an assembly without the registration configuration
-that names it, and that configuration is an export artifact from an environment where
-the assembly has been registered. The exact error, and the ordered list of what
-unblocks it, are in [`../server/README.md`](../server/README.md). Hand-writing that
-XML is the other way through, and it is the one the rule above refuses.
+**The server-side ingest is in the assembly and not registered.** It is implemented
+and unit-tested in [`../server`](../server/README.md), and its type shares the
+assembly with the plug-in of the tool table, so its code is in the package. No type
+and no step of it is registered, and an unregistered type is run by nobody. The
+package checker refuses a package that registers it
+(`PLUGIN_ASSEMBLY_REQUIRED`).
 
-So: this package installs the table the ingest writes to, and carries nothing that
+So: this package installs the table the ingest writes to, and runs nothing that
 writes to it. The dispatcher and every delivery channel in
 [`../docs/server-architecture.md`](../docs/server-architecture.md) remain designed
 and unbuilt.
