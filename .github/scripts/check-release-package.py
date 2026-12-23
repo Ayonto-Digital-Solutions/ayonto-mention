@@ -71,7 +71,9 @@ import json
 import os
 import re
 import sys
+import traceback
 import zipfile
+import zlib
 from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
@@ -1246,6 +1248,9 @@ def read_text_plugin(
             if step["table"] == table
         }
         first = [key for key, step in wanted.items() if step["availableFrom"] == FIRST_MILESTONE]
+        # Here and not where a message needs them: a step without its name is a
+        # mistake of the contract, and is said as one.
+        words = {key: step_words(step) for key, step in wanted.items()}
     except (KeyError, TypeError, ValueError) as error:
         raise PackageError(
             f"the data contract does not say which plug-in guards the tool table: {error!r}"
@@ -1282,7 +1287,7 @@ def read_text_plugin(
             (
                 f"the plug-in assembly {assembly_name!r}",
                 f"its plug-in type {type_name!r}",
-                *(f"the step {step_words(wanted[key])}" for key in first),
+                *(f"the step {words[key]}" for key in first),
             ),
         )
 
@@ -1343,7 +1348,7 @@ def read_text_plugin(
                 f"the step {called!r} ({key[0]}, stage {key[1]}, {key[2]}) is no step of the data contract"
             )
         if key in found:
-            raise wrong(f"the step {step_words(wanted[key])} is in the package twice")
+            raise wrong(f"the step {words[key]} is in the package twice")
         filtered = (step.findtext("FilteringAttributes") or "").strip()
         if filtered:
             raise wrong(
@@ -1353,7 +1358,7 @@ def read_text_plugin(
         found.add(key)
         components.add((STEP_COMPONENT_TYPE, identifier))
 
-    lacking = [step_words(wanted[key]) for key in first if key not in found]
+    lacking = [words[key] for key in first if key not in found]
     if lacking:
         raise wrong(f"the step(s) {lacking} are missing")
     undeclared = sorted(components - declared)
@@ -1640,7 +1645,15 @@ def check_package(
     try:
         with zipfile.ZipFile(path) as package:
             names = package.namelist()
-            if package.testzip() is not None:
+            # Reads every entry once. A checksum that does not fit comes back as
+            # a name. An entry that is encrypted or packed in a way this Python
+            # cannot undo is a RuntimeError, one whose packed data is not packed
+            # data a zlib.error, and all of them mean the same here.
+            try:
+                damaged = package.testzip()
+            except (RuntimeError, zlib.error) as error:
+                raise PackageError(f"the archive holds an entry that cannot be read: {error}") from error
+            if damaged is not None:
                 raise PackageError("the archive is damaged")
 
             # Asked first, so that a package wearing the legacy identity is
@@ -1661,6 +1674,16 @@ def check_package(
             if duplicates:
                 raise PackageError(f"package lists {sorted(duplicates)[0]!r} twice")
 
+            # Before anything is read: a package without one of its files is
+            # refused for that file, by name, and not by whatever reading a file
+            # that is not there happens to raise.
+            present = set(names)
+            missing = EXPECTED_FILES - present
+            if missing:
+                raise PackageError(
+                    f"missing from the package: {', '.join(sorted(missing))}"
+                )
+
             solution_xml = package.read("solution.xml")
             customizations_xml = package.read("customizations.xml")
             guard = read_text_plugin(names, solution_xml, customizations_xml, message_ids=message_ids)
@@ -1668,12 +1691,6 @@ def check_package(
                 names, solution_xml, customizations_xml, text=guard
             )
 
-            present = set(names)
-            missing = EXPECTED_FILES - present
-            if missing:
-                raise PackageError(
-                    f"missing from the package: {', '.join(sorted(missing))}"
-                )
             # The plug-in's own files cannot be named exactly: SolutionPackager puts
             # them under a folder carrying the assembly's identifier. They are
             # accounted for by `check_plugin`, which has already established that
@@ -1722,6 +1739,15 @@ def describe(contract: dict | None = None) -> str:
     would not have been released.
     """
     contract = read_text_contract() if contract is None else contract
+    try:
+        guarded = contract["table"]["logicalName"]
+        assembly = contract["plugin"]["assembly"]
+        steps = [step for step in contract["steps"] if step["table"] == guarded and step["availableFrom"] == FIRST_MILESTONE]
+        step_lines = [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps]
+    except (KeyError, TypeError) as error:
+        raise PackageError(
+            f"the data contract does not say which plug-in guards the tool table: {error!r}"
+        ) from error
     lines = [
         f"This package installs the Power Apps code component `{CONTROL_SCHEMA_NAME}`, "
         f"{len(EXPECTED_TABLES)} Dataverse tables and {len(EXPECTED_ROLES)} security roles.",
@@ -1737,14 +1763,12 @@ def describe(contract: dict | None = None) -> str:
             privilege[len("prv") : -len(TEXT_TABLE.schema)] for privilege in sorted(role.privileges)
         )
         lines.append(f"* **{role.name}**: {verbs} on `{TEXT_TABLE.logical}`")
-    table = contract["table"]["logicalName"]
-    steps = [step for step in contract["steps"] if step["table"] == table and step["availableFrom"] == FIRST_MILESTONE]
     lines += [
         "",
-        f"The plug-in assembly `{contract['plugin']['assembly']}` guards `{table}` with these steps:",
+        f"The plug-in assembly `{assembly}` guards `{guarded}` with these steps:",
         "",
     ]
-    lines += [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps]
+    lines += step_lines
     lines += [
         "",
         "The server-side ingest of mentions is part of this package."
@@ -1795,8 +1819,10 @@ def main() -> int:
     if arguments.describe:
         try:
             print(describe())
-        except (PackageError, KeyError) as error:
-            print(f"::error::the release page cannot be written: {error}")
+        except PackageError as error:
+            # To stderr. The workflow sends what this prints into the notes of
+            # the release, and an error line in a notes file is read by nobody.
+            print(f"::error::the release page cannot be written: {error}", file=sys.stderr)
             return 1
         return 0
     if not arguments.package or not arguments.version or not arguments.control_version:
@@ -1827,5 +1853,30 @@ def main() -> int:
     return 0
 
 
+def unforeseen(error: BaseException) -> str:
+    """One line for whatever nothing above expected.
+
+    A stack trace in the log of a release is read as noise, and the line that
+    matters is somewhere in it. So the kind of exception, what it said and where
+    it was raised go into one line, and the run fails as it would have anyway.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
+    said = " ".join(str(error).split())
+    return (
+        f"::error::check-release-package: stopped on something it did not foresee, {type(error).__name__}: {said} "
+        f"(raised at {where}). Nothing was accepted. That is a defect of this script, not a verdict on the package"
+    )
+
+
+def run() -> int:
+    """`main`, with every exception turned into one line and exit 1."""
+    try:
+        return main()
+    except Exception as error:  # noqa: BLE001 - nothing gets past as a stack trace
+        print(unforeseen(error), file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())

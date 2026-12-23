@@ -26,19 +26,28 @@ it, because a rule that is right and not wired up refuses nothing.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import importlib.util
 import inspect
+import io
 import json
 import os
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 CHECKER = Path(__file__).resolve().parent / "check-release-package.py"
+#: How long a process started by a test may take, in seconds. Far more than it
+#: needs on a busy machine: this is here so that a process that hangs ends the
+#: test instead of the run, not to measure anything.
+PATIENCE = 120
 
 
 def load_checker():
@@ -147,17 +156,37 @@ class GateClosed(unittest.TestCase):
 
         self.assertIn("PLUGIN_ASSEMBLY_REQUIRED", str(refused.exception))
 
+    #: The words of the closed gate. A refusal for any other reason does not have them.
+    GATE = "PLUGIN_ASSEMBLY_REQUIRED is still False"
+
     def test_a_declared_assembly_is_refused_even_with_no_file(self):
-        with self.assertRaises(checker.PackageError):
+        with self.assertRaises(checker.PackageError) as refused:
             checker.check_plugin(
                 CLIENT_FILES, solution_xml(), customizations_xml([ASSEMBLY]), required=False
             )
 
+        self.assertIn(self.GATE, str(refused.exception))
+
     def test_a_plug_in_root_component_is_refused_even_with_no_file(self):
-        with self.assertRaises(checker.PackageError):
-            checker.check_plugin(
-                CLIENT_FILES, solution_xml(*PLUGIN_ROOTS), customizations_xml(), required=False
-            )
+        # Two roots the plug-in of the tool table does not account for: a
+        # plug-in type, and an assembly under another name. Nothing else in the
+        # package is a plug-in's, so only the gate can refuse them.
+        for root in (("90", PLUGIN_TYPE), ("91", "Somebody.Else, Version=1.0.0.0, Culture=neutral, PublicKeyToken=0123456789abcdef")):
+            with self.subTest(root):
+                with self.assertRaises(checker.PackageError) as refused:
+                    checker.check_plugin(CLIENT_FILES, solution_xml(root), customizations_xml(), required=False)
+
+                self.assertIn(self.GATE, str(refused.exception))
+
+    def test_the_root_of_the_shared_assembly_alone_is_half_a_guard(self):
+        # The assembly the data contract names, declared and not packaged. That
+        # is not the gate's to judge: it is the plug-in of the tool table, begun
+        # and not finished, and the reader of the guard says so.
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.check_plugin(CLIENT_FILES, solution_xml(*PLUGIN_ROOTS), customizations_xml(), required=False)
+
+        self.assertIn("not as the data contract states it", str(refused.exception))
+        self.assertNotIn(self.GATE, str(refused.exception))
 
     def test_the_gate_is_closed_in_the_committed_checker(self):
         # The flag is the whole statement, so the test says it out loud: this
@@ -656,6 +685,9 @@ class TheStatementsAgree(unittest.TestCase):
     def test_the_steps_the_checker_can_name_are_messages_of_the_contract(self):
         asked = {step["message"] for step in CONTRACT["steps"]}
         self.assertLessEqual(set(checker.SDK_MESSAGE_IDS), asked)
+        # Each identifier, digit for digit. A slip in the checker's table would
+        # otherwise be carried into every test that takes the table from it.
+        self.assertEqual(KNOWN_MESSAGE_IDS, checker.SDK_MESSAGE_IDS)
         # One identifier per message, each a GUID.
         identifiers = list(checker.SDK_MESSAGE_IDS.values())
         self.assertEqual(len(identifiers), len(set(identifiers)))
@@ -1067,10 +1099,21 @@ TEXT_FULL_NAME = f"{TEXT_ASSEMBLY}, Version=1.0.0.0, Culture=neutral, PublicKeyT
 TEXT_ASSEMBLY_FILE = (
     "PluginAssemblies/AyontoMentionIngest-0A1B2C3D-0000-4000-8000-00000000000A/AyontoMentionIngest.dll"
 )
+#: The identifiers of the messages the checker can name, written out a second
+#: time on purpose and not taken from the checker. They are the platform's and
+#: the same in every environment. When the one of Restore is known
+#: (`docs/ZIELUMGEBUNG-PRUEFLISTE.md`, 9.1), it is entered here and in the
+#: checker, and `MADE_UP_RESTORE_ID` goes.
+KNOWN_MESSAGE_IDS = {
+    "Create": "9ebdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Update": "20bebb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Delete": "a1bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+    "Retrieve": "f2bdbb1b-ea3e-db11-86a7-000a3a5473e8",
+}
 #: The checker cannot name the message Restore yet. This identifier is made up
 #: for these tests and stands for the one an environment will give.
 MADE_UP_RESTORE_ID = "7e570000-0000-4000-8000-000000000001"
-TEST_MESSAGE_IDS = {**checker.SDK_MESSAGE_IDS, "Restore": MADE_UP_RESTORE_ID}
+TEST_MESSAGE_IDS = {**KNOWN_MESSAGE_IDS, "Restore": MADE_UP_RESTORE_ID}
 
 
 class GuardedPackage:
@@ -1671,12 +1714,15 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         self.summary = self.folder / "summary.md"
         self.output = self.folder / "output.txt"
 
-    def run_checker(self, *arguments: str, environment: dict[str, str]) -> subprocess.CompletedProcess:
+    def run_checker(
+        self, *arguments: str, environment: dict[str, str], script: Path = CHECKER
+    ) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(CHECKER), *arguments],
+            [sys.executable, str(script), *arguments],
             capture_output=True,
             text=True,
             check=False,
+            timeout=PATIENCE,
             env={
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                 "GITHUB_STEP_SUMMARY": str(self.summary),
@@ -1787,6 +1833,177 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         finished = self.run_checker("--managed", environment={})
         self.assertEqual(2, finished.returncode)
         self.assertIn("are required", finished.stderr)
+
+
+def spoilt_package(folder: Path, how: str) -> Path:
+    """A package with one entry that cannot be read: `encrypted`, `unknown method` or `cut off`.
+
+    Written as a sound archive first and then changed byte by byte, because no
+    writer produces these on request: the flag that says an entry is encrypted,
+    a way of packing no reader knows, and packed data that is not packed data.
+    """
+    sound = write_package(folder)
+    path = folder / "spoilt.zip"
+    with zipfile.ZipFile(sound) as good, zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as copy_of_it:
+        for name in good.namelist():
+            copy_of_it.writestr(name, good.read(name))
+    with zipfile.ZipFile(path) as package:
+        entry = package.getinfo("customizations.xml")
+        directory = package.start_dir
+    data = bytearray(path.read_bytes())
+    # The entry's record in the central directory: 46 fixed bytes, then the name.
+    record = directory
+    while data[record + 46 : record + 46 + len(entry.filename)] != entry.filename.encode("utf-8"):
+        name, extra, comment = struct.unpack_from("<HHH", data, record + 28)
+        record += 46 + name + extra + comment
+    if how == "encrypted":
+        struct.pack_into("<H", data, record + 8, entry.flag_bits | 0x1)
+    elif how == "unknown method":
+        struct.pack_into("<H", data, record + 10, 99)
+    elif how == "cut off":
+        name, extra = struct.unpack_from("<HH", data, entry.header_offset + 26)
+        start = entry.header_offset + 30 + name + extra
+        data[start : start + entry.compress_size] = b"\xff" * entry.compress_size
+    else:
+        raise ValueError(how)
+    path.write_bytes(bytes(data))
+    return path
+
+
+class TheCheckerEndsInOneLine(unittest.TestCase):
+    """Whatever goes wrong: one `::error::` line and exit 1, never a stack trace.
+
+    A stack trace in the log of a release fails the run as well. It is also read
+    as a defect of the workflow, and the sentence that says what is wrong with
+    the package is not in it.
+    """
+
+    ARGUMENTS = ("--version", "1.2.3.4", "--control-version", "1.2.3", "--managed")
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def run_checker(self, *arguments: str, script: Path = CHECKER) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(script), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=PATIENCE,
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GITHUB_EVENT_NAME": "pull_request"},
+        )
+
+    def checker_beside(self, contract: str | None) -> Path:
+        """A copy of the checker in a tree of its own, beside the contract given, or beside none."""
+        root = self.folder / "tree"
+        script = root / ".github" / "scripts" / CHECKER.name
+        script.parent.mkdir(parents=True)
+        shutil.copy2(CHECKER, script)
+        if contract is not None:
+            target = root / "powerplatform" / "contract" / "ayonto_text.contract.json"
+            target.parent.mkdir(parents=True)
+            target.write_text(contract, encoding="utf-8")
+        return script
+
+    def assertOneErrorLine(self, finished: subprocess.CompletedProcess, stream: str, *words: str) -> None:
+        said = getattr(finished, stream)
+        self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+        self.assertNotIn("Traceback", finished.stdout + finished.stderr)
+        lines = [line for line in said.splitlines() if line.startswith("::error::")]
+        self.assertEqual(1, len(lines), said)
+        for word in words:
+            self.assertIn(word, lines[0])
+
+    def test_a_package_without_one_of_its_two_xml_files(self):
+        for name in ("solution.xml", "customizations.xml"):
+            with self.subTest(name):
+                sound = write_package(self.folder)
+                path = self.folder / f"without-{name}.zip"
+                with zipfile.ZipFile(sound) as good, zipfile.ZipFile(path, "w") as lacking:
+                    for entry in good.namelist():
+                        if entry != name:
+                            lacking.writestr(entry, good.read(entry))
+
+                finished = self.run_checker(str(path), *self.ARGUMENTS)
+
+                self.assertOneErrorLine(finished, "stdout", f"missing from the package: {name}")
+
+    def test_an_entry_that_cannot_be_read(self):
+        for how in ("encrypted", "unknown method", "cut off"):
+            with self.subTest(how):
+                path = spoilt_package(self.folder, how)
+                with self.assertRaises(checker.PackageError) as refused:
+                    checker.check_package(str(path), "1.2.3.4", "1.2.3", managed=True, published=False)
+                self.assertIn("the archive holds an entry that cannot be read", str(refused.exception))
+
+                self.assertOneErrorLine(self.run_checker(str(path), *self.ARGUMENTS), "stdout", "cannot be read")
+
+    def test_a_contract_step_without_its_name(self):
+        broken = copy.deepcopy(CONTRACT)
+        del broken["steps"][0]["name"]
+        with self.assertRaises(checker.PackageError) as refused:
+            checker.read_text_plugin(CLIENT_FILES, solution_xml(), customizations_xml(), contract=broken)
+        self.assertIn("the data contract does not say which plug-in guards the tool table", str(refused.exception))
+        self.assertIn("name", str(refused.exception))
+
+        script = self.checker_beside(json.dumps(broken))
+        finished = self.run_checker(str(write_package(self.folder)), *self.ARGUMENTS, script=script)
+        self.assertOneErrorLine(finished, "stdout", "the data contract does not say which plug-in guards the tool table")
+
+    def test_a_contract_that_is_no_object(self):
+        for written in ("[]", '"ayonto_text"', "7", "null"):
+            with self.subTest(written):
+                script = self.checker_beside(written)
+                finished = self.run_checker(str(write_package(self.folder)), *self.ARGUMENTS, script=script)
+                self.assertOneErrorLine(finished, "stdout", "the data contract does not say which plug-in guards the tool table")
+                self.assertOneErrorLine(self.run_checker("--describe", script=script), "stderr", "the release page cannot be written")
+                shutil.rmtree(self.folder / "tree")
+
+    def test_what_the_release_page_cannot_say_goes_to_stderr(self):
+        # The workflow sends stdout of `--describe` into the notes of the
+        # release. An error printed there would end up in a file nobody reads.
+        for contract in (None, "{ not json"):
+            with self.subTest(contract):
+                finished = self.run_checker("--describe", script=self.checker_beside(contract))
+
+                self.assertOneErrorLine(finished, "stderr", "the release page cannot be written", "cannot be read")
+                self.assertEqual("", finished.stdout)
+                shutil.rmtree(self.folder / "tree")
+
+    def test_whatever_nobody_foresaw_is_one_line_too(self):
+        said = io.StringIO()
+        with mock.patch.object(checker, "main", side_effect=ZeroDivisionError("first line\nsecond line")):
+            with contextlib.redirect_stderr(said):
+                code = checker.run()
+
+        self.assertEqual(1, code)
+        self.assertEqual(1, len(said.getvalue().splitlines()), said.getvalue())
+        self.assertTrue(said.getvalue().startswith("::error::check-release-package:"), said.getvalue())
+        self.assertIn("ZeroDivisionError: first line second line", said.getvalue())
+        self.assertIn("Nothing was accepted", said.getvalue())
+
+    def test_the_script_itself_ends_that_way(self):
+        # The checker with a defect put into it, run as a workflow runs it:
+        # that `run` is what the script calls is not seen by calling `run`.
+        script = self.checker_beside(json.dumps(CONTRACT))
+        source = script.read_text(encoding="utf-8")
+        defect = 'def main() -> int:\n    raise ZeroDivisionError("nobody foresaw this")\n'
+        self.assertEqual(1, source.count("def main() -> int:\n"))
+        script.write_text(source.replace("def main() -> int:\n", defect), encoding="utf-8")
+
+        finished = self.run_checker("--describe", script=script)
+
+        self.assertOneErrorLine(finished, "stderr", "ZeroDivisionError: nobody foresaw this")
+        self.assertEqual("", finished.stdout)
+
+    def test_what_main_decided_is_passed_on(self):
+        with mock.patch.object(checker, "main", return_value=0):
+            self.assertEqual(0, checker.run())
+        with mock.patch.object(checker, "main", side_effect=SystemExit(2)):
+            with self.assertRaises(SystemExit):
+                checker.run()
 
 
 class TheCommittedSourceAsAPackage(unittest.TestCase):

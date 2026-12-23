@@ -53,6 +53,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import NamedTuple
@@ -222,6 +223,9 @@ class Table(NamedTuple):
     #: is not asserted. Asserted, a view also fetches these columns and the
     #: primary key and nothing else.
     view_columns: tuple[str, ...] | None = None
+    #: True where a script of this repository writes the table's `Entity.xml`.
+    #: Such a table's folder holds that one file and nothing beside it.
+    generated: bool = False
 
 
 #: The columns Dataverse gives every user-owned table. The primary key is not
@@ -444,6 +448,7 @@ EXPECTED_TABLES = (
         alternate_keys={"ayonto_mentionevent_ak_eventid": ("ayonto_eventid",)},
         required=True,
         forbidden_substrings=FORBIDDEN_LEDGER_SUBSTRINGS,
+        generated=True,
     ),
     Table(
         folder="ayonto_Text",
@@ -474,6 +479,7 @@ EXPECTED_TABLES = (
         switches=TEXT_SWITCHES,
         searchable=TEXT_SEARCHABLE,
         view_columns=TEXT_VIEW_COLUMNS,
+        generated=True,
     ),
 )
 
@@ -632,7 +638,10 @@ def check_manifest() -> tuple[set[str], set[str]]:
 
 
 def check_tables(declared: set[str]) -> None:
-    folders = sorted(path.name for path in (SRC / "Entities").iterdir() if path.is_dir())
+    entities = SRC / "Entities"
+    if not entities.is_dir():
+        fail("src/Entities does not exist — the tables of this release are supposed to be there")
+    folders = sorted(path.name for path in entities.iterdir() if path.is_dir())
     known = {table.folder: table for table in EXPECTED_TABLES}
 
     unexpected = [folder for folder in folders if folder not in known]
@@ -706,6 +715,22 @@ def check_table(table: Table, declared: set[str]) -> None:
             f"Entities/{table.folder}/SavedQueries — the packer never reads this folder; "
             "the views belong in <SavedQueries> inside Entity.xml"
         )
+
+    # A generated table is its Entity.xml and nothing else. The generator writes
+    # that one file and clears nothing away, the drift check sees only what
+    # changed, and the packer reads folders nobody listed for it: a form put
+    # here by hand would ship without anything having looked at it. Files whose
+    # name begins with a dot are not the solution's and are not counted, as in
+    # the folder of the roles.
+    if table.generated:
+        beside = sorted(
+            path.name for path in folder.iterdir() if path.name != "Entity.xml" and not path.name.startswith(".")
+        )
+        if beside:
+            fail(
+                f"Entities/{table.folder} holds {beside} beside Entity.xml — the table is generated, and its "
+                "folder holds that one file. What a table needs beyond it goes through the generator"
+            )
 
     root = read_xml(entity_file)
     described = root.find("./EntityInfo/entity")
@@ -1208,5 +1233,31 @@ def main() -> None:
     print(f"solution source: {files} XML file(s) checked, {SOLUTION_UNIQUE_NAME} contract holds")
 
 
+def unforeseen(error: BaseException) -> str:
+    """One line for whatever nothing above expected.
+
+    A stack trace in the log of a build is read as noise, and the line that
+    matters is somewhere in it. So the kind of exception, what it said and where
+    it was raised go into one line, and the run fails as it would have anyway.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
+    said = " ".join(str(error).split())
+    return (
+        f"::error::solution source: stopped on something it did not foresee, {type(error).__name__}: {said} "
+        f"(raised at {where}). Nothing was accepted. That is a defect of this script, not a verdict on the source"
+    )
+
+
+def run() -> int:
+    """`main`, with every exception turned into one line and exit 1."""
+    try:
+        main()
+    except Exception as error:  # noqa: BLE001 - nothing gets past as a stack trace
+        print(unforeseen(error), file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(run())

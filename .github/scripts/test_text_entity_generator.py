@@ -24,6 +24,10 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+#: How long a process started by a test may take, in seconds. Far more than it
+#: needs on a busy machine: this is here so that a process that hangs ends the
+#: test instead of the run, not to measure anything.
+PATIENCE = 120
 
 GENERATORS = Path("tools/powerplatform")
 CONTRACT = Path("powerplatform/contract/ayonto_text.contract.json")
@@ -54,6 +58,19 @@ RELATIONSHIP = re.compile(r'  <EntityRelationship Name="([^"]*)">.*?</EntityRela
 
 def committed(path: Path) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
+
+
+def files_in(folder: Path) -> list[str]:
+    """The files of a folder of the solution source, without what a file manager leaves there.
+
+    A `.DS_Store` is not committed (`.gitignore`) and not the solution's; the
+    source checker passes it over the same way.
+    """
+    return sorted(path.name for path in folder.iterdir() if not path.name.startswith("."))
+
+
+def error_lines(finished: subprocess.CompletedProcess) -> list[str]:
+    return [line for line in finished.stderr.splitlines() if line.startswith("::error::")]
 
 
 class Workspace:
@@ -91,12 +108,13 @@ class Workspace:
     def write_contract(self, contract: dict) -> None:
         (self.root / CONTRACT).write_text(json.dumps(contract), encoding="utf-8")
 
-    def run(self) -> subprocess.CompletedProcess:
+    def run(self, generator: str = "generate-text-entity.py") -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(self.root / GENERATORS / "generate-text-entity.py")],
+            [sys.executable, str(self.root / GENERATORS / generator)],
             capture_output=True,
             text=True,
             check=False,
+            timeout=PATIENCE,
         )
 
     def read(self, path: Path) -> str:
@@ -119,10 +137,16 @@ class TheCommittedSourceIsTheGeneratedSource(unittest.TestCase):
         self.assertEqual(committed(RELATIONSHIPS), self.workspace.read(RELATIONSHIPS))
 
     def test_the_roles(self) -> None:
-        written = sorted(path.name for path in (self.workspace.root / ROLES).iterdir())
-        self.assertEqual(sorted(path.name for path in (ROOT / ROLES).iterdir()), written)
+        written = files_in(self.workspace.root / ROLES)
+        self.assertEqual(files_in(ROOT / ROLES), written)
         for name in written:
             self.assertEqual(committed(ROLES / name), self.workspace.read(ROLES / name), name)
+
+    def test_what_a_file_manager_leaves_behind_is_not_a_role(self) -> None:
+        roles = self.workspace.root / ROLES
+        before = files_in(roles)
+        (roles / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+        self.assertEqual(before, files_in(roles))
 
     def test_a_second_run_changes_nothing(self) -> None:
         first = {
@@ -264,8 +288,13 @@ class TheSourceFollowsTheContract(unittest.TestCase):
         self.assertNotEqual(finished.returncode, 0, finished.stdout)
         for words in expected:
             self.assertIn(words, finished.stderr)
-        # A message, not the place in the script where something was missed.
+        # A message, not the place in the script where something was missed,
+        # and as the one line a workflow shows as an error.
         self.assertNotIn("Traceback", finished.stderr)
+        self.assertEqual(1, finished.returncode, finished.stderr)
+        self.assertEqual(1, len(error_lines(finished)), finished.stderr)
+        self.assertEqual(finished.stderr.strip(), error_lines(finished)[0])
+        self.assertTrue(error_lines(finished)[0].startswith("::error::generate-text-entity: "), finished.stderr)
         return finished.stderr
 
     def written(self) -> list[str]:
@@ -347,15 +376,132 @@ class TheSourceFollowsTheContract(unittest.TestCase):
         export = legacy.read_text(encoding="utf-8")
         declaration, _, rest = export.partition("?>")
         legacy.write_text(f"{declaration}?>\n<!doctype Entity>{rest}", encoding="utf-8")
-        finished = subprocess.run(
-            [sys.executable, str(self.workspace.root / GENERATORS / "generate-mentionevent-entity.py")],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(finished.returncode, 0)
+        finished = self.workspace.run("generate-mentionevent-entity.py")
+        self.assertEqual(finished.returncode, 1)
         self.assertIn("declares a DOCTYPE or an entity; refusing to parse it", finished.stderr)
         self.assertNotIn("Traceback", finished.stderr)
+        self.assertEqual(1, len(error_lines(finished)), finished.stderr)
+        self.assertTrue(error_lines(finished)[0].startswith("::error::generate-mentionevent-entity: "), finished.stderr)
+
+    def refused_as_written(self, written: str | None, *expected: str) -> None:
+        """Runs the generator on a contract file with exactly this text, or on none."""
+        contract = self.workspace.root / CONTRACT
+        if written is None:
+            contract.unlink()
+        else:
+            contract.write_text(written, encoding="utf-8")
+        finished = self.workspace.run()
+        self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+        self.assertNotIn("Traceback", finished.stderr)
+        self.assertEqual(1, len(error_lines(finished)), finished.stderr)
+        self.assertEqual(finished.stderr.strip(), error_lines(finished)[0])
+        for words in expected:
+            self.assertIn(words, finished.stderr)
+        self.assertFalse((self.workspace.root / ENTITY).exists())
+
+    def test_a_contract_that_is_no_json_is_said_in_one_line(self) -> None:
+        self.refused_as_written("{ not json", "::error::generate-text-entity: the data contract", "cannot be read")
+
+    def test_a_contract_that_is_not_there_is_said_in_one_line(self) -> None:
+        self.refused_as_written(None, "::error::generate-text-entity: the data contract", "cannot be read")
+
+    def test_a_contract_that_is_not_utf_8_is_said_in_one_line(self) -> None:
+        (self.workspace.root / CONTRACT).write_bytes(b'{"table": "\xff\xfe"}')
+        finished = self.workspace.run()
+        self.assertEqual(1, finished.returncode)
+        self.assertNotIn("Traceback", finished.stderr)
+        self.assertEqual(1, len(error_lines(finished)), finished.stderr)
+        self.assertIn("cannot be read", finished.stderr)
+
+    def test_a_contract_that_is_no_object_is_said_in_one_line(self) -> None:
+        for written in ("[]", '"ayonto_text"', "7", "null"):
+            with self.subTest(written):
+                self.refused_as_written(written, "::error::generate-text-entity: the data contract", "is not a JSON object")
+
+    def test_a_contract_of_a_shape_nobody_foresaw_is_one_line_too(self) -> None:
+        self.contract["columns"] = 7
+        self.workspace.write_contract(self.contract)
+        finished = self.workspace.run()
+        self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+        self.assertNotIn("Traceback", finished.stderr)
+        self.assertEqual(1, len(error_lines(finished)), finished.stderr)
+        self.assertEqual(finished.stderr.strip(), error_lines(finished)[0])
+        self.assertIn("::error::generate-text-entity: stopped on something it did not foresee, TypeError", finished.stderr)
+
+    def test_an_export_that_is_no_xml_is_said_in_one_line(self) -> None:
+        legacy = self.workspace.root / LEGACY
+        whole = legacy.read_text(encoding="utf-8")
+        for generator in ("generate-text-entity.py", "generate-mentionevent-entity.py"):
+            for label, spoil, words in (
+                ("cut off", lambda: legacy.write_text(whole[: len(whole) // 2], encoding="utf-8"), "is not well-formed XML"),
+                (
+                    "not UTF-8",
+                    lambda: legacy.write_bytes(whole.encode("utf-8").replace(b"<Entity", b"<Entity\xff", 1)),
+                    "a file it reads or writes cannot be used",
+                ),
+                ("gone", legacy.unlink, "a file it reads or writes cannot be used"),
+            ):
+                with self.subTest(generator=generator, export=label):
+                    spoil()
+                    finished = self.workspace.run(generator)
+                    self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+                    self.assertNotIn("Traceback", finished.stderr)
+                    self.assertEqual(1, len(error_lines(finished)), finished.stderr)
+                    self.assertEqual(finished.stderr.strip(), error_lines(finished)[0])
+                    self.assertTrue(
+                        error_lines(finished)[0].startswith(f"::error::{generator[: -len('.py')]}: "), finished.stderr
+                    )
+                    self.assertIn(words, finished.stderr)
+                    legacy.write_text(whole, encoding="utf-8")
+
+    def test_a_defect_of_a_generator_is_one_line_too(self) -> None:
+        # Each generator with a defect put into it, run the way a workflow runs it.
+        for generator in ("generate-text-entity.py", "generate-mentionevent-entity.py"):
+            with self.subTest(generator):
+                script = self.workspace.root / GENERATORS / generator
+                source = script.read_text(encoding="utf-8")
+                self.assertEqual(1, source.count("def main() -> int:\n"))
+                script.write_text(
+                    source.replace(
+                        "def main() -> int:\n", 'def main() -> int:\n    raise ZeroDivisionError("nobody\\nforesaw this")\n'
+                    ),
+                    encoding="utf-8",
+                )
+                finished = self.workspace.run(generator)
+                self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+                self.assertNotIn("Traceback", finished.stderr)
+                self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
+                self.assertIn(
+                    f"::error::{generator[: -len('.py')]}: stopped on something it did not foresee, "
+                    "ZeroDivisionError: nobody foresaw this",
+                    finished.stderr,
+                )
+
+    def test_a_message_of_two_lines_is_one_line_too(self) -> None:
+        # A workflow takes one line as the error and shows the rest as plain
+        # output. No message of the generators has a line break today; a path
+        # or the words of the system inside one may bring it.
+        for generator in ("generate-text-entity.py", "generate-mentionevent-entity.py"):
+            name = generator[: -len(".py")]
+            for raised, line in (
+                ('SystemExit("refused\\n  in two lines")', f"::error::{name}: refused in two lines"),
+                (
+                    'OSError("gone\\n  in two lines")',
+                    f"::error::{name}: a file it reads or writes cannot be used: gone in two lines",
+                ),
+            ):
+                with self.subTest(generator=generator, raised=raised):
+                    script = self.workspace.root / GENERATORS / generator
+                    source = script.read_text(encoding="utf-8")
+                    self.assertEqual(1, source.count("def main() -> int:\n"))
+                    script.write_text(
+                        source.replace("def main() -> int:\n", f"def main() -> int:\n    raise {raised}\n"),
+                        encoding="utf-8",
+                    )
+                    finished = self.workspace.run(generator)
+                    script.write_text(source, encoding="utf-8")
+                    self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+                    self.assertEqual([line], finished.stderr.splitlines())
 
 
 class WhatTheTableSourcePromises(unittest.TestCase):

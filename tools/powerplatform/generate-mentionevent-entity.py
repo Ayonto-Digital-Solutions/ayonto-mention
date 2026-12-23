@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import copy
 import sys
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -290,7 +291,10 @@ def read_xml(source: str, where: str) -> ET.Element:
     lowered = source.lower()
     if "<!doctype" in lowered or "<!entity" in lowered:
         raise SystemExit(f"{where} declares a DOCTYPE or an entity; refusing to parse it")
-    return ET.fromstring(source)
+    try:
+        return ET.fromstring(source)
+    except ET.ParseError as error:
+        raise SystemExit(f"{where} is not well-formed XML: {error}") from None
 
 
 def build_entity_key() -> ET.Element:
@@ -530,5 +534,41 @@ def main() -> int:
     return 0
 
 
+def unforeseen(error: BaseException) -> str:
+    """One line for whatever nothing above expected.
+
+    A stack trace in the log of a build is read as noise, and the line that
+    matters is somewhere in it. So the kind of exception, what it said and where
+    it was raised go into one line, and the run fails as it would have anyway.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "an unknown place"
+    said = " ".join(str(error).split())
+    return (
+        f"::error::generate-mentionevent-entity: stopped on something it did not foresee, {type(error).__name__}: {said} "
+        f"(raised at {where}). Whatever it had written by then is not to be trusted. That is a defect of this script"
+    )
+
+
+def run() -> int:
+    """`main`, with everything that stops it said in one line and exit 1.
+
+    What this script refuses on purpose it raises as `SystemExit` with a
+    sentence; a file it cannot read and anything nobody foresaw arrive as other
+    exceptions. A workflow shows all of them the same way: one `::error::` line.
+    """
+    try:
+        return main()
+    except SystemExit as stop:
+        if not isinstance(stop.code, str):
+            raise
+        print(f"::error::generate-mentionevent-entity: {' '.join(stop.code.split())}", file=sys.stderr)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"::error::generate-mentionevent-entity: a file it reads or writes cannot be used: {' '.join(str(error).split())}", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001 - nothing gets past as a stack trace
+        print(unforeseen(error), file=sys.stderr)
+    return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())

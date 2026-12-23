@@ -25,11 +25,17 @@ import io
 import json
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CHECKER = Path(__file__).resolve().parent / "check-solution-source.py"
+#: How long a process started by a test may take, in seconds. Far more than it
+#: needs on a busy machine: this is here so that a process that hangs ends the
+#: test instead of the run, not to measure anything.
+PATIENCE = 120
 REPOSITORY_SOURCE = Path(__file__).resolve().parents[2] / "powerplatform"
 
 CONTRACT = json.loads(
@@ -632,6 +638,7 @@ def run(source: Path) -> tuple[int, str]:
         text=True,
         env={"SOLUTION_SOURCE": str(source), "PATH": "/usr/bin:/bin"},
         check=False,
+        timeout=PATIENCE,
     )
     return finished.returncode, finished.stdout + finished.stderr
 
@@ -847,6 +854,94 @@ class SourceCheckerTests(unittest.TestCase):
         code, said = run(build_source(self.root, extra_folders={"ayonto_Something": "ayonto_something"}))
         self.assertEqual(code, 1)
         self.assertIn("ayonto_Something", said)
+
+    def test_rejects_anything_beside_entity_xml_in_a_generated_table(self) -> None:
+        # A form put beside the table by hand. Well-formed, so nothing else
+        # refuses it: the generator does not clear it away, the drift check sees
+        # only what a run changed, and the package checker reads no forms.
+        for folder in ("ayonto_Text", "ayonto_MentionEvent"):
+            with self.subTest(folder):
+                source = build_source(self.root / folder)
+                forms = source / "src" / "Entities" / folder / "FormXml"
+                forms.mkdir()
+                (forms / "main.xml").write_text("<forms />", encoding="utf-8")
+
+                code, said = run(source)
+                self.assertEqual(code, 1, said)
+                self.assertIn(f"Entities/{folder} holds ['FormXml'] beside Entity.xml", said)
+
+    def test_rejects_a_second_file_in_a_generated_table(self) -> None:
+        source = build_source(self.root)
+        (source / "src" / "Entities" / "ayonto_Text" / "Entity.xml.orig").write_text("<Entity />", encoding="utf-8")
+
+        code, said = run(source)
+        self.assertEqual(code, 1, said)
+        self.assertIn("Entities/ayonto_Text holds ['Entity.xml.orig'] beside Entity.xml", said)
+
+    def test_accepts_what_a_file_manager_leaves_in_a_table_folder(self) -> None:
+        source = build_source(self.root)
+        (source / "src" / "Entities" / "ayonto_Text" / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+
+        code, said = run(source)
+        self.assertEqual(code, 0, said)
+
+    def test_a_source_without_its_tables_is_said_in_one_line(self) -> None:
+        source = build_source(self.root)
+        shutil.rmtree(source / "src" / "Entities")
+
+        code, said = run(source)
+        self.assertEqual(code, 1, said)
+        self.assertIn("::error::solution source: src/Entities does not exist", said)
+        self.assertNotIn("Traceback", said)
+        self.assertEqual(1, len([line for line in said.splitlines() if line.startswith("::error::")]), said)
+
+    def test_whatever_nobody_foresaw_is_one_line_too(self) -> None:
+        specification = importlib.util.spec_from_file_location("check_solution_source", CHECKER)
+        checker = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(checker)
+
+        said = io.StringIO()
+        with mock.patch.object(checker, "main", side_effect=ZeroDivisionError("first line\nsecond line")):
+            with contextlib.redirect_stderr(said):
+                code = checker.run()
+        self.assertEqual(1, code)
+        self.assertEqual(1, len(said.getvalue().splitlines()), said.getvalue())
+        self.assertTrue(said.getvalue().startswith("::error::solution source:"), said.getvalue())
+        self.assertIn("ZeroDivisionError: first line second line", said.getvalue())
+
+        # The script itself ends that way: with a defect put into a copy of it,
+        # run the way a workflow runs it.
+        tree = self.root / "tree"
+        script = tree / ".github" / "scripts" / CHECKER.name
+        script.parent.mkdir(parents=True)
+        source = CHECKER.read_text(encoding="utf-8")
+        self.assertEqual(1, source.count("def main() -> None:\n"))
+        script.write_text(
+            source.replace("def main() -> None:\n", 'def main() -> None:\n    raise ZeroDivisionError("nobody foresaw this")\n'),
+            encoding="utf-8",
+        )
+        (tree / "powerplatform" / "contract").mkdir(parents=True)
+        shutil.copy2(REPOSITORY_SOURCE / "contract" / "ayonto_text.contract.json", tree / "powerplatform" / "contract")
+        finished = subprocess.run(
+            [sys.executable, str(script)],
+            capture_output=True,
+            text=True,
+            env={"SOLUTION_SOURCE": str(REPOSITORY_SOURCE), "PATH": "/usr/bin:/bin"},
+            check=False,
+            timeout=PATIENCE,
+        )
+        self.assertEqual(1, finished.returncode, finished.stdout + finished.stderr)
+        self.assertNotIn("Traceback", finished.stdout + finished.stderr)
+        self.assertEqual(1, len(finished.stderr.splitlines()), finished.stderr)
+        self.assertIn("::error::solution source: stopped on something it did not foresee, ZeroDivisionError", finished.stderr)
+
+        # What `main` decided itself is passed on: no exception is exit 0, and
+        # its own refusal stays the refusal it was.
+        with mock.patch.object(checker, "main", return_value=None):
+            self.assertEqual(0, checker.run())
+        with mock.patch.object(checker, "main", side_effect=SystemExit(1)):
+            with self.assertRaises(SystemExit):
+                checker.run()
 
 
 def falsified(change) -> dict:
