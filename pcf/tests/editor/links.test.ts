@@ -487,10 +487,7 @@ describe("the address the editor opens", () => {
         expect(shown.split("\n")[0]).toBe(text);
     });
 
-    // To be switched on with the change to `src/domain/plainText.ts` that takes
-    // the address behind the text of a link, not one inside it. Until then the
-    // plain text of the first three loses the target, and words with it.
-    it.skip.each([
+    it.each([
         ["[Info auf www.example.org lesen](https://example.com/)", "https://example.com/", "Info auf www.example.org lesen (https://example.com/)"],
         ["[name@example.com und www.example.org](https://example.com/)", "https://example.com/", "name@example.com und www.example.org (https://example.com/)"],
         ["[www.example.org](https://example.com/ziel)", "https://example.com/ziel", "www.example.org (https://example.com/ziel)"],
