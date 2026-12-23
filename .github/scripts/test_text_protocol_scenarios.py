@@ -51,7 +51,7 @@ BEFORE_FIELDS = ["columnSupported", "hostRecord", "rows"]
 HOST_RECORD_FIELDS = ["plainText", "createdBy", "createdOn", "modifiedBy", "modifiedOn"]
 ROW_FIELDS = ["kind", "key", "genuine", "columns"]
 EXPECT_FIELDS = ["outcome", "code", "result", "outputColumns", "reaction"]
-EXPECT_WITH_SESSION = ["afterReread"]
+EXPECT_WITH_SESSION = ["afterReread", "then", "hint"]
 OUTCOMES = ["done", "rejected", "exception", "failed", "notSent"]
 TRANSPORTS = ["answerLost", "unanswered", "pluginInactive", "retryFails"]
 #: The disturbances after which the control has no result in its hand.
@@ -63,7 +63,13 @@ FAULTS = {
     "serviceCallFails": "INTERNAL",
     "rowChangedSinceRead": "CONCURRENT_UPDATE",
 }
-SESSION_FIELDS = ["after", "baseVersion", "sequence", "markdown"]
+SESSION_FIELDS = ["after", "first", "baseVersion", "sequence", "markdown", "remembered"]
+#: How the request ended that the control reads after.
+SESSION_FIRST = ["failed", "rejected"]
+#: What the scenarios that follow another one have to show between them.
+FOLLOWS = ["nothing sent after pageOff", "nothing sent after fieldOff in the same field", "sent after fieldOff in another field"]
+#: The marks the Markdown of the scenarios is formatted with. Without them it is its plain text.
+MARKS = "*~`"
 #: The word that stands wherever the id of the SYSTEM user would.
 SYSTEM = "SYSTEM"
 
@@ -109,6 +115,11 @@ def compact(value) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
+def draft_size(columns: dict) -> int:
+    """The size a draft counts with: the UTF-16 units of its Markdown and its `ayonto_data`, times two."""
+    return 2 * (units(columns.get("ayonto_markdown") or "") + units(compact(columns.get("ayonto_data", EMPTY_DATA))))
+
+
 def moment(text: str) -> datetime:
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
@@ -131,6 +142,16 @@ def is_number(value, least: int) -> bool:
 
 def key_pattern(key_format: str) -> str:
     return "".join(KEY_PARTS[part[1:-1]] if part.startswith("{") else re.escape(part) for part in re.split(r"(\{[A-Za-z0-9]+\})", key_format))
+
+
+def plain_text_of(markdown: str) -> str:
+    """The plain text of a Markdown of the scenario file.
+
+    The check works out no Markdown: that is the plain-text core's. The
+    scenarios format with the marks in `MARKS` alone, so that leaving them out
+    gives the plain text, and a Markdown can be held against the hash it comes with.
+    """
+    return "".join(character for character in markdown if character not in MARKS)
 
 
 def default_settings(contract: dict) -> dict:
@@ -162,7 +183,7 @@ def expected_reaction(contract: dict, kind: str, outcome: str, code, transport, 
     if outcome == "notSent":
         return followed
     if transport == "pluginInactive":
-        return "pageOff"
+        return after_reread["pluginInactive"] if reread else "pageOff"
     if outcome == "failed":
         if reread:
             return after_reread["rereadFailed"]
@@ -182,13 +203,30 @@ def reread_outcome(contract: dict, session: dict, caller: str, result: dict, out
         "current": result.get("state") == "current",
         "versionAboveBase": is_number(result.get("version"), 0) and result["version"] > session["baseVersion"],
         "versionIsBase": result.get("version") == session["baseVersion"],
-        "actorIsCaller": result.get("actorUserId") == caller,
         "markdownIsTheSessions": output.get("ayonto_markdown") == session["markdown"],
+        "markdownIsRemembered": output.get("ayonto_markdown") in session["remembered"],
+        "oversize": result.get("state") == "oversize",
         "draftSequenceIsOwn": result.get("draftSequence") == session["sequence"],
         "draftSequenceIsOther": "draftSequence" in result and result["draftSequence"] != session["sequence"],
     }
     lines = contract["client"]["reactions"]["afterReread"][session["after"]]
     return next((line["name"] for line in lines if all(holds.get(name, False) for name in line["when"])), None)
+
+
+def reread_effect(contract: dict, session: dict, name):
+    """What the control does after a reread and the hint it shows.
+
+    They are those of the line, unless the line sends the request once more and
+    the first one was rejected: a second request follows a failed one alone.
+    """
+    after_reread = contract["client"]["reactions"]["afterReread"]
+    line = next((line for line in after_reread[session["after"]] if line["name"] == name), None)
+    if line is None:
+        return None, None
+    once = after_reread["onceMore"]
+    if line["then"] == "sendOnceMore" and session["first"] != once["onlyAfter"]:
+        return once["afterRejection"]["then"], once["afterRejection"]["hint"]
+    return line["then"], line["hint"]
 
 
 def settings_row_of(scenario: dict):
@@ -232,8 +270,11 @@ def expected_settings_result(contract: dict, scenario: dict) -> dict:
             result[part] = stored[part]
         elif source == "cleanup.reported":
             result[part] = cleanup
-        elif admin:
-            result[part] = {name: value for name, value in stored.items() if name != "templates"}
+        elif source == "storedWithoutTemplates":
+            if admin:
+                result[part] = {name: value for name, value in stored.items() if name != "templates"}
+        else:
+            raise ValueError(f"settings.read takes its part {part} from {source}, a source this check does not know")
     return result
 
 
@@ -255,7 +296,18 @@ def expected_read(contract: dict, scenario: dict):
     version = state["ayonto_version"] if state else 0
     actor = state["ayonto_actoruserid"] if state else None
     if not too_long and not fits:
-        alive = [row["columns"] for row in before["rows"] if row["kind"] == "draft" and row["genuine"]
+        # Step 3 looks at the drafts to this record and this column, step 4, without a field state,
+        # at those the creator of the record saved under a draftId for this column.
+        bound = "|".join(["d", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]]) + "|"
+
+        def of_this_field(row_key: str) -> bool:
+            parts = row_key.split("|")
+            return row_key.startswith(bound) or (
+                state is None and len(parts) == 5
+                and [parts[0], parts[1], parts[2], parts[4]]
+                == ["dn", before["hostRecord"]["createdBy"], columns["ayonto_recordtable"], columns["ayonto_sourcefield"]])
+
+        alive = [row["columns"] for row in before["rows"] if row["kind"] == "draft" and row["genuine"] and of_this_field(row["key"])
                  and moment(row["columns"]["ayonto_expireson"]) > now]
         if [draft for draft in alive if draft["ayonto_plainhash"] == plain_hash(plain)]:
             return None
@@ -273,6 +325,83 @@ def expected_read(contract: dict, scenario: dict):
     }
     name = next(entry["state"] for entry in contract["fieldStateRank"] if holds[entry["when"]])
     return name, version, actor
+
+
+def expected_cleanup(contract: dict, scenario: dict):
+    """What a `cleanup.run` that works does, by the state before and the time (section 8.1).
+
+    Returns the keys it deletes, the keys it empties, the state it leaves in
+    the lock row and its answer. Raises ValueError where a phase stops at its
+    share with nothing left behind it: whether it is through then, the
+    contract does not lay down, and a scenario must not hang on it.
+    """
+    limit = {entry["name"]: entry["value"] for entry in contract["limits"]}
+    cleanup = contract["cleanup"]
+    before, now = scenario["before"], moment(scenario["now"])
+    lock = next((row["columns"]["ayonto_data"] for row in before["rows"] if row["key"] == cleanup["lockKey"] and row["genuine"]), None)
+    if lock is None:
+        # No lock row, or a planted one: there has been no run yet.
+        lock = {"runStartedOn": None, "runOpen": False, "cursors": {}, "lastCallOn": None, "lastFinishedOn": None}
+    phases = [phase for phase in cleanup["phases"] if phase["availableFrom"] == MILESTONE]
+    cursors = dict(lock["cursors"]) if lock["runOpen"] else {phase["name"]: "" for phase in phases}
+    open_phases = [phase for phase in phases if phase["name"] in cursors]
+    change_share = limit["cleanupRowsPerCall"] // max(len(open_phases), 1)
+    look_share = limit["cleanupScanRowsPerCall"] // max(len(open_phases), 1)
+
+    def dead(row: dict, reasons: list) -> bool:
+        held = row["columns"]
+        expires, stale, created = held.get("ayonto_expireson"), held.get("ayonto_stalesince"), held.get("createdon")
+        holds = {
+            "expired": expires is not None and moment(expires) <= now,
+            "planted": row["genuine"] is False,
+            "columnNotSupported": before["columnSupported"] is False,
+            # The record a stale version points to is gone: a scenario of cleanup.run names no host record.
+            "staleTooLong": stale is not None and now - moment(stale) > timedelta(days=limit["staleVersionDays"]),
+            "noExpiryAndOld": expires is None and created is not None and now - moment(created) > timedelta(minutes=limit["requestTtlMinutes"]),
+        }
+        return any(holds[reason] for reason in reasons)
+
+    deleted, emptied = [], []
+    for phase in open_phases:
+        prefixes = phase["keyPrefixes"]
+
+        def place(row_key: str):
+            return prefixes.index(row_key.split("|")[0]), row_key
+
+        rows = sorted((row for row in before["rows"] if row["key"].split("|")[0] in prefixes), key=lambda row: place(row["key"]))
+        cursor = cursors[phase["name"]]
+        if cursor:
+            rows = [row for row in rows if place(row["key"]) > place(cursor)]
+        if phase["action"] == "empty":
+            # The query of this phase asks for versions with Markdown and for planted rows alone.
+            rows = [row for row in rows if row["columns"].get("ayonto_markdown") or row["genuine"] is False]
+        looked = changed = 0
+        through = True
+        for row in rows:
+            if looked == look_share or changed == change_share:
+                through = False
+                break
+            looked += 1
+            cursor = row["key"]
+            if dead(row, phase["when"]):
+                changed += 1
+                (emptied if phase["action"] == "empty" and row["genuine"] else deleted).append(row["key"])
+        if through and rows and (looked == look_share or changed == change_share):
+            raise ValueError(f"the phase {phase['name']} stops at its share with nothing left behind it: "
+                             "whether it is through then is not laid down, so name one row more or one less")
+        if through:
+            del cursors[phase["name"]]
+        else:
+            cursors[phase["name"]] = cursor
+    finished = not cursors
+    left = {
+        "runStartedOn": lock["runStartedOn"] if lock["runOpen"] else stamp(now),
+        "runOpen": not finished,
+        "cursors": cursors,
+        "lastCallOn": stamp(now),
+        "lastFinishedOn": stamp(now) if finished else lock["lastFinishedOn"],
+    }
+    return deleted, emptied, left, "finished" if finished else "running"
 
 
 def scenario_problems(contract: dict, document: dict) -> list[str]:
@@ -307,7 +436,11 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
         + [f"pageOff {case}" for case in reactions["pageOff"]]
         + [f"code {entry['code']}" for entry in guard]
         + [f"rereadOutcome {request} {line['name']}" for request, lines in after_reread.items() if request in every_kind for line in lines]
-        + ["rereadFailed"]
+        # A request is sent once more after a first one that failed, and not after one that was rejected: both are shown.
+        + [f"onceMore {request} {line['name']} after {first}" for request, lines in after_reread.items() if request in every_kind
+           for line in lines if line["then"] == "sendOnceMore" for first in SESSION_FIRST]
+        + ["rereadFailed", "reread pluginInactive"]
+        + [f"follows: {case}" for case in FOLLOWS]
     )
     #: What no scenario can show, by the contract itself: nothing else may be left out.
     never_an_outcome = [f"code {entry['code']}" for entry in guard if "Create" not in entry["raisedOn"]] + [f"afterFailed {name}" for name in not_sent]
@@ -402,9 +535,6 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             say(f"{where}: the key {key} is there twice")
         return broken
 
-    def draft_size(columns: dict) -> int:
-        return 2 * (units(columns.get("ayonto_markdown") or "") + units(compact(columns.get("ayonto_data", EMPTY_DATA))))
-
     def has_form(column: str, value) -> bool:
         """Whether a value of a request has the form and the range the guard asks for (sections 3 and 6.4)."""
         if column_types.get(column) == "int":
@@ -453,46 +583,51 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
     seen_transports: set = set()
     without_row: set = set()
 
-    for scenario in scenarios:
+    def check(scenario) -> None:
+        """One scenario. It returns where the scenario cannot be read further."""
         name = scenario.get("id") if isinstance(scenario, dict) else None
         if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
             say(f"{name}: an id is lower case words joined by hyphens")
-            continue
+            return
         if [field for field in SCENARIO_FIELDS if field not in scenario] or [field for field in scenario if field not in SCENARIO_FIELDS + SCENARIO_OPTIONAL]:
             say(f"{name}: a scenario has {SCENARIO_FIELDS} and may have {SCENARIO_OPTIONAL}")
-            continue
+            return
 
         # The request.
         request = scenario["request"]
         if not isinstance(request, dict) or list(request) != REQUEST_FIELDS or not isinstance(request["columns"], dict):
             say(f"{name}: a request has {REQUEST_FIELDS}")
-            continue
+            return
         if request["kind"] not in kinds:
             say(f"{name}: {request['kind']} is not a request kind of {MILESTONE}")
-            continue
+            return
         kind, columns = kinds[request["kind"]], request["columns"]
 
         # Who runs it, and what is disturbed.
         runs, transport, fault, session = scenario["runs"], scenario.get("transport"), scenario.get("fault"), scenario.get("session")
         if not isinstance(runs, list) or not runs or [run for run in runs if run not in RUNS] or len(set(runs)) != len(runs):
             say(f"{name}: runs names who runs the scenario, out of {RUNS}")
-            continue
+            return
         if "transport" in scenario and transport not in TRANSPORTS:
             say(f"{name}: {transport} is not a disturbance; there are {TRANSPORTS}")
-            continue
+            return
         if "fault" in scenario and fault not in FAULTS:
             say(f"{name}: {fault} is not a fault; there are {sorted(FAULTS)}")
-            continue
+            return
         if "session" in scenario and (
             not isinstance(session, dict) or list(session) != SESSION_FIELDS
             or session["after"] not in every_kind or not isinstance(after_reread.get(session["after"]), list)
+            or session["first"] not in SESSION_FIRST
             or not is_number(session["baseVersion"], 0) or not is_number(session["sequence"], 1) or not isinstance(session["markdown"], str)
+            or not isinstance(session["remembered"], list) or [markdown for markdown in session["remembered"] if not isinstance(markdown, str)]
+            or len(set(session["remembered"])) != len(session["remembered"]) or session["markdown"] in session["remembered"]
         ):
-            say(f"{name}: a session has {SESSION_FIELDS}: the request the control reads after, the version and number of its draft, and its Markdown")
-            continue
+            say(f"{name}: a session has {SESSION_FIELDS}: the request the control reads after and how it ended ({SESSION_FIRST}), "
+                "the version and number of its draft, its Markdown, and the other Markdown it remembers, each once")
+            return
         if session is not None and kind["name"] != "field.read":
             say(f"{name}: a session makes a field.read the reread after {session['after']}; {kind['name']} is no read")
-            continue
+            return
         web_only = transport is not None or "follows" in scenario or session is not None
         if kind["name"] in not_sent:
             if web_only or runs != ["organizationService"]:
@@ -501,23 +636,23 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             say(f"{name}: what only the control shows (transport, follows, session) is run by the Web API fake alone, and everything else by the fake of the organization service too")
         if not is_time(scenario["now"]):
             say(f"{name}: now is the plug-in time in UTC")
-            continue
+            return
         now = moment(scenario["now"])
         caller = scenario["caller"]
         if (not isinstance(caller, dict) or list(caller) != CALLER_FIELDS or not is_identifier(caller["userId"])
                 or [field for field in CALLER_FIELDS[1:] if not isinstance(caller[field], bool)]):
             say(f"{name}: the caller has {CALLER_FIELDS}: an id and four rights")
-            continue
+            return
 
         expect = scenario["expect"]
         expect_fields = EXPECT_FIELDS + (EXPECT_WITH_SESSION if session is not None else [])
         if not isinstance(expect, dict) or list(expect) != expect_fields:
             say(f"{name}: the expectation has {EXPECT_FIELDS}, and with a session {EXPECT_WITH_SESSION} too")
-            continue
+            return
         outcome, code, result, output, reaction = (expect[field] for field in EXPECT_FIELDS)
         if outcome not in OUTCOMES:
             say(f"{name}: {outcome} is not an outcome; there are {OUTCOMES}")
-            continue
+            return
 
         # The columns of the request, and what about them breaks the form the guard asks for.
         needs = {entry["column"]: entry["need"] for entry in kind["input"]}
@@ -547,13 +682,20 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
         if either and len([column for column in either if column in columns]) != 1:
             breaks.append(f"{kind['name']} needs exactly one of {either}")
         if unreadable:
-            continue
+            return
+        if transport is not None or outcome == "notSent":
+            overridden = [column for column in columns if column in MAY_OVERRIDE]
+            wrong = (breaks[0] if breaks else f"{overridden[0]} breaks the protocol" if overridden
+                     else f"the fault {fault} ends the creation with an exception" if fault is not None and transport != "retryFails" else None)
+            if wrong:
+                say(f"{name}: {wrong}; a request that is disturbed or not sent is one the guard lets through, and only retryFails takes a fault")
+                return
 
         # The state before.
         before = scenario["before"]
         if not isinstance(before, dict) or list(before) != BEFORE_FIELDS or not isinstance(before["columnSupported"], bool):
             say(f"{name}: the state before has {BEFORE_FIELDS}")
-            continue
+            return
         record = before["hostRecord"]
         if record is not None and (
             not isinstance(record, dict) or list(record) != HOST_RECORD_FIELDS or not isinstance(record["plainText"], str)
@@ -561,11 +703,11 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             or not is_time(record["createdOn"]) or not is_time(record["modifiedOn"])
         ):
             say(f"{name}: the host record is null or has {HOST_RECORD_FIELDS}")
-            continue
+            return
         if record is not None and "ayonto_recordid" not in columns:
             say(f"{name}: there is a host record, but the request names none")
         if rows_wrong(f"{name}, before", before["rows"], True):
-            continue
+            return
         for row in before["rows"]:
             key, held = row["key"], row["columns"]
             if row["kind"] == "draft" and row["genuine"]:
@@ -586,6 +728,13 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 day = datetime.strptime(key.split("|")[2], "%Y%m%d").replace(tzinfo=timezone.utc)
                 if key.split("|")[1] != held["ayonto_actoruserid"] or moment(held["ayonto_expireson"]) != day + timedelta(hours=limit["usageRowTtlHours"]):
                     say(f"{name}, before: the usage row {key} names its user and is dead {limit['usageRowTtlHours']} hours after its day began")
+        marked = [(f"the row {row['key']}", row["columns"]) for row in before["rows"] if row["genuine"]] + [("the request", columns)]
+        for where, held in marked:
+            markdown, stored_hash = held.get("ayonto_markdown"), held.get("ayonto_plainhash")
+            if (isinstance(markdown, str) and markdown and has_form("ayonto_plainhash", stored_hash)
+                    and plain_hash(plain_text_of(markdown)) != stored_hash):
+                say(f"{name}: the Markdown of {where} does not have the plain text its hash names; "
+                    f"the scenarios format with {' '.join(MARKS)} alone, and without them a Markdown is its plain text")
         was = {row["key"]: row for row in before["rows"]}
 
         # What it follows: a page or a field that is off sends nothing.
@@ -595,14 +744,15 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             followed = earlier["expect"].get("reaction") if earlier and isinstance(earlier.get("expect"), dict) else None
             if earlier is None or "follows" in earlier or followed not in ("pageOff", "fieldOff") or not isinstance(earlier.get("request"), dict):
                 say(f"{name}: follows names a scenario of this file that switched the page or its field off")
-                continue
+                return
             silent = followed == "pageOff" or field_of(earlier) == field_of(scenario)
             if silent != (outcome == "notSent"):
                 say(f"{name}: after {scenario['follows']} the control sends {'nothing' if silent else 'as usual'}: the page is off for every field, a field only for itself")
-                continue
+                return
+            covered.add("follows: " + (FOLLOWS[0] if followed == "pageOff" else FOLLOWS[1] if silent else FOLLOWS[2]))
         elif outcome == "notSent":
             say(f"{name}: notSent needs follows: the scenario that switched the page or the field off")
-            continue
+            return
 
         # The code the creation ends with, in the order of the guard (section 6.4).
         causes: dict = {}
@@ -623,34 +773,41 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
         ends_with = next((entry for entry in guard_order if entry in causes), None)
         if outcome == "exception" and code not in on_create:
             say(f"{name}: {code} is not a code the creation of a request can end with (errors.guard, raisedOn)")
-            continue
+            return
         if transport == "retryFails":
             if ends_with not in retry_codes:
                 say(f"{name}: retryFails needs a fault the control tries once more after: one that ends with one of {retry_codes}")
-                continue
+                return
+        elif transport == "answerLost" and ends_with is not None:
+            say(f"{name}: the creation of this request ends with {ends_with}, as an exception, and leaves no row whose answer could be lost: {causes[ends_with]}")
+            return
         elif transport is None and outcome != "notSent":
             if ends_with is not None and (outcome, code) != ("exception", ends_with):
                 say(f"{name}: the creation of this request ends with {ends_with}, as an exception: {causes[ends_with]}")
-                continue
+                return
             if ends_with is None and outcome == "exception":
                 say(f"{name}: nothing in the scenario makes the creation of the request end with {code}")
-                continue
+                return
 
         # The expectation.
         wanted = expected_reaction(contract, kind["name"], outcome, code, transport, session is not None, followed)
         if reaction != wanted:
             say(f"{name}: after {code or outcome} the control reacts with {wanted} (client.reactions)")
         if session is not None:
-            if outcome != "done" and wanted == after_reread["rereadFailed"]:
+            if transport == "pluginInactive":
+                covered.add("reread pluginInactive")
+            elif outcome != "done" and wanted == after_reread["rereadFailed"]:
                 covered.add("rereadFailed")
         elif outcome != "notSent" and kind["name"] not in not_sent:
-            if code is not None:
+            # A code, a class and a page that is off count from a scenario nothing disturbs:
+            # with a disturbance the outcome is what the control has in its hand, not what the request ends with.
+            if code is not None and transport is None:
                 group = reaction_class(contract, code)
                 if wanted == (reactions["default"] if group == "default" else group):
                     covered.add(f"class {group}")
                 if [entry for entry in reactions["overrides"] if entry["request"] == kind["name"] and group in entry["classes"]]:
                     covered.add(f"override {kind['name']}")
-            if outcome == "exception":
+            if outcome == "exception" and transport is None:
                 covered.add(f"code {code}")
                 if code in reactions["pageOff"] and wanted == "pageOff":
                     covered.add(f"pageOff {code}")
@@ -660,34 +817,37 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 covered.add(f"afterFailed {kind['name']}")
         if transport is not None:
             seen_transports.add(transport)
-            if (outcome == "failed") != (transport in FAILING):
-                say(f"{name}: an unanswered request, an inactive plug-in and a retry that fails end as failed; a lost answer is found by reading")
+            if outcome not in (("failed",) if transport in FAILING else ("done", "rejected")):
+                say(f"{name}: an unanswered request, an inactive plug-in and a retry that fails end as failed; a lost answer is found by reading, "
+                    "as a row that is done or rejected")
+                return
         elif outcome == "failed":
             say(f"{name}: failed needs a disturbance of the transport")
         if not isinstance(output, dict):
             say(f"{name}: outputColumns is an object, empty if the row delivers none")
-            continue
+            return
         if outcome == "done":
             cases = kind.get("resultCases") or [{"when": {}, "fields": kind["result"], "outputColumns": kind["outputColumns"]}]
             if code is not None or not isinstance(result, dict):
                 say(f"{name}: done has no code and a result")
-                continue
+                return
             fitting = [index for index, case in enumerate(cases)
                        if all(result.get(field) == value for field, value in case["when"].items())]
             if len(fitting) != 1 or list(result) != cases[fitting[0]]["fields"]:
                 say(f"{name}: the result has exactly the fields of one result case of {kind['name']}, in the order of the contract")
-                continue
+                return
             if sorted(output) != sorted(cases[fitting[0]]["outputColumns"]):
                 say(f"{name}: this result case delivers the columns {cases[fitting[0]]['outputColumns']}")
-            if session is None:
+            if session is None and transport is None:
                 result_cases.setdefault(kind["name"], set()).add(fitting[0])
         elif outcome == "rejected":
             if code not in kind["rejections"]:
                 say(f"{name}: {kind['name']} does not reject with {code}")
-                continue
+                return
             if not isinstance(result, dict) or list(result) != rejected_with.get(code, []) or output:
                 say(f"{name}: a rejection has an empty result and no output columns; only {sorted(rejected_with)} name {sorted(sum(rejected_with.values(), []))}")
-            rejections.setdefault(kind["name"], []).append(code)
+            if transport is None:
+                rejections.setdefault(kind["name"], []).append(code)
         else:
             if result is not None or output:
                 say(f"{name}: {outcome} leaves no row: the result is null, and there are no output columns")
@@ -697,22 +857,38 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 timed_out.add(kind["name"])
         if session is not None:
             line = reread_outcome(contract, session, caller["userId"], result, output) if outcome == "done" else None
+            then, hint = reread_effect(contract, session, line)
             if expect["afterReread"] != line:
                 say(f"{name}: after this reread the control is at {line} (client.reactions.afterReread)")
+            elif line is None and (expect["then"], expect["hint"]) != (None, None):
+                say(f"{name}: a reread that delivers no result leaves the control at no line: then and hint are null")
+            elif (expect["then"], expect["hint"]) != (then, hint):
+                ended = "failed" if session["first"] == "failed" else "was rejected"
+                say(f"{name}: at {line}, after a first request that {ended}, the control goes on with {then} and shows the hint {hint} "
+                    "(client.reactions.afterReread, onceMore)")
             if line is not None:
                 covered.add(f"rereadOutcome {session['after']} {line}")
+                sends = next(entry["then"] for entry in after_reread[session["after"]] if entry["name"] == line) == "sendOnceMore"
+                if sends:
+                    covered.add(f"onceMore {session['after']} {line} after {session['first']}")
 
         # The state after.
         after = scenario.get("after")
         if "after" in scenario and web_only:
             say(f"{name}: after is what the plug-in leaves; the Web API fake has nothing to compare it with")
-            continue
+            return
         if "after" in scenario and outcome == "exception":
             say(f"{name}: an exception rolls everything back: there is no after")
-            continue
+            return
         if "after" in scenario and rows_wrong(f"{name}, after", after, False):
-            continue
+            return
         left_rows = {row["key"]: row["columns"] for row in after or []}
+        for row in after or []:
+            held = row["columns"] or {}
+            markdown, stored_hash = held.get("ayonto_markdown"), held.get("ayonto_plainhash")
+            if (isinstance(markdown, str) and markdown and has_form("ayonto_plainhash", stored_hash)
+                    and plain_hash(plain_text_of(markdown)) != stored_hash):
+                say(f"{name}, after: the Markdown of the row {row['key']} does not have the plain text its hash names")
 
         def unchanged(key: str, held) -> bool:
             """Whether a row of after says what the state before says already."""
@@ -742,17 +918,22 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
 
         # What a result says, worked out from the state before.
         if outcome != "done":
-            continue
+            return
         if kind["name"] == "settings.read":
-            if result != expected_settings_result(contract, scenario):
-                say(f"{name}: settings.read answers {expected_settings_result(contract, scenario)}")
+            try:
+                answer = expected_settings_result(contract, scenario)
+            except ValueError as error:
+                say(f"{name}: {error}")
+                return
+            if result != answer:
+                say(f"{name}: settings.read answers {answer}")
             if settings_row_of(scenario) is None and not web_only:
                 without_row.add(caller["admin"])
         if kind["name"] == "field.read":
             plain = record["plainText"] if record else None
             if plain is None or ("storedHash" in result and result["storedHash"] != plain_hash(plain)):
                 say(f"{name}: storedHash is the hash of the plain text the host record holds")
-                continue
+                return
             if (result["state"] == "oversize") != (units(plain.replace("\r\n", "\n").replace("\r", "\n")) > limit["markdownMaxLength"]):
                 say(f"{name}: oversize is the state of a plain text longer than {limit['markdownMaxLength']}, and of no other")
             read = expected_read(contract, scenario)
@@ -762,6 +943,8 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                     say(f"{name}: by the state before, field.read answers {state} with version {version} and the editor {actor} (fieldStateRank)")
                 state_key = "|".join(["f", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"]])
                 held = (was.get(state_key) or {}).get("columns") or {}
+                if "ayonto_markdown" in output and version == held.get("ayonto_version") and output["ayonto_markdown"] != held.get("ayonto_markdown"):
+                    say(f"{name}: a field.read that leaves the version as it is delivers the Markdown the field state holds")
                 marks = (state in ("stale", "oversize") and was.get(state_key, {}).get("genuine") is True
                          and bool(held.get("ayonto_markdown")) and held.get("ayonto_stalesince") is None)
                 if marks and not web_only and (left_rows.get(state_key) or {}).get("ayonto_stalesince") != stamp(now):
@@ -772,7 +955,7 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                     stamp(now + timedelta(hours=limit["draftTtlHours"])), columns["ayonto_sequence"], fits):
                 say(f"{name}: draft.save answers the sequence it was sent, the expiry {limit['draftTtlHours']} hours from now, and whether the hash fits the stored text")
             if web_only:
-                continue
+                return
             size = draft_size(columns)
             draft_key = ("|".join(["d", columns["ayonto_recordtable"], columns["ayonto_recordid"], columns["ayonto_sourcefield"], caller["userId"]])
                          if "ayonto_recordid" in columns else
@@ -802,6 +985,9 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             if not web_only and ((left_rows.get(state_key) or {}).get("ayonto_version") != result["version"] or left_rows.get(draft_key, 0) is not None):
                 say(f"{name}: after shows what adopting does: the field state has the new version, and the draft is gone")
         if kind["name"] == "draft.bind":
+            if not is_number(result["version"], 0):
+                say(f"{name}: draft.bind answers a version: a number, 0 if it adopted nothing")
+                return
             if result["bound"] is not True or result["images"] != 0 or (result["committed"] is True) != (result["version"] > 0):
                 say(f"{name}: draft.bind answers bound, no images before M3, and a version exactly if it adopted")
             unbound_key = "|".join(["dn", caller["userId"], columns["ayonto_recordtable"], columns["ayonto_draftid"], columns["ayonto_sourcefield"]])
@@ -819,9 +1005,14 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
             if (result["state"] not in ("running", "finished", "skipped") or [n for n in counts if not is_number(n, 0)]
                     or (result["state"] == "skipped" and counts != [0, 0])):
                 say(f"{name}: cleanup.run answers running, finished or skipped and two counts; a skipped call did nothing")
-                continue
+                return
             lock_key = contract["cleanup"]["lockKey"]
             lock = was[lock_key]["columns"]["ayonto_data"] if lock_key in was and was[lock_key]["genuine"] else None
+            state_fields = [entry["name"] for entry in contract["cleanup"]["state"]]
+            if lock is not None and (list(lock) != state_fields or not isinstance(lock["runOpen"], bool) or not isinstance(lock["cursors"], dict)
+                                     or [field for field in state_fields if field.endswith("On") and lock[field] is not None and not is_time(lock[field])]):
+                say(f"{name}, before: the lock row holds the state of the run as {state_fields} (section 8.1)")
+                return
             rests = lock is not None and (
                 (not lock["runOpen"] and lock["runStartedOn"] is not None
                  and now - moment(lock["runStartedOn"]) < timedelta(minutes=limit["cleanupIntervalMinutes"]))
@@ -831,16 +1022,35 @@ def scenario_problems(contract: dict, document: dict) -> list[str]:
                 say(f"{name}: cleanup.run is skipped exactly if no run is open and the last began less than {limit['cleanupIntervalMinutes']} minutes ago, "
                     f"or the last call that worked began less than {limit['cleanupCallGapSeconds']} s ago")
             if web_only:
-                continue
+                return
             if rests:
                 if [key for key, held in left_rows.items() if not unchanged(key, held)]:
                     say(f"{name}: a skipped call writes nothing: after names rows as they were")
-                continue
+                return
             deleted = [key for key, held in left_rows.items() if held is None and key in was]
             emptied = [key for key, held in left_rows.items() if held is not None and key.startswith("f|") and "ayonto_markdown" in held
                        and held["ayonto_markdown"] is None and key in was and was[key]["columns"].get("ayonto_markdown")]
             if counts != [len(deleted), len(emptied)] or left_rows.get(lock_key) is None:
                 say(f"{name}: after names the lock row and every row the call deleted or emptied: {len(deleted)} deleted and {len(emptied)} emptied are named")
+                return
+            # The same, worked out from the state before and the time: which rows are dead, how far the shares reach, what the run is at.
+            try:
+                dead, cleared, state_left, answer = expected_cleanup(contract, scenario)
+            except ValueError as error:
+                say(f"{name}: {error}")
+                return
+            if (sorted(deleted), sorted(emptied), left_rows[lock_key].get("ayonto_data"), result["state"]) != (sorted(dead), sorted(cleared), state_left, answer):
+                say(f"{name}: by the state before and the time, cleanup.run deletes {sorted(dead)}, empties {sorted(cleared)}, "
+                    f"answers {answer} and leaves the state {state_left} in the lock row (section 8.1)")
+
+    for scenario in scenarios:
+        try:
+            check(scenario)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+            # A scenario that is spoilt in a way no rule above names still ends with a sentence, not with a traceback.
+            name = scenario.get("id") if isinstance(scenario, dict) else None
+            say(f"{name}: the scenario cannot be checked to its end: a value is missing or has a form the format does not lay down "
+                f"({type(error).__name__}: {error})")
 
     # What the file covers (fakes.scenarioFormat.covers).
     for kind in kinds.values():
@@ -923,7 +1133,8 @@ class TheScenariosAgreeWithTheContract(unittest.TestCase):
             "file": FILE_FIELDS, "leftOut": LEFT_OUT_FIELDS, "scenario": SCENARIO_FIELDS, "scenarioOptional": SCENARIO_OPTIONAL, "runs": RUNS,
             "caller": CALLER_FIELDS, "request": REQUEST_FIELDS, "requestMayOverride": MAY_OVERRIDE, "before": BEFORE_FIELDS,
             "hostRecord": HOST_RECORD_FIELDS, "row": ROW_FIELDS, "expect": EXPECT_FIELDS, "expectWithSession": EXPECT_WITH_SESSION,
-            "outcomes": OUTCOMES, "transports": TRANSPORTS, "faults": FAULTS, "session": SESSION_FIELDS, "system": SYSTEM,
+            "outcomes": OUTCOMES, "transports": TRANSPORTS, "faults": FAULTS, "session": SESSION_FIELDS, "sessionFirst": SESSION_FIRST,
+            "system": SYSTEM,
         }
         # Every part of the format but what the file covers, which the check works through itself.
         self.assertEqual(sorted(read_by), sorted(name for name in form if name != "covers"))
@@ -1058,9 +1269,22 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(after="draft.save")),
             (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(after="classesThatApply")),
             (form, lambda d: s(d, "reread-commit-not-adopted")["session"].pop("markdown")),
+            # How the first request ended: it failed, or it was rejected.
+            (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(first="lost")),
+            (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(first=None)),
+            (form, lambda d: s(d, "reread-commit-not-adopted")["session"].pop("first")),
+            # What the session remembers besides: Markdown, each once, and not the one it holds now.
+            (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(remembered=None)),
+            (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(remembered=[7])),
+            (form, lambda d: s(d, "reread-commit-not-adopted")["session"].pop("remembered")),
+            (form, lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=["**Hallo** *Welt*", "**Hallo** *Welt*"])),
+            (form, lambda d: s(d, "reread-commit-not-adopted")["session"].update(remembered=["**Hallo** *Welt*"])),
             ("draft.commit is no read", lambda d: s(d, "reread-commit-not-adopted")["request"].update(kind="draft.commit")),
             ("the expectation has", lambda d: s(d, "reread-commit-not-adopted")["expect"].pop("afterReread")),
+            ("the expectation has", lambda d: s(d, "reread-commit-not-adopted")["expect"].pop("then")),
+            ("the expectation has", lambda d: s(d, "reread-commit-not-adopted")["expect"].pop("hint")),
             ("the expectation has", lambda d: s(d, "field-read-current")["expect"].update(afterReread=None)),
+            ("the expectation has", lambda d: s(d, "field-read-current")["expect"].update(afterReread=None, then=None, hint=None)),
         ])
 
     def test_the_outcome_of_a_reread(self):
@@ -1078,6 +1302,70 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (words + " bound", lambda d: s(d, "reread-bind-bound")["expect"].update(afterReread="otherState")),
             (words + " None", lambda d: s(d, "reread-unanswered")["expect"].update(afterReread="otherState")),
             (words + " None", lambda d: s(d, "reread-column-switched-off")["expect"].update(afterReread="noOwnDraft")),
+            (words + " None", lambda d: s(d, "reread-plugin-inactive")["expect"].update(afterReread="otherState")),
+            # The Markdown decides, not the editor: a version above the base with the Markdown of the session is adopted.
+            (words + " ownAdopted", lambda d: s(d, "reread-commit-same-markdown-of-other")["expect"].update(afterReread="foreignVersion")),
+            (words + " foreignVersion", lambda d: s(d, "reread-commit-same-markdown-of-other")["session"].update(markdown="**Hallo**")),
+            # An earlier draft of the session whose answer was lost is no foreign version.
+            (words + " ownEarlierAdopted", lambda d: s(d, "reread-commit-own-earlier-adopted")["expect"].update(afterReread="foreignVersion")),
+            (words + " foreignVersion", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=[])),
+            (words + " foreignVersion", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(remembered=["**Hallo**"])),
+            (words + " ownEarlierAdopted", lambda d: s(d, "reread-bind-own-earlier-adopted")["expect"].update(afterReread="ownAdopted")),
+            (words + " foreignVersion", lambda d: s(d, "reread-bind-own-earlier-adopted")["session"].update(remembered=[])),
+            # What the session holds now comes first: the line that keeps on, not the one that saves again.
+            (words + " ownAdopted", lambda d: s(d, "reread-commit-own-earlier-adopted")["session"].update(markdown="**Hallo** *Welt*", remembered=[])),
+            # A text that is too long has a line of its own; a version that is withheld has not.
+            (words + " oversize", lambda d: s(d, "reread-commit-oversize")["expect"].update(afterReread="otherState")),
+            (words + " oversize", lambda d: s(d, "reread-bind-oversize")["expect"].update(afterReread="otherState")),
+            (words + " otherState", lambda d: s(d, "reread-bind-other-state")["expect"].update(afterReread="oversize")),
+            (words + " otherState", lambda d: s(d, "reread-commit-other-state")["expect"].update(afterReread="oversize")),
+        ])
+        # The scenario for the Markdown of the session under another editor is one: the editor is not the caller.
+        other = s(self.document, "reread-commit-same-markdown-of-other")
+        self.assertNotEqual(other["caller"]["userId"], other["expect"]["result"]["actorUserId"])
+        self.assertEqual(other["session"]["markdown"], other["expect"]["outputColumns"]["ayonto_markdown"])
+        self.assertGreater(other["expect"]["result"]["version"], other["session"]["baseVersion"])
+        # The scenarios for an earlier draft remember a Markdown the session no longer holds, and that one is delivered.
+        for name in ("reread-commit-own-earlier-adopted", "reread-bind-own-earlier-adopted"):
+            earlier = s(self.document, name)
+            self.assertIn(earlier["expect"]["outputColumns"]["ayonto_markdown"], earlier["session"]["remembered"], name)
+            self.assertNotEqual(earlier["expect"]["outputColumns"]["ayonto_markdown"], earlier["session"]["markdown"], name)
+
+    def test_what_follows_a_reread(self):
+        s = self.scenario
+        goes = "the control goes on with "
+        again = "saveWithNextChange and shows the hint notSaved"
+        once = "sendOnceMore and shows the hint none"
+        self.assertAllReported([
+            # A second request follows a first one that failed, and none follows one that was rejected with a code.
+            ("after a first request that was rejected, " + goes + again, lambda d: s(d, "reread-commit-not-adopted-after-code")["expect"].update(
+                then="sendOnceMore", hint="none")),
+            ("after a first request that was rejected, " + goes + again, lambda d: s(d, "reread-commit-not-adopted")["session"].update(first="rejected")),
+            ("after a first request that failed, " + goes + once, lambda d: s(d, "reread-commit-not-adopted-after-code")["session"].update(first="failed")),
+            ("after a first request that failed, " + goes + once, lambda d: s(d, "reread-commit-not-adopted")["expect"].update(
+                then="saveWithNextChange", hint="notSaved")),
+            ("after a first request that was rejected, " + goes + again, lambda d: s(d, "reread-bind-not-bound-after-code")["expect"].update(
+                then="sendOnceMore", hint="none")),
+            ("after a first request that was rejected, " + goes + again, lambda d: s(d, "reread-bind-not-bound")["session"].update(first="rejected")),
+            ("after a first request that failed, " + goes + once, lambda d: s(d, "reread-bind-not-bound-after-code")["session"].update(first="failed")),
+            ("after a first request that failed, " + goes + once, lambda d: s(d, "reread-bind-not-bound")["expect"].update(hint="notSaved")),
+            # Every other line goes on as it says, however the first request ended.
+            (goes + "showReadVersion and shows the hint changedByOther", lambda d: s(d, "reread-commit-foreign-version")["expect"].update(hint="none")),
+            (goes + "showReadVersion and shows the hint changedByOther", lambda d: s(d, "reread-bind-foreign-version")["expect"].update(then="continue")),
+            (goes + "saveAgainOnReadVersion and shows the hint none", lambda d: s(d, "reread-commit-own-earlier-adopted")["expect"].update(then="continue")),
+            (goes + "saveAgainOnReadVersion and shows the hint none", lambda d: s(d, "reread-bind-own-earlier-adopted")["expect"].update(hint="notSaved")),
+            (goes + "continue and shows the hint none", lambda d: s(d, "reread-commit-same-markdown-of-other")["expect"].update(hint="changedByOther")),
+            (goes + "continue and shows the hint none", lambda d: s(d, "reread-commit-own-adopted")["expect"].update(then="saveAgainOnReadVersion")),
+            (goes + "asOversizeOnLoad and shows the hint asOnLoad", lambda d: s(d, "reread-commit-oversize")["expect"].update(
+                then="saveWithNextChange", hint="notSaved")),
+            (goes + "asOversizeOnLoad and shows the hint asOnLoad", lambda d: s(d, "reread-bind-oversize")["expect"].update(hint="none")),
+            (goes + again, lambda d: s(d, "reread-bind-other-state")["expect"].update(then="asOversizeOnLoad", hint="asOnLoad")),
+            (goes + again, lambda d: s(d, "reread-commit-no-own-draft")["expect"].update(then="sendOnceMore", hint="none")),
+            (goes + again, lambda d: s(d, "reread-bind-bound")["expect"].update(then="sendOnceMore", hint="none")),
+            # A reread without a result leaves the control at no line.
+            ("leaves the control at no line", lambda d: s(d, "reread-unanswered")["expect"].update(then="saveWithNextChange")),
+            ("leaves the control at no line", lambda d: s(d, "reread-plugin-inactive")["expect"].update(hint="notSaved")),
+            ("leaves the control at no line", lambda d: s(d, "reread-limit-requests")["expect"].update(then="sendOnceMore", hint="none")),
         ])
 
     def test_the_reaction_after_a_reread(self):
@@ -1089,7 +1377,94 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (words + " keepAndHint", lambda d: s(d, "reread-limit-requests")["expect"].update(reaction="plainTextUntilReload")),
             (words + " keepAndHint", lambda d: s(d, "reread-limit-requests")["expect"].update(reaction="later")),
             (words + " fieldOff", lambda d: s(d, "reread-column-switched-off")["expect"].update(reaction="keepAndHint")),
+            # A row nobody worked on means that the page is off, on a reread as on every other request.
+            (words + " pageOff", lambda d: s(d, "reread-plugin-inactive")["expect"].update(reaction="keepAndHint")),
+            (words + " pageOff", lambda d: s(d, "reread-unanswered").update(transport="pluginInactive")),
+            (words + " keepAndHint", lambda d: s(d, "reread-plugin-inactive").update(transport="unanswered")),
         ])
+
+    def test_a_request_that_is_disturbed_or_not_sent(self):
+        """Such a request never reaches the guard in the scenario, so the scenario has to be one the guard lets through."""
+        s = self.scenario
+        lets = "; a request that is disturbed or not sent is one the guard lets through, and only retryFails takes a fault"
+        range_ = "ayonto_sequence does not have the form or the range of section 3" + lets
+        open_rows = [row for row in s(self.document, "exception-limit-requests")["before"]["rows"] if row["kind"] == "request"]
+        self.assertAllReported([
+            # The form of the request, under each disturbance and where nothing is sent.
+            (range_, lambda d: s(d, "transport-unanswered-draft-save")["request"]["columns"].update(ayonto_sequence=0)),
+            (range_, lambda d: s(d, "transport-answer-lost")["request"]["columns"].update(ayonto_sequence=0)),
+            (range_, lambda d: s(d, "transport-plugin-inactive-draft-save")["request"]["columns"].update(ayonto_sequence=0)),
+            (range_, lambda d: s(d, "transport-retry-fails-draft-save")["request"]["columns"].update(ayonto_sequence=0)),
+            ("the required column ayonto_sequence is missing" + lets, lambda d: s(d, "transport-answer-lost")["request"]["columns"].pop("ayonto_sequence")),
+            ("the required column ayonto_recordid is missing" + lets, lambda d: s(d, "field-off-same-field-sends-nothing")["request"]["columns"].pop("ayonto_recordid")),
+            ("the required column ayonto_recordid is missing" + lets, lambda d: s(d, "page-off-after-plugin-inactive")["request"]["columns"].pop("ayonto_recordid")),
+            ("cleanup.run does not take the column ayonto_markdown" + lets, lambda d: s(d, "page-off-no-cleanup")["request"]["columns"].update(ayonto_markdown="x")),
+            ("draft.save needs exactly one of", lambda d: s(d, "transport-unanswered-draft-save")["request"]["columns"].update(
+                ayonto_draftid="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")),
+            # A column that is there to break the protocol.
+            ("ownerid breaks the protocol" + lets, lambda d: s(d, "transport-unanswered-draft-save")["request"]["columns"].update(ownerid=self.OTHER)),
+            ("ayonto_schemaversion breaks the protocol" + lets, lambda d: s(d, "transport-answer-lost")["request"]["columns"].update(ayonto_schemaversion=2)),
+            ("ayonto_kind breaks the protocol" + lets, lambda d: s(d, "transport-plugin-inactive")["request"]["columns"].update(ayonto_kind=141440003)),
+            ("ayonto_requestkind breaks the protocol" + lets, lambda d: s(d, "page-off-no-cleanup")["request"]["columns"].update(ayonto_requestkind=141440099)),
+            # A fault ends the creation with an exception. Only the retry that fails is made of one.
+            ("the fault serviceCallFails ends the creation with an exception" + lets, lambda d: s(d, "transport-unanswered-draft-save").update(fault="serviceCallFails")),
+            ("the fault keyIndexInactive ends the creation with an exception" + lets, lambda d: s(d, "transport-answer-lost").update(fault="keyIndexInactive")),
+            ("the fault rowChangedSinceRead ends the creation with an exception" + lets, lambda d: s(d, "transport-plugin-inactive").update(fault="rowChangedSinceRead")),
+            ("the fault serviceCallFails ends the creation with an exception" + lets, lambda d: s(d, "page-off-no-cleanup").update(fault="serviceCallFails")),
+            # An answer is lost only where a row was created.
+            ("transport-answer-lost: the creation of this request ends with LIMIT_REQUESTS, as an exception, and leaves no row whose answer could be lost",
+             lambda d: s(d, "transport-answer-lost")["before"]["rows"].extend(copy.deepcopy(open_rows))),
+        ])
+
+    def test_a_lost_answer_is_a_row_that_is_done_or_rejected(self):
+        s = self.scenario
+        lost = "a lost answer is found by reading, as a row that is done or rejected"
+        owner = expected_reaction(self.contract, "draft.save", "exception", "PROTOCOL_OWNER", "answerLost")
+        self.assertAllReported([
+            (lost, lambda d: s(d, "transport-answer-lost")["expect"].update(outcome="exception", code="PROTOCOL_OWNER", result=None, reaction=owner)),
+            (lost, lambda d: s(d, "transport-answer-lost")["expect"].update(outcome="exception", code="INTERNAL", result=None, reaction="retryOnce")),
+            (lost, lambda d: s(d, "transport-answer-lost")["expect"].update(outcome="failed", result=None, reaction="keepAndSendWithNextChange")),
+        ])
+
+    def lose_the_answer(self, document: dict, test) -> None:
+        """Turns the scenarios `test` picks into ones whose answer is lost: the Web API fake runs them, and there is no after."""
+        for scenario in document["scenarios"]:
+            if test(scenario):
+                scenario.update(transport="answerLost", runs=["webApi"])
+                scenario.pop("after", None)
+
+    def test_only_an_undisturbed_scenario_counts_for_a_code_a_class_a_step_and_a_result_case(self):
+        """With a disturbance the outcome is what the control has in its hand, not a way the request ends that the fake of the service runs."""
+        def problems_after(spoil):
+            document = copy.deepcopy(self.document)
+            spoil(document)
+            return scenario_problems(self.contract, document)
+
+        outdated = lambda s: s["expect"]["code"] == "DRAFT_OUTDATED" and "session" not in s  # noqa: E731
+        self.assertTrue([scenario for scenario in self.document["scenarios"] if outdated(scenario)])
+        # A lost answer to a rejection is a scenario of its own right, and it is one for the control alone.
+        self.assertEqual(
+            ["coverage: draft.save rejects with DRAFT_OUTDATED at 1 step(s) and needs a scenario for each"],
+            problems_after(lambda d: self.lose_the_answer(d, lambda s: s["id"] == "draft-save-outdated")))
+        self.assertIn("coverage: there is no scenario for class resendOnce, and leftOut does not name it",
+                      problems_after(lambda d: self.lose_the_answer(d, outdated)))
+        self.assertEqual(
+            ["coverage: draft.bind has no scenario for its result case 1"],
+            problems_after(lambda d: self.lose_the_answer(
+                d, lambda s: s["request"]["kind"] == "draft.bind" and s["expect"]["outcome"] == "done" and "session" not in s)))
+        self.assertIn("coverage: field.read has no scenario for its result case 3",
+                      problems_after(lambda d: self.lose_the_answer(d, lambda s: s["id"] == "field-read-stale-withheld")))
+        # An exception under a disturbance is no scenario at all, and it stands for no code and no page that is off.
+        def unanswered(code):
+            def spoil(document):
+                for scenario in document["scenarios"]:
+                    if scenario["expect"]["code"] == code and scenario["expect"]["outcome"] == "exception" and "session" not in scenario:
+                        scenario.update(transport="unanswered", runs=["webApi"])
+            return spoil
+        self.assertIn("coverage: there is no scenario for code LIMIT_REQUESTS, and leftOut does not name it", problems_after(unanswered("LIMIT_REQUESTS")))
+        self.assertIn("coverage: there is no scenario for override settings.read, and leftOut does not name it", problems_after(
+            lambda d: [scenario.update(transport="unanswered", runs=["webApi"]) for scenario in d["scenarios"]
+                       if scenario["request"]["kind"] == "settings.read" and scenario["expect"]["code"] is not None]))
 
     def test_what_follows_a_page_or_a_field_that_is_off(self):
         s = self.scenario
@@ -1178,6 +1553,39 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("retryFails needs a fault", lambda d: s(d, "transport-retry-fails-draft-save").update(fault="keyIndexInactive")),
             ("retryFails needs a fault", lambda d: s(d, "transport-retry-fails-draft-save").pop("fault")),
         ])
+
+    def test_a_spoilt_scenario_ends_with_a_sentence(self):
+        """Whatever is taken out of a scenario or put into it: the check says so and goes on with the next one. It never stops with a traceback."""
+        s = self.scenario
+        end = ": the scenario cannot be checked to its end: a value is missing or has a form the format does not lay down"
+        self.assertAllReported([
+            # The two a reviewer found: each has a sentence of its own.
+            ("transport-answer-lost: the required column ayonto_sequence is missing", lambda d: s(d, "transport-answer-lost")["request"]["columns"].pop("ayonto_sequence")),
+            ("draft-bind-not-committed: draft.bind answers a version: a number, 0 if it adopted nothing",
+             lambda d: s(d, "draft-bind-not-committed")["expect"]["result"].update(version=None)),
+            ("draft-bind-not-committed: draft.bind answers a version: a number, 0 if it adopted nothing",
+             lambda d: s(d, "draft-bind-not-committed")["expect"]["result"].update(version="1")),
+            # What no rule of its own names ends with the sentence for the rest.
+            ("settings-read-enabled" + end, lambda d: s(d, "settings-read-enabled")["before"]["rows"][0]["columns"].update(ayonto_data={})),
+            ("field-read-current" + end, lambda d: s(d, "field-read-current")["before"]["rows"][1]["columns"].update(ayonto_sourcefield=0)),
+            ("draft-save-replaces-draft" + end, lambda d: s(d, "draft-save-replaces-draft")["before"]["rows"][2]["columns"].update(ayonto_size="x")),
+            ("settings-read-enabled" + end, lambda d: s(d, "settings-read-enabled")["request"].update(kind=[])),
+        ])
+        # A file spoilt from end to end: every scenario with rows or a result is named, and the check comes back.
+        document = copy.deepcopy(self.document)
+        spoilt = []
+        for scenario in document["scenarios"]:
+            for held in scenario["before"]["rows"]:
+                held["columns"] = {}
+            if isinstance(scenario["expect"]["result"], dict) and scenario["expect"]["result"]:
+                scenario["expect"]["result"] = {field: None for field in scenario["expect"]["result"]}
+                spoilt.append(scenario["id"])
+            elif scenario["before"]["rows"]:
+                spoilt.append(scenario["id"])
+        problems = scenario_problems(self.contract, document)
+        self.assertGreater(len(spoilt), 100)
+        for name in spoilt:
+            self.assertTrue([problem for problem in problems if problem.startswith(name + ":") or problem.startswith(name + ",")], name)
 
     def test_a_request_that_lacks_a_required_column(self):
         self.assertReported(lambda d: self.scenario(d, "field-read-current")["request"]["columns"].pop("ayonto_recordid"), "the required column ayonto_recordid is missing")
@@ -1348,6 +1756,97 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             self.assertIsNone(expected_read(self.contract, self.scenario(self.document, name)), name)
         self.assertEqual(("stale", 5, self.OTHER), expected_read(self.contract, self.scenario(self.document, "field-read-stale")))
 
+    def with_a_fitting_draft(self, name: str, **changes) -> dict:
+        """The scenario `name` with a living draft that fits the text of its host record; `changes` say where the draft belongs."""
+        scenario = copy.deepcopy(self.scenario(self.document, name))
+        text = scenario["before"]["hostRecord"]["plainText"]
+        draft = copy.deepcopy(self.row(self.scenario(self.document, "field-read-catches-up"), "draft"))
+        held = draft["columns"]
+        held.update(ayonto_markdown=text, ayonto_plainhash=plain_hash(text))
+        held.update({column: value for column, value in changes.items() if column != "ayonto_draftid"})
+        if "ayonto_draftid" in changes:
+            del held["ayonto_recordid"]
+            held["ayonto_draftid"] = changes["ayonto_draftid"]
+            draft["key"] = "|".join(["dn", held["ayonto_actoruserid"], held["ayonto_recordtable"], held["ayonto_draftid"], held["ayonto_sourcefield"]])
+        else:
+            draft["key"] = "|".join(["d", held["ayonto_recordtable"], held["ayonto_recordid"], held["ayonto_sourcefield"], held["ayonto_actoruserid"]])
+        held["ayonto_size"] = draft_size(held)
+        scenario["before"]["rows"].append(draft)
+        return scenario
+
+    def test_only_a_draft_of_this_field_can_be_adopted_by_the_read(self):
+        """Section 6.9, steps 3 and 4: the drafts to this record and this column, and without a field state those of the creator under a draftId."""
+        stale = ("stale", 5, self.OTHER)
+        new, creator = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", self.OTHER
+        self.assertEqual(creator, self.scenario(self.document, "field-read-stale")["before"]["hostRecord"]["createdBy"])
+        # A draft to this record and this column: the read may adopt it.
+        self.assertIsNone(expected_read(self.contract, self.with_a_fitting_draft("field-read-stale")))
+        # A draft to another column, to another record or to another table is none of this field.
+        self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale", ayonto_sourcefield="name")))
+        self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale", ayonto_recordid=new)))
+        self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale", ayonto_recordtable="contact")))
+        # With a field state, a draft under a draftId is not looked at, the creator's neither.
+        self.assertEqual(stale, expected_read(self.contract, self.with_a_fitting_draft("field-read-stale", ayonto_draftid=new)))
+        # Without one, the creator's draft under a draftId for this column is; another user's and another column's are not.
+        none = ("none", 0, None)
+        self.assertEqual(none, expected_read(self.contract, self.scenario(self.document, "field-read-none")))
+        self.assertIsNone(expected_read(self.contract, self.with_a_fitting_draft("field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator)))
+        self.assertEqual(none, expected_read(self.contract, self.with_a_fitting_draft(
+            "field-read-none", ayonto_draftid=new, ayonto_actoruserid="33333333-3333-4333-8333-333333333333")))
+        self.assertEqual(none, expected_read(self.contract, self.with_a_fitting_draft(
+            "field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, ayonto_sourcefield="name")))
+        self.assertEqual(none, expected_read(self.contract, self.with_a_fitting_draft(
+            "field-read-none", ayonto_draftid=new, ayonto_actoruserid=creator, ayonto_recordtable="contact")))
+
+        # The same through the file: beside a draft of another column, a wrong answer of the read is still found.
+        def problems_with(version):
+            document = copy.deepcopy(self.document)
+            position = next(index for index, scenario in enumerate(document["scenarios"]) if scenario["id"] == "field-read-stale")
+            document["scenarios"][position] = self.with_a_fitting_draft("field-read-stale", ayonto_sourcefield="name")
+            document["scenarios"][position]["expect"]["result"].update(version=version)
+            return scenario_problems(self.contract, document)
+
+        # The draft itself is a row the file may hold; all it costs is the chain this read begins.
+        beside = problems_with(5)
+        self.assertEqual(["coverage: there is no chain from stale to current"], [problem[:49] for problem in beside])
+        wrong = [problem for problem in problems_with(4) if problem not in beside]
+        self.assertEqual(1, len(wrong))
+        self.assertIn("field-read-stale: by the state before, field.read answers stale with version 5", wrong[0])
+
+    def test_the_markdown_a_read_delivers(self):
+        s = self.scenario
+        self.assertAllReported([
+            ("a field.read that leaves the version as it is delivers the Markdown the field state holds",
+             lambda d: s(d, "reread-commit-foreign-version")["expect"]["outputColumns"].update(ayonto_markdown="**Hallo** Welt")),
+            ("a field.read that leaves the version as it is delivers the Markdown the field state holds",
+             lambda d: s(d, "field-read-stale")["expect"]["outputColumns"].update(ayonto_markdown="Hallo Welt")),
+        ])
+
+    def test_a_markdown_has_the_plain_text_its_hash_names(self):
+        """The check works out no Markdown. The file formats with three marks alone, and that much it can hold against the hash."""
+        s, row = self.scenario, self.row
+        words = "does not have the plain text its hash names"
+        self.assertEqual("Hallo Welt, alt und neu", plain_text_of("**Hallo** *Welt*, ~~alt~~ und `neu`"))
+        self.assertEqual("Hallo Welt", plain_text_of("~~**Hallo**~~ ***Welt***"))
+        self.assertAllReported([
+            # The data the check let through before: a Markdown with more text than the hash beside it names.
+            ("reread-commit-foreign-version: the Markdown of the row f|account|", lambda d: row(s(d, "reread-commit-foreign-version"), "fieldstate")["columns"].update(
+                ayonto_markdown="**Hallo** *Welt*, ~~alt~~ und `neu`")),
+            ("field-read-current: the Markdown of the row f|account|", lambda d: row(s(d, "field-read-current"), "fieldstate")["columns"].update(
+                ayonto_plainhash=plain_hash("Hallo Welt!"))),
+            ("field-read-catches-up: the Markdown of the row d|account|", lambda d: row(s(d, "field-read-catches-up"), "draft")["columns"].update(
+                ayonto_markdown="**Hallo** Welt")),
+            ("draft-save: the Markdown of the request " + words, lambda d: s(d, "draft-save")["request"]["columns"].update(ayonto_plainhash=plain_hash("Hallo"))),
+            ("draft-save, after: the Markdown of the row d|account|", lambda d: row(s(d, "draft-save"), "draft", "after")["columns"].update(
+                ayonto_plainhash=plain_hash("Hallo"))),
+            ("draft-commit, after: the Markdown of the row f|account|", lambda d: row(s(d, "draft-commit"), "fieldstate", "after")["columns"].update(
+                ayonto_markdown="**Hallo**")),
+        ])
+        # A planted row may hold anything: it is not what the plug-in wrote.
+        planted = [scenario for scenario in self.document["scenarios"]
+                   for held in scenario["before"]["rows"] if held["genuine"] is False and held["columns"].get("ayonto_markdown")]
+        self.assertTrue(planted)
+
     def test_what_a_request_leaves_in_other_rows(self):
         s, row = self.scenario, self.row
 
@@ -1408,6 +1907,62 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 {"kind": "usage", "key": "u|11111111-1111-4111-8111-111111111111|20261222", "genuine": True, "columns": {"ayonto_size": 1}})),
             ("a skipped call writes nothing", lambda d: row(s(d, "cleanup-run-skipped"), "maintenance", "after")["columns"].update(ayonto_savedon="2026-12-22T19:30:00Z")),
         ])
+
+    def test_what_the_clean_up_does_follows_from_the_state_before(self):
+        s, row = self.scenario, self.row
+        words = "by the state before and the time, cleanup.run deletes "
+        own = "11111111-1111-4111-8111-111111111111"
+
+        def keyed(scenario: dict, end: str) -> dict:
+            return next(held for held in scenario["before"]["rows"] if held["key"].endswith(end))
+
+        def state(document, name: str, where: str = "before") -> dict:
+            return row(s(document, name), "maintenance", where)["columns"]["ayonto_data"]
+
+        def without_the_last_request(document):
+            scenario = s(document, "cleanup-run-running")
+            last = scenario["before"]["rows"].pop()["key"]
+            scenario["after"] = [held for held in scenario["after"] if held["key"] != last]
+
+        self.assertAllReported([
+            # Which rows are dead. A draft and a request that have expired go, whether after names them or not; one that lives stays.
+            (words, lambda d: keyed(s(d, "cleanup-run-first-call"), "|description|" + own)["columns"].update(
+                ayonto_savedon="2026-12-21T19:10:00Z", ayonto_expireson="2026-12-22T19:10:00Z")),
+            (words, lambda d: keyed(s(d, "cleanup-run-first-call"), "000000000002")["columns"].update(ayonto_expireson="2026-12-22T19:30:00Z")),
+            (words, lambda d: keyed(s(d, "cleanup-run-first-call"), "000000000001")["columns"].update(ayonto_expireson="2026-12-22T19:30:01Z")),
+            # A request without an expiry is dead once it is older than a request lives.
+            (words, lambda d: keyed(s(d, "cleanup-run-request-without-expiry"), "000000000002")["columns"].update(createdon="2026-12-22T19:19:59Z")),
+            (words, lambda d: keyed(s(d, "cleanup-run-request-without-expiry"), "000000000001")["columns"].update(createdon="2026-12-22T19:20:00Z")),
+            # A version keeps its Markdown for seven days after it was found stale, and for good in a column that is supported.
+            (words, lambda d: row(s(d, "cleanup-run-first-call"), "fieldstate")["columns"].update(ayonto_stalesince="2026-12-15T19:30:00Z")),
+            (words, lambda d: s(d, "cleanup-run-protected-column")["before"].update(columnSupported=True)),
+            # A planted row goes, a genuine one beside it stays.
+            (words, lambda d: keyed(s(d, "cleanup-run-planted-rows"), "22222222-2222-4222-8222-222222222222|20261222").update(genuine=False)),
+            # How far a call gets: the share of each phase, the cursor it leaves, and what the run is at.
+            (words, lambda d: state(d, "cleanup-run-running", "after")["cursors"].update(request="r|00000000-0000-4000-8000-000000000049")),
+            (words, lambda d: state(d, "cleanup-run-running", "after").update(runOpen=False)),
+            (words, lambda d: state(d, "cleanup-run-running", "after").update(lastFinishedOn="2026-12-22T19:30:00Z")),
+            (words, lambda d: s(d, "cleanup-run-running")["expect"]["result"].update(state="finished")),
+            (words, lambda d: s(d, "cleanup-run-first-call")["expect"]["result"].update(state="running")),
+            (words, lambda d: state(d, "cleanup-run-first-call", "after").update(runStartedOn="2026-12-22T19:29:00Z")),
+            # A run that is open goes on behind its cursor and keeps the time it began.
+            (words, lambda d: state(d, "cleanup-run-continues")["cursors"].update(request="r|00000000-0000-4000-8000-000000000051")),
+            (words, lambda d: state(d, "cleanup-run-continues").update(runStartedOn="2026-12-22T19:28:00Z")),
+            (words, lambda d: state(d, "cleanup-run-continues", "after").update(lastFinishedOn=None)),
+            # A planted lock row says nothing about a run: the call begins one of its own.
+            (words, lambda d: row(s(d, "cleanup-run-continues"), "maintenance").update(genuine=False)),
+            # Whether a phase is through when its share is used up and nothing is left behind it, the contract does not say.
+            ("the phase request stops at its share with nothing left behind it", without_the_last_request),
+            ("the lock row holds the state of the run as", lambda d: state(d, "cleanup-run-continues").pop("cursors")),
+            ("the lock row holds the state of the run as", lambda d: state(d, "cleanup-run-continues").update(runOpen="yes")),
+        ])
+        # The scenarios show both ends of a share: one row more than a phase may delete in a call, and a run that ends.
+        running = s(self.document, "cleanup-run-running")
+        limit = {entry["name"]: entry["value"] for entry in self.contract["limits"]}
+        phases = [phase for phase in self.contract["cleanup"]["phases"] if phase["availableFrom"] == MILESTONE]
+        self.assertEqual(limit["cleanupRowsPerCall"] // len(phases) + 1, len([held for held in running["before"]["rows"] if held["kind"] == "request"]))
+        deleted, emptied, left, answer = expected_cleanup(self.contract, running)
+        self.assertEqual((limit["cleanupRowsPerCall"] // len(phases), [], "running", ["request"]), (len(deleted), emptied, answer, list(left["cursors"])))
 
     def test_a_rejection_writes_nothing_but_for_the_one_that_locks(self):
         s, row = self.scenario, self.row
@@ -1514,7 +2069,21 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             missing + "rereadOutcome draft.bind bound": reread("draft.bind", "bound"),
             missing + "rereadOutcome draft.bind notBound": reread("draft.bind", "notBound"),
             missing + "rereadOutcome draft.bind otherState": reread("draft.bind", "otherState"),
+            missing + "rereadOutcome draft.commit ownEarlierAdopted": reread("draft.commit", "ownEarlierAdopted"),
+            missing + "rereadOutcome draft.commit oversize": reread("draft.commit", "oversize"),
+            missing + "rereadOutcome draft.bind ownEarlierAdopted": reread("draft.bind", "ownEarlierAdopted"),
+            missing + "rereadOutcome draft.bind oversize": reread("draft.bind", "oversize"),
             missing + "rereadFailed": without(lambda s: "session" in s and s["expect"]["reaction"] == "keepAndHint"),
+            # A second request after a first one that failed, and none after one that was rejected: each has its scenario.
+            missing + "onceMore draft.commit notAdopted after failed": without(lambda s: s["id"] == "reread-commit-not-adopted"),
+            missing + "onceMore draft.commit notAdopted after rejected": without(lambda s: s["id"] == "reread-commit-not-adopted-after-code"),
+            missing + "onceMore draft.bind notBound after failed": without(lambda s: s["id"] == "reread-bind-not-bound"),
+            missing + "onceMore draft.bind notBound after rejected": without(lambda s: s["id"] == "reread-bind-not-bound-after-code"),
+            missing + "reread pluginInactive": without(lambda s: s["id"] == "reread-plugin-inactive"),
+            # What follows a page and a field that are off.
+            missing + "follows: nothing sent after pageOff": without(lambda s: "follows" in s and s["expect"]["reaction"] == "pageOff"),
+            missing + "follows: nothing sent after fieldOff in the same field": without(lambda s: s["id"] == "field-off-same-field-sends-nothing"),
+            missing + "follows: sent after fieldOff in another field": without(lambda s: s["id"] == "field-off-other-field-still-sends"),
         })
 
     CHAIN = ("field-read-stale", "stored-on-load-draft-save", "stored-on-load-draft-commit", "stored-on-load-read-current")
@@ -1569,16 +2138,18 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
     def test_the_file_asks_for_every_item_the_contract_names(self):
         """The list above is written out; this holds it against the contract, so that a new class or code cannot go unasked."""
         reactions = self.contract["client"]["reactions"]
+        lines = [line for name in ("draft.commit", "draft.bind") for line in reactions["afterReread"][name]]
         asked = (
             len(reactions["classes"]) + 1 + len(reactions["overrides"]) + len(reactions["afterFailed"]) + len(reactions["pageOff"])
-            + len(self.contract["errors"]["guard"]) + sum(len(reactions["afterReread"][name]) for name in ("draft.commit", "draft.bind")) + 1
+            + len(self.contract["errors"]["guard"]) + len(lines)
+            + len([line for line in lines if line["then"] == "sendOnceMore"]) * len(SESSION_FIRST) + 2 + len(FOLLOWS)
         )
         document = copy.deepcopy(self.document)
         document["scenarios"] = [self.scenario(document, "settings-read-enabled")]
         document["leftOut"] = []
         problems = [problem for problem in scenario_problems(self.contract, document) if "there is no scenario for " in problem]
         self.assertEqual(asked, len(problems))
-        self.assertEqual(9 + 3 + 7 + 3 + 12 + 10 + 1, asked)
+        self.assertEqual(9 + 3 + 7 + 3 + 12 + 14 + 4 + 2 + 3, asked)
 
     def test_a_contract_that_moved_on(self):
         """The file is held against the contract, so a changed contract shows in the file."""
@@ -1598,6 +2169,17 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         def swap(items, one, other):
             first, second = items.index(one), items.index(other)
             items[first], items[second] = items[second], items[first]
+
+        def lines(contract, request):
+            return reactions(contract)["afterReread"][request]
+
+        def line(contract, request, name):
+            return next(entry for entry in lines(contract, request) if entry["name"] == name)
+
+        def phase(contract, name):
+            return next(entry for entry in contract["cleanup"]["phases"] if entry["name"] == name)
+
+        cleans = "by the state before and the time, cleanup.run deletes "
 
         changes = [
             ("the control reacts with", lambda c: reactions(c)["classes"][2]["codes"].remove("LIMIT_DRAFTS")),
@@ -1620,9 +2202,34 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("there is no scenario for class soon", lambda c: reactions(c)["classes"].append({"name": "soon", "codes": []})),
             ("there is no scenario for override draft.bind", lambda c: reactions(c)["overrides"].append(
                 {"request": "draft.bind", "classes": ["plainText"], "reaction": "nothing"})),
-            ("there is no scenario for rereadOutcome draft.commit newLine", lambda c: reactions(c)["afterReread"]["draft.commit"].insert(
-                0, {"name": "newLine", "when": ["current", "versionIsBase", "actorIsCaller"], "markdown": "kept", "then": "continue", "hint": "none"})),
-            ("after this reread the control is at noOwnDraft", lambda c: reactions(c)["afterReread"]["draft.commit"].pop(2)),
+            ("there is no scenario for rereadOutcome draft.commit newLine", lambda c: lines(c, "draft.commit").insert(
+                0, {"name": "newLine", "when": ["current", "versionIsBase", "markdownIsRemembered"], "markdown": "kept", "then": "continue", "hint": "none"})),
+            ("after this reread the control is at noOwnDraft", lambda c: lines(c, "draft.commit").remove(line(c, "draft.commit", "notAdopted"))),
+            # Without the line for an earlier draft of the session, its adoption reads as a foreign version, and the formatting is lost.
+            ("reread-commit-own-earlier-adopted: after this reread the control is at foreignVersion",
+             lambda c: lines(c, "draft.commit").remove(line(c, "draft.commit", "ownEarlierAdopted"))),
+            ("reread-bind-own-earlier-adopted: after this reread the control is at foreignVersion",
+             lambda c: lines(c, "draft.bind").remove(line(c, "draft.bind", "ownEarlierAdopted"))),
+            # The first line that applies decides: behind the foreign version, the two lines for an own adoption never apply.
+            ("reread-commit-own-adopted: after this reread the control is at foreignVersion",
+             lambda c: swap(lines(c, "draft.commit"), line(c, "draft.commit", "ownAdopted"), line(c, "draft.commit", "foreignVersion"))),
+            ("reread-commit-oversize: after this reread the control is at otherState", lambda c: lines(c, "draft.commit").remove(line(c, "draft.commit", "oversize"))),
+            ("reread-bind-oversize: after this reread the control is at otherState", lambda c: lines(c, "draft.bind").remove(line(c, "draft.bind", "oversize"))),
+            # A second request after a rejection, too: the scenarios after a code say otherwise.
+            ("reread-commit-not-adopted-after-code: at notAdopted, after a first request that was rejected, the control goes on with sendOnceMore",
+             lambda c: reactions(c)["afterReread"]["onceMore"].update(onlyAfter="rejected")),
+            ("reread-commit-not-adopted: at notAdopted, after a first request that failed, the control goes on with saveWithNextChange",
+             lambda c: reactions(c)["afterReread"]["onceMore"].update(onlyAfter="rejected")),
+            ("reread-bind-not-bound-after-code: at notBound, after a first request that was rejected, the control goes on with keepAndHint and shows the hint notSaved",
+             lambda c: reactions(c)["afterReread"]["onceMore"]["afterRejection"].update(then="keepAndHint")),
+            ("reread-commit-not-adopted-after-code: at notAdopted, after a first request that was rejected, the control goes on with saveWithNextChange and shows the hint none",
+             lambda c: reactions(c)["afterReread"]["onceMore"]["afterRejection"].update(hint="none")),
+            ("reread-commit-foreign-version: at foreignVersion, after a first request that was rejected, the control goes on with showReadVersion and shows the hint none",
+             lambda c: line(c, "draft.commit", "foreignVersion").update(hint="none")),
+            ("reread-commit-own-earlier-adopted: at ownEarlierAdopted, after a first request that was rejected, the control goes on with continue",
+             lambda c: line(c, "draft.commit", "ownEarlierAdopted").update(then="continue")),
+            # A row nobody worked on, read after draft.commit: the page is off, as the contract says in so many words.
+            ("reread-plugin-inactive: after failed the control reacts with keepAndHint", lambda c: reactions(c)["afterReread"].update(pluginInactive="keepAndHint")),
             ("reread-limit-requests: after LIMIT_REQUESTS the control reacts with later", lambda c: reactions(c)["afterReread"]["classesThatApply"].append("later")),
             ("reread-unanswered: after failed the control reacts with plainTextUntilReload", lambda c: reactions(c)["afterReread"].update(
                 rereadFailed="plainTextUntilReload")),
@@ -1641,6 +2248,21 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("is the rejection that has written", lambda c: c["requestRow"]["rejectionWrites"]["exceptions"]["LIMIT_DAILY_BYTES"]["columns"].append("ayonto_expireson")),
             ("cleanup.run is skipped exactly if", lambda c: limit(c, "cleanupIntervalMinutes").update(value=20)),
             ("cleanup.run is skipped exactly if", lambda c: limit(c, "cleanupCallGapSeconds").update(value=3)),
+            # What the clean-up deletes and empties is worked out from the contract: the limits, the phases and what makes a row dead.
+            ("cleanup-run-running: " + cleans, lambda c: limit(c, "cleanupRowsPerCall").update(value=100)),
+            ("cleanup-run-running: " + cleans, lambda c: limit(c, "cleanupScanRowsPerCall").update(value=100)),
+            ("cleanup-run-request-without-expiry: " + cleans, lambda c: limit(c, "requestTtlMinutes").update(value=12)),
+            ("cleanup-run-first-call: " + cleans, lambda c: limit(c, "staleVersionDays").update(value=9)),
+            ("cleanup-run-planted-rows: " + cleans, lambda c: phase(c, "draft")["when"].remove("planted")),
+            ("cleanup-run-request-without-expiry: " + cleans, lambda c: phase(c, "request")["when"].remove("noExpiryAndOld")),
+            ("cleanup-run-protected-column: " + cleans, lambda c: phase(c, "stale")["when"].remove("columnNotSupported")),
+            ("cleanup-run-first-call: " + cleans, lambda c: phase(c, "stale").update(action="delete")),
+            ("cleanup-run-first-call: " + cleans, lambda c: phase(c, "usage").update(availableFrom="M2")),
+            # A part of settings.read from a source this check does not know is not taken for the settings.
+            ("settings-read-enabled: settings.read takes its part cleanup from somewhere, a source this check does not know",
+             lambda c: kind(c, "settings.read")["resultParts"].update(cleanup="somewhere")),
+            ("settings-read-admin: settings.read takes its part settings from everything, a source this check does not know",
+             lambda c: kind(c, "settings.read")["resultParts"].update(settings="everything")),
             ("which the choice does not have", lambda c: c["choices"]["ayonto_requeststatus"].pop(1)),
         ]
         for words, change in changes:

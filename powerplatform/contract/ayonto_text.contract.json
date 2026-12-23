@@ -1151,9 +1151,18 @@
         ]
       },
       "atMost": "oneAttemptPerFormLoadAndField",
-      "commitFollows": "saveDone",
+      "commitFollows": {
+        "after": "draft.save",
+        "resultField": "matchesStored",
+        "is": true
+      },
+      "attempt": {
+        "eachRequest": 1,
+        "repeatedBy": "retryAfter"
+      },
       "notApplied": [
-        "resendOnce"
+        "resendOnce",
+        "onceMore"
       ],
       "instead": "givesUpThisState",
       "stillApplied": [
@@ -1161,6 +1170,22 @@
         "rereadOnce",
         "afterReread"
       ],
+      "withoutUserChange": {
+        "until": "firstUserChange",
+        "hintsOfUnsavedFormatting": "none",
+        "silences": [
+          "afterReread",
+          "rereadFailed",
+          "later",
+          "noDraft",
+          "keepAndSendWithNextChange",
+          "keepAndHint"
+        ],
+        "effectOfReactions": "asAlways",
+        "statesOfField": "shownAsAlways",
+        "readCounts": "asOnLoad",
+        "storesAgain": false
+      },
       "otherwise": "versionStaysStale",
       "staleLimit": "staleVersionDays"
     },
@@ -1169,7 +1194,11 @@
       "effectAfterFailed": "unknown",
       "markdownOfSession": {
         "rule": "kept",
-        "replacedOnlyBy": "foreignVersion"
+        "replacedOnlyBy": "foreignVersion",
+        "asPlainTextBy": [
+          "oversize",
+          "MARKDOWN_TOO_LONG"
+        ]
       },
       "kinds": [
         "settings.read",
@@ -1322,17 +1351,28 @@
       "laterAfter": "retryLaterSeconds",
       "default": "keepAndHint",
       "afterReread": {
+        "decides": "firstLineThatApplies",
         "draft.commit": [
           {
             "name": "ownAdopted",
             "when": [
               "current",
               "versionAboveBase",
-              "actorIsCaller",
               "markdownIsTheSessions"
             ],
             "markdown": "kept",
             "then": "continue",
+            "hint": "none"
+          },
+          {
+            "name": "ownEarlierAdopted",
+            "when": [
+              "current",
+              "versionAboveBase",
+              "markdownIsRemembered"
+            ],
+            "markdown": "kept",
+            "then": "saveAgainOnReadVersion",
             "hint": "none"
           },
           {
@@ -1367,6 +1407,15 @@
             "hint": "notSaved"
           },
           {
+            "name": "oversize",
+            "when": [
+              "oversize"
+            ],
+            "markdown": "plainText",
+            "then": "asOversizeOnLoad",
+            "hint": "asOnLoad"
+          },
+          {
             "name": "otherState",
             "when": [],
             "markdown": "kept",
@@ -1380,11 +1429,21 @@
             "when": [
               "current",
               "versionAboveBase",
-              "actorIsCaller",
               "markdownIsTheSessions"
             ],
             "markdown": "kept",
             "then": "continue",
+            "hint": "none"
+          },
+          {
+            "name": "ownEarlierAdopted",
+            "when": [
+              "current",
+              "versionAboveBase",
+              "markdownIsRemembered"
+            ],
+            "markdown": "kept",
+            "then": "saveAgainOnReadVersion",
             "hint": "none"
           },
           {
@@ -1416,6 +1475,15 @@
             "hint": "none"
           },
           {
+            "name": "oversize",
+            "when": [
+              "oversize"
+            ],
+            "markdown": "plainText",
+            "then": "asOversizeOnLoad",
+            "hint": "asOnLoad"
+          },
+          {
             "name": "otherState",
             "when": [],
             "markdown": "kept",
@@ -1423,12 +1491,46 @@
             "hint": "notSaved"
           }
         ],
+        "sessionMarkdown": "ofDraftN",
+        "remembered": {
+          "what": "markdownOfEachDraft",
+          "whose": "commitOrBindFailed",
+          "until": [
+            "readShowsVersionAboveBase",
+            "formReload"
+          ]
+        },
+        "userText": {
+          "rule": "neverLost",
+          "ifPlainTextDiffers": "carriedOntoReadVersion",
+          "with": "textComparisonOfLoad",
+          "ifPlainTextUnknown": {
+            "markdown": "kept",
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          }
+        },
+        "base": {
+          "ifNamed": "versionOfResult",
+          "otherwise": "unchanged"
+        },
+        "sequence": "goesOn",
         "onceMore": {
           "times": 1,
+          "onlyAfter": "failed",
+          "afterRejection": {
+            "then": "saveWithNextChange",
+            "hint": "notSaved"
+          },
           "thenReread": false,
           "ifItFails": "keepAndHint"
         },
+        "afterDraftSave": {
+          "lines": "draft.commit",
+          "onceMore": false
+        },
         "rereadFailed": "keepAndHint",
+        "pluginInactive": "pageOff",
         "classesThatApply": [
           "fieldOff",
           "pageOff",
@@ -1602,7 +1704,9 @@
         "reaction"
       ],
       "expectWithSession": [
-        "afterReread"
+        "afterReread",
+        "then",
+        "hint"
       ],
       "outcomes": [
         "done",
@@ -1625,9 +1729,15 @@
       },
       "session": [
         "after",
+        "first",
         "baseVersion",
         "sequence",
-        "markdown"
+        "markdown",
+        "remembered"
+      ],
+      "sessionFirst": [
+        "failed",
+        "rejected"
       ],
       "system": "SYSTEM",
       "covers": [
@@ -1643,7 +1753,12 @@
         "everyPageOffCase",
         "everyCodeOfCreate",
         "everyRereadOutcome",
-        "staleToCurrentChain"
+        "onceMoreAfterEachFirstOutcome",
+        "rereadWithPluginInactive",
+        "staleToCurrentChain",
+        "nothingSentAfterPageOff",
+        "nothingSentAfterFieldOff",
+        "otherFieldStillSends"
       ]
     }
   },

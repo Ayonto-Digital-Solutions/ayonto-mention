@@ -254,7 +254,8 @@ PAGE_OFF = ["pluginInactive", "KEY_INDEX_INACTIVE", "PROTOCOL_VERSION"]
 CONTROL_KINDS = ["settings.read", "field.read", "draft.save", "draft.commit", "draft.bind", "cleanup.run"]
 NOT_SENT_IN_M1 = ["settings.save"]
 REACTION_LASTS = {"pageOff": "untilPageReload", "fieldOff": "untilFormReload", "noDraft": "untilFormReload"}
-MARKDOWN_OF_SESSION = {"rule": "kept", "replacedOnlyBy": "foreignVersion"}
+#: The Markdown of a session stays. One line after a reread replaces it, and a text that is too long gives way to plain text.
+MARKDOWN_OF_SESSION = {"rule": "kept", "replacedOnlyBy": "foreignVersion", "asPlainTextBy": ["oversize", "MARKDOWN_TOO_LONG"]}
 AFTER_FAILED = {
     "settings.read": "fieldOff",
     "field.read": "plainTextUntilReload",
@@ -279,29 +280,58 @@ REACTION_CLASSES = {
 #: control does then, and the hint. The first line that applies decides.
 #: Without these lines a commit of a mere formatting change that failed without
 #: effect lost the formatting of the session: the reread found the old version.
+#: `ownAdopted` asks for the Markdown, not for the editor: another session that stored the same Markdown has done what
+#: this one wanted. `ownEarlierAdopted` is an earlier draft of the session whose answer was lost; without it the
+#: session's own adoption read as a foreign version and cost the formatting made since.
 AFTER_REREAD = {
     "draft.commit": [
-        ("ownAdopted", ["current", "versionAboveBase", "actorIsCaller", "markdownIsTheSessions"], "kept", "continue", "none"),
+        ("ownAdopted", ["current", "versionAboveBase", "markdownIsTheSessions"], "kept", "continue", "none"),
+        ("ownEarlierAdopted", ["current", "versionAboveBase", "markdownIsRemembered"], "kept", "saveAgainOnReadVersion", "none"),
         ("foreignVersion", ["current", "versionAboveBase"], "replaced", "showReadVersion", "changedByOther"),
         ("notAdopted", ["current", "versionIsBase", "draftSequenceIsOwn"], "kept", "sendOnceMore", "none"),
         ("noOwnDraft", ["current", "versionIsBase"], "kept", "saveWithNextChange", "notSaved"),
+        ("oversize", ["oversize"], "plainText", "asOversizeOnLoad", "asOnLoad"),
         ("otherState", [], "kept", "saveWithNextChange", "notSaved"),
     ],
     "draft.bind": [
-        ("ownAdopted", ["current", "versionAboveBase", "actorIsCaller", "markdownIsTheSessions"], "kept", "continue", "none"),
+        ("ownAdopted", ["current", "versionAboveBase", "markdownIsTheSessions"], "kept", "continue", "none"),
+        ("ownEarlierAdopted", ["current", "versionAboveBase", "markdownIsRemembered"], "kept", "saveAgainOnReadVersion", "none"),
         ("foreignVersion", ["current", "versionAboveBase"], "replaced", "showReadVersion", "changedByOther"),
         ("bound", ["draftSequenceIsOwn"], "kept", "saveWithNextChange", "notSaved"),
         ("notBound", ["draftSequenceIsOther"], "kept", "sendOnceMore", "none"),
+        ("oversize", ["oversize"], "plainText", "asOversizeOnLoad", "asOnLoad"),
         ("otherState", [], "kept", "saveWithNextChange", "notSaved"),
     ],
 }
+#: What holds for both tables. The second request follows a first one that failed, and none follows a rejection:
+#: a rejection is an answer, and the same request would be rejected again.
 REREAD_RULES = {
-    "onceMore": {"times": 1, "thenReread": False, "ifItFails": "keepAndHint"},
+    "decides": "firstLineThatApplies",
+    "remembered": {"what": "markdownOfEachDraft", "whose": "commitOrBindFailed", "until": ["readShowsVersionAboveBase", "formReload"]},
+    "sessionMarkdown": "ofDraftN",
+    "userText": {
+        "rule": "neverLost",
+        "ifPlainTextDiffers": "carriedOntoReadVersion",
+        "with": "textComparisonOfLoad",
+        "ifPlainTextUnknown": {"markdown": "kept", "then": "saveWithNextChange", "hint": "notSaved"},
+    },
+    "base": {"ifNamed": "versionOfResult", "otherwise": "unchanged"},
+    "sequence": "goesOn",
+    # draft.save rejects with no code that asks for a reread; if one ever did, this is what would hold.
+    "afterDraftSave": {"lines": "draft.commit", "onceMore": False},
+    "onceMore": {
+        "times": 1,
+        "onlyAfter": "failed",
+        "afterRejection": {"then": "saveWithNextChange", "hint": "notSaved"},
+        "thenReread": False,
+        "ifItFails": "keepAndHint",
+    },
     "rereadFailed": "keepAndHint",
+    "pluginInactive": "pageOff",
     "classesThatApply": ["fieldOff", "pageOff", "retryOnce"],
     "automaticMerge": "notInM1",
 }
-REREAD_MARKDOWN_WORDS = {"kept": "behalten", "replaced": "ersetzt"}
+REREAD_MARKDOWN_WORDS = {"kept": "behalten", "replaced": "ersetzt", "plainText": "Klartext"}
 #: When the control stores what it carried over while loading, without the user having changed anything.
 STORE_ON_LOAD = {
     "requests": ["draft.save", "draft.commit"],
@@ -316,11 +346,25 @@ STORE_ON_LOAD = {
     "ownDraft": {"field": "draftSequence", "is": 0},
     "coreOutcomes": {"stored": ["carried", "partly"], "neverWithoutUserChange": ["replaced", "unchanged"]},
     "atMost": "oneAttemptPerFormLoadAndField",
-    "commitFollows": "saveDone",
+    # A draft.save that is done says nothing yet: the text may have moved on meanwhile, and then there is nothing to adopt.
+    "commitFollows": {"after": "draft.save", "resultField": "matchesStored", "is": True},
+    "attempt": {"eachRequest": 1, "repeatedBy": "retryAfter"},
     # No pushing with a higher sequence number after DRAFT_OUTDATED: what is stored then is the newer draft of another session.
-    "notApplied": ["resendOnce"],
+    # And no second request after the reread: a commit without effect leaves the version stale, not current.
+    "notApplied": ["resendOnce", "onceMore"],
     "instead": "givesUpThisState",
     "stillApplied": ["retryAfter", "rereadOnce", "afterReread"],
+    # Who has changed nothing is not told that something of theirs was not stored or not adopted. The effect of a reaction
+    # and the states of the field stay as they are.
+    "withoutUserChange": {
+        "until": "firstUserChange",
+        "hintsOfUnsavedFormatting": "none",
+        "silences": ["afterReread", "rereadFailed", "later", "noDraft", "keepAndSendWithNextChange", "keepAndHint"],
+        "effectOfReactions": "asAlways",
+        "statesOfField": "shownAsAlways",
+        "readCounts": "asOnLoad",
+        "storesAgain": False,
+    },
     "otherwise": "versionStaysStale",
     "staleLimit": "staleVersionDays",
 }
@@ -420,7 +464,7 @@ SCENARIO_FORMAT = {
     "hostRecord": ["plainText", "createdBy", "createdOn", "modifiedBy", "modifiedOn"],
     "row": ["kind", "key", "genuine", "columns"],
     "expect": ["outcome", "code", "result", "outputColumns", "reaction"],
-    "expectWithSession": ["afterReread"],
+    "expectWithSession": ["afterReread", "then", "hint"],
     "outcomes": ["done", "rejected", "exception", "failed", "notSent"],
     "transports": ["answerLost", "unanswered", "pluginInactive", "retryFails"],
     "faults": {
@@ -429,7 +473,8 @@ SCENARIO_FORMAT = {
         "serviceCallFails": "INTERNAL",
         "rowChangedSinceRead": "CONCURRENT_UPDATE",
     },
-    "session": ["after", "baseVersion", "sequence", "markdown"],
+    "session": ["after", "first", "baseVersion", "sequence", "markdown", "remembered"],
+    "sessionFirst": ["failed", "rejected"],
     "system": "SYSTEM",
     "covers": [
         "everyResultCaseOfM1",
@@ -444,7 +489,12 @@ SCENARIO_FORMAT = {
         "everyPageOffCase",
         "everyCodeOfCreate",
         "everyRereadOutcome",
+        "onceMoreAfterEachFirstOutcome",
+        "rereadWithPluginInactive",
         "staleToCurrentChain",
+        "nothingSentAfterPageOff",
+        "nothingSentAfterFieldOff",
+        "otherFieldStillSends",
     ],
 }
 
@@ -1150,11 +1200,49 @@ def internal_problems(contract: dict) -> list[str]:
                 say(f"reactions: after the reread that follows {name}, {line.get('name')} can never apply: an earlier line takes it first")
             if (line.get("markdown") == "replaced") != (line.get("name") == MARKDOWN_OF_SESSION["replacedOnlyBy"]):
                 say(f"reactions: the Markdown of the session is replaced by {MARKDOWN_OF_SESSION['replacedOnlyBy']} alone ({name})")
+            if (line.get("markdown") == "plainText") != ("oversize" in (line.get("when") or [])):
+                say(f"reactions: after a reread the Markdown gives way to plain text exactly where the text is too long ({name}, {line.get('name')})")
     if not same({key: after_reread.get(key) for key in REREAD_RULES}, REREAD_RULES):
         say(f"reactions: the reread and the request that is sent once more follow {REREAD_RULES}")
+    if sorted(key for key in after_reread if key not in reread_lines) != sorted(REREAD_RULES):
+        say(f"reactions: besides its lines, afterReread has the rules {sorted(REREAD_RULES)} and no other")
     for word in after_reread.get("classesThatApply") or []:
         if word not in classes:
             say(f"reactions: {word}, which still applies after a reread, is no class")
+    # What gives way to plain text: the lines for a text that is too long, and the codes of the class that says so.
+    plain_lines = {line.get("name") for lines in reread_lines.values() for line in lines if line.get("markdown") == "plainText"}
+    by_plain_text = (reactions.get("markdownOfSession") or {}).get("asPlainTextBy") or []
+    if sorted(by_plain_text) != sorted(plain_lines | set(classes.get("plainText", []))):
+        say("reactions: the Markdown of the session gives way to plain text by the lines after a reread that say so and by the codes of the class plainText, "
+            "and markdownOfSession names them all")
+    # A second request follows a first one that failed. After a rejection the control does what the line for the rest does.
+    once_more = after_reread.get("onceMore") if isinstance(after_reread.get("onceMore"), dict) else {}
+    first_ends = ((contract.get("fakes") or {}).get("scenarioFormat") or {}).get("sessionFirst") or []
+    if once_more.get("onlyAfter") not in first_ends or len(first_ends) != 2:
+        say("reactions: the second request follows one of the two ways the first can end that a scenario names (fakes.scenarioFormat.sessionFirst)")
+    for name, lines in reread_lines.items():
+        rest = lines[-1] if lines else {}
+        if once_more.get("afterRejection") != {"then": rest.get("then"), "hint": rest.get("hint")}:
+            say(f"reactions: after a rejection no second request follows, and the control goes on as in the line for the rest ({name})")
+        if len([line for line in lines if line.get("then") == "sendOnceMore"]) != 1:
+            say(f"reactions: after the reread that follows {name} exactly one line sends the request once more")
+    # Where the plain text of the session cannot be told, the control does what the line for the rest does.
+    unknown_text = (after_reread.get("userText") or {}).get("ifPlainTextUnknown")
+    for name, lines in reread_lines.items():
+        rest = lines[-1] if lines else {}
+        if unknown_text != {key: rest.get(key) for key in ("markdown", "then", "hint")}:
+            say(f"reactions: without a plain text of the session nothing is replaced, and the control goes on as in the line for the rest ({name})")
+    after_save = after_reread.get("afterDraftSave") if isinstance(after_reread.get("afterDraftSave"), dict) else {}
+    if after_save.get("lines") not in reread_lines:
+        say("reactions: what would hold after a reread that follows draft.save is one of the tables of afterReread")
+    save_rejections = next((request["rejections"] for request in contract["requestKinds"] if request["name"] == "draft.save"), [])
+    if set(save_rejections) & set(classes.get("rereadOnce", [])):
+        say("reactions: draft.save rejects with no code of the class rereadOnce, as the document says")
+    # A row nobody worked on means the same after a reread as anywhere else.
+    if (after_reread.get("pluginInactive") == "pageOff") != ("pluginInactive" in (reactions.get("pageOff") or [])) or (
+        after_reread.get("pluginInactive") not in (after_reread.get("classesThatApply") or [])
+    ):
+        say("reactions: a plug-in that is not active turns the page off after a reread as after any request, and pageOff is a class that applies there")
 
     # What the control stores on load, unasked.
     store = client.get("storeOnLoad")
@@ -1183,14 +1271,31 @@ def internal_problems(contract: dict) -> list[str]:
         if store["hashes"][0] not in read_stale:
             say("client: the first of the hashes that agree is a field of what field.read answers for a stale version with its Markdown")
         # A class that is switched off here has to be one both requests can end in; otherwise the exception says nothing.
+        # The other word is the rule of the second request, which hangs on no code.
         for word in store["notApplied"]:
+            if word == "onceMore" and word in after_reread:
+                continue
             if not classes.get(word) or [
                 name for name in store["requests"] if not set(classes[word]) <= set(request_named.get(name, {}).get("rejections") or [])
             ]:
                 say(f"client: {word}, which does not apply when storing on load, is a class whose codes both requests can end with")
+        if store["attempt"]["repeatedBy"] not in client:
+            say("client: what repeats a request of the attempt on load is a rule of the client")
+        # What falls silent without a change of the user has to be something that shows a hint after one of the two requests.
+        said = {"afterReread", "rereadFailed", reactions.get("default")} | {after_failed.get(name) for name in store["requests"]} | set(classes)
+        for word in store["withoutUserChange"]["silences"]:
+            if word not in said:
+                say(f"client: {word}, whose hint is silent without a change of the user, is no reaction to one of the two requests")
+        for word in ("fieldOff", "pageOff"):
+            if word in store["withoutUserChange"]["silences"]:
+                say(f"client: {word} is a state of the field, and the control shows it without a change of the user too")
         for word in store["stillApplied"]:
             if word not in classes and word not in client and word not in reactions:
                 say(f"client: {word}, which still applies when storing on load, is a class, a rule of the client or a rule of the reactions")
+        # The adoption follows the first of the two requests, and only if that one says the stored text is still the one it saw.
+        follows = store["commitFollows"]
+        if follows["after"] != store["requests"][0] or follows["resultField"] not in (request_named.get(follows["after"], {}).get("result") or []):
+            say("client: the adoption on load follows the first of the two requests, by a field of what that request answers")
 
     # When the control starts cleaning up, and from when a clean-up is overdue.
     if not same(client.get("cleanupSequence"), CLEANUP_SEQUENCE):
@@ -1814,7 +1919,7 @@ def document_problems(contract: dict, text: str) -> list[str]:
                     [str(number), line.get("name"), REREAD_MARKDOWN_WORDS.get(line.get("markdown"))]
                     for number, line in enumerate(lines, 1)
                 ],
-                lambda row: [row[0], first_code(row[1]), "ersetzt" if "ersetzt" in row[4] else row[4]],
+                lambda row: [row[0], first_code(row[1]), next((word for word in ("ersetzt", "Klartext") if word in row[4]), row[4])],
             )
     compare(
         "adoption rule",
@@ -3344,7 +3449,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
         def swap_commit_lines(contract: dict) -> None:
             lines = reread(contract)["draft.commit"]
-            lines[2], lines[3] = lines[3], lines[2]
+            lines[3], lines[4] = lines[4], lines[3]
 
         slips = {
             "and the Markdown of the session stays": lambda c: reactions(c)["markdownOfSession"].pop("replacedOnlyBy"),
@@ -3426,6 +3531,75 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 slip(broken)
                 self.assertReported(internal_problems(broken), words)
 
+    def test_every_slip_in_what_follows_a_reread(self) -> None:
+        """Part K: whose version it is, what the user typed since, when a request is sent once more."""
+        rules = "the reread and the request that is sent once more follow"
+
+        def reactions(contract: dict) -> dict:
+            return contract["client"]["reactions"]
+
+        def reread(contract: dict) -> dict:
+            return reactions(contract)["afterReread"]
+
+        def line(contract: dict, name: str, request: str = "draft.commit") -> dict:
+            return next(entry for entry in reread(contract)[request] if entry["name"] == name)
+
+        def request(contract: dict, name: str) -> dict:
+            return next(entry for entry in contract["requestKinds"] if entry["name"] == name)
+
+        for words, slip in (
+            # The session's own Markdown counts as adopted, whoever wrote the version, and so does an earlier one of its own.
+            ("after the reread that follows draft.commit the lines are", lambda c: line(c, "ownAdopted")["when"].append("actorIsCaller")),
+            ("after the reread that follows draft.commit the lines are", lambda c: reread(c)["draft.commit"].pop(1)),
+            ("after the reread that follows draft.bind the lines are", lambda c: reread(c)["draft.bind"].pop(1)),
+            ("after the reread that follows draft.commit the lines are", lambda c: line(c, "ownEarlierAdopted").update(then="continue")),
+            ("after the reread that follows draft.commit the lines are", lambda c: line(c, "ownAdopted").update(hint="changedByOther")),
+            (rules, lambda c: reread(c).pop("remembered")),
+            (rules, lambda c: reread(c)["remembered"].update(whose="everyDraft")),
+            (rules, lambda c: reread(c)["remembered"]["until"].remove("formReload")),
+            (rules, lambda c: reread(c).update(sessionMarkdown="asTypedLast")),
+            # The first line that applies decides.
+            (rules, lambda c: reread(c).update(decides="anyLineThatApplies")),
+            # What the user typed is never lost, and nothing is replaced where nobody can tell what it was.
+            (rules, lambda c: reread(c).pop("userText")),
+            (rules, lambda c: reread(c)["userText"].update(ifPlainTextDiffers="dropped")),
+            (rules, lambda c: reread(c)["userText"].pop("ifPlainTextUnknown")),
+            ("without a plain text of the session nothing is replaced", lambda c: reread(c)["userText"]["ifPlainTextUnknown"].update(markdown="replaced")),
+            ("without a plain text of the session nothing is replaced", lambda c: reread(c)["userText"]["ifPlainTextUnknown"].update(hint="changedByOther")),
+            # The version that was read is the base; where none is named, the base stays, and the numbers go on.
+            (rules, lambda c: reread(c)["base"].update(ifNamed="unchanged")),
+            (rules, lambda c: reread(c)["base"].update(otherwise="none")),
+            (rules, lambda c: reread(c).update(sequence="startsAtOne")),
+            # A text that has become too long is a line of its own.
+            ("after the reread that follows draft.commit the lines are", lambda c: reread(c)["draft.commit"].remove(line(c, "oversize"))),
+            ("gives way to plain text exactly where the text is too long (draft.commit, oversize)", lambda c: line(c, "oversize").update(markdown="kept")),
+            ("gives way to plain text exactly where the text is too long (draft.bind, bound)", lambda c: line(c, "bound", "draft.bind").update(markdown="plainText")),
+            ("and markdownOfSession names them all", lambda c: reactions(c)["markdownOfSession"]["asPlainTextBy"].remove("MARKDOWN_TOO_LONG")),
+            ("and markdownOfSession names them all", lambda c: reactions(c)["markdownOfSession"]["asPlainTextBy"].remove("oversize")),
+            # A second request only after a first one that failed, once, and never after a rejection.
+            (rules, lambda c: reread(c)["onceMore"].update(onlyAfter="rejected")),
+            (rules, lambda c: reread(c)["onceMore"].update(times=2)),
+            ("the second request follows one of the two ways the first can end", lambda c: reread(c)["onceMore"].update(onlyAfter="notSent")),
+            ("the second request follows one of the two ways the first can end", lambda c: c["fakes"]["scenarioFormat"]["sessionFirst"].remove("rejected")),
+            ("after a rejection no second request follows", lambda c: reread(c)["onceMore"]["afterRejection"].update(then="sendOnceMore")),
+            ("after a rejection no second request follows", lambda c: reread(c)["onceMore"]["afterRejection"].update(hint="none")),
+            ("follows draft.commit exactly one line sends the request once more", lambda c: line(c, "noOwnDraft").update(then="sendOnceMore")),
+            ("follows draft.bind exactly one line sends the request once more", lambda c: line(c, "notBound", "draft.bind").update(then="saveWithNextChange")),
+            # What would hold after draft.save, whose list of rejections has no code that asks for a reread.
+            (rules, lambda c: reread(c)["afterDraftSave"].update(onceMore=True)),
+            ("follows draft.save is one of the tables of afterReread", lambda c: reread(c)["afterDraftSave"].update(lines="draft.save")),
+            ("draft.save rejects with no code of the class rereadOnce", lambda c: request(c, "draft.save")["rejections"].append("HASH_MISMATCH")),
+            # A row nobody worked on is no request that failed.
+            ("a plug-in that is not active turns the page off after a reread", lambda c: reread(c).update(pluginInactive="keepAndHint")),
+            ("a plug-in that is not active turns the page off after a reread", lambda c: reread(c)["classesThatApply"].remove("pageOff")),
+            ("besides its lines, afterReread has the rules", lambda c: reread(c).update(onceAgain="always")),
+        ):
+            with self.subTest(words):
+                broken = copy.deepcopy(self.contract)
+                slip(broken)
+                self.assertNotEqual(self.contract, broken)
+                self.assertReported(internal_problems(broken), words)
+
     def test_what_the_control_stores_on_load(self) -> None:
         """J8b: the block of its own under `client`, and each rule that holds it."""
         follows = "client: what the control stores on load follows"
@@ -3460,12 +3634,29 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (follows, lambda c: store(c)["notApplied"].clear()),
             (follows, lambda c: store(c).update(instead="resendsOnce")),
             (follows, lambda c: store(c).update(commitFollows="always")),
+            (follows, lambda c: store(c)["commitFollows"].update({"is": False})),
+            (follows, lambda c: store(c)["commitFollows"].update({"is": 1})),
             (follows, lambda c: store(c)["stillApplied"].remove("rereadOnce")),
+            # One attempt is one save and one commit, and no second request after the reread.
+            (follows, lambda c: store(c).pop("attempt")),
+            (follows, lambda c: store(c)["attempt"].update(eachRequest=2)),
+            (follows, lambda c: store(c)["notApplied"].remove("onceMore")),
+            # Who has changed nothing hears nothing of formatting that was not stored, and nothing is stored a second time.
+            (follows, lambda c: store(c).pop("withoutUserChange")),
+            (follows, lambda c: store(c)["withoutUserChange"].update(until="formReload")),
+            (follows, lambda c: store(c)["withoutUserChange"].update(hintsOfUnsavedFormatting="asAlways")),
+            (follows, lambda c: store(c)["withoutUserChange"]["silences"].remove("later")),
+            (follows, lambda c: store(c)["withoutUserChange"]["silences"].remove("rereadFailed")),
+            (follows, lambda c: store(c)["withoutUserChange"].update(effectOfReactions="none")),
+            (follows, lambda c: store(c)["withoutUserChange"].update(statesOfField="hidden")),
+            (follows, lambda c: store(c)["withoutUserChange"].update(storesAgain=0)),
+            (follows, lambda c: store(c)["withoutUserChange"].update(storesAgain=True)),
         ):
             with self.subTest(words):
                 broken = copy.deepcopy(self.contract)
                 slip(broken)
                 self.assertReported(internal_problems(broken), words)
+        silent = STORE_ON_LOAD["withoutUserChange"]
         # The rules behind the statement, each with the statement moved along so that only the rule can speak.
         for words, change in (
             ("every outcome of the core is either stored on load or never stored", lambda: CORE_OUTCOMES.append("merged")),
@@ -3486,6 +3677,26 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (
                 "rereadTwice, which still applies when storing on load, is a class",
                 lambda: STORE_ON_LOAD.update(stillApplied=["retryAfter", "rereadTwice", "afterReread"]),
+            ),
+            (
+                "the adoption on load follows the first of the two requests",
+                lambda: STORE_ON_LOAD.update(commitFollows={"after": "draft.commit", "resultField": "version", "is": True}),
+            ),
+            (
+                "the adoption on load follows the first of the two requests",
+                lambda: STORE_ON_LOAD.update(commitFollows={"after": "draft.save", "resultField": "version", "is": True}),
+            ),
+            (
+                "what repeats a request of the attempt on load is a rule of the client",
+                lambda: STORE_ON_LOAD.update(attempt={"eachRequest": 1, "repeatedBy": "retryForever"}),
+            ),
+            (
+                "plainTextUntilReload, whose hint is silent without a change of the user, is no reaction to one of the two requests",
+                lambda: STORE_ON_LOAD.update(withoutUserChange={**silent, "silences": ["afterReread", "plainTextUntilReload"]}),
+            ),
+            (
+                "fieldOff is a state of the field, and the control shows it without a change of the user too",
+                lambda: STORE_ON_LOAD.update(withoutUserChange={**silent, "silences": silent["silences"] + ["fieldOff"]}),
             ),
         ):
             with self.subTest(words):
@@ -3537,8 +3748,19 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `fieldOff` |",
                 "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `pageOff` |",
             ),
-            ("reactions reread draft.commit", "| 3 | `notAdopted` |", "| 3 | `noOwnDraft` |"),
-            ("reactions reread draft.bind", "| 4 | `notBound` |", "| 4 | `unbound` |"),
+            ("reactions reread draft.commit", "| 4 | `notAdopted` |", "| 4 | `noOwnDraft` |"),
+            ("reactions reread draft.bind", "| 5 | `notBound` |", "| 5 | `unbound` |"),
+            ("reactions", "| `markdownOfSession.asPlainTextBy` | `oversize`, `MARKDOWN_TOO_LONG` |", "| `markdownOfSession.asPlainTextBy` | `oversize` |"),
+            ("reactions reread", "| `decides` | `firstLineThatApplies` |", "| `decides` | `anyLineThatApplies` |"),
+            ("reactions reread", "| `remembered.until` | `readShowsVersionAboveBase`, `formReload` |", "| `remembered.until` | `formReload` |"),
+            ("reactions reread", "| `sessionMarkdown` | `ofDraftN` |", "| `sessionMarkdown` | `asTypedLast` |"),
+            ("reactions reread", "| `userText.rule` | `neverLost` |", "| `userText.rule` | `replaced` |"),
+            ("reactions reread", "| `userText.ifPlainTextUnknown.markdown` | `kept` |", "| `userText.ifPlainTextUnknown.markdown` | `replaced` |"),
+            ("reactions reread", "| `base.otherwise` | `unchanged` |", "| `base.otherwise` | `none` |"),
+            ("reactions reread", "| `sequence` | `goesOn` |", "| `sequence` | `startsAtOne` |"),
+            ("reactions reread", "| `onceMore.onlyAfter` | `failed` |", "| `onceMore.onlyAfter` | `rejected` |"),
+            ("reactions reread", "| `afterDraftSave.onceMore` | `false` |", "| `afterDraftSave.onceMore` | `true` |"),
+            ("reactions reread", "| `pluginInactive` | `pageOff` |", "| `pluginInactive` | `keepAndHint` |"),
             ("reactions reread", "| `onceMore.thenReread` | `false` |", "| `onceMore.thenReread` | `true` |"),
             ("reactions reread", "| `rereadFailed` | `keepAndHint` |", "| `rereadFailed` | `plainTextUntilReload` |"),
             (
@@ -3559,8 +3781,14 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("client storeonload", "| `atMost` | `oneAttemptPerFormLoadAndField` |", "| `atMost` | `oncePerLoadAndField` |"),
             ("client storeonload", "`hashesAgree`, `fieldWritable`, `settingsEnabled`, `noLivingOwnDraft` |", "`hashesAgree`, `fieldWritable`, `settingsEnabled` |"),
             ("client storeonload", "| `ownDraft.is` | `0` |", "| `ownDraft.is` | `1` |"),
-            ("client storeonload", "| `notApplied` | `resendOnce` |", "| `notApplied` | `rereadOnce` |"),
-            ("client storeonload", "| `commitFollows` | `saveDone` |", "| `commitFollows` | `always` |"),
+            ("client storeonload", "| `notApplied` | `resendOnce`, `onceMore` |", "| `notApplied` | `resendOnce` |"),
+            ("client storeonload", "| `commitFollows.resultField` | `matchesStored` |", "| `commitFollows.resultField` | `expiresOn` |"),
+            ("client storeonload", "| `commitFollows.is` | `true` |", "| `commitFollows.is` | `True` |"),
+            ("client storeonload", "| `attempt.eachRequest` | `1` |", "| `attempt.eachRequest` | `2` |"),
+            ("client storeonload", "| `withoutUserChange.hintsOfUnsavedFormatting` | `none` |", "| `withoutUserChange.hintsOfUnsavedFormatting` | `asAlways` |"),
+            ("client storeonload", "| `withoutUserChange.storesAgain` | `false` |", "| `withoutUserChange.storesAgain` | `true` |"),
+            ("scenario format", "| `expectWithSession` | `afterReread`, `then`, `hint` |", "| `expectWithSession` | `afterReread` |"),
+            ("scenario format", "| `sessionFirst` | `failed`, `rejected` |", "| `sessionFirst` | `failed` |"),
             # A truth value the way Python prints it is not the way the contract file writes it.
             ("client", "| `cleanupSequence.needsEnabledColumn` | `false` |", "| `cleanupSequence.needsEnabledColumn` | `False` |"),
         ):
@@ -3568,10 +3796,12 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 self.assertEqual(1, self.document.count(old), old)
                 self.assertReported(document_problems(self.contract, self.document.replace(old, new)), f"contract:{marker}")
         # The table of the reread says what happens to the Markdown of the session.
-        replaced = "| 2 | `foreignVersion` | `state` ist `current` und `version` ist größer als B | "
+        replaced = "| 3 | `foreignVersion` | `state` ist `current` und `version` ist größer als B | "
         self.assertEqual(2, self.document.count(replaced))
-        document = self.document.replace("**ersetzt** durch die gelesene Fassung", "behalten", 1)
-        self.assertReported(document_problems(self.contract, document), "contract:reactions reread draft.commit")
+        for words in ("**ersetzt** durch die gelesene Fassung", "weicht dem **Klartext**"):
+            self.assertEqual(2, self.document.count(words), words)
+            document = self.document.replace(words, "behalten", 1)
+            self.assertReported(document_problems(self.contract, document), "contract:reactions reread draft.commit")
 
     def test_values_the_sentences_repeat(self) -> None:
         self.broken["eventId"]["nameFormat"] = "ayonto_text|2|{table}|{recordId}"
