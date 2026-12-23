@@ -2201,7 +2201,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 
 **Der Hash ist eine Abkürzung, kein Beweis.** Das Plug-in kann Markdown nicht in Klartext umrechnen. Deshalb erzeugt das lesende Control vor dem Anzeigen den Klartext aus dem gelieferten Markdown und prüft, dass er denselben Hash hat wie der Wert der gebundenen Spalte. Sonst gilt der Klartext. Diese Prüfung läuft nur bis zur Längengrenze; darüber gibt es kein Markdown.
 
-**Prüfwerte.** Ein Auszug aus `testvectors/plain-text-hash.json` mit denselben Namen. Ein Test hält beide gegeneinander, sobald die Datei im Repository liegt.
+**Prüfwerte.** Ein Auszug aus `testvectors/plain-text-hash.json` mit denselben Namen. Ein Test hält beide gegeneinander und rechnet jeden Fall der Datei nach; fehlt sie, ist er rot.
 
 <!-- contract:plainhash -->
 | Name | Klartext als JSON-Zeichenkette | Hash |

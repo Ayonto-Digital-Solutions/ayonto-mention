@@ -26,6 +26,7 @@ import copy
 import hashlib
 import json
 import re
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
@@ -552,6 +553,47 @@ def vector_input_as_written(vector: dict) -> str:
     if "codeUnits" in vector:
         return json.dumps(vector["codeUnits"])
     return json.dumps(vector["text"], ensure_ascii=True)
+
+
+def shared_hash_problems(contract: dict, shared: Path = SHARED_HASH_VECTORS) -> list[str]:
+    """What keeps the check values of the contract from being those of the plain text core.
+
+    A shared file that is not there is a problem and not a reason to skip: the
+    hash is what control and plug-in have to agree on, and a comparison nobody
+    makes looks the same as one that holds. `shared` stands in for the file
+    where a test gives it another one.
+    """
+    problems = []
+    rules = contract["plainHash"]
+    expected = SHARED_HASH_VECTORS.relative_to(ROOT).as_posix()
+    if rules.get("source") != expected:
+        problems.append(f"plainHash names {rules.get('source')!r} as the source of its vectors, expected {expected!r}")
+
+    try:
+        cases = json.loads(shared.read_text(encoding="utf-8"))["cases"]
+        by_name = {case["name"]: case for case in cases}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return [*problems, f"the shared hash vectors in {shared.name} cannot be read: {error!r}"]
+    if not cases:
+        problems.append(f"{shared.name} holds no case")
+
+    for vector in rules["vectors"]:
+        case = by_name.get(vector["name"])
+        if case is None:
+            problems.append(f"{vector['name']} is no case of the shared file")
+            continue
+        for here, there in (("text", "text"), ("codeUnits", "codeUnits"), ("normalised", "normalized"), ("hash", "sha256")):
+            if vector.get(here) != case.get(there):
+                problems.append(f"{vector['name']}: {here} is not that of the shared file")
+
+    # And the other way round: the rules as this file writes them give the
+    # shared file's answer for every case it has, not only for the excerpt.
+    for case in cases:
+        if case.get("normalized") != normalise_plain_text(vector_input(case)):
+            problems.append(f"{case['name']}: the rules written here normalise it to something else")
+        if case.get("sha256") != plain_hash(vector_input(case)):
+            problems.append(f"{case['name']}: the rules written here hash it to something else")
+    return problems
 
 
 def event_id(namespace: str, name: str) -> str:
@@ -2270,31 +2312,85 @@ class TheHashIsThePlainTextCores(unittest.TestCase):
         self.assertNotEqual(plain_hash("a"), plain_hash("a\n"))
 
     def test_the_check_values_are_the_shared_ones(self) -> None:
-        """Every vector here is a case of the shared file, and every case there hashes the same.
+        """Every vector here is a case of the shared file, and every case there hashes the same."""
+        self.assertEqual([], shared_hash_problems(self.contract))
+        self.assertIn(f"`{self.contract['plainHash']['source']}`", load_document())
 
-        The shared file arrives with the plain text core. Until it is in the
-        tree there is nothing to compare with, and the test says so instead of
-        passing quietly.
-        """
-        if not SHARED_HASH_VECTORS.is_file():
-            self.skipTest(f"{SHARED_HASH_VECTORS.name} is not in this tree yet")
+    def test_every_way_to_drift_from_the_shared_file_is_reported(self) -> None:
+        shared = json.loads(SHARED_HASH_VECTORS.read_text(encoding="utf-8"))
+        named = self.contract["plainHash"]["vectors"][1]["name"]
 
-        cases = json.loads(SHARED_HASH_VECTORS.read_text(encoding="utf-8"))["cases"]
-        shared = {case["name"]: case for case in cases}
+        def in_contract(change) -> tuple[dict, str]:
+            broken = copy.deepcopy(self.contract)
+            change(broken["plainHash"])
+            return broken, json.dumps(shared)
 
-        for vector in self.contract["plainHash"]["vectors"]:
-            case = shared.get(vector["name"])
-            self.assertIsNotNone(case, f"{vector['name']} is no case of the shared file")
-            self.assertEqual(case.get("text"), vector.get("text"), vector["name"])
-            self.assertEqual(case.get("codeUnits"), vector.get("codeUnits"), vector["name"])
-            self.assertEqual(case["normalized"], vector["normalised"], vector["name"])
-            self.assertEqual(case["sha256"], vector["hash"], vector["name"])
+        def in_shared(change) -> tuple[dict, str]:
+            broken = copy.deepcopy(shared)
+            change(broken, {case["name"]: case for case in broken["cases"]})
+            return self.contract, json.dumps(broken)
 
-        # And the other way round: the rules as this file writes them give the
-        # shared file's answer for every case it has, not only for the excerpt.
-        for case in cases:
-            self.assertEqual(case["normalized"], normalise_plain_text(vector_input(case)), case["name"])
-            self.assertEqual(case["sha256"], plain_hash(vector_input(case)), case["name"])
+        cases = {
+            "another file in the right folder": (
+                in_contract(lambda rules: rules.update(source="testvectors/plain-text-escape.json")),
+                "names 'testvectors/plain-text-escape.json' as the source",
+            ),
+            "the right file without its folder": (
+                in_contract(lambda rules: rules.update(source="plain-text-hash.json")),
+                "names 'plain-text-hash.json' as the source",
+            ),
+            "no source at all": (in_contract(lambda rules: rules.pop("source")), "names None as the source"),
+            "a vector the core does not know": (
+                in_contract(lambda rules: rules["vectors"][1].update(name="made-up")),
+                "made-up is no case of the shared file",
+            ),
+            "a case that left the shared file": (
+                in_shared(lambda file, by_name: file["cases"].remove(by_name[named])),
+                f"{named} is no case of the shared file",
+            ),
+            "another text": (
+                in_shared(lambda file, by_name: by_name[named].update(text="other")),
+                f"{named}: text is not that of the shared file",
+            ),
+            "another normalised text": (
+                in_shared(lambda file, by_name: by_name[named].update(normalized="other")),
+                f"{named}: normalised is not that of the shared file",
+            ),
+            "another hash": (
+                in_shared(lambda file, by_name: by_name[named].update(sha256="0" * 64)),
+                f"{named}: hash is not that of the shared file",
+            ),
+            "other code units": (
+                in_shared(lambda file, by_name: by_name["lone-high-surrogate"].update(codeUnits=[97])),
+                "lone-high-surrogate: codeUnits is not that of the shared file",
+            ),
+            "a rule of the core this contract does not have": (
+                in_shared(lambda file, by_name: by_name["ascii"].update(normalized="other")),
+                "ascii: the rules written here normalise it to something else",
+            ),
+            "a hash of the core these rules do not give": (
+                in_shared(lambda file, by_name: by_name["ascii"].update(sha256="0" * 64)),
+                "ascii: the rules written here hash it to something else",
+            ),
+            "a shared file without a case": (
+                in_shared(lambda file, by_name: file.update(cases=[])),
+                "holds no case",
+            ),
+            "a shared file that is no JSON": ((self.contract, "{"), "cannot be read"),
+            "a shared file of another shape": ((self.contract, "[]"), "cannot be read"),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            for what, ((contract, text), sentence) in cases.items():
+                with self.subTest(what):
+                    path = Path(folder) / "shared.json"
+                    path.write_text(text, encoding="utf-8")
+                    problems = shared_hash_problems(contract, path)
+                    self.assertTrue(any(sentence in problem for problem in problems), problems)
+
+            with self.subTest("the shared file is not there"):
+                problems = shared_hash_problems(self.contract, Path(folder) / "missing.json")
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("cannot be read", problems[0])
 
 
 class EveryKindOfMistakeIsReported(unittest.TestCase):
