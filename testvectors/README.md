@@ -373,7 +373,12 @@ the HTML is looked at as text first, and is refused where
   formats that may be open, and 32 more for each tag that may move a block,
   which is an end tag, or a link or a `nobr` that begins in another one;
 - it may move more than 16,384,000: that number of elements, for each of these
-  tags once.
+  tags once;
+- more than 5,000 elements are open inside one another, going by the number of
+  start tags and end tags of each name. Elements that hold nothing do not count,
+  nor do those the next one closes (`p`, `li`, `td`, `option` and the like); in a
+  drawing or a formula most of these do;
+- more than 1,000 tags of `video`, `audio` and `base` stand in it.
 
 An element that shows the chosen option of a list (`selectedcontent`) counts as
 one more document: the browser copies the option into each of them.
@@ -383,6 +388,10 @@ in order, and nothing inside but elements that are known to leave nothing open.
 A table or a form is not among them. What is counted where something cannot be
 told is written down in `pcf/src/domain/paste/precheck.ts`. No vector has half
 as many formats or attributes as allowed, or a hundredth of the elements.
+
+This keeps the shapes that are known to be costly from the parser. It is no limit
+on the time the parser takes: nothing can interrupt it, and the worst that is let
+through still takes a browser some seconds.
 
 A conversion reads 1,024,000 nodes at most, four for every character of the
 longest HTML it accepts; every node taken from the document counts, every node

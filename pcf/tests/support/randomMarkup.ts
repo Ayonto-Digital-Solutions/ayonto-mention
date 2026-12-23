@@ -77,7 +77,7 @@ export function randomMarkup(random: () => number): string {
 /** Elements that belong together: where one is inside another, the parser has rules of its own. */
 const FAMILIES = [
     ["table", "tr", "td", "tbody"], ["table", "form", "td"], ["form", "table", "div"], ["caption", "table", "td"],
-    ["select", "option", "input"], ["svg", "g", "p"], ["svg", "desc", "title"], ["math", "mi", "div"], ["button", "p", "div"],
+    ["select", "option", "input"], ["svg", "g", "p"], ["svg", "desc", "title"], ["svg", "filter", "feOffset"], ["math", "mi", "div"], ["button", "p", "div"],
     ["li", "ul", "div"], ["object", "marquee", "td"], ["template", "td", "div"], ["script", "style", "title"], ["h1", "h2", "p"],
 ];
 
@@ -90,16 +90,16 @@ export const VOID: ReadonlySet<string> = new Set([
 /** The elements of HTML, those it no longer has included, and some of drawings, formulas and other programs. */
 export const ELEMENTS = [
     ...FORMATS, ...VOID,
-    "abbr", "acronym", "address", "annotation", "annotation-xml", "applet", "article", "aside", "audio", "bdi", "bdo",
+    "abbr", "acronym", "address", "animate", "annotation", "annotation-xml", "applet", "article", "aside", "audio", "bdi", "bdo",
     "blockquote", "body", "button", "canvas", "caption", "center", "circle", "cite", "clipPath", "colgroup", "data",
-    "datalist", "dd", "defs", "del", "desc", "details", "dfn", "dialog", "dir", "div", "dl", "dt", "ellipse", "fieldset",
-    "figcaption", "figure", "footer", "foreignObject", "form", "frameset", "g", "h1", "h2", "h3", "h4", "h5", "h6", "head",
+    "datalist", "dd", "defs", "del", "desc", "details", "dfn", "dialog", "dir", "div", "dl", "dt", "ellipse", "feComponentTransfer", "feFuncR", "feMerge",
+    "feMergeNode", "feOffset", "fieldset", "figcaption", "figure", "filter", "footer", "foreignObject", "form", "frameset", "g", "h1", "h2", "h3", "h4", "h5", "h6", "head",
     "header", "hgroup", "html", "iframe", "ins", "kbd", "label", "legend", "li", "line", "linearGradient", "listing", "main",
-    "malignmark", "map", "mark", "marquee", "mask", "math", "menu", "meter", "mfrac", "mglyph", "mi", "mn", "mo", "mrow", "ms",
+    "malignmark", "map", "mark", "marquee", "mask", "math", "menu", "metadata", "meter", "mfrac", "mglyph", "mi", "mn", "mo", "mrow", "ms",
     "msqrt", "mstyle", "msub", "msubsup", "msup", "mtext", "nav", "noembed", "noframes", "noscript", "o:p", "object", "ol",
     "optgroup", "option", "output", "p", "path", "picture", "plaintext", "polygon", "polyline", "pre", "progress", "q", "rb",
     "rect", "rp", "rt", "rtc", "ruby", "samp", "script", "search", "section", "select", "semantics", "slot", "span", "stop",
-    "style", "sub", "summary", "sup", "svg", "table", "tbody", "td", "template", "text", "textarea", "tfoot", "th", "thead",
+    "style", "sub", "summary", "sup", "svg", "switch", "table", "tbody", "td", "template", "text", "textarea", "tfoot", "th", "thead",
     "time", "title", "tr", "tspan", "ul", "use", "var", "video", "x-card", "xmp",
 ];
 

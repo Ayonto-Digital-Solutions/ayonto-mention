@@ -1,6 +1,8 @@
 import { MAX_NODE_READS, MAX_PASTE_HTML_LENGTH } from "../src/domain/paste/nodes";
 import {
     MAX_ATTRIBUTES,
+    MAX_COSTLY,
+    MAX_DEPTH,
     MAX_ELEMENTS,
     MAX_FORMATS,
     MAX_MOVED,
@@ -73,8 +75,10 @@ function differentFormats(count: number): string {
 
 describe("what is counted before the parser sees it", () => {
     it("counts every place a tag can begin", () => {
-        expect(countMarkup("")).toEqual({ tags: 0, formats: 0, crossed: 0, copying: 0, widest: 0 });
-        expect(countMarkup("a &lt; b > c")).toEqual({ tags: 0, formats: 0, crossed: 0, copying: 0, widest: 0 });
+        const nothing = { tags: 0, formats: 0, crossed: 0, copying: 0, widest: 0, depth: 0, costly: 0 };
+
+        expect(countMarkup("")).toEqual(nothing);
+        expect(countMarkup("a &lt; b > c")).toEqual(nothing);
         expect(countMarkup("<p>a</p><br>").tags).toBe(3);
         expect(countMarkup('<!-- <p> --><p title="<p>">a < b').tags).toBe(5);
     });
@@ -204,6 +208,9 @@ describe("what is counted before the parser sees it", () => {
             ["a comment and a declaration", "<!-- a --><![if !supportLists]>a<![endif]>"],
             ["a drawing", '<svg><title>a</title><g><path d="M0 0"></path></g></svg>'],
             ["a drawing with a description and a name the parser does not know", "<svg><desc>a</desc><text><tspan>b</tspan></text><font-face></font-face></svg>"],
+            ["a drawing with a filter", "<svg><defs><filter><feOffset></feOffset><feComponentTransfer><feFuncR></feFuncR></feComponentTransfer></filter></defs><image></image></svg>"],
+            ["a filter with a long name in a description", "<svg><desc><feComponentTransfer></feComponentTransfer></desc></svg>"],
+            ["a drawing that moves", "<svg><metadata>a</metadata><switch><g><animate></animate><animateMotion><mpath></mpath></animateMotion><set></set></g></switch></svg>"],
             ["a formula", "<math><mrow><mi>x</mi><mo>=</mo><mn>1</mn></mrow></math>"],
             ["a formula of an encyclopedia", "<math><semantics><mrow><mover><mi>x</mi><mo>-</mo></mover><mspace></mspace><mtable><mtr><mtd><mn>1</mn></mtd></mtr></mtable></mrow><annotation>x</annotation></semantics></math>"],
             ["a list to choose from", "<select><optgroup><option>a</option></optgroup></select>"],
@@ -388,11 +395,14 @@ describe("the bound against a real parser", () => {
         };
 
         it.each(ELEMENTS)("is right about <%s>, wherever the format stands", (name) => {
-            const inside = VOID.has(name) ? `<${name}>` : `<${name}>a</${name}>`;
+            // An `image` has an end tag in a drawing.
+            const forms = name === "image" ? ["<image>", "<image></image>"] : VOID.has(name) ? [`<${name}>`] : [`<${name}>a</${name}>`];
 
             for (const around of AROUND) {
                 for (const format of ["b", "a", "nobr", "font"]) {
-                    compare(around, format, inside, false);
+                    for (const inside of forms) {
+                        compare(around, format, inside, false);
+                    }
                 }
             }
         });
@@ -480,6 +490,84 @@ describe("what does not get to the parser", () => {
         expect(refused(html(paragraphs + 1))).toBe(true);
     });
 
+    it("is a document with too many elements inside one another", () => {
+        expect(MAX_DEPTH).toBe(5000);
+        for (const name of ["x", "div", "o:p", "averyveryverylongname", "rt", "rp", "optgroup"]) {
+            expect([name, refused(`<${name}>`.repeat(MAX_DEPTH))]).toEqual([name, false]);
+            expect([name, refused(`<${name}>`.repeat(MAX_DEPTH + 1))]).toEqual([name, true]);
+            expect([name, refused(`<${name}>a</${name}>`.repeat(MAX_DEPTH + 1))]).toEqual([name, false]);
+        }
+        // All names together, and at any place: that they are closed in the end is too late.
+        expect(refused("<x><div><section>".repeat(1700) + "</section></div></x>".repeat(1700))).toBe(true);
+        expect(refused("<x><div><section>".repeat(1600) + "</section></div></x>".repeat(1600))).toBe(false);
+    });
+
+    it("counts an element as closed by an end tag of its name, and by that only", () => {
+        const depth = (html: string): number => countMarkup(html).depth;
+
+        expect(depth("<x><y></x><y>")).toBe(2);
+        // One that closes nothing makes no room for what comes behind it.
+        expect(depth("</x></x></x><x><x>")).toBe(2);
+        // In a comment or an attribute it closes nothing, and one without an end does not either.
+        expect(depth("<x><!--</x>--><x>")).toBe(2);
+        expect(depth('<x><br title="</x>"><x>')).toBe(2);
+        expect(depth("<!--<x>--><x>")).toBe(2);
+        // The bar at the end closes nothing in a page.
+        expect(depth("<x/><x/>")).toBe(2);
+    });
+
+    it("does not take for deep what the next one closes, but in a drawing and a formula", () => {
+        const depth = (html: string): number => countMarkup(html).depth;
+
+        for (const name of ["td", "th", "tr", "tbody", "thead", "tfoot", "colgroup", "option", "input", "wbr", "source"]) {
+            const inside = `<${name}>`.repeat(50);
+
+            expect([name, depth(inside)]).toEqual([name, 0]);
+            expect([name, depth(`<svg></svg><math></math>${inside}`)]).toEqual([name, 1]);
+            expect([name, depth(`<svg>${inside}`)]).toEqual([name, 51]);
+            expect([name, depth(`<math>${inside}`)]).toEqual([name, 51]);
+            // The parser passes over the end of this drawing, and goes on in it.
+            expect([name, depth(`<svg><desc><p></svg></p></desc>${inside}`)]).toEqual([name, 50]);
+        }
+        // These end the drawing.
+        for (const name of ["p", "li", "dt", "dd", "br", "hr", "img", "embed", "meta"]) {
+            expect([name, depth(`<${name}>`.repeat(50))]).toEqual([name, 0]);
+            expect([name, depth(`<svg>${`<${name}>`.repeat(50)}`)]).toEqual([name, 1]);
+        }
+    });
+
+    it.each(ELEMENTS)("knows whether <%s> can be deep in itself, in a page and in a drawing", (name) => {
+        const deepest = (html: string): number => {
+            let most = 0;
+            for (const element of Array.from(new DOMParser().parseFromString(html, "text/html").querySelectorAll("*"))) {
+                let depth = 0;
+                for (let next: Element | null = element; next !== null; next = next.parentElement) {
+                    depth += 1;
+                }
+                most = Math.max(most, depth);
+            }
+            return most;
+        };
+
+        for (const around of ["", "<div>", "<table>", "<table><tr><td>", "<select>", "<svg>", "<svg><g>", "<math>", "<math><mrow>"]) {
+            const html = `${around}${`<${name}>`.repeat(40)}`;
+
+            // The document has a root and a body, a table a body and a row nobody wrote.
+            expect([around, deepest(html) <= countMarkup(html).depth + 6]).toEqual([around, true]);
+        }
+    });
+
+    it("is a document with too many elements that are costly to a browser", () => {
+        expect(MAX_COSTLY).toBe(1000);
+        for (const name of ["video", "audio", "base"]) {
+            expect([name, refused(`<${name}></${name}>`.repeat(MAX_COSTLY))]).toEqual([name, false]);
+            expect([name, refused(`<${name}></${name}>`.repeat(MAX_COSTLY + 1))]).toEqual([name, true]);
+        }
+        // All of them together, wherever they stand.
+        expect(refused("<video></video>".repeat(500) + "<AUDIO></AUDIO>".repeat(400) + "<!--<base>-->".repeat(101))).toBe(true);
+        expect(refused("<img><picture></picture>".repeat(5000))).toBe(false);
+    });
+
     // Chrome copies the chosen option into each of these: sixteen of them and twenty elements in the
     // option are 362 elements. The parser of jsdom copies nothing.
     it("is a document in which a browser could copy too much of a list to choose from", () => {
@@ -501,7 +589,7 @@ describe("what does not get to the parser", () => {
         const tags = (most - 100 * 32) / 4 - 1;
         const html = (count: number): string => "<b><p>" + "</b>".repeat(100) + "<".repeat(count - 102);
 
-        expect(countMarkup(html(tags))).toEqual({ tags, formats: 1, crossed: 100, copying: 0, widest: 0 });
+        expect(countMarkup(html(tags))).toMatchObject({ tags, formats: 1, crossed: 100, copying: 0, widest: 0 });
         expect(mostElements(countMarkup(html(tags)))).toBe(most);
         expect(refused(html(tags))).toBe(false);
         expect(refused(html(tags + 1))).toBe(true);
@@ -529,6 +617,14 @@ describe("what does not get to the parser", () => {
             "formats that a formula keeps open, behind a paragraph that is no longer there",
             `<p>${Array.from({ length: 100 }, (_, index) => `<b x${index}><math><mi><p><p></p><x-y></p></mi></math></b></x-y></mi></math>`).join("")}${"<p>a".repeat(15_000)}`,
         ],
+        // The next ones build nothing nobody wrote, and kept Chrome busy for up to eighteen seconds.
+        ["elements inside one another, in a format", `<b>${"<x>".repeat(85_000)}`],
+        ["elements inside one another", "<x>".repeat(85_000)],
+        ["blocks inside one another", "<div>".repeat(51_000)],
+        ["cells in a drawing, where the next one does not close them", `<svg>${"<td>".repeat(60_000)}`],
+        ["tables inside one another", "<table><td>".repeat(23_000)],
+        ["films", "<video></video>".repeat(17_000)],
+        ["base addresses", "<base>".repeat(42_000)],
         [
             "formats that are closed in order, as far as the text goes",
             "<b><b><b>" + "<div>".repeat(400) + "<p>a".repeat(50_000) + "<table><td><b><b><b><td></td><table></table></b></b></b>".repeat(50),
@@ -545,12 +641,23 @@ describe("what does not get to the parser", () => {
         for (const first of [
             "<math><mrow><mover><mi>x</mi><mo>-</mo></mover><mspace></mspace></mrow></math>",
             "<svg><title>a</title><desc>b</desc><g><path></path><text>c</text></g></svg>",
+            '<svg><defs><filter id="a"><feOffset dy="1"></feOffset><feGaussianBlur></feGaussianBlur></filter></defs><path></path></svg>',
             "<a href=x><picture><source srcset=x><img src=x></picture></a>",
             "<a href=x><button>a</button><x-card>b</x-card></a>",
             "<select><option>a</option></select>",
         ]) {
             expect([first, refused(first + links)]).toEqual([first, false]);
         }
+    });
+
+    it.each([
+        ["paragraphs", `${"<p>a".repeat(20_000)}`],
+        ["items of a list", `<ul>${"<li>a".repeat(20_000)}</ul>`],
+        ["cells", `<table>${"<tr><td>a<td>b".repeat(10_000)}</table>`],
+        ["paragraphs behind a drawing", `<svg><path></path></svg>${"<p>a<br>b".repeat(20_000)}`],
+        ["cells behind a formula", `<math><mi>x</mi></math><table>${"<tr><td>a<td>b".repeat(10_000)}</table>`],
+    ])("is no page for tags that nobody closed: %s", (_name, html) => {
+        expect(refused(html)).toBe(false);
     });
 
     it("is none of the test vectors, not nearly", () => {
@@ -560,6 +667,7 @@ describe("what does not get to the parser", () => {
             expect([name, counted.formats <= MAX_FORMATS / 2, counted.widest <= MAX_ATTRIBUTES / 2]).toEqual([name, true, true]);
             expect([name, mostElements(counted) <= MAX_ELEMENTS / 100]).toEqual([name, true]);
             expect([name, mostElements(counted) * counted.crossed <= MAX_MOVED / 100]).toEqual([name, true]);
+            expect([name, counted.depth <= MAX_DEPTH / 10, counted.costly <= MAX_COSTLY / 100]).toEqual([name, true, true]);
         }
     });
 
@@ -590,6 +698,8 @@ describe("real documents of the greatest length", () => {
         expect(counted.formats).toBeLessThan((2 / 3) * MAX_FORMATS);
         expect(counted.widest).toBeLessThan((2 / 3) * MAX_ATTRIBUTES);
         expect(mostElements(counted)).toBeLessThan((2 / 3) * MAX_ELEMENTS);
+        expect(counted.depth).toBeLessThan((2 / 3) * MAX_DEPTH);
+        expect(counted.costly).toBeLessThan((2 / 3) * MAX_COSTLY);
     });
 });
 

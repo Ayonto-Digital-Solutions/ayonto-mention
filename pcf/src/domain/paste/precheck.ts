@@ -34,10 +34,12 @@
  * `tests/pastePrecheck.test.ts` holds the bound against a real parser, on random
  * documents and on the shapes that were found to break earlier forms of it.
  *
- * It is a bound on what is built and moved, not on the time. How deep the HTML
- * nests is not looked at, nor that some elements cost a browser far more than
- * others (a `video` brings its controls): those are as many as are written, and
- * the length of the HTML is all that limits them.
+ * It is a bound on what is built and moved, not on the time. Two shapes that
+ * build nothing of their own cost a browser far more than others of their length,
+ * and have limits of their own: elements deep inside one another, and those that
+ * bring something along (`MAX_DEPTH`, `MAX_COSTLY`). The depth is no bound, but a
+ * count of tags: the parser can go several times as deep, where it passes over end
+ * tags or puts a body and a row around a cell.
  */
 import { MAX_NODE_READS } from "./nodes";
 
@@ -79,6 +81,25 @@ export const MAX_MOVED = 16 * MAX_ELEMENTS;
  */
 export const MAX_ATTRIBUTES = 32;
 
+/**
+ * How many elements may be open inside one another, as far as the tags tell.
+ *
+ * To put one more element into eighty thousand others, a browser goes through
+ * them: `<x>` over and over, up to the greatest length, takes it nine seconds,
+ * and eighteen with a format around it. Five thousand take less than a tenth of
+ * a second. Mails that quote one another and pages in many boxes come to some
+ * dozens.
+ */
+export const MAX_DEPTH = 5000;
+
+/**
+ * How many tags of `COSTLY` may stand in the HTML. A browser builds the controls
+ * of each `video` and `audio` while it parses, which takes a thousand times as
+ * long as another element, and looks through the whole document at each `base`. A
+ * page has a few of them, if any.
+ */
+export const MAX_COSTLY = 1000;
+
 /** What the parser remembers while it is open, and opens again: the formatting elements of the standard. */
 const FORMATTING: ReadonlySet<string> = new Set([
     "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
@@ -117,10 +138,15 @@ const ORDERLY: ReadonlySet<string> = new Set([
     // In a line.
     "abbr", "acronym", "audio", "bdi", "bdo", "button", "canvas", "cite", "data", "del", "dfn", "ins", "kbd", "label", "mark",
     "output", "picture", "q", "samp", "span", "sub", "sup", "time", "var", "video",
-    // A drawing, a formula, a list to choose from, and what they are made of.
-    "circle", "clippath", "defs", "desc", "ellipse", "filter", "g", "line", "lineargradient", "marker", "mask", "path",
-    "pattern", "polygon", "polyline", "radialgradient", "rect", "stop", "svg", "symbol", "text", "textpath", "title",
-    "tspan", "use",
+    // A drawing, a formula, a list to choose from, and what they are made of. In a page an `image`
+    // is an `img`, and its end tag is passed over.
+    "animate", "animatemotion", "animatetransform", "circle", "clippath", "defs", "desc", "ellipse", "filter", "g", "image",
+    "line", "lineargradient", "marker", "mask", "metadata", "mpath", "path", "pattern", "polygon", "polyline",
+    "radialgradient", "rect", "set", "stop", "svg", "switch", "symbol", "text", "textpath", "title", "tspan", "use", "view",
+    "feblend", "fecolormatrix", "fecomponenttransfer", "fecomposite", "feconvolvematrix", "fediffuselighting",
+    "fedisplacementmap", "fedistantlight", "fedropshadow", "feflood", "fefunca", "fefuncb", "fefuncg", "fefuncr",
+    "fegaussianblur", "feimage", "femerge", "femergenode", "femorphology", "feoffset", "fepointlight",
+    "fespecularlighting", "fespotlight", "fetile", "feturbulence",
     "annotation", "math", "menclose", "merror", "mfrac", "mi", "mmultiscripts", "mn", "mo", "mover", "mpadded", "mphantom",
     "mprescripts", "mroot", "mrow", "ms", "mspace", "msqrt", "mstyle", "msub", "msubsup", "msup", "mtable", "mtd", "mtext",
     "mtr", "munder", "munderover", "semantics",
@@ -161,8 +187,27 @@ const HOLDS_HTML: ReadonlySet<string> = new Set(["desc", "mi", "mn", "mo", "ms",
  */
 const COPIES_AN_OPTION = "selectedcontent";
 
-/** The longest name that matters to the parser. A longer one is an element it knows nothing about. */
-const LONGEST_NAME = COPIES_AN_OPTION.length;
+/** The longest name in any of these lists. No rule of the parser names an element with a longer one. */
+const LONGEST_NAME = "fecomponenttransfer".length;
+
+/** Elements that cost a browser far more than others (`MAX_COSTLY`). */
+const COSTLY: ReadonlySet<string> = new Set(["audio", "base", "video"]);
+
+/** What begins a drawing or a formula. */
+const DRAWINGS: ReadonlySet<string> = new Set(["math", "svg"]);
+
+/**
+ * Elements that are never deep inside one another, however many are left open:
+ * they hold nothing, or the next one ends the one before it. In a drawing or a
+ * formula they are the end of it.
+ */
+const NEVER_DEEP: ReadonlySet<string> = new Set(["br", "dd", "dt", "embed", "hr", "img", "li", "meta", "p"]);
+
+/** The same, but for a drawing and a formula: there each of them is an element like any other, and stays open. */
+const DEEP_IN_A_DRAWING: ReadonlySet<string> = new Set([
+    "area", "base", "col", "image", "input", "link", "param", "source", "track", "wbr",
+    "colgroup", "option", "tbody", "td", "tfoot", "th", "thead", "tr",
+]);
 
 /** What was counted in the HTML. */
 export interface MarkupCount {
@@ -176,10 +221,14 @@ export interface MarkupCount {
     readonly copying: number;
     /** The most attributes one tag of a format or of a link has; without an end when that cannot be told. */
     readonly widest: number;
+    /** How many elements are open at one time, going by the number of start tags and end tags of each name. */
+    readonly depth: number;
+    /** How many tags are there of elements that cost a browser far more than others. */
+    readonly costly: number;
 }
 
 interface Tag {
-    /** In lower case; empty when it did not end, or is longer than any that matters. */
+    /** In lower case; empty when it did not end, or is longer than any in the lists above. */
     readonly name: string;
     /** Where the text behind the tag begins, or -1 when that was not found. */
     readonly end: number;
@@ -276,6 +325,11 @@ export function countMarkup(html: string): MarkupCount {
     let apart = 0;
     /** How many are open that hold HTML in a drawing or a formula. */
     let holding = 0;
+    /** How many drawings and formulas may be open. It stays, like `apart`. */
+    let drawings = 0;
+    /** How many more start tags than end tags there were, by name and of all names. */
+    const begun = new Map<string, number>();
+    let deep = 0;
     /** Up to here it may all be a comment or the inside of a tag. */
     let hiddenTo = 0;
     /** Whether every `title` so far ended before the next tag. Behind one that did not, another one may be its text. */
@@ -286,6 +340,8 @@ export function countMarkup(html: string): MarkupCount {
     let crossed = 0;
     let copying = 0;
     let widest = 0;
+    let depth = 0;
+    let costly = 0;
     const nextTag = finder(html, "<");
     const nextBracket = finder(html, ">");
     const endOfComment = finder(html, "-->");
@@ -339,6 +395,18 @@ export function countMarkup(html: string): MarkupCount {
         const { name, end, attributeCount } = tag;
         hiddenTo = Math.max(hiddenTo, end === -1 ? html.length : end);
 
+        if (!isEnd) {
+            costly += COSTLY.has(name) ? 1 : 0;
+            if (!NEVER_DEEP.has(name) && (drawings > 0 || !DEEP_IN_A_DRAWING.has(name))) {
+                begun.set(name, (begun.get(name) ?? 0) + 1);
+                deep += 1;
+                depth = Math.max(depth, deep);
+            }
+        } else if (!hidden && end !== -1 && (begun.get(name) ?? 0) > 0) {
+            begun.set(name, (begun.get(name) ?? 0) - 1);
+            deep -= 1;
+        }
+
         copying += name === COPIES_AN_OPTION && !isEnd ? 1 : 0;
         if (name === "" || name === COPIES_AN_OPTION || name.includes(":") || (name.includes("-") && name !== "annotation-xml")) {
             // No rule for closing elements names it; the names with a colon are those of Office, those
@@ -360,6 +428,7 @@ export function countMarkup(html: string): MarkupCount {
             if (!hidden && last?.name === name) {
                 open.pop();
                 apart -= APART.has(name) ? 1 : 0;
+                drawings -= DRAWINGS.has(name) ? 1 : 0;
                 holding -= HOLDS_HTML.has(name) ? 1 : 0;
                 if (isFormat) {
                     release(name, last.text);
@@ -401,12 +470,13 @@ export function countMarkup(html: string): MarkupCount {
             holding += HOLDS_HTML.has(name) ? 1 : 0;
         }
         apart += APART.has(name) ? 1 : 0;
+        drawings += DRAWINGS.has(name) ? 1 : 0;
     }
-    return { tags, formats, crossed, copying, widest };
+    return { tags, formats, crossed, copying, widest, depth, costly };
 }
 
 /** How many elements a parser builds for HTML with this in it, at the most. */
-export function mostElements({ tags, formats, crossed, copying }: Omit<MarkupCount, "widest">): number {
+export function mostElements({ tags, formats, crossed, copying }: Pick<MarkupCount, "tags" | "formats" | "crossed" | "copying">): number {
     // The one more tag is the document: it has a root, a head and a body without any.
     const built = (tags + 1) * (formats + BUILT_BY_A_TAG) + crossed * COPIED_BY_AN_END_TAG;
     // All of it can be in the options.
@@ -420,6 +490,8 @@ export function growsTooFar(html: string): boolean {
     return (
         counted.formats > MAX_FORMATS ||
         counted.widest > MAX_ATTRIBUTES ||
+        counted.depth > MAX_DEPTH ||
+        counted.costly > MAX_COSTLY ||
         elements > MAX_ELEMENTS ||
         elements * counted.crossed > MAX_MOVED
     );
