@@ -99,7 +99,8 @@ Microsoft: *"If you don't use the dependent assemblies capability, you must sign
 assemblies before you register them with Dataverse"*, and the route this assembly is
 on is the standalone one — the solution project's tooling knows `PluginAssemblies`
 and their registration configuration, and nothing about plug-in packages. Without a
-strong name, step one of the packaging path below could not even be attempted.
+strong name the assembly could not be registered at all, and the package checker
+refuses a package whose assembly carries no signature.
 
 `Ayonto.Mention.Ingest.snk` is therefore committed, and it is **not a secret**. A
 strong name is an identity, not an authentication: anybody can generate a key and
@@ -250,11 +251,13 @@ The assembly itself is never committed. Three checks hold them together:
 `check-solution-source.py` compares the source with the contract,
 `test_plugin_registration.py` compares the contract with this project's version and
 key, and `check-release-package.py` opens the assembly in the package and compares the
-name it carries with the one it is registered under.
+name it carries with the one it is registered under, and asks for its signature.
 
 **The assembly version stays `1.0.0.0`.** It is part of the full name, and so of the
 registration and of every step. The number that says which release this is, is the
-solution version.
+solution version. That an update replaces the assembly while its own version stays
+the same is an assumption until an environment has shown it (checkpoint 9.5 of
+[`docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md)).
 
 ### What the ingest still needs
 

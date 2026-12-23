@@ -53,8 +53,8 @@
       sign assemblies before you register them with Dataverse", and the route this
       assembly is on is the standalone one — the solution project's own tooling
       knows only PluginAssemblies and their registration configuration, not plug-in
-      packages. An unsigned assembly could not even complete step one of the
-      packaging path in server/README.md.
+      packages. The registration in the solution source names the assembly with its
+      public key token, so the packer would find none for an unsigned one.
 
       The key file is committed, and it is not a secret. A strong name is an
       identity, not an authentication: anyone can generate a key and sign their own

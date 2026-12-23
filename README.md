@@ -44,9 +44,9 @@ Keeping identity apart from text is what gives the control these properties:
 
 Most of what follows is about the **client**. The server side has one piece now:
 the ingest that turns a saved record into event rows is implemented in code under
-[`server/`](server/README.md), with unit tests. It has never run — the assembly is
-not in the solution package, no step is registered anywhere, and no event row has
-been created in any environment. Nothing reads or writes either table yet.
+[`server/`](server/README.md), with unit tests. It has never run — its assembly is
+packed with the solution and was never imported, no step is registered anywhere, and
+no event row has been created in any environment. Nothing reads or writes either table yet.
 
 | Area | Status |
 |---|---|
@@ -481,8 +481,9 @@ one the legacy solution exports, copied in unchanged. See
 5. Host-side ingest — asynchronous PostOperation plug-in steps that the host
    solution registers on its own source tables, against the plug-in type this
    solution supplies. The handler is **implemented and unit-tested** in
-   [`server/`](server/README.md); packaging the assembly and registering the steps
-   are both still ahead. See [`docs/server-architecture.md`](docs/server-architecture.md)
+   [`server/`](server/README.md), and its assembly is packed with the solution;
+   registering its type and the steps is still ahead. See
+   [`docs/server-architecture.md`](docs/server-architecture.md)
 6. Generic notification dispatcher for e-mail, Teams and in-app delivery
 7. Delivery channels and their configuration
 8. Integration, concurrency and solution-import testing
