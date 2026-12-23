@@ -1,7 +1,62 @@
 # Tests
 
-Unit and component tests mirroring the structure of `../src`.
+Unit and component tests for `../src` and for the adapter in
+`../MentionControl`. They run in Jest with jsdom and need no Power Apps
+component framework host.
 
-The test runner is added in a later step. Tests must not depend on a running
-Power Apps component framework host: the adapter in `../MentionControl` stays
-thin precisely so that everything meaningful can be tested here.
+```bash
+npm test -- --maxWorkers=2
+```
+
+No test depends on the clock.
+
+## Layout
+
+| Path                         | What is tested                                                        |
+| ---------------------------- | --------------------------------------------------------------------- |
+| `*.test.ts(x)`               | The modules under `../src/domain`, `../src/services`, `../src/hooks`, and the 1.x components. |
+| `MentionControl.test.ts`     | The adapter of 2.0: loading, reconciling host values against typing, record change, masking, locks, offline, and what it loads. |
+| `editor/`                    | The Markdown editor.                                                  |
+| `support/`                   | Helpers shared by tests. Nothing here is a test.                      |
+| `setup/`                     | What jsdom lacks, added before the tests run.                         |
+
+### `editor/`
+
+| File                      | What it proves                                                              |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `syntaxTree.test.ts`      | The editor's tree equals `markdownParser`'s for every document of `testvectors/plain-text-projection.json`. |
+| `field.test.ts`           | Reading a field, the fall back to plain text, the length limit and its warning, the column limit, modes. |
+| `preview.test.ts`         | What each mode draws and hides.                                             |
+| `links.test.ts`           | Link targets, the URL check at drawing and at opening, no nested anchors.   |
+| `readOnly.test.ts`        | A locked document does not change: typing, paste, drop, undo and redo, task box, key bindings, composition — and each layer of the lock on its own. |
+| `paste.test.ts`           | Pasting HTML and text, both limits, and where the Markdown made from HTML is put. |
+| `noExecution.test.ts`     | Reads the editor's source for what must not be there, and mounts a hostile document in every mode. |
+| `pasteRoundTrip.test.ts`  | Random HTML through `pasteToMarkdown` and back through the parser, with a fixed seed. |
+| `MarkdownEditor.test.tsx` | The React binding: content by revision, changes reported, masking.          |
+| `MarkdownField.test.tsx`  | The field: mode switch, notice, theme, leaving the field.                   |
+| `support.ts`              | Mounting an editor in jsdom, fake clipboard and drop data.                  |
+
+## The 1.x adapter as a test carrier
+
+`support/mentionField1x.ts` is the adapter of 1.x, kept as it was. The control
+of 2.0 no longer renders the mention editor, but the mention modules stay and
+their behaviour inside a control is still worth holding on to. Five test files
+run against this carrier instead of the shipped control:
+`mentionField1x.test.ts`, `editorParity.test.tsx`, `fieldHeight.test.tsx`,
+`mentionMetadataIntegration.test.tsx` and `mentionTokens.test.tsx`.
+
+The carrier is reachable from no entry point of the control and is not part of
+the bundle. It goes when mentions are built on the new editor.
+
+## Notes on jsdom
+
+- CodeMirror measures text through `Range.getClientRects`, which jsdom does not
+  implement; `editor/support.ts` supplies empty rectangles.
+- A Fluent `Tab` keeps a second, invisible copy of its text to reserve its
+  width. Tests read tab names from the visible one.
+- The lockfile holds two versions of `keyborg`, one for `tabster` and one for
+  `@fluentui/react-tabster`. Unmounting a tab list logs
+  "Keyborg instance … is being disposed incorrectly" in the development build.
+  `withoutKeyborgNoise()` drops exactly that line and lets every other error
+  through. The platform supplies Fluent at run time, so the bundle is not
+  affected.
