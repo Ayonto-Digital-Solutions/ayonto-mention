@@ -481,11 +481,11 @@ SDK and is what the tests run against.
 | | |
 |---|---|
 | `TextRequestPlugin` | `IPlugin`. Takes the execution context apart, hands the steps a call without any SDK type, carries back what they changed, turns their one kind of exception into the platform's. Reads the clock, once per step, in UTC — nothing else does |
-| `TextRequests/Platform/` | The SDK adapters behind the ports: rows of the tool table as SYSTEM, host records as the caller or as SYSTEM, rights, metadata, and the conversion of values |
+| `TextRequests/Platform/` | The SDK adapters behind the ports: rows of the tool table as SYSTEM, host records as the caller or as SYSTEM, rights, metadata, and the conversion of values. They hand the platform's words on — an error code, a table type, a format name, a privilege name — and what those words mean is decided in the ports, where the tests reach it |
 | `TextRequests/Steps/` | `TextRequestSteps` decides which step a call is and what an exception becomes. `Guard` holds the checks of §6.3 and §6.4. `StepCall` is the call, the own-write rule, the error text and the trace line |
 | `TextRequests/Requests/` | One class per request kind, the adoption rule (§6.6 and §6.9), the service rows and the rights building blocks (§6.5), the clean-up run (§8.1) |
-| `TextRequests/Ports/` | The small interfaces through which the logic reaches the platform — rows, host records, rights, metadata — and the cache that keeps metadata for five minutes at most |
-| `TextRequests/Text/` | Length and hash of plain text, the keys, and a strict reader and writer for the JSON in `ayonto_data` and `ayonto_result` |
+| `TextRequests/Ports/` | The four small interfaces through which the logic reaches the platform — rows, host records, rights, metadata — and the cache that keeps metadata for five minutes at most. Also what the platform's answers mean: which fault of which write is the expected conflict (`RowConflicts`), and what makes a table and a column supported (`HostColumn.From`) |
+| `TextRequests/Text/` | Length and hash of plain text, the keys, a strict reader and writer for the JSON in `ayonto_data` and `ayonto_result`, and the check whether a text is a JSON object by the grammar alone |
 | `TextRequests/Contract/` | The constants of the contract as code |
 
 A few rules decide more than their size suggests:
@@ -507,6 +507,17 @@ A few rules decide more than their size suggests:
   clean-up and the usage row of a user are written first and read afterwards, so
   that two requests queue at the row instead of overwriting each other; every
   request keeps the write order of `serviceRows.writeOrder`.
+- **Every other write to a service row names the row version it read.** A row that
+  came without one is not written at all: the request ends as `INTERNAL`, rather than
+  overwrite unseen what another request did in between.
+- **A write of the plug-in is recognised by SYSTEM and the marker, never by depth.**
+  The contexts above a write are read from the nearest upwards and only as long as
+  they belong to the tool table; a context of another table ends the search.
+- **Settings that are a JSON object are judged as settings.** The guard refuses what
+  is no JSON object by the grammar with `PROTOCOL_FIELDS`; an object the reader does
+  not follow — nested too deep, a name used twice — is `SETTINGS_INVALID`, like any
+  other object that does not conform to §9.2. A member name with a dot in it is
+  never a path.
 - **A rejection writes nothing but the request row.** The one exception is the lock
   write on the usage row that precedes `LIMIT_DAILY_BYTES`. The one rejection that
   stores a result is `DRAFT_OUTDATED`, which names the stored sequence number.
@@ -537,7 +548,15 @@ form, host records with rights, rows with owner, creator and shares, the searche
 with their index and upper limit, the clean-up run, and the write and delete guard.
 Every one of those points has a test, and `FakePlatformTests` holds the list and
 fails if a point loses its test. The model runs the real steps for every write,
-including the plug-in's own, so the own-write rule is exercised and not assumed.
+including the plug-in's own, so the own-write rule runs in every test that writes.
+
+What the model cannot know it has a switch for, so that a test can show what depends
+on the answer: `MarkerShowsAfterTheStep` (the marker of a step reaches the contexts
+below only once the step has returned), `ProcessesAllRowsBeforeStoring` (a call with
+several rows stores none before all are processed), `DeliversRowVersions` (a query
+delivers rows without a row version). With the first, no request can write and none
+writes wrongly; with the second, the request limit gives way by the size of one
+call; with the third, the checked writes end as `INTERNAL`.
 
 What the matrix assigns to the model of the Web API — a lost or late answer as a
 transport, the error object of a response, the column selection as the Web API
@@ -556,7 +575,10 @@ second create under the same key fails, and one read finds the row.
 | `TextCleanupTests` | The clean-up run: lock, quotas, cursors, stale versions, failures in the middle |
 | `TextAccessPathTests` | The exact list of calls each request kind makes, which kinds ask the metadata past the cache, that every search uses an index and an upper limit, and the `_` in a key that must not act as a wildcard |
 | `TextTraceTests` | The form of the trace line and of the error text, and that neither carries content |
-| `TextClockTests` | The one clock: whole seconds, read by the shell alone, and that nothing but the shell, the steps and the row adapter catches an exception |
+| `TextClockTests` | The one clock: whole seconds, read by the shell alone, that nothing but the shell, the steps and the row adapter catches an exception, and that the adapters decide nothing the contract decides |
+| `TextHostColumnTests` | Building block `U` as it is read from the metadata: table type, data provider, the four system columns, column type, rich text, column security, ownership, and a privilege the metadata do not name |
+| `TextJsonObjectSyntaxTests` | The grammar check the guard uses for settings, also for texts nested far deeper than any stack |
+| `TextPlatformAssumptionTests` | Which fault is the expected conflict for which write, and what the plug-in does behind each switch of the model |
 | `FakePlatformTests` | The model itself, point by point |
 
 No test reads the clock. Time is a parameter of the steps, and the model's clock
@@ -622,16 +644,31 @@ tests model and cannot confirm.
   Service rows and drafts are deleted and created again under the same alternate
   key. If a deleted row still holds its key, the second create fails. This is the
   second.
+- **Whether the marker of a step is visible while that step still runs.** The
+  processing step sets the marker in its shared variables and then writes; the steps
+  of those writes look for it in the chain of `ParentContext`. If a variable shows
+  there only after the step that set it has returned, the guard refuses every write
+  of the plug-in and every request that writes ends as `INTERNAL` — nothing wrong is
+  stored, and nothing works. This is the third, and it decides whether the marker
+  has to be set earlier, in the guard at stage 10.
+- That the chain of `ParentContext` reaches from a step of the plug-in's own write
+  up to the step that made it, with nothing but contexts of the tool table between
+  the two.
+- **Whether a call with several rows stores each row before it processes the next.**
+  The second count of the request limit, in the processing step, sees the rows of
+  its own call only then. If all rows are processed first, one call passes the limit
+  by its own size less one.
 - That `context.UserId` of a call the plug-in makes as SYSTEM equals the id
   `WhoAmI` returns on the SYSTEM service, and that `CreateOrganizationService(null)`
   is that service.
-- That the chain of `ParentContext` reaches from a step of the plug-in's own write
-  up to the step that made it, and that a shared variable set at stage 20 is visible
-  there.
 - That an update and a delete with `ConcurrencyBehavior.IfRowVersionMatches` are
   honoured inside a plug-in, and that the faults mapped to the expected conflict are
   the ones the platform raises: `0x80060882` for a version mismatch, `0x80040217`
   for a row that is gone, `0x80060892` and `0x80040237` for a key that is taken.
+- That every row a query on the tool table delivers carries its `RowVersion`. A row
+  without one is not written, and the request ends as `INTERNAL`.
+- That a query may ask for 5000 rows in one page (`TopCount`), which the scan of the
+  clean-up does.
 - That a plain update of a row makes a second transaction wait at that row, which is
   what "written lockingly" relies on.
 - That `RetrieveUserPrivilegeByPrivilegeName` answers "no" with an empty list and
@@ -639,7 +676,18 @@ tests model and cannot confirm.
   cannot see without failing.
 - That `RetrieveMetadataChanges` answers a table or column that does not exist with
   an empty result, and which `TableType` values a standard, an activity, a virtual
-  and an elastic table report.
+  and an elastic table report. Only `Standard` and `Activity` without a data provider
+  count as supported.
+- That the same query never answers with an empty result for a table or column that
+  exists — under load, during a solution import. The clean-up takes "not there" for
+  "no longer supported" and empties the versions of that column.
+- That `IsSecured` and `IsValidForRead` are filled in for a text column. A column
+  for which either is unknown counts as not supported.
+- Which `OwnershipType` values occur beside user-or-team and organization, and that
+  `RetrievePrincipalAccess` answers for them. Only `OrganizationOwned` goes the way
+  of the privilege.
+- That a text with a lone surrogate — in Markdown, in a name of the directory — is
+  handed to the plug-in and stored as it was sent.
 - That `Like` and `GreaterThan` on `ayonto_key`, and the order by it, behave under
   the database's collation as the ordinal comparison of the model does, and that
   `[_]` in a pattern is a literal underscore.

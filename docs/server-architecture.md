@@ -1091,11 +1091,17 @@ rebuilt nor registered by anything here, and no class is shared.
 
 ### Logic without the SDK, a thin shell with it
 
-Everything that decides anything is written against five small interfaces — rows
-of the tool table, host records, rights, metadata, and the id of SYSTEM — plus the
-time as a parameter. The class the platform loads and the adapters behind those
+Everything that decides anything is written against four small interfaces — rows
+of the tool table, host records, rights, metadata — plus the id of SYSTEM and the
+time as values handed in. The class the platform loads and the adapters behind those
 interfaces are the only files that reference the SDK, and they are as thin as they
-can be made: they translate, and decide nothing.
+can be made. They translate, and what the contract decides they do not decide: an
+adapter hands on the error code of a fault, the type of a table, the format of a
+column, the name of a privilege, and the meaning of each is settled on the other
+side of the interface — which fault is the expected conflict for which write, what
+makes a column supported, that a privilege the metadata do not name is held by
+nobody. A test reads the adapters' sources and fails if one of those decisions
+moves back.
 
 That split is what makes the rules testable at all. The logic compiles a second
 time without the SDK and runs against a model of the organization service that
@@ -1136,15 +1142,19 @@ it. Any other row under such a key is absent when read and replaced when written
 **The execution context, and only for what it is.** The calling user and the
 initiating user come from the context and from nowhere else. Depth is not used for
 anything: an own write is one that runs as SYSTEM under a step of this table that
-left a marker in its shared variables, and a caller can produce neither.
+left a marker in its shared variables, and a caller can produce neither. The
+contexts above a write are read from the nearest upwards and only as long as they
+belong to this table, so a write that somebody else's logic makes further down the
+chain is not taken for one of the plug-in's.
 
 **Two requests at one row are expected, not exceptional.** Rows that many requests
 change — the usage of a user, the lock of the clean-up — are written first and read
 afterwards, so the second request waits at the row and then sees the first one's
 value. Rows with one legitimate writer at a time are changed under their row
 version, and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking
-again. Every request touches service rows in one fixed order, so two of them cannot
-wait for each other.
+again. A row that was read without a row version is not written under none: the
+request ends as `INTERNAL`. Every request touches service rows in one fixed order,
+so two of them cannot wait for each other.
 
 **Nothing it traces or reports is content.** An error is a code and the contract's
 sentence for it. A trace line is the step, the kind and id of the request, the code
@@ -1172,8 +1182,13 @@ text, because the text of a platform fault can quote the value that caused it.
 
 The adapters are compiled and never run, and the model of the organization service
 is a statement of what the platform is believed to do. The list of those beliefs —
-beginning with what `Target` holds at stage 10 of a create, and whether a key can be
-used again after its row was deleted while the recycle bin is on — is in
+beginning with what `Target` holds at stage 10 of a create, whether a key can be
+used again after its row was deleted while the recycle bin is on, and whether the
+marker of a step is visible to the writes that step makes while it still runs — is in
 [`server/README.md`](../server/README.md#what-must-still-be-proven-in-an-environment-for-the-request-plug-in).
+Where the model cannot know the answer it has a switch, and a test shows what the
+plug-in does on either side of it: it fails closed where it can, and where it
+cannot — the request limit within one call of several rows — the test says by how
+much.
 Until they have been looked at in an environment, this is an implementation of the
 contract, not a working tool table.
