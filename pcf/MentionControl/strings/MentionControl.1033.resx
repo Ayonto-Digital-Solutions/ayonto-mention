@@ -262,7 +262,7 @@
     <value>Formatting is not available at the moment. The text is saved as usual.</value>
   </data>
   <data name="Editor_OtherVersionNotice" xml:space="preserve">
-    <value>Someone else saved a newer version. The text entered here is kept; the formatting comes from the newer version.</value>
+    <value>A newer version has been saved in the meantime. The field shows its formatting; the formatting applied here was not kept.</value>
   </data>
   <data name="Editor_OutsidePartlyNotice" xml:space="preserve">
     <value>The text was changed outside this field. Some of its formatting was lost.</value>

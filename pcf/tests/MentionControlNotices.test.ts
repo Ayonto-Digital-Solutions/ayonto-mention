@@ -6,8 +6,8 @@ import type { FakeAnswer } from "../src/services/text/fake/fakeTextWebApi";
 import type { FakeField } from "../src/services/text/fake/fakeTextFields";
 import { Form, RECORD_A, editor, fieldNotices, held, host, modeSwitch, pass, stage, start, type, useControlStage } from "./editor/controlStage";
 import { withoutKeyborgNoise } from "./editor/support";
-import { resourceValue } from "./support/resources";
-import { FIELD_WITHHELD, NOT_SENT, OTHER_USER, STORED_MARKDOWN, STORED_TEXT, expectRowsToFollowContract } from "./text/support/harness";
+import { readResources, resourceValue } from "./support/resources";
+import { FIELD_WITHHELD, NOT_SENT, OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USER, expectRowsToFollowContract } from "./text/support/harness";
 
 /**
  * What the field says about its formatting: only what the user cannot see and
@@ -189,7 +189,7 @@ describe("formatting that is not stored", () => {
     });
 });
 
-describe("a newer version of somebody else", () => {
+describe("a newer version that was saved elsewhere", () => {
     it("is told of with the text of the user, until theirs is the version", async () => {
         stored(STORED_MARKDOWN, STORED_TEXT);
         const form = await Form.open({ recordId: RECORD_A });
@@ -211,6 +211,36 @@ describe("a newer version of somebody else", () => {
         await pass(3000);
         expect(stage.fields.versionOf(FIELD)?.markdown).toBe(form.held());
         expect(fieldNotices()).toEqual([]);
+    });
+
+    it.each([
+        ["somebody else", OTHER_USER],
+        ["the same user in a second window", USER],
+    ])("is told of where the form takes over what was saved meanwhile, text and all: %s", async (_who, saver) => {
+        stored(STORED_MARKDOWN, STORED_TEXT);
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type(" von *mir*");
+        await pass(300);
+        expect(stage.fields.draftOf(FIELD)?.markdown).toBe(`${STORED_MARKDOWN} von *mir*`);
+
+        // This form was never saved. The other one was, and this one is given the text of the column.
+        stage.fields.save(RECORD_A, "Etwas ganz anderes").putVersion(FIELD, "Etwas **ganz** anderes", "Etwas ganz anderes", saver);
+        stage.hostTable.save(RECORD_A, { description: "Etwas ganz anderes" });
+        form.values.set("description", "Etwas ganz anderes");
+        form.draw();
+        await pass(5000);
+
+        expect(form.held()).toBe("Etwas **ganz** anderes");
+        expect(form.values.get("description")).toBe("Etwas ganz anderes");
+        expect(fieldNotices()).toEqual([OTHER_VERSION]);
+    });
+
+    it.each([
+        ["1033", /\b(text|typed|entered|someone|somebody|user)\b/i],
+        ["1031", /\b(Text|eingegeben\w*|jemand|anderes|anderem|Benutzer)\b/i],
+    ])("is told of in words that hold for each of these: neither whose it is, nor that the text was kept (%s)", (language, claims) => {
+        expect(readResources(language).get("Editor_OtherVersionNotice")).toMatch(/\S/);
+        expect(readResources(language).get("Editor_OtherVersionNotice")).not.toMatch(claims);
     });
 });
 

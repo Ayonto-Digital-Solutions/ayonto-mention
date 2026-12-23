@@ -262,7 +262,7 @@
     <value>Formatierung ist zurzeit nicht verfügbar. Der Text wird normal gespeichert.</value>
   </data>
   <data name="Editor_OtherVersionNotice" xml:space="preserve">
-    <value>Jemand anderes hat eine neuere Fassung gespeichert. Der hier eingegebene Text ist erhalten, die Formatierung stammt aus der neueren Fassung.</value>
+    <value>Inzwischen wurde eine neuere Fassung gespeichert. Das Feld zeigt deren Formatierung; die hier vorgenommene wurde nicht übernommen.</value>
   </data>
   <data name="Editor_OutsidePartlyNotice" xml:space="preserve">
     <value>Der Text wurde außerhalb dieses Felds geändert. Dabei ging ein Teil der Formatierung verloren.</value>
