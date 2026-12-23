@@ -32,7 +32,7 @@ export const URL_REJECTION_REASONS = [
     "empty",
     /** Longer than MAX_URL_LENGTH. */
     "too-long",
-    /** A control character somewhere in the address. */
+    /** A control character somewhere in the address, or percent-encoded in a mail link. */
     "control-characters",
     /** No scheme as written, but one appears once entities or percent-escapes are decoded. */
     "obfuscated",
@@ -118,12 +118,26 @@ const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
  * careless one has nothing to trip over. A browser leaves an existing escape
  * alone, so encoding more than it would changes nothing about where the address
  * leads.
+ *
+ * Parentheses are among the encoded ones. A Markdown link ends at a closing
+ * parenthesis, and an address that carries one could close the link it is
+ * written into and open another: `[text](https://example.com/a)[x](javascript:…)`.
  */
-const WRITTEN_AS_IS = /[A-Za-z0-9\-._~!$&()*+,;=:@/?#[\]%]/;
+const WRITTEN_AS_IS = /[A-Za-z0-9\-._~!$&*+,;=:@/?#[\]%]/;
+/** What `encodeURIComponent` leaves alone although it is not written as it is. */
+const ENCODED_BY_HAND: Readonly<Record<string, string>> = { "'": "%27", "(": "%28", ")": "%29" };
 
 const ASCII_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
 /** Built from a string so the Unicode property classes do not depend on the compile target. */
 const UNICODE_LABEL = new RegExp("^[\\p{L}\\p{N}\\p{M}_-]+$", "u");
+/**
+ * Characters a browser drops from a host name without a trace, such as the
+ * variation selectors. A host is not allowed to hold any: the address written
+ * here would name a host the browser never asks for.
+ */
+const IGNORED_IN_HOSTS = new RegExp("\\p{Default_Ignorable_Code_Point}", "u");
+/** The dot between two labels, and the three full stops a browser reads as one. */
+const LABEL_DOTS = /[.\u3002\uff0e\uff61]/g;
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 /** A last label a browser would try to read as a number, in any of the notations it knows. */
 const NUMERIC_LABEL = /^(?:\d+|0x[0-9a-f]*)$/;
@@ -139,6 +153,15 @@ const MAIL_LOCAL_PART = new RegExp("^[\\p{L}\\p{N}._%+'-]+$", "u");
  * link somebody else wrote.
  */
 const MAIL_FIELDS: ReadonlySet<string> = new Set(["to", "cc", "bcc", "subject", "body"]);
+
+/**
+ * A percent-escape that stands for a control character. In a mail link these
+ * are decoded by the mail program and become part of the message's headers,
+ * where a line break starts a header of its own.
+ */
+const ENCODED_CONTROL = /%(?:[01][0-9a-f]|7f)/i;
+/** The same, without the three a message body may hold: tab, line feed, carriage return. */
+const ENCODED_CONTROL_IN_BODY = /%(?:0[0-8bcef]|1[0-9a-f]|7f)/i;
 
 /** What people put between the digits of a phone number. Dropped, not judged. */
 const PHONE_SEPARATORS = /%20|[ ().\-/]/g;
@@ -275,7 +298,7 @@ function punycode(label: string): string {
     let bias = 72;
 
     while (handled < points.length) {
-        const next = Math.min(...points.filter((point) => point >= n));
+        const next = points.reduce((least, point) => (point >= n && point < least ? point : least), Infinity);
         delta += (next - n) * (handled + 1);
         n = next;
 
@@ -317,7 +340,20 @@ function punycode(label: string): string {
  * quietly turn into a different IPv4 address (`0x7f.1`, `2130706433`, `010.1.1.1`).
  */
 function canonicalHost(text: string): string | null {
-    const mapped = text.normalize("NFKC").toLowerCase().normalize("NFKC");
+    if (IGNORED_IN_HOSTS.test(text)) {
+        return null;
+    }
+    // Lower case letter by letter, the way a browser maps a host name. Taken as a
+    // whole word, a Greek capital sigma at the end would become the final form of
+    // the letter, and that is a different host.
+    const lowered = Array.from(text.normalize("NFKC"), (character) => character.toLowerCase()).join("");
+    const mapped = lowered.normalize("NFKC");
+    // Other characters fall apart into something with a dot in it — the one dot
+    // leader, the ellipsis, a digit with its full stop. A browser does not take
+    // those for the end of a label, so neither does this.
+    if (mapped.split(".").length !== text.split(LABEL_DOTS).length) {
+        return null;
+    }
     const labels: string[] = [];
     let last = "";
 
@@ -409,8 +445,7 @@ function encode(text: string): string {
         if (WRITTEN_AS_IS.test(character)) {
             output += character;
         } else {
-            // The one character encodeURIComponent leaves alone that is not written as it is.
-            output += character === "'" ? "%27" : encodeURIComponent(character);
+            output += ENCODED_BY_HAND[character] ?? encodeURIComponent(character);
         }
     }
     return output;
@@ -489,6 +524,9 @@ function checkMail(rest: string): UrlDecision {
     if (recipientText === "" && query === "") {
         return rejected("malformed");
     }
+    if (ENCODED_CONTROL.test(recipientText)) {
+        return rejected("control-characters");
+    }
 
     const recipients: string[] = [];
     for (const written of recipientText === "" ? [] : recipientText.split(",")) {
@@ -504,9 +542,13 @@ function checkMail(rest: string): UrlDecision {
 
     for (const field of query === "" ? [] : query.split("&")) {
         const equals = field.indexOf("=");
-        const name = equals === -1 ? field : field.slice(0, equals);
-        if (!MAIL_FIELDS.has(name.toLowerCase())) {
+        const name = (equals === -1 ? field : field.slice(0, equals)).toLowerCase();
+        if (!MAIL_FIELDS.has(name)) {
             return rejected("malformed");
+        }
+        // The name is one of the list as written, so only the value can hide anything.
+        if ((name === "body" ? ENCODED_CONTROL_IN_BODY : ENCODED_CONTROL).test(field)) {
+            return rejected("control-characters");
         }
     }
 
@@ -548,6 +590,13 @@ function checkImageReference(rest: string): UrlDecision {
  * what they would be relative to.
  */
 export function checkUrl(input: string, context: UrlContext, policy: UrlPolicy = {}): UrlDecision {
+    const decision = decide(input, context, policy);
+    // Writing an address out can make it longer, every letter outside ASCII
+    // several times so. The form that is handed on has to pass this check itself.
+    return decision.allowed && decision.url.length > MAX_URL_LENGTH ? rejected("too-long") : decision;
+}
+
+function decide(input: string, context: UrlContext, policy: UrlPolicy): UrlDecision {
     const text = input.trim();
     if (text === "") {
         return rejected("empty");

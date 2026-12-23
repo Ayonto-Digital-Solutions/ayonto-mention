@@ -42,6 +42,7 @@ One case is one address, the use it is meant for, and the decision.
 | `expected.url` | For an allowed address: the form it is to be used in |
 | `expected.imageId` | For an internal image reference (`image:<guid>`): the identifier, in lower case |
 | `expected.reason` | For a refused address: why |
+| `note` | Optional: why the decision is what it is |
 
 What the cases say, in short:
 
@@ -58,8 +59,20 @@ What the cases say, in short:
 - An allowed address comes back in one form: scheme and host in lower case,
   international hosts as Punycode, the default port dropped, `.` and `..`
   resolved, and every character that could end an attribute or a Markdown link
-  percent-encoded. Checking that form again returns it unchanged.
-- An address longer than 4096 characters is refused, whatever it is.
+  percent-encoded — parentheses among them, so that the form can stand as the
+  destination of a Markdown link as it is. Checking that form again returns it
+  unchanged.
+- A host is read the way a browser reads it, or refused. Refused are hosts with
+  characters a browser silently drops (variation selectors, joiners, soft
+  hyphens) and hosts with characters that turn into a dot or contain one (the
+  one dot leader, the ellipsis, a digit with a full stop): what is shown would
+  not be where the link leads. Lower case is made letter by letter, so a final
+  sigma stays one.
+- A mail link carries no percent-encoded control character, a tab or a line
+  break in its `body` excepted: a mail program decodes them, and a line break
+  in a header starts another header.
+- An address longer than 4096 characters is refused, whatever it is — and so
+  is one whose allowed form would be longer than that.
 
 The reasons: `empty`, `too-long`, `control-characters`, `obfuscated`,
 `relative`, `protocol-relative`, `scheme-not-allowed`, `malformed`,

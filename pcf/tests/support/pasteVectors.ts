@@ -12,6 +12,8 @@ const DIRECTORY = path.join(__dirname, "..", "..", "..", "testvectors");
 
 export interface UrlVector {
     readonly name: string;
+    /** Why the result is what it is, where that is not plain. Not read by any test. */
+    readonly note?: string;
     readonly input: string;
     readonly context: UrlContext;
     /** The image hosts the policy releases. Left out where the caller passes no policy at all. */

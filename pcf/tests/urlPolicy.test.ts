@@ -89,10 +89,12 @@ describe("every allowed address", () => {
 
     it.each(allowed)("is written in harmless characters only: $vector.name", ({ decision }) => {
         const url = decision.allowed ? decision.url : "";
-        // No space, quote, angle bracket, backslash, backtick, pipe, brace or caret,
-        // and nothing outside ASCII: whatever writes this into a page or into
-        // Markdown has nothing left to escape wrongly.
-        expect(url).toMatch(/^[A-Za-z0-9\-._~!$&()*+,;=:@/?#[\]%]+$/);
+        // No space, quote, angle bracket, backslash, backtick, pipe, brace, caret
+        // or parenthesis, and nothing outside ASCII. Nothing in it ends a Markdown
+        // link or an HTML attribute early. The one character left that both of them
+        // read is the ampersand: whoever writes the address into either still has
+        // to write that one the way the format asks.
+        expect(url).toMatch(/^[A-Za-z0-9\-._~!$&*+,;=:@/?#[\]%]+$/);
     });
 
     it.each(allowed)("is read by a browser exactly as written: $vector.name", ({ decision }) => {
@@ -109,12 +111,14 @@ describe("every allowed address", () => {
     });
 
     it.each(allowed.filter(({ decision }) => decision.allowed && /^https?$/.test(decision.scheme)))(
-        "carries no credentials and the host that was judged: $vector.name",
-        ({ decision }) => {
+        "carries no credentials and leads where a browser would have gone: $vector.name",
+        ({ vector, decision }) => {
             const parsed = new URL(decision.allowed ? decision.url : "");
             expect(parsed.username).toBe("");
             expect(parsed.password).toBe("");
-            expect(parsed.host).toBe(/^https?:\/\/([^/]+)/.exec(parsed.href)?.[1]);
+            // The address as it came in, read by the platform's parser — a reader
+            // that owes nothing to the check. It has to arrive at the same host.
+            expect(parsed.host).toBe(new URL(vector.input.trim()).host);
         }
     );
 });
@@ -271,14 +275,8 @@ describe("hosts", () => {
             "https://[::ffff:127.0.0.1]/a.png",
         ];
         for (const input of tricks) {
-            const decision = checkUrl(input, "image", policy);
-            if (decision.allowed) {
-                // Allowed is only acceptable when the browser, too, ends up at a released host.
-                expect({ input, host: new URL(decision.url).host }).toEqual({
-                    input,
-                    host: "cdn.example.com",
-                });
-            }
+            // None of them names a released host the way the list does, so none gets through.
+            expect({ input, allowed: checkUrl(input, "image", policy).allowed }).toEqual({ input, allowed: false });
         }
         // And the plain cases the list is there for still work.
         expect(allowedUrl("https://cdn.example.com/a.png", "image", policy)).toBe("https://cdn.example.com/a.png");
