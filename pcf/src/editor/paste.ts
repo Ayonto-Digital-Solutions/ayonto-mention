@@ -155,10 +155,8 @@ function placed(state: EditorState, markdown: string): Placed | "too-long" | nul
         }
         // A numbered list at either end may have joined one that was there.
         const ends = new Set([alone.topNode.firstChild, alone.topNode.lastChild].map((block) => start + (block?.from ?? 0)));
-        const counted = countOn(text, tree, [...ends]);
-        if (counted !== null) {
-            return { changes: changes.compose(counted.numbers), caret: counted.numbers.mapPos(end, -1) };
-        }
+        const { numbers } = countOn(text, tree, [...ends]);
+        return { changes: changes.compose(numbers), caret: numbers.mapPos(end, -1) };
     }
     return tooLong ? "too-long" : null;
 }

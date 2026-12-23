@@ -238,6 +238,19 @@ describe("a column without formatting never gets Markdown", () => {
         expect(notices).toEqual(["paste-over-limit"]);
     });
 
+    it("and the notice is the same when there was no formatting in what is pasted", async () => {
+        const { view, notices } = fullField("Wort ");
+        const before = column(view);
+        select(view, 0, 5);
+        const data = await take(view);
+        select(view, docOf(view).length);
+
+        paste(view, data);
+
+        expect(column(view)).toBe(`${before}Wort `);
+        expect(notices).toEqual(["paste-over-limit"]);
+    });
+
     it("from a drop at the limit", () => {
         const { view, notices } = fullField(FETT);
         const before = column(view);

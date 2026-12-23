@@ -330,15 +330,22 @@ export interface Counted {
     readonly tree: Tree;
 }
 
-/** Has the lists at the given positions count on from there; null when anything would read differently then. */
-export function countOn(doc: Text, tree: Tree, positions: readonly number[]): Counted | null {
+/**
+ * Has the lists at the given positions count on from there. The numbers stay as
+ * they are when anything would read differently for it: a paragraph below an
+ * entry can be too far to the left for "10." and not for "3.". What is shown
+ * counts by itself.
+ */
+export function countOn(doc: Text, tree: Tree, positions: readonly number[]): Counted {
     const numbers = ChangeSet.of(positions.flatMap((position) => renumbered(doc, tree, position)), doc.length);
-    if (numbers.empty) {
-        return { numbers, doc, tree };
+    if (!numbers.empty) {
+        const result = numbers.apply(doc);
+        const after = parse(result.toString());
+        if (structure(after) === structure(tree)) {
+            return { numbers, doc: result, tree: after };
+        }
     }
-    const result = numbers.apply(doc);
-    const after = parse(result.toString());
-    return structure(after) === structure(tree) ? { numbers, doc: result, tree: after } : null;
+    return { numbers: ChangeSet.empty(doc.length), doc, tree };
 }
 
 /** Markdown from a clipboard, and what the parser makes of it on its own. */
@@ -371,12 +378,8 @@ function put(doc: Text, tree: Tree, kind: string, pasted: Pasted, insertion: Ins
     if (rest !== "" && !startsText(joinedTree, end - start.text.length)) {
         return null;
     }
-    const counted = countOn(joined, joinedTree, [from]);
-    if (counted === null) {
-        return null;
-    }
-
     // The entries have to be there what they are on their own.
+    const counted = countOn(joined, joinedTree, [from]);
     const { numbers, doc: result } = counted;
     const alone = Text.of((pasted.markdown === "" ? written(entries, "1.", "") : pasted.markdown).split("\n"));
     const original = (pasted.markdown === "" ? parse(alone.toString()) : pasted.tree).topNode.firstChild;

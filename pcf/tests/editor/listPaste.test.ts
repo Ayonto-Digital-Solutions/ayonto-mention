@@ -173,6 +173,15 @@ describe("lines that go on without the indent of their entry", () => {
         expect(notices).toEqual([]);
     });
 
+    it("stay out of an entry whose number would get too short to keep them out", () => {
+        const { text, notices, view } = pasted("1. eins|\n10. zehn\n\n   Absatz", ONE);
+
+        // The numbers are left alone then. What is shown counts by itself.
+        expect(text).toBe("1. eins\n1. NEU|\n10. zehn\n\n   Absatz");
+        expect(shown(view)).toBe("1. eins\n2. NEU\n3. zehn\n\n   Absatz");
+        expect(notices).toEqual([]);
+    });
+
     it("stay as they are when other content brings the list with it", () => {
         const { text, notices } = pasted("|\n\n1. eins\n10. zehn\nx\nText", "<p>Absatz</p><ol><li>NEU</li></ol>");
 
