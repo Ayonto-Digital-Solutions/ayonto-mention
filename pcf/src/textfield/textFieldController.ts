@@ -187,6 +187,8 @@ interface Remembered {
     readonly markdown: string;
     /** The number of that version, or of the one the draft was based on. */
     readonly baseVersion: number;
+    /** A draft that holds a change from outside the hint still calls not stored. */
+    readonly isBroughtIn: boolean;
 }
 
 /** What the controller holds about the field between one loading and the next. */
@@ -209,6 +211,8 @@ interface Session {
     markdown: string | null;
     /** The value of the column as far as the controller knows it. */
     columnText: string;
+    /** The value of the column when the field was asked for. */
+    readonly askedFor: string;
     /**
      * True when `columnText` is newer than the Markdown: an editor that cannot
      * read its own Markdown any more, because it is too long, say, reports what
@@ -734,6 +738,7 @@ export class TextFieldController {
             settingsKnown: kept?.settingsKnown ?? false,
             markdown: null,
             columnText,
+            askedFor: input.columnText ?? "",
             textIsNewer: false,
             baseVersion: 0,
             sequence: unsaved?.sequence ?? 0,
@@ -929,7 +934,7 @@ export class TextFieldController {
             case "withheld":
                 // There is a version, but it is not handed to somebody who may not write.
                 session.readOnly = true;
-                this.publish({ state: "readOnly" });
+                this.publish({ state: "readOnly", hints: this.withoutHint("outsideChange") });
                 return false;
             case "none":
                 session.baseVersion = reading.baseVersion;
@@ -946,6 +951,10 @@ export class TextFieldController {
                 session.baseVersion = reading.baseVersion;
                 session.sequence = Math.max(held?.sequence ?? 0, reading.draftSequence);
                 session.directory = reading.directory;
+                if (held?.remembered.some((entry) => entry.markdown === reading.markdown && entry.isBroughtIn) === true) {
+                    // What was brought in line with the column is in the version by now.
+                    this.note({ hints: this.withoutHint("outsideChange") });
+                }
                 this.goOnFrom(session, reading.baseVersion, reading.markdown);
                 if (held !== null && kept !== null) {
                     this.goOnOver(session, held, kept, reading.draftSequence);
@@ -965,8 +974,11 @@ export class TextFieldController {
                 // The column as the form holds it, before it is taken in its canonical form.
                 const column = session.columnText;
                 // What the user typed meanwhile is no change from outside. Only a stale version tells of one, unless
-                // it is stale because the form saved the user's text while the field was read.
-                const isOwn = !reading.stale || session.saves.some((save) => save.savedHash === reading.storedHash);
+                // it had the text the form held before, and the form saved the user's while the field was read.
+                const isOwn =
+                    !reading.stale ||
+                    (this.textInMarkdown(reading.markdown) === canonicalPlainText(session.askedFor) &&
+                        session.saves.some((save) => save.savedHash === reading.storedHash));
                 const result = this.reconcile(session, reading.markdown, session.changedWhileLoading && isOwn);
                 this.takeTypedOver(session, result);
                 return result !== null && this.isOutsideChangeToStore(session, reading, result, column);
@@ -1081,12 +1093,16 @@ export class TextFieldController {
     private dropHeld(session: Session, held: Session, reading: VersionReading): boolean {
         session.dirty = false;
         session.unstored = false;
-        this.carrySavesOver(session, reading.markdown);
         const hints = this.withoutHint("notStored");
         if (this.isCurrent(held, reading.markdown)) {
+            for (const save of session.saves) {
+                // What is the version already is not stored again. Another change the form saved still is.
+                save.change = save.change?.markdown === reading.markdown ? null : save.change;
+            }
             this.note({ hints });
             return false;
         }
+        this.carrySavesOver(session, reading.markdown);
         this.note({ hints: [...hints, { kind: "otherVersion" }] });
         if (
             session.changedWhileLoading ||
@@ -1569,7 +1585,7 @@ export class TextFieldController {
      */
     private changeBeforeReading(session: Session): DraftText | null {
         const before = session.before;
-        if (before === null || before.markdown === null || !before.touched || !(before.dirty || before.unstored)) {
+        if (before === null || before.markdown === null || !before.touched || !(before.dirty || this.mayGoAgain(before))) {
             return null;
         }
         try {
@@ -1805,7 +1821,8 @@ export class TextFieldController {
         session.sending = true;
         this.page.noteSent(this.keyOf(session), session.lastChange);
         // It can be stored without an answer, and become the version with the reading of somebody else.
-        this.remember(session, baseVersion, markdown);
+        const isBroughtIn = this.current.hints.some((hint) => hint.kind === "outsideChange" && !hint.stored);
+        this.remember(session, baseVersion, markdown, isBroughtIn);
         this.refreshCommitPending();
         const saved = readOutcome(
             await send(
@@ -2498,9 +2515,9 @@ export class TextFieldController {
         this.remember(session, version, markdown);
     }
 
-    private remember(session: Session, baseVersion: number, markdown: string): void {
+    private remember(session: Session, baseVersion: number, markdown: string, isBroughtIn = false): void {
         if (!session.remembered.some((entry) => entry.markdown === markdown && entry.baseVersion === baseVersion)) {
-            session.remembered = [...session.remembered, { markdown, baseVersion }];
+            session.remembered = [...session.remembered, { markdown, baseVersion, isBroughtIn }];
         }
     }
 
