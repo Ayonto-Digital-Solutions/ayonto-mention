@@ -79,7 +79,8 @@ export function readingAfter(transaction: Transaction): FieldReading {
     return startState.facet(fieldReader)(transaction.newDoc.toString(), plain?.reason ?? null);
 }
 
-const setFocused = StateEffect.define<boolean>();
+/** Says whether the editor has the focus. A state built for an editor that has it starts with this. */
+export const setFocused = StateEffect.define<boolean>();
 
 /**
  * True while the editor has the focus. The preview shows markup on the line

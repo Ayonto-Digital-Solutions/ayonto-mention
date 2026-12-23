@@ -255,6 +255,12 @@
   <data name="Editor_OfflineNotice" xml:space="preserve">
     <value>Keine Verbindung. Der Text lässt sich weiter bearbeiten.</value>
   </data>
+  <data name="Editor_IncompleteNotice" xml:space="preserve">
+    <value>Dieses Feld ist nicht vollständig eingerichtet. Der Text wird normal gespeichert, ohne Formatierung.</value>
+  </data>
+  <data name="Editor_UnavailableNotice" xml:space="preserve">
+    <value>Formatierung ist zurzeit nicht verfügbar. Der Text wird normal gespeichert.</value>
+  </data>
   <data name="Editor_OpenMentionedUser" xml:space="preserve">
     <value>{0} öffnen</value>
   </data>

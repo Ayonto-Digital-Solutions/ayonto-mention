@@ -275,20 +275,74 @@ describe("a field whose value may not be read", () => {
     });
 });
 
-describe("what the caller has to say", () => {
-    it("stands with the field", () => {
-        render({ notice: "No connection." });
+describe("a field that is still being read", () => {
+    const loading: EditorContent = { kind: "plain", text: "**reiner** Text", reason: "loading" };
 
-        expect(container.textContent).toContain("No connection.");
+    it("shows its text without formatting, and says nothing about that", () => {
+        render({ content: loading });
+
+        expect(editor().state.doc.toString()).toBe("**reiner** Text");
+        expect(container.querySelector(".cm-ay-strong")).toBeNull();
+        expect([...container.querySelectorAll('[role="status"]')].map((place) => place.textContent)).toEqual(["", ""]);
     });
 
-    it("takes no room when there is nothing to say", () => {
+    it("keeps the switch in its place, out of use", () => {
+        render({ content: loading });
+
+        expect(tabNames()).toEqual(["Edit", "Source", "Read"]);
+        expect(tabs().every((element) => element.hasAttribute("disabled"))).toBe(true);
+        choose("Read");
+        expect(editor().state.facet(editorMode)).toBe("edit");
+
+        render({ content: markdown("**fett**"), revision: 2 });
+
+        expect(tabs().some((element) => element.hasAttribute("disabled"))).toBe(false);
+        expect(selectedTab()).toBe("Edit");
+    });
+
+    it("has no switch any more once it turns out to have no formatting, and says nothing of its own about it", () => {
+        render({ content: loading });
+
+        render({ content: { kind: "plain", text: "**reiner** Text", reason: "unformatted" }, revision: 2 });
+
+        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        expect([...container.querySelectorAll('[role="status"]')].map((place) => place.textContent)).toEqual(["", ""]);
+    });
+});
+
+describe("what the caller has to say", () => {
+    function notices(): string[] {
+        return [...(container.querySelector('[role="status"]')?.children ?? [])].map((notice) => notice.textContent ?? "");
+    }
+
+    it("stands with the field", () => {
+        render({ notices: ["offline"] });
+
+        expect(notices()).toEqual([DEFAULT_MARKDOWN_FIELD_STRINGS.fieldNotices.offline]);
+    });
+
+    it("is each kind once, in an order of its own, in the words that were given", () => {
+        const fieldNotices = { offline: "Eins.", incomplete: "Zwei.", unavailable: "Drei." };
+
+        render({ notices: ["unavailable", "offline", "unavailable"], strings: { ...DEFAULT_MARKDOWN_FIELD_STRINGS, fieldNotices } });
+
+        expect(notices()).toEqual(["Eins.", "Drei."]);
+    });
+
+    it("is read out as it comes: the place for it is there before, and what stood in it is not read again", () => {
         render();
-        const without = container.querySelectorAll('[role="status"]').length;
+        const place = container.querySelector('[role="status"]');
+        expect(place?.childElementCount).toBe(0);
+        expect(place?.getAttribute("aria-live")).toBe("polite");
+        expect(place?.getAttribute("aria-atomic")).toBe("false");
 
-        render({ notice: "No connection." });
+        render({ notices: ["unavailable"] });
+        const stood = place?.firstElementChild;
+        render({ notices: ["offline", "unavailable"] });
 
-        expect(container.querySelectorAll('[role="status"]')).toHaveLength(without + 1);
+        expect(container.querySelector('[role="status"]')).toBe(place);
+        expect(place?.lastElementChild).toBe(stood);
+        expect(place?.childElementCount).toBe(2);
     });
 });
 

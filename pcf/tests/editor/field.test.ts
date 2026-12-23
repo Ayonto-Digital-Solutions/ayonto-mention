@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import * as outsideChanges from "../../src/domain/outsideChanges";
 import * as plainText from "../../src/domain/plainText";
 import { MAX_TEXT_LENGTH, canonicalPlainText, readMarkdown } from "../../src/domain/plainText";
-import { changeOf, contentAfter, contentFromColumn, createFieldReader, lengthShare, readField } from "../../src/editor/content";
+import { changeOf, contentAfter, contentFromStored, createFieldReader, formattingFor, lengthShare, readField } from "../../src/editor/content";
 import type { EditorContent } from "../../src/editor/content";
 import {
     columnLength,
@@ -192,55 +192,72 @@ describe("how close a field is to the length limit", () => {
     });
 });
 
-describe("the content of a field that has no stored Markdown", () => {
-    it.each(escapeVectors.map((vector) => [vector.name, vector.plainText] as const))(
-        "is Markdown that reads back as the column's text: %s",
-        (_name, columnText) => {
-            const content = contentFromColumn(columnText);
-            if (content.kind !== "markdown") {
-                throw new Error(`the text was not taken over as Markdown: ${content.reason}`);
-            }
+describe("the content of a field whose Markdown was stored", () => {
+    it("is that Markdown", () => {
+        expect(contentFromStored("Ein **fetter** Satz", "Ein fetter Satz")).toEqual({ kind: "markdown", markdown: "Ein **fetter** Satz" });
+    });
 
-            expect(readMarkdown(content.markdown).projection?.text).toBe(canonicalPlainText(columnText));
+    it.each([
+        ["is too long", "**a** ".repeat(MAX_TEXT_LENGTH / 5), "too-long"],
+        ["nests too deep to be followed", ">".repeat(9_000), "unreadable"],
+    ] as const)("is the text of the column where the Markdown %s, and never the Markdown as if it were the text", (_why, stored, reason) => {
+        if (reason === "unreadable") {
+            jest.spyOn(plainText, "readMarkdown").mockReturnValue({ projection: null, failure: "unreadable" });
+        }
+
+        expect(contentFromStored(stored, "Text <b> der Spalte")).toEqual({ kind: "plain", text: "Text ‹b› der Spalte", reason });
+    });
+
+    it("is the text of the column when reading the Markdown fails with an error", () => {
+        jest.spyOn(plainText, "readMarkdown").mockImplementation(() => {
+            throw new RangeError("a fault in the reading");
+        });
+
+        expect(contentFromStored("**fett**", "fett")).toEqual({ kind: "plain", text: "fett", reason: "error" });
+    });
+});
+
+describe("the formatting for a text that was edited without it", () => {
+    it.each(escapeVectors.map((vector) => [vector.name, vector.plainText] as const))(
+        "reads back as that text, also where there was no Markdown before: %s",
+        (_name, columnText) => {
+            const markdown = formattingFor(columnText, "");
+
+            expect(markdown === null ? null : readMarkdown(markdown).projection?.text).toBe(canonicalPlainText(columnText));
         },
     );
 
-    it("is taken over the one way outside changes are", () => {
-        const taken = jest.spyOn(outsideChanges, "applyOutsideChange");
-
-        contentFromColumn("Text der Spalte");
-
-        expect(taken.mock.calls).toEqual([["", "Text der Spalte"]]);
+    it("keeps what stood in the Markdown", () => {
+        expect(formattingFor("Ein fetter Satz mehr", "Ein **fetter** Satz")).toBe("Ein **fetter** Satz mehr");
     });
 
     it("shows nothing of the text as formatting", () => {
-        const content = contentFromColumn("# kein Titel\n- [x] *keine* Aufgabe <b>");
-        const state = stateFor(content.kind === "markdown" ? content.markdown : "");
+        const state = stateFor(formattingFor("# kein Titel\n- [x] *keine* Aufgabe <b>", "") ?? "");
 
-        expect(content.kind).toBe("markdown");
         expect(drawn(state).filter((item) => item.kind !== "hide")).toEqual([]);
         expect(state.field(fieldReading).plainText).toBe("# kein Titel\n- [x] *keine* Aufgabe ‹b›");
     });
 
-    it("is empty Markdown for an empty column", () => {
-        expect(contentFromColumn("")).toEqual({ kind: "markdown", markdown: "" });
-    });
-
-    it("is plain text where the column's text is too long to be had as Markdown", () => {
-        const long = "a".repeat(MAX_TEXT_LENGTH + 1);
-        const stars = "*".repeat(6000);
-
-        expect(contentFromColumn(long)).toEqual({ kind: "plain", text: long, reason: "too-long" });
+    it("is none where the text is too long to be had as Markdown", () => {
+        expect(formattingFor("a".repeat(MAX_TEXT_LENGTH + 1), "")).toBeNull();
         // Within the limit as text; written as Markdown, every star needs a backslash.
-        expect(contentFromColumn(stars)).toEqual({ kind: "plain", text: stars, reason: "too-long" });
+        expect(formattingFor("*".repeat(6000), "")).toBeNull();
     });
 
-    it("is plain text, and the record opens, when taking it over fails with an error", () => {
+    it("is not looked for in a text over the limit", () => {
+        const taken = jest.spyOn(outsideChanges, "applyOutsideChange");
+
+        formattingFor("a".repeat(MAX_TEXT_LENGTH + 1), "**a**");
+
+        expect(taken).not.toHaveBeenCalled();
+    });
+
+    it("is none when bringing the two together fails with an error", () => {
         jest.spyOn(outsideChanges, "applyOutsideChange").mockImplementation(() => {
             throw new RangeError("a fault in taking the text over");
         });
 
-        expect(contentFromColumn("Text <b>")).toEqual({ kind: "plain", text: "Text ‹b›", reason: "error" });
+        expect(formattingFor("Text", "")).toBeNull();
     });
 });
 

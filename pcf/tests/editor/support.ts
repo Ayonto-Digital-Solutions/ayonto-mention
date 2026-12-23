@@ -11,6 +11,7 @@ import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 
+import { formattingFor, plainContent } from "../../src/editor/content";
 import type { EditorContent } from "../../src/editor/content";
 import { DEFAULT_PREVIEW_STRINGS } from "../../src/editor/fieldState";
 import { applyUnlessLocked } from "../../src/editor/lock";
@@ -50,6 +51,12 @@ export function setupFor(markdown: string, overrides: SetupOverrides = {}): Edit
         openLink: null,
         ...overrides,
     };
+}
+
+/** The content of a field nothing but the column knows: its text, written as Markdown where that can be done. */
+export function contentOfColumn(columnText: string): EditorContent {
+    const markdown = formattingFor(columnText, "");
+    return markdown === null ? plainContent(columnText, "too-long") : { kind: "markdown", markdown };
 }
 
 /** A state whose syntax tree is complete, and whose preview was drawn from it. */

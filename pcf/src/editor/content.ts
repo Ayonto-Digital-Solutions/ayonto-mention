@@ -6,7 +6,7 @@
  * formatting from one that is plain text.
  */
 import { applyOutsideChange } from "../domain/outsideChanges";
-import { MAX_TEXT_LENGTH, canonicalPlainText, readMarkdown } from "../domain/plainText";
+import { MAX_TEXT_LENGTH, canonicalPlainText, readMarkdown, withinLengthLimit } from "../domain/plainText";
 import type { PlainTextProjection, ReadingFailure } from "../domain/plainText";
 
 /**
@@ -27,8 +27,22 @@ export const EDITOR_MODES: readonly EditorMode[] = ["edit", "source", "read"];
  * `limit`:      taking the column's text over ran into a limit of work or time.
  * `error`:      reading failed with an error in this code. The field stays
  *               usable; the text is not looked at.
+ * `loading`:    the field is still being read. Nobody knows its formatting yet,
+ *               so none is offered.
+ * `unformatted`: there is no formatting to be had for this field. Whoever hands
+ *               it over says why, where there is something to say.
+ *
+ * The editor itself speaks about all of them but the last two.
  */
-export type PlainReason = ReadingFailure | "limit" | "error";
+export type PlainReason = ToldPlainReason | "loading" | "unformatted";
+
+/** The reasons the editor gives to the user. */
+export type ToldPlainReason = ReadingFailure | "limit" | "error";
+
+/** Whether the editor says why a field is plain text, or leaves that to others. */
+export function isTold(reason: PlainReason): reason is ToldPlainReason {
+    return reason !== "loading" && reason !== "unformatted";
+}
 
 /**
  * The content of a field, as the editor is handed it.
@@ -160,24 +174,35 @@ export function lengthShare(reading: FieldReading): number {
         : 0;
 }
 
+/** The content of a field that is handed over as plain text, in the one form plain text has. */
+export function plainContent(text: string, reason: PlainReason): EditorContent {
+    return { kind: "plain", text: canonicalPlainText(text), reason };
+}
+
 /**
- * The content of a field that has no stored Markdown: the text of its column,
- * written as Markdown that reads back as exactly that text.
+ * The content of a field whose Markdown was stored.
  *
- * This is how a field opens as long as nothing but the column holds it. Where
- * the text cannot be had as Markdown — it is too long, or writing it ran into a
- * limit — the field is plain text. So it is when taking it over fails with an
- * error: the record has to open.
+ * Markdown that cannot be read is never shown as if it were the text: the field
+ * is the text of its column then, without formatting.
  */
-export function contentFromColumn(columnText: string): EditorContent {
+export function contentFromStored(markdown: string, columnText: string): EditorContent {
+    const reading = readField(markdown, null);
+    return reading.kind === "formatted" ? { kind: "markdown", markdown } : plainContent(columnText, reading.reason);
+}
+
+/**
+ * Markdown brought in line with a text that was edited without its formatting;
+ * null where the two do not come together in Markdown that can be read. Then
+ * the field stays the plain text it is.
+ */
+export function formattingFor(text: string, markdown: string): string | null {
+    if (!withinLengthLimit(text)) {
+        return null;
+    }
     try {
-        const result = applyOutsideChange("", columnText);
-        if (result.projection !== null) {
-            return { kind: "markdown", markdown: result.markdown };
-        }
-        const reason = result.reason === null || result.reason === "rewritten" ? "error" : result.reason;
-        return { kind: "plain", text: result.plainText, reason };
+        const result = applyOutsideChange(markdown, text);
+        return result.projection === null ? null : result.markdown;
     } catch {
-        return { kind: "plain", text: canonicalPlainText(columnText), reason: "error" };
+        return null;
     }
 }
