@@ -9,7 +9,7 @@ clipboard.
 | File | What it pins down | Read by |
 | --- | --- | --- |
 | `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`. No second implementation reads it yet; the rules below are written so that one could, without guessing |
-| `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` |
+| `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` and `pcf/tests/pasteNodes.test.ts` |
 
 The vector files of the plain text core (`plain-text-*.json`,
 `outside-changes.json`) follow the same rules; their formats are described in
@@ -324,6 +324,20 @@ What the cases say beyond the Markdown of each element, in short:
   the line. Links and code stay. No markup that a program or a person writes
   comes near that.
 
+- A document can answer for itself. In a browser a `form` hands out its
+  controls under their names — `name` or `id` — in place of its own
+  properties: with `<input name="previousSibling">` in it, the form's previous
+  sibling is that input, and a control that names the form in its `form`
+  attribute belongs to it wherever it stands. A reader that asks the form for
+  its children, its siblings, its name or its attributes gets controls for an
+  answer, in a circle if the markup was written for it. The cases named
+  `form names: …` are such markup, and each has to give what the same markup
+  gives without the names. A reader passes them by asking the prototypes
+  (`Node.prototype` and the others) and never the node. Whether it does shows
+  only where forms answer like that: in a browser, or in a test that puts the
+  names in place, as `pcf/tests/pasteNodes.test.ts` does. A DOM that does not
+  hand out controls by name passes these cases whatever the reader does.
+
 The cases named `Word: …`, `Outlook: …`, `browser: …` and the like are
 synthetic. They are written in the shape those programs put on the clipboard —
 their class names, their conditional comments, their style attributes — and
@@ -337,3 +351,17 @@ Their expectation is the text that remains. That nothing runs and nothing is
 loaded while they are converted is not something a vector can state;
 `pcf/tests/pasteSecurity.test.ts` shows it. That the work stays in proportion
 to the input is not either; `pcf/tests/pasteToMarkdown.test.ts` counts it.
+
+Two limits have no case, because what they give is no Markdown. HTML longer
+than 256,000 characters — counted the way JavaScript counts the length of a
+string — is not converted, and is not parsed either. And a conversion reads
+1,024,000 nodes at most, four for every character of the longest HTML it
+accepts; every node taken from the document counts, and every node handed on
+to a step of the conversion counts again. No vector takes more than one for
+each of its characters, beside the eight that a document with nothing in it
+takes. Markup that is made to be read many times over, or to grow in the
+parser, runs into the limit, and the conversion ends there. The limit ends the
+reading, not the parser: what the parser builds from such markup it builds
+before anything is counted. In both cases the caller is told that there is no
+Markdown and why, and inserts the plain text of the clipboard instead.
+`pcf/tests/pasteNodes.test.ts` shows both.

@@ -1,17 +1,19 @@
 import { MAX_DEPTH, MAX_NESTING, collectBlocks } from "../src/domain/paste/collect";
 import { plainText } from "../src/domain/paste/dom";
+import { readPasted, readTree } from "../src/domain/paste/nodes";
+import type { PastedElement } from "../src/domain/paste/nodes";
 import { codeSpan } from "../src/domain/paste/escape";
 import * as inline from "../src/domain/paste/inline";
 import { MAX_FORMAT_ROUNDS, pairRuns } from "../src/domain/paste/inline";
 import type { DelimiterRun, Tally } from "../src/domain/paste/inline";
 import { MAX_SCRIPT_LEVELS, withScript, writtenAsScript } from "../src/domain/paste/scripts";
-import { pasteToMarkdown } from "../src/domain/pasteToMarkdown";
 import { checkUrl } from "../src/domain/urlPolicy";
 import type { UrlPolicy } from "../src/domain/urlPolicy";
 
 import { NO_MARKS, append } from "../src/domain/paste/model";
 import type { Block, Inline } from "../src/domain/paste/model";
 import { NEARLY_LINEAR, TIMES_LARGER, growth } from "./support/growth";
+import { convertedOfAnySize, converted as pasteToMarkdown } from "./support/paste";
 import {
     addressProblems,
     bareLinks,
@@ -31,6 +33,15 @@ import type { PasteVector } from "./support/pasteVectors";
  * Below the vectors follow the properties that have to hold for every one of
  * them, whatever its expectation says.
  */
+
+/** The records pasted HTML is read into. */
+function read(html: string): PastedElement {
+    const root = readPasted(html);
+    if (root === null) {
+        throw new Error("The parser gave a document without a root element.");
+    }
+    return root;
+}
 
 function policyOf(vector: PasteVector): UrlPolicy {
     return vector.allowedImageHosts === undefined ? {} : { allowedImageHosts: vector.allowedImageHosts };
@@ -339,7 +350,7 @@ describe("pasteToMarkdown", () => {
         // A pasted log file. Handed over line by line as arguments of a call, this
         // many lines are more than a call takes.
         const lines = 300000;
-        const markdown = pasteToMarkdown("<ul><li><pre>" + "line\n".repeat(lines) + "</pre></li></ul>");
+        const markdown = convertedOfAnySize("<ul><li><pre>" + "line\n".repeat(lines) + "</pre></li></ul>");
 
         expect(markdown.split("\n")).toHaveLength(lines + 2);
         expect(markdown.startsWith("- ```\n  line\n  line\n")).toBe(true);
@@ -349,8 +360,8 @@ describe("pasteToMarkdown", () => {
     it("takes code with more runs of backticks than a call takes arguments", () => {
         const runs = 200000;
 
-        expect(pasteToMarkdown("<pre>" + "` ".repeat(runs) + "</pre>")).toBe("```\n" + "` ".repeat(runs - 1) + "`\n```");
-        expect(pasteToMarkdown("<p><code>" + "`` ".repeat(runs) + "x</code></p>")).toBe(
+        expect(convertedOfAnySize("<pre>" + "` ".repeat(runs) + "</pre>")).toBe("```\n" + "` ".repeat(runs - 1) + "`\n```");
+        expect(convertedOfAnySize("<p><code>" + "`` ".repeat(runs) + "x</code></p>")).toBe(
             "``` " + "`` ".repeat(runs) + "x ```"
         );
     });
@@ -663,8 +674,9 @@ describe("the time the conversion takes, compared with itself", () => {
                 ).repeat(size),
         ],
     ])("takes no longer per byte for %s", (_name, size, build) => {
+        // Without the limits in front: the large inputs are longer than a caller gets through.
         const convert = (count: number): void => {
-            expect(pasteToMarkdown(build(count))).not.toBe("");
+            expect(convertedOfAnySize(build(count))).not.toBe("");
         };
 
         expect(growth(convert, size)).toBeLessThan(NEARLY_LINEAR);
@@ -694,7 +706,7 @@ describe("the time deeply nested text takes to read, compared with itself", () =
         const shallow = nested("pre", levels, "span");
         const deep = nested("pre", levels * TIMES_LARGER, "span");
         const read = (depth: number): void => {
-            expect(plainText(depth === levels ? shallow : deep)).toBe("^" + "a".repeat(depth));
+            expect(plainText(readTree(depth === levels ? shallow : deep))).toBe("^" + "a".repeat(depth));
         };
 
         expect(growth(read, levels)).toBeLessThan(NEARLY_LINEAR);
@@ -704,7 +716,7 @@ describe("the time deeply nested text takes to read, compared with itself", () =
         const shallow = nested("pre", levels, "sup");
         const deep = nested("pre", levels * TIMES_LARGER, "sup");
         const read = (depth: number): void => {
-            expect(plainText(depth === levels ? shallow : deep)).toBe(raisedInItself(depth));
+            expect(plainText(readTree(depth === levels ? shallow : deep))).toBe(raisedInItself(depth));
         };
 
         expect(growth(read, levels)).toBeLessThan(NEARLY_LINEAR);
@@ -714,7 +726,7 @@ describe("the time deeply nested text takes to read, compared with itself", () =
         const shallow = nested("div", levels, "sup");
         const deep = nested("div", levels * TIMES_LARGER, "sup");
         const read = (depth: number): void => {
-            const blocks = collectBlocks(depth === levels ? shallow : deep, {});
+            const blocks = collectBlocks(readTree(depth === levels ? shallow : deep), {});
 
             expect(blocks).toHaveLength(1);
             expect(blocks[0]).toEqual({ kind: "paragraph", content: [{ kind: "text", text: raisedInItself(depth), marks: NO_MARKS }] });
@@ -791,10 +803,10 @@ describe("how deep quotes and lists are written", () => {
             0,
             ...blocks.map((block) => {
                 if (block.kind === "quote") {
-                    return 1 + nestingOf(block.children);
+                    return 1 + nestingOf(block.blocks);
                 }
                 if (block.kind === "list") {
-                    return 1 + Math.max(0, ...block.items.map((item) => nestingOf(item.children)));
+                    return 1 + Math.max(0, ...block.items.map((item) => nestingOf(item.blocks)));
                 }
                 return 0;
             })
@@ -803,7 +815,7 @@ describe("how deep quotes and lists are written", () => {
 
     /** The blocks the markup is read as, before any of them is written. */
     function blocksOf(html: string): Block[] {
-        return collectBlocks(new DOMParser().parseFromString(html, "text/html").body, {});
+        return collectBlocks(read(html), {});
     }
 
     it("counts the quotes and lists around a block", () => {

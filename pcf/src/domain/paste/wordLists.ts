@@ -12,9 +12,10 @@
  * also simply Word's style for an indented paragraph, so the class alone says
  * nothing.
  */
-import { plainText, readStyle } from "./dom";
+import { firstBelow, plainText, readStyle } from "./dom";
 import type { Style } from "./dom";
 import type { Block, ListBlock } from "./model";
+import type { PastedElement } from "./nodes";
 
 export interface WordListMarker {
     /** The nesting level, 1 for the outermost. */
@@ -25,19 +26,17 @@ export interface WordListMarker {
     /** Word's name for the list, so two lists that follow each other stay two. */
     readonly list: string;
     /** The span holding the bullet or number. Not part of the item's text. */
-    readonly element: Element;
+    readonly element: PastedElement;
 }
 
 export interface WordListEntry extends WordListMarker {
-    readonly children: Block[];
+    readonly blocks: Block[];
 }
 
 /** Reads the list marker of a paragraph, or null when the paragraph has none. */
-export function readWordListMarker(paragraph: Element, style: Style): WordListMarker | null {
-    const element = Array.from(paragraph.querySelectorAll("[style]")).find(
-        (candidate) => readStyle(candidate).get("mso-list") === "ignore"
-    );
-    if (element === undefined) {
+export function readWordListMarker(paragraph: PastedElement, style: Style): WordListMarker | null {
+    const element = firstBelow(paragraph, (candidate) => readStyle(candidate).get("mso-list") === "ignore");
+    if (element === null) {
         return null;
     }
 
@@ -109,11 +108,11 @@ export function nestWordList(entries: readonly WordListEntry[]): ListBlock[] {
                 roots.push(list);
                 outermost = top;
             } else {
-                enclosing.children.push(list);
+                enclosing.blocks.push(list);
             }
             open.push(top);
         }
-        top.list.items.push({ checked: null, children: entry.children });
+        top.list.items.push({ checked: null, blocks: entry.blocks });
     }
 
     return roots;

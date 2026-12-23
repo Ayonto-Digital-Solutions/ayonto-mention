@@ -20,9 +20,8 @@ import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
 
-import { pasteToMarkdown } from "../src/domain/pasteToMarkdown";
-
 import { addressProblems, destinations, openAngleBrackets } from "./support/markdownText";
+import { converted as pasteToMarkdown } from "./support/paste";
 
 /** Stands for the address of the counting server, which is only known once it listens. */
 const ORIGIN = "{origin}";
@@ -477,9 +476,13 @@ describe("the converter's source", () => {
 
     it("parses in exactly one place", () => {
         const parsing = files.filter((file) => codeOf(file).includes("DOMParser"));
+        const nodes = codeOf(path.join("paste", "nodes.ts"));
 
-        expect(parsing).toEqual(["pasteToMarkdown.ts"]);
-        expect(codeOf("pasteToMarkdown.ts").match(/parseFromString\(/g)).toHaveLength(1);
-        expect(codeOf("pasteToMarkdown.ts")).toContain('parseFromString(html, "text/html")');
+        expect(parsing).toEqual([path.join("paste", "nodes.ts")]);
+        // One parser is made, and it is asked through its prototype, once, for HTML.
+        expect(nodes.match(/new DOMParser\(/g)).toHaveLength(1);
+        expect(nodes.match(/parseFromString/g)).toHaveLength(1);
+        expect(nodes).toContain('own<(this: DOMParser, html: string, type: "text/html") => Document>(DOMParser.prototype, "parseFromString", "value")');
+        expect(nodes).toContain('parse.call(new DOMParser(), html, "text/html")');
     });
 });

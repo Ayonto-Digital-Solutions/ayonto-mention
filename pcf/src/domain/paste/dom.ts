@@ -1,16 +1,14 @@
 /**
- * Small readers for the parsed clipboard document.
+ * Small readers for the pasted document.
  *
- * Everything here only reads. The document comes from `DOMParser` and belongs
- * to no window: its scripts do not run and its images are not fetched. Nothing
- * in the conversion writes to it, moves a node out of it, or touches the page
- * the control lives in.
+ * They work on the records `paste/nodes` read the document into, never on the
+ * document itself, and they only read.
  */
+import { append } from "./model";
+import { attributeOf, partsOf } from "./nodes";
+import type { PastedElement, PastedNode } from "./nodes";
 import { MAX_SCRIPT_LEVELS, scriptOf, writtenAsScript } from "./scripts";
 import type { Script } from "./scripts";
-
-export const ELEMENT_NODE = 1;
-export const TEXT_NODE = 3;
 
 /**
  * Elements whose content is never text a reader was shown: code, styles,
@@ -31,22 +29,51 @@ const DROPPED = new Set([
  * and `w:`/`st1:` elements wrap ordinary text, so those are read through; vector
  * graphics (`v:`), formulas (`m:`) and the remaining `o:` elements are not text.
  */
-/**
- * The element children of an element.
- *
- * Read from sibling to sibling and not from `children`: that list is a live
- * collection which not every DOM walks through in one pass.
- */
-export function childElements(element: Element): Element[] {
-    const found: Element[] = [];
-    for (let child = element.firstElementChild; child !== null; child = child.nextElementSibling) {
-        found.push(child);
-    }
-    return found;
-}
-
 export function isDropped(name: string): boolean {
     return DROPPED.has(name) || /^[vm]:/.test(name) || (name.startsWith("o:") && name !== "o:p");
+}
+
+function isElement(node: PastedNode): node is PastedElement {
+    return node.kind === "element";
+}
+
+/** The elements directly inside an element. */
+export function elementsIn(element: PastedElement): PastedElement[] {
+    return partsOf(element).filter(isElement);
+}
+
+/** The first element directly inside an element, or null when it holds none. */
+export function firstElementIn(element: PastedElement): PastedElement | null {
+    return partsOf(element).find(isElement) ?? null;
+}
+
+/**
+ * Puts what stands inside `holder` on a list of what is still to be read, the
+ * first of it on top.
+ */
+export function queueParts<Other>(waiting: (PastedNode | Other)[], holder: PastedElement): void {
+    append<PastedNode | Other>(waiting, partsOf(holder).slice().reverse());
+}
+
+/**
+ * The first element below `root`, in the order of the document, that `wanted`
+ * holds for; null when there is none. `root` itself is not asked.
+ *
+ * Walks the tree with a list of what is still to be looked at and not by
+ * recursion: how deep the markup goes is no concern here.
+ */
+export function firstBelow(root: PastedElement, wanted: (element: PastedElement) => boolean): PastedElement | null {
+    const waiting: PastedNode[] = [];
+    queueParts(waiting, root);
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+        if (isElement(next)) {
+            if (wanted(next)) {
+                return next;
+            }
+            queueParts(waiting, next);
+        }
+    }
+    return null;
 }
 
 /** The declarations of a `style` attribute, names and values in lower case. */
@@ -55,13 +82,13 @@ export type Style = ReadonlyMap<string, string>;
 /**
  * Reads the `style` attribute as text.
  *
- * Not through `element.style`: that keeps only what the browser understands,
- * and Word says the things that matter here — which paragraph is a list item,
- * what is hidden — in properties of its own.
+ * Not through the element's computed style: that keeps only what the browser
+ * understands, and Word says the things that matter here — which paragraph is
+ * a list item, what is hidden — in properties of its own.
  */
-export function readStyle(element: Element): Style {
+export function readStyle(element: PastedElement): Style {
     const declarations = new Map<string, string>();
-    for (const declaration of (element.getAttribute("style") ?? "").split(";")) {
+    for (const declaration of (attributeOf(element, "style") ?? "").split(";")) {
         const colon = declaration.indexOf(":");
         if (colon > 0) {
             declarations.set(
@@ -78,17 +105,17 @@ export function readStyle(element: Element): Style {
 }
 
 /** True for content the source did not show. */
-export function isHidden(element: Element, style: Style): boolean {
+export function isHidden(element: PastedElement, style: Style): boolean {
     return (
-        element.hasAttribute("hidden") ||
+        attributeOf(element, "hidden") !== null ||
         style.get("display") === "none" ||
         style.get("mso-hide") === "all"
     );
 }
 
 /** True for an element whose content is read: neither dropped for what it is nor hidden. */
-export function isShown(element: Element): boolean {
-    return !isDropped(element.localName) && !isHidden(element, readStyle(element));
+export function isShown(element: PastedElement): boolean {
+    return !isDropped(element.name) && !isHidden(element, readStyle(element));
 }
 
 /**
@@ -97,10 +124,10 @@ export function isShown(element: Element): boolean {
  * preformatted text, where whitespace is content.
  *
  * Walks the tree with a list of what is still to be read rather than by
- * recursion, and never asks a node where in the tree it is: neither the depth
- * of the markup nor the work it takes is a concern here.
+ * recursion: neither the depth of the markup nor the work it takes is a
+ * concern here.
  */
-export function plainText(root: Element): string {
+export function plainText(root: PastedElement): string {
     /** A raised or lowered element that is being read, with its text so far. */
     interface Raised {
         readonly script: Script;
@@ -122,32 +149,26 @@ export function plainText(root: Element): string {
     };
 
     /** What is still to be read, the next on top. A raised element stands below its content, as its own end. */
-    const waiting: (Node | Raised)[] = [];
-    const queue = (holder: Node): void => {
-        for (let child = holder.lastChild; child !== null; child = child.previousSibling) {
-            waiting.push(child);
-        }
-    };
+    const waiting: (PastedNode | Raised)[] = [];
 
-    queue(root);
+    queueParts(waiting, root);
     for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
-        if (!("nodeType" in next)) {
+        if (!("kind" in next)) {
             // The end of a raised element. What it is written as is text to the one around it.
             raised.pop();
             add(writtenAsScript(next.text, next.script));
-        } else if (next.nodeType === TEXT_NODE) {
-            add((next as Text).data);
-        } else if (next.nodeType === ELEMENT_NODE && isShown(next as Element)) {
-            const element = next as Element;
-            const script = raised.length < MAX_SCRIPT_LEVELS ? scriptOf(element.localName, readStyle(element)) : null;
-            if (element.localName === "br") {
+        } else if (next.kind === "text") {
+            add(next.text);
+        } else if (isElement(next) && isShown(next)) {
+            const script = raised.length < MAX_SCRIPT_LEVELS ? scriptOf(next.name, readStyle(next)) : null;
+            if (next.name === "br") {
                 add("\n");
             } else if (script !== null) {
                 const entry: Raised = { script, text: "" };
                 raised.push(entry);
                 waiting.push(entry);
             }
-            queue(element);
+            queueParts(waiting, next);
         }
     }
     return pieces.join("");

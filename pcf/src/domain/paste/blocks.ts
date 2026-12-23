@@ -38,7 +38,7 @@ function tableLines(align: readonly Alignment[], rows: readonly (readonly string
  */
 function isTight(list: ListBlock): boolean {
     return list.items.every((item) =>
-        item.children.every((child, index) =>
+        item.blocks.every((child, index) =>
             index === 0
                 ? child.kind === "paragraph"
                 : child.kind === "list" && (!child.ordered || firstNumber(child) === 1)
@@ -57,11 +57,11 @@ function firstNumber(list: ListBlock): number {
 function itemLines(item: ListItem, marker: string, tight: boolean): string[] {
     // A task is a paragraph that starts with a box. Anything else that happens
     // to be checked stays an ordinary item.
-    const startsWithText = item.children.findIndex((child) => child.kind === "paragraph") === 0;
+    const startsWithText = item.blocks.findIndex((child) => child.kind === "paragraph") === 0;
     const box = item.checked === null || !startsWithText ? "" : item.checked ? "[x] " : "[ ] ";
     const indent = " ".repeat(marker.length + 1);
 
-    return blockLines(item.children, tight, true).map((line, index) => {
+    return blockLines(item.blocks, tight, true).map((line, index) => {
         if (index === 0) {
             return `${marker} ${box}${line}`;
         }
@@ -118,7 +118,7 @@ function blockLines(blocks: readonly Block[], tight: boolean, inListItem: boolea
             case "quote":
                 append(
                     lines,
-                    blockLines(block.children, false, false).map((line) => (line === "" ? ">" : `> ${line}`))
+                    blockLines(block.blocks, false, false).map((line) => (line === "" ? ">" : `> ${line}`))
                 );
                 break;
             case "list":

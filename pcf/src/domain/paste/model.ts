@@ -67,7 +67,8 @@ export type Alignment = "left" | "center" | "right" | null;
 export interface ListItem {
     /** True or false for a task, null for an ordinary item. */
     readonly checked: boolean | null;
-    readonly children: Block[];
+    /** What the item holds. */
+    readonly blocks: Block[];
 }
 
 export interface ListBlock {
@@ -82,7 +83,7 @@ export type Block =
     | { readonly kind: "paragraph"; readonly content: readonly Inline[] }
     | { readonly kind: "heading"; readonly level: number; readonly content: readonly Inline[] }
     | { readonly kind: "code"; readonly text: string; readonly language: string }
-    | { readonly kind: "quote"; readonly children: readonly Block[] }
+    | { readonly kind: "quote"; readonly blocks: readonly Block[] }
     | ListBlock
     | {
           readonly kind: "table";
