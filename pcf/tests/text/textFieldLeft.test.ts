@@ -292,13 +292,14 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
         });
 
         it.each([
-            ["is too long", `${FORMATTED} ${"x".repeat(LIMITS.markdownMaxLength)}`, null],
-            ["was refused", NEWER, exception("PROTOCOL_KIND")],
-        ])("commits neither when the newer one %s", async (_how, markdown, answer) => {
+            ["is too long", `${FORMATTED} ${"x".repeat(LIMITS.markdownMaxLength)}`, null, 1],
+            // It is sent once more as the field is left, and no more than that.
+            ["was refused", NEWER, exception("PROTOCOL_KIND"), 3],
+        ])("commits neither when the newer one %s", async (_how, markdown, answer, drafts) => {
             const on = bench();
             const field = await withDraftUnderWay(on, FORMATTED, draftSaved(true));
             if (answer !== null) {
-                on.api.answer("draft.save", answer);
+                on.api.answer("draft.save", answer).answer("draft.save", answer);
             }
             field.controller.change({ markdown });
             await on.clock.advance(answer === null ? 0 : 1000);
@@ -307,7 +308,7 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             const shown = await shownAfterLeaving(on, field);
             await expectNothingMoreToShow(on, field, shown);
 
-            expect(kinds(sentForRecord(on))).toEqual(answer === null ? ["draft.save"] : ["draft.save", "draft.save"]);
+            expect(kinds(sentForRecord(on))).toEqual(Array.from({ length: drafts }, () => "draft.save"));
         });
 
         it("commits it when the user went back to it before they left", async () => {
@@ -431,15 +432,19 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             ]);
         });
 
-        it("does not send a draft again that was refused as outdated when nothing newer follows it", async () => {
+        it("sends a draft once more that was refused as outdated, with the next number, and not a second time", async () => {
             const on = bench();
             const field = await withDraftUnderWay(on, EDITED, rejected("DRAFT_OUTDATED", { sequence: 7 }));
+            on.api.answer("draft.save", rejected("DRAFT_OUTDATED", { sequence: 11 }));
 
             leave(field);
             const shown = await shownAfterLeaving(on, field);
             await expectNothingMoreToShow(on, field, shown);
 
-            expect(kinds(sentForRecord(on))).toEqual(["draft.save"]);
+            expect(sentForRecord(on).map(([kind, row]) => [kind, row[COLUMN.sequence]])).toEqual([
+                ["draft.save", 1],
+                ["draft.save", 8],
+            ]);
         });
 
         it.each([
@@ -708,7 +713,11 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
         it("when the commit of its draft was refused", async () => {
             const on = bench();
             const field = await loadedField(on);
-            on.api.answer("draft.save", draftSaved(true)).answer("draft.commit", rejected("COMMIT_DENIED"));
+            on.api
+                .answer("draft.save", draftSaved(true))
+                .answer("draft.commit", rejected("COMMIT_DENIED"))
+                // The draft is still there.
+                .answer("field.read", withResult(FIELD_CURRENT, { draftSequence: 1 }));
             await changeAndWait(on, field, FORMATTED);
             expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit", "field.read"]);
 
@@ -1130,18 +1139,30 @@ describe("whether a commit is still outstanding", () => {
     });
 
     it.each([
-        ["refused", rejected("DRAFT_OUTDATED"), 2],
-        ["refused for a limit", rejected("LIMIT_DRAFTS"), 1],
-    ])("is not said for a draft that was %s, and the listener hears of it", async (_how, answer, drafts) => {
+        ["put off for a limit", rejected("LIMIT_DRAFTS")],
+        ["refused for good", rejected("HOST_NOT_WRITABLE")],
+    ])("is not said for a draft that was %s, and the listener hears of it", async (_how, answer) => {
         const on = bench();
         const field = await loadedField(on);
-        on.api.answer("draft.save", answer).answer("draft.save", answer);
+        on.api.answer("draft.save", answer);
 
         await changeAndWait(on, field, EDITED);
 
-        expect(on.api.sent("draft.save")).toHaveLength(drafts);
+        expect(on.api.sent("draft.save")).toHaveLength(1);
         expect(pending(field)).toBe(false);
         expect(field.snapshots.at(-1)?.commitPending).toBe(false);
+    });
+
+    it("is said for a draft that was refused and goes out once more when the form saves", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        on.api.answer("draft.save", rejected("DRAFT_OUTDATED")).answer("draft.save", rejected("DRAFT_OUTDATED"));
+
+        await changeAndWait(on, field, EDITED);
+
+        expect(on.api.sent("draft.save")).toHaveLength(2);
+        expect(pending(field)).toBe(true);
+        expect(field.snapshots.at(-1)?.commitPending).toBe(true);
     });
 
     it("stays while a draft is stored whose newer state could not be", async () => {

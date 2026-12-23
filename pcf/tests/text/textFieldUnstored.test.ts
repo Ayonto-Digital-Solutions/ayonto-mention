@@ -785,9 +785,13 @@ describe("a draft that is committed while the user types on", () => {
         await changeAndWait(on, field, NEWER);
         expect(field.controller.snapshot.hints).toEqual([NOT_STORED]);
 
-        // The form saved the older text: its draft is committed, the newer change is still nowhere.
+        // The form saved the older text: its draft is committed. The newer change goes out once more, and
+        // nobody hears of that one either.
+        lose(on, "draft.save");
+        const mark = on.api.calls.length;
         await field.controller.saved(SAVED);
 
+        expect(kindsSince(on, mark)).toEqual(["draft.commit", "draft.save"]);
         expect(on.api.sent("draft.commit")).toMatchObject([{ [COLUMN.sequence]: 1 }]);
         expect(field.controller.snapshot).toMatchObject({ markdown: NEWER, hints: [NOT_STORED] });
     });

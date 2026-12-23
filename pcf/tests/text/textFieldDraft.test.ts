@@ -204,19 +204,20 @@ describe("storing the draft of a field", () => {
         expect(drafts(on).map((row) => row[COLUMN.sequence])).toEqual([1, 2]);
     });
 
-    it("does not send a draft that failed again by itself, and not when the form is saved either", async () => {
+    it("does not send a draft that failed again by itself: only once the form saves", async () => {
         const on = bench();
         const field = await loadedField(on);
         failFor(on, "draft.save");
 
         expect(await changeAndWait(on, field, EDITED)).toEqual(["draft.save"]);
         await on.clock.advance(3_600_000);
-        const afterSave = await savedAndSettled(on, field);
-
+        // The transport created the one request twice under the same id. Nothing else went out.
         expect(drafts(on)).toHaveLength(2);
         expect(drafts(on)[0]?.[COLUMN.id]).toBe(drafts(on)[1]?.[COLUMN.id]);
-        expect(afterSave).toEqual([]);
-        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: EDITED });
+
+        // `textFieldNotStored.test.ts` shows when else it goes out, and when it does not.
+        expect(await savedAndSettled(on, field)).toEqual(["draft.save", "draft.commit"]);
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: EDITED, hints: [] });
     });
 
     describe("too long, in both directions", () => {
@@ -487,8 +488,10 @@ describe("making the draft the valid version", () => {
         await changeAndWait(on, field, "*eins*");
         failFor(on, "draft.save");
         await changeAndWait(on, field, "*zwei*");
+        failFor(on, "draft.save");
 
-        expect(await savedAndSettled(on, field)).toEqual([]);
+        // The newer one goes out once more, and fails again.
+        expect(await savedAndSettled(on, field)).toEqual(["draft.save"]);
         expect(on.api.sent("draft.commit")).toHaveLength(0);
     });
 

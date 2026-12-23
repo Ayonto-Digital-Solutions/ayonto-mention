@@ -461,15 +461,44 @@ describe("a draft that is not there any more", () => {
         await changeAndWait(on, field, STRONG);
         on.api.answer("draft.commit", rejected("DRAFT_NOT_FOUND"));
         await field.controller.saved(SAVED);
-        expect(field.controller.snapshot).toMatchObject({ markdown: STRONG, commitPending: false });
+        expect(field.controller.snapshot).toMatchObject({ markdown: STRONG });
         expect(hintKinds(field)).toEqual(["notStored"]);
         const mark = on.api.calls.length;
 
-        await field.controller.saved(SAVED);
-        expect(kindsSince(on, mark)).toEqual([]);
-
         await changeAndWait(on, field, NEWER);
         expect(draftRequests(on, mark)).toEqual([["draft.save", 2, 5, NEWER]]);
+    });
+
+    it("is stored anew when the form saves again, and that one is committed", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, STRONG);
+        on.api.answer("draft.commit", rejected("DRAFT_NOT_FOUND"));
+        await field.controller.saved(SAVED);
+        // Worth finding out whether the form saves: the formatting is nowhere but here.
+        expect(field.controller.snapshot.commitPending).toBe(true);
+        const mark = on.api.calls.length;
+
+        await field.controller.saved(SAVED);
+
+        expect(draftRequests(on, mark)).toEqual([
+            ["draft.save", 2, 5, STRONG],
+            ["draft.commit", 2, 5, undefined],
+        ]);
+        expect(field.controller.snapshot).toMatchObject({ markdown: STRONG, hints: [], commitPending: false });
+    });
+
+    it("leaves the formatting in the field when that is read again: it is nowhere else", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, STRONG);
+        on.api.answer("draft.commit", rejected("DRAFT_NOT_FOUND"));
+        await field.controller.saved(SAVED);
+
+        await field.controller.opened(input({ columnText: EDITED_TEXT }));
+
+        expect(field.controller.snapshot).toMatchObject({ markdown: STRONG, commitPending: true });
+        expect(hintKinds(field)).toContain("notStored");
     });
 
     it("can still be committed when it is there and the commit was refused", async () => {

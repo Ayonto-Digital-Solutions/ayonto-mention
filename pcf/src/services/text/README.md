@@ -91,17 +91,18 @@ whoever stored it (see "After the field was read again").
 | `plainText` | The plain text the controller holds for the column. |
 | `rewriteColumn` | The column holds the text in another form; the editor is to write it. |
 | `revision` | Counts up when the controller itself replaced the Markdown: after loading, after reading again, when somebody else's newer version took its place, and when a plain text that was too long became short enough. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
-| `commitPending` | A draft of this session is stored or under way that is not the valid version yet, in a field where it can still become it. |
+| `commitPending` | Something is to follow the next save of the form: a draft of this session is stored or under way that is not the valid version yet, or formatting could not be stored and may be sent once more. |
 | `hints` | What the user should be told, as data. At most one hint of a kind. |
 
 PCF does not tell a control that the form was saved. While `commitPending` is
 `true` it is worth finding out, by reading the column, and calling `saved` once
-it was. While it is `false` there is nothing to commit; a change that is still
-waiting for its moment makes it `true` as soon as its draft goes out. It is
-`true` while the field is read again, too. It stays `true` after a commit that
-was refused as long as the draft is there: a later save can still have it
-committed. So `saved` is to be called once for each save of the form, not each
-time the column is found to hold the text: every call sends the commit again.
+it was. While it is `false` a save has nothing to bring about; a change that is
+still waiting for its moment makes it `true` as soon as its draft goes out. It
+is `true` while the field is read again, too. It stays `true` after a commit
+that was refused as long as the draft is there, and after a draft that could
+not be stored: a later save can still have it stored and committed. So `saved`
+is to be called once for each save of the form, not each time the column is
+found to hold the text: every call sends what is outstanding again.
 Once a reading says that the draft is gone, it is `false`. The controller itself
 never reads the host table.
 
@@ -205,14 +206,15 @@ holds depends on the version that is read:
 
 - It is the version the session is based on, or there is none: the Markdown
   stays, a stored draft still waits for the form to save, and a change that is
-  not stored waits for the next one. A stored draft that is not there any more
+  not stored waits for its next occasion. A stored draft that is not there any more
   is stored once more. One the user stored in another window since is not
   replaced: that is settled when the form saves.
 - It is the Markdown of the session: the draft did become the version. Nothing
   is outstanding.
 - It is newer, and the Markdown of an earlier draft of this session or of the
-  version it is based on: the Markdown stays on top of it. A stored draft is stored once more, because it
-  names a version that is not the last one any more.
+  version it is based on: the Markdown stays on top of it. A stored draft is
+  stored once more, because it names a version that is not the last one any
+  more.
 - It is newer and none of these: it takes the place of the Markdown, with the
   hint `otherVersion`. Where the form still holds the text of the change, that
   text stays the user's: it is carried into the version that was read, and
@@ -234,8 +236,17 @@ A change starts a wait of 300 ms; every further change starts it anew, and
 leaving the field ends it at once. Then the Markdown is read back with
 `readMarkdown`, and only Markdown that was read back is sent, with the hash of
 its plain text and the next sequence number. Changes made while a draft is
-under way end in one more draft with the newest state. A draft that was not
-stored is not sent again by itself: the next change sends.
+under way end in one more draft with the newest state.
+
+A draft that was not stored is not sent again by itself. It goes out with the
+next change, and without one when there is an occasion: the form saves
+(`saved`), the user leaves the field (`leave`), or the field is left for good
+(`load`, `dispose`). Each of them sends it once more, and no more than that.
+The same holds for formatting whose stored draft is not there any more, and for
+a Markdown that was brought in line with a column something else wrote, once
+the user has changed the field. Nothing goes out this way after `later`, where
+only a new change is sent, and nothing while the field is off, the page is off,
+no draft is taken for the field, it may only be read, or its text is too long.
 
 A record that is not saved yet gets a preliminary id. Its drafts name that id
 instead of the record, count from 1 and name no base version.
@@ -290,8 +301,9 @@ all the same, under its own key, base version and sequence number:
   had stayed: the `draft.save` of the change the form saved, unless it is stored,
   and the `draft.commit` or `draft.bind`. For a text the form did not save nothing
   is committed;
-- after that the newest state, as one `draft.save`, when it is not stored. A draft
-  under the preliminary id is bound before the next one is stored for the record;
+- after that the newest state, as one `draft.save`, when it is not stored: a
+  change that is waiting, and one that could not be stored before. A draft under
+  the preliminary id is bound before the next one is stored for the record;
 - the `draft.commit` of the last draft when only the formatting had changed
   (`matchesStored`), also of one that was under way already. When the text had
   changed no commit is sent: the plug-in catches it up when the field is read
@@ -301,7 +313,8 @@ all the same, under its own key, base version and sequence number:
 
 Nobody waits for the answers. They change neither the snapshot nor anything of
 the field that is loaded now, not even when they would turn the page off:
-nothing is read, nothing is sent a second time, and no hint is given. Whatever
+nothing is read, nothing that is sent here is sent a second time, and no hint is
+given. Whatever
 keeps a draft from being sent for the field keeps all of this from being sent
 too — page off, field off, "no draft", a later time, a field that may only be
 read — and so does an answer that says so meanwhile. A record that is not saved

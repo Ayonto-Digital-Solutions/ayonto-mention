@@ -1152,7 +1152,8 @@ describe("a newer version in which nobody changed anything", () => {
         const kinds = await changeAndWait(on, field, FORMATTED);
 
         expect(kinds).toEqual([...CONFLICT, ...CONFLICT]);
-        expect(field.controller.snapshot).toMatchObject({ markdown: FORMATTED, commitPending: false });
+        // It is in no draft that could become the version. It goes out again when the form saves.
+        expect(field.controller.snapshot).toMatchObject({ markdown: FORMATTED, commitPending: true });
         expect(tableHints(field)).toEqual([
             { kind: "notStored", reaction: "keepAndSendWithNextChange", code: "VERSION_CONFLICT" },
         ]);
