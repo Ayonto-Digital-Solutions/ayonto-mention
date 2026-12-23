@@ -1,6 +1,7 @@
 import { plainTextHash } from "../../src/domain/plainTextHash";
 import { COLUMN } from "../../src/services/text/contract";
 import type { FakeAnswer, FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
+import type { Scheduler } from "../../src/services/text/webApi";
 import { doneAnswer, withResult } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
@@ -202,6 +203,47 @@ describe("the order of what the editor reports", () => {
             await opened;
 
             expect(kindsSince(on, mark)).toEqual(["draft.save"]);
+        });
+
+        it.each([
+            ["is still waiting for its moment", false],
+            ["has had its moment", true],
+        ])("reads over a change that has to wait for a later time and %s, and goes round no circle", async (_, momentOver) => {
+            const on = bench();
+            on.api.answer("draft.save", rejected("LIMIT_DRAFTS"));
+            // The controller asks for the time whenever it holds a draft back. The guard ends what would never end.
+            let asked = 0;
+            const scheduler: Scheduler = {
+                setTimeout: (callback, milliseconds) => on.clock.setTimeout(callback, milliseconds),
+                clearTimeout: (handle) => {
+                    on.clock.clearTimeout(handle);
+                },
+                now: () => {
+                    asked += 1;
+                    if (asked > 100) {
+                        throw new Error("asked for the time over and over");
+                    }
+                    return on.clock.now();
+                },
+            };
+            const field = makeField(on, { scheduler });
+            await field.controller.load(input());
+            // Refused for now: what the user changes next is kept and waits until the time is up.
+            expect(await changeAndWait(on, field, EDITED)).toEqual(["draft.save"]);
+            field.controller.change({ markdown: "**Hallo** neueste Welt" });
+            if (momentOver) {
+                await on.clock.advance(300);
+            }
+            const mark = on.api.calls.length;
+            const before = asked;
+
+            const opened = field.controller.opened(input());
+            await on.clock.settle();
+            await opened;
+
+            expect(asked - before).toBeLessThan(5);
+            expect(kindsSince(on, mark)).toEqual(["field.read"]);
+            expect(field.controller.snapshot).toMatchObject({ state: "formatted", markdown: STORED_MARKDOWN, hints: [] });
         });
     });
 

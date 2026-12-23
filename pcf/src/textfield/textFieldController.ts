@@ -292,9 +292,13 @@ export class TextFieldController {
         return this.reopening;
     }
 
-    /** Has a change stored now that would otherwise wait for its moment. */
+    /**
+     * Has a change stored now that would otherwise wait for its moment. A
+     * change whose moment is over is left alone: it is stored already, or it
+     * waits for a later time, and asking again would change nothing.
+     */
     private storeWaitingChange(): void {
-        if (!this.disposed && this.session !== null) {
+        if (!this.disposed && this.session !== null && this.draftTimer !== null) {
             this.stopDraftTimer();
             this.flushDraft();
         }
@@ -306,6 +310,7 @@ export class TextFieldController {
         do {
             await this.whenIdle();
             // What the user changed meanwhile is stored as well, in one more round.
+            // Every further round takes a new change or a new save: it ends.
             this.storeWaitingChange();
         } while (this.saving > 0);
         const next = this.reopen;

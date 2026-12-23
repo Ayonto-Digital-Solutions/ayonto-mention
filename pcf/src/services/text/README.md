@@ -57,6 +57,8 @@ promises the editor need not wait for.
 The editor reports what happens as it happens. `saved` and `opened` may follow
 each other at once: the commit is sent before the field is read again. When
 `opened` is called again while it waits, the last call is the one that reads.
+A change that is held back for a later time (reaction `later`) is not sent by
+`opened` either: the field is read without it.
 After the first save of a record that was new, `saved` has to be called with
 the id of the record before `opened` names that record: it is `saved` that
 binds the draft.
