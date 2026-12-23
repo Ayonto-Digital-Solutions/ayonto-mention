@@ -12,6 +12,7 @@ import {
     FIELD_CURRENT,
     FIELD_WITHHELD,
     NOT_SENT,
+    OTHER_RECORD,
     RECORD,
     STORED_TEXT,
     UNANSWERED,
@@ -33,7 +34,6 @@ import { EDITED, EDITED_TEXT, changeAndWait } from "./support/stage";
  * waits for the answers, and they change nothing.
  */
 
-const OTHER_RECORD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const LATE: FakeFault = { takesEffect: true, answer: "late", delayMilliseconds: 1000 };
 const HOUR = 3_600_000;
 const SAVED = { recordId: RECORD, columnText: EDITED_TEXT };
@@ -291,6 +291,112 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.save"]);
         });
 
+        it.each([
+            ["is too long", `${FORMATTED} ${"x".repeat(LIMITS.markdownMaxLength)}`, null],
+            ["was refused", NEWER, exception("PROTOCOL_KIND")],
+        ])("commits neither when the newer one %s", async (_how, markdown, answer) => {
+            const on = bench();
+            const field = await withDraftUnderWay(on, FORMATTED, draftSaved(true));
+            if (answer !== null) {
+                on.api.answer("draft.save", answer);
+            }
+            field.controller.change({ markdown });
+            await on.clock.advance(answer === null ? 0 : 1000);
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(answer === null ? ["draft.save"] : ["draft.save", "draft.save"]);
+        });
+
+        it("commits it when the user went back to it before they left", async () => {
+            const on = bench();
+            const field = await withDraftUnderWay(on, FORMATTED, draftSaved(true));
+            field.controller.change({ markdown: `${FORMATTED} ${"x".repeat(LIMITS.markdownMaxLength)}` });
+            field.controller.change({ markdown: FORMATTED });
+            on.api.answer("draft.save", exception("PROTOCOL_KIND"));
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(sentForRecord(on).map(([kind, row]) => [kind, row[COLUMN.sequence]])).toEqual([
+                ["draft.save", 1],
+                ["draft.save", 2],
+                ["draft.commit", 1],
+            ]);
+        });
+
+        it.each([
+            ["the form names the text", "Hallo neueste Welt"],
+            ["the text is not known", null],
+        ])("stores and commits the change the form saved before a newer one: %s", async (_which, columnText) => {
+            const on = bench();
+            const field = await withDraftUnderWay(on, EDITED, draftSaved(false));
+            field.controller.change({ markdown: NEWER });
+            void field.controller.saved({ recordId: RECORD, columnText });
+            field.controller.change({ markdown: `${NEWER}!` });
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(sentForRecord(on).map(([kind, row]) => [kind, row[COLUMN.sequence], row[COLUMN.markdown]])).toEqual([
+                ["draft.save", 1, EDITED],
+                ["draft.save", 2, NEWER],
+                ["draft.commit", 2, undefined],
+                ["draft.save", 3, `${NEWER}!`],
+            ]);
+        });
+
+        it("stores and commits it also when the newer one is too long to be sent", async () => {
+            const on = bench();
+            const field = await withDraftUnderWay(on, EDITED, draftSaved(false));
+            field.controller.change({ markdown: NEWER });
+            void field.controller.saved({ recordId: RECORD, columnText: "Hallo neueste Welt" });
+            field.controller.change({ markdown: `${NEWER} ${"x".repeat(LIMITS.markdownMaxLength)}` });
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(sentForRecord(on).map(([kind, row]) => [kind, row[COLUMN.sequence]])).toEqual([
+                ["draft.save", 1],
+                ["draft.save", 2],
+                ["draft.commit", 2],
+            ]);
+        });
+
+        it("sends the change the form saved once, not a second time as what was left", async () => {
+            const on = bench();
+            const field = await withDraftUnderWay(on, EDITED, draftSaved(false));
+            field.controller.change({ markdown: NEWER });
+            void field.controller.saved({ recordId: RECORD, columnText: "Hallo neueste Welt" });
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.save", "draft.commit"]);
+        });
+
+        it("is waited for until everything was sent", async () => {
+            const on = bench();
+            const field = await withDraftUnderWay(on, EDITED, draftSaved(false));
+            field.controller.change({ markdown: NEWER });
+            on.api.fault("createRecord", LATE, 1, "draft.save");
+
+            leave(field);
+            const idle = jest.fn();
+            void field.controller.whenIdle().then(idle);
+            await on.clock.advance(1500);
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.save"]);
+            expect(idle).not.toHaveBeenCalled();
+            await on.clock.advance(1000);
+            expect(idle).toHaveBeenCalledTimes(1);
+        });
+
         it("commits neither when the newer one cannot be sent", async () => {
             const on = bench();
             const field = await withDraftUnderWay(on, FORMATTED, draftSaved(true), {
@@ -467,6 +573,53 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.save"]);
         });
 
+        it.each([
+            ["turns the field off", rejected("COLUMN_NOT_ENABLED")],
+            ["allows no draft", rejected("HOST_NOT_WRITABLE")],
+            ["puts drafts off", rejected("LIMIT_DAILY_BYTES")],
+        ])("does not store the newer change when the answer to that commit %s", async (_how, answer) => {
+            const on = bench();
+            const field = await loadedField(on);
+            await changeAndWait(on, field, EDITED);
+            on.api.answer("draft.commit", answer);
+
+            void field.controller.saved(SAVED);
+            field.controller.change({ markdown: NEWER });
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit"]);
+        });
+
+        it("does not commit a draft again that is the version already", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            on.api.answer("draft.save", draftSaved(true));
+            await changeAndWait(on, field, FORMATTED);
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit"]);
+
+            void field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit"]);
+        });
+
+        it("does not commit a change that was made after a save which had nothing to commit", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            await field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+            field.controller.change({ markdown: EDITED });
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save"]);
+        });
+
         it("sends nothing more when what the save asked for was through", async () => {
             const on = bench();
             const field = await loadedField(on);
@@ -514,6 +667,74 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             await expectNothingMoreToShow(on, field, shown);
 
             expect(kinds(sentForRecord(on))).toEqual(["draft.save"]);
+        });
+
+        it.each([
+            ["no draft may be sent for it", rejected("HOST_NOT_WRITABLE")],
+            ["a draft has to wait for a later time", rejected("LIMIT_DRAFTS")],
+            ["the field is off", rejected("COLUMN_NOT_ENABLED")],
+        ])("when %s, not even for a draft that was stored before and that the form saved", async (_why, answer) => {
+            const on = bench();
+            const field = await loadedField(on);
+            await changeAndWait(on, field, EDITED);
+            on.api.answer("draft.save", answer);
+            await changeAndWait(on, field, NEWER);
+            void field.controller.saved(SAVED);
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.save"]);
+        });
+
+        it("when it became plain text over a change that followed a draft of the formatting alone", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            on.api.answer("draft.save", draftSaved(true)).answer("draft.save", rejected("MARKDOWN_TOO_LONG"));
+            on.api.fault("createRecord", LATE, 1, "draft.save");
+            await changeAndWait(on, field, FORMATTED);
+            await changeAndWait(on, field, NEWER);
+            await on.clock.advance(1000);
+            expect(field.controller.snapshot.state).toBe("plainText");
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.save"]);
+        });
+
+        it("when the commit of its draft was refused", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            on.api.answer("draft.save", draftSaved(true)).answer("draft.commit", rejected("COMMIT_DENIED"));
+            await changeAndWait(on, field, FORMATTED);
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit", "field.read"]);
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit", "field.read"]);
+        });
+
+        it("while it is read again: its Markdown is not known then, and an empty one is not sent for it", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            on.api.answer("draft.save", rejected("LIMIT_DRAFTS"));
+            await changeAndWait(on, field, EDITED);
+            await changeAndWait(on, field, NEWER);
+            on.api.fault("createRecord", UNANSWERED, 2, "field.read").fault("retrieveRecord", UNANSWERED, 2, "field.read");
+            void field.controller.opened(input());
+            // The later time has come, and nobody has answered the reading yet.
+            await on.clock.advance(LIMITS.retryLaterSeconds * 1000 + 1);
+            expect(field.controller.snapshot.state).toBe("loading");
+
+            leave(field);
+            await on.clock.advance(HOUR);
+
+            expect(on.api.sent("draft.save")).toHaveLength(1);
         });
 
         it("when it may only be read", async () => {
@@ -692,7 +913,10 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             });
         });
 
-        it("binds it also when it was left while the bind waited for another control, and only once", async () => {
+        it.each([
+            ["the text of its draft", "zweite"],
+            ["another text", "von anderer Hand"],
+        ])("binds it also when it was left while the bind waited for another control, and only once: %s was saved", async (_which, savedText) => {
             const on = bench();
             on.api.answerAlways("draft.bind", BOUND);
             const other = await loadedField(on, { recordId: null });
@@ -701,7 +925,7 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             await changeAndWait(on, field, "*zweite*");
             on.api.fault("createRecord", LATE, 1, "draft.bind");
             void other.controller.saved({ recordId: RECORD, columnText: "erste" });
-            void field.controller.saved({ recordId: RECORD, columnText: "zweite" });
+            void field.controller.saved({ recordId: RECORD, columnText: savedText });
             await on.clock.settle();
             expect(on.api.sent("draft.bind")).toHaveLength(1);
             field.controller.change({ markdown: "*dritte*" });

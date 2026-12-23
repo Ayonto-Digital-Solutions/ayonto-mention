@@ -147,6 +147,7 @@ describe("the order of what the editor reports", () => {
         it("reads once, for the last call, when it is called again while it waits", async () => {
             const on = bench();
             const field = await loadedField(on);
+            on.api.answer("field.read", withResult(FIELD_CURRENT, { draftSequence: 1 }));
             const mark = on.api.calls.length;
 
             field.controller.change({ markdown: EDITED });

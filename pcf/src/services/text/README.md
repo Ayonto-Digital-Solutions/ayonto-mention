@@ -57,6 +57,8 @@ promises the editor need not wait for.
 The editor reports what happens as it happens. `saved` and `opened` may follow
 each other at once: the commit is sent before the field is read again. When
 `opened` is called again while it waits, the last call is the one that reads.
+When it is called again while the field is being read, the reading that is
+overtaken passes on what it was to take over, and what the user typed meanwhile.
 A change that is held back for a later time (reaction `later`) is not sent by
 `opened` either: the field is read without it.
 After the first save of a record that was new, `saved` has to be called with
@@ -90,9 +92,13 @@ whoever stored it (see "After the field was read again").
 PCF does not tell a control that the form was saved. While `commitPending` is
 `true` it is worth finding out, by reading the column, and calling `saved` once
 it was. While it is `false` there is nothing to commit; a change that is still
-waiting for its moment makes it `true` as soon as its draft goes out. It stays
-`true` after a commit that was refused, because the draft is still there and
-still not the version. The controller itself never reads the host table.
+waiting for its moment makes it `true` as soon as its draft goes out. It is
+`true` while the field is read again, too. It stays `true` after a commit that
+was refused as long as the draft is there: a later save can still have it
+committed. So `saved` is to be called once for each save of the form, not each
+time the column is found to hold the text: every call sends the commit again.
+Once a reading says that the draft is gone, it is `false`. The controller itself
+never reads the host table.
 
 ### States
 
@@ -194,14 +200,23 @@ holds depends on the version that is read:
 
 - It is the version the session is based on, or there is none: the Markdown
   stays, a stored draft still waits for the form to save, and a change that is
-  not stored waits for the next one.
+  not stored waits for the next one. A stored draft that is not there any more
+  is stored once more. One the user stored in another window since is not
+  replaced: that is settled when the form saves.
 - It is the Markdown of the session: the draft did become the version. Nothing
   is outstanding.
 - It is newer, and the Markdown of an earlier draft of this session: the
   Markdown stays on top of it. A stored draft is stored once more, because it
   names a version that is not the last one any more.
 - It is newer and none of these: it takes the place of the Markdown, with the
-  hint `otherVersion`.
+  hint `otherVersion`. Where the form still holds the text of the change, that
+  text stays the user's: it is carried into the version that was read, and
+  stored as a change of theirs.
+
+When something else wrote the column meanwhile, the Markdown is another than the
+stored draft holds. That is said (`outsideChange`) and not sent by itself. It
+goes out with what the user does next: a change, leaving the field, the form
+saving, or the field being left for good.
 
 A field that cannot be read again keeps its Markdown and its draft, with the
 hint `notStored`; only "field off" and "page off" apply. Nothing is stored
@@ -227,10 +242,19 @@ formatting changed (`matchesStored`), and otherwise when the form has saved the
 record. It names the version and the sequence number of the draft. After it the
 next draft is based on the new version.
 
-When the form saves while a newer change is waiting, and the draft that is
-stored belongs to the text the form saved, that draft is committed first and
-the newer state is stored after it, as an ordinary draft. Otherwise the newest
-state is stored first and then committed.
+What is committed after a save of the form is what belongs to the text it saved:
+
+- The change that was waiting when the form saved is stored and committed. When
+  the user types on before it is its turn, it goes first all the same, and the
+  newer state is stored after it, as an ordinary draft.
+- When that change does not belong to the saved text and the draft that is stored
+  does, the draft is committed first and the change stored after it.
+- When neither does — something else changed the text while the form saved — the
+  change is stored and nothing is committed: the plug-in would refuse it.
+
+When the text the form saved is not known (`columnText: null`), it is taken to
+be that of the change that was waiting, or else that of the draft that holds the
+Markdown as it stands.
 
 When the form saves a record that was new, a change that is still waiting goes
 out under the preliminary id, and `draft.bind` moves the draft to the record
@@ -249,12 +273,14 @@ field that has become plain text commits nothing.
 all the same, under its own key, base version and sequence number:
 
 - a change that is waiting for its moment or for its turn, as one `draft.save`;
-- the `draft.commit` or `draft.bind` that `saved` began;
+- the `draft.commit` or `draft.bind` that `saved` began, and before it the
+  `draft.save` of the change the form saved;
 - the `draft.commit` of the last draft when only the formatting had changed
   (`matchesStored`), also of one that was under way already. When the text had
   changed no commit is sent: the plug-in catches it up when the field is read
   the next time (contract, section 6.9). It would not do so for the formatting
-  alone, because the version there is belongs to the text of the column.
+  alone, because the version there is belongs to the text of the column. A draft
+  that is not what the user last made of the field is not committed either.
 
 Nobody waits for the answers. They change neither the snapshot nor anything of
 the field that is loaded now, not even when they would turn the page off:
@@ -264,10 +290,18 @@ too — page off, field off, "no draft", a later time, a field that may only be
 read — and so does an answer that says so meanwhile. A record that is not saved
 sends its last draft under the preliminary id.
 
+A text the user typed before the field was read is not sent: its formatting is
+not known, and the text is in the column.
+
 When the field that is loaded next is the same one, or the record that was new
 a moment ago, it is read after all this. Any other field waits for nothing.
 
 ### Requests of one field, and of one page
+
+An input without a value is left out of the row that is created: the base
+version when none is known, the Markdown of an empty text, whichever of the
+two ids is not meant. It is never sent as `null` or as an empty text, because a
+`null` can arrive as an empty text over the Web API, and that counts as a value.
 
 Requests of one field run one after the other, also when two controls show the
 same field. Different fields send at the same time. "Page off" and the start of
@@ -312,7 +346,7 @@ fits decides:
 | `ownEarlier` | A current version above B with the Markdown of an earlier draft of this session whose commit or bind had no answer. | The Markdown stays. It is stored once more on top of the version that was read, and committed by the usual rule; the draft before it is not committed any more. No hint. |
 | `foreignVersion` | Any other current version above B. | It takes the place of the formatting, with the hint `otherVersion`. The text stays the user's: when it differs, `applyOutsideChange` carries it into the version that was read, and the result goes on as a change of the user. |
 | `notAdopted` (commit) | The version B, current, and the draft n. | The same request once more, as a new one, for the draft n — only when the first one had no answer. After a code: `notStored`. |
-| `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change stores. |
+| `noOwnDraft` (commit) | The version B, current, and no draft n. | The Markdown stays, `notStored`; the next change stores. Until then nothing is outstanding. |
 | `bound` (bind) | The draft n at the record, not committed. | The same. |
 | `notBound` (bind) | Another sequence number. | The bind once more, as for `notAdopted`. |
 | `oversize` | The column is too long. | As when the field is loaded so: `tooLong`, nothing is stored. |

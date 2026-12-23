@@ -12,6 +12,7 @@ import {
     FIELD_NONE,
     FIELD_OVERSIZE,
     NOT_SENT,
+    OTHER_RECORD,
     RECORD,
     STORED_MARKDOWN,
     STORED_TEXT,
@@ -597,7 +598,22 @@ describe("a record that is new", () => {
         expect(next).toMatchObject({ [COLUMN.recordId]: RECORD, [COLUMN.version]: BOUND.result?.version, [COLUMN.sequence]: 2 });
         expect(Object.keys(next)).not.toContain(COLUMN.draftId);
         // A second save binds nothing: there is no preliminary id any more.
-        expect(await savedAndSettled(on, field)).toEqual(["draft.commit"]);
+        expect(await savedAndSettled(on, field, { recordId: RECORD, columnText: "danach" })).toEqual(["draft.commit"]);
+    });
+
+    it("belongs to the first record it was saved as: a save of another one commits nothing", async () => {
+        const on = bench();
+        const field = await newRecord(on);
+        await changeAndWait(on, field, EDITED);
+        on.api.answer("draft.bind", BOUND_NOT_COMMITTED);
+        const mark = on.api.calls.length;
+
+        void field.controller.saved(SAVED);
+        await field.controller.saved({ ...SAVED, recordId: OTHER_RECORD });
+        await on.clock.settle();
+
+        expect(kindsSince(on, mark)).toEqual(["draft.bind"]);
+        expect(on.api.sent("draft.bind")[0]?.[COLUMN.recordId]).toBe(RECORD);
     });
 
     it("says that the formatting is not stored when the draft was bound but not made the valid version", async () => {

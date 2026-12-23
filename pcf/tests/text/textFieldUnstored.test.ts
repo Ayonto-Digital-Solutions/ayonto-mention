@@ -243,6 +243,36 @@ describe("a change no draft has stored, when the field is read again", () => {
         expect(hintKinds(field)).not.toContain("otherVersion");
     });
 
+    it("goes on over any of the drafts nobody heard of, not only the last one", async () => {
+        const on = bench();
+        const field = await withUnstored(on);
+        lose(on, "draft.save");
+        await changeAndWait(on, field, NEWER);
+        on.api.answer("draft.save", exception("PROTOCOL_KIND"));
+        await changeAndWait(on, field, `${NEWER}!`);
+        on.api.answer("field.read", versionRead(EDITED, { version: 6, draftSequence: 1 }));
+
+        await field.controller.opened(input({ columnText: `${NEWER_TEXT}!` }));
+
+        expect(field.controller.snapshot).toMatchObject({ markdown: `${NEWER}!` });
+        expect(hintKinds(field)).toEqual(["notStored"]);
+    });
+
+    it("goes on over such a draft also when an earlier reading did not find it yet", async () => {
+        const on = bench();
+        const field = await withUnstored(on);
+        on.api.answer("draft.save", exception("PROTOCOL_KIND"));
+        await changeAndWait(on, field, NEWER);
+        await field.controller.opened(input({ columnText: NEWER_TEXT }));
+        expect(field.controller.snapshot).toMatchObject({ markdown: NEWER });
+        on.api.answer("field.read", versionRead(EDITED, { version: 6, draftSequence: 1 }));
+
+        await field.controller.opened(input({ columnText: NEWER_TEXT }));
+
+        expect(field.controller.snapshot).toMatchObject({ markdown: NEWER });
+        expect(hintKinds(field)).toEqual(["notStored"]);
+    });
+
     it("gives way to a newer version of somebody else, with a word about it", async () => {
         const on = bench();
         const field = await withUnstored(on, FORMATTED);
@@ -361,6 +391,7 @@ describe("a stored draft the form has not saved the text of, when the field is r
     it("stays the Markdown of the field, and is committed once the form saves", async () => {
         const on = bench();
         const field = await withDraft(on);
+        on.api.answer("field.read", versionRead(STORED_MARKDOWN, { draftSequence: 1 }));
         const mark = on.api.calls.length;
 
         await field.controller.opened(input({ columnText: EDITED_TEXT }));
@@ -374,18 +405,53 @@ describe("a stored draft the form has not saved the text of, when the field is r
         expect(field.controller.snapshot).toMatchObject({ markdown: STRONG, commitPending: false });
     });
 
-    it("keeps its formatting when something else wrote the column, and is not committed for that text", async () => {
+    it.each<[string, (field: FieldUnderTest, columnText: string) => void, readonly string[]]>([
+        [
+            "the form saves",
+            (field, columnText) => {
+                void field.controller.saved({ recordId: RECORD, columnText });
+            },
+            ["draft.save", "draft.commit"],
+        ],
+        [
+            "the user leaves the field",
+            (field) => {
+                field.controller.leave();
+            },
+            ["draft.save"],
+        ],
+        [
+            "the control ends",
+            (field) => {
+                field.controller.dispose();
+            },
+            ["draft.save"],
+        ],
+    ])("keeps its formatting when something else wrote the column, which is stored only when %s", async (_when, act, sent) => {
         const on = bench();
         const field = await withDraft(on);
+        on.api.answer("field.read", versionRead(STORED_MARKDOWN, { draftSequence: 1 }));
         const text = `${EDITED_TEXT} heute`;
 
         await field.controller.opened(input({ columnText: text }));
 
+        const { markdown } = field.controller.snapshot;
         expect(field.controller.snapshot).toMatchObject({ plainText: text });
-        expect(field.controller.snapshot.markdown).toContain("**Hallo** neue **Welt");
+        expect(markdown).toContain("**Hallo** neue **Welt");
         expect(hintKinds(field)).toEqual(["outsideChange"]);
-        await field.controller.saved({ recordId: RECORD, columnText: text });
-        expect(on.api.sent("draft.commit")).toEqual([]);
+        const mark = on.api.calls.length;
+        await on.clock.advance(3_600_000);
+        expect(kindsSince(on, mark)).toEqual([]);
+
+        act(field, text);
+        await on.clock.settle();
+
+        expect(kindsSince(on, mark)).toEqual(sent);
+        expect(last(on.api.sent("draft.save"))).toMatchObject({
+            [COLUMN.sequence]: 2,
+            [COLUMN.version]: 5,
+            [COLUMN.markdown]: markdown,
+        });
     });
 
     it("is the version when the reading caught its commit up: nothing is outstanding any more", async () => {
@@ -411,8 +477,8 @@ describe("a stored draft the form has not saved the text of, when the field is r
         expect(field.controller.snapshot).toMatchObject({ markdown: FOREIGN, hints: [{ kind: "otherVersion" }], commitPending: false });
     });
 
-    it("is stored once more on top of an earlier commit of its own that took effect", async () => {
-        const on = bench();
+    /** The first draft became the version unheard of, and the second one names the version before it. */
+    async function readOverOwnVersion(on: Bench): Promise<{ field: FieldUnderTest; mark: number }> {
         const field = await loadedField(on);
         await changeAndWait(on, field, FORMATTED);
         lose(on, "draft.commit");
@@ -420,11 +486,15 @@ describe("a stored draft the form has not saved the text of, when the field is r
         await field.controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
         await changeAndWait(on, field, STRONG);
         const mark = on.api.calls.length;
-        // The first draft did become the version; the second one names the version before it.
         on.api.answer("field.read", versionRead(FORMATTED, { version: 6, draftSequence: 2 }));
-
         await field.controller.opened(input({ columnText: EDITED_TEXT }));
         expect(field.controller.snapshot).toMatchObject({ markdown: STRONG, hints: [] });
+        return { field, mark };
+    }
+
+    it("is stored once more on top of an earlier commit of its own that took effect", async () => {
+        const on = bench();
+        const { field, mark } = await readOverOwnVersion(on);
         await on.clock.advance(300);
 
         expect(kindsSince(on, mark)).toEqual(["field.read", "draft.save"]);
@@ -434,6 +504,18 @@ describe("a stored draft the form has not saved the text of, when the field is r
             [COLUMN.markdown]: STRONG,
         });
         expect(field.controller.snapshot.commitPending).toBe(true);
+    });
+
+    it("is committed only as it was stored on top of that one, when the form saves right after", async () => {
+        const on = bench();
+        const { field, mark } = await readOverOwnVersion(on);
+
+        await field.controller.saved(SAVED);
+        await on.clock.settle();
+
+        expect(kindsSince(on, mark)).toEqual(["field.read", "draft.save", "draft.commit"]);
+        expect(last(on.api.sent("draft.commit"))).toMatchObject({ [COLUMN.sequence]: 3, [COLUMN.version]: 6 });
+        expect(field.controller.snapshot.commitPending).toBe(false);
     });
 });
 
@@ -832,7 +914,8 @@ describe("a form that is loaded anew while something is under way", () => {
         expect(field.controller.snapshot.state).toBe("formatted");
 
         // Nothing of the new form is under way: it is read at once, and only once.
-        await field.controller.opened(next);
+        void field.controller.opened(next);
+        await on.clock.settle();
         expect(field.controller.snapshot.state).toBe("formatted");
         await on.clock.advance(3_600_000);
         expect(on.api.sent("field.read").map((row) => row[COLUMN.sourceField])).toEqual(["description", "name", "name"]);

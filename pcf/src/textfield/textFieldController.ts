@@ -160,6 +160,8 @@ interface DraftFacts {
     readonly sequence: number;
     readonly markdown: string;
     readonly baseVersion: number;
+    /** Hash of the plain text that belongs to the Markdown. */
+    readonly plainHash: string;
     /** The preliminary id the draft was stored under, for a bind; null otherwise. */
     readonly draftId: string | null;
 }
@@ -168,6 +170,18 @@ interface DraftFacts {
 interface SaveToFollow {
     readonly recordId: string;
     /** Hash of the column as it was saved; null when it is not known. */
+    readonly savedHash: string | null;
+    /**
+     * The change that was waiting to be stored when the form saved; null when
+     * there was none. Kept apart, because the user can type on before its turn
+     * comes. Null again as soon as it is its turn.
+     */
+    waiting: DraftText | null;
+}
+
+/** A save of the form the next draft is to be committed for. */
+interface CommitWish {
+    /** Hash of the text the form saved; null when it is not known. */
     readonly savedHash: string | null;
 }
 
@@ -183,6 +197,12 @@ interface UnknownOutcome {
 /** What the controller holds about the field between one loading and the next. */
 interface Session {
     readonly column: HostColumn;
+    /**
+     * The session of the same record in the same form that this one takes over
+     * from, until the field is read. A reading that is overtaken by the next
+     * one, or by the field being left, has nothing of its own to pass on.
+     */
+    before: Session | null;
     /** Null while the record is not saved. */
     recordId: string | null;
     /** The id the drafts of a record that is not saved yet run under. */
@@ -210,8 +230,8 @@ interface Session {
     stored: StoredDraft | null;
     /** True while a request about a draft of the session is under way: `draft.save`, `draft.commit` or `draft.bind`. */
     sending: boolean;
-    /** True from the moment the form was saved until the commit was tried. */
-    commitWanted: boolean;
+    /** From the moment the form was saved until the commit was tried; null otherwise. */
+    commitWanted: CommitWish | null;
     /** What `saved` began and is still to be sent. A field that is left meanwhile takes it along. */
     saveToFollow: SaveToFollow | null;
     /** "No draft": no further `draft.save` for this field, and the hint that says why; null while drafts are sent. */
@@ -288,6 +308,14 @@ const COMMITS_NOTHING: readonly TextFieldState[] = [
     "unavailable",
     "pluginInactive",
 ];
+
+/**
+ * Whether a text is the one the form saved. When that is not known, it is the
+ * one that was the newest at that moment.
+ */
+function isSavedText(save: SaveToFollow, text: DraftText | StoredDraft, newestThen: DraftText | null): boolean {
+    return save.savedHash === null ? text.markdown === newestThen?.markdown : text.plainHash === save.savedHash;
+}
 
 /** Logical names are compared in lower case. */
 function sameColumn(one: HostColumn, other: HostColumn): boolean {
@@ -373,10 +401,12 @@ export class TextFieldController {
     private draftTimer: { readonly handle: TimerHandle } | null = null;
     /** Everything that was begun, for those who wait until nothing is under way. */
     private tasks: Promise<void> = Promise.resolve();
-    /** The tasks of this loading of the form, one after the other. A new loading waits for none of the old one's. */
-    private chain: Promise<void> = Promise.resolve();
-    /** How many of its tasks that store or commit are waiting or under way. */
-    private saving = { count: 0 };
+    /**
+     * The tasks of this loading of the form, one after the other, and how many
+     * of them that store or commit are waiting or under way. A new loading
+     * begins with none and waits for none of the old one's.
+     */
+    private work = { last: Promise.resolve(), saving: 0 };
     /** The field `opened` was last called for while such tasks were under way, and the wait for them. */
     private reopen: TextFieldInput | null = null;
     private reopening: Promise<void> | null = null;
@@ -411,12 +441,10 @@ export class TextFieldController {
      * before that: what is shown does not wait for what is stored.
      */
     load(input: TextFieldInput): Promise<void> {
-        // A form that was loaded anew waits for nothing that was begun before.
-        this.reopen = null;
-        this.reopening = null;
         this.leaveField();
-        this.chain = Promise.resolve();
-        this.saving = { count: 0 };
+        // A form that was loaded anew waits for nothing that was begun before.
+        this.reopening = null;
+        this.work = { last: Promise.resolve(), saving: 0 };
         return this.begin(input, true);
     }
 
@@ -433,11 +461,11 @@ export class TextFieldController {
      */
     opened(input: TextFieldInput): Promise<void> {
         this.storeWaitingChange();
-        if (this.reopening === null && this.saving.count === 0) {
+        if (this.reopening === null && this.work.saving === 0) {
             return this.begin(input, false);
         }
         this.reopen = input;
-        this.reopening ??= this.reopenOnceStored(this.saving);
+        this.reopening ??= this.reopenOnceStored(this.work);
         return this.reopening;
     }
 
@@ -456,19 +484,19 @@ export class TextFieldController {
     /**
      * Reads the field again once everything that stores or commits is through.
      *
-     * @param saving What is counted for this loading of the form. Another count: the form was loaded anew.
+     * @param work The tasks of this loading of the form. Once they are others, the form was loaded anew.
      */
-    private async reopenOnceStored(saving: { readonly count: number }): Promise<void> {
+    private async reopenOnceStored(work: { readonly last: Promise<void>; readonly saving: number }): Promise<void> {
         // There is at least one round: this is only begun while something is under way.
         do {
-            await this.chain;
-            if (this.saving !== saving) {
+            await work.last;
+            if (this.work !== work) {
                 return;
             }
             // What the user changed meanwhile is stored as well, in one more round.
             // Every further round takes a new change or a new save: it ends.
             this.storeWaitingChange();
-        } while (saving.count > 0);
+        } while (work.saving > 0);
         const next = this.reopen;
         this.reopen = null;
         this.reopening = null;
@@ -490,7 +518,6 @@ export class TextFieldController {
             }
             return;
         }
-        const untouched = !session.touched;
         try {
             if ("markdown" in edit) {
                 this.changeMarkdown(session, edit.markdown);
@@ -501,7 +528,7 @@ export class TextFieldController {
             this.showError();
         }
         const heldBack = session.heldBack;
-        if (untouched && session.touched && heldBack !== null) {
+        if (session.touched && heldBack !== null) {
             session.heldBack = null;
             this.publish({ hints: this.withHint(heldBack) });
         }
@@ -534,8 +561,12 @@ export class TextFieldController {
         }
         const epoch = this.epoch;
         this.stopDraftTimer();
-        // The column is taken in now: what the user types from here on is newer.
-        const save: SaveToFollow = { recordId, savedHash: this.takeSavedColumn(session, info.columnText) };
+        // The column and the change that is waiting are taken in now: what the user types from here on is newer.
+        const save: SaveToFollow = {
+            recordId,
+            savedHash: this.takeSavedColumn(session, info.columnText),
+            waiting: this.waitingChange(session),
+        };
         session.saveToFollow = save;
         return this.enqueue(async () => {
             if (this.alive(epoch)) {
@@ -560,7 +591,6 @@ export class TextFieldController {
         this.leaveField();
         this.disposed = true;
         this.epoch += 1;
-        this.reopen = null;
         this.stopDraftTimer();
         this.cleanup.dispose();
         this.endTransport();
@@ -625,18 +655,23 @@ export class TextFieldController {
         const recordId = normalizeDataverseId(input.recordId ?? "");
         const isNew = recordId === "";
         const same = kept?.recordId === (isNew ? null : recordId) ? kept : null;
+        // A reading that is not through yet passes on what it was to take over itself.
+        const before = same?.before ?? same;
         // A record that is still not saved goes on under its preliminary id: the number counts on,
         // the draft that is stored stays the one to bind, and the formatting is the session's.
-        const unsaved = isNew ? same : null;
+        const unsaved = isNew ? before : null;
         // What the user made of the Markdown and is not the valid version yet is nowhere to be read.
         const held =
-            same !== null &&
-            same.markdown !== null &&
-            (isNew || (same.touched && (same.unstored || this.hasOpenDraft(same))))
-                ? same
+            before !== null &&
+            before.markdown !== null &&
+            (isNew || (before.touched && (before.unstored || this.hasOpenDraft(before))))
+                ? before
                 : null;
+        // What the user typed before that reading was through, where it is what the form holds now.
+        const typed = same !== null && same.changedWhileLoading && same.columnText === input.columnText;
         const session: Session = {
             column,
+            before,
             recordId: isNew ? null : recordId,
             draftId: isNew ? (unsaved?.draftId ?? this.newId()) : null,
             readOnly: input.readOnly === true,
@@ -648,22 +683,23 @@ export class TextFieldController {
             directory: [],
             dirty: held?.dirty ?? false,
             unstored: held?.unstored ?? false,
-            unanswered: same?.unanswered ?? [],
+            unanswered: before?.unanswered ?? [],
             draftQueued: false,
-            stored: unsaved?.stored ?? null,
+            // Known before the field is read: the form can save meanwhile, and the field can be left.
+            stored: (held ?? unsaved)?.stored ?? null,
             sending: false,
-            commitWanted: false,
+            commitWanted: null,
             saveToFollow: null,
             draftsOff: kept?.draftsOff ?? null,
             fieldOff: kept?.fieldOff ?? false,
             fieldOffCode: kept?.fieldOffCode ?? null,
             notBefore: kept?.notBefore ?? null,
             outsideStoreTried: kept?.outsideStoreTried ?? false,
-            changedWhileLoading: false,
+            changedWhileLoading: typed,
             // The draft that is still to be bound is the user's, and so is what is not the version yet.
-            touched: held?.touched ?? false,
+            touched: typed || (held?.touched ?? false),
             // Still the same record in the same form: what is not known about it stays unknown.
-            unknownOutcome: same?.unknownOutcome ?? [],
+            unknownOutcome: before?.unknownOutcome ?? [],
             // Nothing is unstored yet. That no draft will be sent is said once there is a change to store.
             heldBack: kept?.draftsOff ?? null,
         };
@@ -690,7 +726,7 @@ export class TextFieldController {
         }
         return this.enqueue(async () => {
             if (this.alive(epoch)) {
-                await this.runLoad(epoch, session, same, held);
+                await this.runLoad(epoch, session, before, held);
             }
         });
     }
@@ -734,7 +770,8 @@ export class TextFieldController {
 
         // A record that is not saved has no version yet: its text is the first Markdown.
         if (session.recordId === null) {
-            this.reconcile(session, held?.markdown ?? "");
+            session.before = null;
+            this.reconcile(session, held?.markdown ?? "", session.changedWhileLoading);
             this.takeChangeWhileLoading(session);
             return;
         }
@@ -746,6 +783,7 @@ export class TextFieldController {
         if (!this.live(epoch) || read.outcome.kind === "cancelled") {
             return;
         }
+        session.before = null;
         if (read.value === null) {
             if (before !== null && before.markdown !== null) {
                 this.keepAsBefore(session, before, before.markdown, read.outcome);
@@ -779,8 +817,6 @@ export class TextFieldController {
         session.sequence = before.sequence;
         session.directory = before.directory;
         session.stored = before.stored;
-        // What the user typed while it was tried counts as well.
-        session.touched ||= before.touched;
         this.reconcile(session, markdown, session.changedWhileLoading);
         this.takeChangeWhileLoading(session);
         this.afterRereadProblem(session, outcome);
@@ -803,6 +839,8 @@ export class TextFieldController {
      * @returns True when it found a change from outside that is to be stored at once.
      */
     private takeReading(session: Session, reading: FieldReading, held: Session | null): boolean {
+        // Whether the draft of the session before is still the one to commit is decided anew (`goOnOver`).
+        session.stored = null;
         switch (reading.state) {
             case "oversize":
                 // Nothing else is known: the first draft after this names no base version.
@@ -825,7 +863,7 @@ export class TextFieldController {
                 session.sequence = Math.max(held?.sequence ?? 0, reading.draftSequence);
                 this.forgetBelow(session, reading.baseVersion);
                 if (held !== null && held.markdown !== null) {
-                    this.goOnOver(session, held, held.markdown);
+                    this.goOnOver(session, held, held.markdown, reading.draftSequence);
                     return false;
                 }
                 this.reconcile(session, "");
@@ -838,11 +876,11 @@ export class TextFieldController {
                 session.directory = reading.directory;
                 this.forgetBelow(session, reading.baseVersion);
                 if (held !== null && kept !== null) {
-                    this.goOnOver(session, held, kept);
+                    this.goOnOver(session, held, kept, reading.draftSequence);
                     return false;
                 }
-                if (held !== null) {
-                    this.dropHeld(session, held, reading);
+                if (held !== null && this.dropHeld(session, held, reading)) {
+                    return false;
                 }
                 if (
                     !reading.stale &&
@@ -856,9 +894,7 @@ export class TextFieldController {
                 const column = session.columnText;
                 // What the user typed meanwhile is no change from outside. Only a stale version tells of one.
                 const result = this.reconcile(session, reading.markdown, session.changedWhileLoading && !reading.stale);
-                if (this.takeChangeWhileLoading(session)) {
-                    return false;
-                }
+                this.takeChangeWhileLoading(session);
                 return result !== null && this.isOutsideChangeToStore(session, reading, result, column);
             }
         }
@@ -884,32 +920,72 @@ export class TextFieldController {
      * The Markdown of the session goes on over what was read, in line with the
      * column as the form holds it now. Its stored draft still waits for the
      * form to save. A draft that names another version than the one that was
-     * read could not be committed any more: it is stored once more on top of
-     * it, like any change of the user.
+     * read, or that is not there any more, could not be committed: it is
+     * stored once more on top of that version, like any change of the user.
+     *
+     * Where something else wrote the column, the Markdown is another than the
+     * draft holds. That is not sent by itself; it goes out with what the user
+     * does next: when the form saves, or the field is left.
+     *
+     * @param draftSequence The number of the user's draft the reading names; 0 when there is none.
      */
-    private goOnOver(session: Session, held: Session, markdown: string): void {
-        const sameBase = session.baseVersion === held.baseVersion;
+    private goOnOver(session: Session, held: Session, markdown: string, draftSequence: number): void {
         const open = this.hasOpenDraft(held);
-        if (open && sameBase) {
+        const there =
+            session.baseVersion === held.baseVersion && held.stored !== null && draftSequence >= held.stored.sequence;
+        if (open && there) {
             session.stored = held.stored;
         }
-        this.reconcile(session, markdown);
-        if (!this.takeChangeWhileLoading(session) && open && !sameBase && !held.unstored) {
+        const result = this.reconcile(session, markdown, session.changedWhileLoading);
+        if (result !== null && result.outcome !== "unchanged") {
             session.dirty = true;
-            this.startDraftTimer();
         }
+        if (this.takeChangeWhileLoading(session) || !open || there || held.unstored) {
+            return;
+        }
+        session.dirty = true;
+        this.startDraftTimer();
     }
 
     /**
      * The version that was read takes the place of a change that was not the
      * version yet: it is that very Markdown, and nothing is left to store, or
-     * it is somebody else's, and the user is told.
+     * it is somebody else's, and the user is told. Where the form still holds
+     * the text of the change, that text stays the user's, as it does when such
+     * a version is found after a commit (`showOtherVersion`).
+     *
+     * @returns True when the version is shown with the text of the change.
      */
-    private dropHeld(session: Session, held: Session, reading: VersionReading): void {
+    private dropHeld(session: Session, held: Session, reading: VersionReading): boolean {
         session.dirty = false;
         session.unstored = false;
         const hints = this.withoutHint("notStored");
-        this.note({ hints: this.isCurrent(held, reading.markdown) ? hints : [...hints, { kind: "otherVersion" }] });
+        if (this.isCurrent(held, reading.markdown)) {
+            this.note({ hints });
+            return false;
+        }
+        this.note({ hints: [...hints, { kind: "otherVersion" }] });
+        if (
+            session.changedWhileLoading ||
+            this.plainTextOfSession(held) !== canonicalPlainText(session.columnText)
+        ) {
+            return false;
+        }
+        this.takeTextOver(session, reading.markdown, false);
+        return true;
+    }
+
+    /**
+     * Brings Markdown in line with the text of the user. What becomes of it is
+     * a change of theirs like any other.
+     */
+    private takeTextOver(session: Session, markdown: string, rewrite: boolean): void {
+        const result = this.reconcile(session, markdown, true, rewrite);
+        if (result !== null && result.outcome !== "unchanged" && this.stateNow() === "formatted") {
+            session.dirty = true;
+            session.unstored = true;
+            this.startDraftTimer();
+        }
     }
 
     /**
@@ -1183,12 +1259,12 @@ export class TextFieldController {
      */
     private leaveField(): void {
         const session = this.session;
-        if (session === null || COMMITS_NOTHING.includes(this.current.state) || this.isLocked(session)) {
+        if (session === null || COMMITS_NOTHING.includes(this.current.state)) {
             return;
         }
         // Read back now: from here on the session is not the editor's any more.
-        const changed = session.dirty;
-        const draft = changed && this.mayStore(session) ? this.lastDraft(session) : null;
+        const draft = this.waitingChange(session);
+        const latest = this.latestMarkdown(session);
         const save = session.saveToFollow;
         if (draft === null && save === null && !session.sending && !isOwedCommit(session.stored)) {
             return;
@@ -1202,67 +1278,90 @@ export class TextFieldController {
                 // A transport of its own: this one goes on when the controller has ended.
                 const transport = new RequestTransport({ api: this.api, scheduler: this.scheduler, newId: this.newId });
                 const stopListening = this.page.onOff(() => transport.dispose());
-                await this.finishLeft(session, changed, draft, async (kind, columns) => {
-                    if (this.isLocked(session)) {
-                        return NOT_SENT;
-                    }
-                    const outcome = await transport.send(kind, columns);
-                    lockAfter(session, kind, outcome, this.scheduler.now());
-                    return outcome;
-                });
-                stopListening();
+                try {
+                    await this.finishLeft(session, latest, draft, async (kind, columns) => {
+                        if (this.isLocked(session)) {
+                            return NOT_SENT;
+                        }
+                        const outcome = await transport.send(kind, columns);
+                        lockAfter(session, kind, outcome, this.scheduler.now());
+                        return outcome;
+                    });
+                } finally {
+                    stopListening();
+                }
             });
-        if (save !== null && session.recordId === null) {
-            // The record exists by now, and can be the one that is loaded next. It is read after this.
-            void this.page.queueOf(this.queueKey(session.column, save.recordId)).enqueue(finish);
-        } else {
-            void finish();
-        }
+        // The record exists by now, and can be the one that is loaded next. It is read after this.
+        const isNew = save !== null && session.recordId === null;
+        const left = isNew ? this.page.queueOf(this.queueKey(session.column, save.recordId)).enqueue(finish) : finish();
+        // There is nobody left to tell when it fails.
+        this.keepTrackOf(left.catch(() => undefined));
     }
 
-    /** The Markdown of the session as its last draft; null when it cannot be sent. */
-    private lastDraft(session: Session): DraftText | null {
+    /** The change that is waiting to be stored, as a draft; null when there is none, or none that can be sent. */
+    private waitingChange(session: Session): DraftText | null {
+        if (!session.dirty || !this.mayStore(session)) {
+            return null;
+        }
         try {
             return this.readBack(session).draft;
         } catch {
-            // The core failed. The text is in the column; the field is left without a word.
+            // The core failed. The text is in the column.
             return null;
         }
+    }
+
+    /** The Markdown the user has left the field with; null when it is not known, because they typed before it was read. */
+    private latestMarkdown(session: Session): string | null {
+        const markdown =
+            session.before === null || session.changedWhileLoading ? session.markdown : session.before.markdown;
+        return markdown === null ? null : canonicalMarkdown(markdown);
     }
 
     /**
      * Sends what is left to send for a field that was left.
      *
-     * @param changed Whether a change was waiting when the field was left.
-     * @param draft   That change as a draft; null when there was none, or none that can be sent.
+     * @param latest The Markdown it was left with; null when it is not known.
+     * @param draft  The change that was waiting when it was left; null when there was none that can be sent.
      */
-    private async finishLeft(session: Session, changed: boolean, draft: DraftText | null, send: Send): Promise<void> {
-        const earlier = session.stored;
-        if (draft !== null) {
-            const save = session.saveToFollow;
-            if (earlier !== null && !earlier.committed && save !== null && session.recordId !== null) {
-                // As after any save: the draft that belongs to the saved text goes first, the newer one after it.
-                if (earlier.draftId !== null || earlier.plainHash === save.savedHash) {
-                    await this.sendAdoption(session, earlier, session.recordId, send);
-                }
+    private async finishLeft(session: Session, latest: string | null, draft: DraftText | null, send: Send): Promise<void> {
+        const save = session.saveToFollow;
+        if (save !== null) {
+            // As after any save: what belongs to the text the form saved goes first, the newer state after it.
+            const waiting = save.waiting;
+            if (waiting !== null && waiting.markdown !== draft?.markdown && isSavedText(save, waiting, waiting)) {
+                await this.sendDraft(session, waiting, send);
             }
+            const first = session.stored;
+            if (
+                draft !== null &&
+                first !== null &&
+                !first.committed &&
+                draft.plainHash !== save.savedHash &&
+                // Once the record has its id, a draft under the preliminary one has to be bound before the next is stored.
+                (isSavedText(save, first, waiting) || (first.draftId !== null && session.recordId !== null))
+            ) {
+                await this.sendAdoption(session, first, save.recordId, send);
+            }
+        }
+        if (draft !== null) {
             await this.sendDraft(session, draft, send);
         }
         const last = session.stored;
         if (last === null || last.committed) {
             return;
         }
-        const save = session.saveToFollow;
-        const newest = draft === null ? !changed : last !== earlier;
+        // An older one is not made the version over what the user made of it since.
+        const newest = last.markdown === latest;
+        // Null as soon as a commit was sent for it.
+        const open = session.saveToFollow;
+        const saved = open !== null && (newest || isSavedText(open, last, open.waiting));
         if (session.recordId === null || last.draftId !== null) {
             // Only a save makes the draft of a record that was new the record's.
-            if (save !== null) {
-                await this.sendAdoption(session, last, save.recordId, send);
+            if (open !== null) {
+                await this.sendAdoption(session, last, open.recordId, send);
             }
-        } else if (
-            (newest && isOwedCommit(last)) ||
-            (save !== null && (newest || last.plainHash === save.savedHash))
-        ) {
+        } else if (saved || (newest && isOwedCommit(last))) {
             await this.sendAdoption(session, last, session.recordId, send);
         }
     }
@@ -1270,7 +1369,6 @@ export class TextFieldController {
     /** Whether nothing with content is sent for the field right now, whatever there is to send. */
     private isLocked(session: Session): boolean {
         return (
-            this.page.off !== null ||
             session.fieldOff ||
             session.draftsOff !== null ||
             session.readOnly ||
@@ -1350,28 +1448,33 @@ export class TextFieldController {
             }
             return;
         }
-        const markdown = text.markdown;
         // What was read back is the plain text that belongs to this Markdown.
         session.columnText = text.plainText;
         this.note({ plainText: text.plainText });
+        await this.storeText(epoch, session, text, attempt);
+    }
+
+    /** Stores Markdown that was read back as a draft, and has it committed when it is time for that. */
+    private async storeText(epoch: number, session: Session, text: DraftText, attempt: Attempt): Promise<void> {
+        const { markdown, plainHash } = text;
         const baseVersion = session.baseVersion;
         const saved = await this.sendDraft(session, text, this.sendFor(session));
         if (!this.live(epoch) || saved.outcome.kind === "cancelled") {
             return;
         }
         if (saved.value === null) {
-            const draft: DraftFacts = { sequence: session.sequence, markdown, baseVersion, draftId: session.draftId };
+            const { sequence, draftId } = session;
+            const draft: DraftFacts = { sequence, markdown, plainHash, baseVersion, draftId };
             await this.afterProblem(epoch, session, "draft.save", saved.outcome, attempt, draft);
             return;
         }
         this.publish({ hints: this.withoutHint("notStored") });
 
-        // A change of the formatting alone can become the valid version at once.
-        if (
-            this.live(epoch) &&
-            (saved.value.matchesStored || session.commitWanted) &&
-            this.isCurrent(session, markdown)
-        ) {
+        // A change of the formatting alone can become the valid version at once. Any other can once the
+        // form saved its text: for another text the plug-in would refuse it.
+        const wish = session.commitWanted;
+        const wanted = wish !== null && (wish.savedHash === null || wish.savedHash === plainHash);
+        if (this.live(epoch) && (saved.value.matchesStored || wanted) && this.isCurrent(session, markdown)) {
             await this.commit(epoch, session, attempt);
         }
     }
@@ -1450,7 +1553,10 @@ export class TextFieldController {
         return committed;
     }
 
-    /** Sends one `draft.bind` for a stored draft and takes the answer into the session it belongs to. */
+    /**
+     * Sends one `draft.bind` for a stored draft and takes the answer into the
+     * session it belongs to. From here on that is the record's.
+     */
     private async sendBind(
         session: Session,
         stored: StoredDraft,
@@ -1460,6 +1566,8 @@ export class TextFieldController {
     ): Promise<ReadOutcome<BoundDraft>> {
         stored.tried = true;
         stored.draftId = null;
+        session.recordId = recordId;
+        session.draftId = null;
         session.saveToFollow = null;
         session.sending = true;
         const bound = readOutcome(
@@ -1491,7 +1599,7 @@ export class TextFieldController {
      */
     private async commit(epoch: number, session: Session, attempt: Attempt, second = false): Promise<void> {
         const stored = session.stored;
-        session.commitWanted = false;
+        session.commitWanted = null;
         if (stored === null || stored.committed || session.recordId === null || session.readOnly) {
             return;
         }
@@ -1529,62 +1637,70 @@ export class TextFieldController {
     }
 
     /**
-     * The form saved the record: bind the draft of a new record, or commit.
+     * The form saved the record: what belongs to the text it saved becomes the
+     * valid version, and a newer state is stored after it.
      */
     private async afterSave(epoch: number, session: Session, save: SaveToFollow): Promise<void> {
-        const { recordId, savedHash } = save;
-        if (session.recordId === null) {
-            // A change that is still waiting goes out under the draft id, so that it is bound too.
-            await this.saveDraft(epoch, session, FIRST_ATTEMPT, false);
-            if (!this.alive(epoch)) {
-                return;
-            }
-            const draftId = session.draftId;
-            session.recordId = recordId;
-            session.draftId = null;
-            if (draftId !== null && session.stored !== null && !session.stored.committed) {
-                // From here on the field is the record's, and so is its queue: two controls of the
-                // field, each with a preliminary id of its own, bind one after the other.
-                await this.page.queueOf(this.queueKey(session.column, recordId)).enqueue(async () => {
-                    // Left while it waited for its turn: then it is sent for the field that was left.
-                    if (this.alive(epoch)) {
-                        await this.bind(epoch, session, recordId, draftId, FIRST_ATTEMPT);
-                    }
-                });
-            }
-            return;
-        }
-        if (session.recordId !== recordId || session.markdown === null) {
+        const { recordId, savedHash, waiting } = save;
+        save.waiting = null;
+        const isNew = session.recordId === null;
+        if (!isNew && (session.recordId !== recordId || session.markdown === null)) {
             // Another record; or the field has no formatting any more, and nothing is made the version.
             return;
         }
+        session.commitWanted = { savedHash };
         const stored = session.stored;
-        if (session.dirty && stored !== null && !stored.committed && stored.plainHash === savedHash) {
-            // The draft that is stored belongs to the text the form saved, and a change is waiting
-            // that does not. Commit first: the newer state would replace the draft and fit nothing.
-            // The newer state follows in any case, under the next number, so nothing is sent again here.
-            await this.commit(epoch, session, NO_RESEND);
-            if (this.alive(epoch)) {
-                await this.saveDraft(epoch, session, FIRST_ATTEMPT, false);
+        if (waiting !== null && isSavedText(save, waiting, waiting) && !this.isCurrent(session, waiting.markdown)) {
+            // The user typed on before it was the turn of the change the form saved. It goes first all the
+            // same: the newer state follows by itself, and fits nothing before the form saves again.
+            if (session.markdown !== null && !this.isLocked(session)) {
+                await this.storeText(epoch, session, waiting, NO_RESEND);
             }
-            return;
+        } else if (
+            !session.dirty ||
+            stored === null ||
+            stored.committed ||
+            stored.plainHash !== savedHash ||
+            waiting?.plainHash === savedHash
+        ) {
+            // For a record that was new it goes out under the preliminary id, so that it is bound too.
+            await this.saveDraft(epoch, session, FIRST_ATTEMPT, false);
         }
-        session.commitWanted = true;
-        await this.saveDraft(epoch, session, FIRST_ATTEMPT, false);
+        // Otherwise the draft that is stored belongs to the text the form saved, and a change is waiting that
+        // does not. The draft goes first: the newer state would replace it and fit nothing.
         if (!this.alive(epoch)) {
             return;
         }
         const ready = session.stored;
-        if (session.commitWanted && ready !== null) {
-            if (this.isCurrent(session, ready.markdown)) {
-                await this.commit(epoch, session, FIRST_ATTEMPT);
-            } else if (ready.plainHash === savedHash) {
-                // The user typed on while the draft was stored. It belongs to the text the form saved all
-                // the same, and is committed before the newer state replaces it.
-                await this.commit(epoch, session, NO_RESEND);
-            }
+        const current = ready !== null && this.isCurrent(session, ready.markdown);
+        const fits = ready !== null && (isSavedText(save, ready, waiting) || (savedHash === null && current));
+        if (isNew || (session.commitWanted !== null && fits)) {
+            // A newer state follows in any case, under the next number: then nothing is sent again here.
+            await this.adopt(epoch, session, recordId, current ? FIRST_ATTEMPT : NO_RESEND);
         }
-        session.commitWanted = false;
+        session.commitWanted = null;
+        if (this.alive(epoch) && this.draftTimer === null) {
+            await this.saveDraft(epoch, session, FIRST_ATTEMPT, false);
+        }
+    }
+
+    /** Has the stored draft made the valid version of the record the form saved. */
+    private async adopt(epoch: number, session: Session, recordId: string, attempt: Attempt): Promise<void> {
+        const draftId = session.draftId;
+        session.recordId = recordId;
+        session.draftId = null;
+        if (draftId === null) {
+            await this.commit(epoch, session, attempt);
+            return;
+        }
+        // From here on the field is the record's, and so is its queue: two controls of the
+        // field, each with a preliminary id of its own, bind one after the other.
+        await this.page.queueOf(this.queueKey(session.column, recordId)).enqueue(async () => {
+            // Left while it waited for its turn: then it is sent for the field that was left.
+            if (this.alive(epoch)) {
+                await this.bind(epoch, session, recordId, draftId, attempt);
+            }
+        });
     }
 
     /**
@@ -1651,12 +1767,12 @@ export class TextFieldController {
                 return;
             }
             if (kind !== "draft.save") {
-                session.commitWanted = true;
+                session.commitWanted = { savedHash: draft.plainHash };
             }
             await this.saveDraft(epoch, session, { ...attempt, resent: true }, true);
             if (kind !== "draft.save") {
                 // The wish to commit was for this one resend, whatever became of it, not for the next change.
-                session.commitWanted = false;
+                session.commitWanted = null;
             }
             return;
         }
@@ -1821,9 +1937,11 @@ export class TextFieldController {
                 // the session's, which is stored once more on top of it and committed by the usual rule.
                 // The draft it was stored as names a version that is not the last one any more.
                 session.stored = null;
-                session.commitWanted = first.kind !== "draft.save" && this.isCurrent(session, draft.markdown);
+                session.commitWanted = first.kind === "draft.save" ? null : { savedHash: draft.plainHash };
                 await this.saveDraft(epoch, session, attempt, true);
-                session.commitWanted = false;
+                session.commitWanted = null;
+                // It may have been put off: then nothing is under way.
+                this.refreshCommitPending();
                 return;
             case "showReadVersion":
                 if (reading.state === "version") {
@@ -1847,6 +1965,14 @@ export class TextFieldController {
                 }
                 return;
             case "saveWithNextChange":
+                if (
+                    (reading.state === "version" || reading.state === "none") &&
+                    session.stored?.sequence !== reading.draftSequence
+                ) {
+                    // The draft is not there any more: the form saving has nothing to commit.
+                    session.stored = null;
+                    this.refreshCommitPending();
+                }
                 this.showNotStored(session, "keepAndSendWithNextChange", first.firstCode);
                 return;
             case "asWhenLoaded":
@@ -1864,8 +1990,6 @@ export class TextFieldController {
     private afterRereadProblem(session: Session, outcome: RequestOutcome): void {
         const reaction = reactionAfterReread(outcome);
         const code = outcome.kind === "rejected" ? outcome.code : null;
-        // Another session of the same user stored later. The next draft counts on from its number.
-        this.countOn(session, storedSequenceOf(outcome));
         switch (reaction) {
             case null:
                 return;
@@ -1907,7 +2031,7 @@ export class TextFieldController {
         this.stopDraftTimer();
         // The draft of the session stays where it is, and its number counts on. It is not committed any more.
         session.stored = null;
-        session.commitWanted = false;
+        session.commitWanted = null;
         session.dirty = false;
         session.unstored = false;
         session.directory = reading.directory;
@@ -1917,15 +2041,11 @@ export class TextFieldController {
             this.note({ hints: [...this.withoutHint("notStored"), { kind: "otherVersion" }] });
         }
         // What the column still has to be written as is not changed by a version that was read.
-        const result = this.reconcile(session, reading.markdown, !quiet, this.current.rewriteColumn);
+        const rewrite = this.current.rewriteColumn;
         if (quiet) {
-            return;
-        }
-        if (result !== null && result.outcome !== "unchanged" && this.stateNow() === "formatted") {
-            // The user had typed on: what became of it is a change of theirs.
-            session.dirty = true;
-            session.unstored = true;
-            this.startDraftTimer();
+            this.reconcile(session, reading.markdown, false, rewrite);
+        } else {
+            this.takeTextOver(session, reading.markdown, rewrite);
         }
     }
 
@@ -1948,7 +2068,7 @@ export class TextFieldController {
         session.dirty = false;
         session.unstored = false;
         session.stored = null;
-        session.commitWanted = false;
+        session.commitWanted = null;
         this.publish({
             state: "tooLong",
             markdown: null,
@@ -2182,9 +2302,9 @@ export class TextFieldController {
      */
     private enqueue(task: () => Promise<void>, saves = false): Promise<void> {
         const epoch = this.epoch;
-        const saving = this.saving;
+        const work = this.work;
         if (saves) {
-            saving.count += 1;
+            work.saving += 1;
         }
         const run = async (): Promise<void> => {
             try {
@@ -2201,14 +2321,18 @@ export class TextFieldController {
                 }
             } finally {
                 if (saves) {
-                    saving.count -= 1;
+                    work.saving -= 1;
                 }
             }
         };
-        const own = this.chain.then(run, run);
-        this.chain = own;
-        this.tasks = Promise.all([this.tasks, own]).then(() => undefined);
-        return own;
+        work.last = work.last.then(run);
+        this.keepTrackOf(work.last);
+        return work.last;
+    }
+
+    /** `whenIdle` waits for it. */
+    private keepTrackOf(task: Promise<void>): void {
+        this.tasks = Promise.all([this.tasks, task]).then(() => undefined);
     }
 
     /** The queue of a field: the record's, or that of its preliminary id while it is not saved. */
