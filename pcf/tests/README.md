@@ -19,6 +19,7 @@ No test depends on the clock.
 | `MentionControlConnected.test.ts` | The adapter with the tool table: what it asks when, what the field shows for every answer, and a table that cannot be had. |
 | `MentionControlSaving.test.ts` | Whole sessions with a form that saves: finding out about a save, new records, two users, two fields. |
 | `MentionControlNotices.test.ts` | What the field says about its formatting, and when it stops saying so. |
+| `paste*.test.ts`             | What pasted HTML becomes, how the pasted document is read, what is kept from the parser, and the rules the source of the conversion keeps. |
 | `controlIdentity.test.ts`    | The name in the manifest, and the properties of 1.1.0.3: all there, unchanged, nothing new required. |
 | `editor/`                    | The Markdown editor.                                                  |
 | `support/`                   | Helpers shared by tests. Nothing here is a test.                      |

@@ -71,6 +71,16 @@
       "markdown": "10 kg and more"
     },
     {
+      "name": "control characters are removed, in code as well",
+      "html": "<p>a&#1;b&#8;c&#11;d&#14;e&#31;f&#127;g</p><p>h &#2; i <img src=\"x\" alt=\"j&#3;k\"> <code>l&#4;m</code></p><pre>n&#5;o\n  p&#127;</pre>",
+      "markdown": "abcdefg\n\nh i jk `lm`\n\n```\nno\n  p\n```"
+    },
+    {
+      "name": "tab and form feed are spaces in text, and a tab stays in code",
+      "html": "<p>a\tb\fc</p><pre>d\te\n\tf</pre>",
+      "markdown": "a b c\n\n```\nd\te\n\tf\n```"
+    },
+    {
       "name": "soft hyphen and zero-width space are removed",
       "html": "<p>Donau&shy;dampf&#8203;schiff&#xFEFF;</p>",
       "markdown": "Donaudampfschiff"
@@ -1276,6 +1286,11 @@
       "markdown": "| a | b | c |\n| --- | --- | --- |\n| d |  |  |"
     },
     {
+      "name": "cell across two rows ends there, next to a short row",
+      "html": "<table><tr><td>a</td><td rowspan=\"2\">b</td></tr><tr><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>",
+      "markdown": "| a | b |\n| --- | --- |\n| c |  |\n| d | e |"
+    },
+    {
       "name": "spans that make no sense count as one",
       "html": "<table><tr><td colspan=\"0\">a</td><td rowspan=\"1000\">b</td></tr><tr><td colspan=\"x\">c</td><td rowspan=\"-2\">d</td></tr></table>",
       "markdown": "| a | b |\n| --- | --- |\n| c | d |"
@@ -2231,6 +2246,60 @@
       "name": "formula, drawing and form fields are dropped with their text",
       "html": "<p>a<math><mi>x</mi></math><svg><text>y</text></svg><textarea>z</textarea><select><option>w</option></select>b</p>",
       "markdown": "ab"
+    },
+    {
+      "name": "form names: previous sibling, in a code block",
+      "note": "The control stands behind the form and names it in its form attribute, so each is the other's previous sibling: a walk from the last child backwards never arrives. In a browser the form answers for this property with its control. The result is what the same markup gives without the name.",
+      "html": "<pre>a<form id=\"f\">b</form><input form=\"f\" name=\"previousSibling\">c</pre>",
+      "markdown": "```\nabc\n```"
+    },
+    {
+      "name": "form names: previous sibling, below the depth that is read for structure",
+      "note": "The same circle, in the walk that reads text below that depth.",
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x<form id=\"f\">y</form><input form=\"f\" name=\"previousSibling\">z</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "markdown": "x y z"
+    },
+    {
+      "name": "form names: next element sibling, in a table",
+      "note": "A hidden input and a form are the only elements the parser leaves between a table and its rows. Each is the other's next element sibling: a walk over the children of the table never arrives.",
+      "html": "<table><input type=\"hidden\" form=\"f\" name=\"nextElementSibling\"><form id=\"f\"></form><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>",
+      "markdown": "| a | b |\n| --- | --- |\n| 1 | 2 |"
+    },
+    {
+      "name": "form names: child nodes that are the form's ancestors",
+      "note": "Two controls of one name are handed out as a list. Here the list is the two elements around the form, so what the form holds would be what holds the form, level after level.",
+      "html": "<fieldset form=\"f\" name=\"childNodes\">a<fieldset form=\"f\" name=\"childNodes\">b<form id=\"f\">c</form></fieldset></fieldset>",
+      "markdown": "a\n\nb\n\nc"
+    },
+    {
+      "name": "form names: node type, local name and the attribute methods",
+      "note": "Each of these would be an input element where a number, a text or a function is expected.",
+      "html": "<form><input name=\"nodeType\"><input name=\"localName\"><input name=\"getAttribute\"><input name=\"hasAttribute\"><p>a <b>b</b></p></form>",
+      "markdown": "a **b**"
+    },
+    {
+      "name": "form names: first child, last child and next sibling",
+      "note": "In a browser the form answers for this property with its control. The result is what the same markup gives without the name.",
+      "html": "<form>a<input name=\"firstChild\"><input name=\"lastChild\"><input name=\"nextSibling\">b</form>",
+      "markdown": "ab"
+    },
+    {
+      "name": "form names: by id, and for what is not read at all",
+      "note": "A control answers under its id as under its name. The first form stays hidden: its style is read as an attribute.",
+      "html": "<form style=\"display:none\">x<input id=\"style\"></form><form>a<input id=\"children\"><input id=\"attributes\"><input id=\"parentNode\"><input id=\"firstElementChild\"><img id=\"textContent\" name=\"data\">b</form>",
+      "markdown": "ab"
+    },
+    {
+      "name": "form names: a link and an image in such a form still pass the URL check",
+      "note": "Addresses are read from the link and the image, which have no controls to answer for them.",
+      "html": "<form><input name=\"getAttribute\"><input name=\"href\"><input name=\"src\"><a href=\"javascript:alert(1)\">a</a> <a href=\"https://example.com/\">b</a> <img src=\"https://cdn.example.com/c.png\" alt=\"c\"></form>",
+      "markdown": "a [b](https://example.com/) c"
+    },
+    {
+      "name": "form names: the root and the body of the document",
+      "note": "A document hands out its forms and images under their names. The root is not asked of the document by name.",
+      "html": "<p>before</p><form name=\"documentElement\">inside</form><img name=\"body\"><p>after</p>",
+      "markdown": "before\n\ninside\n\nafter"
     }
   ]
 }

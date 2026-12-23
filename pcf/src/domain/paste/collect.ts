@@ -1,8 +1,9 @@
 /**
  * Reads the parsed clipboard document into blocks and runs.
  *
- * This is the only part of the conversion that looks at elements, and it looks
- * at very little of them: the element name, a handful of attributes, and the
+ * This is the part of the conversion that looks at elements — at the records
+ * `paste/nodes` read them into, never at the document itself — and it looks at
+ * very little of them: the element name, a handful of attributes, and the
  * style declarations for weight, slant, a line through the text, the position
  * of text on its line, alignment, what is hidden, and the marks Word puts on
  * the paragraphs of a list. Of a class, only the language of a code block is
@@ -16,12 +17,25 @@
 import { checkUrl } from "../urlPolicy";
 import type { UrlPolicy } from "../urlPolicy";
 
-import { ELEMENT_NODE, TEXT_NODE, childElements, isDropped, isHidden, isShown, plainText, readStyle } from "./dom";
+import {
+    elementsIn,
+    firstBelow,
+    firstElementIn,
+    isDropped,
+    isHidden,
+    isShown,
+    plainText,
+    queueParts,
+    readStyle,
+    withoutControls,
+} from "./dom";
 import type { Style } from "./dom";
 import { HEADING_LEVELS, LISTS, PREFORMATTED, isBlockLevel } from "./elements";
 import { normalizeInline, splitAtBlankLines } from "./inline";
 import { NO_MARKS, append } from "./model";
 import type { Alignment, Block, Inline, ListItem, Marks } from "./model";
+import { attributeOf, countNodes, partsOf } from "./nodes";
+import type { PastedElement, PastedNode } from "./nodes";
 import { MAX_SCRIPT_LEVELS, scriptOf, withScript } from "./scripts";
 import type { Script } from "./scripts";
 import { nestWordList, readWordListMarker } from "./wordLists";
@@ -49,7 +63,7 @@ const ITALIC = new Set(["i", "em"]);
 const STRIKE = new Set(["s", "strike", "del"]);
 const CODE = new Set(["code", "kbd", "samp", "tt"]);
 
-/** Zero-width space, soft hyphen, byte order mark: in the text, and never seen. */
+/** Soft hyphen, zero-width space, byte order mark: in the text, and never seen. */
 const INVISIBLE = /[\u00ad\u200b\ufeff]/g;
 /**
  * What a browser collapses into one space — and the no-break space with it.
@@ -59,7 +73,7 @@ const INVISIBLE = /[\u00ad\u200b\ufeff]/g;
 const WHITESPACE = /[ \t\n\r\f\u00a0]+/g;
 
 function cleanText(text: string): string {
-    return text.replace(INVISIBLE, "").replace(WHITESPACE, " ");
+    return withoutControls(text).replace(INVISIBLE, "").replace(WHITESPACE, " ");
 }
 
 /** True for bold, false for explicitly not bold, null when the value says neither. */
@@ -81,12 +95,12 @@ function boldFromWeight(weight: string): boolean | null {
  * spans, and `<b style="font-weight:normal">` — which some editors wrap whole
  * documents in — is not bold.
  */
-function marksInside(element: Element, style: Style, inherited: Marks): Marks {
-    const name = element.localName;
+function marksInside(element: PastedElement, style: Style, inherited: Marks): Marks {
+    const name = element.name;
     let { link, strike, bold, italic, code } = inherited;
 
     if (name === "a") {
-        const decision = checkUrl(element.getAttribute("href") ?? "", "link");
+        const decision = checkUrl(attributeOf(element, "href") ?? "", "link");
         if (decision.allowed) {
             link = decision.url;
         }
@@ -115,35 +129,35 @@ function marksInside(element: Element, style: Style, inherited: Marks): Marks {
  * The checkbox a task item starts with, however deep the first text is wrapped
  * — up to as many elements below the item as markup is read for what it is.
  */
-function leadingCheckbox(item: Element, depth = 0): Element | null {
+function leadingCheckbox(item: PastedElement, depth = 0): PastedElement | null {
     if (depth > MAX_DEPTH) {
         return null;
     }
-    for (const child of Array.from(item.childNodes)) {
-        if (child.nodeType === TEXT_NODE && (child as Text).data.trim() === "") {
+    for (const part of partsOf(item)) {
+        if (part.kind === "text" && part.text.trim() === "") {
             continue;
         }
-        if (child.nodeType !== ELEMENT_NODE) {
+        if (part.kind !== "element") {
             return null;
         }
-        const element = child as Element;
-        if (element.localName === "input") {
-            return element.getAttribute("type")?.toLowerCase() === "checkbox" ? element : null;
+        if (part.name === "input") {
+            return attributeOf(part, "type")?.toLowerCase() === "checkbox" ? part : null;
         }
-        return ["p", "label", "span", "div"].includes(element.localName) ? leadingCheckbox(element, depth + 1) : null;
+        return ["p", "label", "span", "div"].includes(part.name) ? leadingCheckbox(part, depth + 1) : null;
     }
     return null;
 }
 
-function listStart(list: Element): number {
-    const start = Number.parseInt(list.getAttribute("start") ?? "1", 10);
+function listStart(list: PastedElement): number {
+    const start = Number.parseInt(attributeOf(list, "start") ?? "1", 10);
     // Nine digits is as far as a list number goes in Markdown.
     return start >= 0 && start <= 999999999 ? start : 1;
 }
 
-function languageOf(preformatted: Element): string {
-    const classes = `${preformatted.getAttribute("class") ?? ""} ${
-        preformatted.querySelector("code")?.getAttribute("class") ?? ""
+function languageOf(preformatted: PastedElement): string {
+    const code = firstBelow(preformatted, (element) => element.name === "code");
+    const classes = `${attributeOf(preformatted, "class") ?? ""} ${
+        code === null ? "" : (attributeOf(code, "class") ?? "")
     }`;
     return /(?:^|\s)lang(?:uage)?-([A-Za-z0-9_+#.-]+)/.exec(classes)?.[1] ?? "";
 }
@@ -153,18 +167,18 @@ function languageOf(preformatted: Element): string {
  * they are written. The parser has put every row into a section by now, so
  * there is no row directly under the table to look for.
  */
-function tableRows(table: Element): Element[] {
-    const sections = new Map<string, Element[]>([
+function tableRows(table: PastedElement): PastedElement[] {
+    const sections = new Map<string, PastedElement[]>([
         ["thead", []],
         ["tbody", []],
         ["tfoot", []],
     ]);
-    for (const section of childElements(table).filter(isShown)) {
-        const rows = sections.get(section.localName);
+    for (const section of elementsIn(table).filter(isShown)) {
+        const rows = sections.get(section.name);
         if (rows !== undefined) {
             append(
                 rows,
-                childElements(section).filter((row) => row.localName === "tr" && isShown(row))
+                elementsIn(section).filter((row) => row.name === "tr" && isShown(row))
             );
         }
     }
@@ -178,8 +192,8 @@ function tableRows(table: Element): Element[] {
  */
 export const MAX_TABLE_COLUMNS = 100;
 
-function spanOf(cell: Element, attribute: string): number {
-    const span = Number.parseInt(cell.getAttribute(attribute) ?? "1", 10);
+function spanOf(cell: PastedElement, attribute: string): number {
+    const span = Number.parseInt(attributeOf(cell, attribute) ?? "1", 10);
     return span >= 1 && span <= 100 ? span : 1;
 }
 
@@ -188,28 +202,39 @@ function spanOf(cell: Element, attribute: string): number {
  * columns leaves the further ones empty; one spanning several rows keeps its
  * column empty in the rows below, which `carried` remembers from row to row.
  *
+ * Every column that is left empty counts as a node that is read, as it is
+ * found: one cell across a hundred columns and a hundred rows is a few bytes of
+ * markup and ten thousand columns to go through.
+ *
  * Stops once the row is wider than a table may be. The caller gives the table
  * up then, and the rest of the row is of no interest.
+ *
+ * @throws TooManyNodes when the conversion has read as many nodes as it may.
  */
-function layOutRow(cells: readonly Element[], carried: number[]): (Element | null)[] {
-    const row: (Element | null)[] = [];
+function layOutRow(table: PastedElement, cells: readonly PastedElement[], carried: number[]): (PastedElement | null)[] {
+    const row: (PastedElement | null)[] = [];
     const waiting = [...cells];
-    /** True while a cell from a row above still reaches down into this column or one behind it. */
-    const reachesDown = (from: number): boolean => carried.some((left, column) => column >= from && left > 0);
+    const leaveEmpty = (): void => {
+        countNodes(table, 1);
+        row.push(null);
+    };
+    // The last column a cell from a row above still reaches down into. It stays the
+    // last: below, `carried` is only changed in columns that have been passed.
+    const lastCarried = carried.reduce((last, left, column) => (left > 0 ? column : last), -1);
 
-    for (let column = 0; waiting.length > 0 || reachesDown(column); column += 1) {
+    for (let column = 0; waiting.length > 0 || column <= lastCarried; column += 1) {
         if (row.length > MAX_TABLE_COLUMNS) {
             break;
         }
         const left = carried[column] ?? 0;
         if (left > 0) {
             carried[column] = left - 1;
-            row.push(null);
+            leaveEmpty();
             continue;
         }
         const cell = waiting.shift();
         if (cell === undefined) {
-            row.push(null);
+            leaveEmpty();
             continue;
         }
         const columns = spanOf(cell, "colspan");
@@ -218,15 +243,15 @@ function layOutRow(cells: readonly Element[], carried: number[]): (Element | nul
         carried[column] = further;
         for (let extra = 1; extra < columns; extra += 1) {
             column += 1;
-            row.push(null);
+            leaveEmpty();
             carried[column] = further;
         }
     }
     return row;
 }
 
-function alignmentOf(element: Element): Alignment {
-    const value = readStyle(element).get("text-align") ?? (element.getAttribute("align") ?? "").toLowerCase();
+function alignmentOf(element: PastedElement): Alignment {
+    const value = readStyle(element).get("text-align") ?? (attributeOf(element, "align") ?? "").toLowerCase();
     return value === "left" || value === "center" || value === "right" ? value : null;
 }
 
@@ -234,8 +259,8 @@ function alignmentOf(element: Element): Alignment {
  * How a cell is aligned: by itself, or by the first element in it. Word aligns
  * the paragraph inside the cell and leaves the cell alone.
  */
-function cellAlignment(cell: Element): Alignment {
-    const first = cell.firstElementChild;
+function cellAlignment(cell: PastedElement): Alignment {
+    const first = firstElementIn(cell);
     return alignmentOf(cell) ?? (first === null ? null : alignmentOf(first));
 }
 
@@ -255,29 +280,30 @@ class Collector {
     public constructor(
         private readonly policy: UrlPolicy,
         private readonly flat: boolean,
-        private readonly skipped: Element | null,
+        private readonly skipped: PastedElement | null,
         private readonly nesting: number,
         private readonly raised = 0
     ) {}
 
-    public children(container: Node, marks: Marks, depth: number): void {
+    /** Reads what stands inside an element. */
+    public inside(container: PastedElement, marks: Marks, depth: number): void {
         if (depth > MAX_DEPTH) {
             this.textBelow(container, marks);
             return;
         }
-        container.childNodes.forEach((child) => this.node(child, marks, depth));
+        partsOf(container).forEach((part) => this.node(part, marks, depth));
     }
 
-    public node(node: Node, inherited: Marks, depth: number): void {
-        if (node.nodeType === TEXT_NODE) {
-            this.text((node as Text).data, inherited);
+    public node(node: PastedNode, inherited: Marks, depth: number): void {
+        if (node.kind === "text") {
+            this.text(node.text, inherited);
             return;
         }
-        if (node.nodeType !== ELEMENT_NODE || node === this.skipped) {
+        if (node.kind !== "element" || node === this.skipped) {
             return;
         }
-        const element = node as Element;
-        const name = element.localName;
+        const element = node;
+        const name = element.name;
         const style = readStyle(element);
         if (isDropped(name) || isHidden(element, style)) {
             return;
@@ -300,7 +326,7 @@ class Collector {
         if (!isBlockLevel(name)) {
             const script = this.raised < MAX_SCRIPT_LEVELS ? scriptOf(name, style) : null;
             if (script === null) {
-                this.children(element, marks, depth + 1);
+                this.inside(element, marks, depth + 1);
             } else {
                 this.script(element, script, marks, depth);
             }
@@ -308,7 +334,7 @@ class Collector {
         }
         if (this.flat) {
             this.gap();
-            this.children(element, marks, depth + 1);
+            this.inside(element, marks, depth + 1);
             this.gap();
             return;
         }
@@ -329,8 +355,8 @@ class Collector {
         return this.inline;
     }
 
-    private block(element: Element, style: Style, marks: Marks, depth: number): void {
-        const name = element.localName;
+    private block(element: PastedElement, style: Style, marks: Marks, depth: number): void {
+        const name = element.name;
         const level = HEADING_LEVELS.get(name);
 
         if (name === "hr") {
@@ -357,25 +383,25 @@ class Collector {
             }
         } else if (this.nesting >= MAX_NESTING && (name === "blockquote" || LISTS.has(name))) {
             // One level too deep: its content stands in the level around it.
-            this.children(element, marks, depth + 1);
+            this.inside(element, marks, depth + 1);
         } else if (name === "blockquote") {
-            const children = this.nested(element, marks, depth, this.nesting + 1);
-            if (children.length > 0) {
-                this.blocks.push({ kind: "quote", children });
+            const blocks = this.nested(element, marks, depth, this.nesting + 1);
+            if (blocks.length > 0) {
+                this.blocks.push({ kind: "quote", blocks });
             }
         } else if (LISTS.has(name)) {
             this.list(element, marks, depth);
         } else if (name === "table") {
             if (!this.table(element, marks, depth)) {
-                this.children(element, marks, depth + 1);
+                this.inside(element, marks, depth + 1);
             }
         } else if (name !== "p" || !this.wordListItem(element, style, marks, depth)) {
-            this.children(element, marks, depth + 1);
+            this.inside(element, marks, depth + 1);
         }
     }
 
-    private text(data: string, marks: Marks): void {
-        const text = cleanText(data);
+    private text(written: string, marks: Marks): void {
+        const text = cleanText(written);
         if (text !== "") {
             this.inline.push({ kind: "text", text, marks });
         }
@@ -385,9 +411,9 @@ class Collector {
         this.inline.push({ kind: "text", text: " ", marks: NO_MARKS });
     }
 
-    private image(element: Element, marks: Marks): void {
-        const alt = cleanText(element.getAttribute("alt") ?? "");
-        const decision = checkUrl(element.getAttribute("src") ?? "", "image", this.policy);
+    private image(element: PastedElement, marks: Marks): void {
+        const alt = cleanText(attributeOf(element, "alt") ?? "");
+        const decision = checkUrl(attributeOf(element, "src") ?? "", "image", this.policy);
         if (decision.allowed) {
             this.inline.push({ kind: "image", alt: alt.trim(), url: decision.url, marks });
         } else {
@@ -409,7 +435,7 @@ class Collector {
      * be read are kept in a list rather than read by recursion, so here depth
      * costs nothing.
      */
-    private textBelow(container: Node, marks: Marks): void {
+    private textBelow(container: PastedElement, marks: Marks): void {
         /** A raised or lowered element that is being read, and the line its runs go to when it ends. */
         interface Raised {
             readonly script: Script;
@@ -420,28 +446,23 @@ class Collector {
          * a block: a gap between the words on either side. A raised element
          * stands below its content, as its own end.
          */
-        const waiting: (Node | Raised | null)[] = [];
-        const queue = (holder: Node): void => {
-            for (let child = holder.lastChild; child !== null; child = child.previousSibling) {
-                waiting.push(child);
-            }
-        };
+        const waiting: (PastedNode | Raised | null)[] = [];
         let raised = this.raised;
 
-        queue(container);
+        queueParts(waiting, container);
         for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
             if (next === null) {
                 this.gap();
-            } else if (!("nodeType" in next)) {
+            } else if (!("kind" in next)) {
                 const inside = this.inline;
                 this.inline = next.around;
                 append(this.inline, withScript(inside, next.script));
                 raised -= 1;
-            } else if (next.nodeType === TEXT_NODE) {
-                this.text((next as Text).data, marks);
-            } else if (next.nodeType === ELEMENT_NODE && next !== this.skipped && isShown(next as Element)) {
-                const element = next as Element;
-                const name = element.localName;
+            } else if (next.kind === "text") {
+                this.text(next.text, marks);
+            } else if (next.kind === "element" && next !== this.skipped && isShown(next)) {
+                const element = next;
+                const name = element.name;
                 if (name === "img") {
                     this.image(element, marks);
                 } else if (name === "br") {
@@ -456,58 +477,64 @@ class Collector {
                         this.gap();
                         waiting.push(null);
                     }
-                    queue(element);
+                    queueParts(waiting, element);
                 }
             }
         }
     }
 
     /** Reads a raised or lowered element. It is a single line by nature; blocks inside it are read as text. */
-    private script(element: Element, script: Script, marks: Marks, depth: number): void {
+    private script(element: PastedElement, script: Script, marks: Marks, depth: number): void {
         const collector = new Collector(this.policy, true, this.skipped, this.nesting, this.raised + 1);
-        collector.children(element, marks, depth + 1);
+        collector.inside(element, marks, depth + 1);
         append(this.inline, withScript(collector.line(), script));
     }
 
     /** The blocks inside an element, collected on their own. */
-    private nested(element: Element, marks: Marks, depth: number, nesting: number, skipped: Element | null = null): Block[] {
+    private nested(
+        element: PastedElement,
+        marks: Marks,
+        depth: number,
+        nesting: number,
+        skipped: PastedElement | null = null
+    ): Block[] {
         const collector = new Collector(this.policy, false, skipped, nesting);
-        collector.children(element, marks, depth + 1);
+        collector.inside(element, marks, depth + 1);
         return collector.finish();
     }
 
     /** Everything inside an element as the runs of a single line. */
-    private flatRuns(element: Element, marks: Marks, depth: number): Inline[] {
+    private flatRuns(element: PastedElement, marks: Marks, depth: number): Inline[] {
         const collector = new Collector(this.policy, true, null, this.nesting);
-        collector.children(element, marks, depth + 1);
+        collector.inside(element, marks, depth + 1);
         return collector.line();
     }
 
-    private list(element: Element, marks: Marks, depth: number): void {
+    private list(element: PastedElement, marks: Marks, depth: number): void {
         const items: ListItem[] = [];
 
-        element.childNodes.forEach((child) => {
+        partsOf(element).forEach((part) => {
             const collector = new Collector(this.policy, false, null, this.nesting + 1);
-            collector.node(child, marks, depth + 1);
-            const children = collector.finish();
-            if (children.length === 0) {
+            collector.node(part, marks, depth + 1);
+            const blocks = collector.finish();
+            if (blocks.length === 0) {
                 return;
             }
 
-            const name = child.nodeType === ELEMENT_NODE ? (child as Element).localName : "";
+            const item = part.kind === "element" ? part : null;
             const previous = items[items.length - 1];
-            if (LISTS.has(name) && previous !== undefined) {
+            if (item !== null && LISTS.has(item.name) && previous !== undefined) {
                 // A list written next to an item instead of inside it — invalid, and
                 // what older editors produce for nesting. It belongs to the item before.
-                append(previous.children, children);
+                append(previous.blocks, blocks);
                 return;
             }
-            const checkbox = name === "li" ? leadingCheckbox(child as Element) : null;
-            items.push({ checked: checkbox === null ? null : checkbox.hasAttribute("checked"), children });
+            const checkbox = item?.name === "li" ? leadingCheckbox(item) : null;
+            items.push({ checked: checkbox === null ? null : attributeOf(checkbox, "checked") !== null, blocks });
         });
 
         if (items.length > 0) {
-            const ordered = element.localName === "ol";
+            const ordered = element.name === "ol";
             this.blocks.push({ kind: "list", ordered, start: ordered ? listStart(element) : 1, items });
         }
     }
@@ -518,18 +545,24 @@ class Collector {
      * tables inside tables, which is how mail is laid out — so the caller reads
      * its cells as ordinary content instead.
      */
-    private table(element: Element, marks: Marks, depth: number): boolean {
+    private table(element: PastedElement, marks: Marks, depth: number): boolean {
         const carried: number[] = [];
         const grid = tableRows(element)
             .map((row) =>
-                childElements(row).filter((cell) => (cell.localName === "td" || cell.localName === "th") && isShown(cell))
+                elementsIn(row).filter((cell) => (cell.name === "td" || cell.name === "th") && isShown(cell))
             )
             .filter((cells) => cells.length > 0)
-            .map((cells) => layOutRow(cells, carried));
+            .map((cells) => layOutRow(element, cells, carried));
         const width = grid.reduce((widest, row) => Math.max(widest, row.length), 0);
-        if (width < 2 || width > MAX_TABLE_COLUMNS || element.querySelector("table") !== null) {
+        if (width < 2 || width > MAX_TABLE_COLUMNS || firstBelow(element, (inner) => inner.name === "table") !== null) {
             return false;
         }
+        // Every row is written with every column. What it is shorter is filled up, and
+        // counts like the columns that were left empty in it.
+        countNodes(
+            element,
+            grid.reduce((missing, row) => missing + width - row.length, 0)
+        );
 
         const columns = Array.from({ length: width }, (_, column) => column);
         const rows = grid.map((row, rowIndex) =>
@@ -547,8 +580,8 @@ class Collector {
         );
         // The caption is text of its own, in front of the table — also in front of
         // one that is not written because all its cells are empty.
-        for (const caption of childElements(element).filter((child) => child.localName === "caption" && isShown(child))) {
-            this.children(caption, marks, depth + 1);
+        for (const caption of elementsIn(element).filter((child) => child.name === "caption" && isShown(child))) {
+            this.inside(caption, marks, depth + 1);
             this.flush();
         }
         if (rows.every((row) => row.every((cell) => cell.length === 0))) {
@@ -566,14 +599,14 @@ class Collector {
     }
 
     /** A cell as one line, its own formatting included. */
-    private flatCell(cell: Element, marks: Marks, depth: number): Inline[] {
+    private flatCell(cell: PastedElement, marks: Marks, depth: number): Inline[] {
         const collector = new Collector(this.policy, true, null, this.nesting);
         collector.node(cell, marks, depth + 1);
         return collector.line();
     }
 
     /** Reads a paragraph as an item of a Word list. Returns false when it is none. */
-    private wordListItem(element: Element, style: Style, marks: Marks, depth: number): boolean {
+    private wordListItem(element: PastedElement, style: Style, marks: Marks, depth: number): boolean {
         const marker = readWordListMarker(element, style);
         // As many levels as there is room for. With none left the paragraph is an
         // ordinary one, and its number or bullet is text.
@@ -582,13 +615,13 @@ class Collector {
             return false;
         }
         const level = Math.min(Math.max(marker.level, 1), room);
-        const children = this.nested(element, marks, depth, this.nesting + level, marker.element);
-        if (children.length > 0) {
+        const blocks = this.nested(element, marks, depth, this.nesting + level, marker.element);
+        if (blocks.length > 0) {
             const last = this.blocks[this.blocks.length - 1];
             if (last?.kind === "word-list") {
-                last.entries.push({ ...marker, level, children });
+                last.entries.push({ ...marker, level, blocks });
             } else {
-                this.blocks.push({ kind: "word-list", entries: [{ ...marker, level, children }] });
+                this.blocks.push({ kind: "word-list", entries: [{ ...marker, level, blocks }] });
             }
         }
         return true;
@@ -596,8 +629,8 @@ class Collector {
 }
 
 /** Reads everything below `root` into blocks. */
-export function collectBlocks(root: Node, policy: UrlPolicy): Block[] {
+export function collectBlocks(root: PastedElement, policy: UrlPolicy): Block[] {
     const collector = new Collector(policy, false, null, 0);
-    collector.children(root, NO_MARKS, 0);
+    collector.inside(root, NO_MARKS, 0);
     return collector.finish();
 }
