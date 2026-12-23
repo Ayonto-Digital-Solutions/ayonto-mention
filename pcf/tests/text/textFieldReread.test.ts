@@ -367,7 +367,7 @@ describe("a newer version that is not the session's", () => {
 
     it("brings the directory it was stored with: the next draft hands that one back", async () => {
         const on = bench();
-        const directory = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", name: "Some One", type: "systemuser" }];
+        const directory = [{ name: "Some One", userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }];
         const { field } = await stageReread(on, COMMIT, {
             first: "unanswered",
             arrange: (page) => page.api.answer("field.read", versionRead(FOREIGN, { version: 6, directory })),

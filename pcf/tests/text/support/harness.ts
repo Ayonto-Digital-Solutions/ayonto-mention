@@ -1,4 +1,4 @@
-import { CLIENT_COLUMNS, COLUMN, REQUEST_KINDS, ROW_KIND_REQUEST, TEXT_SCHEMA_VERSION } from "../../../src/services/text/contract";
+import { COLUMN, REQUEST_KINDS, ROW_KIND_REQUEST, TEXT_SCHEMA_VERSION } from "../../../src/services/text/contract";
 import { FakeClock } from "../../../src/services/text/fake/fakeClock";
 import { FakeTextWebApi } from "../../../src/services/text/fake/fakeTextWebApi";
 import type { FakeAnswer, FakeAnswerSource, FakeFault } from "../../../src/services/text/fake/fakeTextWebApi";
@@ -8,7 +8,8 @@ import { requestKey } from "../../../src/services/text/transport";
 import { TextFieldController } from "../../../src/textfield/textFieldController";
 import type { TextFieldControllerOptions } from "../../../src/textfield/textFieldController";
 import type { TextFieldInput, TextFieldSnapshot } from "../../../src/textfield/types";
-import { contractKind, doneAnswer, withResult } from "./contractFiles";
+import { doneAnswer, withResult } from "./contractFiles";
+import { complaintsAbout } from "./rowRules";
 
 /** Invented values, the same the shared scenarios use. */
 export const USER = "11111111-1111-4111-8111-111111111111";
@@ -171,39 +172,17 @@ export async function afterDraftDelay(on: Bench): Promise<void> {
 // --- what every test checks at its end -----------------------------------------
 
 /**
- * Every row the control created follows the contract: the six columns of a
- * request row with their values, and beyond them nothing but input columns of
- * its kind — every required one, and exactly one of those that exclude each
- * other. An input without a value is left out: over the Web API a null in a
- * text column can arrive as an empty text, and that counts as a value.
+ * Every row the control created follows the contract: nothing in it is what the
+ * plug-in would refuse (`rowRules.ts`), and what every request row has stands in
+ * it with its value. An input without a value is left out: over the Web API a
+ * null in a text column can arrive as an empty text, and that counts as a value.
  */
 export function expectRowsToFollowContract(api: FakeTextWebApi): void {
     for (const call of api.callsOf("createRecord")) {
         const row = call.row ?? {};
         const kind = call.kind ?? "";
-        const inputs = contractKind(kind).input;
-        const allowed = [...CLIENT_COLUMNS, ...inputs.map((entry) => entry.column)];
 
-        expect({ kind, columns: Object.keys(row).filter((column) => !allowed.includes(column)) }).toEqual({
-            kind,
-            columns: [],
-        });
-        const empty = Object.keys(row).filter((column) => row[column] === null || row[column] === undefined || row[column] === "");
-        expect({ kind, empty }).toEqual({ kind, empty: [] });
-        for (const entry of inputs.filter((candidate) => candidate.need === "required")) {
-            expect({ kind, column: entry.column, present: row[entry.column] !== undefined }).toEqual({
-                kind,
-                column: entry.column,
-                present: true,
-            });
-        }
-        const exclusive = inputs.filter((candidate) => candidate.need === "oneOf");
-        if (exclusive.length > 0) {
-            expect({ kind, oneOf: exclusive.filter((entry) => row[entry.column] !== undefined).length }).toEqual({
-                kind,
-                oneOf: 1,
-            });
-        }
+        expect({ kind, complaints: complaintsAbout(kind, row) }).toEqual({ kind, complaints: [] });
         expect(row).toMatchObject({
             [COLUMN.id]: call.id,
             [COLUMN.key]: requestKey(call.id),
@@ -212,7 +191,6 @@ export function expectRowsToFollowContract(api: FakeTextWebApi): void {
             [COLUMN.schemaVersion]: TEXT_SCHEMA_VERSION,
             [COLUMN.requestKind]: REQUEST_KINDS[kind as keyof typeof REQUEST_KINDS].value,
         });
-        expect(call.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     }
 }
 

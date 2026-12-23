@@ -93,8 +93,11 @@ export function fieldReadColumns(field: HostField): TextRow {
     };
 }
 
-/** An entry of the mention directory. The control passes it on as it came. */
-export type DirectoryEntry = JsonObject;
+/** An entry of the mention directory: whom a name in the Markdown stands for (contract, section 5.3). */
+export interface DirectoryEntry {
+    readonly name: string;
+    readonly userId: string;
+}
 
 /**
  * What `field.read` says about a field.
@@ -127,8 +130,23 @@ export type FieldReading =
     | { readonly state: "none"; readonly baseVersion: number; readonly draftSequence: number }
     | { readonly state: "oversize" };
 
+/**
+ * The directory of a result, each entry with the two members it has and no
+ * other: the plug-in refuses a draft whose entries hold anything else, and that
+ * would turn the page off. Null when it is no directory.
+ */
 function readDirectory(value: unknown): readonly DirectoryEntry[] | null {
-    return Array.isArray(value) && value.every(isObject) ? value : null;
+    if (!Array.isArray(value)) {
+        return null;
+    }
+    const directory: DirectoryEntry[] = [];
+    for (const entry of value as readonly unknown[]) {
+        if (!isObject(entry) || typeof entry.name !== "string" || typeof entry.userId !== "string") {
+            return null;
+        }
+        directory.push({ name: entry.name, userId: entry.userId });
+    }
+    return directory;
 }
 
 export function readField(done: Done): FieldReading | null {

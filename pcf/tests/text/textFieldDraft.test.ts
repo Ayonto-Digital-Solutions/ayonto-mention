@@ -6,7 +6,7 @@ import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import type { TextRow } from "../../src/services/text/webApi";
 import type { TextCore } from "../../src/textfield/textFieldController";
 import type { TextFieldSaved } from "../../src/textfield/types";
-import { doneAnswer, withResult } from "./support/contractFiles";
+import { doneAnswer, limit, withResult } from "./support/contractFiles";
 import {
     FIELD_CURRENT,
     FIELD_NONE,
@@ -170,13 +170,24 @@ describe("storing the draft of a field", () => {
 
     it("hands the directory back as it was read, without white space", async () => {
         const on = bench();
-        const directory = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", name: "Some One", type: "systemuser" }];
+        const directory = [{ name: "Some One", userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }];
         on.api.answer("field.read", withResult(FIELD_CURRENT, { directory }));
         const field = await loadedField(on);
 
         await changeAndWait(on, field, EDITED);
 
         expect(lastOf(drafts(on))[COLUMN.data]).toBe(JSON.stringify({ directory }));
+    });
+
+    it("hands back of each entry what the plug-in takes: the name and the user id, and nothing else", async () => {
+        const on = bench();
+        const person = { name: "Some One", userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" };
+        on.api.answer("field.read", withResult(FIELD_CURRENT, { directory: [{ ...person, type: "systemuser" }] }));
+        const field = await loadedField(on);
+
+        await changeAndWait(on, field, EDITED);
+
+        expect(lastOf(drafts(on))[COLUMN.data]).toBe(JSON.stringify({ directory: [person] }));
     });
 
     it("sends the Markdown with the line ends of the rules", async () => {
@@ -322,10 +333,10 @@ describe("storing the draft of a field", () => {
 
         it("sends no draft whose data would be longer than the column takes", async () => {
             const on = bench();
-            const directory = Array.from({ length: 700 }, (_unused, index) => ({
-                id: `dddddddd-dddd-4ddd-8ddd-${String(index).padStart(12, "0")}`,
-                name: "N".repeat(60),
-                type: "systemuser",
+            // As many people as a directory takes, with names that become twice as long as JSON.
+            const directory = Array.from({ length: limit("directoryMaxEntries") }, (_unused, index) => ({
+                name: `${String(index)}${'"'.repeat(190)}`,
+                userId: `dddddddd-dddd-4ddd-8ddd-${String(index).padStart(12, "0")}`,
             }));
             expect(JSON.stringify({ directory }).length).toBeGreaterThan(LIMITS.draftDataMaxLength);
             on.api.answer("field.read", withResult(FIELD_CURRENT, { directory }));
