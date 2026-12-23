@@ -1,0 +1,297 @@
+/**
+ * The requests of this milestone in the control's own terms: what goes into
+ * the row of each kind, and what its result means.
+ *
+ * The transport checks that a result carries every field of its case. Here a
+ * result is read into the few values the control uses, and a field that is
+ * there but is not what the contract says it is — a text where a number
+ * belongs — makes the whole result unusable. Such a request counts as one that
+ * has no result, like an incomplete one.
+ */
+import { PLAIN_TEXT_RULES_VERSION } from "../../domain/plainText";
+import { CLEANUP_STATE_RUNNING, COLUMN, UNKNOWN_FIELD_STATE_COUNTS_AS } from "./contract";
+import type { JsonObject, RequestOutcome } from "./transport";
+import type { TextRow } from "./webApi";
+
+/** The host column a field of a form is bound to. */
+export interface HostColumn {
+    /** Logical name of the host table, lower case. */
+    readonly recordTable: string;
+    /** Logical name of the host column, lower case. */
+    readonly sourceField: string;
+}
+
+/** A field of a saved record. */
+export interface HostField extends HostColumn {
+    /** Id of the host record, lower case and without braces. */
+    readonly recordId: string;
+}
+
+type Done = Extract<RequestOutcome, { kind: "done" }>;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCount(value: unknown): value is number {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * Reads the outcome of a request into the control's terms. A request that was
+ * done but whose result cannot be read ends as one without a result.
+ */
+export function readOutcome<T>(
+    outcome: RequestOutcome,
+    read: (done: Done) => T | null
+): { readonly outcome: RequestOutcome; readonly value: T | null } {
+    if (outcome.kind !== "done") {
+        return { outcome, value: null };
+    }
+    const value = read(outcome);
+    return value === null ? { outcome: { kind: "failed", cause: "incomplete" }, value } : { outcome, value };
+}
+
+// --- settings.read -----------------------------------------------------------
+
+export function settingsReadColumns(column: HostColumn): TextRow {
+    return {
+        [COLUMN.recordTable]: column.recordTable,
+        [COLUMN.sourceField]: column.sourceField,
+    };
+}
+
+/** What the control takes from the settings of a column in this milestone. */
+export interface ColumnSettings {
+    /** Whether the column uses the tool. */
+    readonly enabled: boolean;
+    /** Whether a clean-up run is due. `overdue` is not looked at before M3. */
+    readonly cleanupDue: boolean;
+}
+
+export function readSettings(done: Done): ColumnSettings | null {
+    const { enabled, cleanup } = done.result;
+    if (typeof enabled !== "boolean" || !isObject(cleanup) || typeof cleanup.due !== "boolean") {
+        return null;
+    }
+    return { enabled, cleanupDue: cleanup.due };
+}
+
+// --- field.read --------------------------------------------------------------
+
+export function fieldReadColumns(field: HostField): TextRow {
+    return {
+        [COLUMN.recordTable]: field.recordTable,
+        [COLUMN.recordId]: field.recordId,
+        [COLUMN.sourceField]: field.sourceField,
+    };
+}
+
+/** An entry of the mention directory. The control passes it on as it came. */
+export type DirectoryEntry = JsonObject;
+
+/**
+ * What `field.read` says about a field.
+ *
+ * `version`:   a valid version exists; `stale` is true when it does not belong
+ *              to the plain text the caller sees and is to be brought in line.
+ * `withheld`:  there is a version that does not belong to the plain text, and
+ *              the caller may not write: its Markdown is not handed out.
+ * `none`:      there is no version to show. `baseVersion` still names the
+ *              number of the field state the next draft is based on.
+ * `oversize`:  the plain text is longer than the limit; nothing else is said.
+ */
+export type FieldReading =
+    | {
+          readonly state: "version";
+          readonly stale: boolean;
+          readonly markdown: string;
+          readonly baseVersion: number;
+          readonly rulesVersion: number;
+          readonly actorUserId: string;
+          readonly directory: readonly DirectoryEntry[];
+          readonly draftSequence: number;
+      }
+    | { readonly state: "withheld" }
+    | { readonly state: "none"; readonly baseVersion: number; readonly draftSequence: number }
+    | { readonly state: "oversize" };
+
+function readDirectory(value: unknown): readonly DirectoryEntry[] | null {
+    return Array.isArray(value) && value.every(isObject) ? value : null;
+}
+
+export function readField(done: Done): FieldReading | null {
+    const result = done.result;
+    const state = result.state;
+    if (typeof state !== "string") {
+        return null;
+    }
+    if (state === "oversize") {
+        return { state: "oversize" };
+    }
+    if (state === "stale" && result.withheld === true) {
+        return { state: "withheld" };
+    }
+    if (state === "current" || state === "stale") {
+        const { version, rulesVersion, actorUserId, draftSequence } = result;
+        const directory = readDirectory(result.directory);
+        if (
+            !isCount(version) ||
+            !isCount(rulesVersion) ||
+            !isCount(draftSequence) ||
+            typeof actorUserId !== "string" ||
+            directory === null
+        ) {
+            return null;
+        }
+        return {
+            state: "version",
+            stale: state === "stale",
+            markdown: done.outputColumns[COLUMN.markdown] ?? "",
+            baseVersion: version,
+            rulesVersion,
+            actorUserId,
+            directory,
+            draftSequence,
+        };
+    }
+    // `none`, and every state the control does not know, which counts as `none`.
+    const { version, draftSequence } = result;
+    if (!isCount(version) || !isCount(draftSequence)) {
+        return null;
+    }
+    return { state: UNKNOWN_FIELD_STATE_COUNTS_AS, baseVersion: version, draftSequence };
+}
+
+// --- draft.save --------------------------------------------------------------
+
+export interface DraftToSave extends HostColumn {
+    /** The saved record the draft belongs to; null for a record that is not saved yet. */
+    readonly recordId: string | null;
+    /** The id drafts of a record that is not saved yet run under. Used only without `recordId`. */
+    readonly draftId: string | null;
+    /** Hash of the plain text of this Markdown. */
+    readonly plainHash: string;
+    /** Sequence number of this save, 1 or more. */
+    readonly sequence: number;
+    /** Version of the field state the draft is based on; 0 when none is known. */
+    readonly baseVersion: number;
+    readonly markdown: string;
+    readonly directory: readonly DirectoryEntry[];
+}
+
+/** The value of `ayonto_data` of a draft: the directory, as JSON without white space. */
+export function draftData(directory: readonly DirectoryEntry[]): string {
+    return JSON.stringify({ directory });
+}
+
+export function draftSaveColumns(draft: DraftToSave): TextRow {
+    const row: TextRow = {
+        [COLUMN.recordTable]: draft.recordTable,
+        [COLUMN.sourceField]: draft.sourceField,
+        [COLUMN.plainHash]: draft.plainHash,
+        [COLUMN.sequence]: draft.sequence,
+        [COLUMN.rulesVersion]: PLAIN_TEXT_RULES_VERSION,
+        [COLUMN.data]: draftData(draft.directory),
+    };
+    // One of the two, never both: the saved record wins.
+    if (draft.recordId !== null) {
+        row[COLUMN.recordId] = draft.recordId;
+    } else if (draft.draftId !== null) {
+        row[COLUMN.draftId] = draft.draftId;
+    }
+    // A base version of 0 cannot be sent. Leaving it out says: no field state known.
+    if (draft.baseVersion > 0) {
+        row[COLUMN.version] = draft.baseVersion;
+    }
+    // Without the column the Markdown counts as empty, which is what an empty text is.
+    if (draft.markdown.length > 0) {
+        row[COLUMN.markdown] = draft.markdown;
+    }
+    return row;
+}
+
+export interface SavedDraft {
+    /** Whether the hash belongs to the stored plain text: the draft can be committed at once. */
+    readonly matchesStored: boolean;
+    /** The sequence number that was stored. */
+    readonly sequence: number;
+}
+
+export function readSavedDraft(done: Done): SavedDraft | null {
+    const { matchesStored, sequence } = done.result;
+    if (typeof matchesStored !== "boolean" || !isCount(sequence)) {
+        return null;
+    }
+    return { matchesStored, sequence };
+}
+
+/** The sequence number a rejection with `DRAFT_OUTDATED` reports, or null when it reports none. */
+export function storedSequenceOf(outcome: RequestOutcome): number | null {
+    if (outcome.kind !== "rejected") {
+        return null;
+    }
+    const sequence = outcome.result.sequence;
+    return isCount(sequence) ? sequence : null;
+}
+
+// --- draft.commit ------------------------------------------------------------
+
+export interface DraftToCommit extends HostField {
+    /** The same base version the draft was saved with; 0 when none is known. */
+    readonly baseVersion: number;
+    /** Sequence number of the save that is to become the valid version. */
+    readonly sequence: number;
+}
+
+export function draftCommitColumns(draft: DraftToCommit): TextRow {
+    const row: TextRow = {
+        [COLUMN.recordTable]: draft.recordTable,
+        [COLUMN.recordId]: draft.recordId,
+        [COLUMN.sourceField]: draft.sourceField,
+        [COLUMN.sequence]: draft.sequence,
+    };
+    if (draft.baseVersion > 0) {
+        row[COLUMN.version] = draft.baseVersion;
+    }
+    return row;
+}
+
+/** The number of the new version, or null when the result names none. */
+export function readCommittedVersion(done: Done): number | null {
+    const version = done.result.version;
+    return isCount(version) ? version : null;
+}
+
+// --- draft.bind --------------------------------------------------------------
+
+export function draftBindColumns(field: HostField, draftId: string): TextRow {
+    return {
+        [COLUMN.recordTable]: field.recordTable,
+        [COLUMN.recordId]: field.recordId,
+        [COLUMN.sourceField]: field.sourceField,
+        [COLUMN.draftId]: draftId,
+    };
+}
+
+export interface BoundDraft {
+    /** Whether the draft became the valid version while it was bound. */
+    readonly committed: boolean;
+    /** Number of that version; 0 when it did not. */
+    readonly version: number;
+}
+
+export function readBoundDraft(done: Done): BoundDraft | null {
+    const { committed, version } = done.result;
+    if (typeof committed !== "boolean" || !isCount(version)) {
+        return null;
+    }
+    return { committed, version };
+}
+
+// --- cleanup.run -------------------------------------------------------------
+
+/** Whether a clean-up call asks for another one: its run is not finished. */
+export function cleanupWantsAnotherCall(done: Done): boolean {
+    return done.result.state === CLEANUP_STATE_RUNNING;
+}
