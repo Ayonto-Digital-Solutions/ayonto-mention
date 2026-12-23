@@ -992,3 +992,188 @@ The ingest's own list of those proofs, and the exact registration a host has to
 make, is in [`server/README.md`](../server/README.md). No production solution source
 is hand-authored for any of it. See
 [`powerplatform/README.md`](../powerplatform/README.md).
+
+## 2.0: the request plug-in
+
+Everything above is about mentions becoming notifications. This section is about a
+different part of the server, new with 2.0: the plug-in that guards and answers the
+tool table `ayonto_text`. It shares the ingest's assembly and nothing else.
+
+The table holds what the host's plain-text column cannot: the Markdown that belongs
+to a field, drafts, and the settings per column. What a row means, which columns it
+has and which requests exist is the data contract,
+[`v2-data-contract.de.md`](v2-data-contract.de.md), with its machine-readable form
+in `powerplatform/contract/ayonto_text.contract.json`. That document decides; this
+section says how the server side is built and why. The code and the values a
+registration needs are in [`server/README.md`](../server/README.md#20-the-request-plug-in-of-ayonto_text).
+
+**It is implemented and tested, and it has not run.** The assembly is not in the
+solution source, no step is registered, and no request row has been created in a
+Dataverse environment.
+
+### One table, one door
+
+Nobody writes content into `ayonto_text`, and nobody reads content out of it
+directly — not the control, not an administrator, not another plug-in. A caller
+creates a **request row** that says what it wants. The plug-in carries the request
+out as SYSTEM while that row is being created, and the answer is in the row the
+caller gets back or reads next. Every other write to the table is refused.
+
+That is the whole security design in one sentence, and it is why the role of an
+ordinary user can be as small as Create, Read and Delete on the table: Create is the
+door, Read fetches the answer, Delete removes the caller's own request. What the
+caller may see or change on the *host* record is decided per request, against the
+host table's own rights, and never by a privilege on the tool table.
+
+```mermaid
+flowchart TD
+    control["control"] -->|"Create: request row"| guard["guard<br/>stage 10"]
+    guard -->|"well-formed, the caller's own"| processing["processing<br/>stage 20, in the transaction"]
+    processing -->|"as SYSTEM"| rows["service rows:<br/>settings · field state · draft<br/>usage · clean-up lock"]
+    processing -->|"status, code, stored result"| request["request row, stored"]
+    control -->|"Retrieve"| result["result<br/>stage 40"]
+    request --> result
+    result -->|"computed for the creator, not stored"| control
+    other["any other Update · Delete · Restore"] --> protect["write protection · delete protection · restore block<br/>stage 10"]
+```
+
+### The steps, and why each sits where it does
+
+Six steps, all synchronous, all on `ayonto_text`, all served by one type.
+
+- **`guard`, `Create`, stage 10.** The first thing that sees a request. It decides
+  by the form of the row alone whether this is a request the protocol knows, sent by
+  the user it claims to be from, and it refuses in a fixed order so that the same
+  mistake always has the same code. It runs before the platform checks rights and,
+  for a direct call, outside the transaction, so a malformed request costs nothing
+  and stores nothing. It relies on neither: called from somebody else's logic or
+  inside a change set it is inside a transaction, and it behaves the same.
+- **`processing`, `Create`, stage 20.** Inside the transaction, before the request
+  row is written. Because the row is not stored yet, the outcome — status, code,
+  stored result, expiry — goes into the very row that is being created, with no
+  second write to it; and because everything happens in one transaction, a request
+  either took effect completely or left nothing. It does not take the guard's word
+  for anything it builds a key from: caller, form and the request limit are checked
+  again here, where the count also sees rows the same call has already inserted.
+- **`writeProtection`, `deleteProtection`, `restoreBlock`, stage 10.** The table
+  has one door, and these close the others. An update is the plug-in's own or it is
+  refused. A delete is the plug-in's own, the caller's own request row, or a row
+  whose expiry is reached. A restore is always refused: a restored row would bring
+  back content that was removed on purpose, under a key that may be in use again.
+- **`result`, `Retrieve`, stage 40.** A reading request stores no answer. The
+  answer is worked out when the row is read, with the rights the reader has at that
+  moment, for the user who created the row and for nobody else, and not at all once
+  the row's expiry is reached. Storing it instead would make the table a cache of
+  host content that outlives the right to see it. The step looks at the column
+  selection of the retrieve and delivers only what was asked for.
+
+A reading request still does work at stage 20 where a service row has to change —
+`field.read` adopts a draft late, or notes that a version no longer belongs to the
+field. What it returns is computed at stage 40 all the same.
+
+### One type, in the assembly that was already there
+
+The contract fixes it: one signed net48 assembly for the product, and one plug-in
+type for every step on the tool table. The reasons are the ones this repository has
+already paid for. A second assembly is a second registration, a second identity and
+a second thing the packaging defect described in `server/README.md` has to be worked
+around; a dependent assembly or a merged DLL is a build step whose output nobody
+reads.
+
+One type for six steps means the type has to know which step a call is. It reads
+that from message, stage, mode and table, and **every combination the contract does
+not list fails.** A step somebody registers by hand on another message or another
+table gets `INTERNAL` and does nothing — which matters because the checks of one
+step are the only thing standing between a caller and the work of another.
+
+The 1.x ingest is not part of this. `MentionIngestPlugin` is neither changed nor
+rebuilt nor registered by anything here, and no class is shared.
+
+### Logic without the SDK, a thin shell with it
+
+Everything that decides anything is written against five small interfaces — rows
+of the tool table, host records, rights, metadata, and the id of SYSTEM — plus the
+time as a parameter. The class the platform loads and the adapters behind those
+interfaces are the only files that reference the SDK, and they are as thin as they
+can be made: they translate, and decide nothing.
+
+That split is what makes the rules testable at all. The logic compiles a second
+time without the SDK and runs against a model of the organization service that
+does what the contract says the platform does: a failed service call dooms the
+transaction, a second create under one key fails, a write of the plug-in runs the
+steps again. The model is not the platform, and the list of what it assumes is kept
+next to the code. But a rule that exists only inside `Execute` could not be broken
+on purpose to see whether a test notices, and every rule here has been.
+
+Three things follow from the same idea:
+
+- **Constants are code.** The plug-in reads no file and no configuration at run
+  time; a step that depends on a file is a step that can be given another file. The
+  contract stays the authority through a test that reads it and fails on every value
+  that differs.
+- **One clock.** The shell reads UTC once per step and hands it in. Every time a
+  request writes is that one value, and no test waits.
+- **No parser.** The server never derives plain text from Markdown. A version
+  belongs to a field if the hash of the field's plain text is the one stored with
+  the version, and the control is the only place that knows how the two relate.
+
+### What the plug-in believes
+
+**Not the request row.** Every attribute of it is a claim: the kind, the record, the
+field, the hash, the version. The guard checks form; whether the caller may do what
+the row asks is checked against the host table — whether the column is switched on,
+whether the column is of a supported kind, whether the caller can read the record,
+and where something is written, whether the caller or the draft's editor can write
+it. None of these checks is steered by a caught fault: each asks a question that
+has an answer for "no".
+
+**Not the rows of its own table either, unless SYSTEM made them.** Anybody with the
+user role can create a row, and while the steps are not registered or not active,
+nothing stops a row with a service key. So a settings row, a field state, a draft, a
+usage row or the clean-up lock counts only if SYSTEM owns it *and* SYSTEM created
+it. Any other row under such a key is absent when read and replaced when written.
+
+**The execution context, and only for what it is.** The calling user and the
+initiating user come from the context and from nowhere else. Depth is not used for
+anything: an own write is one that runs as SYSTEM under a step of this table that
+left a marker in its shared variables, and a caller can produce neither.
+
+**Two requests at one row are expected, not exceptional.** Rows that many requests
+change — the usage of a user, the lock of the clean-up — are written first and read
+afterwards, so the second request waits at the row and then sees the first one's
+value. Rows with one legitimate writer at a time are changed under their row
+version, and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking
+again. Every request touches service rows in one fixed order, so two of them cannot
+wait for each other.
+
+**Nothing it traces or reports is content.** An error is a code and the contract's
+sentence for it. A trace line is the step, the kind and id of the request, the code
+and the duration; an unexpected error adds the type of the exception and never its
+text, because the text of a platform fault can quote the value that caused it.
+
+### What is deliberately missing
+
+- **The request kinds of the later milestones.** Registering and listing mentions
+  and uploading and reading images are in the contract and not in the code. The
+  guard accepts their form; the processing step answers `NOT_AVAILABLE`.
+- **The delivery of mentions.** It gets a step of its own, asynchronous, in a later
+  milestone. Nothing here notifies anybody, and nothing here writes
+  `ayonto_mentionevent`.
+- **The registration.** Assembly and steps are not in the solution source. Entering
+  them, and teaching the package checker what the shared assembly declares, is a
+  separate change.
+- **Any knowledge of a host.** No table name, no column name, no form. A host column
+  takes part because an administrator switched it on through a request, and for no
+  other reason.
+- **A scheduler for the clean-up.** The clean-up is a request like the others, sent
+  by a control when one is due. Nothing runs when nobody uses the product.
+
+### What only an environment can show
+
+The adapters are compiled and never run, and the model of the organization service
+is a statement of what the platform is believed to do. The list of those beliefs —
+beginning with what `Target` holds at stage 10 of a create, and whether a key can be
+used again after its row was deleted while the recycle bin is on — is in
+[`server/README.md`](../server/README.md#what-must-still-be-proven-in-an-environment-for-the-request-plug-in).
+Until they have been looked at in an environment, this is an implementation of the
+contract, not a working tool table.
