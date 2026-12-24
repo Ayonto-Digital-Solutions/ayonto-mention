@@ -636,7 +636,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 FakeRow mention = world.Mention(person);
                 mention.Values
                     .Set(TextColumns.InAppStatus, waiting ? ChannelStatuses.Pending : ChannelStatuses.Delivered)
-                    .Set(TextColumns.EmailStatus, waiting ? ChannelStatuses.Pending : ChannelStatuses.Failed)
+                    .Set(TextColumns.EmailStatus, waiting ? ChannelStatuses.Pending : ChannelStatuses.Sending)
                     .Set(TextColumns.TeamsStatus, waiting ? ChannelStatuses.Pending : ChannelStatuses.Notrequested)
                     .Set(TextColumns.ShareStatus, waiting ? ShareStatuses.Pending : ShareStatuses.Granted)
                     .Set(TextColumns.Data, "{\"texts\":{},\"delivery\":{\"share\":{\"on\":\"2026-12-21T10:00:00Z\"}}}");

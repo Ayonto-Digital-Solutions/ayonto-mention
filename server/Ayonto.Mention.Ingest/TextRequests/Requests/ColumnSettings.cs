@@ -54,10 +54,20 @@ namespace Ayonto.Mention.Ingest.TextRequests
             get { return Flag(EnabledPath); }
         }
 
-        /// <summary>The e-mail is on and has no sender: refused when saved, readable when a row of 2.0 holds it.</summary>
+        /// <summary>
+        /// E-mails would go out and have no sender: refused when saved, readable when a row of
+        /// 2.0 holds it. With one of the three switches off none goes out, so what is there can
+        /// always be switched off.
+        /// </summary>
         public bool EmailLacksSender
         {
-            get { return Flag(EmailEnabledPath) && Text(SenderQueueIdPath).Length == 0; }
+            get
+            {
+                return Enabled
+                    && Flag(MentionsEnabledPath)
+                    && Flag(EmailEnabledPath)
+                    && Text(SenderQueueIdPath).Length == 0;
+            }
         }
 
         public IReadOnlyList<string> AllowedHosts

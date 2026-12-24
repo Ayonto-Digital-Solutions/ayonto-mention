@@ -145,7 +145,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             foreach (System.Reflection.PropertyInfo part in parts)
             {
                 Assert.True(rows.Contains("query." + part.Name), "the adapter does not look at " + part.Name);
+                if (part.PropertyType.Namespace != typeof(RowQuery).Namespace || part.PropertyType.IsEnum)
+                {
+                    continue;
+                }
+
+                // A condition of several parts: each of them.
+                foreach (System.Reflection.PropertyInfo inner in part.PropertyType.GetProperties())
+                {
+                    string name = part.Name + "." + inner.Name;
+                    Assert.True(rows.Contains("query." + name), "the adapter does not look at " + name);
+                }
             }
+
+            // On which side of its limit a moment lies: as in the model.
+            Assert.Contains("TextColumns.ExpiresOn, ConditionOperator.GreaterThan, query.ExpiresAfter", rows);
+            Assert.Contains("TextColumns.DeliveryRequestedOn, ConditionOperator.LessThan, query.ToRequestAgain.RequestedBefore", rows);
+            Assert.Matches("TextColumns\\.DeliveryRequestedOn,\\s+ConditionOperator\\.GreaterThan,\\s+query\\.DeliveryRequestedAfter", rows);
         }
 
         [Fact]

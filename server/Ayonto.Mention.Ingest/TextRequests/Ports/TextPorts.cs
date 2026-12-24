@@ -55,11 +55,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The expiry lies after this moment. Rows without an expiry do not match.</summary>
         public DateTime? ExpiresAfter { get; set; }
 
-        /// <summary>
-        /// Rows that hold Markdown, or whose owner or creator is not this user. The
-        /// clean-up asks so for field states: all others have nothing it could do.
-        /// </summary>
-        public Guid? WithMarkdownOrNotOwnedBy { get; set; }
+        /// <summary>Field states the clean-up has something to do with.</summary>
+        public FieldStatesToEmpty ToEmpty { get; set; }
 
         /// <summary>The person who is mentioned.</summary>
         public string RecipientUserId { get; set; }
@@ -74,7 +71,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public int? ShareStatus { get; set; }
 
         /// <summary>Mentions the clean-up has something to do with.</summary>
-        public MentionsToSettle ToSettle { get; set; }
+        public MentionsToRequestAgain ToRequestAgain { get; set; }
 
         public RowOrder Order { get; set; }
 
@@ -86,14 +83,33 @@ namespace Ayonto.Mention.Ingest.TextRequests
     }
 
     /// <summary>
+    /// The condition of the clean-up for field states (contract §8.1). One of the three is
+    /// enough: the row holds Markdown, its hash is not the one of the empty text, or it is
+    /// not owned and created by this user. The second one finds the versions without any
+    /// formatting: they hold the names of the people in a text.
+    /// </summary>
+    public sealed class FieldStatesToEmpty
+    {
+        public FieldStatesToEmpty(Guid notOwnedBy, string hashOfEmptyText)
+        {
+            NotOwnedBy = notOwnedBy;
+            HashOfEmptyText = hashOfEmptyText;
+        }
+
+        public Guid NotOwnedBy { get; }
+
+        public string HashOfEmptyText { get; }
+    }
+
+    /// <summary>
     /// The condition of the clean-up for mentions (contract §8.1). One of the three is
     /// enough: the row is not owned and created by this user, an e-mail of it was handed
     /// over and waits to be confirmed, or a channel or the share is still pending although
     /// the delivery was asked for before this moment.
     /// </summary>
-    public sealed class MentionsToSettle
+    public sealed class MentionsToRequestAgain
     {
-        public MentionsToSettle(Guid notOwnedBy, DateTime requestedBefore)
+        public MentionsToRequestAgain(Guid notOwnedBy, DateTime requestedBefore)
         {
             NotOwnedBy = notOwnedBy;
             RequestedBefore = requestedBefore;

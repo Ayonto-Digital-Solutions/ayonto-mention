@@ -119,22 +119,23 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 where.AddCondition(TextColumns.ShareStatus, ConditionOperator.Equal, query.ShareStatus.Value);
             }
 
-            if (query.WithMarkdownOrNotOwnedBy.HasValue)
+            if (query.ToEmpty != null)
             {
                 FilterExpression either = where.AddFilter(LogicalOperator.Or);
                 either.AddCondition(TextColumns.Markdown, ConditionOperator.NotNull);
-                either.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.WithMarkdownOrNotOwnedBy.Value);
-                either.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.WithMarkdownOrNotOwnedBy.Value);
+                either.AddCondition(TextColumns.PlainHash, ConditionOperator.NotEqual, query.ToEmpty.HashOfEmptyText);
+                either.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.ToEmpty.NotOwnedBy);
+                either.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.ToEmpty.NotOwnedBy);
             }
 
-            if (query.ToSettle != null)
+            if (query.ToRequestAgain != null)
             {
                 FilterExpression any = where.AddFilter(LogicalOperator.Or);
-                any.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.ToSettle.NotOwnedBy);
-                any.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.ToSettle.NotOwnedBy);
+                any.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.ToRequestAgain.NotOwnedBy);
+                any.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.ToRequestAgain.NotOwnedBy);
                 any.AddCondition(TextColumns.EmailStatus, ConditionOperator.Equal, ChannelStatuses.Sending);
                 FilterExpression hangs = any.AddFilter(LogicalOperator.And);
-                hangs.AddCondition(TextColumns.DeliveryRequestedOn, ConditionOperator.LessThan, query.ToSettle.RequestedBefore);
+                hangs.AddCondition(TextColumns.DeliveryRequestedOn, ConditionOperator.LessThan, query.ToRequestAgain.RequestedBefore);
                 FilterExpression pending = hangs.AddFilter(LogicalOperator.Or);
                 pending.AddCondition(TextColumns.ShareStatus, ConditionOperator.Equal, ShareStatuses.Pending);
                 pending.AddCondition(TextColumns.InAppStatus, ConditionOperator.Equal, ChannelStatuses.Pending);

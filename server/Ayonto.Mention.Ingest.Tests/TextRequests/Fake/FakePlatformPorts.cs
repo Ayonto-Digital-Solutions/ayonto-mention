@@ -57,11 +57,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                                 && values.Time(TextColumns.DeliveryRequestedOn).Value > query.DeliveryRequestedAfter.Value))
                         && (!query.EpisodeOpen.HasValue || values.Flag(TextColumns.EpisodeOpen) == query.EpisodeOpen.Value)
                         && (!query.ShareStatus.HasValue || values.Number(TextColumns.ShareStatus) == query.ShareStatus.Value)
-                        && (!query.WithMarkdownOrNotOwnedBy.HasValue
+                        && (query.ToEmpty == null
                             || values.Has(TextColumns.Markdown)
-                            || row.OwnerId != query.WithMarkdownOrNotOwnedBy.Value
-                            || row.CreatedBy != query.WithMarkdownOrNotOwnedBy.Value)
-                        && (query.ToSettle == null || IsToSettle(row, query.ToSettle));
+                            || !string.Equals(values.Text(TextColumns.PlainHash), query.ToEmpty.HashOfEmptyText, StringComparison.Ordinal)
+                            || row.OwnerId != query.ToEmpty.NotOwnedBy
+                            || row.CreatedBy != query.ToEmpty.NotOwnedBy)
+                        && (query.ToRequestAgain == null || IsToRequestAgain(row, query.ToRequestAgain));
                     if (matches)
                     {
                         hits.Add(row);
@@ -257,7 +258,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 _platform.Written(transaction);
             }
 
-            private static bool IsToSettle(FakeRow row, MentionsToSettle wanted)
+            private static bool IsToRequestAgain(FakeRow row, MentionsToRequestAgain wanted)
             {
                 if (row.OwnerId != wanted.NotOwnedBy
                     || row.CreatedBy != wanted.NotOwnedBy
@@ -347,14 +348,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     text.Append(query.ShareStatus.Value == ShareStatuses.Granted ? " shareGranted" : " shareStatus");
                 }
 
-                if (query.WithMarkdownOrNotOwnedBy.HasValue)
+                if (query.ToEmpty != null)
                 {
-                    text.Append(" markdownOrPlanted");
+                    text.Append(" toEmpty");
                 }
 
-                if (query.ToSettle != null)
+                if (query.ToRequestAgain != null)
                 {
-                    text.Append(" toSettle");
+                    text.Append(" toRequestAgain");
                 }
 
                 if (query.Order != RowOrder.None)

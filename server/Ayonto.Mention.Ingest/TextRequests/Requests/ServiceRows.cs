@@ -95,7 +95,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
             return _rows.Create(Complete(kind, key, whenCreated));
         }
 
-        /// <summary>A further write to a row this request holds the lock of, or has itself created.</summary>
+        /// <summary>
+        /// A write without a check of the row version: to a row this request holds the lock of
+        /// or has itself created, or of a value that is there already.
+        /// </summary>
         public void WriteLocked(Guid id, RowValues values)
         {
             _rows.UpdateLocking(id, values);

@@ -89,6 +89,118 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     .Set(TextColumns.SavedOn, lastCall ?? world.Now));
         }
 
+        // ---- mentions: the delivery is asked for once more -----------------------------------
+
+        [Theory]
+        [InlineData(TextColumns.InAppStatus, ChannelStatuses.Pending, 86400, false)]
+        [InlineData(TextColumns.InAppStatus, ChannelStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.TeamsStatus, ChannelStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.ShareStatus, ShareStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Sending, 1, true)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Sending, 900000, true)]
+        [InlineData(TextColumns.ShareStatus, ShareStatuses.Granted, 900000, false)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Failed, 900000, false)]
+        public void a_delivery_that_hangs_or_waits_for_its_confirmation_is_asked_for_once_more(
+            string column, int status, int secondsAgo, bool again)
+        {
+            // Open or closed: the episode has nothing to do with it.
+            foreach (bool open in new[] { true, false })
+            {
+                var world = new TextWorld();
+                FakeRow mention = world.Mention(TextWorld.Other, open: open, requestedOn: world.Now.AddSeconds(-secondsAgo));
+                mention.Values[column] = status;
+                RowValues before = mention.Values.Copy();
+
+                TestJson result = Run(world);
+                Assert.Equal("finished", result["state"].AsString());
+                Assert.Equal(0, result["deleted"].AsInt());
+                Assert.Equal(0, result["emptied"].AsInt());
+                Assert.Equal(again ? new[] { mention.Id } : new Guid[0], world.Platform.DeliveriesRequested);
+                Assert.Equal(again, new List<string>(world.Platform.AllCalls).Contains("rows.update mention " + mention.Key + " without version"));
+
+                // Not one value is another: the cool-down and the deadlines hang on that time.
+                FakeRow after = world.MentionRow(TextWorld.Other);
+                Assert.Equal(new HashSet<string>(before.Names), new HashSet<string>(after.Values.Names));
+                foreach (string name in before.Names)
+                {
+                    Assert.True(Equals(before[name], after.Values[name]), name + " changed");
+                }
+            }
+        }
+
+        [Fact]
+        public void what_the_delivery_writes_while_it_is_asked_for_again_stays()
+        {
+            var world = new TextWorld();
+            FakeRow mention = world.Mention(TextWorld.Other, requestedOn: world.Now.AddDays(-2), inApp: ChannelStatuses.Pending);
+            bool ran = false;
+            world.Platform.BeforeCall = call =>
+            {
+                if (!ran && call.StartsWith("rows.update mention", StringComparison.Ordinal))
+                {
+                    ran = true;
+                    world.Platform.AsPlugin(TextWorld.Stranger, services =>
+                    {
+                        services.Rows.UpdateLocking(mention.Id, new RowValues().Set(TextColumns.InAppStatus, ChannelStatuses.Failed));
+                        return true;
+                    });
+                }
+            };
+
+            // No conflict that would take the whole call back, and nothing overwritten.
+            Assert.Equal("finished", Run(world)["state"].AsString());
+            Assert.True(ran);
+            Assert.Equal(ChannelStatuses.Failed, world.MentionRow(TextWorld.Other).Values.Number(TextColumns.InAppStatus));
+        }
+
+        [Fact]
+        public void a_planted_mention_is_deleted_and_nobody_is_asked_to_deliver_it()
+        {
+            var world = new TextWorld();
+            FakeRow planted = world.Mention(
+                TextWorld.Other,
+                requestedOn: world.Now.AddDays(-2),
+                owner: TextWorld.Caller,
+                inApp: ChannelStatuses.Pending);
+            Assert.Equal(1, Run(world)["deleted"].AsInt());
+            Assert.Null(world.Platform.Row(planted.Id));
+            Assert.Empty(world.Platform.DeliveriesRequested);
+        }
+
+        // ---- versions without any formatting ---------------------------------------------------
+
+        [Fact]
+        public void a_version_without_formatting_does_not_age_and_is_emptied_when_its_column_is_protected()
+        {
+            // It holds no text, only who the text names.
+            var world = new TextWorld();
+            FakeRow version = world.FieldState(null, "Hallo Person 0", 3);
+            version.Values[TextColumns.Data] = TextWorld.Directory(TextWorld.Other);
+            string before = version.Version;
+            world.Platform.Advance(TimeSpan.FromDays(400));
+            Assert.Equal(0, Run(world)["emptied"].AsInt());
+            Assert.Equal(before, world.FieldStateRow().Version);
+            foreach (string call in world.Platform.AllCalls)
+            {
+                Assert.DoesNotContain("hosts.query", call);
+            }
+
+            // The column is protected: the names must not stay readable beside it.
+            world.Account.Columns[TextWorld.Field].Secured = true;
+            world.Platform.Advance(TimeSpan.FromHours(2));
+            Assert.Equal(1, Run(world)["emptied"].AsInt());
+            RowValues emptied = world.FieldStateRow().Values;
+            Assert.Equal(TextWorld.Directory(), emptied.Text(TextColumns.Data));
+            Assert.Equal(PlainText.Hash(string.Empty), emptied.Text(TextColumns.PlainHash));
+            Assert.Equal(4, emptied.Number(TextColumns.Version));
+
+            // Once is enough: an emptied version does not come up again.
+            world.Platform.Advance(TimeSpan.FromHours(2));
+            Assert.Equal(0, Run(world)["emptied"].AsInt());
+            Assert.Equal(4, world.FieldStateRow().Values.Number(TextColumns.Version));
+        }
+
         // ---- the lock protocol -------------------------------------------------------------
 
         [Fact]
