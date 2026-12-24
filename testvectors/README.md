@@ -503,7 +503,7 @@ and `link` holds.
 | `mention` | The row, or `null` when there is none. `mentionId` is its id, `requestedOn` the value of `ayonto_deliveryrequestedon`, `data` what `ayonto_data` holds. `statuses` has the names of the options, by channel. `genuine` is `false` for a row the plug-in did not write |
 | `table`, `field` | The logical name of the table and of the column, and the display names by their LCID |
 | `record` | The host record with its name, or `null` when it is gone |
-| `actor` | `name` is the name of whoever mentioned somebody, `mayShare` whether they may share the record |
+| `actor` | `name` is the name of whoever mentioned somebody, `mayShare` whether they may share the record, which takes reading it too (contract §6.5) |
 | `recipient` | `null` when the person is gone. `active` is whether the account is enabled, `languageId` their LCID or `null`, `hasAddress` whether they have an e-mail address. `ownShare` is the share the person has at the record before the step runs: `none`, `read` (reading alone) or `write` (something else, without reading). `reads` is `already`, `whenShared` (as soon as a share allows reading, also the one in `ownShare`) or `never`: a share has no effect without a role that lets somebody read the table. With `sharedMeanwhile` somebody else gives them write access between the question for their share and the share of the step |
 | `environment` | `webApplication` is its address, `baseLanguageId` its language, `queues` the ids of the queues there are, `teamsInstalled` whether there is the solution for Teams |
 | `activity` | The status (`statuscode`) of the e-mail activity that has the id of the row, before the run. `null` when there is none |

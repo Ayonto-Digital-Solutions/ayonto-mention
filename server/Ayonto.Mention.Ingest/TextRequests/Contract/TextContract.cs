@@ -914,8 +914,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
     }
 
     /// <summary>
-    /// How a registered mention is delivered (contract §10.2 to §10.4). The step that does it
-    /// comes with a package of its own; until then these are only the words it will use.
+    /// How a registered mention is delivered (contract §10.2 to §10.4): the words and values
+    /// the step `delivery` works with. What it does with them is in `Delivery/`.
     /// </summary>
     public static class DeliverySpecs
     {
