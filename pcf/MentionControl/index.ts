@@ -629,6 +629,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 interpolate(text("Editor_CharactersLeft"), formatting.formatInteger(remaining)),
             fieldNotices: {
                 offline: text("Editor_OfflineNotice"),
+                "offline-locked": text("Editor_OfflineLockedNotice"),
                 incomplete: text("Editor_IncompleteNotice"),
                 unavailable: text("Editor_UnavailableNotice"),
                 "mentions-unavailable": text("Editor_MentionsUnavailableNotice"),
@@ -637,6 +638,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 "outside-replaced": text("Editor_OutsideReplacedNotice"),
                 "not-stored": text("Editor_NotStoredNotice"),
                 "not-stored-any-more": text("Editor_NotStoredAnyMoreNotice"),
+                "not-stored-locked": text("Editor_NotStoredLockedNotice"),
             },
             notTold: {
                 account: named(text("Editor_NotToldAccount")),

@@ -57,6 +57,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     charactersLeft: (remaining) => `${remaining.toString()} characters left`,
     fieldNotices: {
         offline: "No connection. You can keep editing the text.",
+        "offline-locked": "No connection.",
         incomplete: "This field is not set up completely. The text is saved as usual, without formatting.",
         unavailable: "Formatting is not available at the moment. The text is saved as usual.",
         "mentions-unavailable": "Mentions are not available right now. The text is saved as usual.",
@@ -67,6 +68,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         "not-stored": "The formatting is not saved yet. The text is not affected.",
         "not-stored-any-more":
             "The formatting is no longer saved until the form is loaded again. The text is not affected.",
+        "not-stored-locked": "The formatting is not saved. The text is not affected.",
     },
     notTold: {
         account: (names) => `Not notified: ${names}. This works only for other people whose account is active and readable here.`,

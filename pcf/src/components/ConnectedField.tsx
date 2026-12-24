@@ -64,7 +64,7 @@ export const ConnectedField: React.FC<ConnectedFieldProps> = ({ source, readOnly
             key={key}
             content={view?.content ?? NO_CONTENT}
             formatting={formatting}
-            notices={noticesFor([...(notices ?? []), ...(view?.notices ?? [])], isLocked)}
+            notices={noticesFor([...(notices ?? []), ...(view?.notices ?? [])], isLocked || rest.masked === true)}
             notTold={view?.notTold}
             onBlur={handleBlur}
             readOnly={isLocked}

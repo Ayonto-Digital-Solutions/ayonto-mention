@@ -332,6 +332,8 @@ describe("what the caller has to say", () => {
             "outside-replaced": "Sechs.",
             "not-stored": "Sieben.",
             "not-stored-any-more": "Acht.",
+            "not-stored-locked": "Neun.",
+            "offline-locked": "Zehn.",
         };
 
         render({

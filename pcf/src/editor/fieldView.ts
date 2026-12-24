@@ -11,7 +11,8 @@ import type { EditorContent } from "./content";
  * What the user should be told about the field, beyond what the editor says
  * itself. At most one of each kind is shown, in this order.
  *
- * `offline`:         there is no connection.
+ * `offline`:         there is no connection, and the text can be edited.
+ * `offline-locked`:  there is none, and it cannot.
  * `incomplete`:      the form does not say which record, table or column the
  *                    field belongs to, so its formatting cannot be kept.
  * `unavailable`:     formatting cannot be had for this field at the moment.
@@ -26,9 +27,11 @@ import type { EditorContent } from "./content";
  * `not-stored`:      the formatting shown is not stored yet.
  * `not-stored-any-more`: it is not, and nothing is until the form is loaded
  *                    again.
+ * `not-stored-locked`: it is not, in a field where nothing can be done about it.
  */
 export const FIELD_NOTICES = [
     "offline",
+    "offline-locked",
     "incomplete",
     "unavailable",
     "mentions-unavailable",
@@ -37,9 +40,17 @@ export const FIELD_NOTICES = [
     "outside-replaced",
     "not-stored",
     "not-stored-any-more",
+    "not-stored-locked",
 ] as const;
 
 export type FieldNotice = (typeof FIELD_NOTICES)[number];
+
+/** What is said in a field that cannot be changed instead of what holds for one that can. */
+const LOCKED: Partial<Readonly<Record<FieldNotice, FieldNotice>>> = {
+    offline: "offline-locked",
+    "not-stored": "not-stored-locked",
+    "not-stored-any-more": "not-stored-locked",
+};
 
 /**
  * What there is to say about a field that is edited or locked, of all that is
@@ -48,7 +59,8 @@ export type FieldNotice = (typeof FIELD_NOTICES)[number];
  */
 export function noticesFor(notices: readonly FieldNotice[], isLocked: boolean): readonly FieldNotice[] {
     const isIdle = isLocked || notices.includes("offline");
-    return isIdle ? notices.filter((notice) => notice !== "mentions-unavailable") : notices;
+    const said = isIdle ? notices.filter((notice) => notice !== "mentions-unavailable") : notices;
+    return isLocked ? said.map((notice) => LOCKED[notice] ?? notice) : said;
 }
 
 /**

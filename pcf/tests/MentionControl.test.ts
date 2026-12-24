@@ -873,7 +873,7 @@ describe("the strings the editor ships", () => {
     const german = readResources("1031");
     const editorKeys = [
         "Editor_Placeholder", "Editor_MaskedValue", "Editor_OfflineNotice", "Editor_IncompleteNotice", "Editor_UnavailableNotice",
-        "Editor_OtherVersionNotice", "Editor_OutsidePartlyNotice", "Editor_OutsideReplacedNotice", "Editor_NotStoredNotice", "Editor_NotStoredAnyMoreNotice", "Editor_CharactersLeft",
+        "Editor_OtherVersionNotice", "Editor_OutsidePartlyNotice", "Editor_OutsideReplacedNotice", "Editor_NotStoredNotice", "Editor_NotStoredAnyMoreNotice", "Editor_NotStoredLockedNotice", "Editor_OfflineLockedNotice", "Editor_CharactersLeft",
         "Editor_Modes", "Editor_ModeEdit", "Editor_ModeSource", "Editor_ModeRead",
         "Editor_PlainTooLong", "Editor_PlainUnreadable", "Editor_PlainLimit", "Editor_PlainError", "Editor_NearLimit", "Editor_ColumnFull",
         "Editor_DroppedTooLong", "Editor_DroppedFormatting",

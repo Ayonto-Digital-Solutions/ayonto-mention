@@ -66,13 +66,15 @@ function plainShowing({ state, hints }: TextFieldSnapshot): PlainShowing {
 /**
  * What is to be said about the formatting a field shows. A text that is edited
  * without formatting says so itself, and nothing about formatting besides.
- * What the plug-in gave as a reason is nothing the user could use.
+ * What the plug-in gave as a reason is nothing the user could use. A field that
+ * was locked says of all this only that something of the user's is not stored.
  */
 function formattedNotices({ state, hints }: TextFieldSnapshot, { kind }: EditorContent): readonly FieldNotice[] {
-    if (state !== "formatted" || kind !== "markdown") {
+    if ((state !== "formatted" && state !== "readOnly") || kind !== "markdown") {
         return [];
     }
-    return hints.flatMap((hint): readonly FieldNotice[] => {
+    const said = state === "readOnly" ? hints.filter((hint) => hint.kind === "notStored") : hints;
+    return said.flatMap((hint): readonly FieldNotice[] => {
         switch (hint.kind) {
             case "otherVersion":
                 return ["other-version"];

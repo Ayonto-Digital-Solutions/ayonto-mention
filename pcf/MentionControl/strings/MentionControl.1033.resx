@@ -294,6 +294,9 @@
   <data name="Editor_OfflineNotice" xml:space="preserve">
     <value>No connection. You can keep editing the text.</value>
   </data>
+  <data name="Editor_OfflineLockedNotice" xml:space="preserve">
+    <value>No connection.</value>
+  </data>
   <data name="Editor_IncompleteNotice" xml:space="preserve">
     <value>This field is not set up completely. The text is saved as usual, without formatting.</value>
   </data>
@@ -314,6 +317,9 @@
   </data>
   <data name="Editor_NotStoredAnyMoreNotice" xml:space="preserve">
     <value>The formatting is no longer saved until the form is loaded again. The text is not affected.</value>
+  </data>
+  <data name="Editor_NotStoredLockedNotice" xml:space="preserve">
+    <value>The formatting is not saved. The text is not affected.</value>
   </data>
   <data name="Editor_OpenMentionedUser" xml:space="preserve">
     <value>Open {0}</value>
