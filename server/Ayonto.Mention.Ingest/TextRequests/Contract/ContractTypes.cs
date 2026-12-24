@@ -415,8 +415,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public const string EmailSending = "emailSending";
 
-        /// <summary>The action of the phase that finishes deliveries and never deletes a mention.</summary>
-        public const string Settle = "settle";
+        /// <summary>
+        /// The action of the phase for mentions: it writes the column that requests the delivery
+        /// once more, with the value it has, and leaves the rest to the step (contract §8.1).
+        /// </summary>
+        public const string RequestAgain = "requestAgain";
 
         public CleanupPhaseSpec(
             string name,
