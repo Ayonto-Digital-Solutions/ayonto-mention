@@ -191,6 +191,56 @@ test("no file with an old state: where the list cannot be read again, nothing is
   expect(downloads).toBe(0);
 });
 
+test("the list failed once: the next try reads it again, and no column is missing from the file", async ({ open, dataverse }, testInfo) => {
+  dataverse.store("account", "description", SETTINGS);
+  const page = await open("columns");
+  dataverse.store("contact", "description", SETTINGS);
+  dataverse.next(/^GET ayonto_texts$/, { status: 500, message: "SQL timeout" }, 2);
+  for (const attempt of [1, 2]) {
+    await page.locator("#settings-download").click();
+    await settled(page);
+    await expect(notice(page), `attempt ${attempt}`).toContainText("Nichts heruntergeladen");
+  }
+  const arriving = page.waitForEvent("download");
+  await page.locator("#settings-download").click();
+  const path = testInfo.outputPath("settings.json");
+  await (await arriving).saveAs(path);
+  expect(JSON.parse(readFileSync(path, "utf8")).columns.map(({ table }) => table)).toEqual(["account", "contact"]);
+});
+
+test("the list failed once and is hidden now: the file holds the columns the page knows", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", SETTINGS);
+  dataverse.me.privileges = { ...MANAGER };
+  dataverse.next(/^GET ayonto_texts$/, { status: 500, message: "SQL timeout" });
+  const page = await open("columns");
+  await page.locator("#columns-table").fill("Firma · account");
+  await page.locator("#column-account-description-ask").click();
+  await settled(page);
+  await page.locator("#settings-download").click();
+  await expect(notice(page)).toContainText("Heruntergeladen. Spalten in der Datei: 1");
+});
+
+test("a file with the fields of a template in another order: the same, and known again when the answer is lost", async ({ open, dataverse }) => {
+  const templates = SETTINGS.templates.map(({ id, name, markdown }) => ({ markdown, name, id }));
+  const note = { id: TEMPLATE.note, name: "Notiz", markdown: "alt" };
+  dataverse.store("account", "description", { ...SETTINGS, templates: [...SETTINGS.templates, note] });
+  const page = await open("columns");
+  await choose(page, file([{ table: "account", field: "description", settings: { ...SETTINGS, templates: [...templates, { ...note, markdown: "neu" }] } }]));
+  await expect(row(page).locator("li"), "only the one that differs is named").toHaveText("templates: 2 (Protokoll, Notiz) → 2 (Protokoll, Notiz), Inhalt geändert: Notiz");
+  await page.locator("#import-cancel").click();
+
+  dataverse.store("account", "description", SETTINGS);
+  await choose(page, file([
+    { table: "account", field: "description", settings: { ...SETTINGS, templates } },
+    { table: "contact", field: "description", settings: { ...SETTINGS, templates } },
+  ]));
+  await expect(row(page)).toContainText("Schon gleich");
+  dataverse.next(/^DELETE ayonto_texts/, () => dataverse.next(/^GET ayonto_texts\(/, "refuse", 2));
+  await takeOver(page);
+  await expect(notice(page)).toContainText("Eingeschaltet: Beschreibung (contact · description)");
+  expect(saves(dataverse)).toHaveLength(1);
+});
+
 test("files that are none are refused as a whole", async ({ open, dataverse }) => {
   const page = await open("columns");
   const cases = [

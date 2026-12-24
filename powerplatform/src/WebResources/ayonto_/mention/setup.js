@@ -381,8 +381,11 @@
     "access.give.adminNote": "Mit dieser Rolle schalten alle Mitglieder Spalten für die ganze Umgebung ein und aus.",
     "access.give.adminCheck": "Alle Mitglieder dieses Teams sollen Ayonto Mention verwalten.",
     "access.take.note": "Wer die Rolle nur über dieses Team hat, verliert den Zugriff sofort.",
+    "access.take.copies": "Das Team hat die Rolle über {count} Unternehmenseinheiten. Alle {count} Zuweisungen werden entzogen.",
+    "access.take.foreign": "Zurückgeben kann diese Seite nur die Rolle der eigenen Einheit „{unit}“.",
     "access.given": "{team} hat jetzt die Rolle „{role}“.",
     "access.taken": "{team} hat die Rolle „{role}“ nicht mehr.",
+    "access.takenPartly": "{team} hat die Rolle „{role}“ noch. Entzogen sind {gone} von {count} Zuweisungen. {reason}",
     "access.failed": "Bei {team} hat sich an der Rolle „{role}“ nichts geändert. {reason}",
 
     "dialog.where.production": "Du änderst die Produktion: {name}",
@@ -754,8 +757,11 @@
     "access.give.adminNote": "With this role every member switches columns on and off for the whole environment.",
     "access.give.adminCheck": "Every member of this team shall administer Ayonto Mention.",
     "access.take.note": "Whoever has the role only through this team loses access at once.",
+    "access.take.copies": "The team has the role through {count} business units. All {count} assignments will be removed.",
+    "access.take.foreign": "This page can only give back the role of the team's own unit “{unit}”.",
     "access.given": "{team} has the role “{role}” now.",
     "access.taken": "{team} no longer has the role “{role}”.",
+    "access.takenPartly": "{team} still has the role “{role}”. {gone} of {count} assignments have been removed. {reason}",
     "access.failed": "Nothing has changed about the role “{role}” of {team}. {reason}",
 
     "dialog.where.production": "You are changing production: {name}",
@@ -886,6 +892,22 @@
   }
 
   /**
+   * Whether two values of JSON say the same. The plug-in writes the fields of a template in its own
+   * order, so the order of fields says nothing. The order of a list does.
+   * @param {unknown} left @param {unknown} right @returns {boolean}
+   */
+  function isSame(left, right) {
+    if (Array.isArray(left) && Array.isArray(right)) {
+      return left.length === right.length && left.every((entry, index) => isSame(entry, right[index]));
+    }
+    if (isObject(left) && isObject(right)) {
+      const names = Object.keys(left);
+      return names.length === Object.keys(right).length && names.every((name) => Object.hasOwn(right, name) && isSame(left[name], right[name]));
+    }
+    return left === right;
+  }
+
+  /**
    * What differs between two complete settings. A value that is missing counts as its default, because
    * that is what the plug-in stores for it.
    * @param {Record<string, unknown>} before
@@ -899,7 +921,7 @@
     const valueOf = (values, path) => (values.has(path) ? values.get(path) : Object.hasOwn(defaults, path) ? defaults[path] : undefined);
     return [...new Set([...old.keys(), ...now.keys()])]
       .map((path) => ({ path, before: valueOf(old, path), after: valueOf(now, path) }))
-      .filter((difference) => JSON.stringify(difference.before) !== JSON.stringify(difference.after));
+      .filter((difference) => !isSame(difference.before, difference.after));
   }
 
   /** @param {string} left @param {string} right @returns {number} below 0 if `left` is the older version */
@@ -1455,6 +1477,7 @@
     const column = { table, field, version: result.version, enabled: settings ? settings.enabled === true : result.enabled, settings };
     state.rights.settings = result.admin ? "yes" : "no";
     state.columns.set(keyOf(table, field), column);
+    settleChange(column);
     noteCleanup(column, result.cleanup, result.admin);
     return { ...column, admin: result.admin };
   }
@@ -1511,8 +1534,14 @@
         if (later.version === now.version) {
           throw error;
         }
-        if (later.version === now.version + 1 && later.settings && differencesOf(later.settings, settings).length === 0) {
-          return { outcome: "saved" };
+        if (later.settings && differencesOf(later.settings, settings).length === 0) {
+          if (later.version === now.version + 1) {
+            return { outcome: "saved" };
+          }
+          // Only a first save can come after somebody else's: every other one names its version.
+          if (now.version === 0) {
+            return { outcome: "replaced" };
+          }
         }
       }
       return { outcome: "conflict", was: now, now: later };
@@ -1541,7 +1570,7 @@
   /** @typedef {{logical: string, label: string, reason: TextKey | null}} ColumnInfo */
   /** @typedef {{logical: string, label: string, primaryId: string, columns: ColumnInfo[]}} TableInfo */
   /** @typedef {{id: string, name: string, type: number, xml: string, places: Place[] | null, customizable: boolean, layer: "open" | "managed" | "unknown"}} FormInfo */
-  /** @typedef {{id: string, name: string, unit: string, unitName: string, isDefault: boolean, members: number | null, roles: Set<string>}} TeamInfo */
+  /** @typedef {{id: string, name: string, unit: string, unitName: string, isDefault: boolean, members: number | null, roles: Map<string, string[]>}} TeamInfo `roles` has the copies a team holds, by role */
   /** @typedef {{id: string, name: string, unitName: string, disabled: boolean, roles: Set<string>}} PersonInfo */
   /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
 
@@ -1584,7 +1613,11 @@
     columnsAsked: false,
     /** @type {Map<string, ColumnState>} */
     columns: new Map(),
-    /** What the person wants to be different, by column. @type {Map<string, {table: string, field: string, enabled: boolean, seen: ColumnState}>} */
+    /**
+     * What the person wants to be different, by column. `seen` is the state the wish starts from, or
+     * null while nobody knows what became of the last try to save it.
+     * @type {Map<string, {table: string, field: string, enabled: boolean, seen: ColumnState | null}>}
+     */
     changes: new Map(),
     /** @type {Loaded<{logical: string, label: string}[]>} */
     tables: nothing(),
@@ -1901,6 +1934,9 @@
       if (system && !found.includes(null) && (own.length > 0 || state.rights.list === "yes")) {
         state.columns = new Map(found.flatMap((column) => (column ? [[keyOf(column.table, column.field), column]] : [])));
         state.columnsComplete = true;
+        for (const { table, field } of [...state.changes.values()]) {
+          settleChange(/** @type {ColumnState} */ (stateOfColumn(table, field)));
+        }
       } else if (found.includes(null)) {
         state.columnsProblem = { key: "columns.damagedRow" };
       }
@@ -2148,7 +2184,7 @@
         list("teams", { $select: "teamid,name,isdefault,_businessunitid_value", $filter: "teamtype ne 1", $orderby: "name asc" }),
       ]);
       const unitNames = new Map(units.map((unit) => [unit.businessunitid, String(unit.name ?? "")]));
-      /** @type {Map<string, Set<string>>} */
+      /** @type {Map<string, TeamInfo["roles"]>} */
       const rolesOfTeam = new Map();
       /** @type {Map<string, PersonInfo>} */
       const people = new Map();
@@ -2157,7 +2193,8 @@
           row[name].push(...(await pages(row[`${name}@odata.nextLink`])));
         }
         for (const { teamid } of row.teamroles_association) {
-          rolesOfTeam.set(teamid, (rolesOfTeam.get(teamid) ?? new Set()).add(role));
+          const roles = rolesOfTeam.get(teamid) ?? new Map();
+          rolesOfTeam.set(teamid, roles.set(role, [...(roles.get(role) ?? []), row.roleid]));
         }
         for (const user of row.systemuserroles_association) {
           const person = people.get(user.systemuserid) ?? {
@@ -2182,7 +2219,7 @@
           unitName: unitNames.get(team._businessunitid_value) ?? "",
           isDefault: team.isdefault === true,
           members: null,
-          roles: rolesOfTeam.get(team.teamid) ?? new Set(),
+          roles: rolesOfTeam.get(team.teamid) ?? new Map(),
         })),
       };
     };
@@ -2283,6 +2320,17 @@
     draw();
   }
 
+  /** Holds a wish against what was just read: it is fulfilled, or it starts from there. @param {ColumnState} now */
+  function settleChange(now) {
+    const key = keyOf(now.table, now.field);
+    const change = state.changes.get(key);
+    if (change?.enabled === now.enabled) {
+      state.changes.delete(key);
+    } else if (change) {
+      state.changes.set(key, { ...change, seen: now });
+    }
+  }
+
   /** What is known about a column. With the complete list, a column that is not in it has no settings. @returns {ColumnState | null} @param {string} table @param {string} field */
   function stateOfColumn(table, field) {
     return state.columns.get(keyOf(table, field)) ?? (state.columnsComplete ? { table, field, version: 0, enabled: false, settings: null } : null);
@@ -2322,8 +2370,8 @@
 
   /** The names of the entries, such as templates, that are in both lists and not the same. @param {unknown[]} before @param {unknown[]} after */
   function changedEntries(before, after) {
-    const old = new Map(before.filter(isObject).map((entry) => [entry.id, JSON.stringify(entry)]));
-    return after.filter(isObject).filter((entry) => old.has(entry.id) && old.get(entry.id) !== JSON.stringify(entry)).map(({ name }) => String(name ?? "?"));
+    const old = new Map(before.filter(isObject).map((entry) => [entry.id, entry]));
+    return after.filter(isObject).filter((entry) => old.has(entry.id) && !isSame(old.get(entry.id), entry)).map(({ name }) => String(name ?? "?"));
   }
 
   /** A setting as a person reads it. @param {unknown} value @param {number} [from] where a long text gets interesting @returns {Message} */
@@ -2375,19 +2423,22 @@
     await busyWith("columns", { key: "busy.saving" }, async () => {
       const reports = [];
       for (const { table, field, enabled, seen } of changes) {
+        const key = keyOf(table, field);
         const column = nameOf(table, field);
         if (state.stopped) {
           reports.push(notTried(column));
           continue;
         }
         try {
-          const saved = await saveSettings(table, field, seen, (now) => ({ ...now, enabled }));
+          // After a try that nobody knows the end of, the wish may be fulfilled already.
+          const start = seen ?? (await readSettings(table, field));
+          /** @type {Saved} */
+          const saved = start.enabled === enabled ? { outcome: "saved" } : await saveSettings(table, field, start, (now) => ({ ...now, enabled }));
           reports.push(reportOf(column, enabled, saved));
-          if (saved.outcome === "conflict" && saved.now.enabled !== enabled) {
-            // The wish stays, now based on what the person is about to read.
-            state.changes.set(keyOf(table, field), { table, field, enabled, seen: saved.now });
-          } else if (saved.outcome !== "uncertain") {
-            state.changes.delete(keyOf(table, field));
+          if (saved.outcome === "uncertain") {
+            state.changes.set(key, { table, field, enabled, seen: null });
+          } else if (saved.outcome !== "conflict") {
+            state.changes.delete(key);
           }
         } catch (error) {
           reports.push({ good: false, lines: [/** @type {Message} */ ({ key: "saved.failed", values: { column, reason: reasonOf(error) } })] });
@@ -2427,12 +2478,14 @@
   function downloadSettings() {
     return busyWith("columns", { key: "busy.reading" }, async () => {
       // A file with an old state would carry it to the next environment, so everything is read again.
-      if (state.columnsComplete) {
+      const expected = state.columnsComplete;
+      if (expected || state.columnsProblem) {
         await loadColumns();
-        if (!state.columnsComplete) {
+        if (state.columnsProblem || (expected && !state.columnsComplete)) {
           throw new KnownProblem({ key: "download.notRead", values: { reason: state.columnsProblem ?? { key: "reason.noRight" } } });
         }
-      } else {
+      }
+      if (!state.columnsComplete) {
         for (const { table, field } of columnsForFile()) {
           await readSettings(table, field);
         }
@@ -2652,6 +2705,7 @@
     const own = copies.get(`${role}|${team.unit}`);
     const every = [...copies].flatMap(([key, id]) => (key.startsWith(`${role}|`) ? [id] : []));
     const values = { role: CONTRACT.roles[role].name, team: team.name };
+    const taken = give ? [] : (team.roles.get(role) ?? []);
     const confirmed = await ask({
       title: { key: give ? "access.give.title" : "access.take.title" },
       lines: [
@@ -2661,6 +2715,8 @@
       notes: [
         ...(team.isDefault ? [/** @type {Message} */ ({ key: "access.defaultTeam", values: { unit: team.unitName } })] : []),
         ...(give && role === "user" ? [] : [/** @type {Message} */ ({ key: give ? "access.give.adminNote" : "access.take.note" })]),
+        ...(taken.length > 1 ? [/** @type {Message} */ ({ key: "access.take.copies", values: { count: taken.length } })] : []),
+        ...(taken.some((id) => id !== own) ? [/** @type {Message} */ ({ key: "access.take.foreign", values: { unit: team.unitName } })] : []),
       ],
       check: give && role === "admin" ? { key: "access.give.adminCheck" } : undefined,
       confirm: { key: give ? "button.giveNow" : "button.takeNow" },
@@ -2686,10 +2742,17 @@
         problem = reasonOf(error);
       }
       // What the team has now, whatever the call said.
-      const has = (await certain(held)).length > 0;
-      team.roles = new Set([...team.roles].filter((name) => name !== role).concat(has ? [role] : []));
-      if (has === give) {
+      const after = await certain(held);
+      const gone = before.filter((id) => !after.includes(id)).length;
+      if (after.length > 0) {
+        team.roles.set(role, after);
+      } else {
+        team.roles.delete(role);
+      }
+      if ((after.length > 0) === give) {
         tell("access", { kind: "good", text: { key: give ? "access.given" : "access.taken", values } });
+      } else if (gone > 0) {
+        tell("access", { kind: "warning", text: { key: "access.takenPartly", values: { ...values, gone, count: before.length, reason: problem ?? "" } } });
       } else {
         tell("access", { kind: "bad", text: { key: "access.failed", values: { ...values, reason: problem ?? { key: "reason.noEffect" } } } });
       }
@@ -3603,7 +3666,8 @@
         state.tableInfo.delete(state.table);
         loadTable(state.table);
       }
-      const asked = [...state.columns.values()];
+      // A column with a wish may not be among the ones the page knows.
+      const asked = [...state.columns.values(), ...[...state.changes].flatMap(([key, change]) => (state.columns.has(key) ? [] : [change]))];
       await loadColumns();
       for (const { table, field } of state.columnsComplete || state.stopped ? [] : asked) {
         await readSettings(table, field);

@@ -170,6 +170,46 @@ test.describe("somebody else was faster", () => {
     await flip(page);
     await expect(notice(page)).toContainText("Diese Einstellungen hat deine Speicherung ersetzt.");
   });
+
+  test("the same, and the answer gets lost: the settings say that the other's were replaced", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await pick(page);
+    dataverse.next(/^DELETE ayonto_texts/, () => {
+      dataverse.store("account", "description", OWN);
+      dataverse.next(/^GET ayonto_texts\(/, "refuse", 2);
+    });
+    await flip(page);
+    await expect(notice(page)).toContainText("Diese Einstellungen hat deine Speicherung ersetzt.");
+    await expect(notice(page)).not.toContainText("Nicht gespeichert");
+    expect(dataverse.stored("account", "description")).toMatchObject({ version: 2, settings: { templates: [] } });
+  });
+
+  test("two other saves with the same end, and the own one never arrived: that is no first save", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", OWN);
+    const page = await open("columns");
+    dataverse.next(/^DELETE ayonto_texts/, () => {
+      dataverse.store("account", "description", { ...OWN, enabled: false }, 3);
+      dataverse.next(/^POST ayonto_texts$/, "refuse", 2);
+      dataverse.next(/^GET ayonto_texts\(/, "refuse", 2);
+    });
+    await flip(page);
+    await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
+    await expect(notice(page)).toContainText("enabled: an → aus");
+    await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+  });
+
+  test("the same, but the own save never arrived: it is not said to have replaced anything", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await pick(page);
+    dataverse.next(/^DELETE ayonto_texts/, () => {
+      dataverse.store("account", "description", OWN);
+      dataverse.store("account", "description", { ...OWN, enabled: false });
+      dataverse.next(/^POST ayonto_texts$/, "refuse", 2);
+      dataverse.next(/^GET ayonto_texts\(/, "refuse", 2);
+    });
+    await flip(page);
+    await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`);
+  });
 });
 
 test.describe("an answer that never comes", () => {
@@ -272,6 +312,72 @@ test.describe("an answer that never comes", () => {
     await flip(page);
     await expect(notice(page)).toContainText(`Unklar: ${DESCRIPTION}. Dataverse hat nicht geantwortet.`);
     await expect(page.locator("#changes")).toHaveText("1 Änderung");
+  });
+
+  test.describe("and later Dataverse is back", () => {
+    /** Saves, and from the save on nothing gets through. `first` is what becomes of the save itself. */
+    async function saveIntoSilence(page, dataverse, first) {
+      dataverse.next(/^DELETE ayonto_texts/, () => {
+        dataverse.next(/^POST ayonto_texts$/, first);
+        dataverse.next(/ayonto_texts/, "refuse", 100);
+      });
+      await flip(page);
+      await expect(notice(page)).toContainText(`Unklar: ${DESCRIPTION}.`);
+      dataverse.recover();
+    }
+
+    test("the save had worked: reading again shows it, and nothing is left to save", async ({ open, dataverse, offences }) => {
+      offences.leftovers = 1;
+      dataverse.store("account", "description", OWN);
+      const page = await open("columns");
+      await saveIntoSilence(page, dataverse, "lose");
+      await page.locator("#columns-again").click();
+      await settled(page);
+      await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+      await expect(toggle(page)).not.toBeChecked();
+      await expect(page.locator("#column-account-description")).not.toContainText("wird ausgeschaltet");
+      expect(dataverse.stored("account", "description").version, "saved once").toBe(2);
+    });
+
+    test("the save had not worked, and somebody else saved since: the wish stays and starts from there", async ({ open, dataverse }) => {
+      dataverse.store("account", "description", OWN);
+      const page = await open("columns");
+      await saveIntoSilence(page, dataverse, "refuse");
+      dataverse.store("account", "description", { ...OWN, images: { enabled: true, allowedHosts: [] } });
+      await page.locator("#columns-again").click();
+      await settled(page);
+      await expect(page.locator("#changes")).toHaveText("1 Änderung");
+      await expect(page.locator("#column-account-description")).toContainText("wird ausgeschaltet");
+      await page.locator("#columns-save").click();
+      await page.locator("#dialog-confirm").click();
+      await expect(notice(page)).toContainText(`Ausgeschaltet: ${DESCRIPTION}`);
+      expect(dataverse.stored("account", "description")).toMatchObject({ version: 3, settings: { enabled: false, images: { enabled: true } } });
+    });
+
+    test("a first switch-on, and the list cannot be read: the column is asked for itself", async ({ open, dataverse, offences }) => {
+      offences.leftovers = 1;
+      const page = await open("columns");
+      await pick(page);
+      await expect(toggle(page)).toBeEnabled();
+      await saveIntoSilence(page, dataverse, "lose");
+      dataverse.next(/^GET ayonto_texts$/, { status: 500 });
+      await page.locator("#columns-again").click();
+      await settled(page);
+      await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+      await expect(toggle(page)).toBeChecked();
+    });
+
+    test("saving again without reading first: the own save is not taken for somebody else's", async ({ open, dataverse, offences }) => {
+      offences.leftovers = 1;
+      dataverse.store("account", "description", OWN);
+      const page = await open("columns");
+      await saveIntoSilence(page, dataverse, "lose");
+      await page.locator("#columns-save").click();
+      await page.locator("#dialog-confirm").click();
+      await expect(notice(page)).toContainText(`Ausgeschaltet: ${DESCRIPTION}`);
+      await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+      expect(dataverse.stored("account", "description").version, "what is there already is not saved again").toBe(2);
+    });
   });
 });
 

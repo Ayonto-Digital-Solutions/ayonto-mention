@@ -78,6 +78,11 @@ export class Dataverse {
     this.hooks.push({ pattern, effect, times });
   }
 
+  /** Whatever was planned with `next` does not happen any more: Dataverse answers again. */
+  recover() {
+    this.hooks = [];
+  }
+
   /** @returns {{lost: true} | {status: number, body: unknown}} */
   handle(method, address, headers, text) {
     const url = new URL(address);
@@ -494,6 +499,8 @@ export class Dataverse {
       const parent = names.reduce((object, name) => (object[name] ??= {}), all);
       parent[last] ??= structuredClone(value);
     }
+    // The plug-in writes the fields of a template in its own order, whatever order they came in.
+    all.templates = all.templates.map(({ id, name, markdown }) => ({ id, name, markdown }));
     return all;
   }
 

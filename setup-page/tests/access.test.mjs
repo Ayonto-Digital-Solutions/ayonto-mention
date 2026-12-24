@@ -153,10 +153,45 @@ test("a role held through the copy of another unit is shown, and is taken away a
   north.teams = [TEAM.b];
   const page = await open("access");
   await toggle(page, TEAM.b, "user").click();
+  await expect(dialog(page)).toContainText("Das Team hat die Rolle über 2 Unternehmenseinheiten. Alle 2 Zuweisungen werden entzogen.");
+  await expect(dialog(page)).toContainText("Zurückgeben kann diese Seite nur die Rolle der eigenen Einheit „Contoso Nord“.");
   await page.locator("#dialog-confirm").click();
   await expect(notice(page)).toContainText(`Team B hat die Rolle „${USER_ROLE}“ nicht mehr.`);
   expect(root.teams, "another team keeps it").toEqual([TEAM.a]);
   expect(north.teams).toEqual([]);
+});
+
+test("one copy, and it is the one of another unit: the question says that it cannot be given back", async ({ open, dataverse }) => {
+  const [root, , north] = dataverse.roles;
+  root.teams = [TEAM.b];
+  north.teams = [];
+  const page = await open("access");
+  await toggle(page, TEAM.b, "user").click();
+  await expect(dialog(page)).toContainText("Zurückgeben kann diese Seite nur die Rolle der eigenen Einheit „Contoso Nord“.");
+  await expect(dialog(page)).not.toContainText("Zuweisungen werden entzogen");
+  await page.keyboard.press("Escape");
+  await toggle(page, TEAM.b, "admin").click();
+  await expect(dialog(page), "the copy of the own unit can be given back").not.toContainText("Zurückgeben kann diese Seite nur");
+});
+
+test("two copies, and the second one stays: the page says what is gone and what is not", async ({ open, dataverse }) => {
+  const [root, , north] = dataverse.roles;
+  root.teams = [TEAM.b];
+  north.teams = [TEAM.b];
+  const page = await open("access");
+  dataverse.next(/^DELETE teams/, () => dataverse.next(/^DELETE teams/, { status: 403, code: "0x80040220", message: "Principal user is missing prvAssignRole privilege" }));
+  await toggle(page, TEAM.b, "user").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Team B hat die Rolle „${USER_ROLE}“ noch. Entzogen sind 1 von 2 Zuweisungen. Dir fehlt das Recht dafür.`);
+  await expect(notice(page)).not.toContainText("nichts geändert");
+  await expect(toggle(page, TEAM.b, "user")).toBeChecked();
+  expect(root.teams.length + north.teams.length).toBe(1);
+
+  await toggle(page, TEAM.b, "user").click();
+  await expect(dialog(page), "the question counts what is left").not.toContainText("Zuweisungen werden entzogen");
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Team B hat die Rolle „${USER_ROLE}“ nicht mehr.`);
+  expect([...root.teams, ...north.teams]).toEqual([]);
 });
 
 test("a role of the same name that is not the one of the solution counts for nothing", async ({ open, dataverse }) => {

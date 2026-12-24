@@ -71,6 +71,17 @@ test("differences: a setting that is missing has its default, and names of every
   expect(unknownPaths({ enabled: true, constructor: 1, mentions: { toString: 2 } })).toEqual(["constructor", "mentions.toString"]);
 });
 
+test("differences: the order of the fields says nothing, the order of the entries does", () => {
+  const { differencesOf } = page;
+  const [one, two] = [{ id: "1", name: "a", markdown: "x" }, { markdown: "y", name: "b", id: "2" }];
+  const turned = ({ id: number, name, markdown }) => ({ markdown, id: number, name });
+  expect(differencesOf({ templates: [one, two] }, { templates: [turned(one), turned(two)] })).toEqual([]);
+  expect(differencesOf({ templates: [one, two] }, { templates: [two, one] })).toHaveLength(1);
+  expect(differencesOf({ templates: [one] }, { templates: [one, two] })).toHaveLength(1);
+  expect(differencesOf({ templates: [one] }, { templates: [{ ...one, more: 1 }] })).toHaveLength(1);
+  expect(differencesOf({ templates: [one] }, { templates: [{ ...turned(one), markdown: "z" }] })).toHaveLength(1);
+});
+
 test("versions are compared by number", () => {
   expect(page.compareVersions("2.0.10.0", "2.0.9.0")).toBeGreaterThan(0);
   expect(page.compareVersions("2.0.1.0", "2.0.1.0")).toBe(0);
