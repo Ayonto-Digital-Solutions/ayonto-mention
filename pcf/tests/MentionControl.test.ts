@@ -721,7 +721,7 @@ describe("a client with no connection", () => {
 });
 
 describe("what the control asks of the framework", () => {
-    it("is its parameters and the Web API: no navigation, no device, no companion column, with or without a connection", async () => {
+    it("is its parameters and the Web API: no navigation while nobody is opened, no device, no companion column, with or without a connection", async () => {
         for (const options of [{}, { offline: true }, { recordId: RECORD_A }, { readable: false }, { disabled: true }] as const) {
             const control = await start({ value: "Text mit [Link](https://example.com/)", ...options });
             await host(control, { value: "Anders", ...options });
@@ -735,6 +735,7 @@ describe("what the control asks of the framework", () => {
             control.destroy();
         }
 
+        expect(stage.openedForms).toEqual([]);
         expect(stage.touched).toEqual([]);
     });
 
@@ -883,6 +884,7 @@ describe("the strings the editor ships", () => {
         "Editor_People", "Editor_Searching", "Editor_NoResults", "Editor_LookupFailed", "Editor_MoreResults", "Editor_SuggestionCount", "Editor_SuggestionCountOne",
         "Editor_MentionsUnavailableNotice", "Editor_NotToldAccount", "Editor_NotToldRecently", "Editor_NotToldFieldFull", "Editor_NotToldHourFull",
         "Editor_NotToldNotAvailable", "Editor_NotToldTurnedOff", "Editor_NotToldOther",
+        "Editor_OpenPerson", "Editor_OpenPersonHint",
         "Editor_MentionSameName", "Editor_MentionTooLong", "Editor_MentionTooMany", "Editor_MentionUnusableName", "Editor_MentionReadOtherwise",
     ];
 
@@ -910,7 +912,7 @@ describe("the strings the editor ships", () => {
     });
 
     it("keep the placeholder in the strings that take a value", () => {
-        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne"]) {
+        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne", "Editor_OpenPerson", "Editor_OpenPersonHint"]) {
             expect(english.get(key)).toContain("{0}");
             expect(german.get(key)).toContain("{0}");
         }

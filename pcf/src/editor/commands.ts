@@ -7,6 +7,7 @@
  * anybody changed on the page since — decides where it goes.
  */
 import { syntaxTree } from "@codemirror/language";
+import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Command, KeyBinding } from "@codemirror/view";
 
@@ -81,6 +82,15 @@ export const editorKeymap: readonly KeyBinding[] = [
     },
 ];
 
+/**
+ * Whether a click on something that can be opened is meant to open it. For
+ * reading, any is. While editing, a click puts the caret into the text like
+ * anywhere else, and opening takes Ctrl or Cmd with it.
+ */
+export function isDeliberateClick(event: MouseEvent, state: EditorState): boolean {
+    return state.facet(editorMode) === "read" || event.ctrlKey || event.metaKey;
+}
+
 function linkAnchor(target: EventTarget | null): Element | null {
     return target instanceof Element ? target.closest("a.cm-ay-link") : null;
 }
@@ -89,9 +99,7 @@ function linkAnchor(target: EventTarget | null): Element | null {
  * What a click on a link does.
  *
  * The browser never follows it on its own: the click is always taken here,
- * with the middle button as with the first. For reading, a click opens the
- * link. While editing, a click puts the caret into the text like anywhere
- * else, and the link opens on Ctrl or Cmd with the click.
+ * with the middle button as with the first.
  */
 function linkClick(event: MouseEvent, view: EditorView): boolean {
     const anchor = linkAnchor(event.target);
@@ -99,8 +107,7 @@ function linkClick(event: MouseEvent, view: EditorView): boolean {
         return false;
     }
     event.preventDefault();
-    const deliberate = view.state.facet(editorMode) === "read" || event.ctrlKey || event.metaKey;
-    return deliberate && openLinkAt(view, view.posAtDOM(anchor));
+    return isDeliberateClick(event, view.state) && openLinkAt(view, view.posAtDOM(anchor));
 }
 
 export const linkClicks = EditorView.domEventHandlers({

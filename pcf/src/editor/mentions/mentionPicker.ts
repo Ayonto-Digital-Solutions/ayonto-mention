@@ -1,7 +1,8 @@
 /**
  * Mentions, as one addition to the editor: an "@" offers people, the one who is
- * picked stands in the text as "@Name", is followed there, and is deleted as a
- * whole. A field with formatting and one without work alike.
+ * picked stands in the text as "@Name", is followed there, opens on a click that
+ * is meant to, and is deleted as a whole. A field with formatting and one without
+ * work alike.
  */
 import { Prec } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
@@ -13,6 +14,7 @@ import { mentionConfig } from "./config";
 import { wholeDeletion } from "./deletion";
 import { peopleList } from "./list";
 import { lookup } from "./lookup";
+import { openAtCaret, opening } from "./open";
 import { pickPerson } from "./pick";
 import { dismiss, offered, openQuery, picker, setActive } from "./pickerState";
 import { mentionTheme } from "./theme";
@@ -56,6 +58,7 @@ const keys: readonly KeyBinding[] = [
     { key: "Tab", run: unlessComposing(pickActive) },
     // The form around the field closes on Escape, too. One press closes one thing.
     { key: "Escape", run: unlessComposing(close), stopPropagation: true },
+    { key: "Mod-Enter", run: unlessComposing(openAtCaret) },
 ];
 
 let count = 0;
@@ -66,6 +69,7 @@ export function mentionPicker(setup: MentionSetup): Extension {
     return [
         mentionConfig.of({ setup, listId: `ayonto-people-${count.toString()}`, lane: { last: Promise.resolve() } }),
         tracking,
+        opening,
         wholeDeletion,
         picker,
         lookup,

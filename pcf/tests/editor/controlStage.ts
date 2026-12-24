@@ -58,6 +58,8 @@ export interface HostOptions {
     readonly isDarkTheme?: boolean;
     /** What the host has for a Web API; the tool table of the stage when left out. */
     readonly webAPI?: unknown;
+    /** What the host has for a navigation; the one of the stage when left out. */
+    readonly navigation?: unknown;
 }
 
 /** A reading of the bound column, as it came in. */
@@ -158,6 +160,10 @@ export interface Stage {
     readonly users: UserTable;
     /** The Web API a form hands to its controls: all three tables. */
     readonly webAPI: TextWebApi;
+    /** The forms the control had opened, as it asked for them. */
+    readonly openedForms: unknown[];
+    /** What becomes of opening a form. */
+    openForm: "at once" | "with an error" | "with an exception";
     /** How often the control told the framework of a new output. */
     notified: number;
     /** Everything the control asked of the framework beyond its parameters and the Web API. */
@@ -260,7 +266,7 @@ export function useControlStage(): void {
                 table === TEXT_TABLE ? on.api.retrieveRecord(table, id, options) : hostTable.retrieve(table, id, options),
             retrieveMultipleRecords: (table, options) => users.retrieveMultiple(table, options),
         };
-        stage = { container, on, fields: fieldsOf(FIELD_COLUMN), fieldsOf, hostTable, users, webAPI, notified: 0, touched: [] };
+        stage = { container, on, fields: fieldsOf(FIELD_COLUMN), fieldsOf, hostTable, users, webAPI, openedForms: [], openForm: "at once", notified: 0, touched: [] };
     });
 
     afterEach(() => {
@@ -272,12 +278,29 @@ export function useControlStage(): void {
     });
 }
 
-/** A part of the framework the control has no business with: it writes down every use. */
-function untouchable(name: string): unknown {
+/** Opens a form, the way the platform does. */
+function openForm(options: unknown): Promise<unknown> {
+    stage.openedForms.push(options);
+    if (stage.openForm === "with an exception") {
+        throw new Error("https://org.example.com/main.aspx failed");
+    }
+    return stage.openForm === "with an error"
+        ? Promise.reject(new Error("https://org.example.com/main.aspx failed"))
+        : Promise.resolve({ savedEntityReference: [] });
+}
+
+/**
+ * A part of the framework the control has no business with: it writes down
+ * every use, but for what the control may ask for.
+ */
+function untouchable(name: string, allowed: Readonly<Record<string, unknown>> = {}): unknown {
     return new Proxy(
         {},
         {
             get: (_target, property) => {
+                if (typeof property === "string" && property in allowed) {
+                    return allowed[property];
+                }
                 stage.touched.push(`${name}.${String(property)}`);
                 // Answers like a host would, so that a use shows as what it is: written down, and found.
                 return (): Promise<unknown> => Promise.resolve({ entities: [], nextLink: "" });
@@ -323,7 +346,7 @@ export function makeContext(options: HostOptions = {}): ComponentFramework.Conte
         formatting: { formatInteger: (value: number) => value.toString() },
         webAPI: "webAPI" in options ? options.webAPI : stage.webAPI,
         userSettings: { userId: `{${USER.toUpperCase()}}` },
-        navigation: untouchable("navigation"),
+        navigation: "navigation" in options ? options.navigation : untouchable("navigation", { openForm }),
         utils: untouchable("utils"),
         device: untouchable("device"),
         fluentDesignLanguage:

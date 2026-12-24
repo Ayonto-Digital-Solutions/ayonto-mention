@@ -2,6 +2,7 @@ import { act } from "react-dom/test-utils";
 import { redo, undo } from "@codemirror/commands";
 
 import { FieldConnection } from "../MentionControl/fieldConnection";
+import type { MentionSetup } from "../src/domain/mentionTypes";
 import { readMarkdown } from "../src/domain/plainText";
 import { ANSWER_LIMIT, LOOKUP_DELAY } from "../src/editor/mentions/lookup";
 import * as pickerModule from "../src/editor/mentions/mentionPicker";
@@ -88,6 +89,27 @@ function mentioned(root: HTMLElement = stage.container): string[] {
 /** Whom the drafts named, in the order they went out. */
 function directories(): unknown[] {
     return stage.on.api.sent("draft.save").map((row) => (JSON.parse(String(row[COLUMN.data])) as { directory: unknown }).directory);
+}
+
+/** The first name that is shown as a mention. */
+function nameOnPage(): HTMLElement {
+    const name = stage.container.querySelector<HTMLElement>(".cm-ay-mention");
+    if (name === null) {
+        throw new Error("nobody is mentioned on the page");
+    }
+    return name;
+}
+
+function clickOn(element: Element, modifiers: MouseEventInit = {}): void {
+    act(() => {
+        element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...modifiers }));
+    });
+}
+
+/** What the control hands to its picker for opening somebody, once it has made one. */
+function pickerSetup(): () => MentionSetup["open"] {
+    const made = jest.spyOn(pickerModule, "mentionPicker");
+    return () => made.mock.calls[0]?.[0].open ?? null;
 }
 
 afterEach(() => {
@@ -335,6 +357,96 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         expect(offered()).toEqual([]);
         expect(mentioned()).toEqual([]);
         expect(control.getOutputs().field).toBe(`${STORED_TEXT} @da`);
+    });
+
+    it("opens the record of whoever is mentioned, and says so in the language of the user", async () => {
+        setUp(formatting, NAMED);
+        const control = await start({ ...FORM, value: NAMED });
+        const wanted = { entityName: "systemuser", entityId: DANA.userId };
+        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPersonHint").replace("{0}", DANA.name));
+
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([]);
+        clickOn(nameOnPage(), { ctrlKey: true });
+        expect(stage.openedForms).toEqual([wanted]);
+
+        await host(control, { ...FORM, value: NAMED, disabled: true });
+        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPerson").replace("{0}", DANA.name));
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([wanted, wanted]);
+
+        // Nobody is told of it, and nothing is written.
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(directories()).toEqual([]);
+        expect(control.getOutputs().field).toBe(NAMED);
+    });
+
+    it.each(["with an error", "with an exception"] as const)("keeps to itself what went wrong when the record opens %s", async (answer) => {
+        const said = [jest.spyOn(console, "error"), jest.spyOn(console, "warn"), jest.spyOn(console, "log")];
+        const lost = jest.fn();
+        process.on("unhandledRejection", lost);
+        try {
+            setUp(formatting, NAMED);
+            const control = await start({ ...FORM, value: NAMED, disabled: true });
+            stage.openForm = answer;
+            const before = stage.container.textContent;
+
+            clickOn(nameOnPage());
+            await settle();
+            await new Promise((resolve) => {
+                setTimeout(resolve, 0);
+            });
+
+            expect(stage.openedForms).toHaveLength(1);
+            expect(stage.container.textContent).toBe(before);
+            expect(control.getOutputs().field).toBe(NAMED);
+            expect(lost).not.toHaveBeenCalled();
+            expect(said.flatMap((spy) => spy.mock.calls)).toEqual([]);
+        } finally {
+            process.off("unhandledRejection", lost);
+        }
+    });
+
+    it("opens nothing for an id that is none, and one that is by its usual form", async () => {
+        const open = pickerSetup();
+        setUp(formatting, NAMED);
+        await start({ ...FORM, value: NAMED });
+        for (const userId of ["", "dana", "00000000-0000-4000-8000-00000000000", `${DANA.userId}/x`, "../systemusers"]) {
+            open()?.({ ...DANA, userId });
+        }
+        await settle();
+        expect(stage.openedForms).toEqual([]);
+
+        // One that is, however it is written, goes out the way every id does.
+        open()?.({ ...DANA, userId: " {ABCDEF01-0000-4000-8000-00000000000A} " });
+        await settle();
+        expect(stage.openedForms).toEqual([{ entityName: "systemuser", entityId: "abcdef01-0000-4000-8000-00000000000a" }]);
+    });
+
+    it.each([
+        ["has no navigation", undefined],
+        ["cannot open a form", {}],
+    ])("does not offer to open anybody where the host %s", async (_why, navigation) => {
+        setUp(formatting, NAMED);
+        await start({ ...FORM, value: NAMED, disabled: true, navigation });
+        expect(mentioned()).toEqual([`@${DANA.name}`]);
+        expect(nameOnPage().getAttribute("title")).toBeNull();
+
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([]);
+    });
+
+    it("opens a record by the navigation the host handed over last", async () => {
+        setUp(formatting, NAMED);
+        const form = { ...FORM, value: NAMED, disabled: true };
+        const control = await start(form);
+        const openForm = jest.fn().mockResolvedValue({ savedEntityReference: [] });
+        await host(control, { ...form, navigation: { openForm } });
+
+        clickOn(nameOnPage());
+        expect(openForm).toHaveBeenCalledTimes(1);
+        expect(stage.openedForms).toEqual([]);
     });
 
     it("has nothing of the people on the page where the value may not be read, and asks for nobody", async () => {

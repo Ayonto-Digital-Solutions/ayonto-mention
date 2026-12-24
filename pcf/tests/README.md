@@ -65,6 +65,7 @@ and in one without.
 | `opening.test.ts`          | Where an "@" asks for people, and what for.                                |
 | `picker.test.ts`           | Looking up, the list, the keys, the mouse and the screen reader, picking, and every reason not to write somebody. |
 | `tracking.test.ts`         | Who stands in the text after a change, an undo or a new directory, and what the control is told. |
+| `open.test.ts`             | Opening somebody: when, by what, what a link has to say in it, and what a name says about it. |
 | `deletion.test.ts`         | What goes with a name, and what stays.                                     |
 | `randomPicks.test.ts`, `randomEdits.test.ts` | Random texts and changes with a fixed seed: a pick is found again, the directory belongs to the text. |
 | `component.test.tsx`       | The picker in the React component: a new text, a new directory, locks and masking. |

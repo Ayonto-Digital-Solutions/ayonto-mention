@@ -134,6 +134,7 @@ It knows neither Dataverse nor the controller.
 | `editor/mentions/list.ts`     | The list under the "@", and what the text field says about it.          |
 | `editor/mentions/pick.ts`     | Writes the person into the text, or says why not.                       |
 | `editor/mentions/tracking.ts` | Who stands in the text, after every change, and telling the control.    |
+| `editor/mentions/open.ts`     | Shows the names, and opens a person on the act that opens a link.       |
 | `editor/mentions/deletion.ts` | Deletes a name as a whole.                                              |
 | `editor/mentions/emphasis.ts` | The bold, italic, struck and marked text and code around a name.        |
 | `editor/mentions/theme.ts`    | The look, from Fluent tokens only.                                      |
@@ -165,7 +166,14 @@ The rules, each with a test that fails when it is broken:
 - **A pick is told once.** `onChange` names the person who was picked, and
   otherwise says only that the people in the text are others. Undoing and doing
   again is no new pick.
-- **Names are text.** The list is built from `span` and `textContent`.
+- **A name opens the person the way a link opens.** For reading it is a click,
+  while editing a click with Ctrl or Cmd, and Ctrl+Enter or Cmd+Enter with the
+  caret in the name. In the source mode nothing opens. Where a link has a part of
+  the name, the click is the link's. The editor calls `open` of its setup; the
+  control checks the id and asks the framework for the record. A host that cannot
+  open a form has no `open`, and the name then does not offer it.
+- **Names are text.** The list is built from `span` and `textContent`, and the
+  title of a name is an attribute.
 - **Nobody is offered in a field that must not change,** without a connection, or
   once mentions are turned off. What stands in the text stays a mention.
 
