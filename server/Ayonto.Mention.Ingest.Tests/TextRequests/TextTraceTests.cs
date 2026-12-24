@@ -76,7 +76,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             // Done, rejected and refused, with content in every place content can stand.
             send(TextWorld.Admin, world.SaveSettings(
-                "{\"enabled\":true,\"images\":{\"allowedHosts\":[\"geheim.example.com\"]},\"mentions\":{\"inApp\":{\"title\":\"Vertraulich\"}},"
+                "{\"enabled\":true,\"images\":{\"allowedHosts\":[\"geheim.example.com\"]},\"mentions\":{\"enabled\":true,\"inApp\":{\"title\":\"Vertraulich\"}},"
                 + "\"templates\":[{\"id\":\"99999999-9999-4999-8999-999999999999\",\"name\":\"Vertraulich\",\"markdown\":\"GEHEIM\"}]}"));
             send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead));
             send(TextWorld.Caller, world.SaveDraft("**GEHEIM**", "GEHEIM").Set(TextColumns.Data, directory));
@@ -85,6 +85,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             send(TextWorld.Caller, world.Commit());
             send(TextWorld.Caller, world.SaveUnboundDraft("**GEHEIM**", "GEHEIM").Set(TextColumns.Data, directory));
             send(TextWorld.Caller, world.Bind());
+            send(TextWorld.Caller, world.Register(TextWorld.Other));
+            send(TextWorld.Caller, world.Register(TextWorld.Other));
+            send(TextWorld.Caller, world.Register(TextWorld.Caller));
             send(TextWorld.Stranger, world.RecordRequest(RequestKinds.FieldRead));
             send(TextWorld.Caller, world.SaveSettings("{\"mentions\":{\"inApp\":{\"title\":\"Vertraulich\"}}}"));
             send(TextWorld.Admin, world.SaveSettings("{\"Vertraulich\":\"GEHEIM\"}"));
@@ -97,6 +100,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead).Set(TextColumns.RecordTable, "GEHEIM"));
             send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead).Set(TextColumns.Name, "Vertraulich"));
             send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead).Set(TextColumns.Result, "GEHEIM"));
+
+            send(TextWorld.Caller, world.Register(TextWorld.Other).Set(TextColumns.RecipientUserId, "Erika Musterfrau"));
 
             // A call that fails inside the platform, whose own message quotes content.
             world.Platform.FailWhen = call => call.StartsWith("hosts.query", StringComparison.Ordinal);
@@ -192,6 +197,17 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // The step that went well, the refusal, and the unexpected error.
             int notes = new Regex("\\bNote\\(trace, ").Matches(shell).Count;
             Assert.True(notes == 3, "the shell notes " + notes + " times");
+        }
+
+        [Fact]
+        public void the_steps_read_their_durations_from_the_watch_of_the_shell()
+        {
+            // One watch for the line and for the channels in it. The shell is compiled only
+            // with the SDK, so this looks at its source.
+            string shell = TestData.IngestSources()["TextRequestPlugin.cs"];
+            Assert.Single(new Regex("Stopwatch\\.StartNew\\(\\)").Matches(shell));
+            Assert.Contains("Run(context, factory, now, () => watch.ElapsedMilliseconds)", shell);
+            Assert.Contains("ElapsedMilliseconds = elapsedMilliseconds,", shell);
         }
 
         [Fact]

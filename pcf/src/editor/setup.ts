@@ -60,7 +60,8 @@ export interface EditorSetup {
     /**
      * What somebody else adds to the editor. It is part of the state from the
      * start and is not exchanged. The lock and the limit of the column have the
-     * last word over it, whatever precedence it asks for.
+     * last word over it, whatever precedence it asks for. Only a change that asks
+     * for no filters at all (`filter: false`) is not held to the limit.
      */
     readonly additions?: readonly Extension[] | undefined;
 }
@@ -70,8 +71,7 @@ const formatted: Extension = [markdownLanguage, preview];
 
 /** The keys and the pasting of a field that has formatting, or had, or may get it. */
 const markdownField: Extension = [
-    Prec.high(keymap.of([...editorKeymap])),
-    keymap.of([...defaultKeymap, ...historyKeymap]),
+    keymap.of([...editorKeymap, ...defaultKeymap, ...historyKeymap]),
     pasteHandling,
     linkClicks,
 ];
@@ -134,6 +134,10 @@ function modeExtension(mode: EditorMode): Extension {
     return [editorMode.of(mode), EditorView.editorAttributes.of({ class: `cm-ay-mode-${mode}` })];
 }
 
+function columnExtension({ columnLimit: limit }: Pick<EditorSetup, "columnLimit">): Extension {
+    return Prec.highest(columnLimit.of(limit));
+}
+
 function lockExtension(setup: Pick<EditorSetup, "mode" | "readOnly">): Extension {
     const isLocked = setup.readOnly || setup.mode === "read";
     return isLocked ? [Prec.highest(lock()), EditorView.editorAttributes.of({ class: "cm-ay-locked" })] : [];
@@ -186,7 +190,7 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             Prec.highest(changeGuard),
             modeSlot.of(modeExtension(mode)),
             lockSlot.of(lockExtension({ mode, readOnly: setup.readOnly })),
-            columnSlot.of(columnLimit.of(setup.columnLimit)),
+            columnSlot.of(columnExtension(setup)),
             wordsSlot.of(wordsExtension(setup)),
             setup.openLink === null ? [] : linkOpener.of(setup.openLink),
             // In front of the editor's own keys, so that an addition is asked first.
@@ -217,7 +221,7 @@ export function reconfigure(previous: EditorSetup, next: EditorSetup): StateEffe
         effects.push(lockSlot.reconfigure(lockExtension({ mode: after, readOnly: next.readOnly })));
     }
     if (previous.columnLimit !== next.columnLimit) {
-        effects.push(columnSlot.reconfigure(columnLimit.of(next.columnLimit)));
+        effects.push(columnSlot.reconfigure(columnExtension(next)));
     }
     if (
         previous.label !== next.label ||

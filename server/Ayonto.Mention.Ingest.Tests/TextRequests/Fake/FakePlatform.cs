@@ -300,6 +300,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         /// <summary>
+        /// The row of this kind the running transaction has written and nobody else sees yet.
+        /// For a look from `BeforeCall`.
+        /// </summary>
+        public FakeRow PendingRow(int kind)
+        {
+            foreach (FakeRow row in Current.Writes.Values)
+            {
+                if (row != null && row.Kind == kind)
+                {
+                    return row;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Every committed row with its row version, in one text. Two that are equal mean
         /// that nothing was written in between: every write gives a row a new version.
         /// </summary>
@@ -558,6 +575,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             {
                 var context = new OperationContext { IsRunning = true };
                 call.MarkOwnWrites = () => context.MarksOwnWrites = true;
+                call.ElapsedMilliseconds = Watch();
                 transaction.Contexts.Add(context);
                 try
                 {
@@ -645,6 +663,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 InitiatingUserId = userId,
                 Ancestors = new AncestorStep[0],
             };
+        }
+
+        /// <summary>The time a step takes is the time a test lets pass while it runs (<see cref="Advance"/>).</summary>
+        private Func<long> Watch()
+        {
+            DateTime begun = Now;
+            return () => (long)(Now - begun).TotalMilliseconds;
         }
 
         private TextServices Services()
@@ -1090,6 +1115,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 InitiatingUserId = initiatingUserId,
                 Ancestors = ancestors,
                 MarkOwnWrites = () => context.MarksOwnWrites = true,
+                ElapsedMilliseconds = Watch(),
             };
             fill(call);
 

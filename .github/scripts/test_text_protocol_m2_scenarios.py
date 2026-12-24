@@ -283,6 +283,11 @@ class Form:
             text = rule["nameFormat"].format(table=parts[1], recordId=parts[2], field=parts[3], recipientUserId=parts[4], episode=parts[5])
             if columns["ayonto_eventid"] != str(uuid.uuid5(uuid.UUID(rule["namespace"]), text)):
                 self.say(f"{name}: ayonto_eventid of {key} is not the one its key gives")
+        if parts[0] == "m" and "ayonto_data" in columns:
+            known, held = self.contract["mentionDelivery"]["data"], columns["ayonto_data"]
+            if list(held) != list(known) or any(not set(about) <= set(known[part].get(channel, []))
+                                                for part in known for channel, about in held[part].items()):
+                self.say(f"{name}: ayonto_data of {key} holds what no delivery writes")
         if parts[0] in ("d", "dn") and {"ayonto_size", "ayonto_data"} <= set(columns) and columns["ayonto_size"] != draft_size(columns):
             self.say(f"{name}: ayonto_size of {key} is {columns['ayonto_size']}, and its content has {draft_size(columns)}")
 
@@ -663,6 +668,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("who is not in its Markdown", "draft-commit-formatted-over-plain", lambda s: row(s, "draft")["columns"].update(ayonto_markdown="**Hallo**")),
             ("ayonto_recipientuserid of m|", "mention-register-again", lambda s: row(s, "mention")["columns"].update(ayonto_recipientuserid=s["caller"]["userId"])),
             ("is not the one its key gives", "mention-register", lambda s: s["after"][1]["columns"].update(ayonto_eventid=s["caller"]["userId"])),
+            ("holds what no delivery writes", "draft-commit-closes-who-was-removed",
+             lambda s: [r["columns"]["ayonto_data"]["delivery"].update(email={"activityId": "1"}) for r in s["before"]["rows"] if r["kind"] == "mention"]),
+            ("holds what no delivery writes", "mention-register-again", lambda s: row(s, "mention")["columns"]["ayonto_data"].pop("texts")),
             ("ayonto_size of", "draft-save-plain", lambda s: s["after"][1]["columns"].update(ayonto_size=1)),
             ("two rows before have the same key", "field-read-plain", lambda s: s["before"]["rows"].append(copy.deepcopy(row(s, "fieldstate")))),
         ])

@@ -29,6 +29,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const string MarkdownEnabledPath = "markdown.enabled";
         public const string MentionsEnabledPath = "mentions.enabled";
         public const string EmailEnabledPath = "mentions.email.enabled";
+        public const string MaxPerInitiatorPerHourPath = "mentions.maxPerInitiatorPerHour";
+        public const string CooldownMinutesPath = "mentions.cooldownMinutes";
+        public const string MaxRecipientsPerFieldPath = "mentions.maxRecipientsPerField";
         public const string SenderQueueIdPath = "mentions.email.senderQueueId";
         public const string AllowedHostsPath = "images.allowedHosts";
         public const string TemplatesPath = "templates";
@@ -51,10 +54,20 @@ namespace Ayonto.Mention.Ingest.TextRequests
             get { return Flag(EnabledPath); }
         }
 
-        /// <summary>The e-mail is on and has no sender: refused when saved, readable when a row of 2.0 holds it.</summary>
+        /// <summary>
+        /// E-mails would go out and have no sender: refused when saved, readable when a row of
+        /// 2.0 holds it. With one of the three switches off none goes out, so what is there can
+        /// always be switched off.
+        /// </summary>
         public bool EmailLacksSender
         {
-            get { return Flag(EmailEnabledPath) && Text(SenderQueueIdPath).Length == 0; }
+            get
+            {
+                return Enabled
+                    && Flag(MentionsEnabledPath)
+                    && Flag(EmailEnabledPath)
+                    && Text(SenderQueueIdPath).Length == 0;
+            }
         }
 
         public IReadOnlyList<string> AllowedHosts
@@ -65,6 +78,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public IReadOnlyList<TextTemplate> Templates
         {
             get { return (List<TextTemplate>)_values[TemplatesPath]; }
+        }
+
+        /// <summary>The switch of a channel or of the share, by its name in the contract (<see cref="DeliverySpecs.Order"/>).</summary>
+        public static string ChannelEnabledPath(string channel)
+        {
+            return "mentions." + channel + ".enabled";
         }
 
         public static ColumnSettings Defaults()

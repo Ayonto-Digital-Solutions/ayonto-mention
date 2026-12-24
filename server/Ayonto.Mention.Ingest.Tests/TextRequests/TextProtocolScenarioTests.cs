@@ -37,36 +37,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
             RegexOptions.CultureInvariant);
 
-        // What takes back shares or looks at e-mails reaches out of the tool table, through
-        // the accesses of the delivery. Its tests have a model of those and run these.
+        // What takes back shares reaches out of the tool table, through the accesses of the
+        // delivery. Its tests have a model of those and run these.
         private static readonly string[] LeftToTheDelivery =
         {
             "shares-revoke",
             "shares-revoke-running",
             "shares-revoke-nothing-left",
             "shares-revoke-admin-required",
-            "cleanup-run-confirms-emails",
-            "cleanup-run-settles-both-at-once",
         };
-
-        // To come with the registration of mentions and the closing of their episodes.
-        private static readonly string[] StillToCome =
-        {
-            "draft-save-adopts-replaced-and-closes",
-            "draft-commit-closes-who-was-removed",
-            "draft-commit-closes-who-was-never-saved",
-            "draft-commit-first-version-closes",
-            "draft-commit-closes-with-mentions-off",
-            "field-read-catches-up-plain",
-            "field-read-plain-emptied-text",
-        };
-
-        private static bool IsStillToCome(TestJson scenario)
-        {
-            return Array.IndexOf(StillToCome, scenario["id"].AsString()) >= 0
-                || (scenario["request"]["kind"].AsString() == "mention.register"
-                    && (scenario["expect"]["outcome"].AsString() != "exception" || scenario.Has("fault")));
-        }
 
         private static TestJson Format
         {
@@ -84,7 +63,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             foreach (TestJson scenario in ScenariosThatHold())
             {
                 string id = scenario["id"].AsString();
-                if (scenario["runs"].Strings().Contains(ThisFake) && Array.IndexOf(LeftToTheDelivery, id) < 0 && !IsStillToCome(scenario))
+                if (scenario["runs"].Strings().Contains(ThisFake) && Array.IndexOf(LeftToTheDelivery, id) < 0)
                 {
                     yield return new object[] { id };
                 }
@@ -128,8 +107,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         /// <summary>
-        /// A scenario is left to the delivery for one reason only: it takes back shares or it
-        /// names e-mails. No other may stand on that list, and none of these may be missing.
+        /// A scenario is left to the delivery for one reason only: it takes back shares. No
+        /// other may stand on that list, and none of these may be missing.
         /// </summary>
         [Fact]
         public void what_is_left_to_the_delivery_reaches_out_of_the_table_and_nothing_else_does()
@@ -139,9 +118,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             {
                 TestJson before = scenario["before"];
                 if (scenario["request"]["kind"].AsString() == "shares.revoke"
-                    || scenario.Has("outside")
+                    || (scenario.Has("outside") && scenario["outside"].Has("sharesRevoked"))
                     || before.Has("shares")
-                    || before.Has("emails")
                     || before.Has("gone"))
                 {
                     reachOut.Add(scenario["id"].AsString());
@@ -250,6 +228,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     Assert.Contains(person["is"].AsString(), AddedFormat["personIs"].Strings());
                 }
 
+                if (scenario.Has("outside"))
+                {
+                    AssertOnlyKnownFields(id + ", outside", scenario["outside"], AddedFormat["outside"].Strings());
+                }
+
                 if (!before["hostRecord"].IsNull)
                 {
                     AssertExactFields(id + ", hostRecord", before["hostRecord"], Format["hostRecord"].Strings());
@@ -294,7 +277,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
 
                 Assert.True(onlyTheOther != runs.Contains(ThisFake), id + " is run by the wrong fake");
-                Assert.Equal(!onlyTheOther && Array.IndexOf(LeftToTheDelivery, id) < 0 && !IsStillToCome(scenario), here.Contains(id));
+                Assert.Equal(!onlyTheOther && Array.IndexOf(LeftToTheDelivery, id) < 0, here.Contains(id));
 
                 string outcome = scenario["expect"]["outcome"].AsString();
                 Assert.Contains(outcome, Format["outcomes"].Strings());
@@ -437,10 +420,60 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
             }
 
+            AssertDeliveriesRequested(scenario, stage, rowsBefore, named);
+
             // A row the scenario does not name is as it was: not written, not removed,
             // and none has come.
             Func<string, bool> notNamed = key => key != stage.RequestKey && !named.Contains(key);
             Assert.Equal(Lines(everythingBefore, notNamed), Lines(everythingAfter, notNamed));
+        }
+
+        /// <summary>
+        /// The deliveries the request asked for. At a registration `after` shows the row. The
+        /// clean-up asks for one once more by a write that changes no value: `after` cannot
+        /// show that, so `outside` names the mentions, and they have to be as they were.
+        /// </summary>
+        private static void AssertDeliveriesRequested(
+            TestJson scenario,
+            Stage stage,
+            Dictionary<Guid, FakeRow> rowsBefore,
+            HashSet<string> named)
+        {
+            var requested = new List<string>();
+            foreach (Guid mention in stage.Platform.DeliveriesRequested)
+            {
+                requested.Add(stage.Platform.Row(mention).Key);
+            }
+
+            if (stage.Kind.Value == RequestKinds.MentionRegister)
+            {
+                TestJson result = scenario["expect"]["result"];
+                bool created = result.Has("outcome") && result["outcome"].AsString() == "created";
+                Assert.Equal(created ? 1 : 0, requested.Count);
+                Assert.True(!created || named.Contains(requested[0]), "a delivery for a mention the state after does not name");
+                return;
+            }
+
+            bool names = scenario.Has("outside") && scenario["outside"].Has("deliveriesRequested");
+            Assert.Equal(names ? scenario["outside"]["deliveriesRequested"].Strings() : new List<string>(), requested);
+            foreach (Guid mention in stage.Platform.DeliveriesRequested)
+            {
+                FakeRow now = stage.Platform.Row(mention);
+                FakeRow before = rowsBefore[mention];
+                Assert.True(named.Add(now.Key), now.Key + " stands in the state after although nothing of it changes");
+                Assert.Equal(before.OwnerId, now.OwnerId);
+                AssertSameValues(now.Key, before.Values, now.Values);
+            }
+        }
+
+        private static void AssertSameValues(string key, RowValues before, RowValues now)
+        {
+            var columns = new HashSet<string>(before.Names, StringComparer.Ordinal);
+            columns.UnionWith(now.Names);
+            foreach (string column in columns)
+            {
+                Assert.True(Equals(before[column], now[column]), key + ": " + column + " changed");
+            }
         }
 
         /// <summary>

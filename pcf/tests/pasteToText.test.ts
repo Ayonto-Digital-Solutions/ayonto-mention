@@ -17,8 +17,10 @@ describe("pasteToText", () => {
         ["the signs of Markdown, as signs", "<p># kein Titel, **nicht** fett, [x](y) \\*</p>", "# kein Titel, **nicht** fett, [x](y) \\*"],
         ["what looks like a tag, as it is shown", "<p>&lt;b&gt; und &amp;amp;</p>", "<b> und &amp;"],
         ["line breaks", "<p>eins<br>zwei</p>", "eins\nzwei"],
-        ["entries, with their marks", "<ul><li>eins<ul><li>innen</li></ul></li><li>zwei</li></ul>", "• eins\n  • innen\n• zwei"],
+        ["entries, with their marks", "<ul><li>eins<ul><li>innen</li></ul></li><li>zwei</li></ul>", "• eins\n  ◦ innen\n• zwei"],
         ["entries, with their numbers", '<ol start="9"><li>neun</li><li><p>zehn</p><p>mehr</p></li></ol>', "9. neun\n10. zehn\n    mehr"],
+        ["entries in numbered ones, with the mark of an inner list", "<ol><li>eins<ul><li>innen</li></ul></li></ol>", "1. eins\n   ◦ innen"],
+        ["entries in a quote, with the mark of an outer list", "<blockquote><ul><li>eins</li></ul></blockquote>", "• eins"],
         [
             "tasks, with their boxes",
             '<ul><li><input type="checkbox" checked> fertig</li><li><input type="checkbox"> offen</li></ul>',
