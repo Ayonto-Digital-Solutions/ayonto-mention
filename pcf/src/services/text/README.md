@@ -427,7 +427,7 @@ new:
 
 | `judge` | When | What follows |
 | --- | --- | --- |
-| `saved` | The column holds one of these texts, or cannot be read: an id most often means a save. | `saved`: it is the record. |
+| `saved` | The column holds one of these texts. | `saved`: it is the record. |
 | `common` | The column holds what the form shows, but any record can hold that: nothing, or what the form puts into every new record. | `savedOtherwise`. Nothing is sent before the field is read. |
 | `unproven` | The column holds another text than the form shows. Something changed it while it was saved, or the form is on its way to another record. | `savedOtherwise`. Nothing is sent before the field is read and the user goes on with the text. When the form shows another text before that, it is judged once more, by that text. |
 | `typedOn` | The same, but the user went on typing since there is an id. | `savedOtherwise`. Nothing is sent before the field is read. |
@@ -439,6 +439,10 @@ record after all and is loaded as one. Otherwise text and formatting go on, and
 are stored for this record. Whoever was picked before that waits until `saved`
 says that the column holds the text of the user, or until the field is left for
 good. Whoever is picked from there on has their turn as in any other record.
+
+Where the column cannot be read, the text the form shows counts in its place, if
+that is none of the user's. If it is, `saved` is called without the text: an id
+most often means a save, and the formatting would be lost.
 
 A record the user did not touch has nothing that could go astray. It is taken
 for saved, or loaded where the form shows another text.

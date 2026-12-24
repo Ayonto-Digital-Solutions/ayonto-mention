@@ -252,9 +252,10 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     }
 
     /**
-     * Without the text there is nothing to tell a save by, and it is taken for
-     * one: that is what an id most often means, and otherwise the formatting
-     * would stay with a record that does not exist.
+     * Says what an id means that was not there before.
+     *
+     * @param columnText What the column holds; null when it cannot be read. Then what the form shows counts: the
+     * text of somebody else is judged as if the column held it, and with the user's own it is taken for a save.
      */
     private tellFirstSave(columnText: string | null): void {
         const { savedAs: recordId } = this;
@@ -262,7 +263,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         if (recordId === null) {
             return;
         }
-        const became = columnText === null ? "saved" : (this.newTexts?.judge(columnText) ?? "saved");
+        const became = this.newTexts?.judge(columnText) ?? "saved";
         if (became === "saved") {
             this.newTexts = null;
             this.connection.saved({ recordId, columnText });

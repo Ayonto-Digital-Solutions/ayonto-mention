@@ -1035,6 +1035,54 @@ describe.each(KINDS)("a new record that is given up for another one, in a field 
         expect(sentTo(RECORD_B)).toEqual([]);
     });
 
+    const SHOWN = [
+        ["another text", "Anderer Vorgang"],
+        ["nearly the same text", `Bitte @${DANA.name} zum Vorgang`],
+        ["no text", ""],
+    ] as const;
+
+    it.each(
+        (["with an error", "with an exception", "never"] as const).flatMap((answers) =>
+            SHOWN.map(([what, there]) => [answers, what, there] as const)
+        )
+    )("gets nothing where its column answers %s and the form shows its text already: %s", async (answers, _what, there) => {
+        const form = await pickedInNew(() => pass(GRACE + 1000), there, null);
+        draftThere(`${there} heute`, null);
+        const before = stage.fields.draftOf(OTHER);
+        stage.hostTable.answers = answers;
+
+        await form.goTo(RECORD_B);
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+        expect(plainTextOf(formatting)).toBe(there);
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect(sentTo(RECORD_B)).toEqual([]);
+        expect(stage.fields.draftOf(OTHER)).toEqual(before);
+    });
+
+    it("gets nothing either where the user goes on typing there before that is known", async () => {
+        const form = await pickedInNew(() => blurEditor(), "Anderer Vorgang", null);
+        stage.hostTable.answers = "never";
+
+        await form.goTo(RECORD_B);
+        caret();
+        write("!");
+        await pass(LONG);
+        await form.save();
+        await form.close();
+        await pass(LONG);
+
+        expect(stage.fields.columnOf(RECORD_B)).toBe("Anderer Vorgang!");
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect(stage.fields.directoryOf(OTHER)).toEqual([]);
+    });
+
     it("tells nobody and stores nothing there while it is open, where the texts are nearly the same and nothing is there yet", async () => {
         const form = await pickedInNew(() => blurEditor(), `Bitte @${DANA.name} zum Vorgang`, null);
 
@@ -1123,6 +1171,34 @@ describe.each(KINDS)("a new record whose text something else changed while it wa
         expect(form.values.get("description")).toBe(shows === "at once" ? RULED : TYPED);
         expect(plainTextOf(formatting)).toBe(shows === "at once" ? RULED : TYPED);
         expect(mentioned()).toEqual([`@${DANA.name}`]);
+        await form.close();
+    });
+
+    it.each(["with an error", "never"] as const)("is taken for saved where its column answers %s and the form shows what was typed", async (answers) => {
+        stage.hostTable.answers = answers;
+        await savedAs(RULED, "not");
+        await pass(LONG);
+
+        // Nothing says that it is another one, and the formatting would be lost.
+        expect(stage.on.api.sent("draft.bind")).toHaveLength(1);
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+    });
+
+    it.each(["with an error", "never"] as const)("keeps text and formatting where its column answers %s, and tells nobody unasked", async (answers) => {
+        stage.hostTable.answers = answers;
+        const form = await savedAs(RULED, "at once");
+        const markdown = held();
+        await pass(LONG);
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+
+        expect(held()).toBe(markdown);
+        expect(plainTextOf(formatting)).toBe(RULED);
+        expect(form.values.get("description")).toBe(RULED);
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(fieldNotices()).toContain(resourceValue("Editor_NotToldOther").replace("{0}", DANA.name));
         await form.close();
     });
 

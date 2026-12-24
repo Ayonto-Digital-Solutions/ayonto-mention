@@ -54,8 +54,8 @@ export class NewRecordTexts {
     private newest: string;
     private isTouched = false;
     private isTypedOn = false;
-    /** True while the form shows a text that is none of the user's although there is a record. */
-    private showsAnother = false;
+    /** The text the form shows although there is a record, while that is none of the user's; null otherwise. */
+    private shown: string | null = null;
 
     /** @param openedWith What the form began with: nothing, or what it puts into every new record. */
     constructor(openedWith: string) {
@@ -85,7 +85,7 @@ export class NewRecordTexts {
     given(text: string, hasRecord: boolean): void {
         const hash = plainTextHash(plain(text));
         if (hasRecord) {
-            this.showsAnother = !this.isOwn(hash);
+            this.shown = this.isOwn(hash) ? null : text;
             return;
         }
         this.newest = plain(text);
@@ -98,7 +98,7 @@ export class NewRecordTexts {
 
     /** Whether the form shows a text that is none of the user's although there is a record. */
     get isElsewhere(): boolean {
-        return this.showsAnother;
+        return this.shown !== null;
     }
 
     /** Whether a text can be one the form only repeats: the field had it, or any record can have it. */
@@ -113,17 +113,27 @@ export class NewRecordTexts {
         return this.known.has(hash) && !this.common.has(hash);
     }
 
-    /** What became of the new record, now that there is an id and its column holds this. */
-    judge(columnText: string): FirstSave {
-        const text = plain(columnText);
+    /**
+     * What became of the new record, now that there is an id.
+     *
+     * @param columnText What its column holds; null when that cannot be had. Then the text of somebody else that the
+     * form shows stands for it. Where it shows none there is nothing to judge by, and it is taken for saved: that is
+     * what an id most often means, and otherwise the formatting would stay with a record that does not exist.
+     */
+    judge(columnText: string | null): FirstSave {
+        const told = columnText ?? this.shown;
+        if (told === null) {
+            return "saved";
+        }
+        const text = plain(told);
         const hash = plainTextHash(text);
         if (!this.isTouched) {
             // There is nothing that could go to the wrong record.
-            return this.showsAnother ? "another" : "saved";
+            return this.isElsewhere ? "another" : "saved";
         }
         const open = this.isTypedOn ? "typedOn" : "unproven";
         if (this.common.has(hash)) {
-            return text === this.newest && !this.showsAnother ? "common" : open;
+            return text === this.newest && !this.isElsewhere ? "common" : open;
         }
         if (this.own.has(hash) || text === this.newest) {
             return "saved";
@@ -131,9 +141,9 @@ export class NewRecordTexts {
         if (this.known.has(hash)) {
             // Typed since there is an id, or made by something else before that. It proves something where the form
             // does not show the text of somebody else.
-            return this.showsAnother ? open : "saved";
+            return this.isElsewhere ? open : "saved";
         }
-        if (!this.showsAnother) {
+        if (!this.isElsewhere) {
             return open;
         }
         return this.isMostlyIn(text) ? "similar" : "another";
