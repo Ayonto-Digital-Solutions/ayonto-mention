@@ -482,21 +482,49 @@ export class Form {
 
     /** Stores what the form holds. A record that is new gets its id with that. */
     async save(newId?: string): Promise<void> {
-        this.recordId ??= newId ?? null;
-        const { recordId, options } = this;
+        await this.startSaving(newId)();
+    }
+
+    /**
+     * The same where storing takes its time: what the form holds now is on its
+     * way, and is stored once the function that comes back is called. What was
+     * typed until then is not in it. A form that repeats what it stored draws
+     * its fields with that before it draws them with what it holds.
+     */
+    startSaving(newId?: string): (repeats?: "not" | "at once" | "for a moment") => Promise<void> {
+        const recordId = this.recordId ?? newId ?? null;
+        const { options } = this;
         if (recordId === null) {
             throw new Error("a new record needs an id to be saved under");
         }
-        for (const [column, text] of this.values) {
-            const saved = text.replace(/\n/g, options.lineEnds ?? "\n");
-            this.values.set(column, saved);
-            stage.fieldsOf(column).save(recordId, saved);
-        }
-        stage.hostTable.save(recordId, Object.fromEntries(this.values));
-        if (options.drawsAfterSaving !== false) {
-            this.draw();
-        }
-        await settle();
+        const sent = [...this.values].map(([column, text]) => ({
+            column,
+            text,
+            saved: text.replace(/\n/g, options.lineEnds ?? "\n"),
+        }));
+        return async (repeats = "not") => {
+            this.recordId = recordId;
+            const held = new Map(this.values);
+            for (const { column, text, saved } of sent) {
+                stage.fieldsOf(column).save(recordId, saved);
+                if (held.get(column) === text) {
+                    held.set(column, saved);
+                }
+                this.values.set(column, saved);
+            }
+            stage.hostTable.save(recordId, Object.fromEntries(this.values));
+            if (repeats !== "not") {
+                this.draw();
+            }
+            if (repeats === "for a moment") {
+                await settle();
+            }
+            held.forEach((text, column) => this.values.set(column, text));
+            if (options.drawsAfterSaving !== false) {
+                this.draw();
+            }
+            await settle();
+        };
     }
 
     async close(): Promise<void> {

@@ -135,6 +135,41 @@ describe("a whole session", () => {
     });
 });
 
+describe("a save that takes its time while the user types on", () => {
+    it.each([
+        ["of a record that is there, not repeated", RECORD_A, "not"],
+        ["of a record that is there, repeated at once", RECORD_A, "at once"],
+        ["of a record that is there, repeated for a moment", RECORD_A, "for a moment"],
+        ["of a new record, not repeated", null, "not"],
+        ["of a new record, repeated at once", null, "at once"],
+        ["of a new record, repeated for a moment", null, "for a moment"],
+    ] as const)("keeps what was typed: %s", async (_which, recordId, repeats) => {
+        if (recordId !== null) {
+            stored();
+        }
+        const form = await Form.open({ recordId });
+        form.type("**eins**");
+        await pass(400);
+        const saveEnds = form.startSaving(RECORD_A);
+        form.type(" **zwei**");
+        await pass(400);
+        const typed = form.held();
+        const text = readMarkdown(typed).projection?.text;
+
+        await saveEnds(repeats);
+        await pass(5000);
+
+        expect(readMarkdown(form.held()).projection?.text).toBe(text);
+        expect(form.values.get("description")).toBe(text);
+        // A text the form holds for a moment is the form's: what comes after it is brought in line with it.
+        const kept = repeats === "for a moment" ? typed.replace("eins** **zwei", "eins zwei") : typed;
+        expect(form.held()).toBe(kept);
+        await form.save();
+        await pass(5000);
+        expect(version()?.markdown).toBe(kept);
+    });
+});
+
 describe("finding out that the form was saved", () => {
     it("reads exactly the bound column, a second after the form drew the field the last time", async () => {
         stored();
