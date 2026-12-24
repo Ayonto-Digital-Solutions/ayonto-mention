@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Ayonto.Mention.Ingest.TextRequests;
 
 namespace Ayonto.Mention.Ingest.Tests.Text
@@ -88,8 +89,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public List<KeyValuePair<string, IReadOnlyList<KeyValuePair<string, string>>>> Created { get; } =
             new List<KeyValuePair<string, IReadOnlyList<KeyValuePair<string, string>>>>();
 
-        /// <summary>Everything the plug-in did, tried or not, in order: one name per deed.</summary>
+        /// <summary>Everything the plug-in did or tried to do, in order: one name per deed.</summary>
         public List<string> Deeds { get; } = new List<string>();
+
+        /// <summary>Hears of every deed before it can fail, with everything it was given.</summary>
+        public Action<string> Announce { get; set; }
 
         public DeliveryTable AddTable(string name, string column, string label, string columnLabel)
         {
@@ -100,6 +104,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 PrimaryNameColumn = "name",
                 Ownership = "UserOwned",
                 ReadPrivilege = "prvRead" + name,
+                SecuredColumns = new string[0],
                 TableLabels = new Dictionary<int, string> { { 1033, label } },
                 ColumnLabels = new Dictionary<int, string> { { 1033, columnLabel } },
             };
@@ -204,7 +209,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public void GrantRead(Guid userId, DeliveryTable table, Guid recordId)
         {
-            Deed("grantRead", Grant + " " + userId.ToString("D"), () =>
+            Deed("grantRead", "grantRead", Grant + " " + userId.ToString("D"), () =>
             {
                 MustExist(userId, table, recordId);
                 Shared(table.Table, recordId.ToString("D"), userId).Add(ShareRights.Read);
@@ -213,7 +218,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public void Revoke(Guid userId, DeliveryTable table, Guid recordId)
         {
-            Deed("revokeRead", TakeBack + " " + userId.ToString("D"), () =>
+            Deed("revokeRead", "revokeRead", TakeBack + " " + userId.ToString("D"), () =>
             {
                 MustExist(userId, table, recordId);
                 Shared(table.Table, recordId.ToString("D"), userId).Clear();
@@ -222,7 +227,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public Guid? Notify(InAppMessage message)
         {
-            Deed("notify", Send, () => Notifications.Add(message), message);
+            Deed(
+                "notify",
+                DeliveryWorld.NotifyLine(message.Title, message.Body, message.Link, message.ActionText, message.TtlSeconds),
+                Send,
+                () => Notifications.Add(message));
             return NotificationId;
         }
 
@@ -233,7 +242,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public void CreateRow(string table, IReadOnlyList<KeyValuePair<string, string>> columns)
         {
-            Deed("createTeamsMessage", Create + " " + table, () =>
+            string line = "createTeamsMessage " + string.Join(" | ", columns.Select(column => column.Key + "=" + column.Value));
+            Deed("createTeamsMessage", line, Create + " " + table, () =>
             {
                 if (!OtherTables.Contains(table))
                 {
@@ -241,17 +251,17 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
 
                 Created.Add(new KeyValuePair<string, IReadOnlyList<KeyValuePair<string, string>>>(table, columns));
-            }, columns);
+            });
         }
 
-        /// <summary>What each deed was given, in the order of <see cref="Deeds"/>. Null where it was given nothing.</summary>
-        public List<object> Given { get; } = new List<object>();
-
-        private void Deed(string name, string description, Action work, object given = null)
+        private void Deed(string name, string line, string description, Action work)
         {
-            // Written down before it can fail: what was tried counts.
             Deeds.Add(name);
-            Given.Add(given);
+            if (Announce != null)
+            {
+                Announce(line);
+            }
+
             Do<object>(description, () =>
             {
                 work();

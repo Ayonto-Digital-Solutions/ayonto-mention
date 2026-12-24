@@ -82,11 +82,16 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // one exception into another: the shell, the steps, and the adapter that names
             // the one expected conflict. The shell catches one thing more, a failure of the
             // trace itself, which must change nothing.
+            //
+            // The delivery is the other world: it runs outside a transaction and has to end
+            // well whatever fails (§10.2), so it goes on after a failed call. All of that
+            // happens in one place, `Attempt` in DeliveryStep.cs.
             var allowed = new HashSet<string>(StringComparer.Ordinal)
             {
                 "TextRequestPlugin.cs",
                 "TextRequestSteps.cs",
                 "PlatformTextRows.cs",
+                "DeliveryStep.cs",
             };
             var catches = new Regex("\\bcatch\\s*[({]", RegexOptions.CultureInvariant);
             var found = new HashSet<string>(StringComparer.Ordinal);

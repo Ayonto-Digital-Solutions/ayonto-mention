@@ -25,6 +25,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The name of the Read privilege, or null if the table has none.</summary>
         public string ReadPrivilege { get; set; }
 
+        /// <summary>
+        /// The columns of the table that column security protects, by logical name. Null:
+        /// nobody knows. SYSTEM reads them all, a recipient does not.
+        /// </summary>
+        public IReadOnlyCollection<string> SecuredColumns { get; set; }
+
         /// <summary>The display names of the table by their language (LCID).</summary>
         public IReadOnlyDictionary<int, string> TableLabels { get; set; }
 

@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Ayonto.Mention.Ingest.Json;
+using System.Linq;
 
 namespace Ayonto.Mention.Ingest.TextRequests
 {
@@ -24,7 +24,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         private DeliveryTable _table;
         private DeliveryRecord _record;
-        private JsonValue _settingTexts;
+        private DeliveryPerson _actor;
         private bool? _mayRead;
         private bool? _german;
         private int? _baseLanguage;
@@ -58,7 +58,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public string InAppLink
         {
-            get { return DeliveryLinks.InApp(Setting(AppId), _tableName, _recordId); }
+            get { return DeliveryLinks.InApp(Settings.Text(AppId), _tableName, _recordId); }
         }
 
         /// <summary>
@@ -97,10 +97,22 @@ namespace Ayonto.Mention.Ingest.TextRequests
             return _mayRead.Value;
         }
 
-        /// <summary>Whether whoever mentioned the recipient may share the record.</summary>
+        /// <summary>
+        /// Whether whoever mentioned the recipient may still let others read the record. The
+        /// share is given as SYSTEM, so everything the platform would ask of that person is
+        /// asked here: to be there and active, to share the record, and to read it. Nobody
+        /// hands on what he does not have.
+        /// </summary>
         public bool AskWhetherActorShares()
         {
-            return AccessOf(Id(_actorId)).Share;
+            _actor = _services.Delivery.FindPerson(Id(_actorId));
+            if (_actor == null || _actor.Disabled)
+            {
+                return false;
+            }
+
+            DeliveryAccess access = AccessOf(Id(_actorId));
+            return access.Read && access.Share;
         }
 
         public OwnShare AskForOwnShare()
@@ -121,7 +133,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The link of an e-mail and of Teams. Fails if nobody knows the address of the environment.</summary>
         public string AbsoluteLink()
         {
-            return DeliveryLinks.Absolute(_services.Delivery.WebApplication(), Setting(AppId), _tableName, _recordId);
+            return DeliveryLinks.Absolute(_services.Delivery.WebApplication(), Settings.Text(AppId), _tableName, _recordId);
         }
 
         /// <summary>The texts of a channel as they go out.</summary>
@@ -129,27 +141,36 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             bool german = German();
             string table = DeliveryTexts.Label(_table.TableLabels, german, BaseLanguage, _tableName);
-            DeliveryPerson actor = _services.Delivery.FindPerson(Id(_actorId));
+            if (_actor == null)
+            {
+                _actor = _services.Delivery.FindPerson(Id(_actorId));
+            }
+
             var names = new DeliveryNames
             {
-                Actor = actor == null ? null : actor.FullName,
+                Actor = _actor == null ? null : _actor.FullName,
                 Record = RecipientReads() && !string.IsNullOrEmpty(_record.Name) ? _record.Name : table,
                 Table = table,
                 Field = DeliveryTexts.Label(_table.ColumnLabels, german, BaseLanguage, _field),
             };
-            return DeliveryTexts.Of(channel, Setting, german, names);
+            return DeliveryTexts.Of(channel, Settings.Text, german, names);
         }
 
         /// <summary>
-        /// Where the control sits on the primary name of the table, the name of the record is
-        /// the text of the field. No message holds any of that (contract §10.3), so it is not
-        /// even read; the display name of the table stands in for it.
+        /// The column of the record's name, or null if no message may hold it. Then it is not
+        /// even read, and the display name of the table stands in for it (contract §10.3).
+        ///
+        /// - Where the control sits on the primary name of the table, that is the text of the
+        ///   field, and no message holds any of that.
+        /// - Where column security protects it, reading the record is not reading the name,
+        ///   and who may read it nobody can tell without rebuilding column security.
         /// </summary>
         private string NameColumn()
         {
-            return string.Equals(_table.PrimaryNameColumn, _field, StringComparison.Ordinal)
-                ? null
-                : _table.PrimaryNameColumn;
+            string name = _table.PrimaryNameColumn;
+            bool isTheField = string.Equals(name, _field, StringComparison.Ordinal);
+            bool isOpen = _table.SecuredColumns != null && !_table.SecuredColumns.Contains(name, StringComparer.Ordinal);
+            return isTheField || !isOpen ? null : name;
         }
 
         /// <summary>For the name of the record: only a clear yes counts.</summary>
@@ -204,28 +225,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             return _baseLanguage;
-        }
-
-        /// <summary>A text of the settings. Empty: not set.</summary>
-        private string Setting(string path)
-        {
-            if (_settingTexts == null)
-            {
-                string problem;
-                if (!JsonReader.TryRead(Settings.ToStoredText(), out _settingTexts, out problem))
-                {
-                    throw new InvalidOperationException("the settings cannot be read back");
-                }
-            }
-
-            JsonValue value = _settingTexts;
-            foreach (string part in path.Split('.'))
-            {
-                value = value == null ? null : value.Member(part);
-            }
-
-            string text;
-            return value != null && value.TryReadString(out text) ? text : string.Empty;
         }
 
         private static Guid Id(string text)

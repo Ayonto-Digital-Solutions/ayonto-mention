@@ -25,6 +25,7 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
     internal sealed class PlatformDelivery : IDeliveryPlatform
     {
         private const string LogicalName = "LogicalName";
+        private const string IsSecured = "IsSecured";
         private const string UserTable = "systemuser";
         private const string UserId = "systemuserid";
         private const string FullName = "fullname";
@@ -47,11 +48,16 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
 
         public DeliveryTable FindTable(string table, string column)
         {
-            var attributes = new MetadataFilterExpression(LogicalOperator.And);
+            // The column for its display name, and every one that column security protects.
+            var attributes = new MetadataFilterExpression(LogicalOperator.Or);
             attributes.Conditions.Add(new MetadataConditionExpression(
                 LogicalName,
                 MetadataConditionOperator.Equals,
                 column));
+            attributes.Conditions.Add(new MetadataConditionExpression(
+                IsSecured,
+                MetadataConditionOperator.Equals,
+                true));
             EntityMetadata found = Ask(
                 table,
                 new MetadataPropertiesExpression(
@@ -65,13 +71,14 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 new AttributeQueryExpression
                 {
                     Criteria = attributes,
-                    Properties = new MetadataPropertiesExpression(LogicalName, "DisplayName"),
+                    Properties = new MetadataPropertiesExpression(LogicalName, IsSecured, "DisplayName"),
                 });
             if (found == null)
             {
                 return null;
             }
 
+            var secured = new List<string>();
             var facts = new DeliveryTable
             {
                 Table = table,
@@ -80,12 +87,18 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 Ownership = found.OwnershipType.HasValue ? found.OwnershipType.Value.ToString() : null,
                 TableLabels = Labels(found.DisplayName),
                 ColumnLabels = Labels(null),
+                SecuredColumns = secured,
             };
             foreach (AttributeMetadata attribute in found.Attributes ?? new AttributeMetadata[0])
             {
                 if (string.Equals(attribute.LogicalName, column, StringComparison.Ordinal))
                 {
                     facts.ColumnLabels = Labels(attribute.DisplayName);
+                }
+
+                if (attribute.IsSecured == true)
+                {
+                    secured.Add(attribute.LogicalName);
                 }
             }
 

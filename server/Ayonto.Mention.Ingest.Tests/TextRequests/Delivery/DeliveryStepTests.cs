@@ -1,0 +1,291 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Ayonto.Mention.Ingest.TextRequests;
+using Xunit;
+
+namespace Ayonto.Mention.Ingest.Tests.Text
+{
+    /// <summary>What the step `delivery` holds beyond the cases of the shared file (contract §10.2, §10.3).</summary>
+    public sealed class DeliveryStepTests
+    {
+        private static readonly string AskActor = FakeDelivery.AskPerson + " " + DeliveryWorld.Actor.ToString("D");
+
+        [Fact]
+        public void the_usual_run_shares_notifies_and_hands_over()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual();
+            StepReport report = world.Platform.Deliver(world.MentionId);
+
+            Assert.Equal(new[] { "grantRead", "notify", "createTeamsMessage" }, world.Delivery.Deeds);
+            Assert.Equal(new[] { "granted", "delivered", "notrequested", "delivered" }, DeliverySpecs.Order.Select(world.StatusOf));
+            Assert.Equal(new[] { "share", "inApp", "teams" }, report.Channels.Select(channel => channel.Channel));
+            Assert.All(report.Channels, channel => Assert.Null(channel.Code));
+        }
+
+        [Fact]
+        public void a_second_run_of_the_same_mention_does_nothing()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual();
+            world.Platform.Deliver(world.MentionId);
+            List<string> first = world.Done();
+            int calls = world.Platform.AllCalls.Count;
+
+            world.Platform.Deliver(world.MentionId);
+            Assert.Equal(first, world.Done());
+
+            // It reads its row, and that is all.
+            Assert.Equal(calls + 1, world.Platform.AllCalls.Count);
+        }
+
+        [Fact]
+        public void an_episode_closed_during_the_delivery_stays_closed_and_gets_its_outcome()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual();
+            world.BeforeCall = call =>
+            {
+                if (call.StartsWith(FakeDelivery.Send, StringComparison.Ordinal))
+                {
+                    FakeRow row = world.Platform.Row(world.MentionId);
+                    row.Values[TextColumns.EpisodeOpen] = false;
+                    row.Version = "closed meanwhile";
+                }
+            };
+
+            world.Platform.Deliver(world.MentionId);
+            Assert.Equal(false, world.Row[TextColumns.EpisodeOpen]);
+            Assert.Equal("delivered", world.StatusOf(DeliverySpecs.InApp));
+        }
+
+        // ---- who may be given what -------------------------------------------------------
+
+        [Fact]
+        public void nobody_hands_on_what_he_does_not_have()
+        {
+            // The share is given as SYSTEM. What the platform would ask of the person who
+            // mentions somebody, the step has to ask.
+            var refused = new Dictionary<string, Action<FakeDelivery>>
+            {
+                { "may not share", delivery => delivery.Sharers.Clear() },
+                { "cannot read the record", delivery => delivery.Readers.Remove(DeliveryWorld.Actor) },
+                { "is disabled", delivery => delivery.People[DeliveryWorld.Actor] = new DeliveryPerson(DeliveryWorld.ActorName, true) },
+                { "is gone", delivery => delivery.People.Remove(DeliveryWorld.Actor) },
+            };
+            foreach (KeyValuePair<string, Action<FakeDelivery>> case1 in refused)
+            {
+                DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Share, DeliverySpecs.InApp);
+                case1.Value(world.Delivery);
+                world.Platform.Deliver(world.MentionId);
+
+                Assert.True(world.StatusOf(DeliverySpecs.Share) == "denied", case1.Key + ": " + world.StatusOf(DeliverySpecs.Share));
+                Assert.Empty(world.RecipientShare);
+                Assert.Equal(new[] { "notify" }, world.Delivery.Deeds);
+            }
+        }
+
+        [Fact]
+        public void a_record_of_the_organization_is_never_shared_and_read_by_privilege()
+        {
+            // Such a table has no owner of a row, and nothing in it can be shared.
+            foreach (bool reads in new[] { false, true })
+            {
+                DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Share, DeliverySpecs.InApp);
+                DeliveryTable table = world.Delivery.Tables[TextWorld.Table];
+                table.Ownership = "OrganizationOwned";
+                world.Platform.AddUser(DeliveryWorld.Actor);
+                world.Platform.AddUser(DeliveryWorld.Recipient);
+                if (reads)
+                {
+                    world.Platform.User(DeliveryWorld.Recipient).Privileges.Add(table.ReadPrivilege);
+                }
+
+                world.Platform.Deliver(world.MentionId);
+                Assert.Equal(reads ? "existing" : "denied", world.StatusOf(DeliverySpecs.Share));
+                Assert.Equal(reads, world.Delivery.Notifications.Single().Body.Contains(DeliveryWorld.RecordName));
+                Assert.DoesNotContain(world.Platform.AllCalls, call => call.StartsWith(FakeDelivery.AskAccess, StringComparison.Ordinal));
+            }
+
+            // Without a name for the privilege nobody can tell, so nobody reads.
+            DeliveryWorld nameless = DeliveryWorld.Usual(DeliverySpecs.InApp);
+            nameless.Delivery.Tables[TextWorld.Table].Ownership = "OrganizationOwned";
+            nameless.Delivery.Tables[TextWorld.Table].ReadPrivilege = null;
+            nameless.Platform.Deliver(nameless.MentionId);
+            Assert.DoesNotContain(DeliveryWorld.RecordName, nameless.Delivery.Notifications.Single().Body);
+        }
+
+        // ---- the name of the record ------------------------------------------------------
+
+        [Fact]
+        public void who_cannot_read_the_record_never_learns_its_name()
+        {
+            var hidden = new Dictionary<string, Action<DeliveryWorld>>
+            {
+                { "no share, no role", world => world.Delivery.Sharers.Clear() },
+                { "a share without effect", world => world.Delivery.WithRole.Clear() },
+                {
+                    "nobody can tell", world => world.Platform.FailWhen = call =>
+                        call == FakeDelivery.AskAccess + " " + DeliveryWorld.Recipient.ToString("D")
+                },
+            };
+            foreach (KeyValuePair<string, Action<DeliveryWorld>> case1 in hidden)
+            {
+                DeliveryWorld world = DeliveryWorld.Usual();
+                case1.Value(world);
+                world.Platform.Deliver(world.MentionId);
+                Assert.Equal(2, world.Delivery.Deeds.Count(deed => deed == "notify" || deed == "createTeamsMessage"));
+                AssertSilent(world, DeliveryWorld.RecordName, case1.Key);
+            }
+        }
+
+        [Fact]
+        public void a_name_no_message_may_hold_is_not_even_read()
+        {
+            var closed = new Dictionary<string, Action<DeliveryTable>>
+            {
+                // The control sits on the primary name: the name is the text of the field.
+                { "the field itself", table => table.PrimaryNameColumn = TextWorld.Field },
+
+                // Reading the record is not reading a column that column security protects.
+                { "a protected column", table => table.SecuredColumns = new[] { "other", table.PrimaryNameColumn } },
+                { "nobody knows what is protected", table => table.SecuredColumns = null },
+            };
+            foreach (KeyValuePair<string, Action<DeliveryTable>> case1 in closed)
+            {
+                DeliveryWorld world = DeliveryWorld.Usual();
+                case1.Value(world.Delivery.Tables[TextWorld.Table]);
+                world.Platform.Deliver(world.MentionId);
+                AssertSilent(world, DeliveryWorld.RecordName, case1.Key);
+                Assert.Contains("Account: Account", world.Delivery.Notifications.Single().Body, StringComparison.Ordinal);
+                Assert.Contains(FakeDelivery.AskRecord + " " + TextWorld.Table + " without name", world.Platform.AllCalls);
+            }
+
+            // A protected column that is not the name changes nothing.
+            DeliveryWorld open = DeliveryWorld.Usual();
+            open.Delivery.Tables[TextWorld.Table].SecuredColumns = new[] { "other" };
+            open.Platform.Deliver(open.MentionId);
+            Assert.Contains(DeliveryWorld.RecordName, open.Delivery.Notifications.Single().Body, StringComparison.Ordinal);
+        }
+
+        // ---- texts -----------------------------------------------------------------------
+
+        [Fact]
+        public void a_name_stays_the_text_it_is()
+        {
+            const string Nasty = "<script>alert(\"1\")</script> & {{actor}} [x](https://evil.example.com)";
+            DeliveryWorld world = DeliveryWorld.Usual();
+            world.Delivery.People[DeliveryWorld.Actor] = new DeliveryPerson("A\r\n\r\nB <b>", false);
+            world.Delivery.AddRecord(TextWorld.Table, TextWorld.RecordId, Nasty);
+            world.Platform.Deliver(world.MentionId);
+
+            InAppMessage message = world.Delivery.Notifications.Single();
+            Assert.Equal("A B <b> mentioned you", message.Title);
+            Assert.Equal("Account: " + Nasty + ", field “Description”", message.Body);
+            Assert.Equal("?pagetype=entityrecord&etn=account&id=" + TextWorld.RecordId, message.Link);
+
+            Dictionary<string, string> handedOver = world.Delivery.Created.Single().Value.ToDictionary(column => column.Key, column => column.Value);
+            Assert.Equal(message.Body, handedOver["ayonto_body"]);
+            Assert.Equal(
+                "https://org.example.com/main.aspx?pagetype=entityrecord&etn=account&id=" + TextWorld.RecordId,
+                handedOver["ayonto_link"]);
+        }
+
+        [Fact]
+        public void a_question_about_languages_that_fails_costs_no_message()
+        {
+            foreach (string asked in new[] { FakeDelivery.AskLanguage, FakeDelivery.AskBaseLanguage })
+            {
+                DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.InApp);
+                world.Delivery.Tables[TextWorld.Table].TableLabels = new Dictionary<int, string> { { 1036, "Compte" } };
+                world.Delivery.Languages[DeliveryWorld.Recipient] = 1031;
+                world.Delivery.Language = 1036;
+                world.Platform.FailWhen = call => call == asked;
+                world.Platform.Deliver(world.MentionId);
+
+                InAppMessage message = world.Delivery.Notifications.Single();
+                bool language = asked == FakeDelivery.AskLanguage;
+                Assert.Equal("Erika Muster " + (language ? "mentioned you" : "hat Sie erwähnt"), message.Title);
+                Assert.StartsWith(language ? "Compte: " : "account: ", message.Body, StringComparison.Ordinal);
+                Assert.Equal("delivered", world.StatusOf(DeliverySpecs.InApp));
+            }
+        }
+
+        // ---- the trace -------------------------------------------------------------------
+
+        [Fact]
+        public void the_trace_names_channels_and_codes_and_nothing_of_the_content()
+        {
+            var line = new Regex(
+                "^ayonto_text step=delivery( (share|inApp|email|teams)=(ok|[A-Z_]+)(:[A-Za-z0-9`]+)?/[0-9]+)*( code=INTERNAL)? ms=[0-9]+$",
+                RegexOptions.CultureInvariant);
+            string[] secrets =
+            {
+                DeliveryWorld.RecordName, "Erika", "Dana", "Account", "Description", TextWorld.RecordId, "example.com",
+                DeliveryWorld.Actor.ToString("D"), DeliveryWorld.Recipient.ToString("D"),
+            };
+            int calls = 0;
+            DeliveryWorld counted = DeliveryWorld.Usual();
+            counted.Platform.FailWhen = call =>
+            {
+                calls++;
+                return false;
+            };
+            counted.Platform.Deliver(counted.MentionId);
+            var seen = new HashSet<string>(counted.Platform.Trace, StringComparer.Ordinal);
+            for (int at = 0; at < calls; at++)
+            {
+                DeliveryWorld world = DeliveryWorld.Usual();
+                int number = -1;
+                world.Platform.FailWhen = call => ++number == at;
+                world.Platform.Deliver(world.MentionId);
+                seen.UnionWith(world.Platform.Trace);
+            }
+
+            Assert.True(seen.Count >= 6, "only " + seen.Count + " different lines");
+            Assert.Contains("ayonto_text step=delivery share=ok/0 inApp=ok/0 teams=ok/0 ms=0", seen);
+            foreach (string text in seen)
+            {
+                // The step's own writes run through the write protection, which has its line too.
+                Assert.True(line.IsMatch(text) || text == "ayonto_text step=writeProtection ms=0", text);
+                Assert.All(secrets, secret => Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        [Fact]
+        public void an_unexpected_error_names_its_type_and_leaves_the_mention_to_the_clean_up()
+        {
+            // The row cannot be read: the step cannot say anything about any channel.
+            DeliveryWorld unread = DeliveryWorld.Usual();
+            unread.Platform.FailWhen = call => call.StartsWith("rows.query", StringComparison.Ordinal);
+            StepReport report = unread.Platform.Deliver(unread.MentionId);
+            Assert.Equal(TextErrors.Internal, report.Code);
+            Assert.Empty(report.Channels);
+            Assert.Equal("pending", unread.StatusOf(DeliverySpecs.InApp));
+
+            // The outcome cannot be written: what went out went out, and nobody says it did not.
+            DeliveryWorld unwritten = DeliveryWorld.Usual(DeliverySpecs.InApp);
+            unwritten.Platform.FailWhen = call => call.StartsWith("rows.update", StringComparison.Ordinal);
+            report = unwritten.Platform.Deliver(unwritten.MentionId);
+            Assert.Equal(TextErrors.Internal, report.Code);
+            Assert.Equal("inApp", report.Channels.Single().Channel);
+            Assert.Single(unwritten.Delivery.Notifications);
+            Assert.Equal("pending", unwritten.StatusOf(DeliverySpecs.InApp));
+        }
+
+        [Fact]
+        public void the_actor_is_looked_up_once()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual();
+            world.Platform.Deliver(world.MentionId);
+            Assert.Single(world.Platform.AllCalls, AskActor);
+        }
+
+        private static void AssertSilent(DeliveryWorld world, string secret, string where)
+        {
+            foreach (string text in world.Done().Concat(world.Platform.Trace))
+            {
+                Assert.True(text.IndexOf(secret, StringComparison.Ordinal) < 0, where + ": " + text);
+            }
+        }
+    }
+}
