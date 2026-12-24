@@ -82,6 +82,9 @@ export interface MarkdownEditorProps {
      * A new revision that changes nothing leaves the state alone, and they are
      * told of it (see `contentTakenUp`). They are asked before the editor's own
      * keys and handlers. The lock and the limit of the column stand above them.
+     *
+     * A state can be built only to be compared with the one that is shown, so
+     * building one must not do anything to what is outside of it.
      */
     readonly additions?: readonly Extension[] | undefined;
     /** True for a field that must not change. */

@@ -15,7 +15,7 @@ import { MarkdownEditor } from "../../src/components/MarkdownEditor";
 import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
 import { plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
-import { fieldReading } from "../../src/editor/fieldState";
+import { columnLimit, fieldReading } from "../../src/editor/fieldState";
 import { contentTakenUp } from "../../src/editor/takeOver";
 import { press } from "./support";
 
@@ -245,7 +245,7 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
     it("is asked for a key before the editor's own", () => {
         const pressed: string[] = [];
         const keys = keymap.of(
-            ["Enter", "Backspace", "ArrowDown", "Escape"].map((key) => ({
+            ["Enter", "Mod-Enter", "Backspace", "ArrowDown", "Escape"].map((key) => ({
                 key,
                 run: () => {
                     pressed.push(key);
@@ -256,10 +256,12 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
         render({ ...kind, content: content("eins\nzwei"), additions: [keys] });
 
         act(() => {
-            ["Enter", "Backspace", "ArrowDown", "Escape"].forEach((key) => press(editor(), key));
+            press(editor(), "Enter");
+            press(editor(), "Enter", { ctrlKey: true });
+            ["Backspace", "ArrowDown", "Escape"].forEach((key) => press(editor(), key));
         });
 
-        expect(pressed).toEqual(["Enter", "Backspace", "ArrowDown", "Escape"]);
+        expect(pressed).toEqual(["Enter", "Mod-Enter", "Backspace", "ArrowDown", "Escape"]);
         expect(text()).toBe("eins\nzwei");
     });
 
@@ -278,6 +280,19 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
         type("e");
         expect(text()).toBe("abcd++");
         expect(changes.map((change) => change.plainText)).toEqual(["abcd++"]);
+    });
+
+    it("does not say what the column takes, whatever precedence it asks for", () => {
+        const wider = Prec.highest(columnLimit.of(null));
+        render({ ...kind, content: content("abc"), columnLimit: 3, additions: [wider] });
+        type("d");
+        expect(text()).toBe("abc");
+
+        render({ columnLimit: 4 });
+        type("de");
+        expect(text()).toBe("abc");
+        type("d");
+        expect(text()).toBe("abcd");
     });
 
     it.each([
