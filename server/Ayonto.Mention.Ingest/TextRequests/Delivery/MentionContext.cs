@@ -111,7 +111,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return false;
             }
 
-            DeliveryAccess access = AccessOf(Id(_actorId));
+            RecordAccess access = AccessOf(Id(_actorId));
             return access.Read && access.Share;
         }
 
@@ -189,13 +189,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// In a table of the organization no row has an owner: there the privilege decides, as
         /// it does everywhere else (contract §6.5), and nobody can share.
         /// </summary>
-        private DeliveryAccess AccessOf(Guid userId)
+        private RecordAccess AccessOf(Guid userId)
         {
             if (!RecordShares.ArePossible(_table))
             {
-                return new DeliveryAccess(
+                return new RecordAccess(
                     !string.IsNullOrEmpty(_table.ReadPrivilege)
                         && _services.Rights.HasPrivilege(userId, _table.ReadPrivilege),
+                    false,
                     false);
             }
 

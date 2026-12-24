@@ -208,7 +208,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return Do(AskAddress, () => Address);
         }
 
-        public DeliveryAccess AccessOf(Guid userId, DeliveryTable table, Guid recordId)
+        public RecordAccess AccessOf(Guid userId, DeliveryTable table, Guid recordId)
         {
             return Do(AskAccess + " " + userId.ToString("D"), () =>
             {
@@ -216,7 +216,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 bool read = Readers.Contains(userId)
                     || (WithRole.Contains(userId)
                         && Shared(table.Table, recordId.ToString("D"), userId).Contains(ShareRights.Read));
-                return new DeliveryAccess(read, Sharers.Contains(userId));
+                return new RecordAccess(read, false, Sharers.Contains(userId));
             });
         }
 

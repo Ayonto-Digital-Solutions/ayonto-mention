@@ -64,20 +64,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public bool Disabled { get; }
     }
 
-    /// <summary>What a user may do with a record, over whatever way.</summary>
-    public sealed class DeliveryAccess
-    {
-        public DeliveryAccess(bool read, bool share)
-        {
-            Read = read;
-            Share = share;
-        }
-
-        public bool Read { get; }
-
-        public bool Share { get; }
-    }
-
     /// <summary>What a record shares with one user himself, not with a team he is in.</summary>
     public sealed class OwnShare
     {
@@ -184,7 +170,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         string WebApplication();
 
         /// <summary>What the user may do with the record. Fails if the record or the user does not exist.</summary>
-        DeliveryAccess AccessOf(Guid userId, DeliveryTable table, Guid recordId);
+        RecordAccess AccessOf(Guid userId, DeliveryTable table, Guid recordId);
 
         /// <summary>What the record shares with the user himself. Fails if the record does not exist.</summary>
         OwnShare ShareWith(Guid userId, DeliveryTable table, Guid recordId);

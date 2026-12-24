@@ -188,7 +188,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public void access_is_asked_for_with_one_record(AccessRights rights, bool read, bool share)
         {
             _service.Answers["RetrievePrincipalAccess"] = Response(new RetrievePrincipalAccessResponse(), "AccessRights", rights);
-            DeliveryAccess access = Platform.AccessOf(Person, Account, RecordId);
+            RecordAccess access = Platform.AccessOf(Person, Account, RecordId);
             Assert.Equal(read, access.Read);
             Assert.Equal(share, access.Share);
             var request = Assert.IsType<RetrievePrincipalAccessRequest>(Assert.Single(_service.Requests));

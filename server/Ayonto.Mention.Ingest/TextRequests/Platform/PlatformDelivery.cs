@@ -161,15 +161,16 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             return response.Detail.Endpoints.TryGetValue(EndpointType.WebApplication, out address) ? address : null;
         }
 
-        public DeliveryAccess AccessOf(Guid userId, DeliveryTable table, Guid recordId)
+        public RecordAccess AccessOf(Guid userId, DeliveryTable table, Guid recordId)
         {
             var response = (RetrievePrincipalAccessResponse)_system.Execute(new RetrievePrincipalAccessRequest
             {
                 Principal = User(userId),
                 Target = Record(table, recordId),
             });
-            return new DeliveryAccess(
+            return new RecordAccess(
                 (response.AccessRights & AccessRights.ReadAccess) == AccessRights.ReadAccess,
+                (response.AccessRights & AccessRights.WriteAccess) == AccessRights.WriteAccess,
                 (response.AccessRights & AccessRights.ShareAccess) == AccessRights.ShareAccess);
         }
 
