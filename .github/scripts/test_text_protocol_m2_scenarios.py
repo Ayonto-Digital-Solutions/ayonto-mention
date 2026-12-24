@@ -175,7 +175,6 @@ class Form:
             "gone": (FORMAT["gone"], lambda e: re.fullmatch(NAME, e["table"]) and (e["recordId"] is None or is_identifier(e["recordId"]))),
             "shares": (FORMAT["share"], lambda e: is_identifier(e["recordId"]) and is_identifier(e["userId"]) and e["rights"]
                        and e["rights"] == [right for right in FORMAT["rights"] if right in e["rights"]]),
-            "emails": (FORMAT["email"], lambda e: is_identifier(e["activityId"]) and is_number(e["statusCode"], 1)),
         }
         for field in optional:
             fields, sound = shapes[field]
@@ -217,8 +216,12 @@ class Form:
             self.say(f"{name}: {column} of {where} is {compact(value)[:80]}, which is no value of that column")
 
     def content(self, name: str, where: str, columns: dict) -> None:
-        """The hash of a text beside its Markdown, and beside a directory whose names have to stand in it."""
+        """The hash and the directory of a version beside its Markdown. Without Markdown there is no text to compare."""
         markdown = columns.get("ayonto_markdown")
+        if markdown and "ayonto_data" in columns:
+            for entry in columns["ayonto_data"]["directory"]:
+                if "@" + entry["name"] not in plain_text_of(markdown):
+                    self.say(f"{name}: the directory of {where} names {entry['name']}, who is not in its Markdown")
         if markdown and columns.get("ayonto_plainhash") and plain_hash(plain_text_of(markdown)) != columns["ayonto_plainhash"]:
             self.say(f"{name}: ayonto_plainhash of {where} is not the hash of its Markdown")
 
@@ -280,6 +283,11 @@ class Form:
             text = rule["nameFormat"].format(table=parts[1], recordId=parts[2], field=parts[3], recipientUserId=parts[4], episode=parts[5])
             if columns["ayonto_eventid"] != str(uuid.uuid5(uuid.UUID(rule["namespace"]), text)):
                 self.say(f"{name}: ayonto_eventid of {key} is not the one its key gives")
+        if parts[0] == "m" and "ayonto_data" in columns:
+            known, held = self.contract["mentionDelivery"]["data"], columns["ayonto_data"]
+            if list(held) != list(known) or any(not set(about) <= set(known[part].get(channel, []))
+                                                for part in known for channel, about in held[part].items()):
+                self.say(f"{name}: ayonto_data of {key} holds what no delivery writes")
         if parts[0] in ("d", "dn") and {"ayonto_size", "ayonto_data"} <= set(columns) and columns["ayonto_size"] != draft_size(columns):
             self.say(f"{name}: ayonto_size of {key} is {columns['ayonto_size']}, and its content has {draft_size(columns)}")
 
@@ -305,7 +313,6 @@ def asked_for(contract: dict) -> dict:
     new_kinds = [name for name, kind in kinds.items() if kind["availableFrom"] == "M2"]
     codes_before = {code for entry in first["client"]["reactions"]["classes"] for code in entry["codes"]}
     phase = next(phase for phase in second["cleanup"]["phases"] if phase["name"] == "mention")
-    confirmation = contract["mentionDelivery"]["emailConfirmation"]
     return {
         "everyScenarioThatChanged": [f"scenario {name}" for name in changed_since_m1()],
         "everySwitchCombination": [f"switches {one}, {other}" for one in ("on", "off") for other in ("on", "off")],
@@ -317,9 +324,7 @@ def asked_for(contract: dict) -> dict:
         "everyInvalidRecipient": ["recipient self"] + [f"recipient {word}" for word in FORMAT["personIs"]],
         "bothClosingRules": ["closed because removed", "closed because never listed", "open because registered lately"],
         "changeOfHour": ["hour that is full", "hour that is another"],
-        "everyConditionOfSettling": [f"settled {condition}" for condition in phase["when"]] + ["settled twice at once"],
-        "everyActivityStatus": [f"activity {status}" for status in confirmation["activityStatus"]["sent"] + confirmation["activityStatus"]["failed"]]
-        + ["activity gone", "activity that waits"],
+        "everyConditionOfRequestingAgain": [f"requested again {condition}" for condition in phase["when"]] + ["requested once for both"],
         "extendedShare": ["share kept", "share revoked", "share gone", "shares running"],
         "everyAfterFailedAddedInM2": [f"afterFailed {entry['request']}" for entry in new("client/reactions/afterFailed")],
         "everyClassAddedInM2": [f"class {entry['name']}" for entry in new("client/reactions/classes") if not set(entry["codes"]) & codes_before]
@@ -371,7 +376,7 @@ def shown_by(contract: dict, scenario: dict) -> set:
         shows |= ({"share revoked"} if revoked else set()) | ({"share gone"} if result["revoked"] > revoked else set())
         shows |= {"shares running"} if result["state"] == "running" else set()
     if kind == "cleanup.run":
-        shows |= shown_by_settling(contract, status, scenario, rows, after)
+        shows |= shown_by_requesting_again(contract, status, scenario, rows, after)
     return shows
 
 
@@ -422,27 +427,23 @@ def shown_by_closing(rows: dict, after: dict) -> set:
     return shows
 
 
-def shown_by_settling(contract: dict, status: dict, scenario: dict, rows: dict, after: dict) -> set:
-    shows = set()
-    codes = {email["activityId"]: email["statusCode"] for email in scenario["before"].get("emails", [])}
-    known = contract["mentionDelivery"]["emailConfirmation"]["activityStatus"]
+def shown_by_requesting_again(contract: dict, status: dict, scenario: dict, rows: dict, after: dict) -> set:
+    shows, again = set(), scenario.get("outside", {}).get("deliveriesRequested", [])
     for key, row in rows.items():
         if row["kind"] == "maintenance" and row["columns"]["ayonto_data"]["runOpen"] and "mention" not in row["columns"]["ayonto_data"]["cursors"]:
             shows.add("run without the phase mention")
         if row["kind"] != "mention":
             continue
         if row["genuine"] is False:
-            shows |= {"settled planted"} if key in after else set()
+            shows |= {"requested again planted"} if key in after else set()
             continue
         held = row["columns"]
         sends = held["ayonto_emailstatus"] == status["ayonto_channelstatus"]["sending"]
-        hangs = key in after and "TIMED_OUT" in compact(after[key])
-        shows |= {"settled pendingTooLong"} if hangs else set()
-        if sends:
-            code = codes.get(held["ayonto_data"]["delivery"]["email"]["activityId"])
-            shows.add("settled emailSending" if key in after else "activity that waits")
-            shows.add("activity gone" if code is None else f"activity {code}" if code in known["sent"] + known["failed"] else "activity that waits")
-            shows |= {"settled twice at once"} if hangs else set()
+        hangs = any(held[column] == status["ayonto_sharestatus" if channel == "share" else "ayonto_channelstatus"]["pending"]
+                    for channel, column in contract["mentionDelivery"]["statusColumns"].items())
+        if key in again:
+            shows |= {"requested again emailSending"} if sends else {"requested again pendingTooLong"}
+            shows |= {"requested once for both"} if sends and hangs else set()
     return shows
 
 
@@ -528,7 +529,7 @@ class TheModelIsTheContract(unittest.TestCase):
             "after does not name": lambda s: s["after"].pop(0),
             "after gives": lambda s: s["after"][0]["columns"].update(ayonto_version=7),
             "after names": lambda s: s["after"].append({"kind": "mention", "key": "m|x", "genuine": True, "columns": {}}),
-            "outside is": lambda s: s.update(outside={"emailsDeleted": ["x"]}),
+            "outside is": lambda s: s.update(outside={"deliveriesRequested": ["x"]}),
         }
         for words, change in spoil.items():
             with self.subTest(words):
@@ -627,8 +628,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("an entry of gone has", "shares-revoke", lambda s: s["before"]["gone"][0].pop("table")),
             ("an entry of shares has", "shares-revoke", lambda s: s["before"]["shares"][0].update(rights=["write", "read"])),
             ("an entry of shares has", "shares-revoke", lambda s: s["before"]["shares"][0].update(rights=[])),
-            ("an entry of emails has", "cleanup-run-confirms-emails", lambda s: s["before"]["emails"][0].update(statusCode="sent")),
-            ("outside names what was done", "shares-revoke", lambda s: s["outside"].update(emailsDeleted=[])),
+            ("outside names what was done", "shares-revoke", lambda s: s["outside"].update(deliveriesRequested=[])),
         ])
 
     def test_a_value_its_column_does_not_take(self):
@@ -665,8 +665,12 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("is no column of a mention row", "mention-register", lambda s: s["after"][1]["columns"].update(ayonto_savedon="2026-12-22T19:30:00Z")),
             ("lacks ['ayonto_version']", "field-read-plain", lambda s: row(s, "fieldstate")["columns"].pop("ayonto_version")),
             ("is not the hash of its Markdown", "draft-commit-formatted-over-plain", lambda s: row(s, "draft")["columns"].update(ayonto_markdown="**Hallo**")),
+            ("who is not in its Markdown", "draft-commit-formatted-over-plain", lambda s: row(s, "draft")["columns"].update(ayonto_markdown="**Hallo**")),
             ("ayonto_recipientuserid of m|", "mention-register-again", lambda s: row(s, "mention")["columns"].update(ayonto_recipientuserid=s["caller"]["userId"])),
             ("is not the one its key gives", "mention-register", lambda s: s["after"][1]["columns"].update(ayonto_eventid=s["caller"]["userId"])),
+            ("holds what no delivery writes", "draft-commit-closes-who-was-removed",
+             lambda s: [r["columns"]["ayonto_data"]["delivery"].update(email={"activityId": "1"}) for r in s["before"]["rows"] if r["kind"] == "mention"]),
+            ("holds what no delivery writes", "mention-register-again", lambda s: row(s, "mention")["columns"]["ayonto_data"].pop("texts")),
             ("ayonto_size of", "draft-save-plain", lambda s: s["after"][1]["columns"].update(ayonto_size=1)),
             ("two rows before have the same key", "field-read-plain", lambda s: s["before"]["rows"].append(copy.deepcopy(row(s, "fieldstate")))),
         ])
@@ -682,10 +686,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("after does not name", "mention-register-initiator-limit", lambda s: s.pop("after")),
             ("after does not say that ['ayonto_inappstatus']", "draft-commit-closes-with-mentions-off",
              lambda s: s["after"][-1]["columns"].pop("ayonto_inappstatus")),
-            ("which stays as it was", "cleanup-run-confirms-emails", lambda s: s["after"].append(
+            ("which stays as it was", "cleanup-run-requests-the-confirmation-of-emails", lambda s: s["after"].append(
                 {**copy.deepcopy(s["before"]["rows"][-1]), "columns": {"ayonto_episodeopen": True}})),
-            ("outside is", "cleanup-run-confirms-emails", lambda s: s["outside"]["emailsDeleted"].pop()),
-            ("the model cannot work it out", "cleanup-run-confirms-emails", lambda s: s["before"]["rows"][0]["columns"].update(ayonto_data={})),
+            ("outside is", "cleanup-run-requests-the-confirmation-of-emails", lambda s: s["outside"]["deliveriesRequested"].pop()),
+            ("outside is", "cleanup-run-requests-the-confirmation-of-emails", lambda s: s["outside"]["deliveriesRequested"].reverse()),
         ])
 
     def test_what_has_to_be_there(self):
@@ -694,13 +698,13 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (without + "everySwitchCombination asks for a scenario of: switches off, off", None, self.drop("settings-read-plain-field")),
             (without + "everyResultCaseAddedInM2 asks for a scenario of: rank unformattedForWriter", None, self.drop("field-read-plain-changed-outside-writer")),
             (without + "everyRejectionAddedInM2 asks for a scenario of: rejection shares.revoke ADMIN_REQUIRED", None, self.drop("shares-revoke-admin-required")),
-            (without + "everyRegisterOutcome asks for a scenario of: registered duplicate", None, self.drop("mention-register-duplicate")),
+            (without + "everyRegisterOutcome asks for a scenario of: registered duplicate", None, self.drop("mention-register-duplicate", "mention-register-duplicate-beside-planted")),
             (without + "everyInvalidRecipient asks for a scenario of: recipient supportUser", None, self.drop("mention-register-recipient-support")),
             (without + "bothClosingRules asks for a scenario of: closed because never listed", None,
-             self.drop("draft-commit-closes-who-was-never-saved", "draft-commit-first-version-closes")),
+             self.drop("draft-commit-closes-who-was-never-saved", "draft-commit-first-version-closes", "draft-commit-closes-200-at-most", "draft-bind-closes")),
             (without + "changeOfHour asks for a scenario of: hour that is another", None, self.drop("mention-register-next-hour")),
-            (without + "everyConditionOfSettling asks for a scenario of: settled planted", None, self.drop("cleanup-run-settles-what-hangs")),
-            (without + "everyActivityStatus asks for a scenario of: activity gone", None, self.drop("cleanup-run-confirms-emails")),
+            (without + "everyConditionOfRequestingAgain asks for a scenario of: requested again planted", None, self.drop("cleanup-run-requests-what-hangs")),
+            (without + "everyConditionOfRequestingAgain asks for a scenario of: requested once for both", None, self.drop("cleanup-run-requests-both-at-once")),
             (without + "extendedShare asks for a scenario of: share kept", None, self.drop("shares-revoke")),
             (without + "everyAfterFailedAddedInM2 asks for a scenario of: afterFailed mention.register", None, self.drop("mention-register-unanswered")),
             (without + "everyClassAddedInM2 asks for a scenario of: override mention.register", None, self.drop("mention-register-limit-requests")),

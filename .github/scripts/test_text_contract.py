@@ -211,7 +211,7 @@ WHEN_WORDS = {
 }
 DELIVERY_WORDS = {"stored": "gespeichert", "computed": "beim Abruf"}
 MODE_WORDS = {"synchronous": "synchron", "asynchronous": "asynchron"}
-ACTION_WORDS = {"delete": "löschen", "empty": "leeren", "settle": "abschließen"}
+ACTION_WORDS = {"delete": "löschen", "empty": "leeren", "requestAgain": "erneut anfordern"}
 STAGES = {10: "PreValidation (10)", 20: "PreOperation (20)", 40: "PostOperation (40)"}
 
 #: The messages a step may be registered on. RetrieveMultiple is missing on
@@ -293,7 +293,10 @@ LIMITS_IN_PROSE = (
     ("keyMaxLength", "says sizes", "einzeiliger Text mit {} Zeichen", "the length of the key column"),
     ("openMentionsSeen", "says closing", "höchstens {} offene Episoden", "how many open mentions an adoption looks at"),
     ("unlistedMentionHours", "says closing", "vor mehr als {} h", "how long a mention stays open that no version names"),
-    ("pendingDeliveryHours", "says settling", "vor mehr als {} h", "from when a delivery counts as stuck"),
+    ("pendingDeliveryHours", "says requesting again", "vor mehr als {} h", "from when a delivery counts as stuck"),
+    ("pendingDeliveryHours", "says delivery run", "vor mehr als {} h", "from when nothing is delivered any more"),
+    ("pendingDeliveryHours", "says confirming", "vor mehr als {} h", "from when an activity that is not there or a draft counts"),
+    ("emailConfirmationHours", "says confirming", "vor mehr als {} h", "how long an e-mail waits for its confirmation"),
     ("sharesPerCall", "on create shares.revoke", "höchstens {} Freigaben", "how many shares one call takes back"),
     ("inAppTitleMaxLength", "says cutting", "Titel auf {} Zeichen", "the longest title of an in-app notification"),
     ("inAppBodyMaxLength", "says cutting", "Text auf {} Zeichen", "the longest text of an in-app notification"),
@@ -461,6 +464,10 @@ CLIENT_MENTIONS = {
     "directory": "everyoneWhoseNameStandsInText",
     "nameWrittenAs": "plainTextForm",
     "sameNameOtherPerson": "refused",
+    # In a level 1 heading nobody could tell two such names apart.
+    "sameNameIf": "sameHeadingCapitals",
+    # The same text the names are read from: whoever is picked where the list opens is read there afterwards.
+    "opensJudgedBy": "plainText",
     "opensAfter": ["textStart", "whiteSpace", "openingBracket"],
     # The last one is how the plain text writes the ">" before it.
     "openingBrackets": ["(", "[", "{", ">", "\u203a"],
@@ -495,14 +502,34 @@ DELIVERY_ORDER = ["share", "inApp", "email", "teams"]
 #: How the step runs. It never fails: a job that fails may be run again by the platform, and then a message goes out twice.
 DELIVERY_RUN = {
     "worksOn": "pending",
-    "writes": "oneUpdateAtTheEnd",
-    "rowVersion": "notChecked",
+    "confirms": "sending",
+    # The first run is still at work or was cut off, and it may have sent a message already.
+    "sendingBesidePending": "confirmsOnly",
+    # Only a run that confirmed the e-mail of one that was cut off leaves this behind. It may have sent a message as well.
+    "finishedEmailBesidePending": "deliversNothing",
+    "tooLate": "pendingDeliveryHours",
+    # A share or an e-mail nobody has written down is one nobody ever finds. So it is written down before it exists.
+    "writes": ["grantedBeforeSharing", "sendingBeforeCreating", "everythingAtTheEnd"],
+    # Only a run that delivers knows what it has sent. Any other gives way to whoever was faster.
+    "rowVersion": "checkedUnlessDelivering",
+    # Only for a run that has deleted the activity itself. Nobody else could find out what became of the e-mail.
+    "afterConflict": "confirmsOnceMore",
     "ends": "alwaysSuccessfully",
-    "attempts": "atMostOnce",
+    "attempts": "atMostOncePerRun",
+    # Only what the platform refuses has been rolled back.
+    "unanswered": "mayHaveHappened",
     "channelFails": "othersGoOn",
     "skippedShare": "none",
+    # A share that was there before is never taken back. So nothing is added to one, whatever it allows.
+    "sharesIf": ["cannotRead", "actorMayShare", "noOwnShare"],
+    "failedShare": "onlyIfNothingIsShared",
+    # What somebody else has shared is not the step's to take, as with `shares.revoke`.
+    "takesBack": "readAccessAlone",
+    "commonCheckFails": "everythingPending",
 }
-DELIVERY_REQUESTED_BY = {"request": "mention.register", "column": "ayonto_deliveryrequestedon", "writes": ["create", "update"]}
+#: Whose language a message has. A table may have a name in the language of the environment alone.
+DELIVERY_LANGUAGE = {"of": "recipient", "otherwise": "en", "names": ["textLanguage", "baseLanguage", "logicalName"]}
+DELIVERY_REQUESTED_BY = {"request": "mention.register", "column": "ayonto_deliveryrequestedon", "writes": ["create", "update"], "again": "cleanup.run"}
 #: What a mention starts with. A share that is not allowed is refused right away, with the rights of the author.
 AT_REGISTRATION = {
     "channelOn": "pending",
@@ -512,7 +539,8 @@ AT_REGISTRATION = {
     "shareNotAllowed": "denied",
 }
 #: What a delivery keeps of each channel besides when it was worked on and the code.
-DELIVERY_IDS = {"inApp": "notificationId", "email": "activityId"}
+#: The id of an e-mail is the one of the row, so there is none to keep.
+DELIVERY_IDS = {"inApp": "notificationId"}
 #: A placeholder that gave text of the field would send content to somebody who may not read the record.
 PLACEHOLDERS = ["actor", "record", "table", "field"]
 LANGUAGES = ["de", "en"]
@@ -526,14 +554,18 @@ DELIVERY_LINKS = {
 #: 3 sent, 5 canceled, 8 failed. Pending (6) and sending (7) mean waiting, and so does a value nobody has listed.
 EMAIL_CONFIRMATION = {
     "status": "sending",
-    "by": "cleanup.run",
+    "by": "delivery",
+    "activityId": "ayonto_textid",
     "activityStatus": {"sent": [2, 3], "failed": [1, 5, 8]},
     "otherwise": "leave",
+    # Until then a run may still be at work, or a call without an answer may still work.
+    "missingOrDraftAfter": "pendingDeliveryHours",
     "activityAfterwards": "deleted",
+    "endsAfter": "emailConfirmationHours",
 }
 #: The one place the core solution and the optional Teams solution meet.
 TEAMS_TABLE = "ayonto_teamsmessage"
-TEAMS_CONTENT = ["eventId", "recipientUserId", "title", "body", "link", "linkText"]
+TEAMS_CONTENT = ["eventId", "mentionId", "recipientUserId", "title", "body", "link", "linkText"]
 #: What the core says about carrying a change from outside into the Markdown (`applyOutsideChange`).
 CORE_OUTCOMES = ["unchanged", "carried", "partly", "replaced"]
 #: When a control starts a sequence of clean-up calls.
@@ -672,15 +704,14 @@ SCENARIO_FORMAT = {
         "file": ["contract", "schemaVersion", "description", "replaces", "leftOut", "scenarios"],
         "replaces": ["id", "reason"],
         "callerOptional": ["hostShare"],
-        "beforeOptional": ["people", "gone", "shares", "emails"],
+        "beforeOptional": ["people", "gone", "shares"],
         "person": ["userId", "is"],
         "personIs": ["gone", "disabled", "notReadable", "applicationUser", "supportUser", "nonInteractive"],
         "gone": ["table", "recordId"],
         "share": ["table", "recordId", "userId", "rights"],
         "rights": ["read", "write", "append", "appendTo", "delete", "assign", "share"],
-        "email": ["activityId", "statusCode"],
         "scenarioOptional": ["outside"],
-        "outside": ["sharesRevoked", "emailsDeleted"],
+        "outside": ["sharesRevoked", "deliveriesRequested"],
         "after": "everyChangedColumn",
         "covers": [
             "everyScenarioThatChanged",
@@ -691,8 +722,7 @@ SCENARIO_FORMAT = {
             "everyInvalidRecipient",
             "bothClosingRules",
             "changeOfHour",
-            "everyConditionOfSettling",
-            "everyActivityStatus",
+            "everyConditionOfRequestingAgain",
             "extendedShare",
             "everyAfterFailedAddedInM2",
             "everyClassAddedInM2",
@@ -1330,10 +1360,10 @@ def internal_problems(contract: dict) -> list[str]:
             say(f"clean-up phase {phase['name']}: planted rows go where service rows live, and only there")
         if phase["action"] == "delete" and "expired" not in when:
             say(f"clean-up phase {phase['name']}: it deletes, so it deletes what is dead")
-        if phase["action"] == "settle" and not {"pendingTooLong", "emailSending"} <= set(when):
-            say(f"clean-up phase {phase['name']}: it settles what is pending too long and every e-mail nobody has confirmed")
-        if (phase["action"] == "settle") != ("m" in phase["keyPrefixes"]):
-            say(f"clean-up phase {phase['name']}: mentions are settled and never swept, and nothing else is settled")
+        if phase["action"] == "requestAgain" and not {"pendingTooLong", "emailSending"} <= set(when):
+            say(f"clean-up phase {phase['name']}: it requests again what is pending too long and every e-mail nobody has confirmed")
+        if (phase["action"] == "requestAgain") != ("m" in phase["keyPrefixes"]):
+            say(f"clean-up phase {phase['name']}: mentions are delivered again and never swept, and nothing else is delivered")
         if phase["action"] == "empty" and not {"columnNotSupported", "staleTooLong"} <= set(when):
             say(
                 f"clean-up phase {phase['name']}: a version is emptied at once when its column is no longer "
@@ -1983,8 +2013,8 @@ def delivery_problems(contract: dict) -> list[str]:
     # The texts nobody has set.
     if delivery.get("placeholders") != PLACEHOLDERS:
         say(f"delivery: the placeholders are {PLACEHOLDERS}, and none gives text of the field")
-    if delivery.get("language") != {"of": "recipient", "otherwise": "en"}:
-        say("delivery: a default text is in the language of the recipient, otherwise in English")
+    if delivery.get("language") != DELIVERY_LANGUAGE:
+        say(f"delivery: a message is written in the language {DELIVERY_LANGUAGE}")
     defaults = delivery.get("defaultTexts") or []
     if [text.get("path") for text in defaults] != [f"mentions.{text}" for text in texts]:
         say("delivery: every text that can be set has a default, in the same order")
@@ -2017,6 +2047,8 @@ def delivery_problems(contract: dict) -> list[str]:
         say(f"delivery: an e-mail is confirmed like this: {EMAIL_CONFIRMATION}")
     if EMAIL_CONFIRMATION["status"] not in statuses["ayonto_channelstatus"]:
         say(f"delivery: {EMAIL_CONFIRMATION['status']} is no status of a channel")
+    if not 0 < limits.get("pendingDeliveryHours", {}).get("value", 0) < limits.get("emailConfirmationHours", {}).get("value", 0):
+        say("delivery: an e-mail has longer to be confirmed than a message has to go out")
 
     # The codes, and what a column without a sender means.
     codes = delivery.get("codes") or []
@@ -2667,7 +2699,7 @@ class TheContractIsConsistent(unittest.TestCase):
         mention = next(kind for kind in contract["rowKinds"] if kind["name"] == "mention")
         self.assertEqual("retentionDays", mention["expiry"])
         swept = [
-            prefix for phase in contract["cleanup"]["phases"] if phase["action"] != "settle" for prefix in phase["keyPrefixes"]
+            prefix for phase in contract["cleanup"]["phases"] if phase["action"] != "requestAgain" for prefix in phase["keyPrefixes"]
         ]
         self.assertNotIn("m", swept)
 
@@ -3299,6 +3331,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "openMentionsSeen",
                 "unlistedMentionHours",
                 "pendingDeliveryHours",
+                "pendingDeliveryHours",
+                "pendingDeliveryHours",
+                "emailConfirmationHours",
                 "sharesPerCall",
                 "inAppTitleMaxLength",
                 "inAppBodyMaxLength",
@@ -4511,10 +4546,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "delivery: the mention does not keep the text mentions.email.subject it sent": lambda: delivery()["data"]["texts"][
                 "email"
             ].remove("subject"),
-            # Without the id of the activity the clean-up could neither confirm nor delete it.
             "delivery: of every channel the mention keeps when it was worked on": lambda: delivery()["data"]["delivery"][
-                "email"
-            ].remove("activityId"),
+                "inApp"
+            ].remove("notificationId"),
         })
 
     def test_every_slip_in_the_texts_and_links_of_a_message(self) -> None:
@@ -4527,7 +4561,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.slips({
             # Whoever is mentioned may not be allowed to read the record.
             "and none gives text of the field": lambda: delivery()["placeholders"].append("excerpt"),
-            "delivery: a default text is in the language of the recipient": lambda: delivery()["language"].update(of="author"),
+            "delivery: a message is written in the language": lambda: delivery()["language"].update(of="author"),
             "delivery: every text that can be set has a default, in the same order": lambda: delivery()["defaultTexts"].reverse(),
             "delivery: the default of mentions.inApp.title is written in": lambda: text("mentions.inApp.title").update(fr="…"),
             "delivery: the default of mentions.inApp.title in en is no value the setting could have": lambda: text(
@@ -4565,6 +4599,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
         self.slips({
             "delivery: an e-mail is confirmed like this": lambda: delivery()["emailConfirmation"]["activityStatus"]["sent"].append(6),
+            "delivery: an e-mail has longer to be confirmed than a message has to go out": lambda: self.limit_entry(
+                "emailConfirmationHours"
+            ).update(value=self.limit_entry("pendingDeliveryHours")["value"]),
             "delivery: sending is no status of a channel": lambda: next(
                 option for option in self.broken["choices"]["ayonto_channelstatus"] if option["name"] == "sending"
             ).update(name="handedover"),
@@ -4612,13 +4649,13 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 case("plain")["fields"].remove("draftSequence"),
             ),
             "field states: plain is there for the directory": lambda: case("plain")["fields"].remove("directory"),
-            "it settles what is pending too long and every e-mail nobody has confirmed": lambda: self.phase("mention")[
+            "it requests again what is pending too long and every e-mail nobody has confirmed": lambda: self.phase("mention")[
                 "when"
             ].remove("emailSending"),
             # The history of mentions stays.
-            "mentions are settled and never swept": lambda: self.phase("mention").update(action="delete"),
-            "and nothing else is settled": lambda: self.phase("draft").update(
-                action="settle", when=["pendingTooLong", "emailSending"]
+            "mentions are delivered again and never swept": lambda: self.phase("mention").update(action="delete"),
+            "and nothing else is delivered": lambda: self.phase("draft").update(
+                action="requestAgain", when=["pendingTooLong", "emailSending"]
             ),
             "search draftsOfField: a dead row is no hit": lambda: search("draftsOfField")["filters"].remove("notExpired"),
             "search lastEpisodeOfRecipient: a dead row is no hit, and a mention is never dead": lambda: search(
@@ -4686,9 +4723,9 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("steps", "| asynchron | M2 |", "| synchron | M2 |"),
             ("client mentions", "| `onLoad` | `nothing` |", "| `onLoad` | `everyone` |"),
             ("client withoutformatting", "| `settingsWithoutMarkdown.mentions` | `false` |", "| `settingsWithoutMarkdown.mentions` | `true` |"),
-            ("delivery", "| `run.attempts` | `atMostOnce` |", "| `run.attempts` | `untilItWorks` |"),
+            ("delivery", "| `run.attempts` | `atMostOncePerRun` |", "| `run.attempts` | `untilItWorks` |"),
             ("delivery", "| `emailConfirmation.activityStatus.sent` | `2`, `3` |", "| `emailConfirmation.activityStatus.sent` | `3` |"),
-            ("delivery data", "| `delivery.email` | `on`, `code`, `activityId` |", "| `delivery.email` | `on`, `code` |"),
+            ("delivery data", "| `delivery.inApp` | `on`, `code`, `notificationId` |", "| `delivery.inApp` | `on`, `code` |"),
             ("delivery texts", "| `language.otherwise` | `en` |", "| `language.otherwise` | `de` |"),
             ("delivery defaults", "| `Open record` |", "| `Open` |"),
             ("delivery codes", "| `NOT_SENT` | `failed` |", "| `NOT_SENT` | `skipped` |"),

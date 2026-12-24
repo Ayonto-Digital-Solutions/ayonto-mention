@@ -30,8 +30,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 .BeginObject()
                 .Member("enabled", enabled)
                 .Member("version", row == null ? 0 : row.Values.Number(TextColumns.Version) ?? 0)
+                .Name("markdown").BeginObject()
+                    .Member("enabled", settings.Flag(ColumnSettings.MarkdownEnabledPath))
+                    .EndObject()
                 .Name("mentions").BeginObject()
-                    .Member("enabled", settings.Flag("mentions.enabled"))
+                    .Member("enabled", settings.Flag(ColumnSettings.MentionsEnabledPath))
                     .Member("graceSeconds", settings.Number("mentions.graceSeconds"))
                     .Member("maxRecipientsPerField", settings.Number("mentions.maxRecipientsPerField"))
                     .EndObject()
@@ -98,7 +101,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             ColumnSettings settings;
-            if (!ColumnSettings.TryRead(json, out settings))
+            if (!ColumnSettings.TryRead(json, out settings) || settings.EmailLacksSender)
             {
                 return RequestOutcome.Rejected(TextErrors.SettingsInvalid);
             }

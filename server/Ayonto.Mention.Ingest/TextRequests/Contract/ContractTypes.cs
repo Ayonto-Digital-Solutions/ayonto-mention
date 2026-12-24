@@ -171,7 +171,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// `NOT_AVAILABLE`. It is the one switch between the stages. The settings, the
         /// steps and the phases of the clean-up this version knows follow from it.
         /// </summary>
-        public const string InstalledStage = "M1";
+        public const string InstalledStage = "M2";
 
         public const string Computed = "computed";
 
@@ -415,8 +415,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public const string EmailSending = "emailSending";
 
-        /// <summary>The action of the phase that finishes deliveries and never deletes a mention.</summary>
-        public const string Settle = "settle";
+        /// <summary>
+        /// The action of the phase for mentions: it writes the column that requests the delivery
+        /// once more, with the value it has, and leaves the rest to the step (contract §8.1).
+        /// </summary>
+        public const string RequestAgain = "requestAgain";
 
         public CleanupPhaseSpec(
             string name,

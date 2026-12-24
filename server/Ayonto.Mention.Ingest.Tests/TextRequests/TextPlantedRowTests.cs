@@ -198,6 +198,61 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void a_planted_usage_row_neither_stops_mentions_nor_gives_room_for_more()
+        {
+            // Planted by somebody else with the hour used up.
+            var world = new TextWorld();
+            world.EnableMentions();
+            string key = TextKeys.Usage(TextWorld.Id(TextWorld.Caller), world.Now);
+            FakeRow blocking = Plant(world, TextWorld.Other, RowKinds.Usage, key, new RowValues()
+                .Set(TextColumns.Size, 5)
+                .Set(TextColumns.Data, "{\"mentions\":{\"hour\":19,\"count\":30}}"));
+            world.Send(TextWorld.Caller, world.Register(TextWorld.Other)).AssertDone();
+            FakeRow now = AssertReplaced(world, blocking, TextWorld.Other);
+            AssertDeletedThenCreated(world, "usage", key);
+            Assert.Equal("{\"mentions\":{\"hour\":19,\"count\":1}}", now.Values.Text(TextColumns.Data));
+            Assert.Equal(0, now.Values.Number(TextColumns.Size));
+        }
+
+        [Fact]
+        public void a_planted_mention_is_no_mention_and_is_replaced_when_the_person_is_registered()
+        {
+            // An open episode under the key of the first one, to keep the person from being notified,
+            // and one with a high number, to move the count.
+            var world = new TextWorld();
+            world.EnableMentions();
+            Func<int, FakeRow> plant = episode => Plant(
+                world,
+                TextWorld.Caller,
+                RowKinds.Mention,
+                TextKeys.Mention(TextWorld.Table, TextWorld.RecordId, TextWorld.Field, TextWorld.Id(TextWorld.Other), episode),
+                new RowValues()
+                    .Set(TextColumns.RecordTable, TextWorld.Table)
+                    .Set(TextColumns.RecordId, TextWorld.RecordId)
+                    .Set(TextColumns.SourceField, TextWorld.Field)
+                    .Set(TextColumns.RecipientUserId, TextWorld.Id(TextWorld.Other))
+                    .Set(TextColumns.EventId, "12121212-1212-4212-8212-121212121212")
+                    .Set(TextColumns.Episode, episode)
+                    .Set(TextColumns.EpisodeOpen, true)
+                    .Set(TextColumns.DeliveryRequestedOn, world.Now)
+                    .Set(TextColumns.ShareStatus, ShareStatuses.Granted));
+            FakeRow planted = plant(1);
+            FakeRow high = plant(7);
+
+            TextAnswer answer = world.Send(TextWorld.Caller, world.Register(TextWorld.Other));
+            answer.AssertDone();
+            Assert.Equal("created", answer.Result["outcome"].AsString());
+            Assert.Equal(1, answer.Result["episode"].AsInt());
+            FakeRow now = AssertReplaced(world, planted, TextWorld.Caller);
+            AssertDeletedThenCreated(world, "mention", planted.Key);
+            Assert.Equal(answer.Result["eventId"].AsString(), now.Values.Text(TextColumns.EventId));
+            Assert.Equal(ShareStatuses.None, now.Values.Number(TextColumns.ShareStatus));
+
+            // The other one lies where no request writes. It counts for nothing.
+            Assert.NotNull(world.Platform.Row(high.Id));
+        }
+
+        [Fact]
         public void a_planted_field_state_is_no_version_and_is_replaced_by_the_next_adoption()
         {
             var world = new TextWorld();

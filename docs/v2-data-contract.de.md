@@ -94,7 +94,7 @@ Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Con
 | `ayonto_emailstatus` | Auswahl (`ayonto_channelstatus`) | – | nein | Zustellstatus der E-Mail. |
 | `ayonto_teamsstatus` | Auswahl (`ayonto_channelstatus`) | – | nein | Zustellstatus der Teams-Nachricht. |
 | `ayonto_sharestatus` | Auswahl (`ayonto_sharestatus`) | – | nein | Ob die Erwähnung Lesezugriff auf den Host-Datensatz vergeben hat. |
-| `ayonto_deliveryrequestedon` | Datum und Uhrzeit | – | nein | Plug-in-Zeit, zu der die Zustellung einer Erwähnung angefordert wurde. Wer sie setzt, löst den Schritt `delivery` aus (§10.2). |
+| `ayonto_deliveryrequestedon` | Datum und Uhrzeit | – | nein | Plug-in-Zeit, zu der die Zustellung einer Erwähnung angefordert wurde. Wer sie schreibt, löst den Schritt `delivery` aus (§10.2). |
 
 Pflicht auf Tabellenebene sind nur die Spalten, die jede Zeile hat. Was eine Zeilenart darüber hinaus braucht, steht in §5 und §6. Das Plug-in setzt es durch.
 
@@ -171,7 +171,7 @@ Gilt für `ayonto_inappstatus`, `ayonto_emailstatus` und `ayonto_teamsstatus`.
 | 141440003 | `delivered` | Die Benachrichtigung wurde übergeben. |
 | 141440004 | `failed` | Die Zustellung ist endgültig gescheitert. |
 | 141440005 | `skipped` | Absichtlich nicht zugestellt, z. B. weil die Erwähnung vorher zurückgenommen oder Erwähnungen abgeschaltet wurden. |
-| 141440006 | `sending` | An die Plattform übergeben, der Versand ist noch nicht bestätigt. Nur der Kanal E-Mail verwendet den Wert. |
+| 141440006 | `sending` | Wird der Plattform übergeben oder ist es schon, der Versand ist noch nicht bestätigt. Nur der Kanal E-Mail verwendet den Wert. |
 
 ### 4.5 `ayonto_sharestatus`: Freigabe
 
@@ -180,11 +180,11 @@ Gilt für `ayonto_inappstatus`, `ayonto_emailstatus` und `ayonto_teamsstatus`.
 |---|---|---|
 | 141440001 | `none` | Die Freigabe ist für die Spalte ausgeschaltet, oder die Erwähnung endete vor ihrer Zustellung. Nichts vergeben. |
 | 141440002 | `pending` | Wird bei der Zustellung entschieden. |
-| 141440003 | `existing` | Die Person konnte den Datensatz schon lesen, oder jemand hat die Freigabe seitdem erweitert. Es gibt nichts, was das Tool zurücknimmt. |
-| 141440004 | `granted` | Lesezugriff wurde durch diese Erwähnung vergeben und besteht noch. |
+| 141440003 | `existing` | Die Person konnte den Datensatz schon lesen oder hatte schon eine eigene Freigabe, oder jemand hat die Freigabe seitdem erweitert. Es gibt nichts, was das Tool zurücknimmt. |
+| 141440004 | `granted` | Lesezugriff wurde durch diese Erwähnung vergeben und besteht noch, oder er wird gerade vergeben. Der Status steht vor der Freigabe da (§10.2), damit `shares.revoke` jede findet. |
 | 141440005 | `revoked` | Der vergebene Lesezugriff wurde zurückgenommen. |
 | 141440006 | `denied` | Der Auslöser darf den Datensatz nicht teilen. Nichts vergeben. |
-| 141440007 | `failed` | Die Vergabe ist gescheitert. |
+| 141440007 | `failed` | Die Vergabe ist gescheitert, oder sie wirkte nicht und wurde zurückgenommen. Durch das Tool besteht keine Freigabe. |
 
 ## 5. Zeilenarten
 
@@ -275,7 +275,7 @@ Noch nicht übernommenes Markdown. Höchstens eine Zeile je Datensatz, Spalte un
 - `name` ist der Text hinter dem `@`, 1 bis 200 UTF-16-Einheiten: der Name, wie er im Klartext steht. Im Markdown ist er maskiert, wo er Zeichen enthält, die dort etwas bedeuten; im Verzeichnis steht er nie maskiert.
 - Höchstens 200 Einträge, sonst `PROTOCOL_FIELDS`.
 - `ayonto_data` einer `draft.save`-Anfrage ist höchstens 65536 Zeichen lang (`draftDataMaxLength`), sonst `PROTOCOL_FIELDS`. Ein volles Verzeichnis ohne Sonderzeichen hat rund 52000 Zeichen.
-- Zwei Einträge mit gleichem Namen (ohne Rücksicht auf Groß- und Kleinschreibung) und verschiedener `userId` sind unzulässig (`NAME_CONFLICT`). So weit kommt es ab M2 nicht: Die Auswahl des Controls lehnt die zweite Person ab (§10.5).
+- Zwei Einträge mit gleichem Namen (ohne Rücksicht auf Groß- und Kleinschreibung) und verschiedener `userId` sind unzulässig (`NAME_CONFLICT`). Verglichen wird Zeichen für Zeichen: `Weiß` und `Weiss` sind hier zwei Namen. So weit kommt es ab M2 nicht: Die Auswahl des Controls lehnt die zweite Person ab (§10.5).
 - Ab M2 sendet das Control nur Personen, deren `@Name` im Text steht. Wann er dort steht, sagt die Leseregel in §10.5.
 - Ob eine Person noch erwähnt ist, entscheidet das Plug-in allein am Verzeichnis. Den Text wertet es dafür nie aus.
 
@@ -299,7 +299,7 @@ Eine Zeile je Person und Episode (§10). Zusammen sind diese Zeilen der Verlauf 
 | `ayonto_teamsstatus` | ja | Kanalstatus Teams. |
 | `ayonto_sharestatus` | ja | Stand der Freigabe. |
 | `ayonto_data` | ja | `texts` (verschickte Texte) und `delivery` (Zustelldetails), siehe §10.2. Beim Anlegen `{"texts":{},"delivery":{}}`. |
-| `ayonto_deliveryrequestedon` | nein | Plug-in-Zeit des Anmeldens. `mention.register` setzt sie mit einem eigenen Schreibzugriff nach dem Anlegen; er löst die Zustellung aus (§10.2). An ihr hängen Sperrfrist und Fristen. |
+| `ayonto_deliveryrequestedon` | nein | Plug-in-Zeit des Anmeldens. `mention.register` setzt sie mit einem eigenen Schreibzugriff nach dem Anlegen; er löst die Zustellung aus (§10.2). An ihr hängen Sperrfrist und Fristen. Ihr Wert ändert sich danach nie: Das Aufräumen schreibt denselben noch einmal, um den Schritt erneut anzustoßen (§8.1). |
 | `ayonto_expireson` | nein | In M2 und in der Vorgabe immer leer: Erwähnungen laufen nicht ab. Ab M3 mit eingestellter Aufbewahrungsfrist: leer, solange die Episode offen oder eine Freigabe vergeben ist, sonst Ende der Episode + Frist. |
 
 ### 5.5 Bild (`image`)
@@ -450,7 +450,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | `storage` | `memory` | Offene Anfragen merkt sich das Control nur im Speicher der Instanz. |
 | `retryAfter` | `transport`, `INTERNAL`, `CONCURRENT_UPDATE`, `unknown` | Nur danach wiederholt das Control: Transportfehler, `INTERNAL`, `CONCURRENT_UPDATE`, unbekannter Fehler. |
 | `neverRetried` | `cleanup.run` | Diese Anfrageart wird nie wiederholt. |
-| `incompleteResult` | `unavailable` | Fehlt in einem Ergebnis mit `done` ein Pflichtfeld, gilt „nicht verfügbar“. |
+| `incompleteResult` | `unavailable` | Fehlt in einem Ergebnis mit `done` ein Pflichtfeld, gilt „nicht verfügbar“. Pflicht ist, was es seit M1 gibt; fehlt ein Feld aus M2, ist das Plug-in älter (§6.14). |
 | `cleanupSequence.remembered` | `startOfLastSequence` | Das Control merkt sich den Beginn seiner letzten Folge von `cleanup.run` (§8.1). |
 | `cleanupSequence.keptIn` | `module` | Im Speicher des Moduls, den sich die Instanzen einer Seite teilen. Nicht im Speicher des Browsers. |
 | `cleanupSequence.startsWhen` | `due`, `intervalPassed` | Eine neue Folge beginnt nur, wenn `settings.read` `due` meldet und seit dem Beginn der letzten der Abstand vergangen ist. |
@@ -472,7 +472,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 3. **Auswerten** der gelesenen Zeile:
    - Ohne `ayonto_requeststatus`: Das Plug-in ist nicht aktiv (siehe unten).
    - `rejected`: abgelehnt, mit dem Code in `ayonto_errorcode`. Keine Wiederholung.
-   - `done`: Das Ergebnis muss alle Pflichtfelder der Anfrageart enthalten (§6.8). Fehlt eines, ist `ayonto_result` leer oder kein JSON-Objekt, gilt „nicht verfügbar“ – nie „nicht eingebunden“. Das trifft die Fälle, in denen der Ergebnis-Schritt fehlt, die Web-API berechnete Werte nicht ausliefert oder die Zeile beim Abruf schon tot war.
+   - `done`: Das Ergebnis muss alle Pflichtfelder der Anfrageart enthalten (§6.8). Fehlt eines, ist `ayonto_result` leer oder kein JSON-Objekt, gilt „nicht verfügbar“ – nie „nicht eingebunden“. Ausgenommen ist `markdown` in `settings.read`: Ein Plug-in von 2.0 nennt es nicht, und das Control arbeitet dann wie mit 2.0 (§6.14). Das trifft die Fälle, in denen der Ergebnis-Schritt fehlt, die Web-API berechnete Werte nicht ausliefert oder die Zeile beim Abruf schon tot war.
    - Jeder andere Status: „nicht verfügbar“.
 4. **Löschen** (`deleteRecord`), ohne auf die Antwort zu warten. Das Control löscht auch die Zeile einer gescheiterten Anfrage, wenn sie entstanden sein kann.
 
@@ -654,10 +654,10 @@ Für beide gilt:
 - Die Schritte laufen im Kontext des aufrufenden Benutzers. Dienstzeilen schreibt das Plug-in über einen eigenen SYSTEM-Zugang.
 - Stufe 10 läuft vor der Rechteprüfung der Plattform, also auch für Benutzer ohne Rolle, und bei direkten Aufrufen außerhalb der Transaktion. Bei einem Aufruf aus fremder Logik oder in einem Änderungssatz von `$batch` läuft sie innerhalb einer Transaktion. Der Wächter verlässt sich auf keines davon.
 - **Die Zustellung (`delivery`, ab M2)** ist der eine asynchrone Schritt.
-  - Er ist auf `ayonto_deliveryrequestedon` gefiltert, in `contract.json` als `filter`. Diese Spalte setzt allein `mention.register`. Keine andere Änderung löst ihn aus, auch nicht sein eigener Schreibzugriff.
+  - Er ist auf `ayonto_deliveryrequestedon` gefiltert, in `contract.json` als `filter`. Diese Spalte schreiben nur `mention.register` und das Aufräumen (§8.1). Keine andere Änderung löst ihn aus, auch nicht sein eigener Schreibzugriff.
   - Erledigte Systemaufträge löscht die Plattform (`asyncAutoDelete`). Bilder der Zeile (Pre-Image, Post-Image) registriert er nicht. Der Systemauftrag trägt damit nur die Id der Zeile und diesen Zeitpunkt, keinen Inhalt.
   - Die übrigen Schritte haben keinen Filter. Ein Wächter, der nur bei bestimmten Spalten läuft, ist keiner.
-  - **Solange die Zustellung nicht eingebaut ist,** tut der Schritt nichts und endet erfolgreich. Die Erwähnung bleibt auf `pending`, bis das Aufräumen sie auf `failed` setzt (§8.1).
+  - **Solange die Zustellung nicht eingebaut ist,** tut der Schritt nichts und endet erfolgreich. Die Erwähnung bleibt auf `pending`. Ist die Zustellung eingebaut, fordert das Aufräumen sie noch einmal an, und der Schritt setzt sie auf `failed` (§10.2).
 
 ### 6.3 Regeln für jede Anfragezeile
 
@@ -732,7 +732,7 @@ Für beide gilt:
 | `markedIn` | `guard`, `processing`, `delivery` | Diese Schritte setzen sie, jeder in seinem eigenen Kontext (§6.2). |
 
 - Trifft eines nicht zu, gilt der Vorgang als fremd.
-- **Wer die Markierung setzt:** der Wächter, nachdem er eine Anfrage durchgelassen hat und nur, wenn deren Aufrufer nicht SYSTEM ist, und die Bearbeitung, bevor sie schreibt. Ab M2 setzt sie auch die Zustellung, bevor sie das Ergebnis schreibt; sie läuft für sich, ohne Wächter und Bearbeitung über ihr. Wächter und Bearbeitung setzen sie beide, weil nicht belegt ist, ob ein übergeordneter Kontext eine Variable schon zeigt, während der Schritt, der sie gesetzt hat, noch läuft (Prüfliste 7.3).
+- **Wer die Markierung setzt:** der Wächter, nachdem er eine Anfrage durchgelassen hat und nur, wenn deren Aufrufer nicht SYSTEM ist, und die Bearbeitung, bevor sie schreibt. Ab M2 setzt sie auch die Zustellung vor jedem Schreibzugriff auf die Erwähnung; sie läuft für sich, ohne Wächter und Bearbeitung über ihr. Wächter und Bearbeitung setzen sie beide, weil nicht belegt ist, ob ein übergeordneter Kontext eine Variable schon zeigt, während der Schritt, der sie gesetzt hat, noch läuft (Prüfliste 7.3).
 - **Warum die Kette dort endet:** Zwischen einem Schreibvorgang des Plug-ins und dem Schritt, der ihn ausgelöst hat, kann ein Kontext der Plattform auf derselben Tabelle liegen; der unmittelbar übergeordnete allein reicht nicht. Hinter einer anderen Tabelle beginnt dagegen fremde Logik. Eine Markierung, die weiter oben steht, macht deren Schreibvorgänge nicht zu eigenen.
 - Die Tiefe (`Depth`) wertet das Plug-in nie aus.
 - **Schutzziel sind Rolleninhaber.** Wer selbst Plug-ins registrieren darf – Administratoren und Anpasser –, kann beide Merkmale nachbilden. Gegen ihn schützt dieser Vertrag nicht.
@@ -765,6 +765,7 @@ Für beide gilt:
 - Schritt 4 ist die eine Ausnahme von „Fachliche Anfragen löschen nichts nebenbei“ (§8). Ohne sie bliebe die fremde Zeile unter dem Schlüssel liegen, und der Alternativschlüssel ließe keine echte daneben zu.
 - Das gilt für jede Dienstzeile, auch für Einstellungen (`s|…`) und für die Sperrzeile `x|cleanup`.
 - **Sperrend geschriebene Zeilen.** Die Sperrzeile des Aufräumens und die Verbrauchszeile schreibt das Plug-in ohne Versionsprüfung und vor dem Lesen: Der Schreibzugriff ist die Sperre (§6.10, §8.1, §9.3). Schritt 1 sucht die Zeile auch hier zuerst, liest ihren Inhalt aber erst nach dem Schreibzugriff.
+- **Erwähnungen (ab M2).** Zwei Schreibzugriffe prüfen die Zeilenversion ebenfalls nicht: der, mit dem das Aufräumen eine Zustellung noch einmal anfordert (§8.1), und die eines Laufs, der zustellt (§10.2).
 - **Löschen einer Dienstzeile** prüft die Zeilenversion wie Schritt 3. Ist die Zeile inzwischen gelöscht, scheitert der Aufruf, und die Anfrage endet mit `CONCURRENT_UPDATE`: Eine andere Anfrage war schneller. Das gilt auch für die Sperrzeile, wenn zwei Aufrufe zugleich eine untergeschobene ersetzen (§8.1).
 - **Warum nicht zuweisen:** Dass sich eine Zeile dem SYSTEM-Benutzer zuweisen lässt, ist nicht dokumentiert, und der frühere Eigentümer kann dabei eine Freigabe behalten. Nach Löschen und Neuanlegen hat er keinen Zugriff: Die neue Zeile hat eine andere Id, und Freigaben hingen an der gelöschten.
 - **Warum auch der Anleger zählt:** Ob ein Rolleninhaber ohne Wächter eine Zeile mit Eigentümer SYSTEM anlegen kann, ist nicht belegt (Prüfliste). `createdby` setzt die Plattform; ein Rolleninhaber kann es nicht vorgeben.
@@ -838,6 +839,9 @@ Alles andere endet mit `PROTOCOL_DELETE`. Die Zeile liest der Schritt per Abfrag
 | `V` | Verwaltung | Der Aufrufer hat das Write-Privileg auf `ayonto_text` (§7). | Privilegabfrage für den Aufrufer, als SYSTEM. |
 
 - **Privilegabfrage** ist `RetrieveUserPrivilegeByPrivilegeName`. Sie schließt Privilegien aus Teams ein. **Zugriffsabfrage** ist `RetrievePrincipalAccess`.
+- **Zwei Auskünfte ab M2.** Sie lehnen keine Anfrage ab, sondern entscheiden über die Freigabe und über den Namen in einer Nachricht (§10.2, §10.3). Beide fragt das Plug-in als SYSTEM:
+  - **Der Auslöser darf teilen:** Sein Konto ist aktiv, und die Zugriffsabfrage für ihn und den Datensatz nennt Teilen. Datensätze einer Tabelle der Organisation lassen sich nicht teilen: nicht erfüllt.
+  - **Die Person kann lesen:** Die Zugriffsabfrage für sie und den Datensatz nennt Lesen. Gehört die Host-Tabelle der Organisation: Privilegabfrage für die Person, Read auf der Host-Tabelle.
 - **Wessen Rechte:** `L`, `S`, `A`, `O` und `V` gelten für den Aufrufer, im Ergebnis-Schritt für den Abrufenden. In der Übernahmeregel gelten `S`, `M` und `C` für den Bearbeiter des Entwurfs (§6.6). `N` und `K` fragen nach dem Feldzustand, nicht nach einem Benutzer.
 - **Host-Spalte:** Den Klartext liest das Plug-in mit der Identität des Aufrufers, in der Abfrage von `L`. Als SYSTEM liest es ihn nur beim Aufräumen, wo es ohne Aufrufer handelt (§8).
 - **Kein eingeschränkter Blick:** `U` schließt Spalten mit Spaltensicherheit aus, und Maskierung setzt Spaltensicherheit voraus. Jeder, der `L` besteht, sieht deshalb den vollständigen Wert. Markdown gibt es nur, wenn der Hash über den Wert, den der Aufrufer sieht, zum Feldzustand passt.
@@ -928,7 +932,7 @@ Auch der Ergebnis-Schritt fragt `U` für diese Anfrageart ohne Zwischenspeicher:
 | `hashMatches` | Bedingung 1 der Übernahmeregel (§6.6): Der Entwurf passt zum Klartext in der Host-Spalte. |
 | `adoptionRight` | Bedingung 2 der Übernahmeregel: Der Bearbeiter erfüllt eine der Möglichkeiten (a), (b) oder (c). |
 | `versionCurrent` | Bedingung 3 der Übernahmeregel: Der Feldzustand passt nicht zum Klartext, oder er hat die Version, auf der der Entwurf beruht. |
-| `settingsValid` | Die Einstellungen entsprechen §9.2. Ist die E-Mail eingeschaltet, nennen sie die Warteschlange, die sendet. |
+| `settingsValid` | Die Einstellungen entsprechen §9.2. Sind die Spalte, ihre Erwähnungen und deren E-Mail eingeschaltet, nennen sie die Warteschlange, die sendet. |
 | `settingsVersionExpected` | Die Anfrage nennt keine Version, oder sie nennt den Zähler der Einstellungszeile. |
 | `mentionsEnabled` | Erwähnungen sind für die Host-Spalte eingeschaltet. |
 | `recipientValid` | Den Empfänger gibt es, er ist aktiv und für den Aufrufer lesbar. Er ist kein Anwendungsbenutzer, kein Support-Benutzer, kein nicht interaktives Konto und nicht der Aufrufer selbst. |
@@ -1578,7 +1582,7 @@ Ablehnungen: `ADMIN_REQUIRED`, `COLUMN_NOT_SUPPORTED`, `SETTINGS_INVALID`, `VERS
 - Gespeichert werden die vollständigen Einstellungen: Was in der Anfrage fehlte, steht mit seiner Vorgabe in der Zeile.
 - Sind die vollständigen Einstellungen länger als 1000000 Zeichen (`settingsMaxLength`), gilt `SETTINGS_INVALID`. Gemessen wird die Zeichenkette, die das Plug-in in `ayonto_data` der Einstellungszeile schreibt, in UTF-16-Einheiten. Zusammen mit den Grenzen der Bild-Hosts passt das Ergebnis von `settings.read` so immer in `ayonto_result` (siehe dort).
 - Der Zähler steigt bei jedem erfolgreichen Speichern um 1, auch bei unverändertem Inhalt. Die erste Fassung hat 1.
-- Ist nach dem Speichern `mentions.email.enabled` wahr und `mentions.email.senderQueueId` leer, gilt `SETTINGS_INVALID` (ab M2). Ob es die Warteschlange gibt und ihr Postfach genehmigt ist, prüft es nicht; das zeigt erst der Versand (§10.2).
+- Sind nach dem Speichern `enabled`, `mentions.enabled` und `mentions.email.enabled` wahr und ist `mentions.email.senderQueueId` leer, gilt `SETTINGS_INVALID` (ab M2). Ist einer der drei Schalter aus, geht keine E-Mail hinaus, und die Warteschlange darf fehlen: Eine Zeile aus 2.0 mit eingeschalteter E-Mail lässt sich so immer abschalten. Ob es die Warteschlange gibt und ihr Postfach genehmigt ist, prüft es nicht; das zeigt erst der Versand (§10.2).
 - An der Host-Tabelle wird nichts registriert.
 - Tabellen der Organisation und Aktivitätstabellen lassen sich einbinden (§6.5).
 - Die gespeicherten Einstellungen liest die Verwaltung mit `settings.read`.
@@ -1640,7 +1644,7 @@ Ablehnungen: `NOT_AVAILABLE`, `ADMIN_REQUIRED`.
 - Fragt für jede zuerst, ob es Tabelle, Datensatz und Person noch gibt: über die Metadaten und mit Abfragen, nie mit einem Einzelabruf. Ein gescheiterter Dienstaufruf rollte sonst den ganzen Aufruf zurück, und der nächste scheiterte an derselben Zeile. Fehlt eines, gibt es auch die Freigabe nicht mehr: Status `revoked`, gezählt unter `revoked`.
 - Hat die Person über die Freigabe genau Lesezugriff, nimmt es ihn zurück: Status `revoked`.
 - Hat sie mehr als Lesezugriff, hat jemand die Freigabe von Hand erweitert. Sie bleibt, wie sie ist: Status `existing`, gezählt unter `kept`.
-- Hat jemand die Freigabe schon entfernt, setzt es nur den Status `revoked`.
+- Gibt es keine Freigabe, setzt es nur den Status `revoked`: Jemand hat sie schon entfernt, oder die Zustellung brach ab, bevor sie entstand.
 - Vergibt jemand nach der Erwähnung von Hand noch einmal genau Lesezugriff, ist das von der Freigabe des Tools nicht zu unterscheiden. Auch der wird zurückgenommen.
 - Ändert an der Erwähnung nur `ayonto_sharestatus`. Eine offene Episode bleibt offen.
 - Hängt nicht daran, ob die Spalte eingebunden ist oder Erwähnungen eingeschaltet sind.
@@ -1671,8 +1675,10 @@ Ablehnungen: `NOT_AVAILABLE`, `ADMIN_REQUIRED`.
 - **`cleanup.run` läuft daneben:** Es gehört zu keinem Feld und steht in keiner Warteschlange eines Felds (§8.1).
 - **Dienstzeilen** ändert und löscht das Plug-in nur, wenn sie seit seinem Lesen unverändert sind (Versionsprüfung der Zeile). Kommt eine zweite Anfrage dazwischen, scheitert die spätere mit `CONCURRENT_UPDATE`: Alles ist zurückgerollt, das Control wiederholt einmal und trifft dann den neuen Stand. Der Code steht für den erwartbaren Konflikt; `INTERNAL` bleibt dem unerwarteten Fehler.
 - **Die Sperrzeile des Aufräumens ist ausgenommen, die Verbrauchszeile auch.** Beide schreibt das Plug-in ohne Versionsprüfung und vor dem Lesen: Das Schreiben ist die Sperre (§8.1, §9.3). Gleichzeitige Anfragen werden so eingereiht, nicht abgelehnt.
+- **Ausgenommen sind ab M2 auch zwei Schreibzugriffe auf Erwähnungen:** das erneute Anfordern einer Zustellung (§8.1) und was ein Lauf schreibt, der zustellt (§10.2).
 - **Reihenfolge der Schreibzugriffe.** Jede Anfrage schreibt Zeilen verschiedener Art in derselben Reihenfolge (`serviceRows.writeOrder`, §6.4): Sperrzeile, Verbrauch, Einstellung, Feldzustand, Entwurf, Bild, Erwähnung, zuletzt Anfragezeilen anderer – die fasst nur das Aufräumen an. Mehrere Zeilen einer Art schreibt sie erst nach Schlüsselbereich in der Reihenfolge von §5 (bei Entwürfen `d` vor `dn`), im selben Bereich aufsteigend nach `ayonto_key`, wie der Index des Alternativschlüssels ordnet.
   - Erst liest und entscheidet die Anfrage, dann schreibt sie. Nur bei den beiden sperrend geschriebenen Zeilen kommt der Schreibzugriff vor dem Lesen der Zeile selbst. Das Aufräumen liest nach seiner Sperre abschnittsweise weiter; weil es in derselben Reihenfolge schreibt, bleibt die Regel gewahrt.
+  - Ab M2 gibt es zwei weitere Ausnahmen. Eine Übernahme sucht die offenen Erwähnungen, die sie schließt, erst, wenn Feldzustand und Entwurf geschrieben sind. Und `mention.register` sucht den Schlüssel der neuen Erwähnung (Schritt 1 der Schreibroutine, §6.4) erst nach der Verbrauchszeile. Auch hier bleibt die Reihenfolge der Schreibzugriffe dieselbe.
   - So warten zwei Anfragen nie über Kreuz aufeinander: `field.read` mit nachgeholter Übernahme, `draft.commit`, `draft.bind` und ein `draft.save`, das den ersetzten Entwurf übernimmt, schreiben alle erst den Feldzustand und dann den Entwurf.
   - `cleanup.run` hält dieselbe Reihenfolge ein: Seine Abschnitte stehen in ihr (§8.1).
   - Die eigene Anfragezeile zählt nicht dazu. Sie ist die Zeile, die die Plattform gerade anlegt.
@@ -1869,17 +1875,16 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | `addedInM2.file` | `contract`, `schemaVersion`, `description`, `replaces`, `leftOut`, `scenarios` | Felder von `testvectors/text-protocol-m2.json`. |
 | `addedInM2.replaces` | `id`, `reason` | Felder eines Eintrags der Liste `replaces`: ein Szenario aus `text-protocol.json`, das ab M2 anders ausgeht, und warum. Sein Ersatz trägt dieselbe `id`. |
 | `addedInM2.callerOptional` | `hostShare` | Ob der Aufrufer den Host-Datensatz teilen darf. Fehlt es: nein. |
-| `addedInM2.beforeOptional` | `people`, `gone`, `shares`, `emails` | Weiterer Vorzustand außerhalb von `ayonto_text`. |
+| `addedInM2.beforeOptional` | `people`, `gone`, `shares` | Weiterer Vorzustand außerhalb von `ayonto_text`. |
 | `addedInM2.person` | `userId`, `is` | Felder eines Eintrags von `people`: ein Benutzer, für den „es gibt ihn, und er ist aktiv“ nicht gilt. |
 | `addedInM2.personIs` | `gone`, `disabled`, `notReadable`, `applicationUser`, `supportUser`, `nonInteractive` | Werte von `is`: Es gibt ihn nicht; er ist deaktiviert; der Aufrufer darf ihn nicht lesen; Anwendungs-, Support- oder nicht interaktives Konto. |
 | `addedInM2.gone` | `table`, `recordId` | Felder eines Eintrags von `gone`: ein Host-Datensatz, den es nicht mehr gibt. `recordId` gleich `null` heißt: Die Tabelle gibt es nicht mehr. |
 | `addedInM2.share` | `table`, `recordId`, `userId`, `rights` | Felder eines Eintrags von `shares`: was der Datensatz mit der Person teilt. Kein Eintrag heißt: nichts. |
 | `addedInM2.rights` | `read`, `write`, `append`, `appendTo`, `delete`, `assign`, `share` | Werte von `rights`, in dieser Reihenfolge. |
-| `addedInM2.email` | `activityId`, `statusCode` | Felder eines Eintrags von `emails`: eine E-Mail-Aktivität und ihr `statuscode`. Eine Id, die nur in `ayonto_data` steht, gibt es nicht mehr. |
 | `addedInM2.scenarioOptional` | `outside` | Weiteres Feld eines Szenarios. |
-| `addedInM2.outside` | `sharesRevoked`, `emailsDeleted` | Was die Anfrage außerhalb von `ayonto_text` tut: zurückgenommene Freigaben (`table`, `recordId`, `userId`) und gelöschte Aktivitäten (Ids), in der Reihenfolge der Schlüssel. Fehlt es, tut sie dort nichts. |
+| `addedInM2.outside` | `sharesRevoked`, `deliveriesRequested` | Was die Anfrage bewirkt und `after` nicht zeigt: zurückgenommene Freigaben (`table`, `recordId`, `userId`) und die Schlüssel der Erwähnungen, deren Zustellung das Aufräumen noch einmal anfordert, beides in der Reihenfolge der Schlüssel. Fehlt es, bewirkt sie nichts davon. Dass `mention.register` eine Zustellung anfordert, steht nicht darin: `after` zeigt es. |
 | `addedInM2.after` | `everyChangedColumn` | In dieser Datei nennt `after` auch jede Spalte, die sich ändert, und keine Zeile, die gleich bleibt. |
-| `addedInM2.covers` | `everyScenarioThatChanged`, `everySwitchCombination`, `everyResultCaseAddedInM2`, `everyRejectionAddedInM2`, `everyRegisterOutcome`, `everyInvalidRecipient`, `bothClosingRules`, `changeOfHour`, `everyConditionOfSettling`, `everyActivityStatus`, `extendedShare`, `everyAfterFailedAddedInM2`, `everyClassAddedInM2`, `runLeftOpenByM1` | Was diese Datei mindestens enthält; ihr Test prüft es. |
+| `addedInM2.covers` | `everyScenarioThatChanged`, `everySwitchCombination`, `everyResultCaseAddedInM2`, `everyRejectionAddedInM2`, `everyRegisterOutcome`, `everyInvalidRecipient`, `bothClosingRules`, `changeOfHour`, `everyConditionOfRequestingAgain`, `extendedShare`, `everyAfterFailedAddedInM2`, `everyClassAddedInM2`, `runLeftOpenByM1` | Was diese Datei mindestens enthält; ihr Test prüft es. |
 
 - `expect.result` ist das Objekt aus `ayonto_result`, mit genau den Feldern des Ergebnisfalls (§6.8). Bei `rejected` ist es leer; nur `DRAFT_OUTDATED` nennt `sequence`. Bei `exception` und `failed` ist es `null`.
 - `expect.outputColumns` nennt die Ausgabespalten der Zeile mit ihrem Wert, etwa `ayonto_markdown` bei `field.read`. Liefert die Zeile keine, ist es leer.
@@ -1910,7 +1915,8 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 - **Was ein Control von 2.1 dazu besteht:** die unter `replaces` genannten Szenarien in ihrer alten Fassung. So antwortet ihm ein Plug-in von 2.0 (§6.14).
 - **Ein Ersatz ändert nur die Erwartung.** Aufrufer, Anfrage, Zeit und Vorzustand sind dieselben. Der Test der Datei prüft das und dass kein anderes Szenario aus M1 anders ausgeht: Eine Zeile oder ein Control aus 2.0 trifft sonst auf dasselbe Verhalten.
 - **Der Test der Datei** (`.github/scripts/test_text_protocol_m2_scenarios.py`) rechnet jedes Szenario mit einem Modell nach, das nur `contract.json` und die Regeln dieses Dokuments kennt (`text_protocol_model.py`). Mit dem Vertrag von M1 muss dasselbe Modell genau das ergeben, was `text-protocol.json` sagt.
-- **Freigaben und Aktivitäten** liegen nicht in `ayonto_text`. Die Attrappe des Organisationsdienstes stellt sie aus `shares` und `emails` her und vergleicht danach mit `outside`. Die der Web-API braucht beides nicht.
+- **Freigaben** liegen nicht in `ayonto_text`. Die Attrappe des Organisationsdienstes stellt sie aus `shares` her und vergleicht danach mit `outside`. Die der Web-API braucht sie nicht.
+- **Angeforderte Zustellungen** zeigt `after` nicht, weil sich kein Wert ändert. Die Attrappe merkt sich deshalb, in welche Erwähnungen `ayonto_deliveryrequestedon` geschrieben wurde, und vergleicht sie bei `cleanup.run` mit `outside`.
 
 ### 6.14 Spalten ohne Formatierung
 
@@ -1970,7 +1976,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | Control von 2.0 in einer Spalte ohne Formatierung | Es formatiert weiter, denn es kennt die Einstellung nicht. Seine Fassung ist gültig; das neue Control zeigt ihren Klartext. |
 | Control von 2.1, Plug-in von 2.0 | `settings.read` nennt `markdown` nicht: Formatierung ja, Erwähnungen nein. Das Control sendet dann nichts, was das Plug-in nicht kennt. |
 | Control von 2.1, Zeilen aus 2.0 | Fehlende Einstellungen haben ihre Vorgabe. Fassungen aus 2.0 haben Markdown oder gehören zu leerem Text; `plain` entsteht aus ihnen nie. Erwähnungszeilen gibt es aus 2.0 keine. |
-| Plug-in von 2.0 nach einem Rückschritt, Zeilen aus 2.1 | Eine Einstellungszeile mit den neuen Einstellungen kann es nicht lesen. Es gelten die Vorgaben, die Spalte ist also ausgeschaltet, bis sie neu gespeichert wird (§9.2). |
+| Plug-in von 2.0 nach einem Rückschritt, Zeilen aus 2.1 | Eine Einstellungszeile mit den neuen Einstellungen kann es nicht lesen. Es gelten die Vorgaben, die Spalte ist also ausgeschaltet, bis sie neu gespeichert wird (§9.2). Freigaben zurücknehmen und übergebene E-Mails bestätigen kann es nicht: Beides gehört **vor** den Rückschritt, wie vor eine Deinstallation (§8.3). |
 ## 7. Rollen und Sichtbarkeit
 
 <!-- contract:roles -->
@@ -1998,6 +2004,8 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 **Wer Anfragezeilen anderer sieht:** Wo Hierarchiesicherheit eingeschaltet ist, sehen Vorgesetzte die Anfragezeilen ihrer Mitarbeiter, also die Angaben aus Nr. 6, aber keinen Inhalt. Dasselbe gilt für den Empfänger, wenn ein Administrator eine Anfragezeile zuweist oder freigibt. Direkte Vorgesetzte erhalten über die Hierarchiesicherheit auch Schreibzugriff auf diese Zeilen; ändern können sie trotzdem nichts, der Schreibschutz lässt nur das Plug-in zu (§6.4). Die Anleitung empfiehlt, `ayonto_text` von der Hierarchiesicherheit auszunehmen. Eine Sicherheitsvoraussetzung ist das nicht (§13, F11).
 
 **Wer alles sieht:** Systemadministratoren und jede fremde Rolle mit organisationsweitem Leserecht auf `ayonto_text` lesen alle Zeilen, auch Dienstzeilen mit Markdown. Das lässt sich in Dataverse nicht verhindern und steht in der Anleitung.
+
+**Wer eine Benachrichtigung außerhalb der Tabelle sieht (ab M2):** Bis ihr Versand bestätigt ist, liegt eine E-Mail als Aktivität in der Umgebung. Wer dort alle E-Mails lesen darf, sieht sie, mit dem Namen des Datensatzes im Betreff. Feldinhalt enthält sie nie. Wem das zu viel ist, der setzt einen eigenen Betreff und Text ohne `{{record}}`. Auch das steht in der Anleitung.
 
 **Spaltensicherheit auf den Inhaltsspalten von `ayonto_text` gibt es bewusst nicht.** Sie verlangte für jeden Benutzer ein Feldsicherheitsprofil und stünde dem Ergebnis-Schritt im Weg, der das Markdown gerade in dieser Spalte ausliefert. Gegen Systemadministratoren hülfe sie nicht.
 
@@ -2125,7 +2133,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 **Zugriffsweg.** `ayonto_expireson` hat keinen Index. Das Aufräumen geht deshalb über den Index des Alternativschlüssels: je Abschnitt der Schlüsselbereich einer Zeilenart, aufsteigend nach `ayonto_key`, ab dem Merker des Abschnitts (`cursors`, der letzte bearbeitete Schlüssel).
 
 - Gelesen werden nur Schlüssel, Eigentümer, Anleger und Zeitspalten, im Abschnitt `stale` dazu Host-Tabelle, Host-Datensatz und Host-Spalte. Inhalte liest das Aufräumen nicht.
-- Der Abschnitt `stale` fragt nur nach Feldzuständen mit Markdown und nach untergeschobenen Zeilen. Die Bedingung steht in der Abfrage: `ayonto_markdown` ist gesetzt, oder Eigentümer oder Anleger ist nicht SYSTEM. Ein geleerter Feldzustand kommt so nicht wieder an die Reihe.
+- Der Abschnitt `stale` fragt nur nach Feldzuständen, die etwas enthalten, und nach untergeschobenen Zeilen. Die Bedingung steht in der Abfrage: `ayonto_markdown` ist gesetzt, oder – ab M2 – `ayonto_plainhash` ist nicht der Hash des leeren Texts, oder Eigentümer oder Anleger ist nicht SYSTEM. Die zweite Bedingung findet Fassungen ohne Formatierung. Ein geleerter Feldzustand kommt so nicht wieder an die Reihe.
 - „Ansehen“ heißt: Die Abfrage liefert die Zeile.
 - Ob eine Zeile tot ist, entscheidet das Plug-in selbst. So bleibt die Arbeit je Aufruf begrenzt, auch wenn die Tabelle groß ist.
 
@@ -2135,9 +2143,9 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | Abschnitt | Name | Schlüsselbereich | Aktion | Ab | Wann | Was geschieht |
 |---|---|---|---|---|---|---|
 | Verbrauch | `usage` | `u` | löschen | M1 | `expired`, `planted` | Gelöscht wird, was tot ist, und jede untergeschobene Zeile (§6.4). |
-| Veraltete Fassungen | `stale` | `f` | leeren | M1 | `columnNotSupported`, `staleTooLong`, `planted` | Geleert wird eine Fassung mit Markdown, deren Spalte `U` nicht mehr erfüllt – sofort, ohne die 7 Tage –, und eine, deren `ayonto_stalesince` älter als 7 Tage ist. Gelöscht wird jede untergeschobene Zeile (§6.4). |
+| Veraltete Fassungen | `stale` | `f` | leeren | M1 | `columnNotSupported`, `staleTooLong`, `planted` | Geleert wird eine Fassung, deren Spalte `U` nicht mehr erfüllt – sofort, ohne die 7 Tage, und auch eine ohne Markdown –, und eine, deren `ayonto_stalesince` älter als 7 Tage ist. Gelöscht wird jede untergeschobene Zeile (§6.4). |
 | Entwürfe | `draft` | `d`, `dn` | löschen | M1 | `expired`, `planted` | Gelöscht wird, was tot ist, und jede untergeschobene Zeile (§6.4). |
-| Erwähnungen | `mention` | `m` | abschließen | M2 | `pendingTooLong`, `emailSending`, `planted` | Setzt hängen gebliebene Zustellungen auf `failed` und bestätigt übergebene E-Mails (siehe „Erwähnungen abschließen“). Gelöscht wird nur eine untergeschobene Zeile (§6.4). |
+| Erwähnungen | `mention` | `m` | erneut anfordern | M2 | `pendingTooLong`, `emailSending`, `planted` | Fordert die Zustellung noch einmal an, wenn sie hängen blieb oder eine E-Mail auf ihre Bestätigung wartet (siehe „Zustellung noch einmal anfordern“). Gelöscht wird nur eine untergeschobene Zeile (§6.4). |
 | Anfragen | `request` | `r` | löschen | M1 | `expired`, `noExpiryAndOld` | Gelöscht wird, was tot ist. Tot ist hier auch eine Zeile ohne Ablauf, die älter als 10 Minuten ist: Sie wurde ohne Plug-in angelegt. |
 
 | Wann | Bedeutung |
@@ -2156,15 +2164,14 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 - **Ein Lauf, der beim Update offen ist,** kennt den Abschnitt `mention` nicht: Er endet ohne ihn, und der nächste Lauf nimmt ihn auf.
 - Ab M3 kommen dazu: Bilder, Erwähnungen mit eingestellter Aufbewahrungsfrist (§8.2), Zeilen zu gelöschten Host-Datensätzen, Einstellungen zu gelöschten Tabellen oder Spalten und Zeilen außerhalb der bekannten Schlüsselbereiche. Bis dahin bleiben sie liegen.
 
-**Erwähnungen abschließen (ab M2).** Der Abschnitt `mention` fragt nur nach Zeilen, auf die eine der drei Bedingungen zutrifft; sie stehen in der Abfrage. Eine abgeschlossene Zeile kommt so nicht wieder an die Reihe.
+**Zustellung noch einmal anfordern (ab M2).** Der Abschnitt `mention` fragt nur nach Zeilen, auf die eine der drei Bedingungen zutrifft; sie stehen in der Abfrage. Er bringt keine Zustellung selbst zu Ende. Er stößt den Schritt `delivery` noch einmal an, und der tut, was §10.2 sagt.
 
-<!-- contract:says settling -->
-- **Hängen geblieben:** Wurde die Zustellung vor mehr als 24 h angefordert (`pendingDeliveryHours`), setzt es jeden Kanal, der noch auf `pending` steht, auf `failed` und trägt den Code `TIMED_OUT` ein, ebenso die Freigabe. Zugestellt wird nichts mehr: Eine Nachricht, die einen Tag zu spät kommt, hilft niemandem.
-- **E-Mail übergeben:** Bei `ayonto_emailstatus` = `sending` fragt es die E-Mail-Aktivität aus `delivery.email.activityId` ab, als SYSTEM und mit einer Abfrage, nie mit einem Einzelabruf. Was der Zustand der Aktivität heißt, steht in §10.2 (`emailConfirmation`): Ist sie versendet, wird der Status `delivered`; ist sie gescheitert, `failed` mit dem Code `NOT_SENT`. In beiden Fällen löscht es die Aktivität und entfernt `activityId`. Gibt es sie nicht mehr, wird der Status `failed` mit dem Code `ACTIVITY_GONE`, und es entfernt `activityId` ebenso. Sonst lässt es die Zeile, wie sie ist.
-- Eine Zeile, die es ändert, verbraucht den Anteil des Abschnitts am Löschen und Leeren. Unter `deleted` und `emptied` zählt sie nicht, auch die Aktivität nicht. Unter `deleted` zählt nur eine gelöschte untergeschobene Zeile.
-- Eine Zeile mit wartender E-Mail ändert es nicht; sie verbraucht nur den Anteil am Ansehen.
-- Beide Bedingungen können zugleich zutreffen. Es schreibt die Zeile dann einmal.
-- Vor dem Schreiben prüft es die Zeilenversion wie beim Leeren einer Fassung (siehe „Nur, was seit der Abfrage unverändert ist“).
+<!-- contract:says requesting again -->
+- **Wann:** Die Zustellung wurde vor mehr als 24 h angefordert (`pendingDeliveryHours`), und ein Kanal oder die Freigabe steht noch auf `pending`. Oder die E-Mail steht auf `sending`. Trifft beides zu, genügt ein Schreibzugriff.
+- **Wie:** Er schreibt `ayonto_deliveryrequestedon` mit dem Wert zurück, den die Spalte schon hat, und sonst nichts. Der Filter eines Schritts fragt, ob die Spalte im Schreibzugriff steht, nicht, ob sich ihr Wert ändert ([Microsoft Learn](https://learn.microsoft.com/power-apps/developer/data-platform/register-plug-in), „Filtering Attributes“). Der Wert bleibt derselbe, weil Sperrfrist und Fristen an ihm hängen. Eine Zeilenversion prüft er deshalb auch nicht.
+- **Warum nicht selbst:** `cleanup.run` ist synchron, und ein Fehler rollt den ganzen Aufruf zurück. Ließe sich eine E-Mail-Aktivität nicht löschen, etwa weil ein Plug-in der Umgebung es verbietet, hinge der Lauf für immer an dieser Zeile. Im asynchronen Schritt bleibt so ein Fehler für sich.
+- Jede angeforderte Zustellung verbraucht den Anteil des Abschnitts am Löschen und Leeren. Unter `deleted` und `emptied` zählt sie nicht. Unter `deleted` zählt nur eine gelöschte untergeschobene Zeile.
+- `finished` heißt: Die Zustellungen sind angefordert, nicht zu Ende. Ob sie es sind, zeigt der Status der Erwähnung.
 
 **Metadaten vor jedem Zugriff auf eine Host-Tabelle.** Bevor der Abschnitt `stale` eine Host-Tabelle abfragt, fragt er `U` für Tabelle und Spalte: ohne Zwischenspeicher, je Aufruf einmal je Tabelle und Spalte. Er wartet nie auf den Fehler einer Abfrage. Ein gescheiterter Dienstaufruf rollte den ganzen Aufruf zurück, auch den Merker, und der Lauf hinge für immer an derselben Zeile.
 
@@ -2180,7 +2187,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 - Ein geleerter Feldzustand, der nicht zum Klartext passt, gilt beim Lesen als `none` (§6.8) und kommt im Aufräumen nicht wieder an die Reihe.
 - Die sieben Tage zählen ab dem ersten Lesen, das die Abweichung bemerkt (§6.8, `field.read`), nicht ab der Änderung von außen.
 
-**Nachträglich geschützte Spalte.** Erhält eine eingebundene Spalte später Spaltensicherheit oder ein anderes Format, erfüllt sie `U` nicht mehr. Solange sie eingebunden ist, lehnen die Anfragen mit Datensatz dann mit `COLUMN_NOT_SUPPORTED` ab. Ist sie abgeschaltet – damit beginnt die Reihenfolge unten –, antworten sie mit `COLUMN_NOT_ENABLED`: `E` steht in jeder Prüfreihenfolge vor `U`. `settings.read` lehnt in keinem der beiden Fälle ab; es meldet `enabled` falsch. Kein `field.read` markiert die Fassungen der Spalte mehr als veraltet. Das Aufräumen leert sie deshalb selbst, im nächsten Lauf und ohne die sieben Tage.
+**Nachträglich geschützte Spalte.** Erhält eine eingebundene Spalte später Spaltensicherheit oder ein anderes Format, erfüllt sie `U` nicht mehr. Solange sie eingebunden ist, lehnen die Anfragen mit Datensatz dann mit `COLUMN_NOT_SUPPORTED` ab. Ist sie abgeschaltet – damit beginnt die Reihenfolge unten –, antworten sie mit `COLUMN_NOT_ENABLED`: `E` steht in jeder Prüfreihenfolge vor `U`. `settings.read` lehnt in keinem der beiden Fälle ab; es meldet `enabled` falsch. Kein `field.read` markiert die Fassungen der Spalte mehr als veraltet. Das Aufräumen leert sie deshalb selbst, im nächsten Lauf und ohne die sieben Tage, auch die ohne Markdown: Ihr Verzeichnis nennt, wer in dem jetzt geschützten Text erwähnt ist.
 
 - Bis dieser Lauf durch den Abschnitt `stale` ist, liegen die Markdown-Kopien des jetzt geschützten Texts weiter in `ayonto_text`. **Dieses Zeitfenster wird hingenommen.** Die mitgelieferten Rollen lesen nur eigene Zeilen und sehen keine Dienstzeile. Betroffen ist allein, wer die Tool-Tabelle organisationsweit lesen darf (§7).
 - Das Control stößt einen Lauf erst an, wenn der Beginn des letzten mindestens 24 h entfernt ist, in beide Richtungen gemessen (§8.1), und nur, wenn jemand ein Formular mit dem Control öffnet. So lange können die Kopien liegen. Von Hand gesendet beginnt `cleanup.run` einen Lauf schon, wenn der Beginn des letzten mindestens 60 Minuten entfernt ist.
@@ -2191,7 +2198,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 
 **Nach sieben Tagen wird eine veraltete Fassung nicht mehr geliefert.** Eine Fassung, deren `ayonto_stalesince` älter als 7 Tage ist, liefert `field.read` niemandem mehr, auch wenn das Aufräumen sie noch nicht geleert hat. Der Zustand ist dann `none`. „Tot“ heißt sie in diesem Vertrag nicht: Tot ist nur eine Zeile, deren Ablauf erreicht ist (§8), und ein Feldzustand hat keinen Ablauf. Dasselbe gilt für den Feldzustand eines Felds, dessen Klartext länger als die Längengrenze ist: `field.read` behandelt ihn wie eine veraltete Fassung (§6.8).
 
-**Löschläufe.** Wer Text von außen aus einer Host-Spalte entfernt – per Import, Flow oder Massenänderung –, entfernt nicht die Markdown-Kopie in `ayonto_text`. Sie bleibt, bis jemand das Feld mit dem Control liest: Ein leerer Klartext leert die Fassung sofort (§6.9), jeder andere macht sie veraltet, und nach sieben Tagen liefert sie niemand mehr; das nächste Aufräumen leert sie. Liest niemand, bleibt die Kopie. Ein Löschlauf, der sichergehen will, sendet deshalb für jeden betroffenen Datensatz ein `field.read` und zum Schluss `cleanup.run`. So steht es auch in der Anleitung.
+**Löschläufe.** Wer Text von außen aus einer Host-Spalte entfernt – per Import, Flow oder Massenänderung –, entfernt nicht die Markdown-Kopie in `ayonto_text`. Sie bleibt, bis jemand das Feld mit dem Control liest: Ein leerer Klartext leert die Fassung sofort (§6.9), jeder andere macht sie veraltet, und nach sieben Tagen liefert sie niemand mehr; das nächste Aufräumen leert sie. Eine Fassung ohne Formatierung altert dagegen nicht (F84): Sie enthält keinen Text, nur Namen und Ids der Erwähnten, und die nächste Übernahme ersetzt sie. Liest niemand, bleibt die Kopie. Ein Löschlauf, der sichergehen will, sendet deshalb für jeden betroffenen Datensatz ein `field.read` und zum Schluss `cleanup.run`. So steht es auch in der Anleitung.
 
 **Fehler.** Scheitert ein Aufruf, ist alles zurückgerollt, auch der Stand. Damit steht das ganze Aufräumen, nicht nur der Abschnitt mit dem Fehler. Der nächste Aufruf macht an derselben Stelle weiter. Scheitert er dort wieder, hängt der Lauf: `due` bleibt wahr, und sobald das Ende des letzten beendeten Laufs mindestens 7 Tage entfernt ist, meldet `settings.read` der Verwaltung `overdue` – auch dann, wenn schon der erste Aufruf jedes Mal scheitert und es nie einen Lauf gab (siehe „Anstoß“). Das Control wartet nicht auf das Aufräumen, und keine fachliche Anfrage hängt davon ab.
 
@@ -2206,10 +2213,11 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 <!-- contract:says closing -->
 **Episoden schließen (ab M2).** Jede Übernahme liest höchstens 200 offene Episoden des Felds (`openMentionsSeen`, Suche `openMentionsOfField`) und schließt eine Episode, wenn die neue Fassung die Person nicht im Verzeichnis führt und eines davon gilt:
 1. Die ersetzte Fassung führte die Person im Verzeichnis. Dann wurde sie aus dem Text entfernt.
-2. Auch die ersetzte Fassung führte sie nicht, und die Erwähnung wurde vor mehr als 24 h angemeldet (`unlistedMentionHours`, gemessen an `ayonto_deliveryrequestedon`). Dann wurde das Formular verworfen, in dem sie erwähnt war: Ein Entwurf, der sie nennen könnte, ist nach 24 h tot.
+2. Auch die ersetzte Fassung führte sie nicht, und die Erwähnung wurde vor mehr als 24 h angemeldet (`unlistedMentionHours`, gemessen an `ayonto_deliveryrequestedon`). Dann wurde das Formular meist verworfen, in dem sie erwähnt war: Ein Entwurf, der sie nennt, ist 24 h nach seinem letzten Speichern tot.
 
 - **Warum nicht einfach jede, die fehlt:** Das Control meldet eine Person oft an, bevor das Formular gespeichert ist. Übernimmt in dieser Zeit jemand anderes eine Fassung, nennt sie die Person nicht. Ihre Episode bliebe sonst geschlossen, obwohl die nächste Fassung sie nennt, und eine zweite Anmeldung benachrichtigte sie doppelt.
-- **Was das Schließen schreibt:** `ayonto_episodeopen` wird Nein, jeder Kanal mit `pending` wird `skipped`, eine Freigabe mit `pending` wird `none`. An `ayonto_data` ändert es nichts, auch keinen Code. Eine vergebene Freigabe bleibt: Zurück nimmt sie nur `shares.revoke`.
+- **Der Rest von Nr. 2:** Bleibt ein Formular länger als 24 h offen und wird darin weiter geschrieben, lebt sein Entwurf noch. Übernimmt inzwischen jemand anderes eine Fassung, schließt sie die Episode, obwohl der Entwurf die Person nennt. Benachrichtigt wird sie nur dann noch einmal, wenn sie danach jemand neu auswählt. Das wird hingenommen.
+- **Was das Schließen schreibt:** `ayonto_episodeopen` wird Nein, jeder Kanal mit `pending` wird `skipped`, eine Freigabe mit `pending` wird `none`. Eine E-Mail auf `sending` bleibt so: Es gibt sie vielleicht schon, und der Schritt muss sie bestätigen und löschen (§10.2). An `ayonto_data` ändert es nichts, auch keinen Code. Eine vergebene Freigabe bleibt: Zurück nimmt sie nur `shares.revoke`.
 - Gab es keinen Feldzustand, war das ersetzte Verzeichnis leer.
 - Maßgeblich ist die `userId`, nicht der Name.
 - Es gilt auch, wenn Erwähnungen für die Spalte inzwischen ausgeschaltet sind.
@@ -2229,11 +2237,11 @@ Die verwaltete Lösung entfernt, was sie mitgebracht hat. Alles andere bleibt, b
 | Plug-in und seine Schritte, Rollen, Ansicht, Verwaltungsseite (M3) | die Deinstallation |
 | Zuweisungen der Rollen an Benutzer und Teams | die Deinstallation mit den Rollen. Ob sie vorher entfernt werden müssen, zeigt die Prüfliste. |
 | Gelöschte Zeilen im Papierkorb der Umgebung | den Ablauf der dort eingestellten Frist, bis zu 30 Tage. Ob die Deinstallation ihn leert, zeigt die Prüfliste. |
-| Freigaben auf Host-Datensätze, die eine Erwähnung vergeben hat (M2) | Zurücknehmen **vor** der Deinstallation mit `shares.revoke` (§6.8.12), bis die Antwort `done` lautet: von Hand, ab M3 über die Verwaltungsseite. Danach weiß niemand mehr, welche Freigaben vom Tool stammen; sie bleiben, bis jemand sie von Hand entfernt. |
+| Freigaben auf Host-Datensätze, die eine Erwähnung vergeben hat (M2) | Zurücknehmen **vor** der Deinstallation: erst die Erwähnungen in allen Spalten ausschalten und laufende Zustellungen abwarten, sonst entstehen dabei neue Freigaben. Dann `shares.revoke` (§6.8.12), bis die Antwort `done` lautet: von Hand, ab M3 über die Verwaltungsseite. Danach weiß niemand mehr, welche Freigaben vom Tool stammen; sie bleiben, bis jemand sie von Hand entfernt. |
 | Von Hand erweiterte oder weitergegebene Freigaben | nichts. Das Tool kennt nur, was es selbst vergeben hat. |
 | In-App-Benachrichtigungen (M2) | ihren Ablauf, in der Vorgabe nach 14 Tagen |
 | Zugestellte E-Mails und Teams-Nachrichten (M2) | nichts. Sie liegen in Postfächern und Kanälen. |
-| E-Mail-Aktivitäten (M2) | das Aufräumen, sobald der Versand bestätigt oder gescheitert ist (§8.1). Sie haben keinen Bezug zu einem Datensatz. Wer deinstalliert, bevor `cleanup.run` sie bestätigt hat, behält die letzten: Vorher `cleanup.run` senden, bis keine Erwähnung mehr auf `sending` steht. |
+| E-Mail-Aktivitäten (M2) | den Schritt `delivery`, sobald der Versand bestätigt oder gescheitert ist, spätestens beim ersten Aufräumen, das mehr als 72 h nach dem Anmelden läuft (§10.2). Angestoßen wird er nur von `cleanup.run`: Wo niemand mehr ein Formular öffnet, bleibt die Aktivität liegen. **Vor** der Deinstallation also `cleanup.run` senden, bis keine Erwähnung mehr auf `sending` steht. Ein neuer Lauf beginnt frühestens 60 Minuten nach dem letzten (§8.1). Zusammen dauert das höchstens gut 73 h, und die Erwähnungen dürfen schon ausgeschaltet sein. Wer nicht wartet, behält die letzten. Eine Aktivität, deren Löschen die Umgebung verweigert, bleibt immer: Sie gehört SYSTEM und hat keinen Bezug, und ein Administrator muss sie von Hand entfernen. |
 | Systemaufträge: asynchrone Zustellläufe (M2; erledigte löscht die Plattform sofort), der Auftrag für den Index des Alternativschlüssels, ein Löschauftrag eines Administrators samt Verlauf | die Aufbewahrung der Umgebung für Systemaufträge. Einen eigenen Löschauftrag entfernt der Administrator. |
 | Einträge im Plug-in-Ablaufprotokoll | von selbst nach rund 24 Stunden. Sie enthalten keinen Inhalt (§6.12). |
 | Eintrag der Tabelle in der Ausnahmeliste der Hierarchiesicherheit | die Deinstallation mit der Tabelle. Ob ein Rest in der Einstellung bleibt, zeigt die Prüfliste. |
@@ -2285,7 +2293,8 @@ Die verwaltete Lösung entfernt, was sie mitgebracht hat. Alles andere bleibt, b
 | `retryLaterSeconds` | 60 | Sekunden | Wartezeit der Klasse `later`: So lange sendet das Control nach einer erreichten Grenze nicht erneut, und danach nur mit einer neuen Änderung (§6.1). |
 | `openMentionsSeen` | 200 | Zeilen | So viele offene Erwähnungen eines Felds sieht eine Anfrage höchstens an (§6.5, §8.2). |
 | `unlistedMentionHours` | 24 | Stunden | So lange bleibt eine Erwähnung offen, deren Empfänger in keiner Fassung steht (§8.2). |
-| `pendingDeliveryHours` | 24 | Stunden | So lange darf eine Zustellung oder eine Freigabe auf `pending` stehen, bevor das Aufräumen sie auf `failed` setzt (§8.1). |
+| `pendingDeliveryHours` | 24 | Stunden | So lange darf eine Zustellung oder eine Freigabe auf `pending` stehen. Danach stellt der Schritt nichts mehr zu und setzt sie auf `failed` (§10.2). |
+| `emailConfirmationHours` | 72 | Stunden | So lange wartet eine übergebene E-Mail auf ihre Bestätigung, gemessen ab der Anforderung der Zustellung. Der erste Lauf danach beendet das Warten (§10.2). |
 | `sharesPerCall` | 50 | Zeilen | So viele Freigaben sieht ein `shares.revoke` höchstens an. |
 | `inAppTitleMaxLength` | 256 | Zeichen | Längster Titel einer In-App-Benachrichtigung nach dem Einsetzen der Platzhalter (§10.3). |
 | `inAppBodyMaxLength` | 500 | Zeichen | Längster Text einer In-App-Benachrichtigung nach dem Einsetzen der Platzhalter. |
@@ -2310,7 +2319,7 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 | `mentions.inApp.body` | Text | leer | – | 1000 | Text der In-App-Benachrichtigung. |
 | `mentions.inApp.expiryDays` | Ganzzahl | 14 | 1 | 90 | Tage, bis die In-App-Benachrichtigung verschwindet. |
 | `mentions.email.enabled` | Ja/Nein | nein | – | – | E-Mail zustellen. |
-| `mentions.email.senderQueueId` | Text | leer | – | 36 | Id der Warteschlange, die die E-Mail sendet. Ihr Postfach muss genehmigt sein. Pflicht, wenn die E-Mail eingeschaltet ist. Ab M2. |
+| `mentions.email.senderQueueId` | Text | leer | – | 36 | Id der Warteschlange, die die E-Mail sendet. Ihr Postfach muss genehmigt sein. Pflicht, wenn die Spalte, ihre Erwähnungen und deren E-Mail eingeschaltet sind (§9.2). Ab M2. |
 | `mentions.email.subject` | Text | leer | – | 200 | Betreff der E-Mail. |
 | `mentions.email.body` | Text | leer | – | 4000 | Text der E-Mail. |
 | `mentions.email.linkText` | Text | leer | – | 200 | Text des Links in der E-Mail. |
@@ -2331,7 +2340,7 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 
 <!-- contract:says settings values -->
 - **Platzhalter in Texten:** `{{actor}}` (Name des Auslösers), `{{record}}` (Primärname des Datensatzes), `{{table}}` (Anzeigename der Tabelle), `{{field}}` (Anzeigename der Spalte). Kein Platzhalter liefert Text aus dem Feld. Einen leeren Text ersetzt die Zustellung durch den Standardtext, wie sie Platzhalter einsetzt und wo sie kürzt, steht in §10.3.
-- **Absender der E-Mail (ab M2):** `mentions.email.senderQueueId` ist leer oder eine UUID, klein geschrieben und ohne Klammern; alles andere ist `SETTINGS_INVALID`. Mit `mentions.email.enabled` = ja darf sie nicht leer sein. Beim Lesen einer gespeicherten Zeile gilt diese zweite Regel nicht: Eine Zeile aus 2.0 mit eingeschalteter E-Mail und ohne Absender bleibt lesbar, und die Zustellung scheitert dann mit `SENDER_MISSING` (§10.2). Der Wert geht nur an die Verwaltung.
+- **Absender der E-Mail (ab M2):** `mentions.email.senderQueueId` ist leer oder eine UUID, klein geschrieben und ohne Klammern; alles andere ist `SETTINGS_INVALID`. Sind die Spalte, ihre Erwähnungen und deren E-Mail eingeschaltet, darf sie nicht leer sein. Beim Lesen einer gespeicherten Zeile gilt diese zweite Regel nicht: Eine Zeile aus 2.0 mit eingeschalteter E-Mail und ohne Absender bleibt lesbar, und die Zustellung scheitert dann mit `SENDER_MISSING` (§10.2). Der Wert geht nur an die Verwaltung.
 - **Obergrenzen werden nie gesenkt.** Eine gespeicherte Zeile, die das Plug-in nicht lesen kann – ein Wert über dem Max, ein unbekanntes Feld –, zählt wie die Vorgaben. Damit ist die Spalte ausgeschaltet. Ein kleineres Max schaltete also beim Update Spalten ab. Deshalb bleibt etwa `mentions.inApp.body` bei 1000, obwohl die Zustellung auf 500 kürzt.
 - **Vorlagen:** `{"id": "<UUID>", "name": "…", "markdown": "…"}`. `name` hat 1 bis 100 UTF-16-Einheiten. `markdown` ist höchstens so lang wie die Längengrenze (§9.1), gezählt wie sie: nach dem Angleichen der Zeilenenden (§11). Vorlagen gehen an jeden Rolleninhaber (§6.8, `settings.read`) und dürfen nichts Vertrauliches enthalten.
 - **Bild-Hosts:** Hostnamen klein geschrieben, ohne Schema, Port und Pfad. Je Eintrag 1 bis 253 Zeichen aus `a` bis `z`, `0` bis `9`, `-` und `.` (`allowedHostMaxLength`); internationale Namen stehen in ihrer ASCII-Form. Alles andere ist `SETTINGS_INVALID`. Externe Bilder werden nur über `https` geladen.
@@ -2379,6 +2388,8 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
   - **Je Auslöser und Stunde** zählt die Verbrauchszeile (`ayonto_data`, §5.8), über alle Spalten zusammen. Der erlaubte Wert ist der der Spalte, in der gerade erwähnt wird. Die Stunde ist die volle Stunde in UTC. Nennt die Zeile eine andere, fehlt die Angabe oder lässt sie sich nicht lesen, beginnt die Zahl bei 0.
   - Die Zeile schreibt das Plug-in sperrend, in denselben vier Schritten wie bei der Tagesmenge. Schritt 2 legt eine fehlende Zeile mit Verbrauch `0` an. In Schritt 4 setzt es die neue Zahl; `ayonto_size` bleibt, wie sie ist. Was `duplicate` ergibt oder vorher abgelehnt wird, zählt nicht.
   - **Je Feld** ist die Grenze ein Schutz, keine genaue Zahl: Zwei Anmeldungen zugleich können sie um eine überschreiten. Dieselbe Person entsteht auch dann nur einmal; dafür sorgt der Schlüssel.
+  - **Die Sperrfrist** ist ebenso wenig genau. Melden zwei Anfragen dieselbe Person im selben Moment in zwei Spalten eines Datensatzes an, sieht keine die Erwähnung der anderen, und die Person bekommt zwei Nachrichten. Das wird hingenommen.
+  - **Beim Stundenwechsel** kann die Zählung einmal neu beginnen: Wartet eine Anfrage von kurz vor der vollen Stunde auf eine von danach, findet sie die neue Stunde vor, beginnt bei 0 und schreibt die alte zurück. Die nächste Anfrage beginnt dann wieder bei 0. Auch das wird hingenommen.
 - **Bilder:** Größe und Anzahl je Feld sind begrenzt. Erlaubt sind PNG, JPEG, GIF und WebP. Den Typ erkennt das Plug-in an den Bytes, nicht an einer Angabe des Controls.
 - **Nachrichten** enthalten keinen Auszug aus dem Text.
 - **Freigabe** erhält die erwähnte Person nur, wenn der Auslöser den Datensatz selbst teilen darf, beim Anmelden und noch einmal bei der Zustellung (§10.2).
@@ -2412,7 +2423,7 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 ### 10.1 Ablauf von `mention.register`
 
 1. Rechte, Einstellungen und Empfänger prüfen (§6.8.6, Schritte 1 bis 7).
-2. Die letzte Episode der Person für das Feld suchen. Ist sie offen, endet die Anfrage mit `outcome` = `duplicate` und deren `eventId`.
+2. Die letzte Episode der Person für das Feld suchen. Ist sie offen, endet die Anfrage mit `outcome` = `duplicate` und deren `eventId`. Schließt eine Übernahme die Episode im selben Moment, bleibt es bei dieser Antwort, und niemand wird benachrichtigt. Das wird hingenommen.
 3. Grenzen prüfen (§9.3), die je Auslöser und Stunde zuletzt.
 4. Die Erwähnungszeile anlegen. Die Episode ist offen. Welchen Status die Kanäle und die Freigabe erhalten, sagt `atRegistration` in §10.2.
 5. Mit einem zweiten Schreibzugriff `ayonto_deliveryrequestedon` setzen. Er löst die Zustellung aus.
@@ -2429,16 +2440,27 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 |---|---|---|
 | `availableFrom` | `M2` | Ab dieser Ausbaustufe. |
 | `step` | `delivery` | Der Schritt, der zustellt (§6.2). |
-| `requestedBy.request` | `mention.register` | Nur diese Anfrage fordert eine Zustellung an. |
+| `requestedBy.request` | `mention.register` | Nur diese Anfrage fordert eine neue Zustellung an. |
 | `requestedBy.column` | `ayonto_deliveryrequestedon` | Diese Spalte löst den Schritt aus. |
 | `requestedBy.writes` | `create`, `update` | Die Zeile wird erst angelegt, dann erhält sie die Spalte. Der Schritt läuft nur beim zweiten Schreibzugriff. |
-| `run.worksOn` | `pending` | Bearbeitet wird nur, was auf `pending` steht. |
-| `run.writes` | `oneUpdateAtTheEnd` | Alle Status und `ayonto_data` schreibt der Schritt in einem Schreibzugriff am Ende. |
-| `run.rowVersion` | `notChecked` | Dieser Schreibzugriff prüft die Zeilenversion nicht: Nur der Schritt weiß, was er verschickt hat. |
+| `requestedBy.again` | `cleanup.run` | Das Aufräumen fordert sie noch einmal an, wenn etwas offen blieb (§8.1). |
+| `run.worksOn` | `pending` | Zugestellt wird nur, was auf `pending` steht. |
+| `run.confirms` | `sending` | Eine E-Mail mit diesem Status bestätigt der Schritt, gleich welcher Lauf sie übergeben hat. |
+| `run.sendingBesidePending` | `confirmsOnly` | Steht die E-Mail zu Beginn auf `sending`, stellt der Lauf nichts zu. |
+| `run.finishedEmailBesidePending` | `deliversNothing` | Steht sie zu Beginn schon auf `delivered` oder `failed`, stellt er auch nichts zu. |
+| `run.tooLate` | `pendingDeliveryHours` | Liegt die Anforderung länger zurück, wird nichts mehr zugestellt. |
+| `run.writes` | `grantedBeforeSharing`, `sendingBeforeCreating`, `everythingAtTheEnd` | Bevor der Schritt Lesezugriff vergibt, schreibt er `ayonto_sharestatus` = `granted`, und bevor er eine E-Mail anlegt, `ayonto_emailstatus` = `sending`. Alle Status und `ayonto_data` schreibt er am Ende in einem Schreibzugriff. |
+| `run.rowVersion` | `checkedUnlessDelivering` | Ein Lauf, der zustellt, prüft die Zeilenversion nicht: Nur er weiß, was er verschickt hat. Jeder andere prüft sie. |
+| `run.afterConflict` | `confirmsOnceMore` | Hat sich die Zeile geändert, schreibt ein Lauf den Ausgang einer E-Mail genau einmal neu, wenn er ihre Aktivität selbst gelöscht hat. Sonst schreibt er nichts. |
 | `run.ends` | `alwaysSuccessfully` | Der Schritt endet immer erfolgreich, auch wenn jeder Kanal gescheitert ist. |
-| `run.attempts` | `atMostOnce` | Jeder Kanal wird höchstens einmal versucht. |
+| `run.attempts` | `atMostOncePerRun` | Ein Lauf versucht jeden Kanal höchstens einmal. |
+| `run.unanswered` | `mayHaveHappened` | Ein Aufruf ohne Antwort kann gewirkt haben. Nur eine Ablehnung der Plattform heißt, dass nichts geschah. |
 | `run.channelFails` | `othersGoOn` | Scheitert ein Kanal, laufen die anderen weiter. |
 | `run.skippedShare` | `none` | Die Freigabe kennt keinen Status `skipped`; bei einem Code mit diesem Status wird sie `none`. |
+| `run.sharesIf` | `cannotRead`, `actorMayShare`, `noOwnShare` | Vergeben wird nur, wenn alle drei gelten, geprüft in dieser Reihenfolge: Die Person kann den Datensatz nicht lesen, der Auslöser darf ihn teilen, und die Person hat an ihm noch keine eigene Freigabe. |
+| `run.failedShare` | `onlyIfNothingIsShared` | `failed` wird die Freigabe nur, wenn durch das Tool sicher keine besteht. Sonst bleibt es bei `granted`. |
+| `run.takesBack` | `readAccessAlone` | Zurück nimmt der Schritt nur Lesezugriff, der für sich steht, wie `shares.revoke` (§6.8.12). Hat die Person über die Freigabe mehr, stammt sie auch von jemand anderem und bleibt. |
+| `run.commonCheckFails` | `everythingPending` | Scheitert eine Prüfung, die für alle Kanäle gilt, unerwartet, wird alles, was auf `pending` steht, `failed` (`INTERNAL`). |
 | `order` | `share`, `inApp`, `email`, `teams` | In dieser Reihenfolge. Die Freigabe kommt zuerst, damit der Link in der Nachricht schon funktioniert. |
 | `statusColumns.share` | `ayonto_sharestatus` | Status der Freigabe (§4.5). |
 | `statusColumns.inApp` | `ayonto_inappstatus` | Status der In-App-Benachrichtigung (§4.4). |
@@ -2449,32 +2471,87 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 | `atRegistration.shareOn` | `pending` | Die Freigabe ist eingeschaltet, und der Auslöser darf den Datensatz teilen. |
 | `atRegistration.shareOff` | `none` | Die Freigabe ist ausgeschaltet. |
 | `atRegistration.shareNotAllowed` | `denied` | Die Freigabe ist eingeschaltet, aber der Auslöser darf nicht teilen. |
-| `emailConfirmation.status` | `sending` | Mit diesem Status wartet eine übergebene E-Mail auf die Bestätigung. |
-| `emailConfirmation.by` | `cleanup.run` | Die Bestätigung holt das Aufräumen (§8.1). |
+| `emailConfirmation.status` | `sending` | Mit diesem Status wartet eine E-Mail auf die Bestätigung. |
+| `emailConfirmation.by` | `delivery` | Die Bestätigung holt der Schritt selbst, wenn das Aufräumen ihn wieder anstößt. |
+| `emailConfirmation.activityId` | `ayonto_textid` | Die Aktivität hat die Id der Erwähnungszeile. |
 | `emailConfirmation.activityStatus.sent` | `2`, `3` | Versendet: `statuscode` der E-Mail-Aktivität ist abgeschlossen oder gesendet. |
 | `emailConfirmation.activityStatus.failed` | `1`, `5`, `8` | Gescheitert: Entwurf (nie übergeben), abgebrochen oder fehlgeschlagen. |
-| `emailConfirmation.otherwise` | `leave` | Bei jedem anderen Wert, etwa „Senden ausstehend“, wartet das Aufräumen weiter. |
+| `emailConfirmation.otherwise` | `leave` | Bei jedem anderen Wert, etwa „Senden ausstehend“, wartet der Schritt weiter. |
+| `emailConfirmation.missingOrDraftAfter` | `pendingDeliveryHours` | Erst danach zählt eine Aktivität, die es nicht gibt oder die noch ein Entwurf ist, als gescheitert. |
 | `emailConfirmation.activityAfterwards` | `deleted` | Nach der Bestätigung wird die Aktivität gelöscht, gleich wie sie ausging. |
+| `emailConfirmation.endsAfter` | `emailConfirmationHours` | Der erste Lauf danach beendet das Warten auf jeden Fall. |
 
 **Ablauf des Schritts:**
 
-1. Er liest die Zeile als SYSTEM. Gibt es sie nicht, ist sie untergeschoben oder steht nichts auf `pending`, endet er. So wirkt ein zweiter Lauf desselben Auftrags nicht, wenn der erste fertig wurde.
-2. Er prüft, was für alle Kanäle gilt, in dieser Reihenfolge: Ist die Spalte noch eingebunden, und sind Erwähnungen eingeschaltet (`MENTIONS_DISABLED`)? Gibt es den Datensatz noch (`RECORD_GONE`)? Gibt es die Person noch, und ist sie aktiv (`RECIPIENT_INVALID`)? Trifft eines nicht zu, wird alles, was auf `pending` steht, `skipped`, die Freigabe `none`.
-3. Er bearbeitet die Kanäle in der festen Reihenfolge. Einen Kanal, der inzwischen ausgeschaltet ist, überspringt er (`CHANNEL_DISABLED`).
-4. Er setzt die Markierung der eigenen Schreibvorgänge (§6.4) und schreibt das Ergebnis.
+<!-- contract:says delivery run -->
+1. Er liest die Zeile als SYSTEM. Gibt es sie nicht, ist sie untergeschoben oder steht weder etwas auf `pending` noch die E-Mail auf `sending`, endet er. So wirkt ein zweiter Lauf desselben Auftrags nicht, wenn der erste fertig wurde.
+2. Steht die E-Mail auf `sending`, bestätigt er sie (siehe „Eine E-Mail bestätigen“). Zugestellt wird in diesem Lauf nichts, auch wenn daneben etwas auf `pending` steht: Der erste Lauf brach ab oder arbeitet noch, und eine Nachricht könnte zweimal hinausgehen. Nach Nr. 2 folgen deshalb nur noch Nr. 3 und Nr. 7: Auch die Prüfungen aus Nr. 5 macht er dann nicht. Was so liegen bleibt, trifft nach 24 h Nr. 3.
+3. Wurde die Zustellung vor mehr als 24 h angefordert (`pendingDeliveryHours`, gemessen an `ayonto_deliveryrequestedon`), stellt er nichts mehr zu: Alles, was auf `pending` steht, wird `failed` (`TIMED_OUT`), auch die Freigabe. Das gilt auch, wenn der erste Lauf so spät beginnt. Eine Nachricht, die einen Tag zu spät kommt, hilft niemandem. Eine Freigabe auf `granted` fasst er nicht an: Sie kann bestehen, auch wenn die Zustellung abbrach.
+4. Steht die E-Mail schon auf `delivered` oder `failed` und daneben etwas auf `pending`, endet er und schreibt nichts. Ein Lauf schreibt alle Status zusammen; allein steht der Ausgang der E-Mail nur da, wenn der Lauf davor abbrach und ein anderer sie bestätigt hat. Die Benachrichtigung kann dann schon hinausgegangen sein. `skipped` und `notrequested` gehören nicht dazu: Neben ihnen wird zugestellt. Nr. 3 kommt vor dieser Regel, sonst bliebe der Rest für immer auf `pending`.
+5. Er prüft, was für alle Kanäle gilt, in dieser Reihenfolge: Ist die Spalte noch eingebunden, und sind Erwähnungen eingeschaltet (`MENTIONS_DISABLED`)? Gibt es den Datensatz noch (`RECORD_GONE`)? Gibt es die Person noch, und ist sie aktiv (`RECIPIENT_INVALID`)? Trifft eines nicht zu, wird alles, was auf `pending` steht, `skipped`, die Freigabe `none`.
+6. Er bearbeitet die Kanäle in der festen Reihenfolge. Einen Kanal, der inzwischen ausgeschaltet ist, überspringt er (`CHANNEL_DISABLED`).
+7. Er schreibt das Ergebnis: die Status aller Kanäle, die er bearbeitet hat, und `ayonto_data`. Hat er keinen bearbeitet, weil eine E-Mail weiter wartet, schreibt er nichts.
 
+Vor jedem eigenen Schreibzugriff auf die Zeile setzt er die Markierung (§6.4). Keiner löst ihn noch einmal aus: Der Filter nennt nur `ayonto_deliveryrequestedon`.
+
+- **Versionsprüfung.** Ein Lauf, der bis Nr. 5 kommt, stellt zu. Er schreibt ohne Versionsprüfung, denn nur er weiß, was er verschickt hat. Das setzt voraus, dass nie zwei Läufe zugleich dieselbe Erwähnung zustellen. Anmelden und Aufräumen führen nicht dazu; offen ist, ob die Plattform einen Auftrag neu startet, dessen erster Lauf noch arbeitet (§14 Nr. 13). Jeder andere Lauf bestätigt oder gibt nur auf und schreibt mit Versionsprüfung. Hat sich die Zeile seit seinem Lesen geändert, kommt es darauf an:
+  - **Er hat die Aktivität der E-Mail selbst gelöscht.** Dann liest er die Zeile einmal neu. Steht die E-Mail noch auf `sending`, schreibt er denselben Ausgang auf den neuen Stand, auch auf das neu gelesene `ayonto_data`, wieder mit Versionsprüfung. Er schreibt dabei nur die E-Mail; was er sonst aufgeben wollte, überlässt er dem nächsten Aufräumen. Steht die E-Mail auf etwas anderem oder ändert sich die Zeile ein zweites Mal, schreibt er nichts. Ohne diesen zweiten Versuch ginge der Ausgang verloren: Die Aktivität ist weg, und das Schließen der Episode oder ein Aufräumen ändern die Zeilenversion leicht.
+  - **Er hat nichts gelöscht.** Dann schreibt er nichts und liest nicht neu; das nächste Aufräumen fragt wieder. Das gilt, wenn er die Aktivität nicht fand (`ACTIVITY_GONE`), wenn das Löschen nach 72 h scheiterte und wenn er nur aufgibt (`TIMED_OUT`). Ein Lauf, der kurz vor den 24 h begann, kann gerade `granted` oder `sending` festgehalten haben, und das darf niemand überschreiben.
+  - Jeder andere Fehler beim Schreiben ist kein Konflikt. Dann bleibt es bei dem, was in der Zeile steht.
 - **Es gelten die Einstellungen im Moment der Zustellung,** nicht die beim Anmelden.
-- **Fehler.** Jeder Kanal fängt seine Fehler selbst. Ein unerwarteter Fehler wird `failed` mit dem Code `INTERNAL`. Scheitert der Schreibzugriff am Ende, bleibt die Zeile auf `pending`, und das Aufräumen setzt sie nach 24 h auf `failed` (§8.1). Der Schritt endet auch dann erfolgreich: Einen gescheiterten Auftrag startet die Plattform von sich aus neu, und die Nachricht ginge zweimal hinaus.
-- **Kein zweiter Versuch.** Eine Zustellung, die gescheitert ist, bleibt gescheitert. Lieber fehlt eine Nachricht, als dass eine doppelt ankommt.
+- **Fehler.** Jeder Kanal fängt seine Fehler selbst. Ein unerwarteter Fehler wird `failed` mit dem Code `INTERNAL`. Scheitert der Schreibzugriff am Ende, bleiben die Kanäle auf `pending`. Nach 24 h fordert das Aufräumen die Zustellung noch einmal an, und der Schritt setzt sie auf `failed` (Nr. 3). Eine Freigabe steht dann schon auf `granted` und eine E-Mail auf `sending`; beide bleiben so, und die E-Mail wird bestätigt. Der Schritt endet auch dann erfolgreich: Einen gescheiterten Auftrag startet die Plattform von sich aus neu, und die Nachricht ginge zweimal hinaus.
+- **Kein zweiter Versuch.** Eine Zustellung, die gescheitert ist, bleibt gescheitert. Lieber fehlt eine Nachricht, als dass eine doppelt ankommt. Zweimal hinausgehen kann nur eine In-App-Benachrichtigung: wenn ein Lauf nach ihr abbricht, bevor die E-Mail auf `sending` steht, oder wenn keine E-Mail zugestellt wird, und die Plattform den Auftrag innerhalb von 24 h neu startet. Das wird hingenommen. Eine E-Mail kommt nie doppelt, und die Teams-Solution erkennt eine zweite Übergabe (§10.4).
+- **Abgelehnt oder ohne Antwort.** Meldet die Plattform selbst einen Fehler (`FaultException<OrganizationServiceFault>`), ist der Aufruf zurückgerollt: Es ist nichts geschehen. Jede andere Ausnahme, etwa eine Zeitüberschreitung, heißt „keine Antwort“. Dann kann der Aufruf gewirkt haben oder erst noch wirken. Bei Freigabe und E-Mail bleibt der Status in diesem Fall so, dass jemand die Wirkung wiederfindet. Bei In-App und Teams gibt es nichts wiederzufinden: Sie werden `failed` wie bei einer Ablehnung, mit demselben Code und mit den Texten. Bei allen anderen Aufrufen, auch beim Löschen und beim Schreiben, zählt keine Antwort wie eine Ablehnung.
 - **Wird die Episode während der Zustellung geschlossen,** schreibt der Schritt trotzdem, was er verschickt hat. `ayonto_episodeopen` fasst er nie an.
 - In die Ablaufverfolgung schreibt er Schritt, Kanal, Code und Dauer, nie Texte, Namen oder Adressen (§6.12).
 
 **Die Kanäle:**
 
-- **Freigabe.** Kann die Person den Datensatz schon lesen, wird der Status `existing`. Sonst prüft der Schritt, ob der Auslöser den Datensatz noch teilen darf; wenn nicht, wird er `denied`. Dann vergibt er Lesezugriff, nichts sonst, und fragt danach, ob die Person jetzt lesen kann. Kann sie es nicht, geben ihre Rollen kein Leserecht an der Tabelle: Er nimmt die Freigabe sofort zurück, und der Status wird `failed` (`SHARE_INEFFECTIVE`). Sonst wird er `granted`.
+- **Freigabe.** Zuerst drei Fragen, in dieser Reihenfolge:
+  - Kann die Person den Datensatz schon lesen? Dann wird der Status `existing`.
+  - Darf der Auslöser den Datensatz noch teilen? Wenn nicht, wird der Status `denied`.
+  - Hat die Person an dem Datensatz schon eine eigene Freigabe, gleich mit welchen Rechten? Dann wird der Status `existing`, ohne Code, und der Schritt vergibt nichts. Diese Freigabe stammt nicht von dieser Erwähnung, meist hat sie ein Mensch gegeben. Käme Lesezugriff dazu, ließe sich später nicht mehr trennen, was vom Tool stammt. Gefragt wird wie bei `shares.revoke` nach der Freigabe an die Person selbst, nicht nach dem, was sie über ein Team bekommt. Scheitert die Frage, vergibt der Schritt nichts, und der Status wird `failed` (`SHARE_FAILED`).
+
+  Dann vergibt er:
+  1. Der Schritt schreibt `ayonto_sharestatus` = `granted`, nur diese Spalte. Scheitert das, vergibt er nichts, und der Status wird `failed` (`SHARE_FAILED`).
+  2. Er vergibt Lesezugriff, nichts sonst. Lehnt die Plattform das ab, besteht keine Freigabe, und der Status wird `failed` (`SHARE_FAILED`). Bekommt er keine Antwort, geht es mit Schritt 4 weiter, mit dem Code `SHARE_FAILED`.
+  3. Er fragt, ob die Person jetzt lesen kann. Kann sie es nicht, geben ihre Rollen kein Leserecht an der Tabelle: Er nimmt die Freigabe nach Schritt 4 zurück, mit dem Code `SHARE_INEFFECTIVE`. Scheitert die Frage, bleibt es bei `granted`, ohne Code.
+  4. **Zurücknehmen.** Er fragt, was die Person über die Freigabe darf. Ist es genau Lesezugriff, nimmt er ihn zurück, und der Status wird `failed` mit dem Code. Gibt es keine Freigabe, kommt es darauf an: Nach Schritt 3 ist sie schon entfernt, und der Status wird ebenso `failed`. Nach einer Vergabe ohne Antwort kann sie noch entstehen, und es bleibt bei `granted`, ohne Code. Darf sie mehr, hat inzwischen auch jemand anderes geteilt, und die Freigabe bleibt. Dann, und wenn die Frage oder das Zurücknehmen scheitert, bleibt es bei `granted`, ohne Code: `shares.revoke` muss die Zeile finden.
+  5. Der Schreibzugriff am Ende nennt den Status immer, auch wenn er `granted` bleibt. Lief `shares.revoke` zwischen den Schritten 1 und 2, steht sonst `revoked` da, obwohl es die Freigabe gibt.
+
+  Ein `granted` ohne bestehende Freigabe schadet nicht: Das nächste `shares.revoke` findet keine und setzt nur `revoked`. Eine Freigabe ohne `granted` darf dagegen nach keinem Abbruch bleiben, denn niemand fände sie wieder. Deshalb steht der Status zuerst da. Der eine Rest: Läuft `shares.revoke` genau zwischen den Schritten 1 und 2 und bricht die Zustellung danach vor ihrem letzten Schreibzugriff ab, bleibt eine Freigabe mit `revoked` zurück. Wer vor der Deinstallation zurücknimmt, schaltet deshalb zuerst die Erwähnungen aus (§8.3). Gibt jemand zwischen der dritten Frage und der Vergabe von Hand Lesezugriff, ist das vom Tool nicht zu unterscheiden, wie in §6.8.12.
 - **In-App.** Der Schritt sendet `SendAppNotification` als SYSTEM, mit Titel, Text, Lebensdauer in Sekunden (`mentions.inApp.expiryDays` mal 86400) und einer Aktion, die den Datensatz öffnet. Status `delivered`, `notificationId` in `delivery`.
-- **E-Mail.** Der Schritt legt eine E-Mail-Aktivität an und lässt sie senden. Sie hat **keinen Bezug** zu einem Datensatz und gehört SYSTEM. Absender ist die Warteschlange aus `mentions.email.senderQueueId`, Empfänger die Person. Der Status wird `sending`, `activityId` steht in `delivery`. Ob sie versendet wurde, bestätigt das Aufräumen und löscht sie dann. Scheitert der Versand gleich, löscht der Schritt die Aktivität selbst, und der Status wird `failed` (`SEND_FAILED`). Lässt sie sich nicht löschen, bleibt es bei `sending`, und das Aufräumen räumt sie weg.
+- **E-Mail.** Der Schritt legt eine E-Mail-Aktivität an und lässt sie senden. Sie hat **keinen Bezug** zu einem Datensatz und gehört SYSTEM. Absender ist die Warteschlange aus `mentions.email.senderQueueId`, Empfänger die Person. Zuerst prüft er, ob es die Warteschlange gibt (`SENDER_MISSING`), dann, ob die Person eine Adresse hat (`ADDRESS_MISSING`). Danach, wenn Texte und Link feststehen:
+  1. Er schreibt `ayonto_emailstatus` = `sending`, nur diese Spalte. Scheitert das, legt er nichts an, und der Status wird `failed` (`SEND_FAILED`).
+  2. Er legt die Aktivität an. Ihre Id ist die Id der Erwähnungszeile (`ayonto_textid`). Lehnt die Plattform das ab, gibt es keine, und der Status wird `failed` (`SEND_FAILED`).
+  3. Er lässt sie senden. Lehnt die Plattform das ab, löscht er sie, und der Status wird `failed` (`SEND_FAILED`). Lässt sie sich nicht löschen, bleibt es bei `sending`.
+  4. Bekommt er bei Schritt 2 oder 3 keine Antwort, bleibt es bei `sending`, ohne Code. Er löscht nichts: Die E-Mail kann unterwegs sein.
+  5. Der Schreibzugriff am Ende nennt den Status immer, auch wenn er `sending` bleibt.
+
+  So steht nach jedem Abbruch `sending` da, sobald es eine Aktivität geben kann, und ein späterer Lauf findet sie über die Id der Zeile. Auf `pending` gibt es nie eine. Die `eventId` taugt dafür nicht: Nach einer Neuinstallation beginnen die Episoden wieder bei 1, und eine liegen gebliebene Aktivität hielte die neue E-Mail auf.
 - **Teams.** Gibt es die Tabelle der optionalen Teams-Solution, legt der Schritt eine Zeile darin an (§10.4). Status `delivered` heißt hier: übergeben. Gibt es sie nicht, wird er `skipped` (`TEAMS_NOT_INSTALLED`).
+
+**Eine E-Mail bestätigen.** Steht die E-Mail auf `sending`, fragt der Schritt die Aktivität mit der Id der Zeile ab, als SYSTEM und mit einer Abfrage, nie mit einem Einzelabruf. Einstellungen, Datensatz und Person prüft er dafür nicht: Auch eine Spalte, deren Erwähnungen ausgeschaltet sind, soll keine Aktivität zurücklassen.
+
+| Aktivität | Was geschieht |
+|---|---|
+| gibt es nicht | nach mehr als 24 h: `failed` (`ACTIVITY_GONE`); vorher bleibt es bei `sending` |
+| versendet | wird gelöscht, dann `delivered` |
+| abgebrochen oder fehlgeschlagen | wird gelöscht, dann `failed` (`NOT_SENT`) |
+| Entwurf | nach mehr als 24 h: wird gelöscht, dann `failed` (`NOT_SENT`); vorher bleiben Aktivität und `sending` |
+| jeder andere Zustand | bleibt, und es bleibt bei `sending` |
+
+<!-- contract:says confirming -->
+- **Fehlt die Aktivität oder ist sie ein Entwurf,** zählt das erst, wenn die Zustellung vor mehr als 24 h angefordert wurde (`pendingDeliveryHours`). Vorher kann der erste Lauf noch arbeiten und sie gleich anlegen oder senden, oder ein Anlegen ohne Antwort wirkt noch. Danach beginnt kein Lauf mehr zuzustellen.
+- Scheitert die Abfrage oder das Löschen, bleibt es bei `sending`. Das nächste Aufräumen fordert den Schritt wieder an.
+- **Das Ende.** Wurde die Zustellung vor mehr als 72 h angefordert (`emailConfirmationHours`), endet `sending` auf jeden Fall. Der Schritt löscht die Aktivität, gleich in welchem Zustand sie ist, und schreibt den Ausgang auch dann, wenn das Löschen scheitert: `delivered`, wenn sie versendet ist, sonst `failed` (`NOT_SENT`). Weiß er es nicht, weil die Abfrage scheiterte, wird es `failed` (`INTERNAL`). Was sich nicht löschen lässt, bleibt liegen (§8.3).
+- Gesendet wird dabei nie etwas.
+- **Hingenommen wird,** dass am Ende `ACTIVITY_GONE` dasteht, obwohl die E-Mail versendet war. Das geschieht, wenn die Aktivität gelöscht ist, ihr Ausgang aber nicht in der Zeile ankommt oder dort überschrieben wird:
+  - Der Lauf bricht zwischen Löschen und Schreiben ab, das Schreiben scheitert, oder die Zeile ändert sich zweimal.
+  - Das Löschen bleibt ohne Antwort und hat doch gewirkt.
+  - Nach mehr als 24 h löscht ein Lauf die Aktivität, und ein zweiter vermisst sie und schreibt zuerst.
+  - Der erste Lauf arbeitet noch an Teams und schreibt sein `sending` erst, nachdem ein anderer die E-Mail bestätigt hat.
+- **Ebenso hingenommen:** Beginnt ein Lauf kurz vor den 24 h und arbeitet danach noch, kann ein zweiter den Entwurf löschen oder die Aktivität vermissen. Bricht der erste dann vor seinem letzten Schreibzugriff ab, steht `failed` da, obwohl die E-Mail vielleicht hinausging, und eine Aktivität kann liegen bleiben.
 
 **Was die Erwähnung davon behält.** `ayonto_data` ist `{"texts": {…}, "delivery": {…}}`. Jeder Teil nennt nur Kanäle, die der Schritt bearbeitet hat:
 
@@ -2486,15 +2563,16 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 | `texts.teams` | `title`, `body`, `linkText` | Ebenso. |
 | `delivery.share` | `on`, `code` | `on`: Zeitpunkt der Bearbeitung. `code` steht nur da, wenn es einen gibt. |
 | `delivery.inApp` | `on`, `code`, `notificationId` | Dazu die Id der Benachrichtigung, wenn sie entstand. |
-| `delivery.email` | `on`, `code`, `activityId` | Dazu die Id der E-Mail-Aktivität, solange es sie gibt. |
+| `delivery.email` | `on`, `code` | Ebenso. Die Id der Aktivität steht nicht da: Es ist die der Zeile. |
 | `delivery.teams` | `on`, `code` | Wie bei der Freigabe. |
 
 ```json
 { "texts": { "inApp": { "title": "Erika Muster mentioned you", "body": "Account: Example Ltd, field “Description”" } }, "delivery": { "share": { "on": "2026-01-15T08:00:07Z" }, "inApp": { "on": "2026-01-15T08:00:07Z", "notificationId": "77777777-7777-4777-8777-777777777777" }, "email": { "on": "2026-01-15T08:00:07Z", "code": "SENDER_MISSING" } } }
 ```
 
-- Texte stehen auch dann da, wenn die Übergabe scheiterte: Sie zeigen, was hinausgehen sollte. Bei `skipped` stehen keine da.
-- `on` ist die Plug-in-Zeit des Schritts, für alle Kanäle dieselbe. Trägt das Aufräumen einen Code ein, setzt es `on` auf seine Zeit.
+- Texte stehen da, sobald der Schritt die Übergabe versucht hat, auch wenn sie scheiterte: Sie zeigen, was hinausgehen sollte. Bei `skipped` und bei allem, was vorher scheiterte, stehen keine da: `SENDER_MISSING`, `ADDRESS_MISSING`, `INTERNAL`, `TIMED_OUT` und `SEND_FAILED`, wenn sich `sending` nicht schreiben ließ.
+- `on` ist die Plug-in-Zeit des Laufs, der den Status am Ende geschrieben hat, für alle seine Kanäle dieselbe. Bestätigt ein späterer Lauf eine E-Mail, ist es dessen Zeit.
+- Ein Lauf ersetzt nur die Einträge der Kanäle, deren Status er schreibt. Alles andere in `ayonto_data` bleibt, auch die Texte einer E-Mail, die er bestätigt. Lässt sich `ayonto_data` nicht lesen oder fehlt `texts` oder `delivery`, zählt es ganz als leer.
 
 **Codes:**
 
@@ -2505,17 +2583,17 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 | `CHANNEL_DISABLED` | `skipped` | `share`, `inApp`, `email`, `teams` | Der Kanal wurde seit dem Anmelden ausgeschaltet. |
 | `RECORD_GONE` | `skipped` | `share`, `inApp`, `email`, `teams` | Den Host-Datensatz gibt es nicht mehr. |
 | `RECIPIENT_INVALID` | `skipped` | `share`, `inApp`, `email`, `teams` | Die Person gibt es nicht mehr, oder sie ist deaktiviert. |
-| `SHARE_FAILED` | `failed` | `share` | Die Vergabe des Lesezugriffs ist gescheitert. |
+| `SHARE_FAILED` | `failed` | `share` | Die Plattform hat die Vergabe des Lesezugriffs abgelehnt, oder sie blieb ohne Antwort und wurde zurückgenommen. Oder sie ließ sich nicht vorher festhalten, oder es war nicht festzustellen, ob die Person schon eine Freigabe hat. Durch das Tool besteht keine. |
 | `SHARE_INEFFECTIVE` | `failed` | `share` | Die Rollen der Person geben kein Leserecht an der Tabelle. Die Freigabe wurde sofort zurückgenommen. |
-| `NOTIFICATION_FAILED` | `failed` | `inApp` | Die Plattform hat die Benachrichtigung abgelehnt. |
+| `NOTIFICATION_FAILED` | `failed` | `inApp` | Die Plattform hat die Benachrichtigung abgelehnt, oder der Aufruf blieb ohne Antwort. |
 | `SENDER_MISSING` | `failed` | `email` | Die Einstellungen nennen keine Warteschlange, oder es gibt sie nicht. |
 | `ADDRESS_MISSING` | `failed` | `email` | Die Person hat keine E-Mail-Adresse. |
-| `SEND_FAILED` | `failed` | `email` | Die E-Mail ließ sich nicht anlegen oder nicht zum Versand übergeben. |
-| `NOT_SENT` | `failed` | `email` | Die Plattform hat den Versand aufgegeben. Setzt das Aufräumen. |
-| `ACTIVITY_GONE` | `failed` | `email` | Die Aktivität war weg, bevor ihr Versand bestätigt war. Setzt das Aufräumen. |
+| `SEND_FAILED` | `failed` | `email` | Die Plattform hat das Anlegen oder den Versand abgelehnt, oder es ließ sich nicht vorher festhalten. |
+| `NOT_SENT` | `failed` | `email` | Die Plattform hat den Versand aufgegeben oder nach 72 h noch nicht bestätigt, oder die E-Mail ist nach 24 h noch ein Entwurf. |
+| `ACTIVITY_GONE` | `failed` | `email` | Nach mehr als 24 h gibt es keine Aktivität oder keine mehr. Ob die E-Mail versendet wurde, weiß niemand. |
 | `TEAMS_NOT_INSTALLED` | `skipped` | `teams` | Die optionale Teams-Solution ist nicht installiert. |
-| `HANDOVER_FAILED` | `failed` | `teams` | Die Zeile für die Teams-Solution ließ sich nicht anlegen. |
-| `TIMED_OUT` | `failed` | `share`, `inApp`, `email`, `teams` | Die Zustellung wurde nicht rechtzeitig fertig. Setzt das Aufräumen. |
+| `HANDOVER_FAILED` | `failed` | `teams` | Die Zeile für die Teams-Solution ließ sich nicht anlegen, oder der Aufruf blieb ohne Antwort. |
+| `TIMED_OUT` | `failed` | `share`, `inApp`, `email`, `teams` | Die Zustellung wurde nicht rechtzeitig fertig. |
 | `INTERNAL` | `failed` | `share`, `inApp`, `email`, `teams` | Unerwarteter Fehler. |
 
 - `existing`, `denied` und `granted` brauchen keinen Code; der Status sagt alles.
@@ -2534,7 +2612,8 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 | `cut.teams.body` | `teamsBodyMaxLength` | Ebenso. |
 | `cut.teams.linkText` | `teamsTitleMaxLength` | Ebenso. |
 | `language.of` | `recipient` | Standardtexte und Anzeigenamen stehen in der Sprache der Person, die benachrichtigt wird (`uilanguageid` in ihren Benutzereinstellungen). |
-| `language.otherwise` | `en` | Ist die Sprache weder Deutsch noch Englisch oder nicht lesbar: Englisch. Deutsch ist jede LCID, deren untere zehn Bit `7` sind. |
+| `language.otherwise` | `en` | Ist die Sprache weder Deutsch noch Englisch oder nicht lesbar: Englisch. Deutsch ist jede LCID, deren untere zehn Bit `7` sind, Englisch jede mit `9`. |
+| `language.names` | `textLanguage`, `baseLanguage`, `logicalName` | Anzeigename von Tabelle und Spalte: in der Sprache des Texts, sonst in der Basissprache der Umgebung, sonst der logische Name. Gibt es in der Sprache des Texts mehrere, zählt der mit genau der LCID der Person, sonst der mit der kleinsten. |
 | `inAppAction.de` | `Datensatz öffnen` | Beschriftung der Aktion einer In-App-Benachrichtigung. Sie lässt sich nicht einstellen. |
 | `inAppAction.en` | `Open record` | Ebenso, englisch. |
 
@@ -2556,14 +2635,15 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 
 <!-- contract:says cutting -->
 1. Text der Einstellung, sonst der Standardtext in der Sprache der Person.
-2. Platzhalter einsetzen, in einem Durchgang von links nach rechts. Was eingesetzt wurde, wird nicht noch einmal gelesen: Ein Datensatz namens `{{actor}}` heißt in der Nachricht `{{actor}}`. Einen unbekannten Platzhalter lässt die Zustellung stehen.
-3. In Titel, Betreff und Linktext wird jede Folge von Zeilenumbrüchen ein Leerzeichen.
+2. Platzhalter einsetzen, in einem Durchgang von links nach rechts. Gesucht wird genau `{{actor}}`, `{{record}}`, `{{table}}` und `{{field}}`, ohne Leerzeichen und in Kleinbuchstaben. Was eingesetzt wurde, wird nicht noch einmal gelesen: Ein Datensatz namens `{{actor}}` heißt in der Nachricht `{{actor}}`. Einen unbekannten Platzhalter lässt die Zustellung stehen.
+3. In Titel, Betreff und Linktext wird jede Folge von Zeilenumbrüchen (`\r`, `\n`) ein Leerzeichen.
 4. Kürzen: bei In-App den Titel auf 256 Zeichen und den Text auf 500 Zeichen, sonst auf die Grenzen der Tabelle. Ein zu langer Text endet mit `…`; das Zeichen zählt mit. Gezählt werden UTF-16-Einheiten. Fiele der Schnitt mitten in ein Surrogatpaar, entfällt das ganze Zeichen.
 
-- **`{{record}}` nennt den Datensatz nur, wer ihn lesen darf.** Kann die Person ihn bei der Zustellung nicht lesen, auch nicht über die eben vergebene Freigabe, steht dort der Anzeigename der Tabelle. Dasselbe gilt, wenn der Primärname leer ist.
+- **`{{record}}` nennt den Datensatz nur, wer ihn lesen darf.** Kann die Person ihn bei der Zustellung nicht lesen, auch nicht über die eben vergebene Freigabe, steht dort der Anzeigename der Tabelle. Dasselbe gilt, wenn der Primärname leer ist oder sich nicht feststellen lässt, ob die Person lesen darf. Gefragt wird vor der ersten Nachricht, auch wenn keine Freigabe ansteht. Hat der Schritt gerade eine vergeben, zählt nur die Antwort auf die Frage nach ihrer Wirkung: Kam er nicht bis dorthin, gilt es als nicht feststellbar.
 - `{{actor}}` ist der vollständige Name des Auslösers.
 - Kein Text enthält einen Auszug aus dem Feld.
-- **E-Mail als HTML.** Betreff und Texte sind Klartext. Den HTML-Teil baut das Plug-in: `body` und `linkText` maskiert (`&`, `<`, `>`, `"` und `'`), danach wird jeder Zeilenumbruch zu `<br>`. HTML aus einer Einstellung oder einem Namen kommt so nie als HTML an, und der einzige Link ist der des Plug-ins.
+- Beispiele für Texte, Links, HTML und ganze Läufe stehen in `testvectors/mention-delivery.json`.
+- **E-Mail als HTML.** Betreff und Texte sind Klartext. Den HTML-Teil baut das Plug-in: `body` und `linkText` maskiert (`&amp;`, `&lt;`, `&gt;`, `&quot;` und `&#39;`), danach wird jeder Zeilenumbruch zu `<br>`; `\r\n` ist einer. HTML aus einer Einstellung oder einem Namen kommt so nie als HTML an, und der einzige Link ist der des Plug-ins.
 
 <!-- contract:delivery links -->
 | Regel | Wert | Bedeutung |
@@ -2583,13 +2663,15 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 | Spalte | Inhalt | Bedeutung |
 |---|---|---|
 | `ayonto_name` | `eventId` | Primärname der Zeile. |
-| `ayonto_eventid` | `eventId` | Id der Episode. Über sie erkennt die Teams-Solution, was sie schon verschickt hat. |
+| `ayonto_eventid` | `eventId` | Id der Episode. |
+| `ayonto_mentionid` | `mentionId` | Id der Erwähnungszeile (`ayonto_textid`), 36 Zeichen. Über sie erkennt die Teams-Solution, was sie schon verschickt hat. |
 | `ayonto_recipientuserid` | `recipientUserId` | Die erwähnte Person als Text, 36 Zeichen. |
 | `ayonto_title` | `title` | Titel, höchstens `teamsTitleMaxLength` lang. |
 | `ayonto_body` | `body` | Text, höchstens `teamsBodyMaxLength` lang. |
 | `ayonto_link` | `link` | Der absolute Link, höchstens 2000 Zeichen. |
 | `ayonto_linktext` | `linkText` | Text des Links, höchstens `teamsTitleMaxLength` lang. |
 
+- `eventId` allein genügt dafür nicht: Nach einer Neuinstallation der Kernlösung beginnen die Episoden wieder bei 1, und dieselbe `eventId` kann eine neue Erwähnung meinen.
 - Die Zeile legt die Zustellung als SYSTEM an. Mehr schreibt sie nicht, und sie liest die Zeile nie wieder.
 - `delivered` heißt für diesen Kanal: übergeben. Ob die Nachricht ankam, weiß nur die Teams-Solution.
 
@@ -2609,7 +2691,9 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 | `directory` | `everyoneWhoseNameStandsInText` | Ins Verzeichnis eines Entwurfs kommt jede Person, deren `@Name` im Text steht, gleich wer sie wann erwähnt hat, und sonst niemand. |
 | `nameWrittenAs` | `plainTextForm` | `name` ist der Name, wie er im Klartext steht. Ins Markdown schreibt ihn das Control maskiert. Für jemanden in einer Überschrift erster Ebene steht er im Verzeichnis nicht in Großbuchstaben, sondern wie überall sonst. |
 | `sameNameOtherPerson` | `refused` | Steht schon eine andere Person mit demselben Namen im Text, nimmt die Auswahl die zweite nicht an. |
-| `opensAfter` | `textStart`, `whiteSpace`, `openingBracket` | Hier öffnet `@` die Auswahl: am Textanfang, nach Leerzeichen, Tabulator oder Zeilenumbruch und nach einer öffnenden Klammer. |
+| `sameNameIf` | `sameHeadingCapitals` | Denselben Namen haben zwei Personen, deren Namen in Großbuchstaben gleich sind: `Weiß` und `Weiss`, `Dana Winter` und `dana winter`. In einer Überschrift erster Ebene wären sie nicht zu unterscheiden. |
+| `opensJudgedBy` | `plainText` | Ob `@` die Auswahl öffnet, entscheidet das Zeichen, das im Klartext davor steht, nicht das im Markdown. |
+| `opensAfter` | `textStart`, `whiteSpace`, `openingBracket` | Hier öffnet `@` die Auswahl: am Textanfang, nach Leerraum und nach einer öffnenden Klammer. Leerraum sind die Zeichen, die `testvectors/README.md` unter `url-policy.json` nennt, auch Zeilenumbrüche. |
 | `openingBrackets` | `(`, `[`, `{`, `>`, `›` | Was als öffnende Klammer zählt. `>` gehört dazu, weil ein Zitat damit beginnt; der Klartext schreibt es als `›` (§11). |
 | `notIn` | `code`, `codeBlock`, `linkTarget` | Hier nicht: in Code, in Codeblöcken und in Linkzielen. Ohne Formatierung gibt es das alles nicht. |
 | `nameEndsBefore` | `textEnd`, `whiteSpace`, `punctuation` | Davor kann ein Name enden. Vor allem anderen geht das Wort weiter: `@Dana-Winter` und `@Dana's` nennen Dana nicht. |
@@ -2618,8 +2702,13 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 | `samePlace` | `longest`, `written`, `firstInDirectory` | Treffen an derselben Stelle mehrere Namen zu, zählt der längste Treffer, bei gleicher Länge die genaue Schreibweise, danach der Eintrag, der im Verzeichnis zuerst steht. |
 
 - **Nach einem Wortzeichen öffnet `@` nichts:** `email@Dana` und `x@Dana` sind keine Erwähnungen.
+- **Auszeichnung zählt nicht.** In `**@**` und `~~@~~` am Textanfang und in der Tabellenzelle `|@|` öffnet `@` die Auswahl: Im Klartext steht davor nichts, ein Leerzeichen, ein Tabulator oder ein Zeilenumbruch. In `x**@**` öffnet es nichts. Zeichen, die nichts auszeichnen, stehen im Klartext und zählen deshalb, etwa in `**@` ohne Gegenstück. So öffnet sich die Auswahl genau dort, wo die Leseregel den Namen danach findet.
+- **Nach der Auswahl muss die Leseregel den Namen finden.** Das Leerzeichen hinter dem Namen gehört deshalb hinter schließende Auszeichnung: `**@Dana** ` und nicht `**@Dana **`. Hier wäre nichts mehr fett, der Klartext zeigte die Sternchen, und Dana wäre nicht erwähnt.
+- **Was die Auswahl ersetzt:** alles vom `@` bis zur Schreibmarke. Es zählt nicht mehr als Name im Text. Wer `@Dana Winter` ganz ausschreibt und dann eine andere Person dieses Namens wählt, bekommt diese.
+- **Abgelehnt** wird eine Auswahl auch, wenn die Leseregel an ihrer Stelle danach nicht die gewählte Person findet. Steht hinter der Schreibmarke schon ` Winter` und wählt jemand Dana, stünde dort `@Dana Winter`, und das kann jemand anderes sein.
 - **Leseregel.** `@Name` steht im Text, wenn davor der Textanfang oder ein Zeichen steht, nach dem `@` die Auswahl öffnet, und dahinter das Textende, Leerraum oder ein Satzzeichen. Gelesen wird der Klartext, von links nach rechts; hinter einem gefundenen Namen geht es weiter. Was im Klartext nicht zu sehen ist, zählt nicht: Ein Name, der in Code steht, ist gelesen wie jeder andere. Die Beispiele stehen in `testvectors/mention-text.json`.
 - **Überschrift erster Ebene.** Der Klartext schreibt sie in Großbuchstaben, aus `# Frage an @Dana Winter` wird `FRAGE AN @DANA WINTER`. Verglichen wird deshalb auch mit dem Namen, bei dem jedes Zeichen durch seinen Großbuchstaben ersetzt ist (`ß` wird `SS`), wie es der Klartext-Kern tut. Sonst wäre die Person beim Umwandeln in eine Überschrift still aus dem Verzeichnis gefallen und ihre Episode geschlossen.
+- Eine Anmeldung bleibt bestehen, auch wenn sich der Text danach nicht speichern lässt, etwa weil er zu lang ist. Die Person ist dann schon benachrichtigt, und eine erneute Auswahl endet mit `duplicate`, solange die Episode offen ist.
 - Wird jemand gelöscht und in derselben Sitzung neu ausgewählt, meldet das Control ihn wieder an. Ist die Episode noch offen, antwortet das Plug-in `duplicate`.
 - Je Person und Feld sendet das Control in einer Sitzung nach `done` kein zweites `mention.register`, außer sie wurde neu ausgewählt.
 - **Erwähnungen aus** (`mentions.enabled` = nein oder die Klasse `mentionsOff`, §6.1): keine Auswahl, keine Anmeldung. Das Verzeichnis führt es weiter wie oben.
@@ -2783,22 +2872,31 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F64 | Ergänzung | **In M2 läuft keine Erwähnung ab. Ab M3 bleibt die letzte Episode je Person und Feld immer liegen, geleert (§8.2).** | Mit ihr verschwände die höchste vergebene Nummer, und eine neue Episode bekäme eine alte `eventId`. |
 | F65 | Ergänzung | **Die Grenze je Auslöser gilt je voller Stunde (UTC) über alle Spalten, gezählt in der Verbrauchszeile. Sie wird als letzte geprüft, und `duplicate` verbraucht nichts (§6.8.6, §9.3).** | Eine Suche nach Auslöser und Zeit hätte keinen Index. Wer zuletzt prüft, sperrt die Zeile nur, wenn wirklich eine Erwähnung entsteht. |
 | F66 | Ergänzung | **Die Zustellung löst eine eigene Spalte aus, `ayonto_deliveryrequestedon`, mit einem zweiten Schreibzugriff nach dem Anlegen (§6.2, §10.2).** | Ein Schritt auf Create liefe für jede Anfragezeile, ein Filter auf die Kanalstatus bei jedem Ergebnis noch einmal. Der Systemauftrag trägt so nur Id und Zeitpunkt. |
-| F67 | Ergänzung | **Die Zustellung endet immer erfolgreich und versucht jeden Kanal höchstens einmal (§10.2).** | Einen gescheiterten Auftrag startet die Plattform neu. Eine fehlende Nachricht ist besser als eine doppelte. |
-| F68 | Ergänzung | **Was 24 h nach dem Anmelden noch auf `pending` steht, setzt das Aufräumen auf `failed` (§8.1).** | Sonst sähe eine abgebrochene Zustellung für immer wie eine ausstehende aus. |
+| F67 | Ergänzung | **Die Zustellung endet immer erfolgreich, und ein Lauf versucht jeden Kanal höchstens einmal (§10.2).** | Einen gescheiterten Auftrag startet die Plattform neu. Eine fehlende Nachricht ist besser als eine doppelte. Bricht ein Lauf ab, kann eine In-App-Benachrichtigung trotzdem zweimal kommen. |
+| F68 | Ergänzung | **Was 24 h nach dem Anmelden noch auf `pending` steht, wird nicht mehr zugestellt, sondern `failed` (§10.2).** | Sonst sähe eine abgebrochene Zustellung für immer wie eine ausstehende aus, und eine sehr späte Nachricht verwirrt nur. |
 | F69 | Ergänzung | **In-App-Titel und -Text werden nach dem Einsetzen der Platzhalter auf 256 und 500 Zeichen gekürzt; die Einstellungen bleiben bei 200 und 1000 (§9.2, §10.3).** | Ein kleineres Max machte gespeicherte Einstellungen unlesbar und schaltete die Spalte beim Update aus. |
-| F70 | Widerspruch | **Die E-Mail-Aktivität hat keinen Bezug zu einem Datensatz und wird nach dem Versand gelöscht (§8.1, §10.2).** Das Konzept hängt sie an die Erwähnungszeile. | Festlegung des Auftraggebers. Ein Bezug verlangte, dass `ayonto_text` Aktivitäten zulässt, und das lässt sich nie zurücknehmen. Ohne Löschen bliebe je Erwähnung eine Aktivität zurück. |
-| F71 | Ergänzung | **Eine übergebene E-Mail hat den eigenen Status `sending`, bis das Aufräumen ihren Versand bestätigt (§4.4, §8.1).** | Ohne ihn fände das Aufräumen die Zeilen nicht, deren Aktivität es prüfen und löschen muss, und `delivered` stünde da, bevor es stimmt. |
+| F70 | Widerspruch | **Die E-Mail-Aktivität hat keinen Bezug zu einem Datensatz und wird nach dem Versand gelöscht (§10.2).** Das Konzept hängt sie an die Erwähnungszeile. | Festlegung des Auftraggebers. Ein Bezug verlangte, dass `ayonto_text` Aktivitäten zulässt, und das lässt sich nie zurücknehmen. Ohne Löschen bliebe je Erwähnung eine Aktivität zurück. |
+| F71 | Ergänzung | **Eine E-Mail hat den eigenen Status `sending`, bis ihr Versand bestätigt ist. Er steht in der Zeile, bevor es die Aktivität gibt (§4.4, §10.2).** | `delivered` stünde sonst da, bevor es stimmt. Und bräche ein Lauf nach dem Anlegen ab, fände niemand die Aktivität wieder, auch nicht, wenn die Episode inzwischen geschlossen ist. |
 | F72 | Ergänzung | **Der Name des Datensatzes steht nur in der Nachricht, wenn die Person ihn lesen darf; sonst steht dort der Name der Tabelle (§10.3).** | Schon der Name kann vertraulich sein. |
-| F73 | Ergänzung | **Eine Freigabe entsteht erst bei der Zustellung, nur wenn der Auslöser dann noch teilen darf, und wird sofort zurückgenommen, wenn sie nicht wirkt (§10.2).** | Zwischen Anmelden und Zustellen kann er das Recht verlieren. Eine Freigabe ohne Wirkung wirkte später, sobald die Person eine Rolle erhält. |
+| F73 | Ergänzung | **Eine Freigabe entsteht erst bei der Zustellung, nur wenn der Auslöser dann noch teilen darf und die Person noch keine eigene hat, und wird sofort zurückgenommen, wenn sie nicht wirkt. Der Status `granted` steht in der Zeile, bevor die Freigabe entsteht (§10.2).** | Zwischen Anmelden und Zustellen kann er das Recht verlieren. Eine Freigabe ohne Wirkung wirkte später, sobald die Person eine Rolle erhält. Hatte die Person schon eine, nähme das Tool beim Zurücknehmen die eines Menschen mit. Bräche der Schritt nach der Vergabe ab, ohne dass sie in der Zeile steht, fände `shares.revoke` sie nie. |
 | F74 | Ergänzung | **Freigaben nimmt `shares.revoke` zurück, ab M2 von Hand. Eine erweiterte Freigabe bleibt (§6.8.12).** | Nach der Deinstallation weiß niemand mehr, welche Freigaben vom Tool stammen. Eine erweiterte ist die Entscheidung eines Menschen. |
 | F75 | Ergänzung | **Teams erhält jede Erwähnung als Zeile in `ayonto_teamsmessage`, wenn es die Tabelle gibt (§10.4). Die Teams-Solution kommt nach 2.1.** | Die Kernlösung bleibt ohne Abhängigkeit, und der Übergabepunkt steht fest, bevor jemand die andere Seite baut. |
 | F76 | Ergänzung | **`contract.json` führt die Listen von M1 unverändert, was dazukommt steht unter `additions` (§15).** | Control und Plug-in von 2.0 sind gegen diese Listen gebaut, und ihre gemeinsamen Szenarien laufen weiter gegen sie. |
 | F77 | Festlegung | **Der Auswahlwert 141440012 in `ayonto_requestkind` bleibt für immer unbesetzt (§4.2); `shares.revoke` hat 141440013.** | Die gemeinsamen Szenarien von 2.0 senden 141440012 als Anfrageart, die es nicht gibt. Bekäme der Wert eine Bedeutung, sagten sie etwas anderes, ohne dass sich an ihnen etwas ändert. |
 | F78 | Ergänzung | **Ein Name zählt auch in den Großbuchstaben einer Überschrift erster Ebene, und vor `@` steht `›` für `>` (§10.5).** | Gelesen wird der Klartext, und der schreibt beides anders als das Markdown. Ohne die Regel stünde jemand sichtbar im Text und wäre weder angemeldet noch im Verzeichnis. |
+| F79 | Festlegung | **Die Auswahl öffnet nach dem Zeichen im Klartext, und zwei Namen gelten als gleich, wenn ihre Großbuchstaben gleich sind (§10.5).** | Die Auswahl und die Leseregel müssen dasselbe sehen. Sonst ließe sich jemand auswählen, den danach niemand erwähnt findet, oder zwei Personen fielen in einer Überschrift zu einer zusammen. |
+| F80 | Festlegung | **Fehlt einer Tabelle oder Spalte ein Name in der Sprache der Nachricht, steht dort der Name in der Basissprache, sonst der logische (§10.3).** | Eigene Tabellen haben oft nur in einer Sprache einen Namen. Eine Nachricht ohne Namen sagt nicht, worum es geht. |
+| F81 | Ergänzung | **Das Aufräumen bringt keine Zustellung selbst zu Ende. Es fordert sie noch einmal an, und der Schritt `delivery` erledigt den Rest (§8.1, §10.2).** | `cleanup.run` ist synchron. Eine Aktivität, die sich nicht löschen lässt, hielte sonst das ganze Aufräumen an. |
+| F82 | Festlegung | **Die E-Mail-Aktivität hat die Id der Erwähnungszeile, nicht die `eventId` (§10.2).** | So ist sie nach jedem Abbruch zu finden, ohne dass jemand ihre Id schreiben muss. Die `eventId` wiederholt sich nach einer Neuinstallation. |
+| F83 | Ergänzung | **Eine E-Mail wartet 72 h auf ihre Bestätigung, dann beendet der nächste Lauf das Warten (`emailConfirmationHours`, §9.1).** | Ohne genehmigtes Postfach bleibt sie für immer auf „Senden ausstehend“. Dann endete auch das Warten vor einer Deinstallation nie. |
+| F84 | Festlegung | **Eine Fassung ohne Formatierung altert nicht, wenn sich der Text von außen ändert. Geleert wird sie, wenn ihre Spalte geschützt wird (§8.1).** | Sie enthält keinen Text, nur wer erwähnt ist, und die nächste Übernahme ersetzt sie. In einer geschützten Spalte ist auch das zu viel. |
+| F85 | Festlegung | **Nur eine Ablehnung der Plattform heißt, dass nichts geschah. Bleibt die Antwort aus, behalten Freigabe und E-Mail den Status, mit dem jemand sie wiederfindet (§10.2).** | Ein Aufruf kann nach der Zeitüberschreitung noch wirken. Eine Freigabe auf `failed` nähme `shares.revoke` nie zurück. In-App und Teams werden trotzdem `failed`: Dort gibt es nichts, das jemand wiederfinden müsste. |
+| F86 | Festlegung | **Ein Lauf, der nichts zustellt, schreibt mit Versionsprüfung (§10.2).** Nach einem Konflikt schreibt er nichts. Nur wenn er die Aktivität einer E-Mail selbst gelöscht hat, schreibt er ihren Ausgang genau einmal neu. | Sonst überschriebe ein verspäteter Lauf ein frisches `granted`, und `shares.revoke` fände die Freigabe nicht. Und was aus einer gelöschten Aktivität wurde, weiß nur noch dieser Lauf. |
+| F87 | Festlegung | **Eine fehlende Aktivität und ein Entwurf zählen erst nach 24 h als gescheitert. Neben einer E-Mail mit Ausgang wird nichts mehr zugestellt (§10.2).** | Vorher kann der erste Lauf noch arbeiten. Und nach einem Abbruch weiß niemand, ob die Benachrichtigung schon hinausging. |
 
 ## 14. Offene Punkte
 
-1. **Erledigt mit M2:** E-Mail mit Bezug auf die Erwähnungszeile. Die Aktivität hat keinen Bezug, und das Aufräumen löscht sie nach dem Versand (F70). `ayonto_text` lässt weiter keine Aktivitäten zu.
+1. **Erledigt mit M2:** E-Mail mit Bezug auf die Erwähnungszeile. Die Aktivität hat keinen Bezug, und der Schritt `delivery` löscht sie nach dem Versand (F70). `ayonto_text` lässt weiter keine Aktivitäten zu.
 2. **Erledigt mit M2:** Auslöser der Zustellung. Ein Schritt auf Update, gefiltert auf die eigene Spalte `ayonto_deliveryrequestedon` (F66).
 3. **Abstimmung mit dem Klartext-Kern.** Hash-Regeln, Längengrenze und Regelversion sind übernommen (§11). Offen ist ein Punkt: Verändert Dataverse oder das Formular beim Speichern Leerraum am Textende oder die Unicode-Form, passt danach kein Entwurf mehr; das zeigt nur eine Umgebung (Prüfliste). Ebenso offen: ob `ayonto_markdown` Zeichen für Zeichen zurückkommt. Daran hängt, dass das Control seine eigene Fassung wiedererkennt (§6.1, „Nach dem erneuten Lesen“). Erledigt ist der Bildverweis: Die URL-Prüfung lässt genau die Form des Vertrags zu, `ayonto-image:` und danach die Bild-Id, 64 Hex-Zeichen, klein geschrieben (`imageReference`, §5.5). Der Editor folgt ihr.
 4. **Verwaltungsseite (M3).** Vorgesehene weitere Anfragearten: `settings.list`, `settings.remove`, `mention.history`. `shares.revoke` gibt es ab M2 (F74); die Seite dazu kommt mit M3. `cleanup.run` erhält in M3 weitere Abschnitte (§8.1). Sie sind noch nicht Teil des Vertrags.
@@ -2810,7 +2908,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 10. **Erledigt mit M2:** Episodennummer nach Ablauf. Die letzte Episode je Person und Feld bleibt (F64).
 11. **Erledigt mit M2:** `mention.list` kommt mit M3 und nennt nur die Id des Empfängers (F63).
 12. **Verlauf der Erwähnungen (M3).** Die Zeilen bleiben (F36), sichtbar wird der Verlauf aber erst mit `mention.history`. Bis dahin liest ihn nur, wer die Tabelle direkt lesen darf.
-13. **Zustellung (M2).** Erledigt: Der Systemauftrag trägt keinen Inhalt (F66), und die E-Mail sendet eine Warteschlange (F70). Offen bleibt, was nur eine Umgebung zeigt: welche Rechte SYSTEM für `SendAppNotification` braucht, wie lange eine In-App-Benachrichtigung höchstens lebt – die Einstellung erlaubt bis 90 Tage –, ob ein Link mit `appid` in der Benachrichtigung die App öffnet, und ob die Schutzschritte die Markierung der eigenen Schreibvorgänge auch im Kontext des asynchronen Schritts sehen (§6.4).
+13. **Zustellung (M2).** Erledigt: Der Systemauftrag trägt keinen Inhalt (F66), und die E-Mail sendet eine Warteschlange (F70). Offen bleibt, was nur eine Umgebung zeigt: welche Rechte SYSTEM für `SendAppNotification` braucht, wie lange eine In-App-Benachrichtigung höchstens lebt – die Einstellung erlaubt bis 90 Tage –, ob ein Link mit `appid` in der Benachrichtigung die App öffnet, ob die Schutzschritte die Markierung der eigenen Schreibvorgänge auch im Kontext des asynchronen Schritts sehen (§6.4), ob SYSTEM eine E-Mail-Aktivität mit vorgegebener Id anlegen und löschen darf, ob der Schritt auch läuft, wenn das Aufräumen denselben Wert zurückschreibt (§8.1), und ob die Plattform einen Auftrag neu startet, dessen erster Lauf noch arbeitet (§10.2).
 14. **Bilder (M3).** `draft.save` muss den Ablauf der Bilder verlängern, auf die sein Markdown verweist; sonst läuft ein Bild ab, während sein Entwurf lebt. Und ein Bild, auf das keine gültige Fassung mehr verweist, bleibt noch 24 h für jeden lesbar, der den Datensatz lesen kann. Die Zählung für `LIMIT_DRAFT_IMAGES` braucht einen Zugriffsweg je Benutzer; Vorschlag: der Benutzer vorn im Schlüssel wie beim Entwurf (`in|{userId}|…`, §6.5). Das wäre ein Schlüsselwechsel, und er ist eng: `in|{userId}|{table}|{draftId}|{field}|{sha256}` braucht 399 der 400 Zeichen von `ayonto_key`.
 
 ## 15. Nachträge in `contract.json`

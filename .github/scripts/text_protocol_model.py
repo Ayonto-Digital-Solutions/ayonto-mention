@@ -149,7 +149,6 @@ class Model:
         self.plain = unified(self.record["plainText"]) if self.record else None
         self.rows = {row["key"]: [row["kind"], row["genuine"], {name: copy.deepcopy(value) for name, value in row["columns"].items() if value is not None}]
                      for row in self.before["rows"]}
-        self.emails = {email["activityId"]: email["statusCode"] for email in self.before.get("emails", [])}
         self.outside: dict = {}
 
     # ---- the rows ----
@@ -220,7 +219,7 @@ class Model:
         if "ownerid" in self.asked:
             found.add("PROTOCOL_OWNER")
         open_rows = [row for row in self.rows.values() if row[0] == "request"
-                     and ("ayonto_expireson" not in row[2] or moment(row[2]["ayonto_expireson"]) > self.now)]
+                     and "ayonto_expireson" in row[2] and moment(row[2]["ayonto_expireson"]) > self.now]
         rule = self.contract["requestRow"]["limit"]
         if len(open_rows) >= self.limit[rule["name"]]:
             found.add(rule["code"])
@@ -309,8 +308,12 @@ class Model:
         return units(self.plain) <= self.limit["markdownMaxLength"]
 
     def check_directoryUnambiguous(self):
+        def capitals(name: str) -> str:
+            # One character for another, as an ordinal comparison does it: the capitals of "ß" are two.
+            return "".join(sign.upper() if len(sign.upper()) == 1 else sign for sign in name)
+
         people: dict = {}
-        return all(people.setdefault(entry["name"].upper(), entry["userId"]) == entry["userId"]
+        return all(people.setdefault(capitals(entry["name"]), entry["userId"]) == entry["userId"]
                    for entry in self.asked.get("ayonto_data", EMPTY_DATA)["directory"])
 
     def check_sequenceNewer(self):
@@ -348,8 +351,8 @@ class Model:
         settings = Settings(self.contract)
         self.saved = settings
         return (settings.read(self.asked["ayonto_data"]) and units(compact(settings.values)) <= self.limit["settingsMaxLength"]
-                and not (settings.knows("mentions.email.senderQueueId") and settings["mentions.email.enabled"]
-                         and not settings["mentions.email.senderQueueId"]))
+                and not (settings.knows("mentions.email.senderQueueId") and settings["enabled"] and settings["mentions.enabled"]
+                         and settings["mentions.email.enabled"] and not settings["mentions.email.senderQueueId"]))
 
     def check_settingsVersionExpected(self):
         row = self.settings().row
@@ -727,8 +730,9 @@ class Model:
     def asked_for(self, phase: dict, key: str) -> bool:
         _, genuine, held = self.rows[key]
         if phase["action"] == "empty":
-            return genuine is False or "ayonto_markdown" in held
-        return phase["action"] != "settle" or genuine is False or self.hangs(held) or self.sends(held)
+            # Since milestone 2 there are versions without Markdown, and their directory names people.
+            return genuine is False or "ayonto_markdown" in held or (self.includes("M2") and held["ayonto_plainhash"] != plain_hash(""))
+        return phase["action"] != "requestAgain" or genuine is False or self.hangs(held) or self.sends(held)
 
     def what_happens_to(self, phase: dict, key: str):
         kind, genuine, held = self.rows[key]
@@ -749,8 +753,9 @@ class Model:
             # The records stale versions point to are gone: a scenario of cleanup.run names no host record.
             too_long = stale is not None and self.now - moment(stale) > timedelta(days=self.limit["staleVersionDays"])
             return empty if too_long or not self.check_U() else None
-        if phase["action"] == "settle":
-            return self.settles(key, held)
+        if phase["action"] == "requestAgain":
+            # The value stays as it is, so the row does too. What becomes of the mention is up to the step.
+            return lambda counts: self.outside.setdefault("deliveriesRequested", []).append(key)
         expired = "expired" in phase["when"] and expires is not None and moment(expires) <= self.now
         old = ("noExpiryAndOld" in phase["when"] and expires is None and created is not None
                and self.now - moment(created) > timedelta(minutes=self.limit["requestTtlMinutes"]))
@@ -762,37 +767,6 @@ class Model:
 
     def sends(self, held: dict) -> bool:
         return held["ayonto_emailstatus"] == self.status("ayonto_emailstatus", self.contract["mentionDelivery"]["emailConfirmation"]["status"])
-
-    def settles(self, key: str, held: dict):
-        """What the phase `mention` writes into one row, or None while its e-mail is still on its way."""
-        rule, data = self.contract["mentionDelivery"], copy.deepcopy(held["ayonto_data"])
-        ends: dict = {}
-        if self.hangs(held):
-            for channel, column in rule["statusColumns"].items():
-                if held[column] == self.status(column, "pending"):
-                    ends[column] = self.status(column, "failed")
-                    data["delivery"][channel] = {"on": stamp(self.now), "code": "TIMED_OUT"}
-        activity = None
-        if self.sends(held):
-            confirmation, email = rule["emailConfirmation"], data["delivery"]["email"]
-            activity = email.get("activityId")
-            found = self.emails.get(activity)
-            code = "ACTIVITY_GONE" if found is None else "NOT_SENT" if found in confirmation["activityStatus"]["failed"] else None
-            if code is not None:
-                ends["ayonto_emailstatus"] = self.status("ayonto_emailstatus", "failed")
-                data["delivery"]["email"] = {"on": stamp(self.now), "code": code}
-            elif found in confirmation["activityStatus"]["sent"]:
-                ends["ayonto_emailstatus"] = self.status("ayonto_emailstatus", "delivered")
-                data["delivery"]["email"] = {name: value for name, value in email.items() if name != "activityId"}
-            else:
-                activity = None
-
-        def write(_counts):
-            if activity in self.emails:
-                self.outside.setdefault("emailsDeleted", []).append(activity)
-            self.write("mention", key, {**ends, "ayonto_data": data})
-
-        return write if ends else None
 
     # ---- the whole ----
 

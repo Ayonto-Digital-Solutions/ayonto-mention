@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Transaction } from "@codemirror/state";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
@@ -14,7 +15,7 @@ import { createEditorState, reconfigure } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
-import { isSameContent, isSameText, selectionIn } from "../editor/takeOver";
+import { contentTakenUp, isSameContent, isSameText, selectionIn } from "../editor/takeOver";
 
 /** What the editor says about its field, beyond the text. */
 export interface FieldStatus {
@@ -79,8 +80,12 @@ export interface MarkdownEditorProps {
      * What is added to the editor by somebody else, in a field with formatting
      * and in one without alike. Read when the editor is built and at no other
      * time; content that is replaced later gets the same ones, in a new state.
-     * They are asked before the editor's own keys and handlers. The lock and the
-     * limit of the column stand above them.
+     * A new revision that changes nothing leaves the state alone, and they are
+     * told of it (see `contentTakenUp`). They are asked before the editor's own
+     * keys and handlers. The lock and the limit of the column stand above them.
+     *
+     * A state can be built only to be compared with the one that is shown, so
+     * building one must not do anything to what is outside of it.
      */
     readonly additions?: readonly Extension[] | undefined;
     /** True for a field that must not change. */
@@ -279,7 +284,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             const before = editor.state;
             const next = build(current.setup);
             if (isSameContent(before, next)) {
-                shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
+                // With whatever else is new, in one step: a lock that comes with
+                // the content is in place when the additions hear of it.
+                const effects = shown.current === null ? [] : reconfigure(shown.current.setup, current.setup);
+                shown.current = { setup: current.setup, revision: current.props.revision };
+                editor.dispatch({
+                    effects: [contentTakenUp.of(null), ...effects],
+                    // Nobody did anything that could be undone.
+                    annotations: Transaction.addToHistory.of(false),
+                });
                 return false;
             }
             const sameText = isSameText(before, next);

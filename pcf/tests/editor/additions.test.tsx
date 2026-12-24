@@ -6,6 +6,7 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
+import { invertedEffects, undo, undoDepth } from "@codemirror/commands";
 import { EditorState, Prec, StateField } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -14,8 +15,9 @@ import { MarkdownEditor } from "../../src/components/MarkdownEditor";
 import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
 import { plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
-import { fieldReading } from "../../src/editor/fieldState";
-import { press } from "./support";
+import { columnLimit, fieldReading, focused } from "../../src/editor/fieldState";
+import { contentTakenUp } from "../../src/editor/takeOver";
+import { focus, press } from "./support";
 
 let container: HTMLDivElement;
 let changes: EditorChange[];
@@ -46,6 +48,7 @@ afterEach(() => {
         ReactDOM.unmountComponentAtNode(container);
     });
     container.remove();
+    jest.restoreAllMocks();
 });
 
 function render(next: Partial<MarkdownEditorProps> = {}): void {
@@ -141,6 +144,147 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
         expect(additionShown()).toBe("zwei");
     });
 
+    describe("that asks for something about the text from outside", () => {
+        /** What is there to be asked for, and what the addition got, state by state. */
+        let outside: string;
+        let asked: string[];
+
+        const asking = StateField.define<string>({
+            create: () => outside,
+            update: (value, transaction) => (transaction.effects.some((effect) => effect.is(contentTakenUp)) ? outside : value),
+            provide: (field) =>
+                EditorView.updateListener.of((update) => {
+                    asked.push(update.state.field(field));
+                }),
+        });
+        const held = (): string => editor().state.field(asking);
+
+        beforeEach(() => {
+            outside = "eins";
+            asked = [];
+        });
+
+        it("hears of a new revision with the text that is there, which leaves everything else as it was", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            type("b");
+            act(() => {
+                editor().dispatch({ selection: { anchor: 1 } });
+            });
+            const before = editor().state;
+            const onStatus = jest.fn();
+            render({ onStatus });
+            changes = [];
+
+            outside = "zwei";
+            render({ content: content("ab"), revision: 2 });
+
+            expect(held()).toBe("zwei");
+            expect(editor().state.doc).toBe(before.doc);
+            expect(editor().state.selection.main.head).toBe(1);
+            expect(undoDepth(editor().state)).toBe(undoDepth(before));
+            expect(changes).toEqual([]);
+            expect(onStatus).not.toHaveBeenCalled();
+        });
+
+        it("makes no step to undo of it, even when it can undo what it learned", () => {
+            const learned = invertedEffects.of((transaction) => transaction.effects.filter((effect) => effect.is(contentTakenUp)));
+            render({ ...kind, content: content("a"), additions: [asking, learned] });
+            type("b");
+            const steps = undoDepth(editor().state);
+
+            render({ content: content("ab"), revision: 2 });
+            expect(undoDepth(editor().state)).toBe(steps);
+
+            act(() => {
+                undo(editor());
+            });
+            expect(text()).toBe("a");
+        });
+
+        it("hears of it once, and not of what is no new revision", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+
+            outside = "zwei";
+            render({ content: content("a") });
+            render({ content: content("b"), label: "Other" });
+            expect(held()).toBe("eins");
+
+            asked = [];
+            render({ content: content("a"), revision: 2 });
+            outside = "drei";
+            render({ content: content("a") });
+
+            expect(held()).toBe("zwei");
+            expect(asked).toEqual(["zwei"]);
+        });
+
+        it("hears of it while the field is edited, and while it is locked", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            act(() => {
+                editor().focus();
+            });
+
+            outside = "zwei";
+            render({ content: content("a"), revision: 2 });
+            expect(held()).toBe("zwei");
+
+            outside = "drei";
+            jest.spyOn(editor(), "composing", "get").mockReturnValue(true);
+            render({ content: content("a"), revision: 3 });
+            expect(held()).toBe("drei");
+
+            outside = "vier";
+            render({ content: content("a"), revision: 4, readOnly: true });
+            expect(held()).toBe("vier");
+        });
+
+        it("hears of it when the lock that comes with it is in place", () => {
+            const writing = EditorView.updateListener.of((update) => {
+                if (update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(contentTakenUp)))) {
+                    update.view.dispatch({ changes: { from: 0, insert: "x" } });
+                }
+            });
+            render({ ...kind, content: content("a"), additions: [writing] });
+
+            render({ content: content("a"), revision: 2, readOnly: true });
+            expect(text()).toBe("a");
+            expect(changes).toEqual([]);
+
+            render({ readOnly: false });
+            render({ content: content("a"), revision: 3 });
+            expect(text()).toBe("xa");
+        });
+
+        it("does not keep the field from noticing that it was left, when that and a lock come together", async () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            await act(() => focus(editor()));
+            expect(editor().state.field(focused)).toBe(true);
+
+            await act(async () => {
+                editor().contentDOM.blur();
+                render({ content: content("a"), revision: 2, readOnly: true });
+                await Promise.resolve();
+            });
+
+            expect(editor().state.field(focused)).toBe(false);
+        });
+
+        it("hears of a text that waited for the caret to leave when that is taken up, and is what is there", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            act(() => {
+                editor().focus();
+            });
+            outside = "zwei";
+            render({ content: content("b"), revision: 2 });
+            expect(held()).toBe("eins");
+
+            // The one that is newer again is the text in the field.
+            render({ content: content("a"), revision: 3 });
+
+            expect(held()).toBe("zwei");
+        });
+    });
+
     it("can read the text of the field", () => {
         const seen: string[] = [];
         const reading = EditorView.updateListener.of((update) => {
@@ -156,7 +300,7 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
     it("is asked for a key before the editor's own", () => {
         const pressed: string[] = [];
         const keys = keymap.of(
-            ["Enter", "Backspace", "ArrowDown", "Escape"].map((key) => ({
+            ["Enter", "Mod-Enter", "Backspace", "ArrowDown", "Escape"].map((key) => ({
                 key,
                 run: () => {
                     pressed.push(key);
@@ -167,10 +311,12 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
         render({ ...kind, content: content("eins\nzwei"), additions: [keys] });
 
         act(() => {
-            ["Enter", "Backspace", "ArrowDown", "Escape"].forEach((key) => press(editor(), key));
+            press(editor(), "Enter");
+            press(editor(), "Enter", { ctrlKey: true });
+            ["Backspace", "ArrowDown", "Escape"].forEach((key) => press(editor(), key));
         });
 
-        expect(pressed).toEqual(["Enter", "Backspace", "ArrowDown", "Escape"]);
+        expect(pressed).toEqual(["Enter", "Mod-Enter", "Backspace", "ArrowDown", "Escape"]);
         expect(text()).toBe("eins\nzwei");
     });
 
@@ -189,6 +335,19 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
         type("e");
         expect(text()).toBe("abcd++");
         expect(changes.map((change) => change.plainText)).toEqual(["abcd++"]);
+    });
+
+    it("does not say what the column takes, whatever precedence it asks for", () => {
+        const wider = Prec.highest(columnLimit.of(null));
+        render({ ...kind, content: content("abc"), columnLimit: 3, additions: [wider] });
+        type("d");
+        expect(text()).toBe("abc");
+
+        render({ columnLimit: 4 });
+        type("de");
+        expect(text()).toBe("abc");
+        type("d");
+        expect(text()).toBe("abcd");
     });
 
     it.each([

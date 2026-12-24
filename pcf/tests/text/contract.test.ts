@@ -545,6 +545,8 @@ describe("the constants of the second milestone against contract.json", () => {
             directory: "everyoneWhoseNameStandsInText",
             nameWrittenAs: "plainTextForm",
             sameNameOtherPerson: "refused",
+            sameNameIf: "sameHeadingCapitals",
+            opensJudgedBy: "plainText",
             opensAfter: ["textStart", "whiteSpace", "openingBracket"],
             openingBrackets: ["(", "[", "{", ">", "\u203a"],
             notIn: ["code", "codeBlock", "linkTarget"],

@@ -192,6 +192,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         private const string Usage = "usage";
         private const string StalePhase = "stale";
         private const string Draft = "draft";
+        private const string MentionPhase = "mention";
         private const string RequestPhase = "request";
 
         public static RequestOutcome Run(RequestContext request)
@@ -388,6 +389,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             private RowQuery Query(string beginning, string after, int most)
             {
                 bool stale = string.Equals(_phase.Name, StalePhase, StringComparison.Ordinal);
+                bool mention = string.Equals(_phase.Name, MentionPhase, StringComparison.Ordinal);
                 var columns = new List<string> { TextColumns.Key, TextColumns.ExpiresOn };
                 if (stale)
                 {
@@ -395,6 +397,15 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     columns.Add(TextColumns.RecordTable);
                     columns.Add(TextColumns.RecordId);
                     columns.Add(TextColumns.SourceField);
+                }
+
+                if (mention)
+                {
+                    columns.Add(TextColumns.DeliveryRequestedOn);
+                    foreach (KeyValuePair<string, string> status in DeliverySpecs.StatusColumns)
+                    {
+                        columns.Add(status.Value);
+                    }
                 }
 
                 return new RowQuery
@@ -406,7 +417,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     Columns = columns,
 
                     // A field state that was emptied does not come up again.
-                    WithMarkdownOrNotOwnedBy = stale ? (Guid?)_request.Rows.SystemUserId : null,
+                    ToEmpty = stale ? new FieldStatesToEmpty(_request.Rows.SystemUserId, PlainText.Hash(string.Empty)) : null,
+
+                    // Nor does a mention whose delivery came to an end.
+                    ToRequestAgain = mention ? new MentionsToRequestAgain(_request.Rows.SystemUserId, RequestedBefore) : null,
                 };
             }
 
@@ -427,6 +441,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
                     case StalePhase:
                         return HandleFieldState(row);
+
+                    case MentionPhase:
+                        return HandleMention(row);
 
                     default:
                         return true;
@@ -479,6 +496,61 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
                 HostRecord record = _request.Services.Hosts.Find(column, recordId, null);
                 return Empty(row, record);
+            }
+
+            /// <summary>A delivery that was asked for before this moment and still waits hangs.</summary>
+            private DateTime RequestedBefore
+            {
+                get { return _request.Now.AddHours(-TextLimits.PendingDeliveryHours); }
+            }
+
+            /// <summary>
+            /// Asks for the delivery of a mention once more: it hung, or an e-mail that was
+            /// handed over waits to be confirmed. The column the step `delivery` listens to
+            /// gets the value it has, and nothing else is written; what becomes of the mention
+            /// is up to that step, where a failure stays one of its own.
+            ///
+            /// The value does not change, so there is no check of the row version: whatever
+            /// somebody wrote in between stays. A mention itself is never deleted, only a
+            /// planted row.
+            /// </summary>
+            private bool HandleMention(TextRow row)
+            {
+                if (!row.IsGenuine(_request.Rows.SystemUserId))
+                {
+                    return Delete(row);
+                }
+
+                DateTime? requested = row.Values.Time(TextColumns.DeliveryRequestedOn);
+                bool sending = row.Values.Number(TextColumns.EmailStatus) == ChannelStatuses.Sending;
+                if (!sending && !(IsPending(row) && requested.HasValue && requested.Value < RequestedBefore))
+                {
+                    return true;
+                }
+
+                if (_change <= 0)
+                {
+                    return false;
+                }
+
+                _change--;
+                _request.Rows.WriteLocked(row.Id, new RowValues().Set(TextColumns.DeliveryRequestedOn, requested));
+                return true;
+            }
+
+            /// <summary>A channel or the share still waits for the delivery.</summary>
+            private static bool IsPending(TextRow row)
+            {
+                foreach (KeyValuePair<string, string> status in DeliverySpecs.StatusColumns)
+                {
+                    bool share = string.Equals(status.Key, DeliverySpecs.Share, StringComparison.Ordinal);
+                    if (row.Values.Number(status.Value) == (share ? ShareStatuses.Pending : ChannelStatuses.Pending))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
 
             private bool Delete(TextRow row)

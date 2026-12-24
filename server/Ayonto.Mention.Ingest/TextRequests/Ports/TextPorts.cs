@@ -18,6 +18,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         None,
         KeyAscending,
         SavedOnDescending,
+
+        /// <summary>By the number of the episode. As text, in the key, `10` would come before `9`.</summary>
+        EpisodeDescending,
     }
 
     /// <summary>
@@ -52,11 +55,23 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The expiry lies after this moment. Rows without an expiry do not match.</summary>
         public DateTime? ExpiresAfter { get; set; }
 
-        /// <summary>
-        /// Rows that hold Markdown, or whose owner or creator is not this user. The
-        /// clean-up asks so for field states: all others have nothing it could do.
-        /// </summary>
-        public Guid? WithMarkdownOrNotOwnedBy { get; set; }
+        /// <summary>Field states the clean-up has something to do with.</summary>
+        public FieldStatesToEmpty ToEmpty { get; set; }
+
+        /// <summary>The person who is mentioned.</summary>
+        public string RecipientUserId { get; set; }
+
+        /// <summary>The delivery was asked for after this moment. Rows it was not asked for do not match.</summary>
+        public DateTime? DeliveryRequestedAfter { get; set; }
+
+        /// <summary>Whether the episode of the mention is open.</summary>
+        public bool? EpisodeOpen { get; set; }
+
+        /// <summary>The status of the share of the mention (<see cref="ShareStatuses"/>).</summary>
+        public int? ShareStatus { get; set; }
+
+        /// <summary>Mentions the clean-up has something to do with.</summary>
+        public MentionsToRequestAgain ToRequestAgain { get; set; }
 
         public RowOrder Order { get; set; }
 
@@ -65,6 +80,44 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>The columns to read. Owner, creator, creation time and row version always come along.</summary>
         public IReadOnlyList<string> Columns { get; set; }
+    }
+
+    /// <summary>
+    /// The condition of the clean-up for field states (contract §8.1). One of the three is
+    /// enough: the row holds Markdown, its hash is not the one of the empty text, or it is
+    /// not owned and created by this user. The second one finds the versions without any
+    /// formatting: they hold the names of the people in a text.
+    /// </summary>
+    public sealed class FieldStatesToEmpty
+    {
+        public FieldStatesToEmpty(Guid notOwnedBy, string hashOfEmptyText)
+        {
+            NotOwnedBy = notOwnedBy;
+            HashOfEmptyText = hashOfEmptyText;
+        }
+
+        public Guid NotOwnedBy { get; }
+
+        public string HashOfEmptyText { get; }
+    }
+
+    /// <summary>
+    /// The condition of the clean-up for mentions (contract §8.1). One of the three is
+    /// enough: the row is not owned and created by this user, an e-mail of it was handed
+    /// over and waits to be confirmed, or a channel or the share is still pending although
+    /// the delivery was asked for before this moment.
+    /// </summary>
+    public sealed class MentionsToRequestAgain
+    {
+        public MentionsToRequestAgain(Guid notOwnedBy, DateTime requestedBefore)
+        {
+            NotOwnedBy = notOwnedBy;
+            RequestedBefore = requestedBefore;
+        }
+
+        public Guid NotOwnedBy { get; }
+
+        public DateTime RequestedBefore { get; }
     }
 
     /// <summary>
@@ -446,6 +499,49 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public DateTime ModifiedOn { get; }
     }
 
+    /// <summary>
+    /// What a query as the caller says about a user, in the platform's own words. A value
+    /// the query did not deliver is null.
+    /// </summary>
+    public sealed class HostUser
+    {
+        /// <summary>The access modes that are not people: Support User and Non-interactive.</summary>
+        public const int SupportAccess = 3;
+        public const int NonInteractiveAccess = 4;
+
+        public HostUser(bool? disabled, bool isApplication, int? accessMode)
+        {
+            Disabled = disabled;
+            IsApplication = isApplication;
+            AccessMode = accessMode;
+        }
+
+        /// <summary>`isdisabled`.</summary>
+        public bool? Disabled { get; }
+
+        /// <summary>`applicationid` has a value: an identity for code.</summary>
+        public bool IsApplication { get; }
+
+        /// <summary>`accessmode`.</summary>
+        public int? AccessMode { get; }
+
+        /// <summary>
+        /// An active account of a person. The same accounts are left out as in the search of
+        /// the control. What was not delivered counts against it.
+        /// </summary>
+        public bool IsActivePerson
+        {
+            get
+            {
+                return Disabled == false
+                    && !IsApplication
+                    && AccessMode.HasValue
+                    && AccessMode.Value != SupportAccess
+                    && AccessMode.Value != NonInteractiveAccess;
+            }
+        }
+    }
+
     /// <summary>Host records, read by a query on the primary key and never by a retrieve.</summary>
     public interface IHostRecords
     {
@@ -454,20 +550,30 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// A record that does not exist or that the user may not read is null.
         /// </summary>
         HostRecord Find(HostColumn column, string recordId, Guid? asUser);
+
+        /// <summary>
+        /// A user as another one sees them. Somebody who does not exist or whom the asking
+        /// user may not read is null, and nothing tells the two apart.
+        /// </summary>
+        HostUser FindUser(Guid userId, Guid asUser);
     }
 
     /// <summary>What a user may do with one record.</summary>
     public sealed class RecordAccess
     {
-        public RecordAccess(bool read, bool write)
+        public RecordAccess(bool read, bool write, bool share)
         {
             Read = read;
             Write = write;
+            Share = share;
         }
 
         public bool Read { get; }
 
         public bool Write { get; }
+
+        /// <summary>The user may share the record with others.</summary>
+        public bool Share { get; }
     }
 
     /// <summary>Questions about rights, asked as SYSTEM. Each one has an answer; none throws for "no".</summary>
@@ -491,12 +597,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
             IHostRecords hosts,
             IRights rights,
             HostMetadata metadata,
+            IDeliveryPlatform delivery,
             Guid systemUserId)
         {
             Rows = rows;
             Hosts = hosts;
             Rights = rights;
             Metadata = metadata;
+            Delivery = delivery;
             SystemUserId = systemUserId;
         }
 
@@ -507,6 +615,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public IRights Rights { get; }
 
         public HostMetadata Metadata { get; }
+
+        /// <summary>What only the delivery of mentions, their shares and their e-mails need.</summary>
+        public IDeliveryPlatform Delivery { get; }
 
         /// <summary>The id of the SYSTEM user, found out with `WhoAmI` over the SYSTEM access.</summary>
         public Guid SystemUserId { get; }
