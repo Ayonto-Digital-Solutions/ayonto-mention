@@ -25,6 +25,7 @@ export const mailbox = (number, more = {}) => ({
   emailrouteraccessapproval: 1,
   outgoingemaildeliverymethod: 2,
   outgoingemailstatus: 1,
+  enabledforoutgoingemail: true,
   testmailboxaccesscompletedon: "2026-12-21T09:00:00Z",
   ...more,
 });

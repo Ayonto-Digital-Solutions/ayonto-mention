@@ -129,6 +129,10 @@ test.describe("what its mailbox says", () => {
     ["sending through Outlook", { outgoingemaildeliverymethod: 1 }, "bad", "Für ausgehende E-Mails ist am Postfach keine serverseitige Synchronisierung eingestellt."],
     ["test failed", { outgoingemailstatus: 2 }, "bad", "Der letzte Test des Postfachs ist gescheitert. Getestet vor 3 Tagen."],
     ["deactivated", { statecode: 1 }, "bad", "Das Postfach ist deaktiviert."],
+    ["switched off for sending", { enabledforoutgoingemail: false }, "bad", "Das Postfach ist für ausgehende E-Mails nicht eingeschaltet."],
+    ["switched off for sending, the rest kept from this person", { enabledforoutgoingemail: false, emailrouteraccessapproval: null, outgoingemailstatus: null }, "bad", "Das Postfach ist für ausgehende E-Mails nicht eingeschaltet."],
+    ["nobody says whether it is switched on for sending", { enabledforoutgoingemail: null }, "good", /^Das Postfach kann senden:/],
+    ["Dataverse does not know whether it is switched on for sending", { enabledforoutgoingemail: undefined }, "good", /^Das Postfach kann senden:/],
   ]) {
     test(name, async ({ open, dataverse }) => {
       Object.assign(dataverse.mailboxes[0], change);

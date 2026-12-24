@@ -497,6 +497,31 @@ test.describe("nothing else is touched", () => {
     await expect(notice(page), "the own save is not taken for somebody else's").toContainText(`Geändert: ${DESCRIPTION}`);
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 3, settings: { mentions: { graceSeconds: 20, inApp: { title: "Mein Titel" } } } });
   });
+
+  test("nobody knows what became of a save, and somebody else switched read access on since: the page asks anew, with the tick", async ({ open, dataverse }) => {
+    const settings = { enabled: true, mentions: { enabled: false, share: { enabled: false } } };
+    dataverse.store("account", "description", settings);
+    const page = await openSettings(open);
+    await part(page, "mentions").click();
+    dataverse.next(/^DELETE ayonto_texts/, () => dataverse.next(/ayonto_texts/, "refuse", 100));
+    await save(page);
+    await expect(notice(page)).toContainText(`Unklar: ${DESCRIPTION}.`);
+    dataverse.recover();
+    dataverse.store("account", "description", { ...settings, mentions: { ...settings.mentions, share: { enabled: true } } });
+    const before = saves(dataverse).length;
+    await page.locator("#settings-save").click();
+    await expect(page.locator("#dialog-check"), "the page does not know of it yet").toHaveCount(0);
+    await page.locator("#dialog-confirm").click();
+    await settled(page);
+    await expect(notice(page).locator("li")).toHaveText([
+      `Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`,
+      "Lesezugriff auf den Datensatz geben: aus → an",
+    ]);
+    expect(saves(dataverse), "nothing was sent that nobody was asked about").toHaveLength(before);
+    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await save(page, { tick: true });
+    expect(dataverse.stored("account", "description").settings.mentions).toMatchObject({ enabled: true, share: { enabled: true } });
+  });
 });
 
 test.describe("using it", () => {
@@ -592,12 +617,28 @@ test.describe("using it", () => {
     expect(dataverse.stored("account", "description").settings.mentions.appId).toBe(`ab${id(11, 1).slice(2)}`);
   });
 
-  test("an id that was stored in capitals is one, too", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true, mentions: { appId: `AB${id(11, 1).slice(2)}` } });
+  test("an id that was stored in capitals is one, too, and the page leaves it as it is", async ({ open, dataverse }) => {
+    const stored = `AB${id(11, 1).slice(2)}`;
+    dataverse.store("account", "description", { enabled: true, mentions: { appId: stored } });
     const page = await openSettings(open);
     await unfold(page);
-    await expect(field(page, "mentions.appId")).toHaveValue(`AB${id(11, 1).slice(2)}`);
+    const app = field(page, "mentions.appId");
+    await expect(app).toHaveValue(stored);
     await expect(noteOf(page, "mentions.appId")).toHaveText("");
+    await app.press("End");
+    await app.press("1");
+    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await app.press("Backspace");
+    await expect(page.locator("#changes"), "the stored id again is no change").toHaveText("0 Änderungen");
+    await app.evaluate((input) => {
+      const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      Object.defineProperty(input, "value", { get: () => value.get.call(input), set: (text) => (input.dataset.written = text) });
+    });
+    await part(page, "markdown").click();
+    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await expect(app, "and it is not written into the field again").not.toHaveAttribute("data-written");
+    await save(page);
+    expect(dataverse.stored("account", "description").settings).toMatchObject({ mentions: { appId: stored } });
   });
 
   test("discarding gives the stored values back, and another table closes the settings", async ({ open, dataverse }) => {

@@ -182,7 +182,7 @@
   const PLUGIN_CODE = /AYONTO_TEXT\|([A-Z][A-Z0-9_]*)\|/;
 
   /**
-   * What Dataverse says about a mailbox, as numbers.
+   * What Dataverse says about a mailbox, as numbers and as yes or no.
    * https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/mailbox
    */
   const MAILBOX = {
@@ -190,6 +190,7 @@
     emailrouteraccessapproval: { empty: 0, approved: 1, pending: 2, rejected: 3 },
     outgoingemaildeliverymethod: { none: 0, outlook: 1, serverSide: 2 },
     outgoingemailstatus: { notRun: 0, success: 1, failure: 2 },
+    enabledforoutgoingemail: { no: false, yes: true },
   };
   /**
    * What a relationship does with a share: pass it on to all child records, to the active ones or to
@@ -208,6 +209,7 @@
     notApproved: "bad",
     noDelivery: "bad",
     testFailed: "bad",
+    sendingOff: "bad",
     mailboxOff: "bad",
     queueOff: "bad",
     noAddress: "bad",
@@ -449,7 +451,7 @@
     "hint.cut": "Mit eingesetzten Platzhaltern kürzt die Zustellung auf {max}.",
     "hint.plain": "Nur reiner Text, HTML kommt als Text an.",
     "hint.range": "{min} bis {max}, Vorgabe {default}.",
-    "hint.graceSeconds": "So lange nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort.",
+    "hint.graceSeconds": "So viele Sekunden nach der Auswahl geht die Nachricht hinaus, beim Speichern und beim Verlassen des Felds sofort.",
     "hint.cooldownMinutes": "So lange wird dieselbe Person am selben Datensatz nicht noch einmal benachrichtigt.",
     "hint.maxPerInitiatorPerHour": "So viele Personen kann jemand je voller Stunde erwähnen, über alle Spalten gezählt.",
     "hint.maxRecipientsPerField": "So viele offene Erwähnungen hat ein Feld höchstens.",
@@ -472,6 +474,7 @@
     "sender.notApproved": "Die Adresse des Postfachs ist nicht genehmigt.",
     "sender.noDelivery": "Für ausgehende E-Mails ist am Postfach keine serverseitige Synchronisierung eingestellt.",
     "sender.testFailed": "Der letzte Test des Postfachs ist gescheitert.",
+    "sender.sendingOff": "Das Postfach ist für ausgehende E-Mails nicht eingeschaltet.",
     "sender.mailboxOff": "Das Postfach ist deaktiviert.",
     "sender.queueOff": "Die Warteschlange ist deaktiviert.",
     "sender.noAddress": "Die Warteschlange hat keine E-Mail-Adresse.",
@@ -485,6 +488,7 @@
     "sender.short.notApproved": "nicht genehmigt",
     "sender.short.noDelivery": "kein Versand eingestellt",
     "sender.short.testFailed": "Test gescheitert",
+    "sender.short.sendingOff": "Versand ausgeschaltet",
     "sender.short.mailboxOff": "Postfach deaktiviert",
     "sender.short.queueOff": "deaktiviert",
     "sender.short.noAddress": "ohne Adresse",
@@ -999,7 +1003,7 @@
     "hint.cut": "With its placeholders replaced, the delivery cuts it to {max}.",
     "hint.plain": "Plain text only, HTML arrives as text.",
     "hint.range": "{min} to {max}, default {default}.",
-    "hint.graceSeconds": "This long after being picked, the person is notified. Saving and leaving the field do it at once.",
+    "hint.graceSeconds": "This many seconds after the person is picked, the message goes out. Saving and leaving the field send it at once.",
     "hint.cooldownMinutes": "For this long, the same person is not notified again on the same record.",
     "hint.maxPerInitiatorPerHour": "The most people somebody can mention per full hour, counted over all columns.",
     "hint.maxRecipientsPerField": "The most open mentions one field has.",
@@ -1022,6 +1026,7 @@
     "sender.notApproved": "The address of the mailbox is not approved.",
     "sender.noDelivery": "The mailbox does not use server-side synchronization for outgoing e-mail.",
     "sender.testFailed": "The last test of the mailbox failed.",
+    "sender.sendingOff": "The mailbox is not enabled for outgoing e-mail.",
     "sender.mailboxOff": "The mailbox is deactivated.",
     "sender.queueOff": "The queue is deactivated.",
     "sender.noAddress": "The queue has no e-mail address.",
@@ -1035,6 +1040,7 @@
     "sender.short.notApproved": "not approved",
     "sender.short.noDelivery": "sending not set up",
     "sender.short.testFailed": "test failed",
+    "sender.short.sendingOff": "sending switched off",
     "sender.short.mailboxOff": "mailbox deactivated",
     "sender.short.queueOff": "deactivated",
     "sender.short.noAddress": "no address",
@@ -2998,7 +3004,7 @@
     if (typeof mailbox === "string") {
       return mailbox === "none" ? "noDelivery" : "unreadable";
     }
-    const { statecode, emailrouteraccessapproval: approval, outgoingemaildeliverymethod: delivery, outgoingemailstatus: test } = MAILBOX;
+    const { statecode, emailrouteraccessapproval: approval, outgoingemaildeliverymethod: delivery, outgoingemailstatus: test, enabledforoutgoingemail: sending } = MAILBOX;
     /** @param {Record<string, number>} values @param {unknown} value */
     const isOneOf = (values, value) => Object.values(values).some((known) => known === value);
     if (mailbox.statecode === statecode.inactive) {
@@ -3012,6 +3018,9 @@
     }
     if (mailbox.outgoingemailstatus === test.failure) {
       return "testFailed";
+    }
+    if (mailbox.enabledforoutgoingemail === sending.no) {
+      return "sendingOff";
     }
     // Something else than expected, or nothing: that is no proof of anything.
     if (mailbox.emailrouteraccessapproval !== approval.approved || mailbox.outgoingemaildeliverymethod !== delivery.serverSide) {
@@ -3112,13 +3121,18 @@
 
   // -- Columns ------------------------------------------------------------------------------------
 
+  /** An app id is the same one in capitals. The plug-in takes it like that, so it can be stored that way. @param {string} path @param {unknown} left @param {unknown} right */
+  function isSameValue(path, left, right) {
+    return isSame(left, right) || (path === APP && String(left).toLowerCase() === String(right).toLowerCase());
+  }
+
   /** Notes that a setting should have another value, or that it should stay as it is after all. @param {string} table @param {string} field @param {string} path @param {unknown} value */
   function wish(table, field, path, value) {
     const key = keyOf(table, field);
     const known = stateOfColumn(table, field);
     const change = state.changes.get(key);
     const values = new Map(change?.values);
-    if (known && isSame(valueAt(settingsOf(known) ?? {}, path), value)) {
+    if (known && isSameValue(path, valueAt(settingsOf(known) ?? {}, path), value)) {
       values.delete(path);
     } else {
       values.set(path, value);
@@ -3352,6 +3366,7 @@
       return;
     }
     const effects = changes.map(({ table, field }) => effectOf(table, field));
+    const known = changes.map(({ table, field }) => stateOfColumn(table, field));
     await lookBeforeSaving(effects);
     const confirmed = await ask({
       title: { key: "columns.save.title" },
@@ -3370,7 +3385,7 @@
     }
     await busyWith("columns", { key: "busy.saving" }, async () => {
       const reports = [];
-      for (const { table, field, values, seen } of changes) {
+      for (const [index, { table, field, values, seen }] of changes.entries()) {
         const key = keyOf(table, field);
         const column = nameOf(table, field);
         if (state.stopped) {
@@ -3380,8 +3395,15 @@
         try {
           // After a try that nobody knows the end of, the wish may be fulfilled already.
           const start = seen ?? (await readSettings(table, field));
+          // The question was put together from what the page knew. If something else came of it by now,
+          // such as read access somebody has switched on, nobody has agreed to that.
+          const isAsAsked = start.settings === null || differencesOf(withValues(start.settings, values), effects[index].after).length === 0;
           /** @type {Saved} */
-          const saved = isFulfilled(start, values) ? { outcome: "saved" } : await saveSettings(table, field, start, (now) => withValues(now, values));
+          const saved = isFulfilled(start, values)
+            ? { outcome: "saved" }
+            : isAsAsked
+              ? await saveSettings(table, field, start, (now) => withValues(now, values))
+              : { outcome: "conflict", was: known[index], now: start };
           reports.push(reportOf(column, values.has("enabled") ? (values.get("enabled") ? "saved.on" : "saved.off") : "saved.changed", saved));
           if (saved.outcome === "uncertain") {
             state.changes.set(key, { table, field, values, seen: null });
@@ -4881,7 +4903,7 @@
         continue;
       }
       // Only where something else than the typing changed it, or the cursor would jump.
-      if (valueIn(input) !== value) {
+      if (!isSameValue(path, valueIn(input), value)) {
         input.value = String(value);
       }
       const problem = problemOf(path, value, after);

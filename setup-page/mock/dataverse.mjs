@@ -33,7 +33,7 @@ const COLUMNS = {
   systemforms: ["formid", "name", "type", "objecttypecode", "formxml", "iscustomizable"],
   msdyn_componentlayers: ["msdyn_componentid", "msdyn_solutioncomponentname", "msdyn_solutionname"],
   queues: ["queueid", "name", "emailaddress", "statecode", "_defaultmailbox_value"],
-  mailboxes: ["mailboxid", "statecode", "emailrouteraccessapproval", "outgoingemaildeliverymethod", "outgoingemailstatus", "testmailboxaccesscompletedon"],
+  mailboxes: ["mailboxid", "statecode", "emailrouteraccessapproval", "outgoingemaildeliverymethod", "outgoingemailstatus", "enabledforoutgoingemail", "testmailboxaccesscompletedon"],
   ayonto_texts: [...contract.columns.map(({ logicalName }) => logicalName), "createdon", "_ownerid_value", "_createdby_value"],
 };
 
