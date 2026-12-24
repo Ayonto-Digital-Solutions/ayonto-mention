@@ -22,7 +22,7 @@ against the file.
 | `transport.ts` | One request from the first call to its outcome: create, read, evaluate, delete, with the time limit and the one retry. |
 | `reactions.ts` | What follows an outcome, and which row a reading falls under, looked up in the contract's tables. Nothing is decided there. |
 | `requests.ts` | What goes into the row of each request kind, and what its result means. |
-| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, which change of the user something was sent for last, the start of the last clean-up sequence. |
+| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, which change of the user something was sent for last, whom each field mentions, the start of the last clean-up sequence. |
 | `cleanup.ts` | The sequence of `cleanup.run` calls of a page. |
 | `../../textfield/people.ts` | Whom a text mentions, and the turn of whoever was picked and is to be registered. |
 | `../../textfield/withoutFormatting.ts` | How the text of a column without formatting is read: as what it is. |
@@ -351,8 +351,9 @@ Two things are kept apart. **Stored** with the text is everybody whose name
 stands in it, whoever mentioned them: the directory of a draft is what
 `readMentions` finds in its plain text among the people known, and never
 anybody else. Known is whoever a version named, was picked or was reported by
-the picker since the form was loaded. A name is one person: where the session
-and a version mean somebody else by it, the session goes first.
+the picker since the form was loaded, in whichever control of the field. A name
+is one person: where the session and a version mean somebody else by it, the
+session goes first. The next new record of a form knows nobody of the one before.
 
 **Registered** (`mention.register`) is only who the user picked since the form
 was loaded, once for each time they were picked. Loading, reading again, a
@@ -367,7 +368,13 @@ At every one of them the name has to stand in the text at that moment. Where it
 does not, nothing is sent, and the next occasion looks again: undoing can bring
 it back. A record that is new waits for its first save. A registration goes out
 after everything that was begun for the field before it, so the text is stored
-first, but it does not depend on what became of the draft or the commit.
+first, but it does not depend on what became of the draft or the commit. It goes
+out as well where no draft is sent any more ("no draft", plain text after a
+refusal of the draft).
+
+The form can be saved and the field left at the same moment. That is one
+registration. For a record that is new it is the one after the save, because
+before it there is nothing to register for.
 
 One that had no answer is sent again at the next occasion. Where the first one
 took effect, the plug-in answers `duplicate`, and nobody is told twice. After
@@ -383,11 +390,14 @@ ways described here. What differs:
 
 - a draft goes out only where the text names somebody, or the version it takes
   the place of does. Taking the last name out stores one more draft, without
-  anybody. A text that names nobody is the column's alone;
+  anybody. A draft of this session that named somebody counts like a version,
+  until its commit is confirmed or a reading finds no draft: it can have become
+  the version without an answer. A text that names nobody is the column's alone;
 - a draft has no Markdown, and no hint speaks of formatting;
 - the text is always the column's. A change from outside takes its place whole,
   without a hint and without being stored;
-- opening the form writes nothing: `rewriteColumn` waits for the first change;
+- opening the form writes nothing: `rewriteColumn` waits for the first change,
+  and is over once the form saved the column in its canonical form;
 - after a commit that sends the field back to be read, the rows of "After the
   field was read again" do not hold. The text stays, whoever the version names
   is known as well, and the next change stores on top of it.
@@ -410,6 +420,12 @@ Two windows know nothing of each other; there the contract's numbers decide.
 The editor tells each control what happens to it, and `saved` to both. When the
 user changed the text in one of them, the other one gets it with `opened`. It
 does not learn of a change of the formatting alone until it is read again.
+
+Whom the text mentions is known in both: the page keeps it for the field. Until
+a new record has its id, the two share it under the column alone. Whoever was
+picked is registered by the control they were picked in. Where the other one has
+the newer text, that waits for the save of the form, which says what the text is
+now: a name that was taken out there is not registered.
 
 A control that was overtaken gives no hint that its own state is not stored: the
 other one has the newer state, and says what there is to say.
@@ -434,7 +450,8 @@ all the same, under its own key, base version and sequence number:
   the next time (contract, section 6.9). It would not do so for the formatting
   alone, because the version there is belongs to the text of the column. A draft
   that is not what the user last made of the field is not committed either;
-- where that last commit is refused with `VERSION_CONFLICT`: one `field.read`.
+- where that last commit is refused with `VERSION_CONFLICT`, also when it was
+  under way already or the reading after it was: one `field.read`.
   When the version it finds is this session's own, because the server made an
   earlier draft the version as the last one took its place, the newest state is
   stored and committed once more on top of it. The version of somebody else
@@ -489,11 +506,11 @@ controller:
 | --- | --- |
 | `pageOff` | Plain text in every field, nothing more is sent on this page, no clean-up either. Requests of other fields that are under way end where they stand. |
 | `fieldOff` | Plain text, nothing more is sent for this field until the form is loaded again. |
-| `noDraft` | The field stays as it is, no further `draft.save` for it. |
+| `noDraft` | The field stays as it is, no further `draft.save` for it. The hint goes when the draft from before became the version, and comes back with the next change. |
 | `later` | Not before 60 s, and then only with a new change. Reading the field again does not shorten that. |
 | `resendOnce` | The draft is sent once more with the reported sequence number + 1, and the commit after it if the commit was refused. No hint before that. A second rejection ends it, with `notStored`. Not for the draft that loading stored unasked: that one is never sent again. |
 | `rereadOnce` | The field is read once, and what it shows decides, see below. No hint before that. |
-| `plainText` | Plain text until the field is loaded again. |
+| `plainText` | Plain text until the field is loaded again. Whoever was picked before is still registered. |
 | `retryOnce` | The transport creates the request once more under the same id. |
 | `registerAgain` | `mention.register`: without a hint, again at the next occasion; after `later` not before 60 s. |
 | `notNotified` | `mention.register`: the person stands in `notTold`. The others are registered. |

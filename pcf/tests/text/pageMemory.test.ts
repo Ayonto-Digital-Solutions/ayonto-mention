@@ -204,6 +204,25 @@ describe("the memory the controls of one page share", () => {
         });
     });
 
+    describe("whom a field mentions", () => {
+        const FIELD = "account|1|description";
+
+        it("is nobody at first, and then whom its editor said last, for that field alone", () => {
+            const page = createPageMemory();
+            const person = { name: "Dana Winter", userId: "55555555-5555-4555-8555-555555555555" };
+            expect(page.peopleOf(FIELD)).toEqual([]);
+
+            page.notePeople(FIELD, [person]);
+
+            expect(page.peopleOf(FIELD)).toEqual([person]);
+            expect(page.peopleOf(`${FIELD}2`)).toEqual([]);
+
+            page.notePeople(FIELD, []);
+
+            expect(page.peopleOf(FIELD)).toEqual([]);
+        });
+    });
+
     describe("the clean-up", () => {
         it("has not begun on a new page, and remembers when it did", () => {
             const page = createPageMemory();

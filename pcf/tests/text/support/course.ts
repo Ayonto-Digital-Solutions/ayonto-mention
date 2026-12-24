@@ -25,6 +25,7 @@ import { FakeTextFields } from "../../../src/services/text/fake/fakeTextFields";
 import type { FakeField, FakeVersion } from "../../../src/services/text/fake/fakeTextFields";
 import type { FakeFault } from "../../../src/services/text/fake/fakeTextWebApi";
 import type { TextRow, TextWebApi } from "../../../src/services/text/webApi";
+import { isIn } from "../../../src/textfield/people";
 import type { TextFieldController } from "../../../src/textfield/textFieldController";
 import type { TextFieldInput, TextFieldSnapshot } from "../../../src/textfield/types";
 import {
@@ -305,6 +306,8 @@ class Control {
     /** The Markdown the editor had last, while it goes on without formatting because of an `overflow`. */
     last: string | null = null;
     revision = 0;
+    /** Whom its picker knows: who came with the text it was given, and who was picked in it since. */
+    known: MentionDirectory = [];
 
     constructor(on: Bench, net: Net, show: (control: Control, snapshot: TextFieldSnapshot) => void) {
         this.controller = makeField(on, { api: net, onChange: (snapshot) => show(this, snapshot) }).controller;
@@ -429,6 +432,9 @@ class Stage {
             if (this.touched && shown === this.text) {
                 this.states.push(canonicalMarkdown(snapshot.markdown));
             }
+        }
+        if (snapshot.revision !== control.revision) {
+            control.known = snapshot.directory;
         }
         control.revision = snapshot.revision;
     }
@@ -606,7 +612,10 @@ class Stage {
     private report(picked: MentionPerson | null): void {
         const people = peopleOf(this.text);
         if (this.mentions) {
-            this.active.controller.mentioned({ directory: people, picked });
+            const { active } = this;
+            // Somebody picked in the other control is known here only if this one was told of them.
+            active.known = PEOPLE.filter((person) => person === picked || isIn(active.known, person));
+            active.controller.mentioned({ directory: peopleIn(readMentions(this.text, active.known)), picked });
         }
         this.toTell = this.toTell.filter((person) => people.includes(person));
         if (picked !== null) {

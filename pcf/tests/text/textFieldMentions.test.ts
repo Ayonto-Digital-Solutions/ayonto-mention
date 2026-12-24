@@ -280,6 +280,34 @@ describe("whoever was picked is registered once", () => {
         expect(on.api.sent("mention.register").map((row) => row[COLUMN.recordId])).toEqual([RECORD]);
     });
 
+    it.each(["MARKDOWN_TOO_LONG", "HOST_NOT_WRITABLE"])(
+        "also when the last draft of a field that is left was refused with %s",
+        async (code) => {
+            const on = bench();
+            const field = await mentioning(on);
+            on.api.answer("draft.save", rejected(code));
+
+            pick(field, { markdown: MARKDOWN }, DANA);
+            field.controller.dispose();
+            await on.clock.advance(HOUR);
+
+            expect(registeredBy(on)).toEqual([DANA.userId]);
+        }
+    );
+
+    it.each(["MARKDOWN_TOO_LONG", "HOST_NOT_WRITABLE"])("also when their draft was refused with %s and the field stays open", async (code) => {
+        const on = bench();
+        const field = await mentioning(on);
+        on.api.answer("draft.save", rejected(code));
+
+        pick(field, { markdown: MARKDOWN }, DANA);
+        await on.clock.advance(HOUR);
+        await field.controller.saved({ recordId: RECORD, columnText: TEXT });
+
+        expect(registeredBy(on)).toEqual([DANA.userId]);
+        expect(field.controller.snapshot).toMatchObject({ notTold: [], commitPending: false });
+    });
+
     it("also where the text was stored and committed long before", async () => {
         const on = bench();
         answerAsUsual(on);
@@ -603,10 +631,32 @@ describe("a record that is new", () => {
         expect(on.api.sent("mention.register")).toMatchObject([{ [COLUMN.recordId]: RECORD }]);
     });
 
+    it.each([
+        ["left and saved", 0],
+        ["saved as the time of grace is over", GRACE],
+    ])("that is %s at the same moment registers them right after its draft is bound", async (_when, wait) => {
+        const on = bench();
+        const field = await mentioning(on, { recordId: null, columnText: "" });
+        const mark = on.api.calls.length;
+
+        pick(field, { markdown: `@${DANA.name}` }, DANA);
+        // The draft is still under way when the form saves.
+        on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: GRACE }, 1, "draft.save");
+        await on.clock.advance(wait);
+        if (wait === 0) {
+            field.controller.leave();
+        }
+        const saved = field.controller.saved({ recordId: RECORD, columnText: `@${DANA.name}` });
+        await on.clock.advance(GRACE);
+        await saved;
+
+        expect(kindsSince(on, mark)).toEqual(["draft.save", "draft.bind", "mention.register"]);
+    });
+
     it("whose draft could not be bound registers them all the same", async () => {
         const on = bench();
         const field = await mentioning(on, { recordId: null, columnText: "" });
-        on.api.answerAlways("draft.bind", rejected("DRAFT_MISSING"));
+        on.api.answerAlways("draft.bind", rejected("DRAFT_NOT_FOUND"));
 
         pick(field, { markdown: `@${DANA.name}` }, DANA);
         await field.controller.saved({ recordId: RECORD, columnText: `@${DANA.name}` });
@@ -618,6 +668,110 @@ describe("a record that is new", () => {
 
 describe("two controls that show one field", () => {
     const bench = useBench();
+
+    it.each([
+        ["still stands in the text", ` @${DANA.name}!`, [DANA.userId]],
+        ["was taken out there", "!", []],
+    ])("of a new record register whoever was picked in one, when the user went on in the other, and the name %s", async (_what, end, told) => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+        const fields = new FakeTextFields(on.api, on.clock);
+        const one = await loadedField(on, { recordId: null });
+        const two = await loadedField(on, { recordId: null });
+
+        pick(one, { markdown: TEXT }, DANA);
+        one.controller.leave();
+        await two.controller.opened(input({ recordId: null, columnText: TEXT }));
+        const text = `${STORED_TEXT}${end}`;
+        two.controller.change({ markdown: text });
+        await on.clock.advance(300);
+        fields.save(RECORD, text);
+        for (const { controller } of [one, two]) {
+            void controller.saved({ recordId: RECORD, columnText: text });
+        }
+        await on.clock.advance(HOUR);
+
+        expect(registeredBy(on)).toEqual(told);
+        expect(fields.directoryOf(FIELD).map((person) => person.userId)).toEqual(told);
+    });
+
+    it("of a new record know in the one that was loaded later whom the other one mentions, also after the first save", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+        const fields = new FakeTextFields(on.api, on.clock);
+        const one = await loadedField(on, { recordId: null });
+        pick(one, { markdown: TEXT }, DANA);
+        await on.clock.advance(300);
+        const two = await loadedField(on, { recordId: null, columnText: TEXT });
+        fields.save(RECORD, TEXT);
+        for (const { controller } of [one, two]) {
+            void controller.saved({ recordId: RECORD, columnText: TEXT });
+        }
+        await on.clock.advance(HOUR);
+
+        two.controller.change({ markdown: `${TEXT}!` });
+        await on.clock.advance(300);
+
+        expect(two.controller.snapshot.directory).toEqual([DANA]);
+        expect(directories(on).at(-1)).toEqual([DANA]);
+    });
+
+    it.each([
+        ["was saved", true],
+        ["was given up", false],
+    ])("know nobody any more in the next new record, after the one before %s", async (_what, isSaved) => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+        const fields = new FakeTextFields(on.api, on.clock);
+        const first = await loadedField(on, { recordId: null });
+        pick(first, { markdown: TEXT }, DANA);
+        await on.clock.advance(300);
+        if (isSaved) {
+            fields.save(RECORD, TEXT);
+            await first.controller.saved({ recordId: RECORD, columnText: TEXT });
+            expect(fields.directoryOf(FIELD)).toEqual([DANA]);
+        }
+        first.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        // Here the name is typed, and nobody is picked: it must not look as if Dana was told.
+        const next = await loadedField(on, { recordId: null, columnText: "" });
+        next.controller.change({ markdown: TEXT });
+        await on.clock.advance(300);
+
+        expect(next.controller.snapshot.directory).toEqual([]);
+        expect(directories(on).at(-1)).toEqual([]);
+    });
+
+    it.each([
+        ["with formatting", true],
+        ["without formatting", false],
+    ])("know in both whom one of them mentions, %s", async (_how, formatting) => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const fields = new FakeTextFields(on.api, on.clock).save(RECORD, STORED_TEXT, OTHER_USER);
+        const one = await loadedField(on);
+        const two = await loadedField(on);
+
+        pick(one, formatting ? { markdown: TEXT } : { plainText: TEXT }, DANA);
+        one.controller.leave();
+        await two.controller.opened(input({ columnText: TEXT }));
+        expect(two.controller.snapshot.directory).toEqual([DANA]);
+
+        // The user goes on in the other one, and saves.
+        const text = `${TEXT}!`;
+        two.controller.change(formatting ? { markdown: text } : { plainText: text });
+        await on.clock.advance(300);
+        fields.save(RECORD, text);
+        for (const { controller } of [one, two]) {
+            void controller.saved({ recordId: RECORD, columnText: text });
+        }
+        await on.clock.advance(HOUR);
+
+        expect(fields.versionOf(FIELD)).toMatchObject({ plainHash: plainTextHash(text) });
+        expect(fields.directoryOf(FIELD)).toEqual([DANA]);
+        expect(registeredBy(on)).toEqual([DANA.userId]);
+    });
 
     it("register whoever was picked in one of them once", async () => {
         const on = bench();

@@ -80,11 +80,13 @@ export interface Pick {
     /** The scheduler's time at which the time of grace is over; null once it was, or was not waited for. */
     dueAt: number | null;
     /**
-     * True from an occasion on until it was made use of. The form can be saved
-     * and the field left at the same moment: that is one registration, also
-     * where it has no answer.
+     * How many occasions there were that nothing was made of yet. The form can
+     * be saved and the field left at the same moment: that is one registration,
+     * also where it has no answer, so it uses all of them up. Where nothing can
+     * be sent for one of them, the others still count: a record can get its id
+     * in between.
      */
-    isDue: boolean;
+    occasions: number;
     /** True while the registration is under way. */
     isSending: boolean;
 }
@@ -131,7 +133,7 @@ export class PickedPeople {
         }
         this.picks = [
             ...this.picks.filter((pick) => pick.isSending || !isSameUser(pick.person.userId, person.userId)),
-            { person, dueAt, isDue: false, isSending: false },
+            { person, dueAt, occasions: 0, isSending: false },
         ];
     }
 
@@ -154,7 +156,7 @@ export class PickedPeople {
         const isPutOff = this.isPutOff(now);
         for (const pick of due) {
             pick.dueAt = null;
-            pick.isDue ||= !isPutOff;
+            pick.occasions += isPutOff ? 0 : 1;
         }
         return isPutOff ? [] : due;
     }
@@ -167,7 +169,7 @@ export class PickedPeople {
     lastTurn(inText: MentionDirectory): readonly Pick[] {
         const due = this.picks.filter((pick) => isIn(inText, pick.person));
         for (const pick of due) {
-            pick.isDue = true;
+            pick.occasions = Math.max(1, pick.occasions);
         }
         return due;
     }
@@ -179,7 +181,7 @@ export class PickedPeople {
 
     /** Whether it is still the turn of a pick: it can have been registered, picked anew or be over meanwhile. */
     isDue(pick: Pick): boolean {
-        return pick.isDue && !pick.isSending && this.picks.includes(pick);
+        return pick.occasions > 0 && !pick.isSending && this.picks.includes(pick);
     }
 
     /** Whether somebody of these people is still to be registered. */
@@ -187,14 +189,14 @@ export class PickedPeople {
         return this.picks.some((pick) => pick.isSending || isIn(people, pick.person));
     }
 
-    /** It is not registered now after all: the next occasion asks again. */
+    /** Nothing is sent for this occasion after all: the next one asks again. */
     skip(pick: Pick): void {
-        pick.isDue = false;
+        pick.occasions = Math.max(0, pick.occasions - 1);
     }
 
     /** The registration goes out. */
     send(pick: Pick): void {
-        pick.isDue = false;
+        pick.occasions = 0;
         pick.isSending = true;
     }
 

@@ -1498,6 +1498,24 @@ describe("the last formatting of a field that is left, when the server made an e
         ]);
     });
 
+    it.each([
+        // The commit of the last draft is under way, or it was refused and the field is being read again.
+        ["its commit is under way", "draft.commit"],
+        ["the field is read again after its commit", "field.read"],
+    ])("is stored once more also when the control ends while %s", async (_what, kind) => {
+        const on = bench();
+        const { fields, field } = await adoptedOnTheWay(on);
+        on.api.fault("createRecord", LATE, 1, kind);
+        await on.clock.advance(400);
+        const last = on.api.sentKinds.at(-1);
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(last).toBe(kind);
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 3, markdown: LAST });
+    });
+
     it("does not take the place of a version somebody else made", async () => {
         const on = bench();
         const { fields, field } = await adoptedOnTheWay(on);

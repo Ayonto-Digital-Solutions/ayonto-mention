@@ -240,9 +240,60 @@ describe("a text without formatting", () => {
         await save(fields, field, STORED_TEXT);
         await on.clock.advance(HOUR);
 
+        expect(fields.draftOf(FIELD)).toBeNull();
         expect(fields.directoryOf(FIELD)).toEqual([]);
         expect(field.controller.snapshot.commitPending).toBe(false);
         expect(registeredBy(on)).toEqual([]);
+    });
+
+    it("takes a name out again of a draft that became the version without anybody hearing of it", async () => {
+        const on = bench();
+        const fields = tableOf(on, STORED_TEXT);
+        const field = await loadedField(on);
+        pick(field, { plainText: TEXT }, DANA);
+        await on.clock.advance(300);
+        // The commit takes effect. Its answer is lost, and so is the reading after it.
+        on.api.fault("createRecord", { ...UNANSWERED, takesEffect: true }, 1, "draft.commit");
+        on.api.fault("retrieveRecord", UNANSWERED, 2, "draft.commit");
+        on.api.fault("createRecord", UNANSWERED, LIMITS.createAttempts, "field.read");
+        const saved = save(fields, field, TEXT);
+        await on.clock.advance(HOUR);
+        await saved;
+        expect(fields.directoryOf(FIELD)).toEqual([DANA]);
+
+        edit(field, STORED_TEXT, []);
+        await on.clock.advance(300);
+        const again = save(fields, field, STORED_TEXT);
+        await on.clock.advance(HOUR);
+        await again;
+
+        expect(fields.versionOf(FIELD)).toMatchObject({ plainHash: plainTextHash(STORED_TEXT) });
+        expect(fields.directoryOf(FIELD)).toEqual([]);
+    });
+
+    it.each([
+        ["", false],
+        [", and the field was read again in between", true],
+    ])("takes a name out again of a draft whose text the form saved before the control heard of it%s", async (_what, isReadAgain) => {
+        const on = bench();
+        const fields = tableOf(on, STORED_TEXT);
+        const field = await loadedField(on);
+        pick(field, { plainText: TEXT }, DANA);
+        await on.clock.advance(300);
+
+        if (isReadAgain) {
+            await field.controller.opened(input({ columnText: TEXT }));
+        }
+        fields.save(RECORD, TEXT);
+        edit(field, STORED_TEXT, []);
+        await on.clock.advance(300);
+        void field.controller.saved({ recordId: RECORD, columnText: TEXT });
+        await field.controller.opened(input({ columnText: STORED_TEXT }));
+        await save(fields, field, STORED_TEXT);
+        await on.clock.advance(HOUR);
+
+        expect(fields.versionOf(FIELD)).toMatchObject({ plainHash: plainTextHash(STORED_TEXT) });
+        expect(fields.directoryOf(FIELD)).toEqual([]);
     });
 
     it("registers whoever was picked like one with formatting, after the text became the version", async () => {
@@ -293,6 +344,9 @@ describe("a text without formatting", () => {
         expect(field.snapshots.length).toBeGreaterThan(heard);
 
         await field.controller.saved({ recordId: RECORD, columnText: "eins\nzwei" });
+        expect(field.controller.snapshot.rewriteColumn).toBe(false);
+        // It has that form now. The next change does not ask for it again.
+        edit(field, "eins\nzwei!", []);
         expect(field.controller.snapshot.rewriteColumn).toBe(false);
     });
 
