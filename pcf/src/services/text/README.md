@@ -433,13 +433,18 @@ all the same, under its own key, base version and sequence number:
   changed no commit is sent: the plug-in catches it up when the field is read
   the next time (contract, section 6.9). It would not do so for the formatting
   alone, because the version there is belongs to the text of the column. A draft
-  that is not what the user last made of the field is not committed either.
+  that is not what the user last made of the field is not committed either;
+- where that last commit is refused with `VERSION_CONFLICT`: one `field.read`.
+  When the version it finds is this session's own, because the server made an
+  earlier draft the version as the last one took its place, the newest state is
+  stored and committed once more on top of it. The version of somebody else
+  stays as it is.
 
 Nobody waits for the answers. They change neither the snapshot nor anything of
 the field that is loaded now, not even when they would turn the page off:
-nothing is read, nothing else that is sent here is sent a second time, and no
-hint is given. Whatever keeps a draft from being sent for the field keeps all of this from being sent
-too — page off, field off, "no draft", a later time, a field that may only be
+nothing else is read, nothing else that is sent here is sent a second time, and
+no hint is given. Whatever keeps a draft from being sent for the field keeps all
+of this from being sent too — page off, field off, "no draft", a later time, a field that may only be
 read — and so does an answer that says so meanwhile. A record that is not saved
 sends its last draft under the preliminary id.
 
