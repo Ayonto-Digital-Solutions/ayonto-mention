@@ -28,6 +28,8 @@ const COLUMNS = {
   organizations: ["organizationid", "systemuserid"],
   systemforms: ["formid", "name", "type", "objecttypecode", "formxml", "iscustomizable"],
   msdyn_componentlayers: ["msdyn_componentid", "msdyn_solutioncomponentname", "msdyn_solutionname"],
+  queues: ["queueid", "name", "emailaddress", "statecode", "_defaultmailbox_value"],
+  mailboxes: ["mailboxid", "statecode", "emailrouteraccessapproval", "outgoingemaildeliverymethod", "outgoingemailstatus", "testmailboxaccesscompletedon"],
   ayonto_texts: [...contract.columns.map(({ logicalName }) => logicalName), "createdon", "_ownerid_value", "_createdby_value"],
 };
 
@@ -151,6 +153,9 @@ export class Dataverse {
         const { related, key, list, set } = this.expansion(match[2]);
         return this.page(related.filter((other) => role[list].includes(other[key])), set, options, url, call.headers);
       }
+      if ((match = new RegExp(`^queues\\((${GUID})\\)$`).exec(path))) {
+        return ok(this.project(this.found(this.rowsOf("queues"), "queueid", match[1]), "queues", options, url));
+      }
       if (path === "systemforms/Microsoft.Dynamics.CRM.RetrieveUnpublishedMultiple()") {
         return this.page(this.formRows("draft"), "systemforms", options, url, call.headers);
       }
@@ -242,6 +247,10 @@ export class Dataverse {
         return [{ organizationid: this.organizationId, systemuserid: SYSTEM }];
       case "systemforms":
         return this.formRows("published");
+      case "queues":
+        return this.queues;
+      case "mailboxes":
+        return this.mailboxes;
       case "msdyn_componentlayers":
         return this.forms.flatMap(({ formid, layers }) =>
           layers.map((name) => ({ msdyn_componentid: formid, msdyn_solutioncomponentname: "SystemForm", msdyn_solutionname: name })),
@@ -310,6 +319,12 @@ export class Dataverse {
       answer[column] = row[known(column, COLUMNS[set])] ?? null;
     }
     for (const [, name, select] of ($expand ?? "").matchAll(/(\w+)\(\$select=([\w,]+)\)/g)) {
+      if (set === "queues" && name === "defaultmailbox") {
+        // A whole query is refused for lack of the right to read mailboxes. A single one is just missing.
+        const mailbox = this.rowsOf("mailboxes").find(({ mailboxid, hidden }) => mailboxid === row._defaultmailbox_value && !hidden);
+        answer[name] = mailbox ? this.project(mailbox, "mailboxes", { $select: select }) : null;
+        continue;
+      }
       const expansion = set === "roles" && this.expansion(name);
       if (!expansion) {
         throw badRequest(`Could not find a property named '${name}'.`);
@@ -691,14 +706,14 @@ function filterOf(filter, columns) {
       known(column, columns);
       return (row) => (name === "contains" ? String(row[column]).includes(value) : String(row[column]).startsWith(value));
     }
-    const comparison = new RegExp(`^(\\w+) (eq|ne) (?:'((?:[^']|'')*)'|(-?\\d+|${GUID}))$`).exec(part);
+    const comparison = new RegExp(`^(\\w+) (eq|ne) (?:'((?:[^']|'')*)'|(-?\\d+|null|${GUID}))$`).exec(part);
     if (!comparison) {
       throw badRequest(`Syntax error in '${part}'.`);
     }
     const [, column, operator, text, bare] = comparison;
     known(column, columns);
-    const value = text === undefined ? (/^-?\d+$/.test(bare) ? Number(bare) : bare) : text.replaceAll("''", "'");
-    return (row) => (row[column] === value) === (operator === "eq");
+    const value = text === undefined ? (/^-?\d+$/.test(bare) ? Number(bare) : bare === "null" ? null : bare) : text.replaceAll("''", "'");
+    return (row) => ((row[column] ?? null) === value) === (operator === "eq");
   });
   return (row) => tests.every((test) => test(row));
 }

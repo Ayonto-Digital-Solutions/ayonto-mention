@@ -114,7 +114,7 @@ test.describe("settings that 2.0 has stored", () => {
     await expect(notice(page).locator("li")).toHaveText([`${DESCRIPTION}, Absender der E-Mail: E-Mail ist an, und der Absender fehlt.`]);
     await expect(page.locator("#setting-mentions-email-senderQueueId")).toBeFocused();
     expect(saves(dataverse)).toHaveLength(1);
-    await page.locator("#setting-mentions-email-senderQueueId").fill(id(10, 1));
+    await page.locator("#setting-mentions-email-senderQueueId").selectOption(id(10, 1));
     await page.locator("#columns-save").click();
     await page.locator("#dialog-confirm").click();
     await settled(page);

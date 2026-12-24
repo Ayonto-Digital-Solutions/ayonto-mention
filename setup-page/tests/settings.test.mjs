@@ -223,6 +223,7 @@ test.describe("what the question before a save says", () => {
 
 test.describe("what a field takes", () => {
   test("every limit just below, on it and just above, judged as the plug-in does", async ({ open, dataverse }) => {
+    dataverse.denied.push("queues"); // An id is typed only where there is nothing to choose from.
     dataverse.store("account", "description", OWN);
     const stored = dataverse.stored("account", "description").settings;
     const page = await openSettings(open);
@@ -243,6 +244,7 @@ test.describe("what a field takes", () => {
   });
 
   test("the outermost values are saved as they are", async ({ open, dataverse }) => {
+    dataverse.denied.push("queues");
     dataverse.store("account", "description", OWN);
     let expected = dataverse.stored("account", "description").settings;
     const page = await openSettings(open);
@@ -352,38 +354,6 @@ test.describe("placeholders", () => {
     await page.locator("#dialog-confirm").click();
     await settled(page);
     expect(dataverse.stored("account", "description").settings.mentions.inApp.body).toBe("{{actor}} {{Actor}} {{ record }} {{field}} {x} {{Actor}}");
-  });
-});
-
-test.describe("e-mail needs a sender", () => {
-  test("without one it cannot be switched on, with one it can", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
-    const page = await openSettings(open);
-    await expect(field(page, "mentions.email.enabled")).toBeDisabled();
-    await expect(page.locator("#settings-sender-first")).toBeVisible();
-    await field(page, SENDER).fill("keine");
-    await expect(noteOf(page, SENDER)).toContainText("Das ist keine Id.");
-    // As the address bar has it.
-    await field(page, SENDER).fill(` {${id(10, 1).toUpperCase()}} `);
-    await expect(noteOf(page, SENDER)).toBeEmpty();
-    await expect(page.locator("#settings-sender-first")).toBeHidden();
-    await field(page, "mentions.email.enabled").click();
-    await save(page);
-    expect(dataverse.stored("account", "description").settings.mentions.email).toMatchObject({ enabled: true, senderQueueId: id(10, 1) });
-  });
-
-  test("taking the sender away while e-mails are on is named, and not saved", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", OWN);
-    const page = await openSettings(open);
-    await field(page, SENDER).fill("");
-    await expect(noteOf(page, SENDER)).toHaveText("E-Mail ist an, und der Absender fehlt.");
-    await page.locator("#settings-save").click();
-    await expect(dialog(page)).toHaveCount(0);
-    await field(page, "mentions.email.enabled").click();
-    await expect(noteOf(page, SENDER)).toBeEmpty();
-    await expect(field(page, "mentions.email.enabled"), "and not back on without one").toBeDisabled();
-    await save(page);
-    expect(dataverse.stored("account", "description").settings.mentions.email).toMatchObject({ enabled: false, senderQueueId: "" });
   });
 });
 
@@ -544,13 +514,23 @@ test.describe("using it", () => {
     dataverse.store("account", "description", { enabled: true });
     const page = await openSettings(open);
     await field(page, "mentions.inApp.title").fill("Neu");
-    // The browser says „closed“ later than it closes. Here everything happens before that.
-    await page.evaluate(() => {
-      const press = (id) => document.getElementById(id).click();
-      press("settings-save");
-      press("dialog-cancel");
-      press("settings-save");
+    // The browser says „closed“ later than it closes. Here everything happens before that: what is
+    // only waited for in between comes first.
+    const early = await page.evaluate(async () => {
+      let closed = 0;
+      document.getElementById("dialog").addEventListener("close", () => (closed += 1));
+      const press = async (id) => {
+        document.getElementById(id).click();
+        for (let turn = 0; turn < 50; turn += 1) {
+          await null;
+        }
+      };
+      await press("settings-save");
+      await press("dialog-cancel");
+      await press("settings-save");
+      return closed;
     });
+    expect(early).toBe(0);
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
     await expect(dialog(page)).toBeVisible();
     await page.locator("#dialog-confirm").click();

@@ -162,6 +162,32 @@
   const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const PLUGIN_CODE = /AYONTO_TEXT\|([A-Z][A-Z0-9_]*)\|/;
 
+  /**
+   * What Dataverse says about a mailbox, as numbers.
+   * https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/mailbox
+   */
+  const MAILBOX = {
+    statecode: { active: 0, inactive: 1 },
+    emailrouteraccessapproval: { empty: 0, approved: 1, pending: 2, rejected: 3 },
+    outgoingemaildeliverymethod: { none: 0, outlook: 1, serverSide: 2 },
+    outgoingemailstatus: { notRun: 0, success: 1, failure: 2 },
+  };
+  /** Stands in the choice of a sender for: nobody has chosen yet. */
+  const NOT_CHOSEN = "-";
+  /** How a queue can stand as the sender of e-mails. What is not known is never bad. */
+  const SENDER_LIGHTS = /** @type {const} */ ({
+    good: "good",
+    notTested: "warning",
+    unreadable: "warning",
+    notApproved: "bad",
+    noDelivery: "bad",
+    testFailed: "bad",
+    mailboxOff: "bad",
+    queueOff: "bad",
+    noAddress: "bad",
+    gone: "bad",
+  });
+
   /** `OrganizationType` of the environment, which the Web API may give by name or by number. */
   const ORGANIZATION_TYPES = {
     production: ["Customer", "Secondary", 0, 4],
@@ -238,6 +264,7 @@
     "line.column": "{column}",
     "readOnly": "Nur lesen.",
 
+    "busy.checking": "Wird geprüft …",
     "busy.comparing": "Die Datei wird mit dieser Umgebung verglichen …",
     "busy.publishing": "Das Formular wird geändert und veröffentlicht. Das kann einige Minuten dauern …",
     "busy.reading": "Wird gelesen …",
@@ -393,13 +420,40 @@
     "hint.maxRecipientsPerField": "So viele offene Erwähnungen hat ein Feld höchstens.",
     "hint.appId": "Id der App, in der der Link den Datensatz öffnet. Sie steht hinter appid= in der Adresszeile der App. Leer: keine bestimmte App.",
     "hint.senderQueueId": "Id einer Warteschlange dieser Umgebung. Sie steht hinter id= in der Adresszeile, wenn die Warteschlange geöffnet ist.",
-    "hint.senderFirst": "Trage zuerst den Absender ein. Ohne ihn lässt sich E-Mail nicht einschalten.",
+    "hint.sender": "Eine aktive Warteschlange mit E-Mail-Adresse.",
+    "hint.senderFirst": "Zuerst braucht es einen Absender. Ohne ihn lässt sich E-Mail nicht einschalten.",
     "problem.length": "Zu lang: {count} Zeichen, erlaubt sind höchstens {max}.",
     "problem.number": "Trage eine ganze Zahl von {min} bis {max} ein.",
     "problem.queue": "Das ist keine Id. Sie sieht so aus: 00000000-0000-0000-0000-000000000000.",
     "problem.senderMissing": "E-Mail ist an, und der Absender fehlt.",
     "warning.placeholder": "Kein Platzhalter und bleibt so in der Nachricht stehen: {names}",
     "warning.app": "Das sieht nicht wie die Id einer App aus. Der Link in der Nachricht führt dann womöglich nirgendwohin.",
+    "sender.none": "Kein Absender",
+    "sender.choose": "Bitte wählen",
+    "sender.noneHere": "Hier gibt es keine aktive Warteschlange mit E-Mail-Adresse.",
+    "sender.good": "Das Postfach kann senden: Adresse genehmigt, Versand eingerichtet, letzter Test erfolgreich.",
+    "sender.notTested": "Das Postfach ist eingerichtet, aber noch nicht getestet. Teste und aktiviere es im Power Platform Admin Center.",
+    "sender.unreadable": "Das Postfach ist für dich nicht lesbar. Ob es senden kann, sieht ein Systemadministrator.",
+    "sender.notApproved": "Die Adresse des Postfachs ist nicht genehmigt.",
+    "sender.noDelivery": "Für ausgehende E-Mails ist am Postfach keine serverseitige Synchronisierung eingestellt.",
+    "sender.testFailed": "Der letzte Test des Postfachs ist gescheitert.",
+    "sender.mailboxOff": "Das Postfach ist deaktiviert.",
+    "sender.queueOff": "Die Warteschlange ist deaktiviert.",
+    "sender.noAddress": "Die Warteschlange hat keine E-Mail-Adresse.",
+    "sender.gone": "Diese Warteschlange gibt es in dieser Umgebung nicht.",
+    "sender.tested": "{text} Getestet {date}.",
+    "sender.uncheckable": "Nicht prüfbar. {reason}",
+    "sender.warning": "Absender {sender}: {problem} Solange das so ist, geht wohl keine E-Mail hinaus.",
+    "sender.short.good": "kann senden",
+    "sender.short.notTested": "nicht getestet",
+    "sender.short.unreadable": "nicht prüfbar",
+    "sender.short.notApproved": "nicht genehmigt",
+    "sender.short.noDelivery": "kein Versand eingestellt",
+    "sender.short.testFailed": "Test gescheitert",
+    "sender.short.mailboxOff": "Postfach deaktiviert",
+    "sender.short.queueOff": "deaktiviert",
+    "sender.short.noAddress": "ohne Adresse",
+    "sender.short.gone": "gibt es hier nicht",
     "share.what": "Wer erwähnt wird, bekommt Lesezugriff auf den Datensatz, sofern er bisher fehlt und die Person, die erwähnt, den Datensatz teilen darf.",
     "share.children": "Dataverse kann den Zugriff an untergeordnete Datensätze weitergeben, etwa von einer Firma an ihre Aktivitäten. Sieh dir vorher die Beziehungen der Tabelle an.",
     "share.both": "{what} {children}",
@@ -450,8 +504,9 @@
     "import.noTable": "Diese Tabelle gibt es hier nicht.",
     "import.unknown": "Version {version} kennt diese Einstellungen nicht und wird sie wohl ablehnen: {names}",
     "import.unknownRefused": "Das Plug-in lehnt die Einstellungen ab, weil Version {version} diese noch nicht kennt: {names}",
-    "import.sender": "Damit ändert sich der Absender der E-Mails. Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Nennt die Datei eine, die es hier nicht gibt, geht keine E-Mail hinaus.",
-    "import.senderMissing": "E-Mails sind an, und die Datei nennt keinen Absender. So lehnt das Plug-in die Einstellungen ab. Trage in der Datei unter mentions.email.senderQueueId die Id einer Warteschlange dieser Umgebung ein.",
+    "import.senderPick": "Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Wähle den Absender, der hier gilt. Vorher lässt sich diese Spalte nicht übernehmen.",
+    "import.senderOnly": "Bis auf den Absender schon gleich",
+    "import.senderType": "Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Sieh nach, ob diese hier stimmt, oder trage die Id einer anderen ein.",
     "import.save.title": "Einstellungen übernehmen?",
     "import.save.on": "Übernehmen, eingeschaltet: {column}",
     "import.save.off": "Übernehmen, ausgeschaltet: {column}",
@@ -697,6 +752,7 @@
     "line.column": "{column}",
     "readOnly": "Read only.",
 
+    "busy.checking": "Checking …",
     "busy.comparing": "Comparing the file with this environment …",
     "busy.publishing": "Changing and publishing the form. This can take a few minutes …",
     "busy.reading": "Reading …",
@@ -851,13 +907,40 @@
     "hint.maxRecipientsPerField": "The most open mentions one field has.",
     "hint.appId": "Id of the app in which the link opens the record. It is after appid= in the address bar of the app. Empty: no particular app.",
     "hint.senderQueueId": "Id of a queue of this environment. It is after id= in the address bar while the queue is open.",
-    "hint.senderFirst": "Enter the sender first. Without one, e-mail cannot be switched on.",
+    "hint.sender": "An active queue with an e-mail address.",
+    "hint.senderFirst": "It takes a sender first. Without one, e-mail cannot be switched on.",
     "problem.length": "Too long: {count} characters, at most {max} are allowed.",
     "problem.number": "Enter a whole number from {min} to {max}.",
     "problem.queue": "This is not an id. It looks like this: 00000000-0000-0000-0000-000000000000.",
     "problem.senderMissing": "E-mail is on, and its sender is missing.",
     "warning.placeholder": "No placeholder, stays in the message as it is: {names}",
     "warning.app": "This does not look like the id of an app. The link in the message may then lead nowhere.",
+    "sender.none": "No sender",
+    "sender.choose": "Please choose",
+    "sender.noneHere": "There is no active queue with an e-mail address here.",
+    "sender.good": "The mailbox can send: address approved, sending set up, last test successful.",
+    "sender.notTested": "The mailbox is set up but not tested yet. Test and enable it in the Power Platform admin center.",
+    "sender.unreadable": "You cannot read the mailbox. A system administrator sees whether it can send.",
+    "sender.notApproved": "The address of the mailbox is not approved.",
+    "sender.noDelivery": "The mailbox does not use server-side synchronization for outgoing e-mail.",
+    "sender.testFailed": "The last test of the mailbox failed.",
+    "sender.mailboxOff": "The mailbox is deactivated.",
+    "sender.queueOff": "The queue is deactivated.",
+    "sender.noAddress": "The queue has no e-mail address.",
+    "sender.gone": "This queue does not exist in this environment.",
+    "sender.tested": "{text} Tested {date}.",
+    "sender.uncheckable": "Not checkable. {reason}",
+    "sender.warning": "Sender {sender}: {problem} As long as this is so, no e-mail is likely to go out.",
+    "sender.short.good": "can send",
+    "sender.short.notTested": "not tested",
+    "sender.short.unreadable": "not checkable",
+    "sender.short.notApproved": "not approved",
+    "sender.short.noDelivery": "sending not set up",
+    "sender.short.testFailed": "test failed",
+    "sender.short.mailboxOff": "mailbox deactivated",
+    "sender.short.queueOff": "deactivated",
+    "sender.short.noAddress": "no address",
+    "sender.short.gone": "does not exist here",
     "share.what": "Whoever is mentioned gets read access to the record, if they lack it so far and the person who mentions them may share the record.",
     "share.children": "Dataverse can pass the access on to child records, say from an account to its activities. Look at the relationships of the table first.",
     "share.both": "{what} {children}",
@@ -908,8 +991,9 @@
     "import.noTable": "This table does not exist here.",
     "import.unknown": "Version {version} does not know these settings and will probably refuse them: {names}",
     "import.unknownRefused": "The plug-in refuses the settings because version {version} does not know these yet: {names}",
-    "import.sender": "This changes the sender of the e-mails. A queue only counts in its own environment. If the file names one that does not exist here, no e-mail goes out.",
-    "import.senderMissing": "E-mails are on, and the file names no sender. The plug-in refuses the settings like that. Enter the id of a queue of this environment in the file under mentions.email.senderQueueId.",
+    "import.senderPick": "A queue only counts in its own environment. Choose the sender that counts here. Until then this column cannot be taken over.",
+    "import.senderOnly": "The same already, except for the sender",
+    "import.senderType": "A queue only counts in its own environment. See whether this one is right here, or enter the id of another one.",
     "import.save.title": "Take over settings?",
     "import.save.on": "Take over, switched on: {column}",
     "import.save.off": "Take over, switched off: {column}",
@@ -1877,7 +1961,13 @@
   /** @typedef {{id: string, name: string, type: number, xml: string, places: Place[] | null, customizable: boolean, layer: "open" | "managed" | "unknown"}} FormInfo */
   /** @typedef {{id: string, name: string, unit: string, unitName: string, isDefault: boolean, members: number | null, roles: Map<string, string[]>}} TeamInfo `roles` has the copies a team holds, by role */
   /** @typedef {{id: string, name: string, unitName: string, disabled: boolean, roles: Set<string>}} PersonInfo */
-  /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], sender: TextKey | null, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
+  /**
+   * One column of a file. `asksSender`: the sender has to be chosen for this environment; `picked` is
+   * the one that was, or null while none was.
+   * @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], asksSender: boolean, picked: string | null, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow
+   */
+  /** A queue that can send e-mails. @typedef {{id: string, name: string, address: string, active: boolean, mailbox: Record<string, unknown> | "none" | "unreadable"}} Sender */
+  /** @typedef {keyof typeof SENDER_LIGHTS} Verdict */
 
   /** @typedef {{table: string, field: string, values: Map<string, unknown>, seen: ColumnState | null}} Change */
   /** What a save does to one column. @typedef {{before: Record<string, unknown>, after: Record<string, unknown>, isNew: boolean}} Effect */
@@ -1929,6 +2019,10 @@
     changes: new Map(),
     /** The column whose settings are open. @type {{table: string, field: string} | null} */
     open: null,
+    /** The active queues with an address. Read when somebody opens the settings of a column. @type {Loaded<Sender[]>} */
+    senders: nothing(),
+    /** Queues that are stored as a sender and are not among those; the value is null where there is none. @type {Map<string, Loaded<Sender>>} */
+    otherSenders: new Map(),
     /** The text a placeholder goes into: the one that had the focus last. @type {string} */
     textField: "mentions.inApp.title",
     /** @type {Loaded<{logical: string, label: string}[]>} */
@@ -1946,6 +2040,8 @@
     columnFilter: /** @type {"all" | "enabled"} */ ("all"),
     /** @type {{solutionVersion: string, rows: ImportRow[]} | null} */
     importing: null,
+    /** How many files were opened. */
+    imports: 0,
 
     /** @type {Loaded<{teams: TeamInfo[], people: PersonInfo[], copies: Map<string, string>}>} */
     access: nothing(),
@@ -2044,6 +2140,7 @@
     state.tableInfo.clear();
     state.forms.clear();
     state.access = nothing();
+    forgetSenders();
     for (const name of CHECKS) {
       state.checks[name] = { light: "loading", text: { key: "check.loading" } };
     }
@@ -2593,6 +2690,143 @@
       .slice(0, ACCESS_ROWS);
   }
 
+  // -- Senders of e-mails ---------------------------------------------------------------------------
+
+  /**
+   * Asks for queues with their mailboxes. Dataverse refuses all of it to whoever may not read
+   * mailboxes. The queues come without them then.
+   * @template T @param {(options: Record<string, string>) => Promise<T>} ask @returns {Promise<T>}
+   */
+  async function withMailboxes(ask) {
+    const $select = "queueid,name,emailaddress,statecode,_defaultmailbox_value";
+    try {
+      return await ask({ $select, $expand: `defaultmailbox($select=${Object.keys(MAILBOX).join()},testmailboxaccesscompletedon)` });
+    } catch (error) {
+      if (error instanceof CallError && error.status >= 400 && error.status !== 404) {
+        return ask({ $select });
+      }
+      throw error;
+    }
+  }
+
+  /** @param {any} row @returns {Sender} */
+  function senderOfRow(row) {
+    return {
+      id: String(row.queueid).toLowerCase(),
+      name: row.name ?? "",
+      address: row.emailaddress ?? "",
+      active: row.statecode === 0,
+      mailbox: row.defaultmailbox ?? (row._defaultmailbox_value ? "unreadable" : "none"),
+    };
+  }
+
+  /** @param {boolean} [again] */
+  function loadSenders(again = false) {
+    return fill(
+      state.senders,
+      async () => (await withMailboxes((options) => list("queues", { ...options, $filter: "statecode eq 0 and emailaddress ne null", $orderby: "name asc" }))).map(senderOfRow),
+      again,
+    );
+  }
+
+  /** What is known about these senders afterwards: where they are not in the list, each is looked up. @param {unknown[]} ids @param {boolean} [again] */
+  async function lookUpSenders(ids, again = false) {
+    if (again) {
+      state.otherSenders.clear();
+    }
+    await loadSenders(again);
+    const others = [...new Set(ids.map(String))].filter((id) => GUID.test(id) && state.senders.value?.every((sender) => sender.id !== id));
+    await forEach(others, (id) =>
+      fill(slotOf(state.otherSenders, id), async () => {
+        try {
+          return senderOfRow(await withMailboxes((options) => call("GET", query(`queues(${id})`, options))));
+        } catch (error) {
+          if (error instanceof CallError && error.status === 404) {
+            return null;
+          }
+          throw error;
+        }
+      }),
+    );
+  }
+
+  /** Whoever opens settings the next time gets what counts then. */
+  function forgetSenders() {
+    state.senders = nothing();
+    state.otherSenders.clear();
+  }
+
+  /** What only the settings of a column need. Nothing of it is read before somebody opens them. @param {string} table @param {string} field @param {boolean} [again] */
+  function loadForSettings(table, field, again = false) {
+    const { before, after } = effectOf(table, field);
+    return lookUpSenders([valueAt(before, SENDER), valueAt(after, SENDER)], again);
+  }
+
+  /** Whether a queue can send, as far as its mailbox says. @param {Sender} sender @returns {Verdict} */
+  function verdictOn({ active, address, mailbox }) {
+    if (!active) {
+      return "queueOff";
+    }
+    if (address === "") {
+      return "noAddress";
+    }
+    if (typeof mailbox === "string") {
+      return mailbox === "none" ? "noDelivery" : "unreadable";
+    }
+    const { statecode, emailrouteraccessapproval: approval, outgoingemaildeliverymethod: delivery, outgoingemailstatus: test } = MAILBOX;
+    /** @param {Record<string, number>} values @param {unknown} value */
+    const isOneOf = (values, value) => Object.values(values).some((known) => known === value);
+    if (mailbox.statecode === statecode.inactive) {
+      return "mailboxOff";
+    }
+    if (isOneOf(approval, mailbox.emailrouteraccessapproval) && mailbox.emailrouteraccessapproval !== approval.approved) {
+      return "notApproved";
+    }
+    if (isOneOf(delivery, mailbox.outgoingemaildeliverymethod) && mailbox.outgoingemaildeliverymethod !== delivery.serverSide) {
+      return "noDelivery";
+    }
+    if (mailbox.outgoingemailstatus === test.failure) {
+      return "testFailed";
+    }
+    // Something else than expected, or nothing: that is no proof of anything.
+    if (mailbox.emailrouteraccessapproval !== approval.approved || mailbox.outgoingemaildeliverymethod !== delivery.serverSide) {
+      return "unreadable";
+    }
+    return mailbox.outgoingemailstatus === test.success ? "good" : "notTested";
+  }
+
+  /** @param {string} id @returns {Sender | null} */
+  function senderOf(id) {
+    return state.senders.value?.find((sender) => sender.id === id) ?? state.otherSenders.get(id)?.value ?? null;
+  }
+
+  /** How the sender of a column stands, or nothing where it has none. @param {string} id @returns {{light: Light, text: Message, verdict: Verdict | null} | null} */
+  function stateOfSender(id) {
+    if (!GUID.test(id)) {
+      return null;
+    }
+    const sender = senderOf(id);
+    if (sender) {
+      const verdict = verdictOn(sender);
+      const tested = new Date(isObject(sender.mailbox) ? String(sender.mailbox.testmailboxaccesscompletedon ?? "") : "");
+      const text = /** @type {Message} */ ({ key: `sender.${verdict}` });
+      const hasDate = (verdict === "good" || verdict === "testFailed") && !Number.isNaN(tested.getTime());
+      return { light: SENDER_LIGHTS[verdict], text: hasDate ? { key: "sender.tested", values: { text, date: tested } } : text, verdict };
+    }
+    const slot = state.senders.problem ? state.senders : state.otherSenders.get(id);
+    if (slot?.problem) {
+      return { light: "unknown", text: { key: "sender.uncheckable", values: { reason: slot.problem } }, verdict: null };
+    }
+    return slot?.status === "ready" ? { light: SENDER_LIGHTS.gone, text: { key: "sender.gone" }, verdict: "gone" } : { light: "loading", text: { key: "check.loading" }, verdict: null };
+  }
+
+  /** What a sender is called where it is only mentioned: never by its address. @param {string} id @returns {string} */
+  function nameOfSender(id) {
+    const name = senderOf(id)?.name;
+    const same = (state.senders.value ?? []).filter((sender) => sender.name === name);
+    return !name ? id : same.length > 1 ? `${name}, ${id}` : name;
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Changing something. Every one of these starts with a click and asks once more.
   // ---------------------------------------------------------------------------------------------
@@ -2719,6 +2953,11 @@
     return mentions(settings) && CHANNELS.some((path) => valueAt(settings, path) === true);
   }
 
+  /** @param {Record<string, unknown>} settings whether a mention sends an e-mail with them */
+  function mails(settings) {
+    return mentions(settings) && valueAt(settings, CHANNELS[1]) === true;
+  }
+
   /** @param {Record<string, unknown>} settings whether a mention gives read access with them */
   function shares(settings) {
     return mentions(settings) && valueAt(settings, SHARE) === true;
@@ -2739,10 +2978,25 @@
       ...when((effect) => !effect.isNew && switchedOff("markdown.enabled")(effect), { key: "columns.save.formattingOff", values: { days: CONTRACT.staleVersionDays } }),
       ...when(({ before, after }) => !notifies(before) && notifies(after), { key: "columns.save.notifies" }),
       ...when(({ before, after }) => mentions(after) && !notifies(after) && (!mentions(before) || notifies(before)), { key: "settings.nobodyTold" }),
+      ...[...new Set(effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER))))].flatMap(senderWarningOf),
       ...(unknown.length > 0 ? [/** @type {Message} */ ({ key: "warning.placeholder", values: { names: [...new Set(unknown)].join(", ") } })] : []),
       // Last, because the box to tick stands right below it.
       ...when(gives, { key: "share.both", values: { what: { key: "share.what" }, children: { key: "share.children" } } }),
     ];
+  }
+
+  /** What to say about a sender that is known to be unable to send. It hinders nothing: that can be old, or be put right later. @param {string} id @returns {Message[]} */
+  function senderWarningOf(id) {
+    const found = stateOfSender(id);
+    return found?.light === "bad" ? [{ key: "sender.warning", values: { sender: nameOfSender(id), problem: found.text } }] : [];
+  }
+
+  /** Looks at what the question before a save warns about, where nobody has opened the settings of the column yet. @param {Effect[]} effects */
+  async function lookBeforeSaving(effects) {
+    const ids = effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER)));
+    if (ids.some((id) => stateOfSender(id)?.light === "loading")) {
+      await busyWith("columns", { key: "busy.checking" }, () => lookUpSenders(ids));
+    }
   }
 
   /** Whether read access is given from now on that was not given before. @param {Effect} effect */
@@ -2811,6 +3065,9 @@
     if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
       return { key: "value.empty" };
     }
+    if (path === SENDER) {
+      return { key: "value.text", values: { text: nameOfSender(String(value)) } };
+    }
     if (typeof value === "boolean") {
       return { key: value ? "value.on" : "value.off" };
     }
@@ -2849,6 +3106,7 @@
     }
     const [{ table, field, path }] = problems;
     state.open = { table, field };
+    loadForSettings(table, field);
     tell("columns", {
       kind: "bad",
       text: { key: "saved.invalid" },
@@ -2864,6 +3122,7 @@
       return;
     }
     const effects = changes.map(({ table, field }) => effectOf(table, field));
+    await lookBeforeSaving(effects);
     const confirmed = await ask({
       title: { key: "columns.save.title" },
       lines: changes.map(({ table, field, values }, index) => ({
@@ -2984,24 +3243,30 @@
       /** @type {ImportRow[]} */
       const rows = [];
       for (const { table, field, settings } of read.columns) {
-        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), sender: null, differences: [], chosen: false };
+        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), asksSender: false, picked: null, differences: [], chosen: false };
         rows.push(await compareWithHere(row));
       }
       state.importing = { solutionVersion: read.solutionVersion, rows };
+      state.imports += 1;
     });
   }
 
-  /**
-   * What somebody should know about the sender of the e-mails before they take over a column.
-   * @param {Record<string, unknown>} settings @param {ReturnType<typeof differencesOf>} differences @returns {TextKey | null}
-   */
-  function senderNoteOf(settings, differences) {
-    const values = pathsOf(settings);
-    const sends = ["enabled", "mentions.enabled", "mentions.email.enabled"].every((path) => values.get(path) === true);
-    if (sends && !values.get(SENDER)) {
-      return "import.senderMissing";
-    }
-    return differences.some(({ path }) => path === SENDER) ? "import.sender" : null;
+  /** The settings of a row as they are saved: those of the file, with the sender that was chosen. @param {ImportRow} row */
+  function settingsToTake({ settings, picked }) {
+    return picked === null ? settings : withValues(settings, new Map([[SENDER, picked]]));
+  }
+
+  /** Whether the queues can be chosen from. Where they cannot be read, an id is typed. */
+  function canChooseSender() {
+    return state.senders.problem === null;
+  }
+
+  /** @param {ImportRow} row @param {string} sender */
+  function pickSender(row, sender) {
+    row.picked = sender;
+    row.differences = differencesOf(row.now?.settings ?? {}, settingsToTake(row));
+    row.chosen = canBeTaken(row) && row.unknown.length === 0;
+    draw();
   }
 
   /** @param {ImportRow} row @returns {Promise<ImportRow>} */
@@ -3022,21 +3287,31 @@
       }
       const differences = differencesOf(now.settings, settings);
       const isNews = differences.length > 0 || now.version === 0;
-      const sender = isNews ? senderNoteOf(settings, differences) : null;
-      return { ...row, now, differences, sender, chosen: isNews && row.unknown.length === 0 && !sender };
+      const inFile = String(valueAt(settings, SENDER));
+      const asksSender = isNews && (differences.some(({ path }) => path === SENDER) || (mails(settings) && inFile === ""));
+      if (!asksSender) {
+        return { ...row, now, differences, chosen: isNews && row.unknown.length === 0 };
+      }
+      await loadSenders();
+      const isHere = state.senders.value?.some(({ id }) => id === inFile);
+      return { ...row, now, differences, asksSender, picked: isHere || !canChooseSender() ? inFile : null, chosen: Boolean(isHere) && row.unknown.length === 0 };
     } catch (error) {
       return { ...row, problem: reasonOf(error) };
     }
   }
 
   /** @param {ImportRow} row */
-  function canBeTaken({ now, problem, differences }) {
-    return problem === null && now !== null && (differences.length > 0 || now.version === 0);
+  function canBeTaken(row) {
+    const { now, problem, differences, asksSender, picked } = row;
+    const settings = settingsToTake(row);
+    const senderIsFine = !asksSender || (picked !== null && problemOf(SENDER, picked, settings) === null);
+    return problem === null && now !== null && senderIsFine && (differences.length > 0 || now.version === 0);
   }
 
   async function takeSettingsOver() {
     const rows = (state.importing?.rows ?? []).filter((row) => row.chosen && canBeTaken(row));
-    const effects = rows.map(({ settings, now }) => ({ before: (now && settingsOf(now)) ?? {}, after: settings, isNew: now?.version === 0 }));
+    const effects = rows.map((row) => ({ before: (row.now && settingsOf(row.now)) ?? {}, after: settingsToTake(row), isNew: row.now?.version === 0 }));
+    await lookBeforeSaving(effects);
     const confirmed = await ask({
       title: { key: "import.save.title" },
       lines: rows.map(({ table, field, settings }) => ({ key: settings.enabled === true ? "import.save.on" : "import.save.off", values: { column: nameOf(table, field) } })),
@@ -3049,7 +3324,9 @@
     }
     await busyWith("columns", { key: "busy.saving" }, async () => {
       const reports = [];
-      for (const { table, field, settings, now, unknown } of rows) {
+      for (const row of rows) {
+        const { table, field, now, unknown } = row;
+        const settings = settingsToTake(row);
         const column = nameOf(table, field);
         if (state.stopped) {
           reports.push(notTried(column));
@@ -3853,6 +4130,7 @@
     state.textField = SECTIONS[0].fields[0];
     draw();
     byId("settings-title").focus();
+    loadForSettings(table, field);
   }
 
   function closeSettings() {
@@ -3870,6 +4148,11 @@
       more.open = true;
     }
     input.focus();
+    if (document.activeElement !== input) {
+      // Locked while something is read. The next draw that finds it open hands it the focus.
+      /** @type {HTMLElement | null} */ (document.activeElement)?.blur();
+      focusWanted = input.id;
+    }
   }
 
   /**
@@ -3881,6 +4164,11 @@
     const known = state.open && stateOfColumn(table, field);
     if (!known || !settingsOf(known)) {
       return null;
+    }
+    // Somebody else may have stored another sender by now: whichever is shown is looked up.
+    const sender = String(valueAt(effectOf(table, field).after, SENDER));
+    if (GUID.test(sender) && state.senders.value && !senderOf(sender) && !state.otherSenders.has(sender)) {
+      lookUpSenders([sender]);
     }
     const panel = keep("settings", [table, field, say(nameOf(table, field))], () => buildSettings(table, field));
     refreshSettings(panel, table, field);
@@ -3938,7 +4226,7 @@
         head(path),
         path === CHANNELS[1] && el("p", { id: "settings-sender-first", class: "hint" }, { key: "hint.senderFirst" }),
         path === SHARE && note("warning", el("p", {}, { key: "share.what" }), el("p", {}, { key: "share.children" })),
-        ...fields.map(input),
+        ...fields.map((path) => (path === SENDER ? el("div", { id: "settings-sender", class: "setting" }) : input(path))),
       );
     };
     const [inApp, email, share, more] = SECTIONS;
@@ -3954,6 +4242,58 @@
       group(more),
       el("div", { id: "settings-buttons" }),
     );
+  }
+
+  /** The queues to choose from, and `current` even if it is none of them. @param {string} current @returns {{value: string, text: string}[]} */
+  function senderOptions(current) {
+    const listed = state.senders.value ?? [];
+    /** @param {(string | Message)[]} parts */
+    const line = (...parts) => parts.map((part) => (typeof part === "string" ? part : say(part))).filter(Boolean).join(" · ");
+    /** @param {Sender} sender @returns {string} */
+    const textOfSender = (sender) => line(sender.name || sender.id, sender.address, /** @type {Message} */ ({ key: `sender.short.${verdictOn(sender)}` }));
+    const options = listed.map((sender) => ({ value: sender.id, text: textOfSender(sender) }));
+    if (GUID.test(current) && listed.every(({ id }) => id !== current)) {
+      const other = senderOf(current);
+      options.unshift({ value: current, text: other ? textOfSender(other) : stateOfSender(current)?.verdict === "gone" ? line(current, { key: "sender.short.gone" }) : current });
+    }
+    return options;
+  }
+
+  /**
+   * The choice of a sender, or a field for its id where the queues cannot be read.
+   * @param {string} id @param {{value: string, text: string}[] | null} options null: to be typed @param {Record<string, unknown>} attributes
+   */
+  function senderInput(id, options, attributes) {
+    return options === null
+      ? el("input", { id, class: "input", autocomplete: "off", ...attributes })
+      : el("select", { id, class: "input", ...attributes }, ...options.map(({ value, text }) => el("option", { value }, text)));
+  }
+
+  /** The sender in the settings of a column. @param {string} table @param {string} field @param {string} current */
+  function drawSender(table, field, current) {
+    const id = settingId(SENDER);
+    const options = canChooseSender() ? [{ value: "", text: textOf("sender.none") }, ...senderOptions(current)] : null;
+    const found = stateOfSender(current);
+    const noneHere = state.senders.value?.length === 0;
+    return [
+      keep("settings-sender-label", [table, field], () => el("label", { for: id }, { key: `setting.${SENDER}` })),
+      keep("settings-sender-input", [table, field, options], () => {
+        const input = /** @type {HTMLSelectElement | HTMLInputElement} */ (
+          senderInput(id, options, { "data-path": SENDER, "aria-describedby": `${id}-state ${id}-note ${id}-hint`, oninput: () => wish(table, field, SENDER, valueIn(input)) })
+        );
+        return input;
+      }),
+      keep("settings-sender-state", [table, field, found, state.busy !== null], () =>
+        el(
+          "p",
+          { id: `${id}-state`, class: "setting-note bar" },
+          found && lightOf(found.light, found.text),
+          found && button("sender-again", { key: "button.checkAgain" }, () => loadForSettings(table, field, true), { small: true, disabled: found.light === "loading" || state.busy !== null }),
+        ),
+      ),
+      keep("settings-sender-note", [table, field], () => el("p", { id: `${id}-note`, class: "setting-note" })),
+      keep("settings-sender-hint", [table, field, options === null, noneHere], () => el("p", { id: `${id}-hint`, class: "hint" }, { key: options === null ? "hint.senderQueueId" : noneHere ? "sender.noneHere" : "hint.sender" })),
+    ];
   }
 
   /** @param {string} path */
@@ -3975,7 +4315,7 @@
     ];
   }
 
-  /** What is typed in a field, as the setting takes it. What is no number stays as it was typed, and is named as wrong. @param {HTMLInputElement | HTMLTextAreaElement} input @returns {string | number} */
+  /** What is typed in a field, as the setting takes it. What is no number stays as it was typed, and is named as wrong. @param {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} input @returns {string | number} */
   function valueIn(input) {
     const path = String(input.dataset.path);
     if (isNumber(path)) {
@@ -3994,7 +4334,8 @@
     /** @param {string} id */
     const inside = (id) => /** @type {HTMLElement} */ (panel.querySelector(`#${id}`));
 
-    for (const input of /** @type {NodeListOf<HTMLInputElement | HTMLTextAreaElement>} */ (panel.querySelectorAll("[data-path]"))) {
+    place(inside("settings-sender"), drawSender(table, field, String(valueAt(after, SENDER))));
+    for (const input of /** @type {NodeListOf<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>} */ (panel.querySelectorAll("[data-path]"))) {
       const path = String(input.dataset.path);
       const value = valueAt(after, path);
       if (input.type === "checkbox") {
@@ -4006,7 +4347,11 @@
       if (valueIn(input) !== value) {
         input.value = String(value);
       }
-      input.readOnly = locked;
+      if (input instanceof HTMLSelectElement) {
+        input.disabled = locked || state.senders.value === null;
+      } else {
+        input.readOnly = locked;
+      }
       const problem = problemOf(path, value, after);
       const doubt = problem ?? doubtOf(path, value);
       input.setAttribute("aria-invalid", String(problem !== null));
@@ -4079,7 +4424,9 @@
 
   /** @param {ImportRow} row */
   function drawImportRow(row) {
-    const { table, field, problem, unknown, sender, differences, now } = row;
+    const { table, field, problem, unknown, asksSender, picked, differences: all, now } = row;
+    // As long as nobody chose, the one of the file is no answer.
+    const differences = all.filter(({ path }) => path !== SENDER || !asksSender || picked !== null);
     const id = `import-${table}-${field}`;
     const input = el("input", {
       type: "checkbox",
@@ -4100,12 +4447,47 @@
       el(
         "td",
         {},
-        problem ?? { key: now?.version === 0 ? "import.new" : differences.length === 0 ? "import.same" : "import.changed" },
+        problem ?? { key: now?.version === 0 ? "import.new" : differences.length > 0 ? "import.changed" : all.length > 0 ? "import.senderOnly" : "import.same" },
         differences.length > 0 && !problem && el("ul", {}, ...differences.map((difference) => el("li", {}, lineOf(difference)))),
         unknown.length > 0 && note("warning", el("p", {}, { key: "import.unknown", values: { names: unknown.join(", "), version: state.solutionVersion || "?" } })),
-        sender && note("warning", el("p", {}, { key: sender })),
+        ...(asksSender ? drawImportSender(row, `${id}-sender`) : []),
       ),
     );
+  }
+
+  /** @param {ImportRow} row @param {string} id */
+  function drawImportSender(row, id) {
+    const { table, field, picked } = row;
+    const current = picked ?? NOT_CHOSEN;
+    const byHand = !canChooseSender();
+    const options = byHand
+      ? null
+      : [
+          ...(picked === null ? [{ value: NOT_CHOSEN, text: textOf("sender.choose") }] : []),
+          ...(mails(row.settings) ? [] : [{ value: "", text: textOf("sender.none") }]),
+          ...senderOptions(current),
+        ];
+    const input = /** @type {HTMLSelectElement | HTMLInputElement} */ (
+      // The number of the import, because the input holds on to its row.
+      keep(id, [options, state.imports], () => {
+        const input = /** @type {HTMLSelectElement | HTMLInputElement} */ (
+          senderInput(id, options, { "data-path": SENDER, "aria-label": say({ key: "columns.switchSetting", values: { setting: { key: `setting.${SENDER}` }, column: nameOf(table, field) } }), oninput: () => pickSender(row, String(valueIn(input))) })
+        );
+        return input;
+      })
+    );
+    if (valueIn(input) !== current) {
+      input.value = current;
+    }
+    input.disabled = state.busy !== null;
+    const found = stateOfSender(current);
+    const problem = picked === null ? null : problemOf(SENDER, picked, settingsToTake(row));
+    return [
+      el("div", { class: "setting" }, el("label", { for: id }, { key: `setting.${SENDER}` }), input),
+      problem && el("p", { class: "setting-note is-bad" }, problem),
+      found && el("p", { class: "setting-note" }, lightOf(found.light, found.text)),
+      (picked === null || byHand) && note("warning", el("p", {}, { key: byHand ? "import.senderType" : "import.senderPick" })),
+    ];
   }
 
   // -- Forms --------------------------------------------------------------------------------------
@@ -4420,6 +4802,12 @@
       for (const { table } of state.columns.values()) {
         loadTable(table);
       }
+      if (state.area === "columns" && state.open) {
+        loadForSettings(state.open.table, state.open.field);
+      }
+      if (state.importing?.rows.some(({ asksSender }) => asksSender)) {
+        loadSenders();
+      }
       if (state.area === "forms" && !state.table) {
         tablesOfForms().forEach((table) => loadForms(table));
       }
@@ -4444,6 +4832,11 @@
       }
       const asked = [...state.columns.values()];
       await loadColumns();
+      if (state.open) {
+        await loadForSettings(state.open.table, state.open.field, true);
+      } else {
+        forgetSenders();
+      }
       for (const { table, field } of state.columnsComplete || state.stopped ? [] : asked) {
         await readSettings(table, field);
       }
@@ -4510,7 +4903,7 @@
   if (typeof document === "undefined") {
     // Read by the tests, which hold the statements above against the contract and try the functions
     // that need no page.
-    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
+    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, verdictOn, MAILBOX, SENDER_LIGHTS, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
   } else {
     start();
   }

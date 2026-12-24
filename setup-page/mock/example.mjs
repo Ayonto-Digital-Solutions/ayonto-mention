@@ -13,6 +13,21 @@ export const FORM = { main: id(5, 1), compact: id(5, 2), sales: id(5, 3) };
 export const TEAM = { a: id(3, 1), b: id(3, 2), everybody: id(3, 3), access: id(3, 4) };
 export const TEMPLATE = { minutes: id(4, 1), note: id(4, 2) };
 export const UNIT = { root: id(2, 1), north: id(2, 2) };
+export const QUEUE = { support: id(10, 1), sales: id(10, 2), nowhere: id(10, 99) };
+
+/** A queue. Its mailbox has the same number. */
+export const queue = (queueid, name, emailaddress, more = {}) => ({ queueid, name, emailaddress, statecode: 0, _defaultmailbox_value: queueid.replace(/^00000010/, "00000012"), ...more });
+
+/** A mailbox that can send. */
+export const mailbox = (number, more = {}) => ({
+  mailboxid: id(12, number),
+  statecode: 0,
+  emailrouteraccessapproval: 1,
+  outgoingemaildeliverymethod: 2,
+  outgoingemailstatus: 1,
+  testmailboxaccesscompletedon: "2026-12-21T09:00:00Z",
+  ...more,
+});
 const AUDIT = ["createdby", "createdon", "modifiedby", "modifiedon"];
 
 export const right = (primaryId, table) => [
@@ -145,6 +160,13 @@ export function environment(more = {}) {
       { LogicalName: "accountleads", label: null, primaryId: "accountleadid", IsIntersect: true, others: [], columns: [] },
       { LogicalName: "ayonto_text", label: "Ayonto Text Row", primaryId: "ayonto_textid", others: AUDIT, columns: [] },
     ],
+    queues: [
+      queue(QUEUE.support, "Support", "support@example.com"),
+      queue(QUEUE.sales, "Vertrieb", "sales@example.com"),
+      queue(id(10, 3), "Ohne Adresse", null),
+      queue(id(10, 4), "Alt", "old@example.com", { statecode: 1 }),
+    ],
+    mailboxes: [1, 2, 3, 4].map((number) => mailbox(number)),
     forms: [form(FORM.main, "Firma", formXml())],
     rows: [],
     ...more,

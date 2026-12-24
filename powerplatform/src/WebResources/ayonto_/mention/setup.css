@@ -203,7 +203,9 @@ tr.is-muted { color: var(--text-subtle); }
 .setting-more summary { margin-bottom: 12px; color: var(--accent); font-weight: 500; cursor: pointer; }
 .input { display: block; width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 .input::placeholder { color: var(--text-subtle); opacity: 1; }
-.input:read-only { background: var(--surface-alt); }
+input.input:read-only, textarea.input:read-only, select.input:disabled { background: var(--surface-alt); color: var(--text); opacity: 1; }
+select.input { cursor: pointer; }
+td .setting { margin: 12px 0 8px; }
 .input[aria-invalid="true"] { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
 .setting-note { margin: 4px 0 0; }
 .setting-note:empty { display: none; }
