@@ -16,9 +16,9 @@ plain, readable text, so views, flows, Excel and "Export to PDF" show what was
 written and no markup. Everything else is kept in a table of the tool's own
 managed solution. Your tables get no extra column, no plug-in step and no row.
 
-<!-- Picture 1, the field in the view "Edit": docs/images/field-edit.png -->
+![The field in the view "Edit": a heading, a sentence with bold text, a list with a link, and two tasks, one of them ticked](docs/images/field-edit.png)
 
-<!-- Picture 2, the same field with the list of people open: docs/images/field-mention.png -->
+![The same field after "@da" was typed: a list below it offers four invented people, each with name and e-mail address](docs/images/field-mention.png)
 
 ## Installation
 
