@@ -386,6 +386,27 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         expect(stage.fields.directoryOf(FIELD)).toEqual([]);
     });
 
+    it("and none where the other control takes the name out while the first save of a new record is looked up", async () => {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null, fields: ["description", "description"] });
+        await mention("Da", form.rootOf(0));
+        write("und mehr", form.rootOf(0));
+        await pass(300);
+        stage.hostTable.answers = "never";
+        await form.save(RECORD_A);
+
+        const other = editor(form.rootOf(1));
+        act(() => {
+            other.dispatch({ changes: { from: 0, to: DANA.name.length + 2 }, userEvent: "delete" });
+        });
+        await settle();
+        expect(plainTextOf(formatting, form.rootOf(1))).toBe("und mehr");
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
+    });
+
     it("also when it is undone and done again", async () => {
         const form = await opened();
         await mention("Da");

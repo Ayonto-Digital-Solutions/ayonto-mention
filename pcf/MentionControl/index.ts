@@ -177,11 +177,21 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * Which record it is only shows once the control is drawn, so the first
      * loading is asked for by the first `updateView` and not by `init`. A new
      * record has no id yet, and is loaded without one. Once it has one it was
-     * saved, and that comes first: only then the field is the record's.
+     * saved, and that comes first: only then the field is the record's. What
+     * the form holds by then does not wait for that. Somebody can have taken a
+     * name out in a second control, and nobody is to hear of it after that.
+     *
+     * @param isNews The form holds another text now, or another lock.
      */
-    private openField(): void {
+    private openField(isNews = false): void {
         const { target } = this;
-        if (this.masked || this.savedAs !== null) {
+        if (this.masked) {
+            return;
+        }
+        if (this.savedAs !== null) {
+            if (isNews && target !== null) {
+                this.connection.opened({ ...target, recordId: null, columnText: this.current, readOnly: this.readOnly });
+            }
             return;
         }
         if (this.isNew && this.due !== "load" && target !== null && target.recordId !== null) {
@@ -423,6 +433,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             }),
         );
 
+        let isNews = false;
         if (crossedBoundary) {
             // A different record's value is simply the truth, and it has to be
             // taken as such before anything compares it to the record just
@@ -441,7 +452,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // Somebody else decided this record's text. An acknowledgement, a
             // late echo and a text already accepted change nothing, so none of
             // them disturbs what the editor is holding.
-            this.due ??= "opened";
+            isNews = true;
         }
 
         // A column the user may not write to is read-only even when the form as
@@ -449,6 +460,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const disabled = context.mode.isControlDisabled || field.security?.editable === false;
         if (disabled !== this.readOnly) {
             this.readOnly = disabled;
+            isNews = true;
+        }
+        if (isNews) {
             this.due ??= "opened";
         }
         // A column the user may not read shows nothing at all. The value stays
@@ -459,7 +473,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         this.masked = masked;
         this.target = targetOf(context.parameters);
         this.connection.quietly(() => {
-            this.openField();
+            this.openField(isNews);
         });
         this.saves.look(this.saveQuestion());
         const strings = this.getStrings(context);
