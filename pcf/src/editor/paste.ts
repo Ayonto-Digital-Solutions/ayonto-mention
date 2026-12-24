@@ -521,14 +521,16 @@ function drop(event: DragEvent, view: EditorView): boolean {
 
 /**
  * Takes a paste that carries Markdown from an editor, or HTML. Returns false
- * for one that does not, and for a field without formatting: both are the
- * editor's own to paste, as text.
+ * for one that does not, and for a field that has no formatting now: both are
+ * the editor's own to paste, as text.
  *
  * A paste without any plain text is taken in every case. The editor would put
  * nothing in place of what is selected, and the text would be gone.
  *
- * With `literal`, for a field that is plain text on purpose, the text HTML shows
- * is not had by way of Markdown.
+ * With `literal`, for a field that is plain text on purpose, every paste is
+ * taken. The text HTML shows is not had by way of Markdown, and text goes in
+ * where the caret is: the editor would put a line that was copied without being
+ * selected above the one the caret is in.
  */
 function paste(event: ClipboardEvent, view: EditorView, literal = false): boolean {
     const clipboard = event.clipboardData;
@@ -553,15 +555,16 @@ function paste(event: ClipboardEvent, view: EditorView, literal = false): boolea
     }
     const html = clipboard.getData("text/html");
     const copied = clipboard.getData("text/plain");
+    if (literal) {
+        event.preventDefault();
+        insert(view, copied || clipboard.getData("text/uri-list") || pasteToText(html), null);
+        return true;
+    }
     const asText = html === "" || view.state.field(fieldReading).kind !== "formatted";
     if (asText && (copied !== "" || clipboard.getData("text/uri-list") !== "")) {
         return false;
     }
     event.preventDefault();
-    if (literal) {
-        insert(view, pasteToText(html), null);
-        return true;
-    }
     const unformatted = asText || inCode();
     if (unformatted && copied !== "") {
         insert(view, copied, null);

@@ -4,8 +4,9 @@
  *
  * An editor for code, and for Markdown, helps along: a new line starts under
  * the one above it, blanks go with the line they were at the end of, one key
- * deletes a whole indent, another moves lines about. In a text field a key does
- * what it says, and what stands in the text is what was typed.
+ * deletes a whole indent, another moves lines about, and what is copied without
+ * being selected is the line. In a text field a key does what it says, and what
+ * stands in the text is what was typed.
  */
 import { deleteCharBackwardStrict, historyKeymap, insertNewline, standardKeymap } from "@codemirror/commands";
 import type { Extension } from "@codemirror/state";
@@ -37,9 +38,21 @@ const noBrowserFormatting = EditorView.domEventHandlers({
     },
 });
 
-/** The keys and the pasting of a text field. */
+/**
+ * True, and nothing is taken, where nothing is selected. Something can be
+ * outside of the text: a selection of the page that reaches into the field.
+ */
+function takesNothing(_event: ClipboardEvent, view: EditorView): boolean {
+    const page = view.dom.ownerDocument.getSelection();
+    return view.state.selection.main.empty && (page === null || page.isCollapsed);
+}
+
+const onlyWhatIsSelected = EditorView.domEventHandlers({ copy: takesNothing, cut: takesNothing });
+
+/** The keys, the copying and the pasting of a text field. */
 export const textField: Extension = [
     keymap.of([...ownKeys, ...standardKeymap, ...historyKeymap]),
     noBrowserFormatting,
+    onlyWhatIsSelected,
     textPasteHandling,
 ];

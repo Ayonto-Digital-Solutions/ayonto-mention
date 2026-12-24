@@ -11,6 +11,7 @@ import { EditorView } from "@codemirror/view";
 import { MarkdownEditor } from "../../src/components/MarkdownEditor";
 import type { FieldStatus, MarkdownEditorProps } from "../../src/components/MarkdownEditor";
 import { MarkdownField } from "../../src/components/MarkdownField";
+import { MAX_PASTE_HTML_LENGTH } from "../../src/domain/pasteToMarkdown";
 import * as plainText from "../../src/domain/plainText";
 import { MAX_TEXT_LENGTH, canonicalPlainText } from "../../src/domain/plainText";
 import { MARKDOWN_TYPE } from "../../src/editor/clipboard";
@@ -18,7 +19,7 @@ import { contentAfter, plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../../src/editor/content";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
 import { LOOP_TIMEOUT_MS, seededRandom } from "../support/randomText";
-import { paste, press, take, withoutKeyborgNoise } from "./support";
+import { carrier, mount, paste, press, take, unmountAll, withoutKeyborgNoise } from "./support";
 
 withoutKeyborgNoise();
 
@@ -57,6 +58,7 @@ afterEach(() => {
         ReactDOM.unmountComponentAtNode(container);
     });
     container.remove();
+    unmountAll();
     jest.restoreAllMocks();
 });
 
@@ -415,6 +417,8 @@ describe("pasting into a field without formatting", () => {
     it.each([
         ["nothing", {}],
         ["HTML that shows nothing", { "text/html": "<p></p>" }],
+        // Not that it is too large: that notice says that the text was pasted.
+        ["too much HTML to be read", { "text/html": "<p>a</p>".padEnd(MAX_PASTE_HTML_LENGTH + 1) }],
     ])("leaves what is selected alone when the clipboard has %s, and says so", (_name, data) => {
         render({ content: plainContent("eins", "unformatted") });
         const view = editor();
@@ -447,6 +451,68 @@ describe("pasting into a field without formatting", () => {
 
         expect(text()).toBe("eins");
         expect(messages()).toEqual([DEFAULT_MARKDOWN_FIELD_STRINGS.notices["column-full"]]);
+    });
+
+    it.each(["copy", "cut"] as const)("takes nothing when nothing is selected: %s", async (how) => {
+        render({ content: plainContent("eins\nzwei", "unformatted") });
+        let taken: Record<string, string> = {};
+        await act(async () => {
+            editor().dispatch({ selection: { anchor: 2 } });
+            taken = await take(editor(), how);
+        });
+
+        expect(taken).toEqual({});
+        expect(text()).toBe("eins\nzwei");
+        expect(changes).toEqual([]);
+    });
+
+    it("leaves a copy alone that is of more of the page than the field", () => {
+        render({ content: plainContent("eins", "unformatted") });
+        const behind = document.createElement("p");
+        behind.textContent = "dahinter";
+        container.appendChild(behind);
+        document.getSelection()?.setBaseAndExtent(behind, 1, editor().contentDOM, 0);
+        const event = new Event("copy", { bubbles: true, cancelable: true });
+
+        editor().contentDOM.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(false);
+        behind.remove();
+    });
+
+    it("puts a line that was copied whole in another field where the caret is", async () => {
+        const other = mount("eins\nzwei");
+        const taken = await take(other);
+        expect(taken["text/plain"]).toBe("eins");
+
+        render({ content: plainContent("vor nach", "unformatted") });
+        act(() => {
+            editor().dispatch({ selection: { anchor: 4 } });
+            paste(editor(), taken);
+        });
+
+        expect(text()).toBe("vor einsnach");
+        expect(editor().state.selection.main.head).toBe(8);
+    });
+
+    it("moves what is dragged to where it is dropped, as the text it is", () => {
+        render({ content: plainContent("**a** und b", "unformatted") });
+        const view = editor();
+        const { data, transfer: dataTransfer } = carrier();
+        const drag = (type: string): void => {
+            const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0 });
+            Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+            view.contentDOM.dispatchEvent(event);
+        };
+        jest.spyOn(view, "posAtCoords").mockReturnValue(11);
+        act(() => {
+            view.dispatch({ selection: { anchor: 0, head: 6 } });
+            drag("dragstart");
+            drag("drop");
+        });
+
+        expect(data[MARKDOWN_TYPE]).toBeUndefined();
+        expect(text()).toBe("und b**a** ");
     });
 
     it("gives away what is selected as the text it is, and no Markdown with it", async () => {
