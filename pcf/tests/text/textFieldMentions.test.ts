@@ -426,6 +426,37 @@ describe("a registration nobody answers", () => {
         expect(registeredBy(on)).toHaveLength(2);
     });
 
+    it("uses up the occasion it was sent for, also where two came at the same moment", async () => {
+        const on = bench();
+        const field = await mentioning(on);
+        on.api.fault("createRecord", UNANSWERED, LIMITS.createAttempts, "mention.register");
+
+        pick(field, { markdown: MARKDOWN }, DANA);
+        void field.controller.saved({ recordId: RECORD, columnText: TEXT });
+        field.controller.leave();
+        await on.clock.advance(HOUR);
+        expect(registeredBy(on)).toEqual([DANA.userId]);
+
+        field.controller.leave();
+        await on.clock.advance(HOUR);
+        expect(registeredBy(on)).toEqual([DANA.userId, DANA.userId]);
+    });
+
+    it("is not asked again within the time the plug-in said to wait, not even when the field is left for good", async () => {
+        const on = bench();
+        const field = await mentioning(on);
+        on.api.answer("mention.register", rejected("LIMIT_REQUESTS"));
+
+        pick(field, { markdown: MARKDOWN }, DANA);
+        await on.clock.advance(GRACE);
+        expect(registeredBy(on)).toEqual([DANA.userId]);
+        field.controller.leave();
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(registeredBy(on)).toEqual([DANA.userId]);
+    });
+
     it("that is under way when the form is saved and the field left is not sent a second time", async () => {
         const on = bench();
         const field = await mentioning(on);
@@ -795,6 +826,27 @@ describe("the directory of a field", () => {
         expect(directories(on)).toEqual([[other]]);
         expect(fields.directoryOf(FIELD)).toEqual([other]);
         expect(registeredBy(on)).toEqual([KIM.userId]);
+    });
+
+    it("goes out once more before the commit when a draft with the same text means somebody else", async () => {
+        const on = bench();
+        const fields = tableWithDana(on);
+        const field = await loadedField(on, { columnText: TEXT });
+        const other = { name: KIM.name, userId: "77777777-7777-4777-8777-777777777777" };
+        const text = `${TEXT} @${KIM.name}`;
+        pick(field, { markdown: `${MARKDOWN} @${KIM.name}` }, KIM, [DANA]);
+        await on.clock.advance(300);
+        expect(directories(on)).toEqual([[DANA, KIM]]);
+
+        pick(field, { markdown: `${MARKDOWN} @${KIM.name}` }, other, [DANA]);
+        fields.save(RECORD, text);
+        await field.controller.saved({ recordId: RECORD, columnText: text });
+
+        expect(directories(on)).toEqual([[DANA, KIM], [DANA, other]]);
+        // No version in between that names the one who was not meant.
+        expect(fields.versionsOf(FIELD)).toHaveLength(2);
+        expect(fields.directoryOf(FIELD)).toEqual([DANA, other]);
+        expect(registeredBy(on)).toEqual([other.userId]);
     });
 
     it("leaves out an entry the plug-in would refuse the whole draft for", async () => {
