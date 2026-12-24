@@ -140,7 +140,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             string data = after.Text(TextColumns.Data);
             Assert.Equal(what == Meanwhile.TheOtherRunWrites, data.Contains("of the other"));
             Assert.Equal(teams == "failed", data.Contains(DeliverySpecs.TimedOut));
-            Assert.Equal(email == "delivered", report.Channels.Any(channel => channel.Channel == DeliverySpecs.Email));
+
+            // The trace names what the row says, and nothing a conflict has kept out of it.
+            string[] named = what == Meanwhile.Nothing ? new[] { "email", "teams" }
+                : what == Meanwhile.TheEpisodeCloses ? new[] { "email" }
+                : new string[0];
+            Assert.Equal(named, report.Channels.Select(channel => channel.Channel));
         }
 
         /// <summary>

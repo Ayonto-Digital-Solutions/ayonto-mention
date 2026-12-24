@@ -117,6 +117,29 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Single(several.Platform.AllCalls, call => call.StartsWith(FakeDelivery.AskTable, StringComparison.Ordinal));
         }
 
+        /// <summary>A row somebody has made himself is no mention, whatever it says about a share.</summary>
+        [Fact]
+        public void a_planted_row_takes_no_share_back()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.InApp);
+            FakeRow planted = world.Mention(
+                TextWorld.Table,
+                TextWorld.RecordId,
+                TextWorld.Field,
+                DeliveryWorld.Actor,
+                DeliveryWorld.Recipient,
+                2,
+                Guid.NewGuid().ToString("D"),
+                new Dictionary<string, string> { { "share", "granted" }, { "inApp", "delivered" }, { "email", "notrequested" }, { "teams", "notrequested" } },
+                genuine: false);
+            world.RecipientShare.Add(ShareRights.Read);
+            TextAnswer answer = world.RevokeShares();
+            answer.AssertDone();
+            Assert.True(TestJson.SameContent(TestJson.Parse("{\"state\":\"done\",\"revoked\":0,\"kept\":0}"), answer.Result), answer.ResultText);
+            Assert.Equal(new[] { ShareRights.Read }, world.RecipientShare);
+            Assert.Equal(ShareStatuses.Granted, planted.Values.Number(TextColumns.ShareStatus));
+        }
+
         /// <summary>Somebody who left has kept what he was given until this request takes it back.</summary>
         [Fact]
         public void a_disabled_person_loses_the_share_as_well()
