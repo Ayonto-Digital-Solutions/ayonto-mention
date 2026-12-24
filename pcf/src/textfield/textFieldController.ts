@@ -211,6 +211,8 @@ interface Remembered {
     readonly baseVersion: number;
     /** A draft that holds a change from outside the hint still calls not stored. */
     readonly isBroughtIn: boolean;
+    /** True for a version, false for a draft. */
+    readonly isVersion: boolean;
 }
 
 /** What the controller holds about the field between one loading and the next. */
@@ -338,6 +340,12 @@ interface Session {
      * version, or the form is loaded anew.
      */
     remembered: readonly Remembered[];
+    /**
+     * The drafts of this session that were stored on top of the version it is
+     * based on, the newest last. Each takes the place of the one before it. The
+     * form can have saved the text of an earlier one while the user typed on.
+     */
+    drafts: readonly StoredDraft[];
 }
 
 type NotStoredHint = Extract<TextFieldHint, { readonly kind: "notStored" }>;
@@ -777,11 +785,8 @@ export class TextFieldController {
         const epoch = this.epoch;
         this.stopDraftTimer();
         // The column and the change that is waiting are taken in now: what the user types from here on is newer.
-        const save: SaveToFollow = {
-            recordId,
-            savedHash: this.takeSavedColumn(session, info.columnText) ?? this.hashOfText(session),
-            change: this.waitingChange(session),
-        };
+        const savedHash = this.takeSavedColumn(session, info.columnText) ?? this.hashOfText(session);
+        const save: SaveToFollow = { recordId, savedHash, change: this.changeSaved(session, savedHash) };
         session.savedText = info.columnText === null ? null : canonicalPlainText(info.columnText);
         if (session.recordId === null && session.saves.length === 0) {
             // The next new record of the form is another one.
@@ -794,6 +799,17 @@ export class TextFieldController {
             }
         }, true);
         return this.registerPicked("now", info.columnText) ?? followed;
+    }
+
+    /**
+     * Whether a text is one the user has typed on from: a draft of it was
+     * stored since the version the field is based on, and is not that version.
+     * Where the column is found to hold it the form saved it, and `saved` is to
+     * be called with it although the field shows a newer one.
+     */
+    wasStored(columnText: string): boolean {
+        const { session } = this;
+        return !this.disposed && session !== null && this.draftOf(session, plainTextHash(columnText)) !== null;
     }
 
     /**
@@ -939,6 +955,7 @@ export class TextFieldController {
             touched: typed || (held?.touched ?? false),
             // Still the same record in the same form: a draft of before can be the version that is read.
             remembered: before?.remembered ?? [],
+            drafts: before?.drafts ?? [],
             // Nothing is unstored yet. That no draft will be sent is said once there is a change to store.
             heldBack: kept?.draftsOff ?? null,
         };
@@ -1885,6 +1902,39 @@ export class TextFieldController {
         session.markdown = before.markdown;
     }
 
+    /**
+     * The change that goes with a save: the one that is waiting. While the form
+     * was saving the user can have typed on, and the draft of that text can have
+     * taken the place of the one that was saved. Then it is that one again,
+     * unless a save that has its turn yet holds a newer change of that text.
+     */
+    private changeSaved(session: Session, savedHash: string): DraftText | null {
+        const waiting = this.waitingChange(session);
+        if (
+            this.hashOfText(session) === savedHash ||
+            session.saves.some(({ change }) => change?.plainHash === savedHash)
+        ) {
+            return waiting;
+        }
+        const draft = this.draftOf(session, savedHash);
+        if (draft === null) {
+            return waiting;
+        }
+        try {
+            return this.readBack(session, draft.markdown).draft ?? waiting;
+        } catch {
+            // The core failed. The text is in the column.
+            return waiting;
+        }
+    }
+
+    /** The last draft that was stored for a text, where that is not the version the field is based on. */
+    private draftOf(session: Session, plainHash: string): StoredDraft | null {
+        const draft = session.drafts.filter((entry) => entry.plainHash === plainHash).pop() ?? null;
+        const isVersion = session.remembered.some((entry) => entry.isVersion && entry.markdown === draft?.markdown);
+        return isVersion ? null : draft;
+    }
+
     /** The change of the user that no draft is known to hold; null when there is none, or none that can be sent. */
     private waitingChange(session: Session): DraftText | null {
         if (this.current.state === "loading") {
@@ -2053,11 +2103,13 @@ export class TextFieldController {
     // --- draft and commit ------------------------------------------------------
 
     /**
-     * Reads the Markdown of the session back, as it has to be before it is
-     * sent. `draft` is null when it must not be sent.
+     * Reads Markdown of the session back, the newest unless told otherwise, as
+     * it has to be before it is sent. `draft` is null when it must not be sent.
      */
-    private readBack(session: Session): { readonly draft: DraftText | null; readonly tooLong: boolean } {
-        const markdown = canonicalMarkdown(session.markdown ?? "");
+    private readBack(
+        session: Session,
+        markdown = canonicalMarkdown(session.markdown ?? "")
+    ): { readonly draft: DraftText | null; readonly tooLong: boolean } {
         const reading = this.coreOf(session).readMarkdown(markdown);
         if (reading.projection === null) {
             return { draft: null, tooLong: reading.failure === "too-long" };
@@ -2219,7 +2271,7 @@ export class TextFieldController {
         }
         // It can be stored without an answer, and become the version with the reading of somebody else.
         const isBroughtIn = this.current.hints.some((hint) => hint.kind === "outsideChange" && !hint.stored);
-        this.remember(session, baseVersion, markdown, isBroughtIn);
+        this.remember(session, { markdown, baseVersion, isBroughtIn, isVersion: false });
         this.refreshCommitPending();
         const saved = readOutcome(
             await send(
@@ -2254,6 +2306,7 @@ export class TextFieldController {
                 committed: false,
                 metOtherVersion: false,
             };
+            session.drafts = [...session.drafts, session.stored];
             session.unstored = !this.isCurrent(session, markdown);
         } else {
             // As far as is known it is in no draft. What nobody asked for is not the user's to be stored.
@@ -2830,7 +2883,7 @@ export class TextFieldController {
             this.basedOn(session, reading);
         }
         if (reading.state === "version") {
-            this.remember(session, reading.baseVersion, reading.markdown);
+            this.rememberVersion(session, reading.baseVersion, reading.markdown);
         }
         if (session.markdown === null) {
             // The field has no formatting any more: there is nothing to keep and nothing to replace.
@@ -3181,17 +3234,23 @@ export class TextFieldController {
     /** The session goes on from this version: what it did on top of an older one says nothing any more. */
     private goOnFrom(session: Session, version: number, markdown: string): void {
         this.forgetBelow(session, version);
-        this.remember(session, version, markdown);
+        this.rememberVersion(session, version, markdown);
     }
 
-    private remember(session: Session, baseVersion: number, markdown: string, isBroughtIn = false): void {
-        if (!session.remembered.some((entry) => entry.markdown === markdown && entry.baseVersion === baseVersion)) {
-            session.remembered = [...session.remembered, { markdown, baseVersion, isBroughtIn }];
+    private rememberVersion(session: Session, version: number, markdown: string): void {
+        this.remember(session, { markdown, baseVersion: version, isBroughtIn: false, isVersion: true });
+    }
+
+    private remember(session: Session, entry: Remembered): void {
+        const { markdown, baseVersion } = entry;
+        if (!session.remembered.some((other) => other.markdown === markdown && other.baseVersion === baseVersion)) {
+            session.remembered = [...session.remembered, entry];
         }
     }
 
     private forgetBelow(session: Session, version: number): void {
         session.remembered = session.remembered.filter((entry) => entry.baseVersion >= version);
+        session.drafts = session.drafts.filter((entry) => entry.baseVersion >= version);
     }
 
     // --- states ----------------------------------------------------------------

@@ -4,8 +4,8 @@
  * What is known is when the form drew the field again, and it does that after a
  * save as well. So a moment after it did, and only while a save would bring
  * something about, the bound column is read. Where it holds the text of the
- * user, and the record is another version than at the last save that was
- * reported, the form was saved.
+ * user, or one they have typed on from, and the record is another version than
+ * at the last save that was reported, the form was saved.
  *
  * Nothing here repeats itself: every reading goes back to a drawing of the form.
  * A save that is not noticed costs nothing but time. What it was to bring about
@@ -37,6 +37,8 @@ export interface SaveQuestion {
     readonly column: HostColumn;
     /** The text of the user at the moment the column is read; null when a save would bring nothing about any more. */
     text(): string | null;
+    /** Whether the user had this text before. Asked where the column holds another one than they have now. */
+    wasStored(columnText: string): boolean;
     /** The form was saved, and this is what the column holds. */
     report(columnText: string): void;
 }
@@ -158,11 +160,16 @@ export class SaveWatch {
         }
         const { changes } = this;
         this.read(question.column, (reading) => {
-            // What the user types while the column is read is newer than what the form saved.
-            if (reading === null || reading.text === null || canonicalPlainText(reading.text) !== canonicalPlainText(text)) {
+            if (reading === null || reading.text === null) {
                 return;
             }
-            if (reading.tag === null ? this.reportedAt === changes : reading.tag === this.tag) {
+            // What the user types while the column is read is newer than what the form saved.
+            const isNewest = canonicalPlainText(reading.text) === canonicalPlainText(text);
+            if (reading.tag === null ? !isNewest || this.reportedAt === changes : reading.tag === this.tag) {
+                return;
+            }
+            // They can have typed on while the form was saving. Without a version nothing tells that from a save long ago.
+            if (!isNewest && !question.wasStored(reading.text)) {
                 return;
             }
             this.remember(reading.tag, changes);

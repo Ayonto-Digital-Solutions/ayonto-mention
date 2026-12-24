@@ -264,6 +264,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         return {
             column: { ...target, recordId },
             text,
+            wasStored: (columnText) => this.connection.wasStored(columnText),
             report: (columnText) => {
                 this.connection.saved({ recordId, columnText });
             },

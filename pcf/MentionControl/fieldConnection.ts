@@ -213,6 +213,15 @@ export class FieldConnection implements FieldSource {
         });
     }
 
+    /** Whether a text is an earlier one of the user, which the form can have saved while they typed on. */
+    wasStored(columnText: string): boolean {
+        let answer = false;
+        this.tell((controller) => {
+            answer = controller.wasStored(columnText);
+        });
+        return answer;
+    }
+
     /** The form does not say what the field belongs to. It is edited as plain text, and nothing is asked. */
     openWithoutTarget(columnText: string): void {
         this.end();

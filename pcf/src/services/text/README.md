@@ -50,6 +50,7 @@ const controller = new TextFieldController({
 | `mentioned({ directory, picked })` | Whom the text mentions changed, or the user picked somebody. In the same turn as the change of the text, before it or after it. | Takes in who is known, and has whoever was picked registered, see "Mentions". |
 | `leave()` | The user left the field. | Stores a change that is waiting at once, and registers whoever was picked. |
 | `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. After that it registers whoever was picked. Without an id, or with that of another record, it does nothing. |
+| `wasStored(columnText)` | The column holds another text than the user has now. | Says whether that is one they have typed on from: a draft of it was stored since the version the field is based on. Then the form saved it while they typed, and `saved` is to be called with it. |
 | `dispose()` | The control is destroyed. | Stops timers, discards answers that still arrive, calls the listener no more. What the user changed and what the form saved is still sent, see "Leaving a field". |
 | `snapshot` | Any time. | What the editor is to show right now. |
 | `whenIdle()` | Tests. | Fulfilled when nothing the controller began is waiting or under way. |
@@ -329,6 +330,12 @@ session.
 When the form saves again before it was the turn of the save before, the column
 holds the later text. Only the later save is followed then, unless both name the
 same text and the change that belongs to it was waiting at the first one.
+
+While the form was saving the user can have typed on, and the draft of the
+newer text can have taken the place of the one that was saved. When `saved`
+names that earlier text, the last draft that was stored for it is stored once
+more and made the valid version, and the newest state follows it. A draft that
+was refused, or whose answer never came, is not taken for this.
 
 When the text the form saved is not known (`columnText: null`), it is taken to
 be the one the user had made when `saved` was called.
