@@ -1,9 +1,6 @@
 /** An invented environment, complete and correct. Tests break what they are about. */
-import { contract } from "./contract.mjs";
+import { contract, MODE } from "./contract.mjs";
 import { SYSTEM } from "./dataverse.mjs";
-
-/** What Dataverse calls the two modes of a plug-in step. */
-export const MODE = { synchronous: 0, asynchronous: 1 };
 
 /** The day every test plays on. */
 export const TODAY = "2026-12-24T09:00:00Z";

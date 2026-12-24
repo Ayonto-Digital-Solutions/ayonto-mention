@@ -6,7 +6,7 @@
  *
  * It holds the plug-in too, as far as `settings.read` and `settings.save` go (data contract, section 6).
  */
-import { contract } from "./contract.mjs";
+import { contract, MODE } from "./contract.mjs";
 
 export const SYSTEM = "00000000-0000-4000-8000-000000000001";
 export const STEP_PREFIX = "Ayonto Mention: ";
@@ -378,8 +378,14 @@ export class Dataverse {
 
   // -- The table of the solution and its plug-in ----------------------------------------------------
 
+  /** Whether a step runs. One that is registered at another place ends the call with an error. */
   active(step) {
-    return this.steps.some(({ name, statecode }) => name === step && statecode === 0);
+    const place = contract.steps.find(({ name }) => name === step);
+    const registered = this.steps.filter(({ name, statecode }) => name === step && statecode === 0);
+    if (registered.some(({ stage, mode }) => stage !== place.stage || mode !== MODE[place.mode])) {
+      throw guard("INTERNAL");
+    }
+    return registered.length > 0;
   }
 
   createText(body) {

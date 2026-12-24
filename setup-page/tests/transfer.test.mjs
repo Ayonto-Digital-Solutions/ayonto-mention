@@ -126,6 +126,7 @@ test.describe("a file from 2.0", () => {
 test.describe("the queue that sends the e-mails", () => {
   const mails = (senderQueueId) => ({ enabled: true, mentions: { enabled: true, email: { enabled: true, ...(senderQueueId === undefined ? {} : { senderQueueId }) } } });
   const WARNING = "Damit ändert sich der Absender der E-Mails.";
+  const MISSING = "E-Mails sind an, und die Datei nennt keinen Absender. So lehnt das Plug-in die Einstellungen ab.";
 
   test("another one than here is pointed out, and not taken over by itself", async ({ open, dataverse }) => {
     dataverse.store("account", "description", mails(id(10, 1)));
@@ -135,24 +136,60 @@ test.describe("the queue that sends the e-mails", () => {
     await expect(row(page)).toContainText(`mentions.email.senderQueueId: „${id(10, 1)}“ → „${id(10, 2)}“`);
     await expect(row(page)).toContainText(WARNING);
     await expect(box(page)).not.toBeChecked();
-    await expect(row(page, "contact-description"), "the same queue is no change").not.toContainText(WARNING);
+    await expect(row(page, "contact-description"), "the same queue is no change").not.toContainText("Absender");
     await expect(box(page, "contact-description")).toBeChecked();
     await box(page).check();
     await takeOver(page);
     expect(dataverse.stored("account", "description").settings.mentions.email.senderQueueId).toBe(id(10, 2));
   });
 
-  test("a file without one: the loss is pointed out, and the refusal says what is missing", async ({ open, dataverse }) => {
+  test("a column that is new here is not taken over by itself either", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await choose(page, file([{ table: "account", field: "description", settings: mails(id(10, 2)) }]));
+    await expect(row(page)).toContainText(WARNING);
+    await expect(box(page)).not.toBeChecked();
+    expect(dataverse.stored("account", "description")).toBeNull();
+  });
+
+  test("where no e-mail goes out, a file without one says that the sender changes, and nothing is refused", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", mails(id(10, 1)));
+    const page = await open("columns");
+    await choose(page, file([{ table: "account", field: "description", settings: SETTINGS }]));
+    await expect(row(page)).toContainText(WARNING);
+    await expect(row(page)).not.toContainText(MISSING);
+    await box(page).check();
+    await takeOver(page);
+    expect(dataverse.stored("account", "description").settings.mentions.email.senderQueueId).toBe("");
+  });
+
+  test("a file without one: the preview says it, and so does the refusal", async ({ open, dataverse }) => {
     dataverse.store("account", "description", mails(id(10, 1)));
     const page = await open("columns");
     await choose(page, file([{ table: "account", field: "description", settings: mails() }], { solutionVersion: "2.0.1.0" }));
     await expect(row(page)).toContainText(`mentions.email.senderQueueId: „${id(10, 1)}“ → leer`);
-    await expect(row(page)).toContainText(WARNING);
+    await expect(row(page)).toContainText(MISSING);
+    await expect(row(page)).not.toContainText(WARNING);
     await expect(box(page)).not.toBeChecked();
     await box(page).check();
     await takeOver(page);
     await expect(notice(page)).toContainText("E-Mails sind an und ihr Absender fehlt (mentions.email.senderQueueId).");
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 1, settings: { mentions: { email: { senderQueueId: id(10, 1) } } } });
+  });
+
+  test("a file without one for a column that has none either: said before saving, and not taken over by itself", async ({ open }) => {
+    const page = await open("columns");
+    await choose(page, file([{ table: "account", field: "description", settings: mails() }], { solutionVersion: "2.0.1.0" }));
+    await expect(row(page)).toContainText(MISSING);
+    await expect(box(page)).not.toBeChecked();
+  });
+
+  test("one that is no id is refused, and nothing is stored", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await choose(page, file([{ table: "account", field: "description", settings: mails("Service") }]));
+    await box(page).check();
+    await takeOver(page);
+    await expect(notice(page)).toContainText("Das Plug-in lehnt die Einstellungen ab.");
+    expect(dataverse.stored("account", "description")).toBeNull();
   });
 });
 

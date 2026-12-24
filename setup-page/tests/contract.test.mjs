@@ -1,7 +1,7 @@
 /** Holds what the page states about the plug-in against the data contract. No browser needed. */
-import { asOf, contract } from "../mock/contract.mjs";
+import { asOf, contract, MODE } from "../mock/contract.mjs";
 import { Dataverse } from "../mock/dataverse.mjs";
-import { environment, MODE } from "../mock/example.mjs";
+import { environment } from "../mock/example.mjs";
 import { expect, loadPage, test } from "./script.mjs";
 
 const page = loadPage();
@@ -98,8 +98,10 @@ test("every error code of the plug-in is explained, and no other one", () => {
 test("both languages say the same things with the same values", () => {
   expect(Object.keys(page.ENGLISH)).toEqual(Object.keys(page.GERMAN));
   const slots = (text) => (text.match(/\{\w+\}/g) ?? []).sort();
+  const settings = (text) => Object.keys(page.CONTRACT.settings).filter((path) => path.includes(".") && text.includes(path));
   for (const [key, text] of Object.entries(page.GERMAN)) {
     expect(slots(page.ENGLISH[key]), key).toEqual(slots(text));
+    expect(settings(page.ENGLISH[key]), key).toEqual(settings(text));
     expect(page.ENGLISH[key].trim(), key).not.toBe("");
   }
 });

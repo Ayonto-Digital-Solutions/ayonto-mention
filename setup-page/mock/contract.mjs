@@ -58,6 +58,9 @@ export function asOf(milestone, contract = file) {
   return whole;
 }
 
+/** What Dataverse calls the two modes of a plug-in step. */
+export const MODE = { synchronous: 0, asynchronous: 1 };
+
 /** Everything the contract has today: what the solution delivers that ships this page. */
 export const contract = asOf(MILESTONES.at(-1));
 

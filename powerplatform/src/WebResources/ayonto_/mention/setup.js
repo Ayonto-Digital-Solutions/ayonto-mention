@@ -312,7 +312,8 @@
     "import.noTable": "Diese Tabelle gibt es hier nicht.",
     "import.unknown": "Version {version} kennt diese Einstellungen nicht und wird sie wohl ablehnen: {names}",
     "import.unknownRefused": "Das Plug-in lehnt die Einstellungen ab, weil Version {version} diese noch nicht kennt: {names}",
-    "import.sender": "Damit ändert sich der Absender der E-Mails. Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Gibt es die aus der Datei hier nicht, geht keine E-Mail hinaus.",
+    "import.sender": "Damit ändert sich der Absender der E-Mails. Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Nennt die Datei eine, die es hier nicht gibt, geht keine E-Mail hinaus.",
+    "import.senderMissing": "E-Mails sind an, und die Datei nennt keinen Absender. So lehnt das Plug-in die Einstellungen ab. Trage in der Datei unter mentions.email.senderQueueId die Id einer Warteschlange dieser Umgebung ein.",
     "import.save.title": "Einstellungen übernehmen?",
     "import.save.on": "Übernehmen, eingeschaltet: {column}",
     "import.save.off": "Übernehmen, ausgeschaltet: {column}",
@@ -424,7 +425,7 @@
     "help.stages.why": "Andersherum bricht der Import ab, weil das Formular ein Control nennt, das es dort noch nicht gibt.",
     "help.uninstall": "Vor dem Deinstallieren",
     "help.uninstall.1": "Lade die Einstellungen herunter, falls du sie noch einmal brauchst.",
-    "help.uninstall.2": "Waren Erwähnungen eingeschaltet, schalte sie in allen Spalten aus, warte laufende Zustellungen ab und nimm vergebene Lesezugriffe zurück. Nach dem Löschen weiß niemand mehr, welche es waren. Den Ablauf beschreibt die Anleitung.",
+    "help.uninstall.2": "Waren Erwähnungen eingeschaltet, schalte sie in allen Spalten aus, warte laufende Zustellungen ab und nimm vergebene Lesezugriffe zurück. Nach dem Löschen weiß niemand mehr, welche es waren. Bis auch die letzte E-Mail abgeschlossen ist, vergehen bis zu gut 73 Stunden. Den Ablauf beschreibt die Anleitung.",
     "help.uninstall.3": "Nimm das Control von allen Formularen und veröffentliche sie. Vorher lässt sich die Lösung nicht löschen.",
     "help.uninstall.4": "Entferne eigene Ansichten, Flows oder Berichte auf der Tabelle ayonto_text.",
     "help.uninstall.5": "Lösche die Lösung. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
@@ -694,7 +695,8 @@
     "import.noTable": "This table does not exist here.",
     "import.unknown": "Version {version} does not know these settings and will probably refuse them: {names}",
     "import.unknownRefused": "The plug-in refuses the settings because version {version} does not know these yet: {names}",
-    "import.sender": "This changes the sender of the e-mails. A queue only counts in its own environment. If the one in the file does not exist here, no e-mail goes out.",
+    "import.sender": "This changes the sender of the e-mails. A queue only counts in its own environment. If the file names one that does not exist here, no e-mail goes out.",
+    "import.senderMissing": "E-mails are on, and the file names no sender. The plug-in refuses the settings like that. Enter the id of a queue of this environment in the file under mentions.email.senderQueueId.",
     "import.save.title": "Take over settings?",
     "import.save.on": "Take over, switched on: {column}",
     "import.save.off": "Take over, switched off: {column}",
@@ -806,7 +808,7 @@
     "help.stages.why": "The other way round the import fails, because the form names a control that does not exist there yet.",
     "help.uninstall": "Before uninstalling",
     "help.uninstall.1": "Download the settings if you may need them again.",
-    "help.uninstall.2": "If mentions were switched on, switch them off in every column, wait for deliveries under way and take back the read access they granted. Once the solution is deleted, nobody knows any more which ones these were. The guide describes how.",
+    "help.uninstall.2": "If mentions were switched on, switch them off in every column, wait for deliveries under way and take back the read access they granted. Once the solution is deleted, nobody knows any more which ones these were. Until the last e-mail is settled too, a little over 73 hours can pass. The guide describes how.",
     "help.uninstall.3": "Take the control off every form and publish them. The solution cannot be deleted before that.",
     "help.uninstall.4": "Remove your own views, flows or reports on the table ayonto_text.",
     "help.uninstall.5": "Delete the solution. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
@@ -870,7 +872,7 @@
     "code.LIMIT_DRAFT_IMAGES": "There are too many images in the draft.",
     "code.IMAGE_NOT_FOUND": "The image no longer exists.",
     "code.ADMIN_REQUIRED": "You need the role “Ayonto Text – Verwaltung” for this.",
-    "code.SETTINGS_INVALID": "The plug-in refuses the settings. A value is invalid or unknown in this version.",
+    "code.SETTINGS_INVALID": "The plug-in refuses the settings. A value is invalid or unknown in this version, or e-mails are on and their sender is missing (mentions.email.senderQueueId).",
   };
 
   /** Codes of this page. The plug-in does not send them. */
@@ -1597,7 +1599,7 @@
   /** @typedef {{id: string, name: string, type: number, xml: string, places: Place[] | null, customizable: boolean, layer: "open" | "managed" | "unknown"}} FormInfo */
   /** @typedef {{id: string, name: string, unit: string, unitName: string, isDefault: boolean, members: number | null, roles: Map<string, string[]>}} TeamInfo `roles` has the copies a team holds, by role */
   /** @typedef {{id: string, name: string, unitName: string, disabled: boolean, roles: Set<string>}} PersonInfo */
-  /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], sender: boolean, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
+  /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], sender: TextKey | null, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
 
   /** @template T @typedef {{status: "idle" | "loading" | "ready", value: T | null, problem: Message | null, running: Promise<void>}} Loaded */
 
@@ -2573,11 +2575,24 @@
       /** @type {ImportRow[]} */
       const rows = [];
       for (const { table, field, settings } of read.columns) {
-        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), sender: false, differences: [], chosen: false };
+        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), sender: null, differences: [], chosen: false };
         rows.push(await compareWithHere(row));
       }
       state.importing = { solutionVersion: read.solutionVersion, rows };
     });
+  }
+
+  /**
+   * What somebody should know about the sender of the e-mails before they take over a column.
+   * @param {Record<string, unknown>} settings @param {ReturnType<typeof differencesOf>} differences @returns {TextKey | null}
+   */
+  function senderNoteOf(settings, differences) {
+    const values = pathsOf(settings);
+    const sends = ["enabled", "mentions.enabled", "mentions.email.enabled"].every((path) => values.get(path) === true);
+    if (sends && !values.get(SENDER)) {
+      return "import.senderMissing";
+    }
+    return differences.some(({ path }) => path === SENDER) ? "import.sender" : null;
   }
 
   /** @param {ImportRow} row @returns {Promise<ImportRow>} */
@@ -2597,7 +2612,7 @@
         return { ...row, problem: { key: "code.ADMIN_REQUIRED" } };
       }
       const differences = differencesOf(now.settings, settings);
-      const sender = differences.some(({ path }) => path === SENDER);
+      const sender = senderNoteOf(settings, differences);
       return { ...row, now, differences, sender, chosen: (differences.length > 0 || now.version === 0) && row.unknown.length === 0 && !sender };
     } catch (error) {
       return { ...row, problem: reasonOf(error) };
@@ -3390,7 +3405,7 @@
         problem ?? { key: now?.version === 0 ? "import.new" : differences.length === 0 ? "import.same" : "import.changed" },
         differences.length > 0 && !problem && el("ul", {}, ...differences.map((difference) => el("li", {}, lineOf(difference)))),
         unknown.length > 0 && note("warning", el("p", {}, { key: "import.unknown", values: { names: unknown.join(", "), version: state.solutionVersion || "?" } })),
-        sender && note("warning", el("p", {}, { key: "import.sender" })),
+        sender && note("warning", el("p", {}, { key: sender })),
       ),
     );
   }

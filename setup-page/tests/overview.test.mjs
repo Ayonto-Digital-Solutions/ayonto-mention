@@ -65,6 +65,7 @@ test("a step at another stage or in another mode is red, says where it belongs, 
     "6 von 6 aktiv. Falsche Stufe oder falscher Modus: processing, result.",
     "Stelle im Plug-in Registration Tool ein: processing: PreOperation, Synchronous; result: PostOperation, Synchronous.",
   );
+  await expect(light(page, "cleanup"), "the plug-in ends every call with an error").toHaveAttribute("data-light", "unknown");
   await expect(page.getByText("Mindestens ein Plug-in-Schritt fehlt, ist inaktiv oder falsch eingestellt.").first()).toBeVisible();
   await expectLocked(page);
 });
@@ -101,6 +102,13 @@ test.describe("the step that delivers mentions", () => {
     await expect(light(page, "steps"), "formatting does not go on").not.toContainText("arbeitet weiter");
     await expectLocked(page);
   });
+});
+
+test("a step that is not one of the solution any more, and is inactive, is named and locks", async ({ open, dataverse }) => {
+  dataverse.steps.push({ name: "later", stage: 40, mode: 1, statecode: 1 });
+  const page = await open();
+  await said(page, "steps", "bad", "6 von 7 aktiv. Nicht aktiv: later.", "Aktiviere die Schritte im Plug-in Registration Tool.");
+  await expectLocked(page);
 });
 
 test("a step more than this page knows is counted like any other", async ({ open, dataverse }) => {
