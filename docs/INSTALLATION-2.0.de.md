@@ -394,8 +394,9 @@ Das Werkzeug prüft beides nicht. Sieh dir die Beziehungen der Tabelle an und pr
 
 - **E-Mail.** Bis ihr Versand bestätigt ist, liegt sie als Aktivität in der Umgebung. Wer dort alle E-Mails lesen
   darf, sieht sie, mit dem Namen des Datensatzes im Betreff. Danach wird sie gelöscht. Bestätigt wird beim nächsten
-  Aufräumen, etwa einmal am Tag, sofern jemand ein Formular mit dem Feld öffnet. Wem das zu viel ist, der setzt
-  Betreff und Text ohne `{{record}}`.
+  Aufräumen, etwa einmal am Tag, sofern jemand ein Formular mit dem Feld öffnet. Auch danach kann der Betreff noch zu
+  finden sein: im Papierkorb der Umgebung, wenn er eingeschaltet ist, und im Überwachungsprotokoll, wenn E-Mails überwacht
+  werden. Wem das zu viel ist, der setzt Betreff und Text ohne `{{record}}`.
 - **Verlauf.** Jede Erwähnung bleibt als Zeile in `ayonto_text`, mit den verschickten Texten. Lesen kann sie nur, wer
   alle Zeilen der Tabelle lesen darf. Eine Ansicht dafür gibt es noch nicht.
 - Verweigert die Umgebung das Löschen einer E-Mail-Aktivität, bleibt sie liegen. Sie gehört SYSTEM und hat keinen
@@ -480,10 +481,15 @@ der App ist das in seltenen Fällen möglich.
 ## Update von 2.0 und der Weg zurück
 
 **Auf 2.1:** Das neue Paket importieren wie in Schritt 1 und nachsehen, ob jetzt sechs Schritte aktiv sind. Rollen, Spalten
-und Formulare bleiben, wie sie sind. Erwähnungen sind aus, bis du sie einschaltest, es sei denn, bei einer Spalte steht
-`mentions.enabled` schon auf `true`: In 2.0 blieb das ohne Wirkung, mit 2.1 gilt es. Formulare, die beim Import offen
-waren, danach neu laden. Übernimm keine Einstellungsdatei aus 2.1 in eine Umgebung mit 2.0: Das dortige Plug-in lehnt die neuen
-Einstellungen ab.
+und Formulare bleiben, wie sie sind. Formulare, die beim Import offen waren, danach neu laden. Übernimm keine
+Einstellungsdatei aus 2.1 in eine Umgebung mit 2.0: Das dortige Plug-in lehnt die neuen Einstellungen ab.
+
+**Vor dem Import nachsehen:** Erwähnungen sind nach dem Update aus, es sei denn, bei einer Spalte steht `mentions.enabled`
+schon auf `true`. In 2.0 blieb das ohne Wirkung, mit 2.1 gilt es sofort, ebenso `mentions.share.enabled` und
+`mentions.email.enabled` in derselben Spalte. Lade deshalb vorher die Einstellungen herunter (in 2.0.1 auf der Einrichtungsseite
+unter „Spalten“) und suche nach `mentions`. Soll eine Spalte noch keine Erwähnungen haben, stelle `mentions.enabled` in der
+Datei auf `false` und lies sie vor dem Import wieder ein. Soll sie welche haben, sieh dir vor einer Freigabe
+[die Beziehungen](#freigaben-erst-die-beziehungen-ansehen) an, und trage für E-Mails nach dem Import einen Absender ein.
 
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 
