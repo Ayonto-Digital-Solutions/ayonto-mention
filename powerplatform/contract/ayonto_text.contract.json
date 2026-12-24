@@ -3893,9 +3893,11 @@
       "worksOn": "pending",
       "confirms": "sending",
       "sendingBesidePending": "confirmsOnly",
+      "finishedEmailBesidePending": "deliversNothing",
       "tooLate": "pendingDeliveryHours",
       "writes": ["grantedBeforeSharing", "sendingBeforeCreating", "everythingAtTheEnd"],
-      "rowVersion": "notChecked",
+      "rowVersion": "checkedUnlessDelivering",
+      "afterConflict": "confirmsOnceMore",
       "ends": "alwaysSuccessfully",
       "attempts": "atMostOncePerRun",
       "unanswered": "mayHaveHappened",
@@ -4050,6 +4052,7 @@
         ]
       },
       "otherwise": "leave",
+      "missingOrDraftAfter": "pendingDeliveryHours",
       "activityAfterwards": "deleted",
       "endsAfter": "emailConfirmationHours"
     },

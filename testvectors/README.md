@@ -504,18 +504,22 @@ and `link` holds.
 | `table`, `field` | The logical name of the table and of the column, and the display names by their LCID |
 | `record` | The host record with its name, or `null` when it is gone |
 | `actor` | `name` is the name of whoever mentioned somebody, `mayShare` whether they may share the record |
-| `recipient` | `null` when the person is gone. `active` is whether the account is enabled, `languageId` their LCID or `null`, `hasAddress` whether they have an e-mail address. `ownShare` is the share the person has at the record before the step runs: `none`, `read` or `write`. `reads` is `already`, `whenShared` (as soon as a share allows reading, also the one in `ownShare`) or `never`: a share has no effect without a role that lets somebody read the table. With `sharedMeanwhile` somebody else gives them write access between the question for their share and the share of the step |
+| `recipient` | `null` when the person is gone. `active` is whether the account is enabled, `languageId` their LCID or `null`, `hasAddress` whether they have an e-mail address. `ownShare` is the share the person has at the record before the step runs: `none`, `read` (reading alone) or `write` (something else, without reading). `reads` is `already`, `whenShared` (as soon as a share allows reading, also the one in `ownShare`) or `never`: a share has no effect without a role that lets somebody read the table. With `sharedMeanwhile` somebody else gives them write access between the question for their share and the share of the step |
 | `environment` | `webApplication` is its address, `baseLanguageId` its language, `queues` the ids of the queues there are, `teamsInstalled` whether there is the solution for Teams |
 | `activity` | The status (`statuscode`) of the e-mail activity that has the id of the row, before the run. `null` when there is none |
 | `creates` | The id the notification gets, if it comes to be |
 | `fails` | What goes wrong in this run |
+| `changed` | The row as somebody else has written it since the step read it, `statuses` and `data`. The first entry is there before the write at the end, the second before the next try. A write with `ifUnchanged` meets a conflict for each entry |
 | `expected.does` | Everything the step does, in this order. What fails is there too, because it was tried |
 
 A step in `expected.does` is named by `do`: `write`, `grantRead`, `revokeRead`,
 `notify`, `createEmail`, `sendEmail`, `deleteEmail` or `createTeamsMessage`. A
 `write` is one update of the mention. It names the statuses it writes, and the
-last one `data`, the whole of `ayonto_data`. Questions are not listed. A run
-that finds out nothing writes nothing.
+last one `data`, the whole of `ayonto_data`. With `ifUnchanged` it checks the
+version of the row, and it is listed even when it meets a conflict: a run that
+delivers nothing gives way to whoever was faster. Only what became of an e-mail
+is written once more, on the row as it is then. Questions are not listed, and
+neither is reading the row again. A run that finds out nothing writes nothing.
 
 `fails` names calls the platform refuses: such a call has been rolled back, and
 nothing has happened. The three writes are `writeGranted`, `writeSending` and
@@ -531,10 +535,12 @@ nothing has happened. The three writes are `writeGranted`, `writeSending` and
 - `askQueue`, `askAddress` (of the environment), `askTeamsTable`,
 - `askActivity`: what has become of the e-mail.
 
-Four more words are calls that get no answer, a time limit for one. Such a call
+Six more words are calls that get no answer, a time limit for one. Such a call
 may have worked. After `grantReadUnanswered` there is no share when the step
 looks, after `grantReadUnansweredButShared` there is one. The others are
-`createEmailUnanswered` and `sendEmailUnanswered`. A fake throws a
+`createEmailUnanswered`, `sendEmailUnanswered`, `notifyUnanswered` and
+`createTeamsMessageUnanswered`. `writeEnd` is any error but a conflict: for
+that there is `changed`. A fake throws a
 `FaultException<OrganizationServiceFault>` for a refusal and any other exception
 for a call without an answer. The step ends well in every case, whatever fails.
 
