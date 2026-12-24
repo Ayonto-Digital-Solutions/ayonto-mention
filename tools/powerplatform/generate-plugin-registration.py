@@ -10,7 +10,9 @@ that into the solution source SolutionPackager reads:
     powerplatform/src/SdkMessageProcessingSteps/{<id>}.xml                one file per step
     powerplatform/src/Other/Solution.xml                                  their root components
 
-A step the contract marks with `packaged: false` is left out.
+A step the contract marks with `packaged: false` is left out. The step a later
+milestone adds stands under `additions` there; it is read through
+`.github/scripts/text_contract.py`, like everywhere else.
 
 **The assembly itself is never committed.** The solution project references the
 plug-in project, the build compiles it, and the packer puts it beside the
@@ -24,15 +26,20 @@ solution metadata comes from an export: the plug-in has never been registered in
 an environment to be exported from. Nothing here invents XML. The elements, their
 order and the values that are not the contract's are the ones published solution
 exports carry (`PluginAssemblies/*.data.xml` and `SdkMessageProcessingSteps/*.xml`
-in microsoft/Nonprofits and microsoft/Power-CAT-Tools, looked at on 2026-12-23):
+in microsoft/Nonprofits and microsoft/Power-CAT-Tools, looked at on 2026-12-23,
+and for the asynchronous step those two and microsoft/powercat-automation-kit,
+looked at on 2026-12-24):
 
-  * `InvocationSource` is 1 for a step in stage 20, and 0 for one in stage 10 and
-    for the one that answers a retrieve, as every export looked at has it for
-    these two stages;
+  * `InvocationSource` is 1 for a step in stage 20 and for an asynchronous one in
+    stage 40, and 0 for one in stage 10 and for the one that answers a retrieve,
+    as every export looked at has it for these;
   * there is no `ImpersonatingUserIdName`: a step without it runs as the calling
     user, and every check of rights depends on that;
-  * `FilteringAttributes` is empty. A guard that runs only when certain columns
-    change is no guard;
+  * `FilteringAttributes` is empty for every synchronous step. A guard that runs
+    only when certain columns change is no guard. The asynchronous step guards
+    nothing: it is started by one column, and the contract names it;
+  * `AsyncAutoDelete` is 1 where the contract says so. Without it every run that
+    went well would leave a system job lying in the environment;
   * `IntroducedVersion` is 1.0, as in the exports.
 
 Every identifier is pinned below. Dataverse knows a step by its identifier: a new
@@ -48,6 +55,7 @@ writes.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import sys
@@ -57,6 +65,8 @@ from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "powerplatform" / "contract" / "ayonto_text.contract.json"
+#: Puts what a later milestone adds to a list of the contract where it belongs.
+CONTRACT_READER = ROOT / ".github" / "scripts" / "text_contract.py"
 SRC = ROOT / "powerplatform" / "src"
 ASSEMBLIES = SRC / "PluginAssemblies"
 STEPS = SRC / "SdkMessageProcessingSteps"
@@ -76,6 +86,7 @@ STEP_IDS = {
     "deleteProtection": "2e9d5e22-54a8-4b48-bf4f-5971c4252768",
     "restoreBlock": "ac0a449b-7734-4d21-aec2-500ecb3a03d3",
     "result": "c8da6d70-de22-4a52-84cc-84c95f0c97f3",
+    "delivery": "86e6ae88-218d-4936-948e-ff9ac80bd1d0",
 }
 
 #: The identifiers of the messages. They are the platform's and the same in every
@@ -89,8 +100,13 @@ MESSAGE_IDS = {
     "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
 }
 MODES = {"synchronous": "0", "asynchronous": "1"}
-#: By stage. A stage that is not here is one nobody has looked up.
-INVOCATION_SOURCES = {10: "0", 20: "1", 40: "0"}
+#: By stage and mode. A pair that is not here is one nobody has looked up.
+INVOCATION_SOURCES = {
+    (10, "synchronous"): "0",
+    (20, "synchronous"): "1",
+    (40, "synchronous"): "0",
+    (40, "asynchronous"): "1",
+}
 
 #: What becomes part of a path or of a full name. Everything else is refused, not escaped.
 SAFE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*\Z")
@@ -121,8 +137,8 @@ STEP_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
   <PluginTypeName>{qualified_name}</PluginTypeName>
   <PluginTypeId>{type_id}</PluginTypeId>
   <PrimaryEntity>{table}</PrimaryEntity>
-  <AsyncAutoDelete>0</AsyncAutoDelete>
-  <FilteringAttributes></FilteringAttributes>
+  <AsyncAutoDelete>{async_auto_delete}</AsyncAutoDelete>
+  <FilteringAttributes>{filter}</FilteringAttributes>
   <InvocationSource>{invocation_source}</InvocationSource>
   <Mode>{mode}</Mode>
   <Rank>1</Rank>
@@ -195,16 +211,35 @@ def assembly_xml(plugin: dict) -> tuple[Path, str, str]:
     return ASSEMBLIES / folder / f"{file}.data.xml", body, full_name
 
 
-def step_xml(step: dict, type_name: str, full_name: str) -> tuple[Path, str]:
+def of_the_asynchronous_step(step: dict, columns: set[str]) -> tuple[str, str]:
+    """Which columns start the step, and whether its system job goes when it went well.
+
+    Both belong to an asynchronous step alone. A synchronous one guards the
+    table, and a guard that looks away for some columns is refused here, however
+    the contract came to ask for it.
+    """
+    filtered, deleted = step.get("filter", []), step.get("asyncAutoDelete", False)
+    if not isinstance(filtered, list) or not isinstance(deleted, bool):
+        refuse(f"the step {step['name']!r} has the filter {filtered!r} and asyncAutoDelete {deleted!r}, expected a list and true or false")
+    if step["mode"] != "asynchronous" and (filtered or deleted):
+        refuse(f"the step {step['name']!r} is {step['mode']} and has a filter or asyncAutoDelete. Only an asynchronous step guards nothing")
+    unknown = [column for column in filtered if column not in columns]
+    if unknown or len(set(filtered)) != len(filtered):
+        refuse(f"the step {step['name']!r} is started by {filtered!r}, and the table has each of its columns once: {unknown!r} is none")
+    return ",".join(filtered), "1" if deleted else "0"
+
+
+def step_xml(step: dict, type_name: str, full_name: str, columns: set[str]) -> tuple[Path, str]:
     name = named(step["name"], SAFE_WORD, "the name of a step")
     for value, known, what in (
         (name, STEP_IDS, "identifier"),
         (step["message"], MESSAGE_IDS, "identifier of its message"),
         (step["mode"], MODES, "mode"),
-        (step["stage"], INVOCATION_SOURCES, "invocation source for its stage"),
+        ((step["stage"], step["mode"]), INVOCATION_SOURCES, "invocation source for its stage and mode"),
     ):
         if value not in known:
             refuse(f"the step {name!r} has no {what} here: {value!r}. It is looked up and pinned, never guessed")
+    filtered, async_auto_delete = of_the_asynchronous_step(step, columns)
     body = STEP_TEMPLATE.format(
         name=quoteattr(f"Ayonto Mention: {name}"),
         step_id=STEP_IDS[name],
@@ -213,7 +248,9 @@ def step_xml(step: dict, type_name: str, full_name: str) -> tuple[Path, str]:
         qualified_name=escape(f"{type_name}, {full_name}"),
         type_id=TYPE_ID,
         table=named(step["table"], SAFE_TABLE, f"the table of the step {name!r}"),
-        invocation_source=INVOCATION_SOURCES[step["stage"]],
+        async_auto_delete=async_auto_delete,
+        filter=filtered,
+        invocation_source=INVOCATION_SOURCES[step["stage"], step["mode"]],
         mode=MODES[step["mode"]],
         stage=step["stage"],
     )
@@ -241,6 +278,16 @@ def leftovers(folder: Path, written: list[Path]) -> list[str]:
     )
 
 
+def with_additions(contract: dict) -> dict:
+    """The contract with what the later milestones add to its lists."""
+    specification = importlib.util.spec_from_file_location("text_contract", CONTRACT_READER)
+    if specification is None or specification.loader is None:
+        raise SystemExit(f"the reader of the contract, {CONTRACT_READER.name}, cannot be loaded")
+    reader = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(reader)
+    return reader.as_of(contract)
+
+
 def main() -> int:
     try:
         return generate()
@@ -257,13 +304,15 @@ def generate() -> int:
         raise SystemExit(f"the data contract {CONTRACT.name} cannot be read: {error}") from None
     if not isinstance(contract, dict):
         raise SystemExit(f"the data contract {CONTRACT.name} is not a JSON object")
+    contract = with_additions(contract)
 
     # Everything is worked out before anything is written.
     steps = packaged_steps(contract)
     target, body, full_name = assembly_xml(contract["plugin"])
     files = {target: body}
+    columns = {column["schemaName"].lower() for column in contract["columns"]}
     for step in steps:
-        path, body = step_xml(step, contract["plugin"]["type"], full_name)
+        path, body = step_xml(step, contract["plugin"]["type"], full_name, columns)
         if path in files:
             refuse(f"the contract names the step {step['name']!r} twice")
         files[path] = body

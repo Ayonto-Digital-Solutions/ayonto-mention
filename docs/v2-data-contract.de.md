@@ -2570,13 +2570,19 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 | `onlyIf` | `nameStandsInText` | Nur, wenn der `@Name` dann noch im Text steht. |
 | `newRecord` | `afterFirstSave` | In einem neuen Datensatz erst nach dem ersten Speichern. |
 | `directory` | `everyoneWhoseNameStandsInText` | Ins Verzeichnis eines Entwurfs kommt jede Person, deren `@Name` im Text steht, gleich wer sie wann erwähnt hat, und sonst niemand. |
-| `nameWrittenAs` | `plainTextForm` | `name` ist der Name, wie er im Klartext steht. Ins Markdown schreibt ihn das Control maskiert. |
+| `nameWrittenAs` | `plainTextForm` | `name` ist der Name, wie er im Klartext steht. Ins Markdown schreibt ihn das Control maskiert. Für jemanden in einer Überschrift erster Ebene steht er im Verzeichnis nicht in Großbuchstaben, sondern wie überall sonst. |
 | `sameNameOtherPerson` | `refused` | Steht schon eine andere Person mit demselben Namen im Text, nimmt die Auswahl die zweite nicht an. |
 | `opensAfter` | `textStart`, `whiteSpace`, `openingBracket` | Hier öffnet `@` die Auswahl: am Textanfang, nach Leerzeichen, Tabulator oder Zeilenumbruch und nach einer öffnenden Klammer. |
-| `notIn` | `code`, `codeBlock`, `linkTarget` | Hier nicht: in Code, in Codeblöcken und in Linkzielen. |
+| `openingBrackets` | `(`, `[`, `{`, `>`, `›` | Was als öffnende Klammer zählt. `>` gehört dazu, weil ein Zitat damit beginnt; der Klartext schreibt es als `›` (§11). |
+| `notIn` | `code`, `codeBlock`, `linkTarget` | Hier nicht: in Code, in Codeblöcken und in Linkzielen. Ohne Formatierung gibt es das alles nicht. |
+| `nameEndsBefore` | `textEnd`, `whiteSpace`, `punctuation` | Davor kann ein Name enden. Vor allem anderen geht das Wort weiter: `@Dana-Winter` und `@Dana's` nennen Dana nicht. |
+| `punctuation` | `,`, `.`, `;`, `:`, `!`, `?`, `(`, `)`, `[`, `]`, `{`, `}`, `"` | Was als Satzzeichen zählt. |
+| `nameReadAs` | `written`, `headingCapitals` | Ein Name zählt, wie er im Verzeichnis steht, und in den Großbuchstaben, in denen der Klartext eine Überschrift erster Ebene schreibt. |
+| `samePlace` | `longest`, `written`, `firstInDirectory` | Treffen an derselben Stelle mehrere Namen zu, zählt der längste Treffer, bei gleicher Länge die genaue Schreibweise, danach der Eintrag, der im Verzeichnis zuerst steht. |
 
 - **Nach einem Wortzeichen öffnet `@` nichts:** `email@Dana` und `x@Dana` sind keine Erwähnungen.
-- **Leseregel.** `@Name` steht im Text, wenn davor der Textanfang oder ein Zeichen steht, nach dem `@` die Auswahl öffnet, und dahinter das Textende, Leerraum oder ein Satzzeichen. Gelesen wird der Klartext. Trifft an derselben Stelle ein kürzerer und ein längerer Name des Verzeichnisses zu, zählt der längere. Die Beispiele stehen in `testvectors/mention-text.json`.
+- **Leseregel.** `@Name` steht im Text, wenn davor der Textanfang oder ein Zeichen steht, nach dem `@` die Auswahl öffnet, und dahinter das Textende, Leerraum oder ein Satzzeichen. Gelesen wird der Klartext, von links nach rechts; hinter einem gefundenen Namen geht es weiter. Was im Klartext nicht zu sehen ist, zählt nicht: Ein Name, der in Code steht, ist gelesen wie jeder andere. Die Beispiele stehen in `testvectors/mention-text.json`.
+- **Überschrift erster Ebene.** Der Klartext schreibt sie in Großbuchstaben, aus `# Frage an @Dana Winter` wird `FRAGE AN @DANA WINTER`. Verglichen wird deshalb auch mit dem Namen, bei dem jedes Zeichen durch seinen Großbuchstaben ersetzt ist (`ß` wird `SS`), wie es der Klartext-Kern tut. Sonst wäre die Person beim Umwandeln in eine Überschrift still aus dem Verzeichnis gefallen und ihre Episode geschlossen.
 - Wird jemand gelöscht und in derselben Sitzung neu ausgewählt, meldet das Control ihn wieder an. Ist die Episode noch offen, antwortet das Plug-in `duplicate`.
 - Je Person und Feld sendet das Control in einer Sitzung nach `done` kein zweites `mention.register`, außer sie wurde neu ausgewählt.
 - **Erwähnungen aus** (`mentions.enabled` = nein oder die Klasse `mentionsOff`, §6.1): keine Auswahl, keine Anmeldung. Das Verzeichnis führt es weiter wie oben.
@@ -2751,6 +2757,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F75 | Ergänzung | **Teams erhält jede Erwähnung als Zeile in `ayonto_teamsmessage`, wenn es die Tabelle gibt (§10.4). Die Teams-Solution kommt nach 2.1.** | Die Kernlösung bleibt ohne Abhängigkeit, und der Übergabepunkt steht fest, bevor jemand die andere Seite baut. |
 | F76 | Ergänzung | **`contract.json` führt die Listen von M1 unverändert, was dazukommt steht unter `additions` (§15).** | Control und Plug-in von 2.0 sind gegen diese Listen gebaut, und ihre gemeinsamen Szenarien laufen weiter gegen sie. |
 | F77 | Festlegung | **Der Auswahlwert 141440012 in `ayonto_requestkind` bleibt für immer unbesetzt (§4.2); `shares.revoke` hat 141440013.** | Die gemeinsamen Szenarien von 2.0 senden 141440012 als Anfrageart, die es nicht gibt. Bekäme der Wert eine Bedeutung, sagten sie etwas anderes, ohne dass sich an ihnen etwas ändert. |
+| F78 | Ergänzung | **Ein Name zählt auch in den Großbuchstaben einer Überschrift erster Ebene, und vor `@` steht `›` für `>` (§10.5).** | Gelesen wird der Klartext, und der schreibt beides anders als das Markdown. Ohne die Regel stünde jemand sichtbar im Text und wäre weder angemeldet noch im Verzeichnis. |
 
 ## 14. Offene Punkte
 

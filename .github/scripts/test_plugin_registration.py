@@ -27,6 +27,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from test_dotnet_assembly import public_key
+from text_contract import as_of
 
 ROOT = Path(__file__).resolve().parents[2]
 #: How long a process started by a test may take, in seconds. Far more than it
@@ -36,6 +37,7 @@ PATIENCE = 120
 
 GENERATOR = Path("tools/powerplatform/generate-plugin-registration.py")
 CONTRACT = Path("powerplatform/contract/ayonto_text.contract.json")
+CONTRACT_READER = Path(".github/scripts/text_contract.py")
 SOLUTION = Path("powerplatform/src/Other/Solution.xml")
 ASSEMBLIES = Path("powerplatform/src/PluginAssemblies")
 STEPS = Path("powerplatform/src/SdkMessageProcessingSteps")
@@ -53,14 +55,17 @@ STEP_IDS = {
     "deleteProtection": "2e9d5e22-54a8-4b48-bf4f-5971c4252768",
     "restoreBlock": "ac0a449b-7734-4d21-aec2-500ecb3a03d3",
     "result": "c8da6d70-de22-4a52-84cc-84c95f0c97f3",
+    "delivery": "86e6ae88-218d-4936-948e-ff9ac80bd1d0",
 }
-#: Stage and invocation source of every step in the package.
+#: Stage, invocation source, mode, the columns that start it and whether its
+#: system job goes when it went well, of every step in the package.
 PACKAGED = {
-    "guard": ("10", "0"),
-    "processing": ("20", "1"),
-    "writeProtection": ("10", "0"),
-    "deleteProtection": ("10", "0"),
-    "result": ("40", "0"),
+    "guard": ("10", "0", "0", "", "0"),
+    "processing": ("20", "1", "0", "", "0"),
+    "writeProtection": ("10", "0", "0", "", "0"),
+    "deleteProtection": ("10", "0", "0", "", "0"),
+    "result": ("40", "0", "0", "", "0"),
+    "delivery": ("40", "1", "1", "ayonto_deliveryrequestedon", "1"),
 }
 
 PLUGIN_COMPONENT = re.compile(r'[ \t]*<RootComponent type="9[12]"[^>]*/>\n')
@@ -92,7 +97,7 @@ class Workspace:
         directory = tempfile.TemporaryDirectory()
         test.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
-        for path in (GENERATOR, CONTRACT, SOLUTION):
+        for path in (GENERATOR, CONTRACT, CONTRACT_READER, SOLUTION):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / path, self.root / path)
         # The manifest as it was before there was a plug-in, so that a run has to
@@ -134,8 +139,13 @@ class Workspace:
         }
 
 
+def every_step(contract: dict) -> list[dict]:
+    """The steps as the contract holds them, to be changed there: in its list, and the ones added to it later."""
+    return contract["steps"] + [addition["entry"] for addition in contract["additions"] if addition["path"] == "steps"]
+
+
 def step_named(contract: dict, name: str) -> dict:
-    return next(step for step in contract["steps"] if step["name"] == name)
+    return next(step for step in every_step(contract) if step["name"] == name)
 
 
 class Registration(unittest.TestCase):
@@ -254,7 +264,7 @@ class WhatTheRegistrationPromises(Registration):
     def test_the_steps_of_the_package(self) -> None:
         steps = self.steps()
         self.assertEqual({STEP_IDS[name] for name in PACKAGED}, set(steps))
-        for name, (stage, invocation_source) in PACKAGED.items():
+        for name, (stage, invocation_source, mode, filtered, async_auto_delete) in PACKAGED.items():
             with self.subTest(name):
                 step = steps[STEP_IDS[name]]
                 self.assertEqual(f"{{{STEP_IDS[name]}}}", step.get("SdkMessageProcessingStepId"))
@@ -262,11 +272,13 @@ class WhatTheRegistrationPromises(Registration):
                     {
                         "Stage": stage,
                         "InvocationSource": invocation_source,
-                        "Mode": "0",
+                        "Mode": mode,
                         "PrimaryEntity": "ayonto_text",
                         "PluginTypeId": TYPE_ID,
                         "PluginTypeName": f"Ayonto.Mention.Ingest.TextRequestPlugin, {FULL_NAME}",
-                        "FilteringAttributes": "",
+                        "FilteringAttributes": filtered,
+                        "AsyncAutoDelete": async_auto_delete,
+                        "SdkMessageProcessingStepImages": "",
                     },
                     {
                         tag: step.findtext(tag)
@@ -278,6 +290,8 @@ class WhatTheRegistrationPromises(Registration):
                             "PluginTypeId",
                             "PluginTypeName",
                             "FilteringAttributes",
+                            "AsyncAutoDelete",
+                            "SdkMessageProcessingStepImages",
                         )
                     },
                 )
@@ -305,7 +319,7 @@ class WhatTheRegistrationPromises(Registration):
         self.assertEqual(len(every), len(set(every)))
         for identifier in every:
             self.assertRegex(identifier, r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
-        self.assertEqual({step["name"] for step in self.workspace.contract()["steps"]}, set(STEP_IDS))
+        self.assertEqual([step["name"] for step in as_of(self.workspace.contract())["steps"]], list(STEP_IDS))
 
     def test_the_generator_and_both_checkers_know_the_same_messages(self) -> None:
         generator = loaded(GENERATOR, "generate_plugin_registration")
@@ -314,6 +328,7 @@ class WhatTheRegistrationPromises(Registration):
         self.assertEqual(package.SDK_MESSAGE_IDS, generator.MESSAGE_IDS)
         self.assertEqual(package.SDK_MESSAGE_IDS, source.SDK_MESSAGE_IDS)
         self.assertEqual(generator.INVOCATION_SOURCES, source.INVOCATION_SOURCES)
+        self.assertEqual(generator.INVOCATION_SOURCES, package.INVOCATION_SOURCES)
         self.assertEqual(generator.MODES, source.STEP_MODES)
 
 
@@ -359,14 +374,15 @@ class TheRegistrationFollowsTheContract(Registration):
     def test_what_nobody_has_looked_up_is_refused(self) -> None:
         for changed, expected in (
             ({"message": "Merge"}, "identifier of its message"),
-            ({"stage": 50}, "invocation source for its stage"),
+            ({"stage": 50}, "invocation source for its stage and mode"),
+            ({"stage": 10, "mode": "asynchronous"}, "invocation source for its stage and mode"),
             ({"mode": "later"}, "mode"),
             ({"name": "guardAgain"}, "identifier"),
         ):
             with self.subTest(changed):
                 self.workspace = Workspace(self)
                 self.workspace.change(lambda contract: step_named(contract, "guard").update(changed))
-                self.refused(f"has no {expected} here", repr(next(iter(changed.values()))))
+                self.refused(f"has no {expected} here", *map(repr, changed.values()))
 
     def test_a_name_that_would_leave_its_folder_or_its_quotes_is_refused(self) -> None:
         for part, changed in (
@@ -392,13 +408,59 @@ class TheRegistrationFollowsTheContract(Registration):
                 self.workspace.change(lambda contract: step_named(contract, "guard").update(packaged=value))
                 self.refused("expected true or false")
 
+    def test_a_guard_that_would_look_away_is_refused(self) -> None:
+        # Whatever the contract says: a filter or a job of its own belongs to the
+        # step that guards nothing.
+        for name in ("guard", "writeProtection", "result"):
+            for changed in ({"filter": ["ayonto_deliveryrequestedon"]}, {"asyncAutoDelete": True}):
+                with self.subTest(name=name, changed=changed):
+                    self.workspace = Workspace(self)
+                    self.workspace.change(lambda contract: step_named(contract, name).update(changed))
+                    self.refused(f"the step {name!r} is synchronous and has a filter or asyncAutoDelete")
+
+    def test_what_starts_the_asynchronous_step_is_the_contract_s(self) -> None:
+        self.workspace.change(
+            lambda contract: step_named(contract, "delivery").update(filter=["ayonto_savedon", "ayonto_name"], asyncAutoDelete=False)
+        )
+        self.generate()
+        step = self.steps()[STEP_IDS["delivery"]]
+        self.assertEqual(
+            ("ayonto_savedon,ayonto_name", "0"), (step.findtext("FilteringAttributes"), step.findtext("AsyncAutoDelete"))
+        )
+
+    def test_a_filter_that_names_no_column_is_refused(self) -> None:
+        for filtered, expected in (
+            (["ayonto_deliveryrequestedat"], "['ayonto_deliveryrequestedat'] is none"),
+            (["ayonto_DeliveryRequestedOn"], "['ayonto_DeliveryRequestedOn'] is none"),
+            (["ayonto_savedon", "ayonto_savedon"], "each of its columns once"),
+            ("ayonto_deliveryrequestedon", "expected a list and true or false"),
+            (None, "expected a list and true or false"),
+        ):
+            with self.subTest(filtered):
+                self.workspace = Workspace(self)
+                self.workspace.change(lambda contract: step_named(contract, "delivery").update(filter=filtered))
+                self.refused("the step 'delivery'", expected)
+        self.workspace = Workspace(self)
+        self.workspace.change(lambda contract: step_named(contract, "delivery").update(asyncAutoDelete="yes"))
+        self.refused("the step 'delivery'", "asyncAutoDelete 'yes'")
+
+    def test_a_contract_without_what_was_added_to_it_has_the_steps_of_2_0(self) -> None:
+        self.workspace.change(lambda contract: contract.pop("additions"))
+        self.assertIn("5 step(s): guard, processing, writeProtection, deleteProtection, result;", self.generate())
+
+    def test_an_addition_that_fits_nowhere_is_said_in_one_line(self) -> None:
+        self.workspace.change(lambda contract: contract["additions"][0].update(path="stages"))
+        self.refused("has no entry 'stages'")
+        (self.workspace.root / CONTRACT_READER).unlink()
+        self.refused("a file it reads or writes cannot be used")
+
     def test_a_step_that_is_there_twice_is_refused(self) -> None:
         self.workspace.change(lambda contract: contract["steps"].append(step_named(contract, "guard")))
         self.refused("names the step 'guard' twice")
 
     def test_a_contract_that_packages_nothing_is_refused(self) -> None:
         def nothing(contract: dict) -> None:
-            for step in contract["steps"]:
+            for step in every_step(contract):
                 step["packaged"] = False
 
         self.workspace.change(nothing)

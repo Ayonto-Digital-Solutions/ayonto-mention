@@ -546,7 +546,12 @@ describe("the constants of the second milestone against contract.json", () => {
             nameWrittenAs: "plainTextForm",
             sameNameOtherPerson: "refused",
             opensAfter: ["textStart", "whiteSpace", "openingBracket"],
+            openingBrackets: ["(", "[", "{", ">", "\u203a"],
             notIn: ["code", "codeBlock", "linkTarget"],
+            nameEndsBefore: ["textEnd", "whiteSpace", "punctuation"],
+            punctuation: [",", ".", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", '"'],
+            nameReadAs: ["written", "headingCapitals"],
+            samePlace: ["longest", "written", "firstInDirectory"],
         });
         expect(whole.client.withoutFormatting).toEqual({
             availableFrom: "M2",

@@ -51,7 +51,9 @@ export interface MentionPlace extends TextSpan {
 /**
  * The one rule that says who is mentioned in a plain text: every place where
  * the "@name" of somebody known stands, in the order of the text. Where a
- * shorter and a longer name fit the same place, the longer one counts.
+ * shorter and a longer name fit the same place, the longer one counts. A name
+ * also counts in capitals, because that is how a plain text writes a level 1
+ * heading; the person it comes with still has the name as it is known.
  * `testvectors/mention-text.json` holds the cases.
  *
  * Delivered by the picker, in `domain/mentionDirectory.ts`. Read by the picker
