@@ -144,6 +144,14 @@ describe("the editor's own source", () => {
         expect([...pasting.matchAll(/\breadPaste\(([^)]*)\)/g)].map((match) => match[1])).toEqual(["html"]);
     });
 
+    it("leaves it to the same module where only the text of it is wanted", () => {
+        const using = sources.filter((file) => /\bpasteToText\(/.test(fs.readFileSync(file, "utf8")));
+        const calls = using.flatMap((file) => [...fs.readFileSync(file, "utf8").matchAll(/\bpasteToText\(([^)]*)\)/g)]);
+
+        expect(using.map((file) => path.basename(file))).toEqual(["paste.ts"]);
+        expect(calls.map((match) => match[1])).toEqual(["html"]);
+    });
+
     it("is all there to be looked at", () => {
         const names = sources.map((file) => path.basename(file));
 

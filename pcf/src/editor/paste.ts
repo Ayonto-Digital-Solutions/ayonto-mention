@@ -38,7 +38,7 @@ import type { ChangeSet, EditorState, TransactionSpec } from "@codemirror/state"
 import { EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 
-import { readPaste } from "../domain/pasteToMarkdown";
+import { pasteToText, readPaste } from "../domain/pasteToMarkdown";
 import type { PasteFailure, PasteReading } from "../domain/pasteToMarkdown";
 import { MAX_TEXT_LENGTH } from "../domain/plainText";
 import { MARKDOWN_TYPE, isLineCopy, takeDragged } from "./clipboard";
@@ -518,8 +518,11 @@ function drop(event: DragEvent, view: EditorView): boolean {
  *
  * A paste without any plain text is taken in every case. The editor would put
  * nothing in place of what is selected, and the text would be gone.
+ *
+ * With `literal`, for a field that is plain text on purpose, the text HTML shows
+ * is not had by way of Markdown.
  */
-function paste(event: ClipboardEvent, view: EditorView): boolean {
+function paste(event: ClipboardEvent, view: EditorView, literal = false): boolean {
     const clipboard = event.clipboardData;
     if (clipboard === null) {
         return false;
@@ -547,6 +550,10 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
         return false;
     }
     event.preventDefault();
+    if (literal) {
+        insert(view, pasteToText(html), null);
+        return true;
+    }
     const unformatted = asText || inCode();
     if (unformatted && copied !== "") {
         insert(view, copied, null);
@@ -575,3 +582,6 @@ function paste(event: ClipboardEvent, view: EditorView): boolean {
 }
 
 export const pasteHandling = EditorView.domEventHandlers({ paste, drop });
+
+/** Pasting into a field that is plain text on purpose. */
+export const textPasteHandling = EditorView.domEventHandlers({ paste: (event, view) => paste(event, view, true), drop });
