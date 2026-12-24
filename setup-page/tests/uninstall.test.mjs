@@ -556,7 +556,7 @@ test.describe("closing deliveries and e-mails", () => {
     await carryOut(page, "mails");
     await expect(notice(page)).toHaveClass(/is-warning/);
     await expect(notice(page)).toContainText("Der Lauf ist durch.");
-    const time = new Intl.DateTimeFormat("de", { hour: "2-digit", minute: "2-digit" }).format(new Date(Date.parse(TODAY) + limit("cleanupIntervalMinutes") * 60000));
+    const time = new Intl.DateTimeFormat("de", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }).format(new Date(Date.parse(TODAY) + limit("cleanupIntervalMinutes") * 60000));
     await expect(step(page, "mails")).toContainText(`Ein neuer Lauf beginnt frühestens um ${time}.`);
     await pass(page, dataverse, 600);
     await carryOut(page, "mails");
@@ -572,7 +572,8 @@ test.describe("closing deliveries and e-mails", () => {
   });
 
   test("the next run is tomorrow: the page names the day", async ({ open, dataverse }) => {
-    dataverse.now = new Date(new Date(2026, 11, 24, 23, 30)).toISOString();
+    // In the time zone of the browser, wherever the test runs.
+    dataverse.now = new Date("2026-12-24T23:30:00+01:00").toISOString();
     dataverse.cleanup.lastRunOn = dataverse.now;
     dataverse.mention(1, { email: "sending" });
     dataverse.store("account", "description", { enabled: true });
