@@ -116,11 +116,6 @@ export class PickedPeople {
         return this.left;
     }
 
-    /** True while a registration is under way. */
-    get isSending(): boolean {
-        return this.picks.some((pick) => pick.isSending);
-    }
-
     /**
      * The user picked somebody. Whoever is picked again before their turn came
      * is one pick, and its time of grace begins anew. A registration that is
