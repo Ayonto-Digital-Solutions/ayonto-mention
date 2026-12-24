@@ -19,7 +19,7 @@ import { contentAfter, plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../../src/editor/content";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
 import { LOOP_TIMEOUT_MS, seededRandom } from "../support/randomText";
-import { carrier, mount, paste, press, take, unmountAll, withoutKeyborgNoise } from "./support";
+import { blur, carrier, focus, mount, paste, press, take, unmountAll, withoutKeyborgNoise } from "./support";
 
 withoutKeyborgNoise();
 
@@ -112,6 +112,24 @@ describe("a field without formatting", () => {
         type(SIGNS);
 
         expect(changes).toEqual([{ markdown: null, plainText: SIGNS, projection: null, reason: "unformatted" }]);
+    });
+
+    it("reports nothing when it is only opened, whatever its canonical form would be", async () => {
+        const column = "a < b & <c> &lt; \u0001 d";
+        expect(canonicalPlainText(column)).not.toBe(column);
+
+        render({ content: plainContent(column, "unformatted") });
+        await act(() => focus(editor()));
+        act(() => {
+            editor().dispatch({ selection: { anchor: 3 } });
+        });
+        await act(() => blur(editor()));
+        render({ content: plainContent(column, "unformatted"), revision: 2 });
+        render({ readOnly: true });
+        render({ readOnly: false });
+
+        expect(changes).toEqual([]);
+        expect(text()).toBe(canonicalPlainText(column));
     });
 
     it("gives back what it takes in, however often it is built", () => {

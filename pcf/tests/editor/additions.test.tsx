@@ -6,7 +6,7 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
-import { undoDepth } from "@codemirror/commands";
+import { invertedEffects, undo, undoDepth } from "@codemirror/commands";
 import { EditorState, Prec, StateField } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -171,6 +171,8 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
                 editor().dispatch({ selection: { anchor: 1 } });
             });
             const before = editor().state;
+            const onStatus = jest.fn();
+            render({ onStatus });
             changes = [];
 
             outside = "zwei";
@@ -181,6 +183,22 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
             expect(editor().state.selection.main.head).toBe(1);
             expect(undoDepth(editor().state)).toBe(undoDepth(before));
             expect(changes).toEqual([]);
+            expect(onStatus).not.toHaveBeenCalled();
+        });
+
+        it("makes no step to undo of it, even when it can undo what it learned", () => {
+            const learned = invertedEffects.of((transaction) => transaction.effects.filter((effect) => effect.is(contentTakenUp)));
+            render({ ...kind, content: content("a"), additions: [asking, learned] });
+            type("b");
+            const steps = undoDepth(editor().state);
+
+            render({ content: content("ab"), revision: 2 });
+            expect(undoDepth(editor().state)).toBe(steps);
+
+            act(() => {
+                undo(editor());
+            });
+            expect(text()).toBe("a");
         });
 
         it("hears of it once, and not of what is no new revision", () => {

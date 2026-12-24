@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Transaction } from "@codemirror/state";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
@@ -287,7 +288,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
                 // the content is in place when the additions hear of it.
                 const effects = shown.current === null ? [] : reconfigure(shown.current.setup, current.setup);
                 shown.current = { setup: current.setup, revision: current.props.revision };
-                editor.dispatch({ effects: [contentTakenUp.of(null), ...effects] });
+                editor.dispatch({
+                    effects: [contentTakenUp.of(null), ...effects],
+                    // Nobody did anything that could be undone.
+                    annotations: Transaction.addToHistory.of(false),
+                });
                 return false;
             }
             const sameText = isSameText(before, next);
