@@ -65,11 +65,11 @@
          the two; a value that cannot be read as a number at all, or none, is 3. -->
     <property name="minRows" display-name-key="MinRows_Display_Key" description-key="MinRows_Desc_Key" of-type="Whole.None" usage="input" required="false" default-value="3" />
 
-    <!-- The notification settings of 1.x, per channel. No longer used: who is
-         told of a mention, how, and in which words is in the settings of the
-         column, which an administrator writes and the plug-in checks. Nothing
-         that runs reads these twelve, and "no" on a form would keep no message
-         back. The ingest of 1.x in server/ knows them, and is registered
+    <!-- The notification settings of 1.x, per channel. No longer used:
+         whether a person who is mentioned is told, how, and in which words is in
+         the settings of the column, which an administrator writes and the plug-in
+         checks. Nothing that runs reads these twelve, and "no" on a form would
+         keep no message back. The ingest of 1.x in server/ knows them, and is registered
          nowhere. See docs/server-architecture.md.
 
          They stay for the same reason as mentionMetadata, with the type, the
@@ -82,7 +82,7 @@
          The reference of the property element does not list the hidden
          attribute; the schema of pcf-scripts allows it on every property. Should
          a designer show them all the same, their descriptions say that they do
-         nothing, and which setting of the column counts. -->
+         nothing, and where the setting that counts is. -->
     <property name="emailEnabled" display-name-key="EmailEnabled_Display_Key" description-key="EmailEnabled_Desc_Key" of-type="TwoOptions" usage="input" required="false" default-value="false" hidden="true" />
     <property name="emailSubject" display-name-key="EmailSubject_Display_Key" description-key="EmailSubject_Desc_Key" of-type="SingleLine.Text" usage="input" required="false" hidden="true" />
     <property name="emailBody" display-name-key="EmailBody_Display_Key" description-key="EmailBody_Desc_Key" of-type="SingleLine.TextArea" usage="input" required="false" hidden="true" />

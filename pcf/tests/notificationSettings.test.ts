@@ -7,9 +7,10 @@ import { readResources } from "./support/resources";
  * The twelve notification properties of 1.x: three channels, each with a switch
  * and the texts it needs.
  *
- * Nothing reads them any more. Who is told of a mention, how, and in which words
- * is in the settings of the column, which an administrator writes and the
- * plug-in checks (contract §9.2). A property of a form decides nothing.
+ * Nothing reads them any more. Whether a person who is mentioned is told, how,
+ * and in which words is in the settings of the column, which an administrator
+ * writes and the plug-in checks (contract §9.2). A property of a form decides
+ * nothing.
  *
  * They are still declared, because a property cannot be taken out of a
  * component that has been imported. So what could go wrong is that one is gone,
@@ -22,10 +23,22 @@ import { readResources } from "./support/resources";
 const CONTROL = path.join(__dirname, "..", "MentionControl");
 const manifest = fs.readFileSync(path.join(CONTROL, "ControlManifest.Input.xml"), "utf8");
 
-/** The settings a column can have, as the contract names them. */
-const { settings: COLUMN_SETTINGS } = JSON.parse(
-    fs.readFileSync(path.join(__dirname, "..", "..", "powerplatform", "contract", "ayonto_text.contract.json"), "utf8"),
-) as { readonly settings: readonly { readonly path: string }[] };
+interface SettingsOfContract {
+    readonly settings: readonly { readonly path: string }[];
+    readonly additions: readonly { readonly path: string; readonly entry: unknown }[];
+}
+
+/**
+ * The settings a column can have, as the contract names them: those of M1, and
+ * what later milestones add, which the file keeps apart.
+ */
+const COLUMN_SETTINGS: readonly string[] = (() => {
+    const file = path.join(__dirname, "..", "..", "powerplatform", "contract", "ayonto_text.contract.json");
+    const contract = JSON.parse(fs.readFileSync(file, "utf8")) as SettingsOfContract;
+    const added = contract.additions.filter((addition) => addition.path === "settings").map((addition) => addition.entry as { readonly path: string });
+
+    return [...contract.settings, ...added].map((setting) => setting.path);
+})();
 
 /** The version this component ships under, everywhere it is declared. */
 const CONTROL_VERSION = "2.1.0";
@@ -44,7 +57,7 @@ interface ExpectedProperty {
     readonly ofType: string;
     /** The declared `default-value`, or `null` where the property declares none. */
     readonly defaultValue: string | null;
-    /** The setting of the column that counts instead, or `null` where there is none. */
+    /** The setting of the column that took its place, or `null` where there is none. */
     readonly setting: string | null;
 }
 
@@ -184,6 +197,11 @@ describe("the notification properties of 1.x", () => {
     it("leave a maker with just what the control uses", () => {
         const offered = properties.filter((attributes) => attributes.hidden !== "true").map((attributes) => attributes.name);
         expect(offered).toEqual(["field", "recordId", "recordTable", "minRows"]);
+
+        // And nothing else is out of sight: a property that is hidden and works
+        // would be one nobody could find.
+        const hidden = properties.filter((attributes) => attributes.hidden === "true").map((attributes) => attributes.name);
+        expect(hidden).toEqual(["mentionMetadata", ...NOTIFICATION_PROPERTIES.map((property) => property.name)]);
     });
 });
 
@@ -243,25 +261,47 @@ describe("what a maker reads where they are shown all the same", () => {
         }
     });
 
-    it("says that they do nothing, and which setting counts", () => {
-        for (const { name, setting } of NOTIFICATION_PROPERTIES) {
-            const key = declarationOf(name)["description-key"] ?? "";
-            const [inEnglish, inGerman] =
-                setting === null
-                    ? ["There is no setting in its place: the link of an in-app notification has a fixed text.", "Eine Einstellung dafür gibt es nicht: Der Link einer In-App-Benachrichtigung hat einen festen Text."]
-                    : [`What counts is the setting ${setting} of the column.`, `Es gilt die Einstellung ${setting} der Spalte.`];
-            expect(english.get(key)).toBe(`No longer used, without effect. ${inEnglish}`);
-            expect(german.get(key)).toBe(`Nicht mehr verwendet, ohne Wirkung. ${inGerman}`);
-        }
+    /** What a description says, in both languages. */
+    const described = (name: string): readonly [english: string | undefined, german: string | undefined] => {
+        const key = declarationOf(name)["description-key"] ?? "";
+        return [english.get(key), german.get(key)];
+    };
+
+    it.each(NOTIFICATION_PROPERTIES.filter(({ name, setting }) => setting !== null && !name.startsWith("teams")))(
+        "says that $name does nothing, and where the setting that counts is",
+        ({ name, setting }) => {
+            expect(described(name)).toEqual([
+                `No longer used, without effect. What counts is ${setting ?? ""} in the settings of the column, on the setup page under Columns.`,
+                `Nicht mehr verwendet, ohne Wirkung. Es gilt ${setting ?? ""} in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.`,
+            ]);
+        },
+    );
+
+    it.each(NOTIFICATION_PROPERTIES.filter(({ name }) => name.startsWith("teams")))("promises no Teams message for $name", ({ name }) => {
+        // The column has settings for Teams, and they do nothing yet either: the
+        // delivery ends with TEAMS_NOT_INSTALLED. To send a maker there would be
+        // the next switch that switches nothing.
+        expect(described(name)).toEqual([
+            "No longer used, without effect. This version delivers no Teams messages.",
+            "Nicht mehr verwendet, ohne Wirkung. Teams-Nachrichten stellt diese Version nicht zu.",
+        ]);
+    });
+
+    it("says that the link of an in-app notification cannot be named", () => {
+        expect(described("inAppLinkText")).toEqual([
+            "No longer used, without effect. There is no setting in its place: the link of an in-app notification has a fixed text.",
+            "Nicht mehr verwendet, ohne Wirkung. Eine Einstellung dafür gibt es nicht: Der Link einer In-App-Benachrichtigung hat einen festen Text.",
+        ]);
     });
 
     it("names only settings a column has", () => {
-        const known = COLUMN_SETTINGS.map((setting) => setting.path);
         const named = NOTIFICATION_PROPERTIES.flatMap(({ setting }) => (setting === null ? [] : [setting]));
         expect(named).toHaveLength(11);
-        expect(named.filter((setting) => !known.includes(setting))).toEqual([]);
+        expect(named.filter((setting) => !COLUMN_SETTINGS.includes(setting))).toEqual([]);
         // Were there one for the link of an in-app notification, it would have to be named.
-        expect(known).not.toContain("mentions.inApp.linkText");
+        expect(COLUMN_SETTINGS).not.toContain("mentions.inApp.linkText");
+        // One that a later milestone added, so that this list is the whole one.
+        expect(COLUMN_SETTINGS).toContain("mentions.email.senderQueueId");
     });
 });
 
