@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Text, makeStyles, tokens } from "@fluentui/react-components";
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { DEFAULT_FIELD_ROWS } from "../domain/fieldRows";
@@ -63,7 +63,26 @@ export interface MarkdownEditorProps {
      * it take `content` again.
      */
     readonly revision: number;
+    /** How a field with formatting is shown. A field without has one way, and this is not looked at. */
     readonly mode: EditorMode;
+    /**
+     * False for a field that is plain text on purpose: every character stays the
+     * one it is, there is nothing to switch, and nothing is said about formatting
+     * that is missing. Hand it the text of the column (`plainContent`); Markdown
+     * would show as it is written. True when left out.
+     *
+     * It is settled before there is an editor. A value that changes later is not
+     * taken up; whoever needs that gives the component another `key`.
+     */
+    readonly formatting?: boolean | undefined;
+    /**
+     * What is added to the editor by somebody else, in a field with formatting
+     * and in one without alike. Read when the editor is built and at no other
+     * time; content that is replaced later gets the same ones, in a new state.
+     * They are asked before the editor's own keys and handlers. The lock and the
+     * limit of the column stand above them.
+     */
+    readonly additions?: readonly Extension[] | undefined;
     /** True for a field that must not change. */
     readonly readOnly: boolean;
     /** True for a field whose value the user may not read. Nothing of it reaches the page. */
@@ -164,14 +183,19 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     }
     const hintId = `${idRef.current}-keys`;
 
+    const [formatting] = React.useState(props.formatting !== false);
+    const mode = formatting ? props.mode : "edit";
+
     const setup: EditorSetup = {
         content: props.content,
-        mode: props.mode,
+        formatting,
+        mode,
         readOnly: props.readOnly,
         columnLimit: props.columnLimit ?? null,
         label: props.label,
         placeholder: strings.placeholder,
-        describedBy: hintId,
+        // The keys the hint tells of open links and tick tasks.
+        describedBy: formatting ? hintId : null,
         strings: strings.preview,
         openLink: props.openLink ?? null,
     };
@@ -238,9 +262,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             }),
         ];
 
+        const { additions } = latest.current.props;
+        const build = (current: EditorSetup): EditorState => createEditorState({ ...current, additions }, listeners);
+
         const editor = new EditorView({
             parent,
-            state: createEditorState(latest.current.setup, listeners),
+            state: build(latest.current.setup),
             dispatchTransactions(transactions, target) {
                 applyUnlessLocked(transactions, target);
             },
@@ -250,7 +277,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         adopt.current = (leaveText) => {
             const current = latest.current;
             const before = editor.state;
-            const next = createEditorState(current.setup, listeners);
+            const next = build(current.setup);
             if (isSameContent(before, next)) {
                 shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
                 return false;
@@ -345,13 +372,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
 
     return (
         <div className={styles.root}>
-            <div className={styles.editor} data-ayonto-editor={props.mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
-            <span className={styles.srOnly} id={hintId}>
-                {strings.keyboardHint}
-            </span>
+            <div className={styles.editor} data-ayonto-editor={mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
+            {formatting ? (
+                <span className={styles.srOnly} id={hintId}>
+                    {strings.keyboardHint}
+                </span>
+            ) : null}
             <div className={styles.footer}>
                 <div aria-live="polite" className={styles.messages} role="status">
-                    {reason === null || !isTold(reason) ? null : (
+                    {!formatting || reason === null || !isTold(reason) ? null : (
                         <Text className={styles.message} size={200}>
                             {plainNotices[reason]}
                         </Text>

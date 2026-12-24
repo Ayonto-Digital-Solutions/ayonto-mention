@@ -1,0 +1,211 @@
+/**
+ * What somebody else adds to the editor: it is there in every kind of field,
+ * it is asked before the editor's own keys, and it is no way past the lock or
+ * the limit of the column.
+ */
+import * as React from "react";
+import * as ReactDOM from "react-dom";
+import { act } from "react-dom/test-utils";
+import { EditorState, Prec, StateField } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+
+import { MarkdownEditor } from "../../src/components/MarkdownEditor";
+import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
+import { plainContent } from "../../src/editor/content";
+import type { EditorChange, EditorContent } from "../../src/editor/content";
+import { fieldReading } from "../../src/editor/fieldState";
+import { press } from "./support";
+
+let container: HTMLDivElement;
+let changes: EditorChange[];
+let props: MarkdownEditorProps;
+
+const markdown = (text: string): EditorContent => ({ kind: "markdown", markdown: text });
+const plain = (text: string): EditorContent => plainContent(text, "unformatted");
+
+beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    changes = [];
+    props = {
+        content: markdown(""),
+        revision: 1,
+        mode: "edit",
+        readOnly: false,
+        masked: false,
+        label: "Comment",
+        onChange: (change) => {
+            changes.push(change);
+        },
+    };
+});
+
+afterEach(() => {
+    act(() => {
+        ReactDOM.unmountComponentAtNode(container);
+    });
+    container.remove();
+});
+
+function render(next: Partial<MarkdownEditorProps> = {}): void {
+    props = { ...props, ...next };
+    act(() => {
+        ReactDOM.render(<MarkdownEditor {...props} />, container);
+    });
+}
+
+function editor(): EditorView {
+    const dom = container.querySelector<HTMLElement>(".cm-editor");
+    const view = dom === null ? null : EditorView.findFromDOM(dom);
+    if (view === null) {
+        throw new Error("no editor is mounted");
+    }
+    return view;
+}
+
+function text(): string {
+    return editor().state.doc.toString();
+}
+
+function type(insert: string): void {
+    act(() => {
+        editor().dispatch({ changes: { from: editor().state.doc.length, insert }, userEvent: "input.type" });
+    });
+}
+
+/** An addition that can be recognised on the page. */
+function named(name: string): Extension {
+    return EditorView.editorAttributes.of({ "data-addition": name });
+}
+
+function additionShown(): string | null {
+    return editor().dom.getAttribute("data-addition");
+}
+
+/** An addition that puts something of its own behind every change, at the precedence it asks for. */
+function eager(insert: string, precedence: (extension: Extension) => Extension): Extension {
+    return precedence(
+        EditorState.transactionFilter.of((transaction) =>
+            transaction.docChanged
+                ? [transaction, { changes: { from: transaction.newDoc.length, insert }, sequential: true }]
+                : transaction,
+        ),
+    );
+}
+
+const FIELDS: readonly (readonly [string, Partial<MarkdownEditorProps>, (text: string) => EditorContent])[] = [
+    ["with formatting", { formatting: true }, markdown],
+    ["without formatting", { formatting: false }, plain],
+];
+
+describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
+    it("is part of the editor", () => {
+        render({ ...kind, content: content("a"), additions: [named("eins")] });
+
+        expect(additionShown()).toBe("eins");
+    });
+
+    it("is read when the editor is built, and not again", () => {
+        render({ ...kind, content: content("a"), additions: [named("eins")] });
+
+        render({ additions: [named("zwei")] });
+        expect(additionShown()).toBe("eins");
+
+        render({ additions: undefined, readOnly: true });
+        expect(additionShown()).toBe("eins");
+    });
+
+    it("stays when the content is replaced, and starts anew with it", () => {
+        const starts: string[] = [];
+        const counting = StateField.define<number>({
+            create: (state) => starts.push(state.doc.toString()),
+            update: (value) => value,
+        });
+        render({ ...kind, content: content("eins"), additions: [named("eins"), counting] });
+
+        render({ content: content("zwei"), revision: 2, additions: [named("zwei")] });
+
+        expect(text()).toBe("zwei");
+        expect(additionShown()).toBe("eins");
+        expect(starts).toEqual(["eins", "zwei"]);
+    });
+
+    it("is read again for an editor that is built anew", () => {
+        render({ ...kind, content: content("a"), additions: [named("eins")] });
+
+        render({ masked: true, additions: [named("zwei")] });
+        expect(container.querySelector("[data-addition]")).toBeNull();
+        render({ masked: false });
+
+        expect(additionShown()).toBe("zwei");
+    });
+
+    it("can read the text of the field", () => {
+        const seen: string[] = [];
+        const reading = EditorView.updateListener.of((update) => {
+            seen.push(update.state.field(fieldReading).plainText);
+        });
+        render({ ...kind, content: content("a"), additions: [reading] });
+
+        type("b");
+
+        expect(seen[seen.length - 1]).toBe("ab");
+    });
+
+    it("is asked for a key before the editor's own", () => {
+        const pressed: string[] = [];
+        const keys = keymap.of(
+            ["Enter", "Backspace", "ArrowDown", "Escape"].map((key) => ({
+                key,
+                run: () => {
+                    pressed.push(key);
+                    return true;
+                },
+            })),
+        );
+        render({ ...kind, content: content("eins\nzwei"), additions: [keys] });
+
+        act(() => {
+            ["Enter", "Backspace", "ArrowDown", "Escape"].forEach((key) => press(editor(), key));
+        });
+
+        expect(pressed).toEqual(["Enter", "Backspace", "ArrowDown", "Escape"]);
+        expect(text()).toBe("eins\nzwei");
+    });
+
+    it.each([
+        ["no precedence", (extension: Extension) => extension],
+        ["a high precedence", Prec.high],
+        ["the highest precedence", Prec.highest],
+    ])("is held to the limit of the column with %s", (_precedence, precedence) => {
+        render({ ...kind, content: content("abc"), columnLimit: 6, additions: [eager("++", precedence)] });
+
+        type("d");
+        expect(text()).toBe("abcd++");
+
+        // There is room for the letter, and none for what the addition makes of it.
+        render({ columnLimit: 8 });
+        type("e");
+        expect(text()).toBe("abcd++");
+        expect(changes.map((change) => change.plainText)).toEqual(["abcd++"]);
+    });
+
+    it.each([
+        ["no precedence", (extension: Extension) => extension],
+        ["the highest precedence", Prec.highest],
+    ])("does not open a locked field with %s", (_precedence, precedence) => {
+        const unlocking = precedence([EditorState.readOnly.of(false), EditorView.editable.of(true)]);
+        render({ ...kind, content: content("abc"), readOnly: true, additions: [unlocking, eager("++", precedence)] });
+
+        type("d");
+        act(() => {
+            editor().dispatch({ changes: { from: 0, insert: "x" }, filter: false });
+        });
+
+        expect(text()).toBe("abc");
+        expect(editor().state.readOnly).toBe(true);
+        expect(editor().contentDOM.getAttribute("contenteditable")).toBe("false");
+        expect(changes).toEqual([]);
+    });
+});
