@@ -461,6 +461,10 @@ CLIENT_MENTIONS = {
     "directory": "everyoneWhoseNameStandsInText",
     "nameWrittenAs": "plainTextForm",
     "sameNameOtherPerson": "refused",
+    # In a level 1 heading nobody could tell two such names apart.
+    "sameNameIf": "sameHeadingCapitals",
+    # The same text the names are read from: whoever is picked where the list opens is read there afterwards.
+    "opensJudgedBy": "plainText",
     "opensAfter": ["textStart", "whiteSpace", "openingBracket"],
     # The last one is how the plain text writes the ">" before it.
     "openingBrackets": ["(", "[", "{", ">", "\u203a"],

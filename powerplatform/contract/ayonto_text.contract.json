@@ -1182,6 +1182,8 @@
       "directory": "everyoneWhoseNameStandsInText",
       "nameWrittenAs": "plainTextForm",
       "sameNameOtherPerson": "refused",
+      "sameNameIf": "sameHeadingCapitals",
+      "opensJudgedBy": "plainText",
       "opensAfter": [
         "textStart",
         "whiteSpace",
