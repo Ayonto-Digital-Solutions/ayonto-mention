@@ -840,6 +840,21 @@ describe("a record that is new", () => {
             expect(stage.on.api.sentKinds).not.toContain("draft.bind");
         });
 
+        it.each(["with an error", "never"] as const)("has the formatting there again where the column answers %s", async (answers) => {
+            const form = await typed();
+            stage.hostTable.answers = answers;
+            savedOtherwise(form, RULED);
+            form.values.set("description", RULED);
+            form.draw();
+            await pass(60_000);
+            expect(form.held()).toBe(`${TYPED} (Vorgang 7)`);
+            await form.close();
+            await pass(5000);
+
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe(`${TYPED} (Vorgang 7)`);
+        });
+
         it("goes on with what the form shows where nothing of the text is left, and keeps what is typed after that", async () => {
             const form = await typed();
             savedOtherwise(form, "Von einer Regel gesetzt");

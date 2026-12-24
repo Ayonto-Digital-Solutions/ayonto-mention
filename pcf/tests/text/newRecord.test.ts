@@ -22,6 +22,11 @@ describe("a form that still shows what was typed", () => {
         expect(begun(["Bitte den", TYPED]).judge(columnText)).toBe("saved");
     });
 
+    it("is taken for saved where the column cannot be read", () => {
+        expect(begun().judge(null)).toBe("saved");
+        expect(begun([]).judge(null)).toBe("saved");
+    });
+
     it("saved it with a text the user typed when there was an id already", () => {
         const texts = begun();
         texts.typed(`${TYPED} bald`, true);
@@ -94,6 +99,21 @@ describe("a form that shows another text as soon as there is an id", () => {
 
         expect(texts.isElsewhere).toBe(false);
         expect(texts.judge("Etwas ganz anderes")).toBe("unproven");
+    });
+
+    it.each([
+        ["Etwas ganz anderes", "another"],
+        [`${TYPED} (Vorgang 7)`, "similar"],
+        ["", "unproven"],
+    ])("is judged by that text where the column cannot be read: %j", (text, became) => {
+        const texts = shown(text);
+        expect(texts.judge(null)).toBe(became);
+
+        // What the user makes of it is no sign, and once their own text is there again it is taken for a save.
+        texts.typed(`${text} bald`, true);
+        expect(texts.judge(null)).toBe(became === "unproven" ? "typedOn" : became);
+        texts.given(TYPED, true);
+        expect(texts.judge(null)).toBe("saved");
     });
 
     it("went on to another record where the texts have nothing to do with each other", () => {
