@@ -87,6 +87,10 @@ describe("an @ in a field with formatting", () => {
         "[Profil](<https://example.com/a ¦@dana>)",
         '[Profil](https://example.com "¦@dana")',
         "[a]: ¦@dana",
+        // What is asked about is hidden, and the "@" that is seen next is another one.
+        '[a]: https://example.com/ "¦@t"\n\n@Dana',
+        '[](<> "¦@t")@Dana',
+        "[¦@a]: https://example.com/\n\n@Dana",
         '[a]: https://example.com/ "¦@dana"',
         "https://example.com/¦@dana",
         "<https://example.com/¦@dana>",

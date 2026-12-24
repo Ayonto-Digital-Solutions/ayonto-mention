@@ -94,9 +94,8 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.doc).toBe("Hallo @Dana Wi");
     });
 
-    it("is one step in the history, whatever was typed before", () => {
-        const field = at("Hallo @Dana Winter¦", formatting);
-        field.type(" x");
+    it("is one step in the history, whatever was deleted right before", () => {
+        const field = at("Hallo @Dana Winter x¦", formatting);
         press(field.view, "Backspace");
         press(field.view, "Backspace");
         press(field.view, "Backspace");
@@ -132,6 +131,7 @@ describe("in a field with formatting", () => {
         ["Hallo @Dana **Winter¦** und", "Hallo ¦und"],
         ["Hallo **@Dana** Winter¦ und", "Hallo ¦und"],
         ["Hallo @Dana **Winter¦ und** mehr", "Hallo ¦und mehr"],
+        ["**a @Dana** Winter¦ b", "a ¦b"],
         // What hides in front of the sign, and inside the name.
         ["Hallo \\@Dana¦ und", "Hallo ¦und"],
         ["# @Dana¦", "# ¦"],

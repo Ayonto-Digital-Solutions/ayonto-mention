@@ -2,6 +2,7 @@
 import { redo, undo } from "@codemirror/commands";
 import { StateEffect } from "@codemirror/state";
 
+import * as mentionDirectory from "../../src/domain/mentionDirectory";
 import type { MentionRefusal } from "../../src/domain/mentionTypes";
 import { MAX_TEXT_LENGTH, canonicalPlainText } from "../../src/domain/plainText";
 import type { UserSearchProvider } from "../../src/domain/userSearch";
@@ -212,7 +213,11 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.box).toBeNull();
         expect(field.search.asked).toEqual(["Da"]);
 
-        field.type(" und @Er");
+        field.type(" W");
+        await field.pause();
+        expect(field.search.asked).toEqual(["Da"]);
+
+        field.type("inter und @Er");
         await field.pause();
         expect(field.search.asked).toEqual(["Da", "Er"]);
     });
@@ -390,6 +395,35 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         await field.search.answer([ERIKA]);
         press(field.view, "Enter");
         expect(field.names).toEqual(["Erika Muster"]);
+    });
+
+    it("does not count somebody whose name was typed out where the pick is written", async () => {
+        const field = new Field("", { formatting, people: [personOf(DANA)], setup: { maxPeople: 1 } });
+        await field.ask("@Dana", [ERIKA]);
+        expect(field.names).toEqual(["Dana"]);
+        press(field.view, "Enter");
+        expect(field.names).toEqual(["Erika Muster"]);
+    });
+
+    it("is a step of its own in the history, however fast the typing goes on", async () => {
+        const field = new Field("", { formatting });
+        await field.ask("@Da", [DANA]);
+        press(field.view, "Enter");
+        field.type("x");
+        undo(field.view);
+        expect(field.doc).toBe("@Dana ");
+        undo(field.view);
+        expect(field.doc).toBe("@Da");
+    });
+
+    it("writes nobody who could not be read back", async () => {
+        const field = new Field("", { formatting });
+        await field.ask("@Da", [DANA]);
+        const reading = jest.spyOn(mentionDirectory, "readMentions").mockReturnValue([]);
+        press(field.view, "Enter");
+        reading.mockRestore();
+        expect(field.doc).toBe("@Da");
+        expect(field.status).toBe(STRINGS.refusals["unusable-name"]);
     });
 
     it("tells two names that begin alike apart", async () => {

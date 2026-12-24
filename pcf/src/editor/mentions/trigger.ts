@@ -22,7 +22,7 @@ import { markdownLanguage } from "../language";
 /** How long the editor's own parse may be waited for, in milliseconds. Past that the text is parsed on the spot. */
 const PARSE_BUDGET = 50;
 
-/** Code, and what stands behind the text of a link or defines one: a link is written there, and no text. */
+/** Code, and every part of a link but its text, where one is defined as well: none of it is text. */
 const NOT_IN: ReadonlySet<string> = new Set([
     "InlineCode",
     "FencedCode",
@@ -30,7 +30,6 @@ const NOT_IN: ReadonlySet<string> = new Set([
     "URL",
     "LinkTitle",
     "LinkLabel",
-    "LinkReference",
 ]);
 
 /** The syntax tree of all of the document. It never depends on how far the editor has got with it. */
