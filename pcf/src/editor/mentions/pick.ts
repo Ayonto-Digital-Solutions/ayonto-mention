@@ -110,7 +110,6 @@ function pickFor(
     if (refusal !== null) {
         return refusal;
     }
-    let isTaken = false;
     for (const spelling of spellingsOf(state, name)) {
         const transaction = writing(state, value, person, spelling);
         const { kind } = transaction.state.field(fieldReading);
@@ -123,9 +122,8 @@ function pickFor(
         if (isMeant && keepsOthers(state, transaction, value)) {
             return transaction;
         }
-        isTaken ||= there !== undefined;
     }
-    return isTaken ? "same-name" : "unusable-name";
+    return "read-otherwise";
 }
 
 /** Picks one of the people offered. Returns false when there is nobody at this place of the list. */

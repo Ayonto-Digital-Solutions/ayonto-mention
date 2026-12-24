@@ -70,7 +70,7 @@ function withStrandedSigns(
  * A name that is only partly bold takes the signs of that part along. What is
  * left of the bold text is plain then.
  */
-function deletionOf(state: EditorState, mention: Stretch, andSpace: boolean): readonly Stretch[] {
+function deletionOf(state: EditorState, mention: Stretch): readonly Stretch[] {
     const { doc } = state;
     const isBlank = (at: number): boolean => at >= 0 && BLANK.test(doc.sliceString(at, at + 1));
     let { from, to } = mention;
@@ -104,10 +104,8 @@ function deletionOf(state: EditorState, mention: Stretch, andSpace: boolean): re
         }
     }
 
-    if (andSpace) {
-        ({ start: from, end: to } = withFollowingSpace(doc.toString(), { start: from, end: to }));
-    }
-    return withStrandedSigns(state, [{ from, to }, ...others], around);
+    const { start, end } = withFollowingSpace(doc.toString(), { start: from, end: to });
+    return withStrandedSigns(state, [{ from: start, to: end }, ...others], around);
 }
 
 /** The one stretch a change deletes, or null for a change that does anything else. */
@@ -166,9 +164,7 @@ export const wholeDeletion = EditorState.transactionFilter.of((asked): Transacti
         return asked;
     }
     const whole = { from: Math.min(deleted.from, first.from), to: Math.max(deleted.to, last.to) };
-    // Whoever deletes more than the name has said how much.
-    const isMore = whole.from === deleted.from && whole.to === deleted.to;
-    const changes: readonly ChangeSpec[] = deletionOf(startState, whole, !isMore);
+    const changes: readonly ChangeSpec[] = deletionOf(startState, whole);
     const main = startState.changes(changes);
     const userEvent = asked.annotation(Transaction.userEvent);
     return {

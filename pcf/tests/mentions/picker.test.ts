@@ -36,6 +36,7 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.search.asked).toEqual(["Da"]);
         expect(field.offered).toEqual(["Dana", "Dana Winter"]);
         expect(field.active).toBe("Dana");
+        expect(field.status).toBeNull();
 
         press(field.view, "ArrowDown");
         press(field.view, "Enter");
@@ -356,7 +357,7 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
             const field = new Field("@Dana Winter und  Winter", { formatting, people: [personOf(DANA_WINTER)] });
             field.caretBehind("und ");
             await field.ask("@Da", [DANA]);
-            await refused(field, "same-name");
+            await refused(field, "read-otherwise");
         });
 
         it.each([
@@ -365,7 +366,7 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         ])("because it would make %s mean this person", async (_what, before) => {
             const field = new Field(before, { formatting, people: [personOf(DANA)] });
             await field.ask("@Da", [DANA_WINTER]);
-            await refused(field, "same-name");
+            await refused(field, "read-otherwise");
             expect(field.names).toEqual(["Dana"]);
         });
 
@@ -440,6 +441,19 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.names).toEqual(["Erika Muster"]);
     });
 
+    it("takes another person of the name that was typed in full", async () => {
+        const field = new Field("Hallo ", { formatting, people: [personOf(DANA_WINTER)] });
+        await field.ask("@Dana Winter", [DANA_WINTER, OTHER_DANA_WINTER]);
+        expect(field.changes.at(-1)).toEqual({ directory: [personOf(DANA_WINTER)], picked: null });
+        press(field.view, "ArrowDown");
+        press(field.view, "Enter");
+        expect(field.doc).toBe("Hallo @Dana Winter ");
+        expect(field.changes.at(-1)).toEqual({
+            directory: [personOf(OTHER_DANA_WINTER)],
+            picked: personOf(OTHER_DANA_WINTER),
+        });
+    });
+
     it("does not count somebody whose name was typed out where the pick is written", async () => {
         const field = new Field("", { formatting, people: [personOf(DANA)], setup: { maxPeople: 1 } });
         await field.ask("@Dana", [ERIKA]);
@@ -466,7 +480,7 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         press(field.view, "Enter");
         reading.mockRestore();
         expect(field.doc).toBe("@Da");
-        expect(field.status).toBe(STRINGS.refusals["unusable-name"]);
+        expect(field.status).toBe(STRINGS.refusals["read-otherwise"]);
     });
 
     it("tells two names that begin alike apart", async () => {
@@ -739,6 +753,13 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
             expect(field.doc).toBe("@Da");
             expect(field.active).toBe("Dana");
         });
+    });
+
+    it("waits for nothing any more once the answer is there and the editor is gone", async () => {
+        const field = new Field("", { formatting });
+        await field.ask("@Da", [DANA]);
+        unmountAll();
+        expect(jest.getTimerCount()).toBe(0);
     });
 
     it("dispatches nothing once the editor is gone", async () => {

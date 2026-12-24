@@ -46,6 +46,7 @@ export const STRINGS: MentionStrings = {
         "too-long": "Kein Platz mehr",
         "too-many": "Zu viele Personen",
         "unusable-name": "Name nicht verwendbar",
+        "read-otherwise": "Mit dem Text daneben wäre jemand anderes gemeint",
     },
 };
 

@@ -109,11 +109,21 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.doc).toBe("Hallo ");
     });
 
-    it("takes the whole name when the keyboard of a screen deletes several characters at once", () => {
+    it.each([
+        ["a part of the name", 12],
+        ["all of it", 6],
+    ])("takes the name when the keyboard of a screen deletes %s at once", (_what, from) => {
         // Which the editor takes for typing.
+        const field = at("Hallo @Dana Winter¦ und", formatting);
+        field.view.dispatch({ changes: { from, to: 18 }, userEvent: "input.type" });
+        expect(marked(field)).toBe("Hallo ¦und");
+    });
+
+    it("takes just what was selected, whatever the editor calls it", () => {
         const field = at("Hallo @Dana Winter¦", formatting);
-        field.view.dispatch({ changes: { from: 12, to: 18 }, userEvent: "input.type" });
-        expect(marked(field)).toBe("Hallo ¦");
+        field.select(11, 18);
+        field.view.dispatch({ changes: { from: 11, to: 18 }, userEvent: "input.type" });
+        expect(field.doc).toBe("Hallo @Dana");
     });
 
     it.each([

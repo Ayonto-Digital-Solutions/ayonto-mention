@@ -87,10 +87,11 @@ describe("who is mentioned", () => {
 describe("what a pick writes", () => {
     it.each(of("picks"))("%s", async (_name, { text, caret, directory, person, expected }) => {
         jest.useFakeTimers();
-        // The last character is typed, so that somebody is asked for.
-        const field = new Field(text.slice(0, caret - 1) + text.slice(caret), { formatting: false, people: directory });
-        field.caret(caret - 1);
-        await field.ask(text.slice(caret - 1, caret), [{ id: person.userId, name: person.name }]);
+        // What a pick replaces is typed, from the "@" to the caret, so that somebody is asked for.
+        const at = text.lastIndexOf("@", caret - 1);
+        const field = new Field(text.slice(0, at) + text.slice(caret), { formatting: false, people: directory });
+        field.caret(at);
+        await field.ask(text.slice(at, caret), [{ id: person.userId, name: person.name }]);
         press(field.view, "Enter");
 
         if ("refused" in expected) {
