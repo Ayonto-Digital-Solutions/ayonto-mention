@@ -1715,9 +1715,10 @@ export class TextFieldController {
      * A change that could not be stored before is sent once more, as one that
      * is waiting is. Nobody waits for the answers, and they change nothing: not
      * the snapshot, and nothing of the field that is loaded now. Nothing is
-     * read, and nothing is sent a second time but the newest draft, once, when
-     * the user has one with a higher number. What forbids a draft for the field
-     * forbids all of this too.
+     * sent a second time but the newest draft, once, when the user has one with
+     * a higher number, or when the server made an earlier draft of this session
+     * the version meanwhile; only to find that out, the field is read once.
+     * What forbids a draft for the field forbids all of this too.
      *
      * Leaving the field is also the last occasion for whoever was picked and
      * is not registered yet. That needs a record and not a draft.
@@ -1918,9 +1919,54 @@ export class TextFieldController {
         }
         const last = session.stored;
         // An older one is not made the version over what the user made of it since.
-        if (last !== null && session.recordId !== null && last.markdown === latest && isOwedCommit(last)) {
-            await this.sendAdoption(session, last, session.recordId, send);
+        if (last?.markdown !== latest || session.recordId === null || !isOwedCommit(last)) {
+            return;
         }
+        const outcome = await this.sendAdoption(session, last, session.recordId, send);
+        // The server can have made an earlier draft the version when this one took its place. Nothing else that
+        // refuses the commit is worth a reading here.
+        if (newest === null || outcome.kind !== "rejected" || outcome.code !== "VERSION_CONFLICT") {
+            return;
+        }
+        if (await this.isOnEarlierOwn(session, last, session.recordId, send)) {
+            await store(newest);
+            const again = session.stored;
+            if (again?.markdown === latest && isOwedCommit(again)) {
+                await this.sendAdoption(session, again, session.recordId, send);
+            }
+        }
+    }
+
+    /**
+     * Reads the field once after the last commit of a field that was left was
+     * refused. True when the server made an earlier draft of this session the
+     * version meanwhile, and nobody else changed anything: then what the user
+     * left the field with goes on top of that version. A version of somebody
+     * else stays as it is.
+     */
+    private async isOnEarlierOwn(session: Session, draft: StoredDraft, recordId: string, send: Send): Promise<boolean> {
+        if (!isFormatted(session)) {
+            return false;
+        }
+        const read = readOutcome(
+            await send("field.read", fieldReadColumns(this.fieldOf(session, recordId))),
+            readField
+        );
+        if (read.value?.state !== "version") {
+            return false;
+        }
+        const row = rereadRowFor(
+            {
+                after: "draft.commit",
+                baseVersion: draft.baseVersion,
+                sequence: draft.sequence,
+                markdown: draft.markdown,
+                remembered: session.remembered.map((entry) => entry.markdown),
+            },
+            read.value
+        );
+        this.basedOn(session, read.value);
+        return row.then === "saveAgainOnReadVersion";
     }
 
     /** Whether nothing with content is sent for the field right now, whatever there is to send. */
@@ -2214,12 +2260,17 @@ export class TextFieldController {
     }
 
     /** The one request that makes a stored draft the valid version of the record. */
-    private async sendAdoption(session: Session, stored: StoredDraft, recordId: string, send: Send): Promise<void> {
-        if (stored.draftId === null) {
-            await this.sendCommit(session, stored, recordId, send);
-        } else {
-            await this.sendBind(session, stored, recordId, stored.draftId, send);
-        }
+    private async sendAdoption(
+        session: Session,
+        stored: StoredDraft,
+        recordId: string,
+        send: Send
+    ): Promise<RequestOutcome> {
+        const sent =
+            stored.draftId === null
+                ? await this.sendCommit(session, stored, recordId, send)
+                : await this.sendBind(session, stored, recordId, stored.draftId, send);
+        return sent.outcome;
     }
 
     /**
