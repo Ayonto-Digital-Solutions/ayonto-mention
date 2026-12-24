@@ -171,7 +171,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// `NOT_AVAILABLE`. It is the one switch between the stages. The settings, the
         /// steps and the phases of the clean-up this version knows follow from it.
         /// </summary>
-        public const string InstalledStage = "M1";
+        public const string InstalledStage = "M2";
 
         public const string Computed = "computed";
 

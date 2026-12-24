@@ -216,6 +216,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return _users[id];
         }
 
+        /// <summary>The user is gone. Rows that name him stay.</summary>
+        public void RemoveUser(Guid id)
+        {
+            _users.Remove(id);
+        }
+
         public bool HasUser(Guid id)
         {
             return _users.ContainsKey(id);
