@@ -1807,7 +1807,7 @@
                   <label description="Failed" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Granting read access failed." languagecode="1033" />
+                  <Description description="Granting read access failed, or had no effect and was taken back. Nothing is shared." languagecode="1033" />
                 </Descriptions>
               </option>
             </options>
