@@ -691,13 +691,16 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             var world = new TextWorld();
             var known = new HashSet<string>(StringComparer.Ordinal);
-            foreach (TestJson step in TestData.Contract["steps"].Items)
+            foreach (TestJson step in TestData.InstalledContract["steps"].Items)
             {
-                Assert.Equal("synchronous", step["mode"].AsString());
-                known.Add(step["message"].AsString() + "|" + step["stage"].AsInt() + "|0|" + step["table"].AsString());
+                string mode = step["mode"].AsString();
+                Assert.True(mode == "synchronous" || mode == "asynchronous", "a mode nobody knows: " + mode);
+                known.Add(
+                    step["message"].AsString() + "|" + step["stage"].AsInt() + "|" + (mode == "synchronous" ? 0 : 1)
+                    + "|" + step["table"].AsString());
             }
 
-            Assert.Equal(6, known.Count);
+            Assert.Equal(7, known.Count);
             int refused = 0;
             string before = world.Platform.Fingerprint();
             foreach (string message in new[] { "Create", "Update", "Delete", "Restore", "Retrieve", "RetrieveMultiple", "Assign", "Upsert", "create", null })
@@ -726,7 +729,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
             }
 
-            Assert.Equal((10 * 5 * 2 * 4) - 6, refused);
+            Assert.Equal((10 * 5 * 2 * 4) - known.Count, refused);
             Assert.Equal(before, world.Platform.Fingerprint());
             Assert.Contains("ayonto_text step=none", world.Platform.Trace[world.Platform.Trace.Count - 1]);
             Assert.Contains("type=RegistrationNotInContractException", world.Platform.Trace[world.Platform.Trace.Count - 1]);

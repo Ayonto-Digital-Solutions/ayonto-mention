@@ -469,31 +469,57 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The list inside the stored data as JSON text, for the result of `field.read`.</summary>
         public static string ListText(string data)
         {
-            JsonValue value;
-            string problem;
             var text = new JsonText().BeginArray();
-            if (!string.IsNullOrEmpty(data)
-                && JsonReader.TryRead(data, out value, out problem)
-                && value.Kind == JsonKind.Object
-                && value.Member(Member) != null
-                && value.Member(Member).Kind == JsonKind.Array)
+            foreach (KeyValuePair<string, string> entry in Entries(data))
             {
-                foreach (JsonValue entry in value.Member(Member).Items)
-                {
-                    string name;
-                    string userId;
-                    if (entry.Kind == JsonKind.Object
-                        && entry.Member(NameMember) != null
-                        && entry.Member(UserIdMember) != null
-                        && entry.Member(NameMember).TryReadString(out name)
-                        && entry.Member(UserIdMember).TryReadString(out userId))
-                    {
-                        text.BeginObject().Member(NameMember, name).Member(UserIdMember, userId).EndObject();
-                    }
-                }
+                text.BeginObject().Member(NameMember, entry.Key).Member(UserIdMember, entry.Value).EndObject();
             }
 
             return text.EndArray().ToString();
+        }
+
+        /// <summary>The ids of the people the directory names. The name they go by does not matter.</summary>
+        public static HashSet<string> People(string data)
+        {
+            var people = new HashSet<string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> entry in Entries(data))
+            {
+                people.Add(entry.Value);
+            }
+
+            return people;
+        }
+
+        /// <summary>Name and user id of every entry of the stored data. What cannot be read names nobody.</summary>
+        private static List<KeyValuePair<string, string>> Entries(string data)
+        {
+            var entries = new List<KeyValuePair<string, string>>();
+            JsonValue value;
+            string problem;
+            if (string.IsNullOrEmpty(data)
+                || !JsonReader.TryRead(data, out value, out problem)
+                || value.Kind != JsonKind.Object
+                || value.Member(Member) == null
+                || value.Member(Member).Kind != JsonKind.Array)
+            {
+                return entries;
+            }
+
+            foreach (JsonValue entry in value.Member(Member).Items)
+            {
+                string name;
+                string userId;
+                if (entry.Kind == JsonKind.Object
+                    && entry.Member(NameMember) != null
+                    && entry.Member(UserIdMember) != null
+                    && entry.Member(NameMember).TryReadString(out name)
+                    && entry.Member(UserIdMember).TryReadString(out userId))
+                {
+                    entries.Add(new KeyValuePair<string, string>(name, userId));
+                }
+            }
+
+            return entries;
         }
     }
 }

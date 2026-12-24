@@ -6,6 +6,7 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
+import { undoDepth } from "@codemirror/commands";
 import { EditorState, Prec, StateField } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -15,6 +16,7 @@ import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
 import { plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
 import { fieldReading } from "../../src/editor/fieldState";
+import { contentTakenUp } from "../../src/editor/takeOver";
 import { press } from "./support";
 
 let container: HTMLDivElement;
@@ -139,6 +141,93 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
         render({ masked: false });
 
         expect(additionShown()).toBe("zwei");
+    });
+
+    describe("that asks for something about the text from outside", () => {
+        /** What is there to be asked for, and what the addition got, state by state. */
+        let outside: string;
+        let asked: string[];
+
+        const asking = StateField.define<string>({
+            create: () => outside,
+            update: (value, transaction) => (transaction.effects.some((effect) => effect.is(contentTakenUp)) ? outside : value),
+            provide: (field) =>
+                EditorView.updateListener.of((update) => {
+                    asked.push(update.state.field(field));
+                }),
+        });
+        const held = (): string => editor().state.field(asking);
+
+        beforeEach(() => {
+            outside = "eins";
+            asked = [];
+        });
+
+        it("hears of a new revision with the text that is there, which leaves everything else as it was", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            type("b");
+            act(() => {
+                editor().dispatch({ selection: { anchor: 1 } });
+            });
+            const before = editor().state;
+            changes = [];
+
+            outside = "zwei";
+            render({ content: content("ab"), revision: 2 });
+
+            expect(held()).toBe("zwei");
+            expect(editor().state.doc).toBe(before.doc);
+            expect(editor().state.selection.main.head).toBe(1);
+            expect(undoDepth(editor().state)).toBe(undoDepth(before));
+            expect(changes).toEqual([]);
+        });
+
+        it("hears of it once, and not of what is no new revision", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+
+            outside = "zwei";
+            render({ content: content("a") });
+            render({ content: content("b"), label: "Other" });
+            expect(held()).toBe("eins");
+
+            render({ content: content("a"), revision: 2 });
+            asked = [];
+            outside = "drei";
+            render({ content: content("a") });
+
+            expect(held()).toBe("zwei");
+            expect(asked).toEqual([]);
+        });
+
+        it("hears of it while the field is edited, and while it is locked", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            act(() => {
+                editor().focus();
+            });
+
+            outside = "zwei";
+            render({ content: content("a"), revision: 2 });
+            expect(held()).toBe("zwei");
+
+            outside = "drei";
+            render({ content: content("a"), revision: 3, readOnly: true });
+            expect(held()).toBe("drei");
+        });
+
+        it("hears of a text that waited for the caret to leave when that is taken up, and is what is there", () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            act(() => {
+                editor().focus();
+            });
+            outside = "zwei";
+            render({ content: content("b"), revision: 2 });
+            expect(held()).toBe("eins");
+
+            // The one that is newer again is the text in the field.
+            render({ content: content("a"), revision: 3 });
+
+            expect(held()).toBe("zwei");
+        });
     });
 
     it("can read the text of the field", () => {

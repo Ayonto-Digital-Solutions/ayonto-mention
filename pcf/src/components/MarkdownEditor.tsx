@@ -14,7 +14,7 @@ import { createEditorState, reconfigure } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
-import { isSameContent, isSameText, selectionIn } from "../editor/takeOver";
+import { contentTakenUp, isSameContent, isSameText, selectionIn } from "../editor/takeOver";
 
 /** What the editor says about its field, beyond the text. */
 export interface FieldStatus {
@@ -79,8 +79,9 @@ export interface MarkdownEditorProps {
      * What is added to the editor by somebody else, in a field with formatting
      * and in one without alike. Read when the editor is built and at no other
      * time; content that is replaced later gets the same ones, in a new state.
-     * They are asked before the editor's own keys and handlers. The lock and the
-     * limit of the column stand above them.
+     * A new revision that changes nothing leaves the state alone, and they are
+     * told of it (see `contentTakenUp`). They are asked before the editor's own
+     * keys and handlers. The lock and the limit of the column stand above them.
      */
     readonly additions?: readonly Extension[] | undefined;
     /** True for a field that must not change. */
@@ -280,6 +281,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             const next = build(current.setup);
             if (isSameContent(before, next)) {
                 shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
+                editor.dispatch({ effects: contentTakenUp.of(null) });
                 return false;
             }
             const sameText = isSameText(before, next);

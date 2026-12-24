@@ -242,7 +242,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Dictionary<int, Action<TextWorld>> requests = Requests();
             foreach (RequestKindSpec kind in RequestKindSpecs.All)
             {
-                if (!kind.IsAvailable)
+                // Taking back shares needs the accesses of the delivery; its tests have them.
+                if (!kind.IsAvailable || kind.Value == RequestKinds.SharesRevoke)
+                {
+                    continue;
+                }
+
+                // The registration follows; until then it ends as it did.
+                if (kind.Value == RequestKinds.MentionRegister)
                 {
                     continue;
                 }

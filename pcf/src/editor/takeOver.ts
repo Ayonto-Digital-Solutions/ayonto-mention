@@ -1,11 +1,19 @@
 /**
  * What becomes of the place a person is at when a field is given new content.
  */
-import { EditorSelection } from "@codemirror/state";
+import { EditorSelection, StateEffect } from "@codemirror/state";
 import type { EditorState } from "@codemirror/state";
 
 import { plainOffsetAt, sourceOffsetAt } from "../domain/plainText";
 import { fieldReading } from "./fieldState";
+
+/**
+ * Says that a new revision was taken up which shows nothing new: the document,
+ * the caret and the history stay. What an addition knows about the text from
+ * outside may be another now all the same. With any other content the state is
+ * a new one, and an addition starts anew with it.
+ */
+export const contentTakenUp = StateEffect.define<null>();
 
 /** Whether a field that shows one state would show nothing new with the other: the same document, read the same way. */
 export function isSameContent(before: EditorState, after: EditorState): boolean {

@@ -34,6 +34,7 @@ import { markdownLanguage } from "./language";
 import { lock } from "./lock";
 import { pasteHandling } from "./paste";
 import { preview } from "./preview";
+import { textField } from "./textField";
 import { editorTheme } from "./theme";
 
 /** What a state is built from. */
@@ -66,6 +67,14 @@ export interface EditorSetup {
 
 /** Everything a field with formatting has and a plain one does not. */
 const formatted: Extension = [markdownLanguage, preview];
+
+/** The keys and the pasting of a field that has formatting, or had, or may get it. */
+const markdownField: Extension = [
+    Prec.high(keymap.of([...editorKeymap])),
+    keymap.of([...defaultKeymap, ...historyKeymap]),
+    pasteHandling,
+    linkClicks,
+];
 
 const formattingSlot = new Compartment();
 const modeSlot = new Compartment();
@@ -183,13 +192,10 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             // In front of the editor's own keys, so that an addition is asked first.
             setup.additions ?? [],
             history(),
-            Prec.high(keymap.of([...editorKeymap])),
-            keymap.of([...defaultKeymap, ...historyKeymap]),
             EditorView.lineWrapping,
             copying,
             textDropsOnly,
-            pasteHandling,
-            linkClicks,
+            setup.formatting === false ? textField : markdownField,
             editorTheme,
             listeners,
         ],
