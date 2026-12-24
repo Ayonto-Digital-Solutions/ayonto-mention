@@ -166,8 +166,8 @@ The rules, each with a test that fails when it is broken:
   otherwise says only that the people in the text are others. Undoing and doing
   again is no new pick.
 - **Names are text.** The list is built from `span` and `textContent`.
-- **Nobody is offered in a field that must not change,** or once mentions are
-  turned off. What stands in the text stays a mention.
+- **Nobody is offered in a field that must not change,** without a connection, or
+  once mentions are turned off. What stands in the text stays a mention.
 
 ## The connection to the stored Markdown
 

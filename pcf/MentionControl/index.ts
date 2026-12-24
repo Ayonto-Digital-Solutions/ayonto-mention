@@ -138,6 +138,11 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private target: FieldTarget | null = null;
     private readOnly = false;
     private masked = false;
+    /**
+     * What the last `updateView` was given. Kept to ask the host about the
+     * connection at the moment it matters, which is not when the field is drawn.
+     */
+    private lastContext: ComponentFramework.Context<IInputs>;
     /** Finds out when the form was saved. */
     private saves: SaveWatch;
     /** True while the connection holds the field of a record that has no id yet. */
@@ -421,6 +426,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * @returns The root React element for the control.
      */
     public updateView(context: ComponentFramework.Context<IInputs>): React.ReactElement {
+        this.lastContext = context;
         const field = context.parameters.field;
         const host = field.raw ?? "";
 
@@ -560,7 +566,8 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                     ? null
                     : {
                           directory: () => this.connection.directory,
-                          enabled: () => this.connection.canMention,
+                          // Made once, asked every time: the connection comes and goes while the form is open.
+                          enabled: () => this.connection.canMention && !this.isOffline(this.lastContext),
                           search: new DataverseUserSearchService(webAPI),
                           maxPeople: LIMITS.directoryMaxEntries,
                           strings: this.mentionStrings(context),

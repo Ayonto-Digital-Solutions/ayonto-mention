@@ -260,6 +260,83 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         expect(stage.users.lookups).toEqual([]);
     });
 
+    it.each([
+        ["the client is offline", { offline: true }, { offline: false }],
+        ["there is no network", { networkAvailable: false }, { networkAvailable: true }],
+    ])("asks nobody while %s, and offers people again after that", async (_why, without, again) => {
+        setUp(formatting);
+        const control = await start({ ...FORM, ...without });
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("da");
+        expect(offered()).toEqual([]);
+        expect(stage.users.lookups).toEqual([]);
+        expect(control.getOutputs().field).toBe(`${STORED_TEXT} @da`);
+        expect(stage.container.textContent).toContain(resourceValue("Editor_OfflineNotice"));
+
+        await host(control, { ...FORM, value: `${STORED_TEXT} @da`, ...again });
+        write("n");
+        await pass(LOOKUP_DELAY);
+        expect(offered()).toEqual([DANA.name]);
+    });
+
+    it("takes a host that has no answer about the connection for one that is connected", async () => {
+        setUp(formatting);
+        await start({ ...FORM, withoutConnectionAnswers: true });
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("da");
+        expect(offered()).toEqual([DANA.name]);
+    });
+
+    it("asks the host about the connection anew, and not only when the field is drawn", async () => {
+        setUp(formatting);
+        const form = { ...FORM, offline: false };
+        await start(form);
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("d");
+        expect(offered()).toEqual([DANA.name]);
+        expect(stage.users.lookups).toHaveLength(1);
+
+        // From here on the form does not draw the field again.
+        form.offline = true;
+        write("a");
+        await pass(LOOKUP_DELAY);
+        expect(offered()).toEqual([]);
+        expect(stage.users.lookups).toHaveLength(1);
+
+        form.offline = false;
+        write("n");
+        await pass(LOOKUP_DELAY);
+        expect(offered()).toEqual([DANA.name]);
+        expect(stage.users.lookups).toHaveLength(2);
+    });
+
+    it("closes a list that was there when the connection went, and writes nobody from it", async () => {
+        setUp(formatting);
+        const form = { ...FORM, offline: false };
+        const control = await start(form);
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("da");
+        expect(offered()).toEqual([DANA.name]);
+
+        form.offline = true;
+        act(() => {
+            stage.container
+                .querySelector('[role="option"]')
+                ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+        });
+        expect(offered()).toEqual([]);
+        expect(mentioned()).toEqual([]);
+        expect(control.getOutputs().field).toBe(`${STORED_TEXT} @da`);
+    });
+
     it("has nothing of the people on the page where the value may not be read, and asks for nobody", async () => {
         setUp(formatting, NAMED);
         const control = await start({ ...FORM, value: NAMED });

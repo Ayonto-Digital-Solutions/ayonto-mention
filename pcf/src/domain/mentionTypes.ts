@@ -139,9 +139,10 @@ export interface MentionSetup {
     readonly directory: () => MentionDirectory;
     /**
      * Whether people can be mentioned at this moment. Delivered by the
-     * controller, false once a registration was answered with "mentions are
-     * off". Read by the picker before it opens; names that stand in the text
-     * stay what they are.
+     * control: false once a registration was answered with "mentions are off",
+     * and while there is no connection. Read by the picker before it opens,
+     * looks anybody up or writes somebody into the text; names that stand in
+     * the text stay what they are.
      */
     readonly enabled: () => boolean;
     /** Looks people up. Delivered by the control, from `services/`; read by the picker, never before a character follows the "@". */
