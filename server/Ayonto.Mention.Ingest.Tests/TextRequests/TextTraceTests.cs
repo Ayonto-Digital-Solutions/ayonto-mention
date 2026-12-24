@@ -195,6 +195,17 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void the_steps_read_their_durations_from_the_watch_of_the_shell()
+        {
+            // One watch for the line and for the channels in it. The shell is compiled only
+            // with the SDK, so this looks at its source.
+            string shell = TestData.IngestSources()["TextRequestPlugin.cs"];
+            Assert.Single(new Regex("Stopwatch\\.StartNew\\(\\)").Matches(shell));
+            Assert.Contains("Run(context, factory, now, () => watch.ElapsedMilliseconds)", shell);
+            Assert.Contains("ElapsedMilliseconds = elapsedMilliseconds,", shell);
+        }
+
+        [Fact]
         public void every_code_arrives_in_the_form_the_control_reads()
         {
             var pattern = new Regex(TestData.Contract["errors"]["codePattern"].AsString());

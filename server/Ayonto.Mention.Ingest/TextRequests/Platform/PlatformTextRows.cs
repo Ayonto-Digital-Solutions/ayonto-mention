@@ -96,6 +96,11 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 where.AddCondition(TextColumns.ExpiresOn, ConditionOperator.GreaterThan, query.ExpiresAfter.Value);
             }
 
+            if (query.ShareStatus.HasValue)
+            {
+                where.AddCondition(TextColumns.ShareStatus, ConditionOperator.Equal, query.ShareStatus.Value);
+            }
+
             if (query.WithMarkdownOrNotOwnedBy.HasValue)
             {
                 FilterExpression either = where.AddFilter(LogicalOperator.Or);
