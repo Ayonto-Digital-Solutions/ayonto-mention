@@ -65,8 +65,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [Fact]
         public void every_run_of_the_file_is_one_of_these()
         {
-            Assert.Equal(117, Cases().Count());
-            Assert.Equal(162, TestData.DeliveryCases["cases"].Items.Count);
+            Assert.Equal(121, Cases().Count());
+            Assert.Equal(166, TestData.DeliveryCases["cases"].Items.Count);
         }
 
         [Theory]
