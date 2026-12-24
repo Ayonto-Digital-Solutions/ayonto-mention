@@ -10,12 +10,9 @@
  * controller asks and does.
  */
 import { canonicalPlainText } from "../domain/plainText";
-import { isSameUser, peopleIn, readMentions } from "../domain/mentionDirectory";
+import { MAX_NAME_LENGTH, isSameUser, peopleIn, readMentions } from "../domain/mentionDirectory";
 import type { MentionDirectory, MentionNotTold, MentionPerson } from "../domain/mentionTypes";
 import { isDataverseId, normalizeDataverseId } from "../domain/recordContext";
-
-/** The longest name an entry of the directory may have (contract, section 5.3). */
-const NAME_MAX_LENGTH = 200;
 
 /** Everyone a plain text mentions, of the people known: the directory that belongs to it. */
 export function directoryOf(plainText: string, known: MentionDirectory): MentionDirectory {
@@ -60,7 +57,7 @@ export function knownFrom(first: MentionDirectory, second: MentionDirectory): Me
 export function usablePeople(people: MentionDirectory): MentionDirectory {
     return people
         .map(({ name, userId }) => ({ name: canonicalPlainText(name), userId: normalizeDataverseId(userId) }))
-        .filter(({ name, userId }) => name !== "" && name.length <= NAME_MAX_LENGTH && isDataverseId(userId));
+        .filter(({ name, userId }) => name !== "" && name.length <= MAX_NAME_LENGTH && isDataverseId(userId));
 }
 
 /** Whether somebody is among these people. */
