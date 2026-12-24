@@ -172,6 +172,13 @@
     outgoingemaildeliverymethod: { none: 0, outlook: 1, serverSide: 2 },
     outgoingemailstatus: { notRun: 0, success: 1, failure: 2 },
   };
+  /**
+   * What a relationship does with a share: pass it on to all child records, to the active ones or to
+   * those of the same owner, or keep it. By name or by number, the documentation shows no answer.
+   * https://learn.microsoft.com/power-apps/developer/data-platform/webapi/reference/cascadetype
+   */
+  const PASSES_ON = /** @type {unknown[]} */ (["Cascade", "Active", "UserOwned", 1, 2, 3]);
+  const KEEPS = /** @type {unknown[]} */ (["NoCascade", 0]);
   /** Stands in the choice of a sender for: nobody has chosen yet. */
   const NOT_CHOSEN = "-";
   /** How a queue can stand as the sender of e-mails. What is not known is never bad. */
@@ -456,6 +463,8 @@
     "sender.short.gone": "gibt es hier nicht",
     "share.what": "Wer erwähnt wird, bekommt Lesezugriff auf den Datensatz, sofern er bisher fehlt und die Person, die erwähnt, den Datensatz teilen darf.",
     "share.children": "Dataverse kann den Zugriff an untergeordnete Datensätze weitergeben, etwa von einer Firma an ihre Aktivitäten. Sieh dir vorher die Beziehungen der Tabelle an.",
+    "share.listed": "Dataverse gibt den Zugriff auf einen Datensatz der Tabelle {table} an seine untergeordneten Datensätze in diesen Tabellen weiter: {names}. Von dort kann er weitergehen.",
+    "share.none": "Dataverse gibt den Zugriff auf einen Datensatz der Tabelle {table} an keine andere Tabelle weiter.",
     "share.both": "{what} {children}",
     "share.check": "Ich habe das geprüft.",
 
@@ -943,6 +952,8 @@
     "sender.short.gone": "does not exist here",
     "share.what": "Whoever is mentioned gets read access to the record, if they lack it so far and the person who mentions them may share the record.",
     "share.children": "Dataverse can pass the access on to child records, say from an account to its activities. Look at the relationships of the table first.",
+    "share.listed": "Dataverse passes the access to a record of the table {table} on to its child records in these tables: {names}. From there it can go further.",
+    "share.none": "Dataverse passes the access to a record of the table {table} on to no other table.",
     "share.both": "{what} {children}",
     "share.check": "I have checked this.",
 
@@ -1970,7 +1981,7 @@
   /** @typedef {keyof typeof SENDER_LIGHTS} Verdict */
 
   /** @typedef {{table: string, field: string, values: Map<string, unknown>, seen: ColumnState | null}} Change */
-  /** What a save does to one column. @typedef {{before: Record<string, unknown>, after: Record<string, unknown>, isNew: boolean}} Effect */
+  /** What a save does to one column. @typedef {{table: string, before: Record<string, unknown>, after: Record<string, unknown>, isNew: boolean}} Effect */
 
   /** @template T @typedef {{status: "idle" | "loading" | "ready", value: T | null, problem: Message | null, running: Promise<void>}} Loaded */
 
@@ -2023,6 +2034,8 @@
     senders: nothing(),
     /** Queues that are stored as a sender and are not among those; the value is null where there is none. @type {Map<string, Loaded<Sender>>} */
     otherSenders: new Map(),
+    /** The tables a share of a record goes on to, by the table of the record. Read together with the senders. @type {Map<string, Loaded<string[]>>} */
+    children: new Map(),
     /** The text a placeholder goes into: the one that had the focus last. @type {string} */
     textField: "mentions.inApp.title",
     /** @type {Loaded<{logical: string, label: string}[]>} */
@@ -2140,7 +2153,7 @@
     state.tableInfo.clear();
     state.forms.clear();
     state.access = nothing();
-    forgetSenders();
+    forgetForSettings();
     for (const name of CHECKS) {
       state.checks[name] = { light: "loading", text: { key: "check.loading" } };
     }
@@ -2751,15 +2764,57 @@
   }
 
   /** Whoever opens settings the next time gets what counts then. */
-  function forgetSenders() {
+  function forgetForSettings() {
     state.senders = nothing();
     state.otherSenders.clear();
+    state.children.clear();
   }
 
   /** What only the settings of a column need. Nothing of it is read before somebody opens them. @param {string} table @param {string} field @param {boolean} [again] */
-  function loadForSettings(table, field, again = false) {
+  async function loadForSettings(table, field, again = false) {
     const { before, after } = effectOf(table, field);
-    return lookUpSenders([valueAt(before, SENDER), valueAt(after, SENDER)], again);
+    await Promise.all([lookUpSenders([valueAt(before, SENDER), valueAt(after, SENDER)], again), loadChildren(table, again)]);
+  }
+
+  // -- Where a share goes on to ---------------------------------------------------------------------
+
+  /** @param {unknown} cascade what a relationship does @returns {boolean} */
+  function passesOn(cascade) {
+    if (!PASSES_ON.includes(cascade) && !KEEPS.includes(cascade)) {
+      // Better no list than one that looks complete.
+      throw incomplete();
+    }
+    return PASSES_ON.includes(cascade);
+  }
+
+  /**
+   * The tables whose records are shared along with a record of this table. `Share` counts for the
+   * child records there are, `Reparent` for those that come to the record later.
+   * @param {string} table @param {boolean} [again]
+   */
+  function loadChildren(table, again = false) {
+    return fill(
+      slotOf(state.children, table),
+      async () => {
+        const rows = await list(`EntityDefinitions(LogicalName=${quoted(table)})/OneToManyRelationships`, { $select: "ReferencingEntity,CascadeConfiguration" });
+        const passing = rows.filter(({ CascadeConfiguration: cascade }) => [passesOn(cascade?.Share), passesOn(cascade?.Reparent)].includes(true));
+        return [...new Set(passing.map(({ ReferencingEntity }) => String(ReferencingEntity)))].sort();
+      },
+      again,
+    );
+  }
+
+  /** What read access to a record of a table brings along, or the general warning where nobody can tell. @param {string} table @returns {Message} */
+  function childrenOf(table) {
+    const children = state.children.get(table)?.value;
+    /** @param {string} name */
+    const labelOfTable = (name) => state.tables.value?.find(({ logical }) => logical === name)?.label ?? name;
+    if (!children) {
+      return { key: "share.children" };
+    }
+    return children.length === 0
+      ? { key: "share.none", values: { table: labelOfTable(table) } }
+      : { key: "share.listed", values: { table: labelOfTable(table), names: children.map(labelOfTable).sort((left, right) => left.localeCompare(right, state.language)).join(", ") } };
   }
 
   /** Whether a queue can send, as far as its mailbox says. @param {Sender} sender @returns {Verdict} */
@@ -2931,7 +2986,7 @@
   function effectOf(table, field) {
     const known = stateOfColumn(table, field);
     const before = (known && settingsOf(known)) ?? {};
-    return { before, after: withValues(before, state.changes.get(keyOf(table, field))?.values ?? new Map()), isNew: known?.version === 0 };
+    return { table, before, after: withValues(before, state.changes.get(keyOf(table, field))?.values ?? new Map()), isNew: known?.version === 0 };
   }
 
   /** What has to be corrected before a column can be saved. @param {string} table @param {string} field @returns {{path: string, problem: Message}[]} */
@@ -2981,7 +3036,10 @@
       ...[...new Set(effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER))))].flatMap(senderWarningOf),
       ...(unknown.length > 0 ? [/** @type {Message} */ ({ key: "warning.placeholder", values: { names: [...new Set(unknown)].join(", ") } })] : []),
       // Last, because the box to tick stands right below it.
-      ...when(gives, { key: "share.both", values: { what: { key: "share.what" }, children: { key: "share.children" } } }),
+      ...when(gives, [...new Set(effects.filter(gives).map(({ table }) => table))].reduce(
+        (what, table) => ({ key: "share.both", values: { what, children: childrenOf(table) } }),
+        /** @type {Message} */ ({ key: "share.what" }),
+      )),
     ];
   }
 
@@ -2994,8 +3052,10 @@
   /** Looks at what the question before a save warns about, where nobody has opened the settings of the column yet. @param {Effect[]} effects */
   async function lookBeforeSaving(effects) {
     const ids = effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER)));
-    if (ids.some((id) => stateOfSender(id)?.light === "loading")) {
-      await busyWith("columns", { key: "busy.checking" }, () => lookUpSenders(ids));
+    const tables = [...new Set(effects.filter(gives).map(({ table }) => table))];
+    const [sendersOpen, childrenOpen] = [ids.some((id) => stateOfSender(id)?.light === "loading"), tables.some((table) => state.children.get(table)?.status !== "ready")];
+    if (sendersOpen || childrenOpen) {
+      await busyWith("columns", { key: "busy.checking" }, () => Promise.all([sendersOpen && lookUpSenders(ids), ...tables.map((table) => loadChildren(table))]));
     }
   }
 
@@ -3310,7 +3370,7 @@
 
   async function takeSettingsOver() {
     const rows = (state.importing?.rows ?? []).filter((row) => row.chosen && canBeTaken(row));
-    const effects = rows.map((row) => ({ before: (row.now && settingsOf(row.now)) ?? {}, after: settingsToTake(row), isNew: row.now?.version === 0 }));
+    const effects = rows.map((row) => ({ table: row.table, before: (row.now && settingsOf(row.now)) ?? {}, after: settingsToTake(row), isNew: row.now?.version === 0 }));
     await lookBeforeSaving(effects);
     const confirmed = await ask({
       title: { key: "import.save.title" },
@@ -4225,7 +4285,7 @@
         { class: "setting-group", role: "group", "aria-label": say(nameOfSetting(path)) },
         head(path),
         path === CHANNELS[1] && el("p", { id: "settings-sender-first", class: "hint" }, { key: "hint.senderFirst" }),
-        path === SHARE && note("warning", el("p", {}, { key: "share.what" }), el("p", {}, { key: "share.children" })),
+        path === SHARE && note("warning", el("p", {}, { key: "share.what" }), el("p", { id: "settings-children" })),
         ...fields.map((path) => (path === SENDER ? el("div", { id: "settings-sender", class: "setting" }) : input(path))),
       );
     };
@@ -4360,6 +4420,7 @@
       shown.textContent = doubt ? say(doubt) : "";
     }
     inside("settings-sender-first").hidden = !noSender;
+    inside("settings-children").textContent = say(state.children.get(table)?.status === "loading" ? { key: "check.loading" } : childrenOf(table));
 
     /** @type {TextKey | null} */
     const why = !isOn ? "settings.columnOff" : !mentions(after) ? "settings.mentionsOff" : !notifies(after) ? "settings.nobodyTold" : null;
@@ -4835,7 +4896,7 @@
       if (state.open) {
         await loadForSettings(state.open.table, state.open.field, true);
       } else {
-        forgetSenders();
+        forgetForSettings();
       }
       for (const { table, field } of state.columnsComplete || state.stopped ? [] : asked) {
         await readSettings(table, field);
@@ -4903,7 +4964,7 @@
   if (typeof document === "undefined") {
     // Read by the tests, which hold the statements above against the contract and try the functions
     // that need no page.
-    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, verdictOn, MAILBOX, SENDER_LIGHTS, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
+    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, verdictOn, MAILBOX, SENDER_LIGHTS, passesOn, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
   } else {
     start();
   }

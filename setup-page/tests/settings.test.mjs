@@ -363,7 +363,7 @@ test.describe("read access", () => {
     const page = await openSettings(open);
     await field(page, "mentions.share.enabled").click();
     await page.locator("#settings-save").click();
-    await expect(dialog(page)).toContainText("Dataverse kann den Zugriff an untergeordnete Datensätze weitergeben");
+    await expect(dialog(page)).toContainText("Dataverse gibt den Zugriff auf einen Datensatz der Tabelle Firma an seine untergeordneten Datensätze");
     await expect(dialog(page).locator("label.check")).toHaveText("Ich habe das geprüft.");
     await expect(page.locator("#dialog-confirm")).toBeDisabled();
     await page.locator("#dialog-check").check();

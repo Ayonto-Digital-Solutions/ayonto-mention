@@ -28,6 +28,12 @@ export const mailbox = (number, more = {}) => ({
   testmailboxaccesscompletedon: "2026-12-21T09:00:00Z",
   ...more,
 });
+/** A relationship to a child table. `Reparent` does the same as `Share`, unless the test says something else. */
+export const relationship = (ReferencingEntity, Share, Reparent = Share) => ({
+  SchemaName: `account_${ReferencingEntity}`,
+  ReferencingEntity,
+  CascadeConfiguration: { Archive: "NoCascade", Assign: "Cascade", Delete: "Restrict", Merge: "Cascade", Reparent, RollupView: "NoCascade", Share, Unshare: Share },
+});
 const AUDIT = ["createdby", "createdon", "modifiedby", "modifiedon"];
 
 export const right = (primaryId, table) => [
@@ -139,6 +145,7 @@ export function environment(more = {}) {
         LogicalName: "account",
         label: "Firma",
         primaryId: "accountid",
+        relationships: [relationship("contact", "Cascade"), relationship("example_visit", "NoCascade", "Cascade"), relationship("example_order", "NoCascade")],
         others: ["accountid", ...AUDIT],
         columns: [
           { LogicalName: "description", label: "Beschreibung", kind: "Memo", Format: "TextArea" },
@@ -153,6 +160,7 @@ export function environment(more = {}) {
         LogicalName: "contact",
         label: "Kontakt",
         primaryId: "contactid",
+        relationships: [relationship("example_order", "NoCascade")],
         others: ["contactid", ...AUDIT],
         columns: [{ LogicalName: "description", label: "Beschreibung", kind: "Memo", Format: "TextArea" }],
       },

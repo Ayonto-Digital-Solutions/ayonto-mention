@@ -23,6 +23,7 @@ use the Chromium that Playwright installs.
 | `tests/contract.test.mjs` | Holds the constants and error codes in the page against the data contract, and what the model answers too |
 | `tests/settings.test.mjs` | The switches and the settings of a column: every limit, every warning, and that nothing else is touched |
 | `tests/sender.test.mjs` | The queue that sends the e-mails: choosing it, what its mailbox says, choosing it anew for a file, and that no address leaves the page |
+| `tests/share.test.mjs` | Read access to the record: the tables Dataverse shares along with it, and the tick before it is switched on |
 
 A step, a setting, a kind of request or an error code that is added to the contract makes `contract.test.mjs` fail. That
 is on purpose: whoever adds it decides there whether the page has to follow.

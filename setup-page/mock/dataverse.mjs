@@ -38,6 +38,7 @@ const METADATA = {
   attribute: ["LogicalName", "DisplayName", "AttributeOf", "IsValidForRead", "IsSecured"],
   text: ["LogicalName", "DisplayName", "AttributeOf", "IsValidForRead", "IsSecured", "Format", "FormatName"],
   key: ["LogicalName", "EntityKeyIndexStatus"],
+  relationship: ["SchemaName", "ReferencedEntity", "ReferencingEntity", "CascadeConfiguration"],
 };
 
 class Refusal extends Error {
@@ -382,6 +383,8 @@ export class Dataverse {
         return ok({ value: table.LogicalName === contract.table.logicalName && this.keyStatus ? [pick({ LogicalName: contract.keys[0].logicalName, EntityKeyIndexStatus: this.keyStatus }, METADATA.key)] : [] });
       case "/Attributes":
         return ok({ value: [...table.columns, ...table.others.map((other) => ({ LogicalName: other }))].map((column) => pick(attribute(column), METADATA.attribute)) });
+      case "/OneToManyRelationships":
+        return ok({ value: (table.relationships ?? []).map((relationship) => pick({ ReferencedEntity: name, ...relationship }, METADATA.relationship)) });
       case "/Attributes/Microsoft.Dynamics.CRM.StringAttributeMetadata":
         return ok({ value: table.columns.filter(({ kind }) => kind === "String").map((column) => pick(attribute(column), METADATA.text)) });
       case "/Attributes/Microsoft.Dynamics.CRM.MemoAttributeMetadata":
