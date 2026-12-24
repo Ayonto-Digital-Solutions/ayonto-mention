@@ -229,7 +229,7 @@ describe("the script that takes a column in", () => {
 
     it("is explained for every answer", () => {
         const answers = GUIDE.slice(GUIDE.indexOf("| Antwort | Bedeutung |"), GUIDE.indexOf("## 4."));
-        for (const answer of ["Eingeschaltet", "Schon eingerichtet", "ADMIN_REQUIRED", "COLUMN_NOT_SUPPORTED", "KEY_INDEX_INACTIVE", "Das Plug-in ist nicht aktiv"]) {
+        for (const answer of ["Eingeschaltet", "Schon eingerichtet", "ADMIN_REQUIRED", "COLUMN_NOT_SUPPORTED", "PROTOCOL_FIELDS", "KEY_INDEX_INACTIVE", "Das Plug-in ist nicht aktiv"]) {
             expect(answers).toContain(answer);
         }
     });
@@ -299,6 +299,12 @@ describe("the script that looks at what was delivered", () => {
         expect(said).toHaveLength(channels.length + shares.length);
         expect(said.join()).not.toContain("undefined");
         expect(new Set(said).size).toBe(said.length);
+    });
+
+    it.each([null, "", "{", JSON.stringify({ texts: {} })])("goes on after a row whose data tell nothing (%s)", async (data) => {
+        const said = await look([mention({ ayonto_data: data }), mention()]);
+        expect(said).toHaveLength(2);
+        expect(said[0]).toBe(said[1]);
     });
 
     it("says that nothing is there, or nothing to be seen", async () => {
@@ -396,6 +402,10 @@ describe("the settings the guide lists", () => {
                 expect(`${path}: ${shown}`).toBe(`${path}: ${setting?.default === "" ? "leer" : setting?.default === true ? "`true`" : String(setting?.default)}`);
                 if (typeof setting?.default === "number") {
                     expect(meaning).toContain(`${String(setting.min)} bis ${String(setting.max)}`);
+                }
+                // An id has one length. How long a text may be, its author has to know.
+                if (setting?.default === "" && !path.endsWith("Id")) {
+                    expect(`${path}: ${meaning}`).toMatch(new RegExp(`höchstens .*\\b${String(setting.max)}\\b`));
                 }
             }
         }

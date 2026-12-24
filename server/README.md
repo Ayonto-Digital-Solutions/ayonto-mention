@@ -17,8 +17,8 @@ This file is about the code and about what still has to happen in an environment
 
 **Since 2.0 the assembly carries a second plug-in type**,
 `Ayonto.Mention.Ingest.TextRequestPlugin`: the request plug-in of the tool table
-`ayonto_text`. It shares the assembly with the ingest and nothing else — no class,
-no table, no registration. It has [its own section](#20-the-request-plug-in-of-ayonto_text)
+`ayonto_text`. It shares the assembly and the JSON reader with the ingest and nothing
+else — no table, no registration. It has [its own section](#20-the-request-plug-in-of-ayonto_text)
 at the end of this file; everything before that section is about the ingest and is
 not changed by it.
 
@@ -434,8 +434,9 @@ runs as SYSTEM, and a context above it — any ancestor, not only the nearest �
 step on `ayonto_text` that set the shared variable `ayonto_text.own_write`. A user
 cannot produce either from outside.
 
-The variable is set twice, by the guard once a request has passed it and by the
-processing step before it writes. Microsoft documents that a variable from
+For a request the variable is set twice, by the guard once it has passed and by the
+processing step before it writes. The step `delivery` sets it before each of its own
+writes. Microsoft documents that a variable from
 PreValidation is there for the later stages of a `Create`, in the shared variables of
 the parent context; whether a variable shows below the step that is still running, it
 does not say. With both, a request works either way. The guard sets it for no row
@@ -484,7 +485,9 @@ A few rules decide more than their size suggests:
   reads `versionnumber` along, and it stands in where the row version property of a
   delivered row is empty. A row that came with neither is not written at all: the
   request ends as `INTERNAL`, rather than overwrite unseen what another request did in
-  between.
+  between. Two writes of 2.1 name none on purpose: asking for a delivery, which writes
+  the column that asks and nothing else, and the outcome of the run that delivers,
+  because only that run knows what it has sent (contract §10.2).
 - **The clean-up empties only what it decided on.** Right before it empties a version
   it reads the row again. If the row has another row version than the one the search
   delivered, or is gone, it is left alone: not counted, not an error, and nothing of
@@ -576,9 +579,9 @@ A few rules decide more than their size suggests:
 
 ### The model of the organization service, and the tests
 
-The tests are in `Ayonto.Mention.Ingest.Tests/TextRequests/` and use no SDK type,
-so they run in both test projects: on Windows against the assembly that ships, and
-anywhere against the SDK-free build.
+The tests are in `Ayonto.Mention.Ingest.Tests/TextRequests/`. But for those in the two
+`Platform` folders they use no SDK type, so they run in both test projects: on Windows
+against the assembly that ships, and anywhere against the SDK-free build.
 
 ```
 dotnet test server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj -c Release --filter "FullyQualifiedName~Tests.Text."
@@ -677,7 +680,7 @@ of its own in `TextGuardTests`.
 | `TextCleanupTests` | The clean-up run: lock, quotas, cursors, stale versions, failures in the middle |
 | `TextAccessPathTests` | The exact list of calls each request kind makes, which kinds ask the metadata past the cache, that every search uses an index and an upper limit, and the `_` in a key that must not act as a wildcard |
 | `TextTraceTests` | The form of the trace line and of the error text, and that neither carries content |
-| `TextClockTests` | The one clock: whole seconds, read by the shell alone, that nothing but the shell, the steps and the row adapter catches an exception, and that the adapters decide nothing the contract decides |
+| `TextClockTests` | The one clock: whole seconds, read by the shell alone, that nothing but the shell, the steps, the delivery and two adapters catches an exception, and that the adapters decide nothing the contract decides |
 | `TextHostColumnTests` | Building block `U` as it is read from the metadata: table type, data provider, the four system columns, column type, rich text, column security, ownership, and a privilege the metadata do not name |
 | `TextJsonObjectSyntaxTests` | The grammar check the guard uses for settings, also for texts nested far deeper than any stack |
 | `TextPlatformAssumptionTests` | Which fault is the expected conflict for which write, that every kind of request works in every combination of what the platform leaves open, that one default of one column is tolerated and nothing else, and what the plug-in does behind each other switch |
@@ -762,7 +765,9 @@ assumption fails if it does:
 compilation only; for the queries and the delivery a test holds what they hand to the
 SDK. No local test can tell whether one of them reads the
 platform correctly, and each line below is an assumption about Dataverse that the
-tests model and cannot confirm.
+tests model and cannot confirm. What 2.1 adds — whether the step `delivery` runs, never
+twice at a time, and may notify, send and delete as SYSTEM — is in section 12 of the
+[checklist](../docs/ZIELUMGEBUNG-PRUEFLISTE.md) and in contract §14, no. 13 and 15.
 
 - **What `Target` contains at stage 10 of a `Create`.** The guard treats every
   attribute it finds as sent by the caller, but for an owner that is the caller and the

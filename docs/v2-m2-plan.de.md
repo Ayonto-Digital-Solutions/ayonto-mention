@@ -37,7 +37,7 @@ Geliefert wird wie bei M1: Die Pakete werden lokal zusammengeführt und gehen al
 | Schalter für die Formatierung | Fehlt er, gilt „ja“. Ausschalten löscht nichts. | Eingeschaltete Spalten bleiben, wie sie sind. |
 | Wer benachrichtigt wird | Nur wer in dieser Sitzung ausgewählt wurde, nie beim Laden. | Sonst verschickte das Öffnen eines Datensatzes Nachrichten. |
 | Auslöser der Zustellung | Eine eigene Spalte, die nur einen Zeitpunkt trägt. | Im Systemauftrag steht so kein Inhalt. |
-| Höchstens einmal | Kein zweiter Versuch. Was scheitert, steht mit Code in der Zeile. | Lieber eine sichtbar gescheiterte Nachricht als eine doppelte. |
+| Höchstens einmal | Kein zweiter Versuch. Was scheitert, steht mit Code in der Zeile. | Lieber eine sichtbar gescheiterte Nachricht als eine doppelte. Ausnahme: Bricht ein Lauf ab, kann die In-App-Benachrichtigung zweimal kommen. |
 | Absender der E-Mail | Eine Warteschlange. | SYSTEM hat kein Postfach, und kein Konto einer Person hängt daran. |
 | Name des Datensatzes | Nur für den, der ihn lesen darf, und nie aus einer geschützten Spalte. | Sonst verriete die Nachricht, was die Person nicht sehen darf. |
 | Freigabe | Aus. Nur Lesen, und nur wenn der Auslöser lesen und teilen darf. Eine frühere Freigabe bleibt unangetastet. | Das Werkzeug nimmt nur zurück, was es selbst vergeben hat. |
@@ -55,9 +55,9 @@ Die Begründungen im Einzelnen stehen im Datenvertrag, §13.
 
 ## 4. Was nur eine Umgebung zeigt
 
-Gebaut und geprüft ist alles lokal, gegen eine nachgebaute Plattform. Offen bleibt, mit den Punkten der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md):
+Geprüft wird alles lokal, gegen eine nachgebaute Plattform. Offen bleiben alle Punkte der Abschnitte 12 und 15 der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md). Die wichtigsten:
 
-1. Ob der neue Schritt nach dem Import aktiv ist und anläuft, und was vom Kontext im Systemauftrag steht (9.3, 12.1, 12.3, 12.5).
+1. Ob der neue Schritt nach dem Import aktiv ist und anläuft, und was vom Kontext im Systemauftrag steht (9.3, 12.1, 12.3 bis 12.6).
 2. Ob SYSTEM In-App-Benachrichtigungen senden darf, 90 Tage angenommen werden und der Link in der richtigen App öffnet (12.2, 12.7).
 3. Ob eine Warteschlange als Absender genügt, wann die Aktivität als gesendet gilt und ob sie sich danach löschen lässt (12.10, 12.11).
 4. Ob sich ein gescheiterter Aufruf im asynchronen Schritt abfangen lässt, ohne die übrigen Kanäle zu verlieren (12.12).

@@ -76,7 +76,7 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 |---|---|---|
 | Einstellung je Tabelle und Spalte | Formatierung und Erwähnungen an/aus, Kanäle, Texte, App für den Link, Grenzen, erlaubte Bild-Hosts, Vorlagen | Verwaltung |
 | Feldzustand je Datensatz und Spalte | gültige Markdown-Fassung, Klartext-Hash, Entwürfe je Bearbeiter, Erwähnungsverzeichnis | niemand direkt. Lesen nur über eine Anfrage, die die Host-Spalte **mit den Rechten des Aufrufers** liest. |
-| Erwähnung je Person und Episode (**Verlauf aller Erwähnungen**) | Empfänger, Auslöser, Datensatz, Texte, Zustellstatus je Kanal, vergebene Freigabe | Verwaltung |
+| Erwähnung je Person und Episode (**Verlauf aller Erwähnungen**) | Empfänger, Auslöser, Datensatz, Texte, Zustellstatus je Kanal, vergebene Freigabe | bis M3 nur, wer die ganze Tabelle lesen darf; dann die Verwaltung über eine Anfrage |
 | Bild | Bilddatei, Datensatz, Spalte | nur über eine Anfrage mit Leserecht am Datensatz |
 | Anfrage | kurzlebig, gehört dem Anfragenden | nur der Anfragende |
 
@@ -128,7 +128,7 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 - Eigener PDF-Befehl und undokumentierte Microsoft-Schnittstelle.
 - OpenXML und Markdig im Server.
 - Spalten, Plug-in-Steps und Notizen in den Host-Tabellen.
-- Das Ingest aus v1 mit Steps auf Host-Tabellen. Wiederverwendet werden seine Empfängerprüfung und die Grenzregeln.
+- Das Ingest aus v1 mit Steps auf Host-Tabellen. Wiederverwendet wird nur sein Leser für JSON. Empfängerprüfung und Grenzen sind nach dem Vertrag neu gebaut.
 
 ## 8. Funktionsumfang des Editors
 

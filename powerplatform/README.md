@@ -260,7 +260,8 @@ to know before the table is used.
   starts a run. The setup page shows it in its overview; by hand it is in
   `settings.read` (recipe below). Then nothing clears away what has run out: expired requests
   and expired drafts stay as dead rows, and versions that went stale keep
-  their Markdown. A call that fails is an exception. With the plug-in trace log
+  their Markdown. From 2.1 on, e-mails stay unconfirmed as well, their activities stay in the
+  environment, and a delivery that broke off stays `pending`. A call that fails is an exception. With the plug-in trace log
   of the environment set to "Exception" or "All", its entry names the code
   and, for `INTERNAL`, the type name of the exception, never content. Until the
   cause is fixed, a bulk-delete job of your own on "`ayonto_expireson` is in
@@ -310,7 +311,8 @@ to know before the table is used.
   4. Send `cleanup.run` until no mention has the e-mail status `sending`. A new run starts
      60 minutes after the last one at the earliest. All in all it takes a good 73 hours at
      most.
-  5. Take the control off the forms and remove what was built on the table.
+  5. Only before uninstalling: take the control off the forms and remove what was built on
+     the table.
 
   The guide has a script for steps 2 to 4
   ([`../docs/INSTALLATION-2.0.de.md`](../docs/INSTALLATION-2.0.de.md#deinstallieren)). What
@@ -553,9 +555,8 @@ with a different prefix, **stop and reconcile deliberately** — do not quietly
 change either side, because the value is part of how existing choices keep their
 meaning.
 
-The client-only package released today creates no choices at all. The first
-package that carries the event ledger will, and from that point the prefix above
-is what its values are derived from.
+The choices of `ayonto_text` have been in the package since 2.0, and their values are
+derived from the prefix above.
 
 **The component name is also a coexistence decision.** The productive legacy
 mention control occupies `Ayonto.MentionControl` under this same publisher, and
@@ -634,16 +635,16 @@ rather than a flow per table, is in
   components — is a different thing and may be edited deliberately.
 
   **`ayonto_Text` and the two roles are the second exception, for the same
-  reason and by the same means.** They have never existed in an environment, and
+  reason and by the same means.** No environment had them when they were written, and
   `tools/powerplatform/generate-text-entity.py` derives them from this
   repository's own export and from Microsoft's published solution exports, named
   in that script: the choice, date-and-time and role shapes are copied from
   there. The table is user-owned like the export it is derived from, so nothing
   about ownership had to be reasoned. What decides whether the derivation is
-  right is, again, the import.
+  right is, again, the import; one development environment has accepted `2.0.0.0`.
 
-  **The registration of the plug-in is the third.** The assembly has never been
-  registered in an environment, so there is no export of it either.
+  **The registration of the plug-in is the third.** When it was written, the assembly had
+  never been registered in an environment, so there was no export of it either.
   `tools/powerplatform/generate-plugin-registration.py` writes it in the shape of
   the published solution exports named there, with identifiers assigned once and
   pinned in the script. They never change: Dataverse knows a step by its

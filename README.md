@@ -23,7 +23,9 @@ managed solution. Your tables get no extra column, no plug-in step and no row.
 ## Installation
 
 You need a Dataverse environment with a model-driven app, and the rights of a
-system administrator. Start in a development environment.
+system administrator. For now that means a development environment and roles for
+test users only, until point 9.3 of the
+[checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md) has passed.
 
 1. **Import the package.** Take `AyontoMention_<version>_managed.zip` from the
    [latest release](https://github.com/Ayonto-Digital-Solutions/ayonto-mention/releases/latest)
@@ -76,8 +78,9 @@ strikethrough, lists, tasks, quotes, code, links, tables. The field has three vi
 and web pages keeps the formatting and drops everything else.
 
 **Mentions** begin with `@` at the start of the text or after a blank, a line break
-or an opening bracket. The list shows people whose account the author may read. In
-the text stands the name and nothing else, also in the column.
+or an opening bracket. The list shows people with an active account that the author may
+read. You cannot mention yourself. In the text stands `@` and the name and nothing
+else, also in the column.
 
 How the switches are set, and all other settings of a column, is described in the
 [guide](docs/INSTALLATION-2.0.de.md#6-erwähnungen-einschalten) and, for doing it by
@@ -103,13 +106,14 @@ first save. Opening a record tells nobody.
 - On request, a mentioned person gets read access to the record, if the author may
   share it. This is off at first. **Look at the relationships of the table before you
   switch it on:** Dataverse can pass a share on to child records.
-- Each message is sent at most once. If a delivery fails, it is not tried again.
+- An e-mail is sent at most once. In rare cases a message in the app can come twice.
+  A delivery that failed is not tried again.
 
 ## Limits
 
 | What | Limit |
 |---|---|
-| Length of a text with formatting | 10,000 characters. A longer text is edited as plain text |
+| Length of a text with formatting or mentions | 10,000 characters. A longer text is edited as plain text |
 | People named in one field | 200 |
 | Open mentions in one field | 20, can be set from 1 to 200 |
 | Mentions by one author | 30 per hour, can be set up to 500 |
@@ -129,9 +133,9 @@ first save. Opening a record tells nobody.
 - **Nothing leaves the environment** except the e-mails you switch on. The control
   calls no third party and loads nothing from elsewhere; images show as a placeholder.
 - **The tool's table trusts nobody.** The control only files requests. A plug-in checks
-  each one with the rights of the person who asks, column security included, and
-  refuses every other write. Nobody reads a formatted text whose column they may not
-  read.
+  each one with the rights of the person who asks and refuses every other write.
+  Through the field nobody gets a formatted text of a record they may not read, and
+  columns with column security are refused altogether.
 - **System administrators** and every role with organization-wide read access on
   `ayonto_text` can read its rows, formatted texts and mentions included. Give no other
   role a privilege on that table.
@@ -175,7 +179,7 @@ not prove how Dataverse behaves.
 | Mentions and their delivery | not seen yet |
 
 What only an environment can show is in the
-[checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Only its first points have a result yet.
+[checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Most of its points are still open.
 
 ## How it works
 
@@ -226,6 +230,8 @@ npm run lint
 npm run typecheck
 npm test
 ```
+
+The tests of the setup page run in the Chrome that is installed on your machine:
 
 ```bash
 npm ci --prefix setup-page

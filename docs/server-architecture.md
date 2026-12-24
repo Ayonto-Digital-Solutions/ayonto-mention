@@ -1103,7 +1103,7 @@ table gets `INTERNAL` and does nothing — which matters because the checks of o
 step are the only thing standing between a caller and the work of another.
 
 The 1.x ingest is not part of this. `MentionIngestPlugin` is neither changed nor
-rebuilt nor registered by anything here, and no class is shared.
+rebuilt nor registered by anything here, and no class is shared except the JSON reader.
 
 ### Logic without the SDK, a thin shell with it
 
@@ -1169,8 +1169,11 @@ afterwards, so the second request waits at the row and then sees the first one's
 value. Rows with one legitimate writer at a time are changed under their row
 version, and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking
 again. A row that was read without a row version is not written under none: the
-request ends as `INTERNAL`. Every request touches service rows in one fixed order,
-so two of them cannot wait for each other.
+request ends as `INTERNAL`. Two writes of 2.1 look at no version on purpose: asking for
+a delivery, which writes the column that asks and nothing else, and the outcome of the
+run that delivers, because only that run knows what it has sent (contract §10.2). Every
+request touches service rows in one fixed order, so two of them cannot wait for each
+other.
 
 **The Markdown is nobody's to touch.** It is stored and delivered character for
 character: no line end is made alike, no blank trimmed, no Unicode form changed —
@@ -1184,8 +1187,9 @@ them, and the number of the reader's own draft that is not expired.
 
 **Nothing it traces or reports is content.** An error is a code and the contract's
 sentence for it. A trace line is the step, the kind and id of the request, the code
-and the duration; an unexpected error adds the type of the exception and never its
-text, because the text of a platform fault can quote the value that caused it.
+and the duration, for a delivery also each channel with its code and duration. An
+unexpected error adds the type of the exception and never its text, because the text of
+a platform fault can quote the value that caused it.
 
 ### The delivery of a mention
 
@@ -1217,24 +1221,26 @@ failed, and a repeated job would send again what went out before. So the step al
 well, and what went wrong stands in the row and in the trace. What it is about to do that
 somebody has to find again is written first: `granted` before the share is given, `sending`
 before the e-mail is created. If the step dies in between, the share can still be taken back
-and the activity can still be found. The price is a message that may be missing, never
-one that comes twice.
+and the activity can still be found. The price is a message that may be missing. An e-mail
+never goes out twice. An in-app notification can, if a run breaks off after sending it and
+the platform starts the job again; that is accepted.
 
 **An e-mail needs a second run.** It is sent from a queue the administrator names, as an
 activity of SYSTEM without a regarding record, with the id of the mention row. Whether it
 left, only the activity knows, later. The clean-up asks for the delivery again, and that
 run reads the state, writes it into the row and deletes the activity. It never sends.
-After 72 hours it stops waiting.
+After 72 hours it stops waiting. Two things can leave an activity behind: nobody opens a
+form any more, so no clean-up asks, or the environment refuses to delete it.
 
 **What a message says.** The texts of the settings with the names of the person who wrote,
 the record, the table and the field. Never the text of the field. The name of the record is
 there only if the recipient may read the record, and not if column security protects it:
 SYSTEM would read it past that protection.
 
-**A share leaves the tool's own table,** as the one thing that would outlive it. It is off
-by default, only for reading, and only if the author may read and share the record. The row
-says whether the tool gave it, and `shares.revoke` takes back what it gave and nothing
-else.
+**A share leaves the tool's own table,** and it is the one permission that would outlive
+it. It is off by default, only for reading, and only if the author may read and share
+the record. The row says whether the tool gave it, and `shares.revoke` takes back what
+it gave and nothing else.
 
 ### What is deliberately missing
 
@@ -1256,7 +1262,7 @@ else.
 
 ### What only an environment can show
 
-The adapters are compiled and never run, and the model of the organization service
+Most adapters are compiled and never run by a test, and the model of the organization service
 is a statement of what the platform is believed to do. The list of those beliefs —
 beginning with what `Target` holds at stage 10 of a create, whether a key can be
 used again after its row was deleted while the recycle bin is on, and whether the

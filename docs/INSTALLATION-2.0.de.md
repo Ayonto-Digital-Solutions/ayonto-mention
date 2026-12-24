@@ -7,8 +7,11 @@ Zuerst in eine Entwicklungsumgebung, dann Test, dann Produktion.
 > **Was erprobt ist:** Version 2.0.0.0 ist in einer Entwicklungsumgebung importiert, als Update einer
 > Vorversion. Schritte und Schlüssel waren danach aktiv, und ein Feld speicherte Fettschrift,
 > Liste und Link. Einrichtungsseite, Erwähnungen und Zustellung sind gegen eine nachgebaute
-> Plattform geprüft, noch nicht in einer Umgebung. Was nur eine Umgebung zeigt,
-> steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
+> Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1 und die
+> Deinstallation. Was nur eine Umgebung zeigt, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
+>
+> **Bis Punkt 9.3 der Prüfliste bestanden ist, gilt deshalb:** nur in Entwicklungsumgebungen
+> importieren und die Rollen nur Testbenutzern geben.
 
 **Inhalt:** [Importieren](#1-importieren) · [Rollen](#2-rollen-zuweisen) ·
 [Spalte einschalten](#3-eine-spalte-einschalten) · [Formular](#4-das-steuerelement-auf-das-formular-setzen) ·
@@ -57,17 +60,18 @@ Unter **Übersicht** muss nach dem Import grün sein:
 | Lösung AyontoMention | die installierte Version |
 | Plug-in-Schritte | die Schritte auf `ayonto_text`, **alle aktiv**: Create (Stufe 10 und 20), Update (10), Delete (10), Retrieve (40), ab 2.1 dazu Update (40, asynchron) |
 | Schlüssel | `ayonto_text_ak_key` ist „Active“. Seinen Index baut Dataverse erst nach dem Import auf. Bis dahin lehnt das Plug-in jede Anfrage ab. |
-| Rollen | Beide sind da, und die Mitgliedsvererbung heißt „Direkter Benutzerzugriff (Basis) und Teamprivilegien“. |
+| Rollen | Beide sind da, und die Mitgliedsvererbung ist eingeschaltet (englisch „Direct User (Basic) access level and Team privileges“). Nur so wirkt eine Rolle auch über ein Team. |
 
 Ist einer der ersten fünf Schritte nicht aktiv, hier aufhören und keine Rolle zuweisen: Sie sind
-der Schutz der Tabelle. Fehlt nur der sechste, `delivery`, funktioniert die Formatierung,
-aber niemand wird benachrichtigt. „Nicht prüfbar“ heißt nur, dass dir das Leserecht für
-diesen Punkt fehlt.
+der Schutz der Tabelle, und die Seite sperrt so lange jede Änderung. Ist es nur der sechste,
+`delivery`, funktioniert die Formatierung, aber niemand wird benachrichtigt. „Nicht prüfbar“
+heißt, dass dir das Leserecht für diesen Punkt fehlt oder die Umgebung nicht geantwortet hat.
 
 ### Dasselbe ohne die Seite nachsehen
 
 Das Skript liest nur und ändert nichts. Die App als Systemadministrator öffnen, die Entwicklertools
-des Browsers öffnen und das Skript in die Konsole einfügen:
+des Browsers öffnen und das Skript in die Konsole einfügen. Dort muss, wie bei allen Skripten dieser
+Anleitung, der oberste Rahmen der Seite ausgewählt sein (meist „top“):
 
 ```js
 // Stand nach dem Import
@@ -111,7 +115,8 @@ Rollen: Ayonto Text – Benutzer 1, Ayonto Text – Verwaltung 1
 
 ## 2. Rollen zuweisen
 
-Auf der Seite unter **Zugriff**: Teams umschalten. Personen mit einer direkt zugewiesenen
+Auf der Seite unter **Zugriff**: Teams umschalten. Zuerst stehen dort nur Teams, die schon eine
+Rolle haben; die anderen zeigt „Alle Teams“. Personen mit einer direkt zugewiesenen
 Rolle zeigt die Seite nur an; ihnen gibt man Rollen im Power Platform Admin Center.
 
 | Wer | Rolle |
@@ -122,6 +127,8 @@ Rolle zeigt die Seite nur an; ihnen gibt man Rollen im Power Platform Admin Cent
 Ohne die Rolle bleibt das Feld ein gewöhnliches Textfeld: Der Text wird gespeichert,
 die Formatierung nicht. Systemadministratoren und Rollen mit umgebungsweitem Leserecht
 auf `ayonto_text` sehen alle Zeilen; anderen Rollen kein Recht an der Tabelle geben.
+Rollen mit `prvBypassCustomBusinessLogic` oder `prvBypassCustomPlugins` umgehen den Schutz der
+Tabelle: festhalten, welche das sind, und die Rechte nicht weiter vergeben.
 Was sonst noch zu beachten ist, etwa bei Hierarchiesicherheit, steht in
 [`powerplatform/README.md`](../powerplatform/README.md#notes-for-administrators), „Notes for administrators“.
 
@@ -141,11 +148,22 @@ Spalte im selben Moment zum ersten Mal ein, gilt die spätere Speicherung, und d
 
 Die Liste aller eingeschalteten Spalten sieht nur, wer alle Zeilen von `ayonto_text` lesen
 darf, etwa ein Systemadministrator. Mit der Rolle „Verwaltung“ allein sagt die Seite das und
-lässt dich eine Spalte direkt auswählen.
+lässt dich eine Spalte direkt auswählen; vor dem Umschalten dort „Stand lesen“ anklicken.
+
+**Eine Spalte nachträglich schützen:** erst ausschalten, dann die Spaltensicherheit einschalten, dann
+aufräumen. Sonst bleiben Kopien ihres Texts in `ayonto_text`. Wie das geht, steht in
+[`powerplatform/README.md`](../powerplatform/README.md#notes-for-administrators), „Protecting a column later“.
 
 **In die nächste Umgebung übertragen:** Einstellungen wandern nicht mit der Lösung. In der
 Entwicklungsumgebung „Einstellungen herunterladen“, in der nächsten Umgebung „Aus Datei
 einlesen …“. Eine Vorschau zeigt je Spalte, was sich ändert; gespeichert wird erst danach.
+
+- **Die Datei muss vollständig sein.** Lade sie als Systemadministrator herunter und vergleiche die Zahl der
+  Spalten, die die Seite danach nennt. Mit der Rolle „Verwaltung“ allein enthält sie nur die Spalten, die du in
+  dieser Sitzung geöffnet hast.
+- **Zwei Werte gelten nur in ihrer Umgebung:** die Warteschlange (`mentions.email.senderQueueId`) und die App
+  (`mentions.appId`). Setze in der Datei vor dem Einlesen die der Zielumgebung ein. Ändert sich die Warteschlange,
+  warnt die Vorschau, und du hakst die Spalte selbst an.
 
 ### Was eine Spalte kann
 
@@ -170,7 +188,7 @@ Hat die Einrichtungsseite für eine Einstellung einen Schalter, nimm ihn. Jede a
 1. Unter **Spalten** „Einstellungen herunterladen“.
 2. Die Datei in einem Texteditor öffnen, bei der Spalte den Wert ändern, speichern.
    Die übrigen Werte stehen lassen.
-3. „Aus Datei einlesen …“, die Vorschau prüfen, übernehmen.
+3. „Aus Datei einlesen …“, die Vorschau prüfen, übernehmen. Ist eine Spalte nicht angehakt, steht der Grund daneben.
 
 In der Datei steht je Spalte ein Block. Gekürzt:
 
@@ -186,8 +204,8 @@ In der Datei steht je Spalte ein Block. Gekürzt:
 }
 ```
 
-Lehnt das Plug-in mit `SETTINGS_INVALID` ab, ist ein Name falsch geschrieben oder ein Wert nicht
-erlaubt. Ohne die Seite geht es von Hand:
+Lehnt das Plug-in mit `SETTINGS_INVALID` ab, ist ein Name falsch geschrieben, ein Wert nicht
+erlaubt, oder E-Mail ist an und die Warteschlange fehlt. Ohne die Seite geht es von Hand:
 [`powerplatform/README.md`](../powerplatform/README.md#sending-a-request-by-hand), „Sending a request by hand“.
 
 ### Notweg ohne die Seite
@@ -243,6 +261,7 @@ einfügen und Tabelle und Spalte anpassen (logische Namen, klein geschrieben):
 | Schon eingerichtet | Für die Spalte gibt es schon Einstellungen; das Skript überschreibt sie nicht. Ändern: siehe „Einstellungen ändern“. |
 | … `ADMIN_REQUIRED` | Dem Benutzer fehlt die Rolle „Verwaltung“. |
 | … `COLUMN_NOT_SUPPORTED` | Die Spalte ist nicht geeignet, oder der Name stimmt nicht. |
+| … `PROTOCOL_FIELDS` | Tabelle oder Spalte ist kein logischer Name, etwa wegen eines Großbuchstabens. |
 | … `KEY_INDEX_INACTIVE` | Der Schlüssel aus Schritt 1 ist noch nicht aktiv. Warten und wiederholen. |
 | … Das Plug-in ist nicht aktiv | Zurück zu Schritt 1. |
 | … eine Meldung über fehlende Rechte | Dem Benutzer fehlen beide Rollen (Schritt 2). |
@@ -273,8 +292,10 @@ genau diese zwei Werte und veröffentlicht die Tabelle. Dabei gilt:
 
 - Vorher den Formulardesigner schließen. Sonst überschreibt er die Korrektur beim nächsten Speichern.
 - Veröffentlicht wird die ganze Tabelle, auch andere offene Änderungen an ihr.
-- Kommt das Formular nur aus einer verwalteten Lösung, ist der Knopf gesperrt: Dann in der
+- Kommt das Formular nur aus einer verwalteten Lösung, steht dort statt des Knopfs ein Hinweis: Dann in der
   Entwicklungsumgebung korrigieren und die Lösung neu importieren.
+- Kann die Seite nicht feststellen, woher das Formular kommt, bleibt der Knopf, mit einer Warnung. In Test und
+  Produktion dann nicht korrigieren: Die Änderung läge über der Lösung und verdeckte deren nächste Updates.
 
 ## 5. Kurz prüfen
 
@@ -301,7 +322,8 @@ bedeuten, steht auf der Einrichtungsseite unter **Hilfe**.
 ## 6. Erwähnungen einschalten
 
 **Ab 2.1.** Wer `@` tippt, wählt eine Person aus einer Liste. Sie erfährt es in der App oder per E-Mail.
-Teams folgt mit einem eigenen Release; die Einstellungen `mentions.teams` bewirken bis dahin nichts.
+Teams folgt mit einem eigenen Release; die Einstellungen `mentions.teams` bewirken bis dahin nichts, ebenso
+`mentions.retentionDays`.
 
 In den Einstellungen der Spalte `mentions.enabled` auf `true` setzen ([so geht es](#einstellungen-ändern)).
 Mehr ist für Benachrichtigungen in der App an der Spalte nicht nötig.
@@ -325,11 +347,13 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
    sind, steht bei [Microsoft](https://learn.microsoft.com/power-platform/admin/connect-exchange-online).
 3. Die ID der Warteschlange notieren. Sie steht in der Adresszeile, wenn die Warteschlange geöffnet ist, hinter `id=`.
 4. In den Einstellungen der Spalte `mentions.email.enabled` auf `true` setzen und die ID bei
-   `mentions.email.senderQueueId` eintragen, in Kleinbuchstaben und ohne geschweifte Klammern. Fehlt sie, lehnt das
-   Plug-in das Speichern ab.
+   `mentions.email.senderQueueId` eintragen, in Kleinbuchstaben und ohne geschweifte Klammern. Fehlt sie, während E-Mail
+   an ist, lehnt das Plug-in das Speichern ab.
 5. **Prüfen.** Ob es die Warteschlange gibt und ihr Postfach genehmigt ist, zeigt erst der Versand: eine
    zweite Person erwähnen, die eine E-Mail-Adresse hat, und nachsehen, ob die Nachricht ankommt. Kommt
-   keine an, sagt das Skript unter „Nachsehen, was zugestellt wurde“, woran es liegt.
+   keine an, hilft das Skript unter „Nachsehen, was zugestellt wurde“. Es nennt sofort, ob Warteschlange oder Adresse
+   fehlt oder Dataverse den Versand gleich abgelehnt hat. Steht dort „gesendet, noch nicht bestätigt“ und kommt trotzdem
+   nichts an, das Postfach aus Schritt 2 prüfen: Dass Dataverse aufgegeben hat, erfährt das Werkzeug erst beim Aufräumen.
 
 ### Weitere Einstellungen
 
@@ -338,9 +362,9 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
 | `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort. 0 bis 60 |
 | `mentions.appId` | leer | ID der App, in der der Link den Datensatz öffnet. Sie steht hinter `appid=` in der Adresszeile der App |
 | `mentions.inApp.enabled` | `true` | Benachrichtigung in der App |
-| `mentions.inApp.title`, `.body` | leer | eigener Titel und Text |
+| `mentions.inApp.title`, `.body` | leer | eigener Titel und Text, höchstens 200 und 1000 Zeichen |
 | `mentions.inApp.expiryDays` | 14 | nach so vielen Tagen verschwindet die Benachrichtigung. 1 bis 90 |
-| `mentions.email.subject`, `.body`, `.linkText` | leer | eigener Betreff, Text und Linktext |
+| `mentions.email.subject`, `.body`, `.linkText` | leer | eigener Betreff, Text und Linktext, höchstens 200, 4000 und 200 Zeichen |
 | `mentions.maxPerInitiatorPerHour` | 30 | so viele Personen kann jemand je voller Stunde erwähnen, über alle Spalten gezählt. 1 bis 500 |
 | `mentions.cooldownMinutes` | 60 | so lange wird dieselbe Person am selben Datensatz nicht noch einmal benachrichtigt. 0 bis 10080 |
 | `mentions.maxRecipientsPerField` | 20 | so viele offene Erwähnungen hat ein Feld höchstens. 1 bis 200 |
@@ -348,7 +372,8 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
 **Texte.** In eigenen Texten stehen `{{actor}}` (wer erwähnt hat), `{{record}}` (Name des Datensatzes),
 `{{table}}` und `{{field}}`. Ist ein Text leer, gilt der Standardtext, auf Deutsch oder Englisch, je nach
 Sprache der erwähnten Person, sonst auf Englisch. Aus dem Feld selbst enthält keine Nachricht etwas. Den Namen des
-Datensatzes nennt sie nur Personen, die ihn lesen dürfen; sonst steht dort der Name der Tabelle.
+Datensatzes nennt sie nur Personen, die ihn lesen dürfen; sonst steht dort der Name der Tabelle, ebenso, wenn das Feld
+selbst der Name ist oder die Spalte mit dem Namen geschützt ist.
 
 ### Freigaben: erst die Beziehungen ansehen
 
@@ -389,7 +414,11 @@ Zeigt sich etwas anderes:
   einem Linkziel.
 - **Ein Hinweis am Feld nennt jemanden, der nicht benachrichtigt wird:** Das Plug-in hat die Erwähnung nicht angenommen. Den Grund
   nennt der Hinweis.
-- **Kein Hinweis, aber auch keine Nachricht:** Die Zustellung ist gescheitert. Das Feld zeigt es nicht; der nächste Abschnitt hilft.
+- **Kein Hinweis, aber auch keine Nachricht:** Dafür gibt es drei Gründe. Die Person war in diesem Feld schon erwähnt; dann
+  erfährt sie es kein zweites Mal. Die Zustellung ist gescheitert; dann nennt der nächste Abschnitt den Grund. Oder die
+  Anmeldung kam nicht an; dann steht dort keine Zeile, und das Feld versucht es beim nächsten Speichern noch einmal,
+  solange das Formular offen ist.
+- **Dich selbst** kannst du nicht erwähnen, das Plug-in lehnt es ab. Zum Prüfen braucht es eine zweite Person.
 
 ### Nachsehen, was zugestellt wurde
 
@@ -403,13 +432,17 @@ Systemadministrator öffnen und das Skript in die Konsole einfügen:
     141440004: "gescheitert", 141440005: "übersprungen", 141440006: "gesendet, noch nicht bestätigt" };
   const freigabe = { 141440001: "keine", 141440002: "wartet", 141440003: "nicht nötig", 141440004: "vergeben",
     141440005: "zurückgenommen", 141440006: "nicht erlaubt", 141440007: "gescheitert" };
+  const lies = (daten) => {
+    try { return JSON.parse(daten).delivery ?? {}; }
+    catch { return {}; }
+  };
   const { entities } = await Xrm.WebApi.retrieveMultipleRecords("ayonto_text",
     "?$select=ayonto_recordtable,ayonto_sourcefield,ayonto_deliveryrequestedon,"
     + "ayonto_inappstatus,ayonto_emailstatus,ayonto_sharestatus,ayonto_data"
     + "&$filter=ayonto_kind eq 141440004&$orderby=ayonto_deliveryrequestedon desc&$top=10");
   if (entities.length === 0) console.log("Keine Erwähnungen, oder dir fehlt das Leserecht für alle Zeilen");
   for (const zeile of entities) {
-    const details = JSON.parse(zeile.ayonto_data).delivery;
+    const details = lies(zeile.ayonto_data);
     const stand = (wort, teil) => wort + (details[teil]?.code ? " (" + details[teil].code + ")" : "");
     console.log(zeile.ayonto_deliveryrequestedon + " " + zeile.ayonto_recordtable + "." + zeile.ayonto_sourcefield
       + " | App: " + stand(kanal[zeile.ayonto_inappstatus], "inApp")
@@ -430,16 +463,24 @@ Systemadministrator öffnen und das Skript in die Konsole einfügen:
 | `SHARE_INEFFECTIVE` | Die Rollen der Person erlauben kein Lesen der Tabelle. Die Freigabe wurde zurückgenommen. |
 | `MENTIONS_DISABLED`, `CHANNEL_DISABLED` | Zwischen Erwähnung und Zustellung wurde ausgeschaltet. |
 | `RECORD_GONE`, `RECIPIENT_INVALID` | Datensatz oder Person gibt es nicht mehr, oder das Konto ist deaktiviert. |
-| `TIMED_OUT` | Die Zustellung wurde innerhalb von 24 Stunden nicht fertig. Läuft der Schritt `delivery` (Schritt 1)? |
-| `INTERNAL` | Unerwarteter Fehler. Das Plug-in-Ablaufprotokoll nennt den Schritt, nie Inhalte. |
+| `TIMED_OUT` | Die Zustellung wurde innerhalb von 24 Stunden nicht fertig. |
+| `INTERNAL` | Unerwarteter Fehler. Das Plug-in-Ablaufprotokoll nennt den Kanal und die Art des Fehlers, nie Inhalte, aber nur, wenn es vorher auf „Alle“ stand. |
 
-„Wartet“ ist kurz nach der Erwähnung normal, „gesendet, noch nicht bestätigt“ bis zum nächsten Aufräumen.
-Was gescheitert ist, versucht das Werkzeug nicht noch einmal: Lieber fehlt eine Nachricht, als dass sie doppelt ankommt.
+- **„Wartet“** ist kurz nach der Erwähnung normal, **„gesendet, noch nicht bestätigt“** bis zum nächsten Aufräumen. Bleibt
+  eines davon tagelang stehen, ist der Schritt `delivery` nicht aktiv ([Abschnitt 1](#1-importieren)), oder seither hat niemand ein Formular mit dem
+  Feld geöffnet.
+- **„Zugestellt“** heißt, dass Dataverse die Nachricht angenommen hat. Steht in der App trotzdem nichts unter der Glocke, sind
+  In-App-Benachrichtigungen für diese App nicht eingeschaltet.
+- **„Übersprungen“** ohne Code: Der Name wurde vor der Zustellung wieder aus dem Text entfernt.
+
+Was gescheitert ist, versucht das Werkzeug nicht noch einmal. Eine E-Mail kommt nie doppelt an; bei einer Benachrichtigung in
+der App ist das in seltenen Fällen möglich.
 
 ## Update von 2.0 und der Weg zurück
 
 **Auf 2.1:** Das neue Paket importieren wie in Schritt 1 und nachsehen, ob jetzt sechs Schritte aktiv sind. Rollen, Spalten
-und Formulare bleiben, wie sie sind; Erwähnungen sind aus, bis du sie einschaltest. Formulare, die beim Import offen
+und Formulare bleiben, wie sie sind. Erwähnungen sind aus, bis du sie einschaltest, es sei denn, bei einer Spalte steht
+`mentions.enabled` schon auf `true`: In 2.0 blieb das ohne Wirkung, mit 2.1 gilt es. Formulare, die beim Import offen
 waren, danach neu laden. Übernimm keine Einstellungsdatei aus 2.1 in eine Umgebung mit 2.0: Das dortige Plug-in lehnt die neuen
 Einstellungen ab.
 
@@ -467,18 +508,19 @@ Einstellungen ab.
 
 **Mit Erwähnungen beginnt das bis zu gut 73 Stunden vorher.** So lange kann es dauern, bis die letzte E-Mail bestätigt und
 gelöscht ist. Freigaben, die vorher niemand zurücknimmt, bleiben für immer: Nach der Deinstallation weiß niemand
-mehr, welche vom Werkzeug stammen. Waren Erwähnungen nie eingeschaltet, geht es mit Schritt 4 los.
+mehr, welche vom Werkzeug stammen. Waren Erwähnungen nie eingeschaltet, entfallen die Schritte 2 und 3.
 
-1. Die Einstellungen herunterladen, falls sie noch einmal gebraucht werden (Einrichtungsseite, „Spalten“). Jetzt, denn im
-   nächsten Schritt ändern sie sich.
+1. Die Einstellungen als Systemadministrator herunterladen, falls sie noch einmal gebraucht werden (Einrichtungsseite,
+   „Spalten“). Jetzt, denn im nächsten Schritt ändern sie sich, und am Ende sind sie gelöscht.
 2. Erwähnungen in **allen** Spalten ausschalten: unter „Spalten“ jede Spalte ausschalten, oder nur `mentions.enabled` auf
    `false` setzen, wenn die Formatierung bis zum Schluss bleiben soll.
 3. Das Skript unten ausführen, als Systemadministrator, bis es „Fertig“ sagt. Es nimmt die Freigaben zurück und räumt auf.
-   Zwischen zwei Durchgängen eine Stunde warten; vorher beginnt kein neuer Lauf.
+   Zwischen zwei Durchgängen eine Stunde warten; vorher beginnt kein neuer Lauf. Der Schritt `delivery` muss dabei aktiv sein,
+   sonst bestätigt niemand die letzten E-Mails, und das Skript wird nie fertig.
 4. Das Steuerelement von allen Formularen nehmen und veröffentlichen. Welche das sind, zeigt die
-   Einrichtungsseite unter „Hilfe“ mit „Betroffene Formulare suchen“.
+   Einrichtungsseite unter „Hilfe“ mit „Betroffene Formulare suchen“. Sie sucht nur in veröffentlichten Formularen.
 5. Eigene Ansichten, Flows oder Berichte auf `ayonto_text` entfernen.
-6. Die Lösung löschen.
+6. Die Lösung löschen. Ob vorher die Zuweisungen der beiden Rollen entfernt werden müssen, ist nicht erprobt.
 
 ```js
 // Vor der Deinstallation
@@ -547,9 +589,12 @@ mehr, welche vom Werkzeug stammen. Waren Erwähnungen nie eingeschaltet, geht es
 })();
 ```
 
-**Bricht das Skript jedes Mal mit `INTERNAL` ab,** verweigert die Umgebung meist, eine Freigabe zurückzunehmen. Ursache ist dann in der
+**Bricht das Skript mit `CONCURRENT_UPDATE` ab,** hat gleichzeitig jemand anderes geschrieben: einfach noch einmal ausführen.
+
+**Bricht es jedes Mal mit `INTERNAL` ab,** verweigert die Umgebung meist, eine Freigabe zurückzunehmen. Ursache ist dann in der
 Regel ein fremdes Plug-in auf der Nachricht `RevokeAccess`. Welches, zeigt das Plug-in-Ablaufprotokoll, wenn es eingeschaltet ist.
 Den Schritt dieses Plug-ins ausschalten, das Skript wieder ausführen, bis es fertig ist, und den Schritt wieder einschalten.
+Solange er aus ist, wirkt auch nicht, was er sonst schützt.
 
 Die Tabelle geht mit allen Zeilen, die Einrichtungsseite ebenso. Der reine Text in den Spalten
 des Kunden bleibt, ebenso zugestellte E-Mails in den Postfächern. Benachrichtigungen in der App verschwinden mit ihrem Ablauf.
