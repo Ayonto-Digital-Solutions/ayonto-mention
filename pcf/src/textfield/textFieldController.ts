@@ -313,12 +313,15 @@ const NOT_SENT: RequestOutcome = { kind: "cancelled" };
 
 const INITIAL: TextFieldSnapshot = {
     state: "loading",
+    features: null,
     markdown: null,
     plainText: "",
     rewriteColumn: false,
+    directory: [],
     revision: 0,
     commitPending: false,
     hints: [],
+    notTold: [],
 };
 
 /** In these states nothing is committed any more, whatever was stored before. */

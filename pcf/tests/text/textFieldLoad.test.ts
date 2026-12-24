@@ -62,24 +62,30 @@ describe("loading a field", () => {
         const loading = field.controller.load(input());
         expect(field.controller.snapshot).toEqual({
             state: "loading",
+            features: null,
             markdown: null,
             plainText: STORED_TEXT,
             rewriteColumn: false,
+            directory: [],
             revision: 0,
             commitPending: false,
             hints: [],
+            notTold: [],
         });
         await loading;
 
         expect(on.api.sentKinds).toEqual(["settings.read", "field.read"]);
         expect(field.controller.snapshot).toEqual({
             state: "formatted",
+            features: null,
             markdown: STORED_MARKDOWN,
             plainText: STORED_TEXT,
             rewriteColumn: false,
+            directory: [],
             revision: 1,
             commitPending: false,
             hints: [],
+            notTold: [],
         });
         expect(field.snapshots.map((snapshot) => snapshot.state)).toEqual(["loading", "formatted"]);
         expect(on.api.rowIds).toEqual([]);
