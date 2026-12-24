@@ -741,6 +741,10 @@ describe("two controls that show one field", () => {
 
         expect(next.controller.snapshot.directory).toEqual([]);
         expect(directories(on).at(-1)).toEqual([]);
+
+        // Nor where the form begins with a text that has the name in it.
+        const filled = await loadedField(on, { recordId: null, columnText: TEXT });
+        expect(filled.controller.snapshot.directory).toEqual([]);
     });
 
     it.each([
@@ -771,6 +775,135 @@ describe("two controls that show one field", () => {
         expect(fields.versionOf(FIELD)).toMatchObject({ plainHash: plainTextHash(text) });
         expect(fields.directoryOf(FIELD)).toEqual([DANA]);
         expect(registeredBy(on)).toEqual([DANA.userId]);
+    });
+
+    it.each([
+        ["with formatting", true],
+        ["without formatting", false],
+    ])("of a new record register nobody whose name was taken out in the other one, also when the form closes, %s", async (_how, formatting) => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const fields = new FakeTextFields(on.api, on.clock);
+        const inEditor = (text: string) => (formatting ? { markdown: text } : { plainText: text });
+        const one = await loadedField(on, { recordId: null });
+        const two = await loadedField(on, { recordId: null });
+
+        pick(one, inEditor(TEXT), DANA);
+        // The draft of the first one is under way for long: what the form tells it has to wait.
+        on.api.fault("createRecord", LATE, 1, "draft.save");
+        one.controller.leave();
+        await two.controller.opened(input({ recordId: null, columnText: TEXT }));
+        two.controller.change(inEditor(STORED_TEXT));
+        void one.controller.opened(input({ recordId: null, columnText: STORED_TEXT }));
+        fields.save(RECORD, STORED_TEXT);
+        for (const { controller } of [one, two]) {
+            void controller.saved({ recordId: RECORD, columnText: STORED_TEXT });
+        }
+        one.controller.dispose();
+        two.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(registeredBy(on)).toEqual([]);
+        expect(fields.directoryOf(FIELD)).toEqual([]);
+    });
+
+    it("without formatting take a name out of the version that was picked in the other one", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(false, true));
+        const fields = new FakeTextFields(on.api, on.clock).save(RECORD, STORED_TEXT, OTHER_USER);
+        const one = await loadedField(on);
+        const two = await loadedField(on);
+        const saveAs = async (text: string): Promise<void> => {
+            fields.save(RECORD, text);
+            for (const { controller } of [one, two]) {
+                void controller.saved({ recordId: RECORD, columnText: text });
+            }
+            await on.clock.advance(HOUR);
+        };
+
+        pick(one, { plainText: TEXT }, DANA);
+        one.controller.leave();
+        // The second one reads the field before the draft of the first one is there.
+        await two.controller.opened(input({ columnText: TEXT }));
+        await saveAs(TEXT);
+        expect(fields.directoryOf(FIELD)).toEqual([DANA]);
+
+        two.controller.change({ plainText: STORED_TEXT });
+        await on.clock.advance(300);
+        await saveAs(STORED_TEXT);
+
+        expect(fields.directoryOf(FIELD)).toEqual([]);
+    });
+
+    it("both mean whoever was picked last, where the name stayed the same", async () => {
+        const on = bench();
+        const fields = tableWithDana(on);
+        const other = { name: DANA.name, userId: KIM.userId };
+        const one = await loadedField(on, { columnText: TEXT });
+        const two = await loadedField(on, { columnText: TEXT });
+
+        // The text of the column stays the same: the form has nothing to tell the second one.
+        pick(one, { markdown: MARKDOWN }, other);
+        one.controller.leave();
+        await on.clock.advance(1000);
+        edit(two, `${MARKDOWN}!`, [DANA]);
+        await on.clock.advance(300);
+        fields.save(RECORD, `${TEXT}!`);
+        for (const { controller } of [one, two]) {
+            void controller.saved({ recordId: RECORD, columnText: `${TEXT}!` });
+        }
+        await on.clock.advance(HOUR);
+
+        expect(two.controller.snapshot.directory).toEqual([other]);
+        expect(fields.directoryOf(FIELD)).toEqual([other]);
+        expect(registeredBy(on)).toEqual([other.userId]);
+    });
+
+    it("are of one record: a second new record that is open at the same time knows nobody of the first", async () => {
+        const on = bench();
+        await mentioning(on);
+        const first = await loadedField(on, { recordId: null });
+        const second = await loadedField(on, { recordId: null, columnText: "" });
+
+        pick(first, { markdown: TEXT }, DANA);
+        // Here the name is typed, and nobody is picked.
+        second.controller.change({ markdown: TEXT });
+        await on.clock.advance(300);
+
+        expect(second.controller.snapshot.directory).toEqual([]);
+        expect(first.controller.snapshot.directory).toEqual([DANA]);
+    });
+
+    it("mean whom the version names when the form shows the record again, whoever was picked before that", async () => {
+        const on = bench();
+        const fields = tableWithDana(on);
+        const field = await loadedField(on, { columnText: TEXT });
+        pick(field, { markdown: MARKDOWN }, { name: DANA.name, userId: KIM.userId });
+        await on.clock.advance(300);
+        await field.controller.load(input({ recordId: OTHER_RECORD }));
+        await on.clock.advance(HOUR);
+        fields.putVersion(FIELD, MARKDOWN, TEXT, OTHER_USER, [DANA]);
+
+        await field.controller.load(input({ columnText: TEXT }));
+
+        expect(field.controller.snapshot.directory).toEqual([DANA]);
+    });
+
+    it("forget whoever was picked and taken out again when the form shows another record in between", async () => {
+        const on = bench();
+        const field = await mentioning(on);
+        pick(field, { markdown: MARKDOWN }, DANA);
+        edit(field, STORED_MARKDOWN, []);
+        await on.clock.advance(300);
+        await field.controller.load(input({ recordId: OTHER_RECORD }));
+        await field.controller.load(input());
+
+        // Typed, not picked.
+        field.controller.change({ markdown: MARKDOWN });
+        await on.clock.advance(300);
+
+        expect(field.controller.snapshot.directory).toEqual([]);
+        expect(registeredBy(on)).toEqual([]);
     });
 
     it("register whoever was picked in one of them once", async () => {

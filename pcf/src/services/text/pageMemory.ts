@@ -1,7 +1,7 @@
 /**
  * What the instances of the control on one page share: the mark that the page
  * is off, the start of the last sequence of clean-up calls, and for each field
- * one queue, the latest change that was sent, and whom the user mentioned.
+ * one queue, the latest change that was sent, and whom the user picked.
  *
  * It lives in the memory of this module and nowhere else — not in
  * `sessionStorage`, not in `localStorage`. It is gone with the page, which is
@@ -10,7 +10,7 @@
  * about the platform no test here can prove (check list).
  */
 
-import type { MentionDirectory } from "../../domain/mentionTypes";
+import type { MentionDirectory, MentionPerson } from "../../domain/mentionTypes";
 
 /**
  * Why nothing is sent on this page any more: the plug-in is not active, or a
@@ -51,10 +51,12 @@ export interface PageMemory {
     noteSent(fieldKey: string, change: number): void;
     /** Whether something was sent for a field already that holds a later change than this one. */
     isOvertaken(fieldKey: string, change: number): boolean;
-    /** Whom the editors of a field know by name, whichever control of the field they were picked in. */
-    peopleOf(fieldKey: string): MentionDirectory;
-    /** Notes whom the editor of one control knows now: everybody, not only who is new. Nobody forgets them all. */
-    notePeople(fieldKey: string, people: MentionDirectory): void;
+    /** Whom the user picked in a field, in whichever control of it, the last one first. */
+    pickedIn(fieldKey: string): MentionDirectory;
+    /** Notes that the user picked somebody in a field. */
+    notePicked(fieldKey: string, person: MentionPerson): void;
+    /** The field was left: who was picked in it is nobody's to know any more. */
+    forgetPicked(fieldKey: string): void;
     /** When the last sequence of clean-up calls began, by the scheduler's clock; null: never. */
     cleanupStartedAt: number | null;
 }
@@ -93,8 +95,7 @@ export function createPageMemory(): PageMemory {
     const queues = new Map<string, FieldQueue>();
     /** The latest change something was sent for, by field. One number for each field that was changed. */
     const sentUpTo = new Map<string, number>();
-    /** One directory for each field somebody was mentioned in. */
-    const people = new Map<string, MentionDirectory>();
+    const picked = new Map<string, MentionDirectory>();
     let changes = 0;
 
     return {
@@ -148,15 +149,15 @@ export function createPageMemory(): PageMemory {
         isOvertaken(fieldKey: string, change: number): boolean {
             return (sentUpTo.get(fieldKey) ?? 0) > change;
         },
-        peopleOf(fieldKey: string): MentionDirectory {
-            return people.get(fieldKey) ?? [];
+        pickedIn(fieldKey: string): MentionDirectory {
+            return picked.get(fieldKey) ?? [];
         },
-        notePeople(fieldKey: string, known: MentionDirectory): void {
-            if (known.length === 0) {
-                people.delete(fieldKey);
-            } else {
-                people.set(fieldKey, known);
-            }
+        notePicked(fieldKey: string, person: MentionPerson): void {
+            const others = (picked.get(fieldKey) ?? []).filter(({ name }) => name !== person.name);
+            picked.set(fieldKey, [person, ...others]);
+        },
+        forgetPicked(fieldKey: string): void {
+            picked.delete(fieldKey);
         },
         cleanupStartedAt: null,
     };

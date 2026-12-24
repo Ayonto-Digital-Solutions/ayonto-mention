@@ -578,8 +578,9 @@ describe("loading a field", () => {
                 countChange: () => on.page.countChange(),
                 noteSent: (key, change) => on.page.noteSent(key, change),
                 isOvertaken: (key, change) => on.page.isOvertaken(key, change),
-                peopleOf: (key) => on.page.peopleOf(key),
-                notePeople: (key, people) => on.page.notePeople(key, people),
+                pickedIn: (key) => on.page.pickedIn(key),
+                notePicked: (key, person) => on.page.notePicked(key, person),
+                forgetPicked: (key) => on.page.forgetPicked(key),
                 get cleanupStartedAt() {
                     return on.page.cleanupStartedAt;
                 },

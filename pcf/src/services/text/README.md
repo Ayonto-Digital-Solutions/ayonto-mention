@@ -22,7 +22,7 @@ against the file.
 | `transport.ts` | One request from the first call to its outcome: create, read, evaluate, delete, with the time limit and the one retry. |
 | `reactions.ts` | What follows an outcome, and which row a reading falls under, looked up in the contract's tables. Nothing is decided there. |
 | `requests.ts` | What goes into the row of each request kind, and what its result means. |
-| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, which change of the user something was sent for last, whom each field mentions, the start of the last clean-up sequence. |
+| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, which change of the user something was sent for last, who was picked in each field, the start of the last clean-up sequence. |
 | `cleanup.ts` | The sequence of `cleanup.run` calls of a page. |
 | `../../textfield/people.ts` | Whom a text mentions, and the turn of whoever was picked and is to be registered. |
 | `../../textfield/withoutFormatting.ts` | How the text of a column without formatting is read: as what it is. |
@@ -351,9 +351,8 @@ Two things are kept apart. **Stored** with the text is everybody whose name
 stands in it, whoever mentioned them: the directory of a draft is what
 `readMentions` finds in its plain text among the people known, and never
 anybody else. Known is whoever a version named, was picked or was reported by
-the picker since the form was loaded, in whichever control of the field. A name
-is one person: where the session and a version mean somebody else by it, the
-session goes first. The next new record of a form knows nobody of the one before.
+the picker since the form was loaded. A name is one person: where the session
+and a version mean somebody else by it, the session goes first.
 
 **Registered** (`mention.register`) is only who the user picked since the form
 was loaded, once for each time they were picked. Loading, reading again, a
@@ -421,11 +420,18 @@ The editor tells each control what happens to it, and `saved` to both. When the
 user changed the text in one of them, the other one gets it with `opened`. It
 does not learn of a change of the formatting alone until it is read again.
 
-Whom the text mentions is known in both: the page keeps it for the field. Until
-a new record has its id, the two share it under the column alone. Whoever was
-picked is registered by the control they were picked in. Where the other one has
-the newer text, that waits for the save of the form, which says what the text is
-now: a name that was taken out there is not registered.
+The page keeps who was picked in a field until the field is left or a new record
+is saved. A control takes somebody from there only with a text it did not write
+itself and that names them: the form gives it that text with `opened`, or it is
+loaded with it. So a name that is typed in another new record means nobody. Where
+the two mean somebody else by the same name, the last one picked counts.
+
+Whoever was picked is registered by the control they were picked in, where the
+newest text it knows names them: its own, or the one the form named since. Where
+the other control stored something newer, that waits for the save of the form,
+which says what the text is now. Without formatting, a name that came from the
+other control can be the version's by now: taking it out stores a draft without
+anybody, as if this control had read that version.
 
 A control that was overtaken gives no hint that its own state is not stored: the
 other one has the newer state, and says what there is to say.

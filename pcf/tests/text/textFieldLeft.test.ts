@@ -1516,6 +1516,41 @@ describe("the last formatting of a field that is left, when the server made an e
         expect(fields.versionOf(FIELD)).toMatchObject({ version: 3, markdown: LAST });
     });
 
+    it("is stored once more also when the reading after its commit had no answer", async () => {
+        const on = bench();
+        const { fields, field } = await adoptedOnTheWay(on);
+        on.api.fault("createRecord", UNANSWERED, 2, "field.read");
+        await on.clock.advance(300_000);
+        // The reading is over: it is said that the formatting is not stored.
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "notStored" }]);
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 2, markdown: FORMATTED });
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 3, markdown: LAST });
+    });
+
+    it("is not looked for when loading stored a change from outside unasked, and the user changed nothing", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const text = `${STORED_TEXT} und mehr`;
+        new FakeTextFields(on.api, on.clock)
+            .save(RECORD, STORED_TEXT, OTHER_USER)
+            .putVersion(FIELD, STORED_MARKDOWN, STORED_TEXT, OTHER_USER)
+            .save(RECORD, text, OTHER_USER);
+        on.api.answer("draft.commit", rejected("VERSION_CONFLICT")).fault("createRecord", LATE, 1, "draft.commit");
+        const field = makeField(on);
+        void field.controller.load(input({ columnText: text }));
+        await on.clock.advance(400);
+        expect(on.api.sentKinds.slice(-2)).toEqual(["draft.save", "draft.commit"]);
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(on.api.sentKinds.at(-1)).toBe("draft.commit");
+    });
+
     it("does not take the place of a version somebody else made", async () => {
         const on = bench();
         const { fields, field } = await adoptedOnTheWay(on);

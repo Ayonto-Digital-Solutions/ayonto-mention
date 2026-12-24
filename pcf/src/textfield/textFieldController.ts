@@ -267,6 +267,13 @@ interface Session {
      * people the text does not mention any more.
      */
     draftNamedSomebody: boolean;
+    /**
+     * True once a text came in that names somebody who was picked in another
+     * control of the field. That one stores them, and nothing says here when.
+     */
+    namedElsewhere: boolean;
+    /** The text the form named last, and how many changes the page had counted by then. */
+    heard: { readonly text: string; readonly at: number } | null;
     /** Who was picked. One for every session of a loading of the form. */
     readonly picked: PickedPeople;
     /**
@@ -595,6 +602,7 @@ export class TextFieldController {
      * changes while it waits is newer than the text it was called with.
      */
     opened(input: TextFieldInput): Promise<void> {
+        this.hear(input);
         this.storeWaitingChange();
         if (this.reopening === null && this.work.saving === 0) {
             return this.begin(input, false);
@@ -602,6 +610,26 @@ export class TextFieldController {
         this.reopen = { input, changedSince: false };
         this.reopening ??= this.reopenOnceStored(this.work);
         return this.reopening;
+    }
+
+    /**
+     * Takes in what the form says the text is, before the field is read again
+     * for it: that can have to wait. Where the user wrote it in a second
+     * control, it can name somebody who was picked there.
+     */
+    private hear(input: TextFieldInput): void {
+        const { session } = this;
+        const given: unknown = (input as { readonly columnText?: unknown } | null)?.columnText;
+        if (this.disposed || session === null || typeof given !== "string") {
+            return;
+        }
+        const text = canonicalPlainText(given);
+        session.heard = { text, at: this.page.changes };
+        const there = this.pickedElsewhere(session, text);
+        if (there.length > 0 && text !== canonicalPlainText(this.textOf(session))) {
+            session.known = knownFrom(session.known, there);
+            session.namedElsewhere = true;
+        }
     }
 
     /**
@@ -691,8 +719,10 @@ export class TextFieldController {
             const directory = usablePeople(change.directory);
             const [picked] = change.picked === null ? [] : usablePeople([change.picked]);
             const reported = picked === undefined ? directory : knownFrom(directory, [picked]);
-            session.known = knownFrom(reported, this.knownTo(session));
-            this.page.notePeople(this.peopleKeyOf(session), session.known);
+            session.known = knownFrom(reported, session.known);
+            if (picked !== undefined) {
+                this.page.notePicked(this.pickedKeyOf(session), picked);
+            }
             if (session.before !== null) {
                 // What the user made of the text is held by that one until the reading is through.
                 session.before.known = session.known;
@@ -750,10 +780,11 @@ export class TextFieldController {
             savedHash: this.takeSavedColumn(session, info.columnText) ?? this.hashOfText(session),
             change: this.waitingChange(session),
         };
-        const peopleKey = this.peopleKeyOf(session);
-        session.known = this.knownTo(session);
         session.saves = [...session.saves.filter((earlier) => !isOver(earlier, save)), save];
-        this.movePeople(session, peopleKey);
+        if (session.recordId === null) {
+            // The next new record of the form is another one.
+            this.page.forgetPicked(this.pickedKeyOf(session));
+        }
         const followed = this.enqueue(async () => {
             if (this.alive(epoch)) {
                 await this.afterSave(epoch, session, save);
@@ -876,9 +907,11 @@ export class TextFieldController {
             textIsNewer: false,
             baseVersion: 0,
             sequence: unsaved?.sequence ?? 0,
-            known: same === null ? [] : this.knownTo(same),
+            known: same?.known ?? [],
             baseDirectory: [],
             draftNamedSomebody: same?.draftNamedSomebody ?? false,
+            namedElsewhere: same?.namedElsewhere ?? false,
+            heard: same?.heard ?? null,
             // Whoever was picked for this record is still to be registered. "Mentions are off" is said of the column.
             picked: same?.picked ?? new PickedPeople(kept?.picked.off),
             rewriteOnceChanged: false,
@@ -906,6 +939,10 @@ export class TextFieldController {
             heldBack: kept?.draftsOff ?? null,
         };
         this.session = session;
+        if (same === null) {
+            session.known = this.pickedElsewhere(session, canonicalPlainText(columnText));
+            session.namedElsewhere = session.known.length > 0;
+        }
         this.publish({
             state: "loading",
             features: kept === null ? null : this.current.features,
@@ -1748,11 +1785,7 @@ export class TextFieldController {
             return;
         }
         this.stopGraceTimer();
-        if (session.recordId === null && session.saves.length === 0) {
-            // The record is given up. The next new one of the form knows nobody of it.
-            session.known = this.knownTo(session);
-            this.page.notePeople(this.peopleKeyOf(session), []);
-        }
+        this.page.forgetPicked(this.pickedKeyOf(session));
         const commits = !COMMITS_NOTHING.includes(this.current.state);
         if (commits && this.current.state === "loading") {
             this.takeBack(session);
@@ -1769,7 +1802,7 @@ export class TextFieldController {
                 isOwedCommit(session.stored) ||
                 session.stored?.metOtherVersion === true ||
                 save !== null);
-        const people = this.peopleOf(session);
+        const people = this.mentionedIn(session, this.latestText(session));
         const picks =
             (session.recordId === null && save === null) || !this.mayRegister(session)
                 ? []
@@ -1957,7 +1990,7 @@ export class TextFieldController {
         // The server can have made an earlier draft the version when this one took its place. The commit that was
         // refused for it can also have been under way as the field was left. Nothing else that refuses it is worth
         // a reading here.
-        if (newest === null || !last.metOtherVersion) {
+        if (newest === null || !last.metOtherVersion || !session.touched) {
             return;
         }
         if (await this.isOnEarlierOwn(session, last, session.recordId, send)) {
@@ -2038,14 +2071,15 @@ export class TextFieldController {
      * is only whom it mentions: a text that names nobody, over a version that
      * names nobody, is the column's alone (contract, section 6.14). A draft of
      * this session that names somebody counts like such a version, because it
-     * can have become one.
+     * can have become one, and so does what another control of the field stores.
      */
     private isWorthStoring(session: Session, text: DraftText): boolean {
         return (
             isFormatted(session) ||
             text.directory.length > 0 ||
             session.baseDirectory.length > 0 ||
-            session.draftNamedSomebody
+            session.draftNamedSomebody ||
+            session.namedElsewhere
         );
     }
 
@@ -2246,6 +2280,7 @@ export class TextFieldController {
             session.baseVersion = committed.value;
             session.baseDirectory = stored.directory;
             session.draftNamedSomebody = false;
+            session.namedElsewhere = false;
         }
         return committed;
     }
@@ -2277,6 +2312,7 @@ export class TextFieldController {
             session.baseVersion = bound.value.version;
             session.baseDirectory = stored.directory;
             session.draftNamedSomebody = false;
+            session.namedElsewhere = false;
         }
         return bound;
     }
@@ -2551,9 +2587,11 @@ export class TextFieldController {
             return;
         }
         const { recordId } = session;
-        // What a second control made of the text since is newer than what is known here. The form knows the text
+        // What a second control stored of the text since is newer than what is known here. The form knows the text
         // of both, and says it as it saves.
-        const text = this.isOvertaken(session) ? savedText : this.textOf(session);
+        const changesKnown = Math.max(session.lastChange, session.heard?.at ?? 0);
+        const isOvertaken = this.page.isOvertaken(this.keyOf(session), changesKnown);
+        const text = isOvertaken ? savedText : this.latestText(session);
         if (recordId === null || text === null || !this.mayRegister(session)) {
             picked.skip(pick);
             return;
@@ -2760,12 +2798,12 @@ export class TextFieldController {
         if (!this.live(epoch) || read.outcome.kind === "cancelled") {
             return;
         }
-        if (session.stored !== null) {
-            session.stored.metOtherVersion = false;
-        }
         if (read.value === null) {
             this.afterRereadProblem(session, read.outcome);
             return;
+        }
+        if (session.stored !== null) {
+            session.stored.metOtherVersion = false;
         }
         const reading = read.value;
         this.takePeople(session, reading);
@@ -3042,16 +3080,29 @@ export class TextFieldController {
 
     /** Whom a text of the field mentions, of everybody known. */
     private mentionedIn(session: Session, plainText: string): MentionDirectory {
-        return directoryOf(plainText, this.knownTo(session));
+        const { known } = session;
+        // A form can show the field in two controls. Whom a name means is what the user picked last, in either.
+        const last = this.pickedAtRecord(session).filter(({ name }) => known.some((person) => person.name === name));
+        return directoryOf(plainText, knownFrom(last, known));
     }
 
     /**
-     * Everybody known by name in the field. A form can show it in two controls:
-     * the text of the one comes to the other through the column, and whom it
-     * mentions through the memory of the page. Somebody of the session goes first.
+     * The text of the field as it is known here: that of this control, or what
+     * the form said since, where the user went on in a second one.
      */
-    private knownTo(session: Session): MentionDirectory {
-        return knownFrom(session.known, this.page.peopleOf(this.peopleKeyOf(session)));
+    private latestText(session: Session): string {
+        const { heard, lastChange } = session;
+        return heard !== null && heard.at > lastChange ? heard.text : this.textOf(session);
+    }
+
+    /** Whom a text that came from the form names, of those the user picked in the field. */
+    private pickedElsewhere(session: Session, text: string): MentionDirectory {
+        return directoryOf(text, this.page.pickedIn(this.pickedKeyOf(session)));
+    }
+
+    /** Whom the user picked in the field of a record. New records that are open at the same time cannot be told apart. */
+    private pickedAtRecord(session: Session): MentionDirectory {
+        return session.recordId === null ? [] : this.page.pickedIn(this.pickedKeyOf(session));
     }
 
     /** What reads the text of a session: the plain text core, or for a column without formatting nothing but the text. */
@@ -3447,24 +3498,11 @@ export class TextFieldController {
     }
 
     /**
-     * Under what the page keeps whom a field mentions: the record's id from the
-     * moment the form says it. Two controls of a record that is not saved have
-     * a preliminary id each: for this the field has none.
+     * Under what the page keeps who was picked in a field. Two controls of a
+     * record that is not saved have a preliminary id each: for this it has none.
      */
-    private peopleKeyOf(session: Session): string {
-        return this.queueKey(session.column, session.recordId ?? session.saves[0]?.recordId ?? null);
-    }
-
-    /**
-     * A record that was new has its id now. Whom the field mentions goes on
-     * with it, so that the next new record of the form knows nobody of this one.
-     */
-    private movePeople(session: Session, from: string): void {
-        const to = this.peopleKeyOf(session);
-        if (to !== from) {
-            this.page.notePeople(to, this.knownTo(session));
-            this.page.notePeople(from, []);
-        }
+    private pickedKeyOf(session: Session): string {
+        return this.queueKey(session.column, session.recordId);
     }
 
     /** The queue of a field: the record's, or that of its preliminary id while it is not saved. */

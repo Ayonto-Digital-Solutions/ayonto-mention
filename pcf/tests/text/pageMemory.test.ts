@@ -204,22 +204,33 @@ describe("the memory the controls of one page share", () => {
         });
     });
 
-    describe("whom a field mentions", () => {
+    describe("who was picked in a field", () => {
         const FIELD = "account|1|description";
+        const dana = { name: "Dana Winter", userId: "55555555-5555-4555-8555-555555555555" };
+        const kim = { name: "Kim Sommer", userId: "66666666-6666-4666-8666-666666666666" };
 
-        it("is nobody at first, and then whom its editor said last, for that field alone", () => {
+        it("is known for that field alone, the last one first, until it is left", () => {
             const page = createPageMemory();
-            const person = { name: "Dana Winter", userId: "55555555-5555-4555-8555-555555555555" };
-            expect(page.peopleOf(FIELD)).toEqual([]);
+            expect(page.pickedIn(FIELD)).toEqual([]);
 
-            page.notePeople(FIELD, [person]);
+            page.notePicked(FIELD, dana);
+            page.notePicked(FIELD, kim);
 
-            expect(page.peopleOf(FIELD)).toEqual([person]);
-            expect(page.peopleOf(`${FIELD}2`)).toEqual([]);
+            expect(page.pickedIn(FIELD)).toEqual([kim, dana]);
+            expect(page.pickedIn(`${FIELD}2`)).toEqual([]);
 
-            page.notePeople(FIELD, []);
+            page.forgetPicked(FIELD);
 
-            expect(page.peopleOf(FIELD)).toEqual([]);
+            expect(page.pickedIn(FIELD)).toEqual([]);
+        });
+
+        it("is the one picked last, where two have the same name", () => {
+            const page = createPageMemory();
+            page.notePicked(FIELD, dana);
+
+            page.notePicked(FIELD, { ...dana, userId: kim.userId });
+
+            expect(page.pickedIn(FIELD)).toEqual([{ ...dana, userId: kim.userId }]);
         });
     });
 
