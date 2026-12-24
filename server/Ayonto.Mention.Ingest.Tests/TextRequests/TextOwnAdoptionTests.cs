@@ -94,6 +94,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Null(read.Row[TextColumns.Markdown]);
         }
 
+        [Theory]
+        [InlineData("", "current")]
+        [InlineData("alter Text", "none")]
+        public void beside_an_empty_text_a_version_without_formatting_is_current_only_if_it_is_empty(string plain, string state)
+        {
+            // It names nobody, so the read has nothing to take away and writes nothing.
+            var world = new TextWorld();
+            string before = world.FieldState(null, plain, BaseVersion).Version;
+            world.SaveHost(string.Empty, TextWorld.Other, world.Now);
+
+            TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            read.AssertDone();
+            Assert.Equal(state, read.Result["state"].AsString());
+            Assert.Equal(BaseVersion, read.Result["version"].AsInt());
+            Assert.Equal(before, world.FieldStateRow().Version);
+        }
+
         [Fact]
         public void a_draft_of_the_reader_that_is_expired_or_not_the_plug_ins_is_no_draft_of_his()
         {

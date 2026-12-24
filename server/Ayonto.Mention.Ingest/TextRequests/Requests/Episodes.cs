@@ -17,7 +17,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
             TextColumns.TeamsStatus,
         };
 
-        /// <summary>The open mentions of the field, by key. The search delivers `openMentionsSeen` at most.</summary>
+        /// <summary>
+        /// The open mentions of the field, by key: that is the order they are written in
+        /// (§6.10), and it says which ones come if there are more than `openMentionsSeen`.
+        /// </summary>
         public static List<TextRow> Open(RequestContext request)
         {
             string beginning = TextKeys.MentionsOfField(request.Table, request.RecordId, request.Field);
@@ -27,6 +30,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 KeyPattern = TextKeys.BeginsWithPattern(beginning),
                 GenuineFor = request.Rows.SystemUserId,
                 EpisodeOpen = true,
+                Order = RowOrder.KeyAscending,
                 Most = SearchSpecs.OpenMentionsOfField.Most,
                 Columns = Columns,
             }))
@@ -37,7 +41,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 }
             }
 
-            open.Sort((left, right) => string.CompareOrdinal(left.Key, right.Key));
             return open;
         }
 
