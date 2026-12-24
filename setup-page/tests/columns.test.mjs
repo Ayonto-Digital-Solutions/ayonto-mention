@@ -1,5 +1,6 @@
 /** Switching columns on and off: every setting is kept, nobody's change is lost, no request row stays. */
-import { contract, SYSTEM } from "../mock/dataverse.mjs";
+import { contract, contractOf20 } from "../mock/contract.mjs";
+import { SYSTEM } from "../mock/dataverse.mjs";
 import { id, MANAGER, TEMPLATE, USER } from "../mock/example.mjs";
 import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
 
@@ -72,6 +73,55 @@ test("switching off keeps every setting and every template", async ({ open, data
 
   await flip(page);
   expect(dataverse.stored("account", "description")).toEqual({ version: 6, settings: before });
+});
+
+test.describe("settings that 2.0 has stored", () => {
+  const stored20 = (dataverse, settings) => dataverse.store("account", "description", settings, 4, contractOf20.settings);
+
+  test("nothing of them gets lost, and what 2.0 did not know is stored with its default", async ({ open, dataverse }) => {
+    stored20(dataverse, OWN);
+    const before = dataverse.stored("account", "description").settings;
+    expect(before, "the row is the one of 2.0").not.toHaveProperty("markdown");
+    const page = await open("columns");
+    await expect(toggle(page)).toBeChecked();
+    await flip(page);
+    await expect(notice(page)).toContainText(`Ausgeschaltet: ${DESCRIPTION}`);
+    const { email } = before.mentions;
+    const after = { ...before, markdown: { enabled: true }, mentions: { ...before.mentions, email: { ...email, senderQueueId: "" } } };
+    expect(dataverse.stored("account", "description")).toEqual({ version: 5, settings: { ...after, enabled: false } });
+    await flip(page);
+    expect(dataverse.stored("account", "description")).toEqual({ version: 6, settings: after });
+  });
+
+  test("somebody saves them again: only what they changed is shown, and not what 2.1 added", async ({ open, dataverse }) => {
+    // The clean-up check asks the plug-in about the first column. The second one is known from its row alone.
+    dataverse.store("contact", "description", { enabled: true });
+    stored20(dataverse, OWN);
+    const page = await open("columns");
+    dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 30 } });
+    await flip(page);
+    await expect(notice(page).locator("li")).toHaveText([/Jemand anderes hat die Einstellungen inzwischen geändert:$/, "mentions.graceSeconds: 12 → 30"]);
+  });
+
+  test("e-mail without a sender: switching off works, and switching on says what is missing", async ({ open, dataverse }) => {
+    stored20(dataverse, { ...OWN, mentions: { ...OWN.mentions, email: { enabled: true } } });
+    const page = await open("columns");
+    await flip(page);
+    expect(dataverse.stored("account", "description")).toMatchObject({ version: 5, settings: { enabled: false, mentions: { email: { enabled: true } } } });
+    await flip(page);
+    await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Das Plug-in lehnt die Einstellungen ab.`);
+    await expect(notice(page)).toContainText("E-Mails sind an und ihr Absender fehlt (mentions.email.senderQueueId).");
+    expect(dataverse.stored("account", "description")).toMatchObject({ version: 5, settings: { enabled: false } });
+  });
+});
+
+test("what 2.1 added is kept like everything else", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", { ...OWN, markdown: { enabled: false }, mentions: { ...OWN.mentions, email: { enabled: true, senderQueueId: id(10, 1) } } });
+  const before = dataverse.stored("account", "description").settings;
+  const page = await open("columns");
+  await flip(page);
+  await flip(page);
+  expect(dataverse.stored("account", "description")).toEqual({ version: 3, settings: before });
 });
 
 test("a setting of a newer version is kept as it is", async ({ open, dataverse }) => {
@@ -412,6 +462,15 @@ test.describe("the plug-in refuses", () => {
     await expect(notice(page)).toContainText("Das Plug-in hat auf die Anfrage nicht geantwortet.");
     await expect(page.locator("#panel-columns")).toContainText("Alle Knöpfe zum Schreiben sind gesperrt.");
     await expect(toggle(page)).toBeDisabled();
+  });
+
+  test("a step moved to another stage after the page was opened: the refusal is shown, and nothing is stored", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await pick(page);
+    dataverse.steps.find(({ name }) => name === "processing").stage = 40;
+    await flip(page);
+    await expect(notice(page)).toContainText("Im Plug-in ist ein Fehler aufgetreten. Die Ablaufverfolgung nennt die Stelle. (INTERNAL)");
+    expect(dataverse.stored("account", "description")).toBeNull();
   });
 
   test("what comes after the column that showed it is named as not tried", async ({ open, dataverse }) => {
