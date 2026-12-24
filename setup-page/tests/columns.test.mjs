@@ -101,9 +101,11 @@ test("several columns are saved one after the other in one go", async ({ open, d
   await page.locator("#columns-save").click();
   await page.locator("#dialog-confirm").click();
   await expect(notice(page).locator("li")).toHaveCount(2);
-  const order = dataverse.calls.filter(({ path }) => path.startsWith("ayonto_texts(") || path === "ayonto_texts").map(({ method }) => method);
-  const requests = order.join(" ").match(/POST GET DELETE/g);
-  expect(requests.length * 3, "a request begins after the last one was deleted").toBe(order.filter((_method, index) => index >= order.indexOf("POST")).length);
+  await settled(page);
+  // The list is read again afterwards, and that is no part of a request.
+  const order = dataverse.calls.filter(({ method, path }) => path.startsWith("ayonto_texts(") || (method === "POST" && path === "ayonto_texts")).map(({ method }) => method);
+  expect(order.join(" "), "a request begins after the last one was deleted").toMatch(/^POST GET DELETE( POST GET DELETE)+$/);
+  expect(saves(dataverse)).toHaveLength(2);
 });
 
 test.describe("somebody else was faster", () => {

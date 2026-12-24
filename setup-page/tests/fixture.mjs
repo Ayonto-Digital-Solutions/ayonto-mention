@@ -63,19 +63,20 @@ export const test = base.extend({
     expect.soft(offences.errors, "errors in the page").toEqual([]);
     for (const dataverse of environments.values()) {
       expect.soft(dataverse.mistakes, "calls Dataverse does not understand").toEqual([]);
-      expect.soft(dataverse.requestRows().length, "request rows left behind").toBe(offences.leftovers);
     }
   },
 
   /** Opens one area of the page and waits until the overview has finished. */
-  open: async ({ page, offences }, use) => {
-    void offences;
+  open: async ({ page, offences, environments }, use) => {
     await page.clock.setFixedTime(new Date(TODAY));
     await use(async (area = "overview", host = HOST) => {
       await page.goto(`${host}${PAGE}#${area}`);
       await settled(page);
       return page;
     });
+    // A test may end while the page still asks for the state after a change. A row it forgot is still there later.
+    const left = () => [...environments.values()].reduce((sum, dataverse) => sum + dataverse.requestRows().length, 0);
+    await expect.configure({ soft: true }).poll(left, "request rows left behind").toBe(offences.leftovers);
   },
 });
 
