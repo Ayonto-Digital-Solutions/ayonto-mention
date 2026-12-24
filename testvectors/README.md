@@ -2,14 +2,15 @@
 
 Inputs and the results they must give, as JSON. The files live at the top of
 the repository and not inside one of its projects because more than one
-implementation can have to agree on them. The first two files in the table are
-read by the control alone so far: the server checks no addresses and converts no
-clipboard.
+implementation can have to agree on them. The first three files in the table
+are read by the control alone so far: the server checks no addresses, converts
+no clipboard and does not look for names in a text.
 
 | File | What it pins down | Read by |
 | --- | --- | --- |
 | `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`. No second implementation reads it yet; the rules below are written so that one could, without guessing |
 | `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` and `pcf/tests/pasteNodes.test.ts` |
+| `mention-text.json` | Where an `@` opens the list of people, who is mentioned in a text, and what picking a person writes | The tests of the picker in the control. `.github/scripts/test_mention_text_vectors.py` works every case out from the contract |
 | `text-protocol.json` | Requests to `ayonto_text`: the state before, the request, and the outcome. It holds `scenarios` instead of `cases`, and says in `leftOut` what it does not cover. The format is in §6.13 of the [data contract](../docs/v2-data-contract.de.md); the file is maintained with that contract, and the rules below are not written for it | the tests of the plug-in under `server/`, and the stand-in of the control under `pcf/src/services/text/fake/` |
 
 The vector files of the plain text core (`plain-text-*.json`,
@@ -415,3 +416,47 @@ four cases the caller is told that there is no Markdown and why — the last two
 under one name — and inserts the plain text of the clipboard instead.
 `pcf/tests/pastePrecheck.test.ts` and `pcf/tests/pasteNodes.test.ts` show all
 of them.
+
+## `mention-text.json`
+
+A case follows one of three rules. They are laid down in §10.5 of the
+[data contract](../docs/v2-data-contract.de.md) and in `client.mentions` of its
+`contract.json`; the characters that count are listed there. All positions are
+UTF-16 code units. White space is the list given for `url-policy.json` above.
+
+`rule` is `opens`: whether an `@` opens the list of people where it stands.
+
+| Field | Meaning |
+| --- | --- |
+| `text` | What the editor holds: Markdown, or plain text when `formatting` is `false` |
+| `at` | The position of the `@` |
+| `formatting` | Whether the column works with formatting |
+| `where` | What a Markdown parser finds there: `text`, `code`, `codeBlock` or `linkTarget`. Without formatting it is always `text` |
+| `expected.opens` | `true` or `false` |
+
+`rule` is `reads`: who is mentioned in a plain text.
+
+| Field | Meaning |
+| --- | --- |
+| `markdown` | Optional: a Markdown text that has this plain text |
+| `plainText` | The plain text that is read |
+| `directory` | Everyone who is known, as `name` and `userId`. More people than the text names, or none of them |
+| `expected.mentions` | Every place where somebody is mentioned, in the order of the text: `start` at the `@`, `end` behind the name, and the `userId` |
+| `expected.directory` | The ids of everyone who is mentioned, each once, in the order they first stand in the text. This is who goes into the directory of the next draft |
+
+`rule` is `picks`: what the field holds after somebody was picked from the list,
+in a column without formatting. With formatting the name is written with
+backslashes where it needs them; `plain-text-escape.json` has the cases for that.
+
+| Field | Meaning |
+| --- | --- |
+| `text`, `caret` | The text and the caret behind what was typed after the `@` |
+| `directory` | Everyone who is known before |
+| `person` | Who is picked |
+| `expected.text`, `expected.caret`, `expected.directory` | The field afterwards. One space stands behind the name, and the caret behind it |
+| `expected.refused` | In place of these when nobody is written: `same-name` or `unusable-name` |
+
+A pick can also be refused because of a limit: the text would become too long, or
+the directory too full. The limits are in the contract, and there is no case for
+them here. How far what is typed behind the `@` counts as a search is left to the
+control as well.

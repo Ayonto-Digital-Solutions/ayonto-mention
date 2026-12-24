@@ -69,6 +69,8 @@ def add(contract: dict, addition: dict) -> None:
 
 def as_of(contract: dict, milestone: str = MILESTONES[-1]) -> dict:
     """The contract with everything that is added up to this milestone. The one handed over stays as it is."""
+    if not isinstance(contract, dict):
+        raise TypeError("the contract is no JSON object")
     until = MILESTONES.index(milestone)
     whole = copy.deepcopy(contract)
     for addition in contract.get("additions", []):

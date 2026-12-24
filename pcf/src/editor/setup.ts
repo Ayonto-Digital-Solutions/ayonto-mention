@@ -14,7 +14,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { copying } from "./clipboard";
 import { editorKeymap, linkClicks, textDropsOnly } from "./commands";
 import { createFieldReader } from "./content";
-import type { EditorContent, EditorMode } from "./content";
+import type { EditorContent, EditorMode, PlainReason } from "./content";
 import { droppingFormatting } from "./dropFormatting";
 import {
     columnLength,
@@ -50,6 +50,18 @@ export interface EditorSetup {
     readonly describedBy: string | null;
     readonly strings: PreviewStrings;
     readonly openLink: LinkOpener | null;
+    /**
+     * False for a field that is plain text because it is meant to be: what it is
+     * handed is taken character for character, and nothing reads it as Markdown.
+     * It is settled when the state is built.
+     */
+    readonly formatting?: boolean | undefined;
+    /**
+     * What somebody else adds to the editor. It is part of the state from the
+     * start and is not exchanged. The lock and the limit of the column have the
+     * last word over it, whatever precedence it asks for.
+     */
+    readonly additions?: readonly Extension[] | undefined;
 }
 
 /** Everything a field with formatting has and a plain one does not. */
@@ -115,7 +127,7 @@ function modeExtension(mode: EditorMode): Extension {
 
 function lockExtension(setup: Pick<EditorSetup, "mode" | "readOnly">): Extension {
     const isLocked = setup.readOnly || setup.mode === "read";
-    return isLocked ? [lock(), EditorView.editorAttributes.of({ class: "cm-ay-locked" })] : [];
+    return isLocked ? [Prec.highest(lock()), EditorView.editorAttributes.of({ class: "cm-ay-locked" })] : [];
 }
 
 function wordsExtension(setup: Pick<EditorSetup, "label" | "placeholder" | "describedBy" | "strings">): Extension {
@@ -130,6 +142,14 @@ function wordsExtension(setup: Pick<EditorSetup, "label" | "placeholder" | "desc
     ];
 }
 
+/** Why the document is plain text from the start, or null for one that is read as Markdown. */
+function plainFromStart({ content, formatting }: EditorSetup): PlainReason | null {
+    if (content.kind === "plain") {
+        return content.reason;
+    }
+    return formatting === false ? "unformatted" : null;
+}
+
 /**
  * Builds the state for a field's content. `listeners` is whatever the caller
  * wants told about the state; it has no part in what the state is.
@@ -138,7 +158,7 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
     const { content } = setup;
     const read = createFieldReader();
     const doc = content.kind === "plain" ? content.text : content.markdown.replace(/\r\n?/g, "\n");
-    const reading = read(doc, content.kind === "plain" ? content.reason : null);
+    const reading = read(doc, plainFromStart(setup));
     const plain: PlainField | null = reading.kind === "plain" ? { reason: reading.reason, dropped: false } : null;
     const mode = effectiveMode(setup.mode, setup.readOnly);
 
@@ -151,12 +171,17 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             focusTracking,
             formattingSlot.of(plain === null ? formatted : []),
             formattingSwitch,
-            changeGuard,
+            // Asked last, about what every other filter made of a change. An
+            // addition can ask for the highest precedence, too, and comes
+            // behind this one then, because it stands behind it.
+            Prec.highest(changeGuard),
             modeSlot.of(modeExtension(mode)),
             lockSlot.of(lockExtension({ mode, readOnly: setup.readOnly })),
             columnSlot.of(columnLimit.of(setup.columnLimit)),
             wordsSlot.of(wordsExtension(setup)),
             setup.openLink === null ? [] : linkOpener.of(setup.openLink),
+            // In front of the editor's own keys, so that an addition is asked first.
+            setup.additions ?? [],
             history(),
             Prec.high(keymap.of([...editorKeymap])),
             keymap.of([...defaultKeymap, ...historyKeymap]),

@@ -7,8 +7,11 @@
  * building deliberately live in later integration layers, not here.
  */
 
-/** Characters that may precede an "@" for it to start a mention. */
-const MENTION_BOUNDARY = /[\s([{>]/;
+/**
+ * Characters that may precede an "@" for it to start a mention. "\u203a" is what
+ * the plain text of 2.0 writes for ">", and counts like it.
+ */
+const MENTION_BOUNDARY = /[\s([{>\u203a]/;
 
 /**
  * Characters that end a mention. Anything else — a letter, a digit, a hyphen —
@@ -23,7 +26,7 @@ const MENTION_END = /[\s,.;:!?()[\]{}"]/;
  * an opening bracket. That is what keeps the "@" of an e-mail address from
  * reading as a mention of the domain behind it.
  */
-function opensMention(text: string, at: number): boolean {
+export function opensMention(text: string, at: number): boolean {
     if (text[at] !== "@") {
         return false;
     }
@@ -32,7 +35,7 @@ function opensMention(text: string, at: number): boolean {
 }
 
 /** True when a mention may end just before this index — a boundary, or the end. */
-function endsMention(text: string, at: number): boolean {
+export function endsMention(text: string, at: number): boolean {
     const following = text[at];
     return following === undefined || MENTION_END.test(following);
 }
