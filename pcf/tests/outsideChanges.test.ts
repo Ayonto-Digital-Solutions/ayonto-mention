@@ -231,6 +231,18 @@ function openedBy(markdown: string): string | null {
     return opened;
 }
 
+/** How many stretches of a line have formatting of their own. */
+function marksIn(markdown: string): number {
+    const marks = ["StrongEmphasis", "Emphasis", "Strikethrough", "Highlight", "InlineCode", "Link", "Autolink"];
+    let found = 0;
+    markdownParser.parse(markdown).iterate({
+        enter: ({ name }) => {
+            found += marks.includes(name) ? 1 : 0;
+        },
+    });
+    return found;
+}
+
 describe("the shared outside change vectors", () => {
     it.each(outsideChangeVectors.map((vector) => [vector.name, vector] as const))("%s", (_name, vector) => {
         const result = applyOutsideChange(vector.markdown, vector.plainText, STILL);
@@ -538,16 +550,6 @@ describe("applyOutsideChange", () => {
     });
 
     it("says so whenever markup goes with the text that was typed over, on random lines", () => {
-        const marks = ["StrongEmphasis", "Emphasis", "Strikethrough", "Highlight", "InlineCode", "Link", "Autolink"];
-        const count = (markdown: string): number => {
-            let found = 0;
-            markdownParser.parse(markdown).iterate({
-                enter: ({ name }) => {
-                    found += marks.includes(name) ? 1 : 0;
-                },
-            });
-            return found;
-        };
         const words = [
             "eins", "zwei", "**drei**", "*vier*", "`fünf`", "~~sechs~~", "==sieben==", "**acht *neun* zehn**", "<name@example.com>",
             "[www.example.com](https://www.example.com/)", "[Wort](https://example.com/a)", "[](https://example.com/b)", "a\\_b", "AT&amp;T",
@@ -567,7 +569,73 @@ describe("applyOutsideChange", () => {
             expectSoundResult(markdown, plainText, result);
             // Text that was only removed leaves nothing to point at.
             const removed = diffText(text, plainText).every((change) => change.insert === "");
-            const lost = count(result.markdown) < count(markdown) && !removed;
+            const lost = marksIn(result.markdown) < marksIn(markdown) && !removed;
+            expect({ markdown, plainText, result: result.markdown, silent: lost && result.unformatted.length === 0 }).toEqual({
+                markdown,
+                plainText,
+                result: result.markdown,
+                silent: false,
+            });
+            reached[lost ? "lost" : "kept"]++;
+        }
+        expect(Math.min(reached.lost, reached.kept)).toBeGreaterThan(200);
+    }, LOOP_TIMEOUT_MS);
+
+    it("says so when a formatted word stands on the other side of a link now", () => {
+        const link = "[a@example.com](mailto:a@example.com)";
+        const result = applyOutsideChange(`**Dringend** ${link}`, "a@example.com Dringend", STILL);
+
+        expect(result).toMatchObject({ markdown: `${link} Dringend`, outcome: "partly" });
+        expect(lostText(result)).toEqual([" Dringend"]);
+    });
+
+    it("says so in the line it happened in, and also when the changes are made one by one", () => {
+        const [a, b] = ["[a@example.com](mailto:a@example.com)", "[b@example.com](mailto:b@example.com)"];
+        const markdown = `${a} hier\n\n${a}, ${b}\n\n${a} dort`;
+        const plainText = "Neu: a@example.com hier\n\nb@example.com, a@example.com\n\nNeu: a@example.com dort";
+        const lines = `Neu: ${a} hier\n\n${b}, a@example.com\n\nNeu: ${a} dort`;
+
+        const atOnce = applyOutsideChange(markdown, plainText, STILL);
+        // The end of the bold word is not where the first try looks for it.
+        const oneByOne = applyOutsideChange(`${markdown}\n\n**fett** weg`, `${plainText}\n\nfett`, STILL);
+
+        expect(atOnce).toMatchObject({ markdown: lines, outcome: "partly" });
+        expect(lostText(atOnce)).toEqual([", a@example.com"]);
+        expect(oneByOne).toMatchObject({ markdown: `${lines}\n\n**fett**`, outcome: "partly" });
+        expect(lostText(oneByOne)).toEqual([", a@example.com"]);
+    });
+
+    it("does not report what was only removed next to a link, nor what was only added there", () => {
+        const a = "[a@example.com](mailto:a@example.com)";
+
+        const removed = applyOutsideChange(`**Mail** an ${a}, *sofort*.`, "an a@example.com.", STILL);
+        const added = applyOutsideChange(`an ${a} alt`, "Mail an a@example.com neu", STILL);
+        const both = applyOutsideChange(`an ${a} alt`, "Mail an a@example.com", STILL);
+
+        expect(removed).toMatchObject({ markdown: `an ${a}.`, outcome: "carried", unformatted: [] });
+        expect(added).toMatchObject({ markdown: `Mail an ${a} neu`, outcome: "carried", unformatted: [] });
+        expect(both).toMatchObject({ markdown: `Mail an ${a}`, outcome: "carried", unformatted: [] });
+    });
+
+    it("says so whenever words around a link lose their formatting by changing places, on random lines", () => {
+        const words = [
+            "eins", "zwei", "**drei**", "*vier*", "`fünf`", "==sieben==", "**acht *neun* zehn**", "<name@example.com>",
+            "[www.example.com](https://www.example.com/)", "[a@example.com](mailto:a@example.com)", "[Wort](https://example.com/a)",
+        ];
+        const next = seededRandom(53);
+        const some = (count: number): number => Math.floor(next() * count);
+        const reached = { lost: 0, kept: 0 };
+
+        for (let run = 0; run < 3000; run++) {
+            const line = Array.from({ length: 2 + some(4) }, () => words[some(words.length)] ?? "");
+            const moved = [...line];
+            moved.splice(some(moved.length), 0, ...moved.splice(some(moved.length), 1));
+            const markdown = line.join(" ");
+            const plainText = toPlainText(moved.join(" "));
+            const result = applyOutsideChange(markdown, plainText, STILL);
+
+            expectSoundResult(markdown, plainText, result);
+            const lost = marksIn(result.markdown) < marksIn(markdown);
             expect({ markdown, plainText, result: result.markdown, silent: lost && result.unformatted.length === 0 }).toEqual({
                 markdown,
                 plainText,
