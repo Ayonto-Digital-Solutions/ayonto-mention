@@ -4123,7 +4123,7 @@
         "channels": [
           "inApp"
         ],
-        "description": "The platform refused the notification."
+        "description": "The platform refused the notification, or there was no answer."
       },
       {
         "code": "SENDER_MISSING",
@@ -4155,7 +4155,7 @@
         "channels": [
           "email"
         ],
-        "description": "The platform gave up sending the e-mail, or did not confirm it in time."
+        "description": "The platform gave up sending the e-mail, never got it, or did not confirm it in time."
       },
       {
         "code": "ACTIVITY_GONE",
@@ -4163,7 +4163,7 @@
         "channels": [
           "email"
         ],
-        "description": "There is no e-mail activity, or no longer. Nobody knows whether the e-mail was sent."
+        "description": "After more than 24 hours there is no e-mail activity, or no longer. Nobody knows whether the e-mail was sent."
       },
       {
         "code": "TEAMS_NOT_INSTALLED",
@@ -4179,7 +4179,7 @@
         "channels": [
           "teams"
         ],
-        "description": "The row for the Teams solution could not be created."
+        "description": "The row for the Teams solution could not be created, or there was no answer."
       },
       {
         "code": "TIMED_OUT",

@@ -1678,6 +1678,7 @@ Ablehnungen: `NOT_AVAILABLE`, `ADMIN_REQUIRED`.
 - **Ausgenommen sind ab M2 auch zwei Schreibzugriffe auf Erwähnungen:** das erneute Anfordern einer Zustellung (§8.1) und was ein Lauf schreibt, der zustellt (§10.2).
 - **Reihenfolge der Schreibzugriffe.** Jede Anfrage schreibt Zeilen verschiedener Art in derselben Reihenfolge (`serviceRows.writeOrder`, §6.4): Sperrzeile, Verbrauch, Einstellung, Feldzustand, Entwurf, Bild, Erwähnung, zuletzt Anfragezeilen anderer – die fasst nur das Aufräumen an. Mehrere Zeilen einer Art schreibt sie erst nach Schlüsselbereich in der Reihenfolge von §5 (bei Entwürfen `d` vor `dn`), im selben Bereich aufsteigend nach `ayonto_key`, wie der Index des Alternativschlüssels ordnet.
   - Erst liest und entscheidet die Anfrage, dann schreibt sie. Nur bei den beiden sperrend geschriebenen Zeilen kommt der Schreibzugriff vor dem Lesen der Zeile selbst. Das Aufräumen liest nach seiner Sperre abschnittsweise weiter; weil es in derselben Reihenfolge schreibt, bleibt die Regel gewahrt.
+  - Ab M2 gibt es zwei weitere Ausnahmen. Eine Übernahme sucht die offenen Erwähnungen, die sie schließt, erst, wenn Feldzustand und Entwurf geschrieben sind. Und `mention.register` sucht den Schlüssel der neuen Erwähnung (Schritt 1 der Schreibroutine, §6.4) erst nach der Verbrauchszeile. Auch hier bleibt die Reihenfolge der Schreibzugriffe dieselbe.
   - So warten zwei Anfragen nie über Kreuz aufeinander: `field.read` mit nachgeholter Übernahme, `draft.commit`, `draft.bind` und ein `draft.save`, das den ersetzten Entwurf übernimmt, schreiben alle erst den Feldzustand und dann den Entwurf.
   - `cleanup.run` hält dieselbe Reihenfolge ein: Seine Abschnitte stehen in ihr (§8.1).
   - Die eigene Anfragezeile zählt nicht dazu. Sie ist die Zeile, die die Plattform gerade anlegt.
@@ -2293,7 +2294,7 @@ Die verwaltete Lösung entfernt, was sie mitgebracht hat. Alles andere bleibt, b
 | `openMentionsSeen` | 200 | Zeilen | So viele offene Erwähnungen eines Felds sieht eine Anfrage höchstens an (§6.5, §8.2). |
 | `unlistedMentionHours` | 24 | Stunden | So lange bleibt eine Erwähnung offen, deren Empfänger in keiner Fassung steht (§8.2). |
 | `pendingDeliveryHours` | 24 | Stunden | So lange darf eine Zustellung oder eine Freigabe auf `pending` stehen. Danach stellt der Schritt nichts mehr zu und setzt sie auf `failed` (§10.2). |
-| `emailConfirmationHours` | 72 | Stunden | So lange wartet eine übergebene E-Mail höchstens auf ihre Bestätigung, gemessen ab der Anforderung der Zustellung (§10.2). |
+| `emailConfirmationHours` | 72 | Stunden | So lange wartet eine übergebene E-Mail auf ihre Bestätigung, gemessen ab der Anforderung der Zustellung. Der erste Lauf danach beendet das Warten (§10.2). |
 | `sharesPerCall` | 50 | Zeilen | So viele Freigaben sieht ein `shares.revoke` höchstens an. |
 | `inAppTitleMaxLength` | 256 | Zeichen | Längster Titel einer In-App-Benachrichtigung nach dem Einsetzen der Platzhalter (§10.3). |
 | `inAppBodyMaxLength` | 500 | Zeichen | Längster Text einer In-App-Benachrichtigung nach dem Einsetzen der Platzhalter. |
@@ -2387,6 +2388,8 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
   - **Je Auslöser und Stunde** zählt die Verbrauchszeile (`ayonto_data`, §5.8), über alle Spalten zusammen. Der erlaubte Wert ist der der Spalte, in der gerade erwähnt wird. Die Stunde ist die volle Stunde in UTC. Nennt die Zeile eine andere, fehlt die Angabe oder lässt sie sich nicht lesen, beginnt die Zahl bei 0.
   - Die Zeile schreibt das Plug-in sperrend, in denselben vier Schritten wie bei der Tagesmenge. Schritt 2 legt eine fehlende Zeile mit Verbrauch `0` an. In Schritt 4 setzt es die neue Zahl; `ayonto_size` bleibt, wie sie ist. Was `duplicate` ergibt oder vorher abgelehnt wird, zählt nicht.
   - **Je Feld** ist die Grenze ein Schutz, keine genaue Zahl: Zwei Anmeldungen zugleich können sie um eine überschreiten. Dieselbe Person entsteht auch dann nur einmal; dafür sorgt der Schlüssel.
+  - **Die Sperrfrist** ist ebenso wenig genau. Melden zwei Anfragen dieselbe Person im selben Moment in zwei Spalten eines Datensatzes an, sieht keine die Erwähnung der anderen, und die Person bekommt zwei Nachrichten. Das wird hingenommen.
+  - **Beim Stundenwechsel** kann die Zählung einmal neu beginnen: Wartet eine Anfrage von kurz vor der vollen Stunde auf eine von danach, findet sie die neue Stunde vor, beginnt bei 0 und schreibt die alte zurück. Die nächste Anfrage beginnt dann wieder bei 0. Auch das wird hingenommen.
 - **Bilder:** Größe und Anzahl je Feld sind begrenzt. Erlaubt sind PNG, JPEG, GIF und WebP. Den Typ erkennt das Plug-in an den Bytes, nicht an einer Angabe des Controls.
 - **Nachrichten** enthalten keinen Auszug aus dem Text.
 - **Freigabe** erhält die erwähnte Person nur, wenn der Auslöser den Datensatz selbst teilen darf, beim Anmelden und noch einmal bei der Zustellung (§10.2).
@@ -2420,7 +2423,7 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 ### 10.1 Ablauf von `mention.register`
 
 1. Rechte, Einstellungen und Empfänger prüfen (§6.8.6, Schritte 1 bis 7).
-2. Die letzte Episode der Person für das Feld suchen. Ist sie offen, endet die Anfrage mit `outcome` = `duplicate` und deren `eventId`.
+2. Die letzte Episode der Person für das Feld suchen. Ist sie offen, endet die Anfrage mit `outcome` = `duplicate` und deren `eventId`. Schließt eine Übernahme die Episode im selben Moment, bleibt es bei dieser Antwort, und niemand wird benachrichtigt. Das wird hingenommen.
 3. Grenzen prüfen (§9.3), die je Auslöser und Stunde zuletzt.
 4. Die Erwähnungszeile anlegen. Die Episode ist offen. Welchen Status die Kanäle und die Freigabe erhalten, sagt `atRegistration` in §10.2.
 5. Mit einem zweiten Schreibzugriff `ayonto_deliveryrequestedon` setzen. Er löst die Zustellung aus.
@@ -2448,7 +2451,7 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 | `run.tooLate` | `pendingDeliveryHours` | Liegt die Anforderung länger zurück, wird nichts mehr zugestellt. |
 | `run.writes` | `grantedBeforeSharing`, `sendingBeforeCreating`, `everythingAtTheEnd` | Bevor der Schritt Lesezugriff vergibt, schreibt er `ayonto_sharestatus` = `granted`, und bevor er eine E-Mail anlegt, `ayonto_emailstatus` = `sending`. Alle Status und `ayonto_data` schreibt er am Ende in einem Schreibzugriff. |
 | `run.rowVersion` | `checkedUnlessDelivering` | Ein Lauf, der zustellt, prüft die Zeilenversion nicht: Nur er weiß, was er verschickt hat. Jeder andere prüft sie. |
-| `run.afterConflict` | `confirmsOnceMore` | Hat sich die Zeile geändert, schreibt ein Lauf den Ausgang einer E-Mail genau einmal neu, sonst nichts. |
+| `run.afterConflict` | `confirmsOnceMore` | Hat sich die Zeile geändert, schreibt ein Lauf den Ausgang einer E-Mail genau einmal neu, wenn er ihre Aktivität selbst gelöscht hat. Sonst schreibt er nichts. |
 | `run.ends` | `alwaysSuccessfully` | Der Schritt endet immer erfolgreich, auch wenn jeder Kanal gescheitert ist. |
 | `run.attempts` | `atMostOncePerRun` | Ein Lauf versucht jeden Kanal höchstens einmal. |
 | `run.unanswered` | `mayHaveHappened` | Ein Aufruf ohne Antwort kann gewirkt haben. Nur eine Ablehnung der Plattform heißt, dass nichts geschah. |
@@ -2476,7 +2479,7 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 | `emailConfirmation.otherwise` | `leave` | Bei jedem anderen Wert, etwa „Senden ausstehend“, wartet der Schritt weiter. |
 | `emailConfirmation.missingOrDraftAfter` | `pendingDeliveryHours` | Erst danach zählt eine Aktivität, die es nicht gibt oder die noch ein Entwurf ist, als gescheitert. |
 | `emailConfirmation.activityAfterwards` | `deleted` | Nach der Bestätigung wird die Aktivität gelöscht, gleich wie sie ausging. |
-| `emailConfirmation.endsAfter` | `emailConfirmationHours` | Spätestens dann endet das Warten. |
+| `emailConfirmation.endsAfter` | `emailConfirmationHours` | Der erste Lauf danach beendet das Warten auf jeden Fall. |
 
 **Ablauf des Schritts:**
 
@@ -2491,9 +2494,9 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 
 Vor jedem eigenen Schreibzugriff auf die Zeile setzt er die Markierung (§6.4). Keiner löst ihn noch einmal aus: Der Filter nennt nur `ayonto_deliveryrequestedon`.
 
-- **Versionsprüfung.** Ein Lauf, der bis Nr. 5 kommt, stellt zu. Er schreibt ohne Versionsprüfung, denn nur er weiß, was er verschickt hat. Jeder andere Lauf bestätigt oder gibt nur auf und schreibt mit Versionsprüfung. Hat sich die Zeile seit seinem Lesen geändert, kommt es darauf an:
-  - **Er hat den Ausgang einer E-Mail.** Dann liest er die Zeile einmal neu. Steht die E-Mail noch auf `sending`, schreibt er denselben Ausgang auf den neuen Stand, auch auf das neu gelesene `ayonto_data`, wieder mit Versionsprüfung. Er schreibt dabei nur die E-Mail; was er sonst aufgeben wollte, überlässt er dem nächsten Aufräumen. Steht die E-Mail auf etwas anderem oder ändert sich die Zeile ein zweites Mal, schreibt er nichts. Ohne diesen zweiten Versuch ginge der Ausgang verloren: Die Aktivität ist schon gelöscht, und das Schließen der Episode oder ein Aufräumen ändern die Zeilenversion leicht.
-  - **Er gibt nur auf.** Dann schreibt er nichts und liest nicht neu. Ein Lauf, der kurz vor den 24 h begann, kann gerade `granted` oder `sending` festgehalten haben, und das darf niemand überschreiben.
+- **Versionsprüfung.** Ein Lauf, der bis Nr. 5 kommt, stellt zu. Er schreibt ohne Versionsprüfung, denn nur er weiß, was er verschickt hat. Das setzt voraus, dass nie zwei Läufe zugleich dieselbe Erwähnung zustellen. Anmelden und Aufräumen führen nicht dazu; offen ist, ob die Plattform einen Auftrag neu startet, dessen erster Lauf noch arbeitet (§14 Nr. 13). Jeder andere Lauf bestätigt oder gibt nur auf und schreibt mit Versionsprüfung. Hat sich die Zeile seit seinem Lesen geändert, kommt es darauf an:
+  - **Er hat die Aktivität der E-Mail selbst gelöscht.** Dann liest er die Zeile einmal neu. Steht die E-Mail noch auf `sending`, schreibt er denselben Ausgang auf den neuen Stand, auch auf das neu gelesene `ayonto_data`, wieder mit Versionsprüfung. Er schreibt dabei nur die E-Mail; was er sonst aufgeben wollte, überlässt er dem nächsten Aufräumen. Steht die E-Mail auf etwas anderem oder ändert sich die Zeile ein zweites Mal, schreibt er nichts. Ohne diesen zweiten Versuch ginge der Ausgang verloren: Die Aktivität ist weg, und das Schließen der Episode oder ein Aufräumen ändern die Zeilenversion leicht.
+  - **Er hat nichts gelöscht.** Dann schreibt er nichts und liest nicht neu; das nächste Aufräumen fragt wieder. Das gilt, wenn er die Aktivität nicht fand (`ACTIVITY_GONE`), wenn das Löschen nach 72 h scheiterte und wenn er nur aufgibt (`TIMED_OUT`). Ein Lauf, der kurz vor den 24 h begann, kann gerade `granted` oder `sending` festgehalten haben, und das darf niemand überschreiben.
   - Jeder andere Fehler beim Schreiben ist kein Konflikt. Dann bleibt es bei dem, was in der Zeile steht.
 - **Es gelten die Einstellungen im Moment der Zustellung,** nicht die beim Anmelden.
 - **Fehler.** Jeder Kanal fängt seine Fehler selbst. Ein unerwarteter Fehler wird `failed` mit dem Code `INTERNAL`. Scheitert der Schreibzugriff am Ende, bleiben die Kanäle auf `pending`. Nach 24 h fordert das Aufräumen die Zustellung noch einmal an, und der Schritt setzt sie auf `failed` (Nr. 3). Eine Freigabe steht dann schon auf `granted` und eine E-Mail auf `sending`; beide bleiben so, und die E-Mail wird bestätigt. Der Schritt endet auch dann erfolgreich: Einen gescheiterten Auftrag startet die Plattform von sich aus neu, und die Nachricht ginge zweimal hinaus.
@@ -2546,8 +2549,9 @@ Vor jedem eigenen Schreibzugriff auf die Zeile setzt er die Markierung (§6.4). 
 - **Hingenommen wird,** dass am Ende `ACTIVITY_GONE` dasteht, obwohl die E-Mail versendet war. Das geschieht, wenn die Aktivität gelöscht ist, ihr Ausgang aber nicht in der Zeile ankommt oder dort überschrieben wird:
   - Der Lauf bricht zwischen Löschen und Schreiben ab, das Schreiben scheitert, oder die Zeile ändert sich zweimal.
   - Das Löschen bleibt ohne Antwort und hat doch gewirkt.
+  - Nach mehr als 24 h löscht ein Lauf die Aktivität, und ein zweiter vermisst sie und schreibt zuerst.
   - Der erste Lauf arbeitet noch an Teams und schreibt sein `sending` erst, nachdem ein anderer die E-Mail bestätigt hat.
-- **Ebenso hingenommen:** Beginnt ein Lauf kurz vor den 24 h und arbeitet danach noch, kann ein zweiter den Entwurf löschen oder die Aktivität vermissen. Bricht der erste dann ab, kann eine Aktivität liegen bleiben.
+- **Ebenso hingenommen:** Beginnt ein Lauf kurz vor den 24 h und arbeitet danach noch, kann ein zweiter den Entwurf löschen oder die Aktivität vermissen. Bricht der erste dann vor seinem letzten Schreibzugriff ab, steht `failed` da, obwohl die E-Mail vielleicht hinausging, und eine Aktivität kann liegen bleiben.
 
 **Was die Erwähnung davon behält.** `ayonto_data` ist `{"texts": {…}, "delivery": {…}}`. Jeder Teil nennt nur Kanäle, die der Schritt bearbeitet hat:
 
@@ -2585,7 +2589,7 @@ Vor jedem eigenen Schreibzugriff auf die Zeile setzt er die Markierung (§6.4). 
 | `SENDER_MISSING` | `failed` | `email` | Die Einstellungen nennen keine Warteschlange, oder es gibt sie nicht. |
 | `ADDRESS_MISSING` | `failed` | `email` | Die Person hat keine E-Mail-Adresse. |
 | `SEND_FAILED` | `failed` | `email` | Die Plattform hat das Anlegen oder den Versand abgelehnt, oder es ließ sich nicht vorher festhalten. |
-| `NOT_SENT` | `failed` | `email` | Die Plattform hat den Versand aufgegeben oder nach 72 h noch nicht bestätigt. |
+| `NOT_SENT` | `failed` | `email` | Die Plattform hat den Versand aufgegeben oder nach 72 h noch nicht bestätigt, oder die E-Mail ist nach 24 h noch ein Entwurf. |
 | `ACTIVITY_GONE` | `failed` | `email` | Nach mehr als 24 h gibt es keine Aktivität oder keine mehr. Ob die E-Mail versendet wurde, weiß niemand. |
 | `TEAMS_NOT_INSTALLED` | `skipped` | `teams` | Die optionale Teams-Solution ist nicht installiert. |
 | `HANDOVER_FAILED` | `failed` | `teams` | Die Zeile für die Teams-Solution ließ sich nicht anlegen, oder der Aufruf blieb ohne Antwort. |
@@ -2884,10 +2888,10 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F80 | Festlegung | **Fehlt einer Tabelle oder Spalte ein Name in der Sprache der Nachricht, steht dort der Name in der Basissprache, sonst der logische (§10.3).** | Eigene Tabellen haben oft nur in einer Sprache einen Namen. Eine Nachricht ohne Namen sagt nicht, worum es geht. |
 | F81 | Ergänzung | **Das Aufräumen bringt keine Zustellung selbst zu Ende. Es fordert sie noch einmal an, und der Schritt `delivery` erledigt den Rest (§8.1, §10.2).** | `cleanup.run` ist synchron. Eine Aktivität, die sich nicht löschen lässt, hielte sonst das ganze Aufräumen an. |
 | F82 | Festlegung | **Die E-Mail-Aktivität hat die Id der Erwähnungszeile, nicht die `eventId` (§10.2).** | So ist sie nach jedem Abbruch zu finden, ohne dass jemand ihre Id schreiben muss. Die `eventId` wiederholt sich nach einer Neuinstallation. |
-| F83 | Ergänzung | **Eine E-Mail wartet höchstens 72 h auf ihre Bestätigung (`emailConfirmationHours`, §9.1).** | Ohne genehmigtes Postfach bleibt sie für immer auf „Senden ausstehend“. Dann endete auch das Warten vor einer Deinstallation nie. |
+| F83 | Ergänzung | **Eine E-Mail wartet 72 h auf ihre Bestätigung, dann beendet der nächste Lauf das Warten (`emailConfirmationHours`, §9.1).** | Ohne genehmigtes Postfach bleibt sie für immer auf „Senden ausstehend“. Dann endete auch das Warten vor einer Deinstallation nie. |
 | F84 | Festlegung | **Eine Fassung ohne Formatierung altert nicht, wenn sich der Text von außen ändert. Geleert wird sie, wenn ihre Spalte geschützt wird (§8.1).** | Sie enthält keinen Text, nur wer erwähnt ist, und die nächste Übernahme ersetzt sie. In einer geschützten Spalte ist auch das zu viel. |
 | F85 | Festlegung | **Nur eine Ablehnung der Plattform heißt, dass nichts geschah. Bleibt die Antwort aus, behalten Freigabe und E-Mail den Status, mit dem jemand sie wiederfindet (§10.2).** | Ein Aufruf kann nach der Zeitüberschreitung noch wirken. Eine Freigabe auf `failed` nähme `shares.revoke` nie zurück. In-App und Teams werden trotzdem `failed`: Dort gibt es nichts, das jemand wiederfinden müsste. |
-| F86 | Festlegung | **Ein Lauf, der nichts zustellt, schreibt mit Versionsprüfung (§10.2).** Den Ausgang einer E-Mail versucht er nach einem Konflikt genau einmal neu, sonst schreibt er nichts. | Sonst überschriebe ein verspäteter Lauf ein frisches `granted`, und `shares.revoke` fände die Freigabe nicht. |
+| F86 | Festlegung | **Ein Lauf, der nichts zustellt, schreibt mit Versionsprüfung (§10.2).** Nach einem Konflikt schreibt er nichts. Nur wenn er die Aktivität einer E-Mail selbst gelöscht hat, schreibt er ihren Ausgang genau einmal neu. | Sonst überschriebe ein verspäteter Lauf ein frisches `granted`, und `shares.revoke` fände die Freigabe nicht. Und was aus einer gelöschten Aktivität wurde, weiß nur noch dieser Lauf. |
 | F87 | Festlegung | **Eine fehlende Aktivität und ein Entwurf zählen erst nach 24 h als gescheitert. Neben einer E-Mail mit Ausgang wird nichts mehr zugestellt (§10.2).** | Vorher kann der erste Lauf noch arbeiten. Und nach einem Abbruch weiß niemand, ob die Benachrichtigung schon hinausging. |
 
 ## 14. Offene Punkte
@@ -2904,7 +2908,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 10. **Erledigt mit M2:** Episodennummer nach Ablauf. Die letzte Episode je Person und Feld bleibt (F64).
 11. **Erledigt mit M2:** `mention.list` kommt mit M3 und nennt nur die Id des Empfängers (F63).
 12. **Verlauf der Erwähnungen (M3).** Die Zeilen bleiben (F36), sichtbar wird der Verlauf aber erst mit `mention.history`. Bis dahin liest ihn nur, wer die Tabelle direkt lesen darf.
-13. **Zustellung (M2).** Erledigt: Der Systemauftrag trägt keinen Inhalt (F66), und die E-Mail sendet eine Warteschlange (F70). Offen bleibt, was nur eine Umgebung zeigt: welche Rechte SYSTEM für `SendAppNotification` braucht, wie lange eine In-App-Benachrichtigung höchstens lebt – die Einstellung erlaubt bis 90 Tage –, ob ein Link mit `appid` in der Benachrichtigung die App öffnet, ob die Schutzschritte die Markierung der eigenen Schreibvorgänge auch im Kontext des asynchronen Schritts sehen (§6.4), ob SYSTEM eine E-Mail-Aktivität mit vorgegebener Id anlegen und löschen darf, und ob der Schritt auch läuft, wenn das Aufräumen denselben Wert zurückschreibt (§8.1).
+13. **Zustellung (M2).** Erledigt: Der Systemauftrag trägt keinen Inhalt (F66), und die E-Mail sendet eine Warteschlange (F70). Offen bleibt, was nur eine Umgebung zeigt: welche Rechte SYSTEM für `SendAppNotification` braucht, wie lange eine In-App-Benachrichtigung höchstens lebt – die Einstellung erlaubt bis 90 Tage –, ob ein Link mit `appid` in der Benachrichtigung die App öffnet, ob die Schutzschritte die Markierung der eigenen Schreibvorgänge auch im Kontext des asynchronen Schritts sehen (§6.4), ob SYSTEM eine E-Mail-Aktivität mit vorgegebener Id anlegen und löschen darf, ob der Schritt auch läuft, wenn das Aufräumen denselben Wert zurückschreibt (§8.1), und ob die Plattform einen Auftrag neu startet, dessen erster Lauf noch arbeitet (§10.2).
 14. **Bilder (M3).** `draft.save` muss den Ablauf der Bilder verlängern, auf die sein Markdown verweist; sonst läuft ein Bild ab, während sein Entwurf lebt. Und ein Bild, auf das keine gültige Fassung mehr verweist, bleibt noch 24 h für jeden lesbar, der den Datensatz lesen kann. Die Zählung für `LIMIT_DRAFT_IMAGES` braucht einen Zugriffsweg je Benutzer; Vorschlag: der Benutzer vorn im Schlüssel wie beim Entwurf (`in|{userId}|…`, §6.5). Das wäre ein Schlüsselwechsel, und er ist eng: `in|{userId}|{table}|{draftId}|{field}|{sha256}` braucht 399 der 400 Zeichen von `ayonto_key`.
 
 ## 15. Nachträge in `contract.json`

@@ -149,6 +149,7 @@ class Run:
         self.codes = {entry["code"]: entry for entry in self.delivery["codes"]}
         self.readable = False
         self.conflicts = 0
+        self.deleted = False
 
     def ask(self, name: str) -> None:
         if name in self.case["fails"]:
@@ -212,18 +213,18 @@ class Run:
             assert run["rowVersion"] == "checkedUnlessDelivering"
             self.write_end(ifUnchanged=not delivers)
             if not delivers and self.case["changed"]:
-                self.conflict(confirms, self.case["changed"])
+                self.conflict(self.case["changed"])
         return self.does
 
     def write_end(self, ifUnchanged: bool) -> None:
         statuses = {channel: self.statuses[channel] for channel in self.delivery["order"] if channel in self.statuses}
         self.does.append({"do": "write", **({"ifUnchanged": True} if ifUnchanged else {}), "statuses": statuses, "data": copy.deepcopy(self.data)})
 
-    def conflict(self, confirms: bool, changed: list[dict]) -> None:
-        """Somebody else has changed the row. The activity is gone by now, so what became of the e-mail is written once more."""
+    def conflict(self, changed: list[dict]) -> None:
+        """Somebody else has changed the row. Whoever has deleted the activity is the last to know what became of the e-mail."""
         assert self.delivery["run"]["afterConflict"] == "confirmsOnceMore"
         self.conflicts = 1
-        if not confirms or "email" not in self.statuses or changed[0]["statuses"]["email"] != self.delivery["run"]["confirms"]:
+        if not self.deleted or changed[0]["statuses"]["email"] != self.delivery["run"]["confirms"]:
             return
         outcome = self.data["delivery"]["email"]
         self.statuses, self.data = {"email": self.statuses["email"]}, data_held(changed[0])
@@ -276,6 +277,7 @@ class Run:
             self.do("deleteEmail", activityId=self.activity_id())
         except Failed:
             return False
+        self.deleted = True
         return True
 
     def activity_id(self) -> str:
@@ -560,6 +562,11 @@ def coverage_problems(contract: dict, cases: list[dict]) -> list[str]:
         "meets a row somebody else has changed twice": any(len(case["changed"]) == 2 for case in runs),
         "gives way to whoever has confirmed the e-mail": any(
             case["changed"] and case in asked and case["changed"][0]["statuses"]["email"] != delivery["run"]["confirms"] for case in runs),
+        "gives way when it has not deleted the activity": any(
+            case["changed"] and case in asked and case["changed"][0]["statuses"]["email"] == "sending"
+            and "deleteEmail" not in done_by(case) and "email" in case["expected"]["does"][-1]["statuses"] for case in runs),
+        "gives way when it could not delete the activity": any(
+            case["changed"] and case in asked and case["changed"][0]["statuses"]["email"] == "sending" and "deleteEmail" in case["fails"] for case in runs),
         "gives way when it only gives up": any(
             case["changed"] and case not in asked and case["changed"][0]["statuses"]["share"] == "granted" for case in runs),
         "gives way when somebody has begun to send the e-mail": any(
@@ -703,7 +710,7 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             ("shows what happens when writeGranted fails", "shares nothing it could not write down"),
             ("shows what happens when writeSending fails", "creates no e-mail it could not write down"),
             ("shows what happens when sendEmailUnanswered fails", "leaves an e-mail findable that was sent without an answer"),
-            ("ends email with ACTIVITY_GONE", "gives up an e-mail that is not there"),
+            ("ends email with ACTIVITY_GONE", "gives up an e-mail that is not there", "gives way when it misses an e-mail that is there after all"),
             ("waits for an activity that is a draft up to 24 hours", "waits for an e-mail that is a draft"),
             ("waits for an activity that is not there up to 24 hours", "waits for an e-mail that is not there"),
             ("delivers nothing beside an e-mail that is delivered", "delivers nothing beside an e-mail that was confirmed"),
@@ -714,6 +721,9 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
              "waits for an e-mail that is not there"),
             ("meets a row somebody else has changed twice", "gives way when the row changes a second time"),
             ("gives way to whoever has confirmed the e-mail", "gives way to another run that has confirmed the e-mail"),
+            ("gives way when it has not deleted the activity", "gives way when it misses an e-mail that is there after all"),
+            ("gives way when it could not delete the activity", "gives way when it could not delete the e-mail after 72 hours and the row has changed",
+             "gives way when it knows nothing and could not delete the e-mail either"),
             ("gives way when it only gives up", "gives way when it only gives up and the row has changed"),
             ("gives way when somebody has begun to send the e-mail", "gives way when it only gives up and somebody has begun to send the e-mail"),
             ("delivers beside an e-mail that is skipped", "delivers beside an e-mail that was skipped"),
