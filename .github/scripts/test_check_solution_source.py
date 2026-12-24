@@ -581,6 +581,25 @@ class PluginSource:
             (src / name).write_text(text, encoding="utf-8")
 
 
+def page_source() -> dict[str, str]:
+    """The setup page as the checker states it: three files and what describes each."""
+    files = {}
+    for name, (kind, identifier) in CHECKED.EXPECTED_WEB_RESOURCES.items():
+        values = {
+            "WebResourceId": f"{{{identifier}}}",
+            "Name": name,
+            "DisplayName": "a name nobody reads",
+            "WebResourceType": kind,
+            **CHECKED.WEB_RESOURCE_VALUES,
+            "FileName": f"/WebResources/{name.replace('/', '').replace('.', '')}{identifier.upper()}",
+        }
+        files[name] = "a file"
+        files[f"{name}.data.xml"] = (
+            "<WebResource>" + "".join(f"<{tag}>{value}</{tag}>" for tag, value in values.items()) + "</WebResource>"
+        )
+    return files
+
+
 def build_source(
     root: Path,
     *,
@@ -614,6 +633,10 @@ def build_source(
     customization_plugin: str = "  <SolutionPluginAssemblies />\n  <SdkMessageProcessingSteps />\n",
     # The registration of the plug-in; by default the one the contract asks for.
     plugin: PluginSource | None = None,
+    # The files under src/WebResources, the section and the declared names; by default the setup page.
+    page: dict[str, str] | None = None,
+    customization_page: str = "  <WebResources />\n",
+    page_components: list[str] | None = None,
 ) -> Path:
     """Writes a minimal solution source and answers with its root."""
     src = root / "src"
@@ -689,7 +712,14 @@ def build_source(
             for identifier in declared_roles
         ]
         + [f"        {component}" for component in (plugin or PluginSource()).components()]
+        + [
+            f'        <RootComponent type="61" schemaName="{name}" behavior="0" />'
+            for name in (CHECKED.EXPECTED_WEB_RESOURCES if page_components is None else page_components)
+        ]
     )
+    for name, text in (page_source() if page is None else page).items():
+        (src / "WebResources" / name).parent.mkdir(parents=True, exist_ok=True)
+        (src / "WebResources" / name).write_text(text, encoding="utf-8")
     (plugin or PluginSource()).write(src)
     (src / "Other" / "Solution.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -729,6 +759,7 @@ def build_source(
         f"{customization_roles}"
         "  <Workflows />\n"
         f"{customization_plugin}"
+        f"{customization_page}"
         "</ImportExportXml>\n",
         encoding="utf-8",
     )
@@ -741,6 +772,10 @@ def load_checker():
     checker = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(checker)
     return checker
+
+
+#: The checker's own statements, for the fixtures that are built from them.
+CHECKED = load_checker()
 
 
 def run(source: Path) -> tuple[int, str]:
@@ -760,6 +795,65 @@ class SourceCheckerTests(unittest.TestCase):
         self._directory = tempfile.TemporaryDirectory()
         self.root = Path(self._directory.name)
         self.addCleanup(self._directory.cleanup)
+
+    # -- the setup page ----------------------------------------------------
+
+    def refused_page(self, *expected: str, **source) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            code, said = run(build_source(Path(folder), **source))
+        self.assertEqual(code, 1, said)
+        for words in expected:
+            self.assertIn(words, said)
+
+    def test_refuses_a_page_the_packer_would_not_register(self) -> None:
+        for section in ("", "  <WebResources><WebResource /></WebResources>\n", "  <WebResources />\n" * 2):
+            with self.subTest(section=section):
+                self.refused_page("needs exactly one childless <WebResources />", customization_page=section)
+
+    def test_refuses_a_page_with_a_file_too_few_or_too_many(self) -> None:
+        page = page_source()
+        for name in page:
+            with self.subTest(without=name):
+                self.refused_page("src/WebResources holds", page={key: page[key] for key in page if key != name})
+        self.refused_page("src/WebResources holds", "other.js", page={**page, "ayonto_/mention/other.js": "a file"})
+        self.refused_page("setup.css is empty", page={**page, "ayonto_/mention/setup.css": "\n"})
+
+    def test_refuses_a_description_that_drifted(self) -> None:
+        page, name = page_source(), "ayonto_/mention/setup.html.data.xml"
+        for old, new, expected in (
+            ("<IsCustomizable>0", "<IsCustomizable>1", "IsCustomizable is '1'"),
+            ("<CanBeDeleted>1", "<CanBeDeleted>0", "CanBeDeleted is '0'"),
+            ("<WebResourceType>1", "<WebResourceType>3", "WebResourceType is '3'"),
+            ("4BF00DE6", "5BF00DE6", "FileName is"),
+            ("{4bf00de6", "{5bf00de6", "WebResourceId is"),
+            ("<Name>ayonto_/mention/setup.html", "<Name>ayonto_/mention/setup.js", "Name is"),
+            ("a name nobody reads", "", "DisplayName is missing"),
+            ("<IsHidden>0</IsHidden>", "", "missing ['IsHidden']"),
+            ("</WebResource>", "<DependencyXml>x</DependencyXml></WebResource>", "unexpected ['DependencyXml']"),
+        ):
+            with self.subTest(new=new):
+                self.assertEqual(1, page[name].count(old), old)
+                self.refused_page(expected, page={**page, name: page[name].replace(old, new)})
+
+    def test_refuses_root_components_that_are_not_the_page(self) -> None:
+        names = list(CHECKED.EXPECTED_WEB_RESOURCES)
+        for declared in (names[:2], [*names, names[0]], [*names, "ayonto_/mention/other.js"]):
+            with self.subTest(declared=declared):
+                self.refused_page("Solution.xml declares the web resources", page_components=declared)
+
+    def test_both_checkers_state_the_same_page(self) -> None:
+        with mock.patch.object(sys, "path", [str(CHECKER.parent), *sys.path]):
+            specification = importlib.util.spec_from_file_location(
+                "check_release_package", CHECKER.with_name("check-release-package.py")
+            )
+            package = importlib.util.module_from_spec(specification)
+            specification.loader.exec_module(package)
+        self.assertEqual(
+            CHECKED.EXPECTED_WEB_RESOURCES,
+            {resource.name: (resource.type, resource.id) for resource in package.EXPECTED_WEB_RESOURCES},
+        )
+        for element, value in package.WEB_RESOURCE_VALUES.items():
+            self.assertEqual(value, CHECKED.WEB_RESOURCE_VALUES[element], element)
 
     # -- the shapes that must pass -----------------------------------------
 

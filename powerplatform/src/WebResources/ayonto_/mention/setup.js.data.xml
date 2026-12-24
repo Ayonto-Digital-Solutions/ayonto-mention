@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WebResource xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <WebResourceId>{f3568807-1cae-58f7-a688-68aaa88cbe5a}</WebResourceId>
+  <Name>ayonto_/mention/setup.js</Name>
+  <DisplayName>Ayonto Mention: Setup (script)</DisplayName>
+  <WebResourceType>3</WebResourceType>
+  <IntroducedVersion>2.0.1.0</IntroducedVersion>
+  <IsEnabledForMobileClient>0</IsEnabledForMobileClient>
+  <IsAvailableForMobileOffline>0</IsAvailableForMobileOffline>
+  <IsCustomizable>0</IsCustomizable>
+  <CanBeDeleted>1</CanBeDeleted>
+  <IsHidden>0</IsHidden>
+  <FileName>/WebResources/ayonto_mentionsetupjsF3568807-1CAE-58F7-A688-68AAA88CBE5A</FileName>
+</WebResource>

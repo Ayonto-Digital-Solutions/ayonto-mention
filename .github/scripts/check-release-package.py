@@ -9,8 +9,8 @@ made about it on the release page is checked here first.
 
 What this release is allowed to contain is deliberately narrow: the Ayonto
 Mention code component, the three tables, the two security roles of the tool
-table and the plug-in that guards it, and nothing else. No flows, no connection
-references, no environment variables.
+table, the plug-in that guards it and the three files of the setup page, and
+nothing else. No flows, no connection references, no environment variables.
 
 **One assembly, and one of its two types.** The assembly holds the plug-in of the
 tool table and the server-side ingest of mentions. The first is expected with the
@@ -105,6 +105,8 @@ PLUGIN_TYPE_COMPONENT_TYPE = "90"
 PLUGIN_ASSEMBLY_COMPONENT_TYPE = "91"
 #: An SDK message processing step. Declared by identifier, like a role.
 STEP_COMPONENT_TYPE = "92"
+#: A web resource. Declared by its name.
+WEB_RESOURCE_COMPONENT_TYPE = "61"
 
 #: Whether the package is expected to register the server-side ingest.
 #:
@@ -667,10 +669,10 @@ EXPECTED_FILES = frozenset(
 #: content rather than as a path. It is checked where it actually lives.
 #: `pluginassemblies/` is deliberately not in this list: plug-in content is judged
 #: by `check_plugin` below, which knows whether it is expected and which assembly it
-#: would have to be.
+#: would have to be. `webresources/` left it with the setup page, for the same
+#: reason: `check_web_resources` names the three files there may be.
 FORBIDDEN_PATH_PARTS = (
     "workflows/",
-    "webresources/",
     "canvasapps/",
     "appmodules/",
     "connectionreferences",
@@ -692,6 +694,32 @@ MUST_BE_EMPTY = (
     "EntityMaps",
     "EntityDataProviders",
 )
+
+
+
+class WebResource(NamedTuple):
+    name: str
+    #: 1 is a page, 2 a style sheet, 3 a script.
+    type: str
+    #: Lowercase, without braces. An environment knows the file by it.
+    id: str
+
+    @property
+    def path(self) -> str:
+        """Where SolutionPackager puts the file: the name without what a path may not have, and the identifier."""
+        return f"WebResources/{re.sub(r'[^a-z_]', '', self.name)}{self.id.upper()}"
+
+
+#: The setup page, and the only web resources of this release.
+EXPECTED_WEB_RESOURCES = (
+    WebResource("ayonto_/mention/setup.html", "1", "4bf00de6-020c-551e-aa66-4ea1c8641d20"),
+    WebResource("ayonto_/mention/setup.css", "2", "e38e933a-748b-5ec5-bc4d-b465e0a73163"),
+    WebResource("ayonto_/mention/setup.js", "3", "f3568807-1cae-58f7-a688-68aaa88cbe5a"),
+)
+#: What each of them says besides its name, type, identifier and file. Nobody
+#: changes the page in an environment by accident, and removing the solution
+#: still removes it. `powerplatform/README.md` gives the reasons.
+WEB_RESOURCE_VALUES = {"IsCustomizable": "0", "CanBeDeleted": "1", "IsHidden": "0"}
 
 
 class PackageError(Exception):
@@ -812,6 +840,7 @@ def check_solution_manifest(
         (ENTITY_COMPONENT_TYPE, table.logical) for table in EXPECTED_TABLES if table.required
     }
     expected |= {(ROLE_COMPONENT_TYPE, role.id) for role in EXPECTED_ROLES}
+    expected |= {(WEB_RESOURCE_COMPONENT_TYPE, resource.name) for resource in EXPECTED_WEB_RESOURCES}
     expected |= set(plugin_components)
     # A table that is not required yet may still be declared — the release that
     # first ships it declares it before the flag above is flipped.
@@ -1793,7 +1822,7 @@ def check_customizations(customizations_xml: bytes) -> None:
         if len(element) != 0:
             raise PackageError(
                 f"customizations.xml carries {len(element)} {name} — this release is "
-                "the code component, the tables and their roles, and nothing else"
+                "the code component, the tables, their roles, the plug-in and the setup page, and nothing else"
             )
 
     controls = root.findall("CustomControls/CustomControl")
@@ -1810,6 +1839,46 @@ def check_customizations(customizations_xml: bytes) -> None:
             f"control is {name_element.text if name_element is not None else None!r}, "
             f"expected {CONTROL_SCHEMA_NAME!r}"
         )
+
+
+def check_web_resources(names: list[str], customizations_xml: bytes) -> frozenset[str]:
+    """The three files of the setup page, their three entries, and no fourth of either.
+
+    Answers with the paths it accounted for. Without a `<WebResources />` in the
+    source the packer registers no page and still puts the files into the
+    package, each beside its description, and says nothing about it. So a file
+    without an entry is refused as much as an entry without a file.
+    """
+    root = parse_xml(customizations_xml, "customizations.xml")
+    packaged = sorted(name for name in names if name.lower().startswith("webresources/"))
+    entries = root.findall("WebResources/WebResource")
+    if packaged and not entries:
+        raise PackageError(
+            f"package contains {packaged[0]!r} and registers no web resource: the files lie in it "
+            "loose, and no environment would show the setup page. Is <WebResources /> in Customizations.xml?"
+        )
+
+    declared = sorted(entry.findtext("Name") or "" for entry in entries)
+    expected = sorted(resource.name for resource in EXPECTED_WEB_RESOURCES)
+    if declared != expected:
+        raise PackageError(f"customizations.xml registers the web resources {declared}, expected exactly {expected}")
+    by_name = {entry.findtext("Name"): entry for entry in entries}
+    for resource in EXPECTED_WEB_RESOURCES:
+        stated = {
+            "WebResourceId": f"{{{resource.id}}}",
+            "WebResourceType": resource.type,
+            "FileName": f"/{resource.path}",
+            **WEB_RESOURCE_VALUES,
+        }
+        for element, value in stated.items():
+            found = [(node.text or "").strip() for node in by_name[resource.name].findall(element)]
+            if found != [value]:
+                raise PackageError(f"web resource {resource.name}: {element} is {found}, expected {value!r}")
+
+    paths = sorted(resource.path for resource in EXPECTED_WEB_RESOURCES)
+    if packaged != paths:
+        raise PackageError(f"package carries the web resource files {packaged}, expected exactly {paths}")
+    return frozenset(paths)
 
 
 def check_control_manifest(manifest_xml: bytes, control_version: str) -> None:
@@ -1920,7 +1989,12 @@ def check_package(
             # them under a folder carrying the assembly's identifier. They are
             # accounted for by `check_plugin`, which has already established that
             # every one of them belongs to this product's assembly.
-            unexpected = present - EXPECTED_FILES - plugin_paths
+            # The files of the setup page carry an identifier in their names too.
+            page_paths = check_web_resources(names, customizations_xml)
+            for path_of_page in sorted(page_paths):
+                if not package.read(path_of_page).strip():
+                    raise PackageError(f"{path_of_page} is empty")
+            unexpected = present - EXPECTED_FILES - plugin_paths - page_paths
             if unexpected:
                 raise PackageError(
                     f"package contains {', '.join(sorted(unexpected))}, which this "
@@ -2002,6 +2076,9 @@ def describe(contract: dict | None = None) -> str:
             "this package does not register it. `powerplatform/README.md` says what that leaves open.",
         ]
     lines += [
+        "",
+        f"The setup page is the web resource `{EXPECTED_WEB_RESOURCES[0].name}`, with its own style and "
+        "script: `https://<environment>/WebResources/" f"{EXPECTED_WEB_RESOURCES[0].name}`.",
         "",
         "The server-side ingest of mentions is part of this package."
         if PLUGIN_ASSEMBLY_REQUIRED

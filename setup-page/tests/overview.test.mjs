@@ -1,0 +1,231 @@
+/** The overview: a light for every part of the installation, and what to do about it. */
+import { contract } from "../mock/dataverse.mjs";
+import { environment, form, FORM, formXml, id, MANAGER, right, USER, wrong } from "../mock/example.mjs";
+import { expect, light, settled, test } from "./fixture.mjs";
+
+const said = async (page, name, color, state, todo) => {
+  await expect(light(page, name)).toHaveAttribute("data-light", color);
+  await expect(light(page, name).locator("td").nth(0)).toContainText(state);
+  await expect(light(page, name).locator("td").nth(1)).toHaveText(todo);
+};
+
+test("a complete installation is green all over", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", { enabled: true });
+  const page = await open();
+  await said(page, "solution", "good", "2.0.1.0, verwaltet", "–");
+  await said(page, "steps", "good", "5 von 5 aktiv", "–");
+  await said(page, "key", "good", "ayonto_text_ak_key: Active", "–");
+  await said(page, "roles", "good", "Benutzer und Verwaltung vorhanden, Mitgliedsvererbung an", "–");
+  await said(page, "cleanup", "good", "Letzter Lauf vor 6 Stunden", "–");
+  await said(page, "forms", "good", "1 von 1 richtig eingestellt", "–");
+});
+
+test("a fresh installation has nothing red, and says what comes later", async ({ open, dataverse }) => {
+  dataverse.cleanup.lastRunOn = null;
+  const page = await open();
+  await said(page, "cleanup", "neutral", "Noch nicht nötig, es ist keine Spalte eingeschaltet.", "–");
+  await said(page, "forms", "neutral", "Noch ist keine Spalte eingeschaltet.", "–");
+  expect(dataverse.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+test("an unmanaged solution is a hint", async ({ open, dataverse }) => {
+  dataverse.solutions[0].ismanaged = false;
+  await said(await open(), "solution", "warning", "2.0.1.0, nicht verwaltet", "In Test und Produktion gehört die verwaltete Lösung.");
+});
+
+test.describe("an inactive step", () => {
+  for (const { name } of contract.steps.filter(({ packaged }) => packaged !== false)) {
+    test(`${name}: red, and every button that writes is locked`, async ({ open, dataverse }) => {
+      dataverse.store("account", "description", { enabled: true });
+      dataverse.forms = [form(FORM.main, "Firma", formXml({ factors: { 0: wrong() } }))];
+      dataverse.steps.find((step) => step.name === name).statecode = 1;
+      const page = await open();
+      await said(page, "steps", "bad", `4 von 5 aktiv. Nicht aktiv: ${name}`, "Aktiviere die Schritte im Plug-in Registration Tool.");
+      await expectLocked(page);
+      expect(dataverse.calls.filter(({ method }) => method !== "GET"), "not even settings.read is sent").toEqual([]);
+    });
+  }
+});
+
+test("a missing step is named and locks too", async ({ open, dataverse }) => {
+  dataverse.steps = dataverse.steps.filter(({ name }) => name !== "processing");
+  const page = await open();
+  await said(page, "steps", "bad", "Es fehlt: processing", "Importiere die Lösung AyontoMention noch einmal.");
+  await expectLocked(page);
+});
+
+test("a step more than this page knows is counted like any other", async ({ open, dataverse }) => {
+  dataverse.steps.push({ name: "delivery", stage: 40, statecode: 0 });
+  await said(await open(), "steps", "good", "6 von 6 aktiv", "–");
+});
+
+test("a key that is not ready is red and locks, until it is ready", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", { enabled: true });
+  dataverse.keyStatus = "Pending";
+  const page = await open();
+  await said(page, "key", "bad", "ayonto_text_ak_key: Pending", "Dataverse baut den Schlüssel noch auf. Prüfe in einigen Minuten neu.");
+  await said(page, "cleanup", "unknown", "Der Schlüssel der Tabelle ist nicht bereit.", "–");
+  await expectLocked(page);
+
+  dataverse.keyStatus = "Active";
+  await page.locator("#tab-overview").click();
+  await page.getByRole("button", { name: "Neu prüfen" }).click();
+  await settled(page);
+  await said(page, "key", "good", "Active", "–");
+  await page.locator("#tab-columns").click();
+  await expect(page.locator("#column-account-description-switch")).toBeEnabled();
+});
+
+test("a key that failed or is missing has its own way out", async ({ open, dataverse }) => {
+  dataverse.keyStatus = "Failed";
+  const page = await open();
+  await said(page, "key", "bad", "ayonto_text_ak_key: Failed", "Aktiviere den Schlüssel in Power Apps bei der Tabelle ayonto_text unter „Schlüssel“ neu.");
+  dataverse.keyStatus = null;
+  await page.getByRole("button", { name: "Neu prüfen" }).click();
+  await said(page, "key", "bad", "ayonto_text_ak_key fehlt.", "Importiere die Lösung AyontoMention noch einmal.");
+});
+
+test("roles: missing is red, without inheritance is a hint", async ({ open, dataverse }) => {
+  const [user] = contract.roles;
+  dataverse.roles.filter(({ name }) => name === user.name).forEach((role) => (role.isinherited = 0));
+  const page = await open();
+  await expect(light(page, "roles")).toHaveAttribute("data-light", "warning");
+  await expect(light(page, "roles")).toContainText("Die Mitgliedsvererbung ist aus.");
+  dataverse.roles = dataverse.roles.filter(({ name }) => name !== user.name);
+  await page.getByRole("button", { name: "Neu prüfen" }).click();
+  await said(page, "roles", "bad", `Es fehlt: ${user.name}`, "Importiere die Lösung AyontoMention noch einmal.");
+});
+
+test.describe("clean-up", () => {
+  test("overdue from seven days on", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", { enabled: true });
+    dataverse.cleanup.lastRunOn = "2026-12-15T09:00:00Z";
+    await said(await open(), "cleanup", "warning", "Letzter Lauf vor 9 Tagen, überfällig", "Öffne ein Feld mit Ayonto Mention, der nächste Lauf startet dabei von selbst.");
+  });
+
+  test("without a finished run the page asks for the column that has been on longest", async ({ open, dataverse }) => {
+    dataverse.cleanup.lastRunOn = null;
+    dataverse.now = "2026-12-20T09:00:00Z";
+    dataverse.store("contact", "description", { enabled: true });
+    dataverse.now = "2026-12-10T09:00:00Z";
+    dataverse.store("account", "description", { enabled: true });
+    dataverse.now = environment().now;
+    await said(await open(), "cleanup", "warning", "Noch kein Lauf, überfällig", "Öffne ein Feld mit Ayonto Mention, der nächste Lauf startet dabei von selbst.");
+    expect(dataverse.calls.filter(({ method }) => method === "POST").map(({ body }) => body.ayonto_recordtable)).toEqual(["account"]);
+  });
+
+  test("a column switched off since the list was read is not the one that counts", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", { enabled: true });
+    dataverse.next(/^POST ayonto_texts$/, () => dataverse.store("account", "description", { enabled: false }));
+    await said(await open(), "cleanup", "neutral", "Noch nicht nötig", "–");
+  });
+
+  test("whoever does not administer sees the run and not whether it is overdue", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", { enabled: true });
+    dataverse.me.privileges = { ...USER };
+    const page = await open("columns");
+    await page.locator("#columns-table").fill("Firma · account");
+    await page.locator("#column-account-description-ask").click();
+    await expect(page.locator("#column-account-description")).toContainText("eingeschaltet");
+    await page.locator("#tab-overview").click();
+    await said(page, "cleanup", "neutral", "Letzter Lauf vor 6 Stunden. Ob das Aufräumen überfällig ist, sieht nur die Verwaltung.", "–");
+  });
+});
+
+test("wrong forms are red and lead to the forms", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", { enabled: true });
+  dataverse.forms = [
+    form(FORM.main, "Firma", formXml()),
+    form(FORM.compact, "Firma kompakt", formXml({ factors: { 0: wrong() } })),
+    form(FORM.sales, "Firma Vertrieb", formXml({ factors: { 0: right("accountid", "contact") } })),
+  ];
+  const page = await open();
+  await said(page, "forms", "bad", "2 von 3 falsch eingestellt", "Zu den Formularen");
+  await page.getByRole("link", { name: "Zu den Formularen" }).click();
+  await expect(page.locator("#panel-forms")).toBeVisible();
+  await expect(page.locator("#tab-forms")).toBeFocused();
+});
+
+test("a column on no form is a hint", async ({ open, dataverse }) => {
+  dataverse.store("contact", "description", { enabled: true });
+  await said(await open(), "forms", "warning", "Eingeschaltete Spalten ohne Formular: 1", "Zu den Formularen");
+});
+
+test("what somebody may not read is not checkable, never red, and locks nothing", async ({ open, dataverse }) => {
+  dataverse.me.privileges = { ...MANAGER };
+  dataverse.denied = ["solutions", "sdkmessageprocessingsteps", "roles"];
+  dataverse.next(/^GET EntityDefinitions\(LogicalName='ayonto_text'\)\/Keys$/, { status: 403, message: "no", code: "0x80040220" });
+  dataverse.store("account", "description", { enabled: true });
+  const page = await open();
+  for (const name of ["solution", "steps", "key", "roles", "cleanup", "forms"]) {
+    await expect(light(page, name)).toHaveAttribute("data-light", "unknown");
+    await expect(light(page, name)).toContainText("nicht prüfbar");
+  }
+  await expect(light(page, "steps")).toContainText("Dir fehlt das Recht dafür.");
+  await page.locator("#tab-columns").click();
+  await page.locator("#columns-table").fill("Firma · account");
+  await page.locator("#column-account-description-ask").click();
+  await expect(page.locator("#column-account-description-switch")).toBeEnabled();
+  await expect(page.locator("#column-account-description-switch")).toBeChecked();
+});
+
+test("an empty answer where nothing at all is visible proves nothing, and locks nothing", async ({ open, dataverse }) => {
+  dataverse.steps = [];
+  dataverse.roles = [];
+  const page = await open();
+  for (const name of ["steps", "roles"]) {
+    await expect(light(page, name)).toHaveAttribute("data-light", "unknown");
+  }
+  await expect(page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.")).toHaveCount(0);
+});
+
+test("no step of the solution among those of others is a proof", async ({ open, dataverse }) => {
+  dataverse.steps = [{ sdkmessageprocessingstepid: id(6, 1), name: "Fremder Schritt", stage: 20, statecode: 0, foreign: true }];
+  dataverse.roles = dataverse.roles.slice(0, 2).map((role, index) => ({ ...role, roleid: id(6, index), _parentrootroleid_value: id(6, index), users: [], teams: [] }));
+  const page = await open();
+  await expect(light(page, "steps")).toHaveAttribute("data-light", "bad");
+  await expect(light(page, "roles"), "a role of the same name is not the one of the solution").toHaveAttribute("data-light", "bad");
+  await expectLocked(page, false);
+});
+
+test("a next page at a foreign address is not asked for", async ({ open, dataverse }) => {
+  dataverse.pageSize = 2;
+  dataverse.nextHost = "contoso.example.net";
+  const page = await open();
+  await expect(light(page, "steps")).toHaveAttribute("data-light", "unknown");
+  await expect(light(page, "steps")).toContainText("(OTHER_HOST)");
+});
+
+test("a long answer comes in pages, and the page reads all of them", async ({ open, dataverse }) => {
+  dataverse.pageSize = 2;
+  dataverse.store("account", "description", { enabled: true });
+  dataverse.store("contact", "description", { enabled: true });
+  dataverse.store("account", "name", { enabled: true });
+  const page = await open();
+  await said(page, "steps", "good", "5 von 5 aktiv", "–");
+  await page.locator("#tab-columns").click();
+  await expect(page.locator("#panel-columns tbody tr")).toHaveCount(3);
+});
+
+/** Nothing on the page that would write can be pressed. */
+async function expectLocked(page, roles = true) {
+  const locked = page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.");
+  await expect(locked).toBeVisible();
+  await page.locator("#tab-columns").click();
+  await page.locator("#columns-table").fill("Firma · account");
+  await settled(page);
+  await expect(locked.last()).toBeVisible();
+  await expect(page.locator("#column-account-description-switch")).toBeDisabled();
+  await expect(page.locator("#settings-open")).toBeDisabled();
+  await page.locator("#tab-forms").click();
+  await settled(page);
+  for (const button of await page.locator("#panel-forms [id^=repair]").all()) {
+    await expect(button).toBeDisabled();
+  }
+  await page.locator("#tab-access").click();
+  await settled(page);
+  if (roles) {
+    await expect(page.locator("#panel-access [role=switch]").first()).toBeVisible();
+  }
+  await expect(page.locator("#panel-access [role=switch]:enabled")).toHaveCount(0);
+}

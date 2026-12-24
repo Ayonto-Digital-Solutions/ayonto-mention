@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ayonto Mention</title>
+  <link rel="stylesheet" href="setup.css">
+  <script src="setup.js" defer></script>
+</head>
+<body>
+  <header class="header" id="header">
+    <h1 id="title">Ayonto Mention</h1>
+    <div class="header-right">
+      <span class="host" id="host"></span>
+      <span class="environment" id="environment"></span>
+      <span class="environment-type" id="environment-type"></span>
+      <div class="language" id="language" role="group">
+        <button type="button" lang="de" data-language="de">DE</button>
+        <button type="button" lang="en" data-language="en">EN</button>
+      </div>
+    </div>
+  </header>
+  <div class="tabs" id="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" data-area="overview"></button>
+    <button type="button" role="tab" id="tab-columns" aria-controls="panel-columns" data-area="columns"></button>
+    <button type="button" role="tab" id="tab-forms" aria-controls="panel-forms" data-area="forms"></button>
+    <button type="button" role="tab" id="tab-access" aria-controls="panel-access" data-area="access"></button>
+    <button type="button" role="tab" id="tab-help" aria-controls="panel-help" data-area="help"></button>
+  </div>
+  <main id="main" aria-busy="true">
+    <section class="panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="-1" hidden></section>
+    <section class="panel" role="tabpanel" id="panel-columns" aria-labelledby="tab-columns" tabindex="-1" hidden></section>
+    <section class="panel" role="tabpanel" id="panel-forms" aria-labelledby="tab-forms" tabindex="-1" hidden></section>
+    <section class="panel" role="tabpanel" id="panel-access" aria-labelledby="tab-access" tabindex="-1" hidden></section>
+    <section class="panel" role="tabpanel" id="panel-help" aria-labelledby="tab-help" tabindex="-1" hidden></section>
+  </main>
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <noscript>Diese Seite braucht JavaScript. This page needs JavaScript.</noscript>
+</body>
+</html>
