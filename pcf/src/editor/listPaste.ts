@@ -21,7 +21,7 @@
  * entry holds, with every line of it indented to belong there.
  */
 import { ChangeSet, Text } from "@codemirror/state";
-import type { ChangeSpec, EditorState } from "@codemirror/state";
+import type { ChangeSpec, EditorState, Line } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
 import { LINE_PREFIX, MAX_TEXT_LENGTH } from "../domain/plainText";
@@ -192,6 +192,105 @@ export function isBehindMark({ doc }: EditorState, tree: Tree, from: number, to:
         /^[ \t]*(?:\[[ xX]\][ \t]*)?$/.test(doc.sliceString(mark.to, from)) &&
         doc.sliceString(to, doc.lineAt(to).to).trim() === ""
     );
+}
+
+/** The column a place on a line stands in, as Markdown counts: a tab goes on to the next one that four divides. */
+function columnAt(line: string, offset: number): number {
+    return [...line.slice(0, offset)].reduce((column, character) => column + (character === "\t" ? 4 - (column % 4) : 1), 0);
+}
+
+/**
+ * What has to stand in front of a line that goes on with what the marks at the
+ * start of another one opened: a quote by its mark, an entry by its width.
+ *
+ * A blank behind the mark of a quote belongs to the mark. Where there is none,
+ * what follows was counted from the mark itself, and has to stand one further
+ * right behind a mark that has one. A tab belongs to the mark only where the
+ * quote goes on, not on the line it begins on: `begun` is the number of quotes
+ * that began above.
+ */
+function goingOn(front: string, begun: number): string {
+    let quotes = 0;
+    return front.replace(/>\t|[^]/g, (part, at: number) => {
+        if (!part.startsWith(">")) {
+            return " ".repeat(columnAt(front, at + 1) - columnAt(front, at));
+        }
+        quotes++;
+        if (part === ">\t") {
+            return quotes <= begun ? part : `> ${" ".repeat(columnAt(front, at + 2) - columnAt(front, at + 1))}`;
+        }
+        return /[ >]/.test(front.charAt(at + 1)) ? ">" : "> ";
+    });
+}
+
+/** The number of quotes around a mark that began above its line. */
+function quotesBegun(mark: SyntaxNode, line: Line): number {
+    let begun = 0;
+    for (let node = mark.parent; node !== null; node = node.parent) {
+        begun += node.name === "Blockquote" && node.from < line.from ? 1 : 0;
+    }
+    return begun;
+}
+
+/**
+ * How far behind the start of its mark the text of an entry begins, in columns.
+ * That is one behind the mark where code follows, or nothing on that line.
+ */
+function textIndent({ from, text }: Line, mark: SyntaxNode): number {
+    const end = mark.to - from;
+    const blanks = /^[ \t]*/.exec(text.slice(end))?.[0].length ?? 0;
+    const behind = columnAt(text, end);
+    const width = columnAt(text, end + blanks) - behind;
+    return behind - columnAt(text, mark.from - from) + (end + blanks === text.length || width > 4 ? 1 : width);
+}
+
+/**
+ * Markdown whose code is indented by blanks alone. A tab goes on to a column of
+ * the line, and in an entry that is another one than it was in the copy.
+ */
+function withoutCodeTabs({ markdown, tree }: Pasted): string {
+    let [written, done] = ["", 0];
+    tree.iterate({
+        enter({ name, from, to }) {
+            if (name === "CodeBlock") {
+                const start = markdown.lastIndexOf("\n", from - 1) + 1;
+                written += markdown.slice(done, start) + markdown.slice(start, to).replace(/^ {0,3}\t/gm, "    ");
+                done = to;
+            }
+        },
+    });
+    return written + markdown.slice(done);
+}
+
+/**
+ * Markdown written so that all of it goes on in the entry the selection starts
+ * in: every line but the first gets the indent of what that entry holds. Without
+ * it a second paragraph would end the list, and what is below would go with it.
+ *
+ * Null outside of an entry, and for anything with a list in it: those entries
+ * go on with the ones that are there.
+ */
+export function heldByEntry({ doc, selection }: EditorState, tree: Tree, pasted: Pasted): string | null {
+    const { from, to } = selection.main;
+    const entry = entryAt(tree, doc, doc.lineAt(from).number);
+    const hasList = ["BulletList", "OrderedList"].some((kind) => pasted.tree.topNode.getChild(kind) !== null);
+    if (entry === null || from < entry.mark.to || hasList) {
+        return null;
+    }
+    const { mark } = entry;
+    const line = doc.lineAt(mark.from);
+    const prefix = goingOn(line.text.slice(0, mark.from - line.from), quotesBegun(mark, line));
+    const indent = prefix + " ".repeat(textIndent(line, mark));
+    const rest = doc.sliceString(to, doc.lineAt(to).to);
+    const [first = "", ...lines] = withoutCodeTabs(pasted).split("\n");
+    return [
+        first,
+        ...lines.map((below, index) => {
+            // The last line goes on with what stood behind the selection. In code, a line can be nothing but blanks.
+            const isEmpty = index === lines.length - 1 ? /^[ \t]*$/.test(below + rest) : below === "";
+            return isEmpty ? prefix.trimEnd() : indent + below;
+        }),
+    ].join("\n");
 }
 
 /** Puts the entries into the entry the caret is in, or in place of `all` its text. */

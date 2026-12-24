@@ -1,6 +1,7 @@
 import * as React from "react";
 import { FluentProvider, Tab, TabList, Text, makeStyles, tokens, webDarkTheme, webLightTheme } from "@fluentui/react-components";
 import type { SelectTabData, SelectTabEvent, Theme } from "@fluentui/react-components";
+import type { Extension } from "@codemirror/state";
 
 import { EDITOR_MODES } from "../editor/content";
 import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../editor/content";
@@ -23,6 +24,14 @@ export interface MarkdownFieldProps {
      * value changes. In between, the person using the field chooses.
      */
     readonly mode?: EditorMode | undefined;
+    /**
+     * False for a field that is plain text on purpose: a text field, with no
+     * modes to switch between. Settled when the field is first drawn, as in
+     * `MarkdownEditor`. True when left out.
+     */
+    readonly formatting?: boolean | undefined;
+    /** What is added to the editor by somebody else. Read when the editor is built, as in `MarkdownEditor`. */
+    readonly additions?: readonly Extension[] | undefined;
     /** True for a field that must not change. */
     readonly readOnly?: boolean | undefined;
     /** True for a field whose value the user may not read. */
@@ -95,6 +104,7 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
     const readOnly = props.readOnly === true;
     const masked = props.masked === true;
 
+    const [formatting] = React.useState(props.formatting !== false);
     const [chosen, setChosen] = React.useState<EditorMode>(props.mode ?? "edit");
     const requested = props.mode;
     React.useEffect(() => {
@@ -111,8 +121,9 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
     // Plain text has one way of being shown, and nothing to switch. While the
     // field is still being read the switch keeps its place, out of use: most
     // fields have formatting, and nothing is to jump when it arrives.
-    const isLoading = plain === "loading";
-    const formatted = plain === null;
+    // A field that is plain text on purpose has none from the start.
+    const isLoading = formatting && plain === "loading";
+    const formatted = formatting && plain === null;
 
     const root = React.useRef<HTMLDivElement | null>(null);
     const { onBlur } = props;
@@ -169,8 +180,10 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                         ))}
                     </div>
                     <MarkdownEditor
+                        additions={props.additions}
                         columnLimit={props.columnLimit}
                         content={props.content}
+                        formatting={formatting}
                         label={props.label}
                         masked={masked}
                         minRows={props.minRows}

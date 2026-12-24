@@ -1365,6 +1365,22 @@
       }
     },
     {
+      "name": "links-that-changed-places",
+      "note": "One of the two is found again and stays a link. The other is text now: it was not only removed, it stands in another place, and that is said.",
+      "markdown": "[a@example.com](mailto:a@example.com), [b@example.com](mailto:b@example.com)",
+      "plainText": "b@example.com, a@example.com",
+      "result": {
+        "markdown": "[b@example.com](mailto:b@example.com), a@example.com",
+        "plainText": "b@example.com, a@example.com",
+        "outcome": "partly",
+        "reason": null,
+        "unformatted": [
+          [13, 28]
+        ],
+        "joined": []
+      }
+    },
+    {
       "name": "bold-word-lost-in-a-line-typed-over",
       "note": "The same for markup that shows nothing of itself: the word is still there, but not bold any more. Nothing in the text is formatted now, so it counts as rewritten.",
       "markdown": "Ein **wichtiger** Termin heute",
