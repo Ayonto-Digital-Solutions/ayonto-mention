@@ -290,6 +290,33 @@ describe("finding out that the form was saved", () => {
 
             expect(saved().map(({ columnText }) => columnText)).toEqual([`${STORED_TEXT}!`, `${STORED_TEXT}!?`]);
         });
+
+        it.each([
+            ["of a record that is there", RECORD_A],
+            ["that gives a new record its id", null],
+        ] as const)("reports what was typed while the column was read for a save %s", async (_which, recordId) => {
+            if (recordId !== null) {
+                stored();
+            }
+            stage.on.api.answerAlways("draft.bind", REFUSED);
+            const saved = watchSaved();
+            const form = await Form.open({ recordId });
+            form.type("eins");
+            await pass(400);
+            stage.hostTable.answers = "late";
+            const first = form.values.get("description");
+            await form.save(RECORD_A);
+            await pass(recordId === null ? 100 : 1100);
+            expect(stage.hostTable.reads).toHaveLength(1);
+            form.type("zwei");
+            await pass(3000);
+            expect(saved().map(({ columnText }) => columnText)).toEqual([first]);
+
+            await form.save();
+            await pass(5000);
+
+            expect(saved().map(({ columnText }) => columnText)).toEqual([first, `${first ?? ""}zwei`]);
+        });
     });
 
     it.each(["never", "with an error", "with an exception"] as const)("costs nothing where the column is answered %s: the next opening catches up", async (answers) => {

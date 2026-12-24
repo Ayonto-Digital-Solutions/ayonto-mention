@@ -75,8 +75,14 @@ export class SaveWatch {
     private epoch = 0;
     /** The version of the record at the last save that was reported. */
     private tag: string | null = null;
-    /** Whether a save was reported since the user changed the text. Counts where the answer names no version. */
-    private isReported = false;
+    /** Counts the changes of the user. */
+    private changes = 0;
+    /**
+     * How many of them there were when the column was read for the last save
+     * that was reported; null when there was none. Counts where the answer names
+     * no version: what the user typed while it was on its way is in the next save.
+     */
+    private reportedAt: number | null = null;
 
     constructor({ api, scheduler = systemScheduler }: SaveWatchOptions) {
         this.api = api;
@@ -95,9 +101,10 @@ export class SaveWatch {
      * its column was saved with; null when that cannot be had.
      */
     readFirstSave(column: HostColumn, report: (columnText: string | null) => void): void {
+        const { changes } = this;
         this.read(column, (reading) => {
             if (reading !== null && reading.text !== null) {
-                this.remember(reading.tag);
+                this.remember(reading.tag, changes);
             }
             report(reading?.text ?? null);
         });
@@ -105,7 +112,7 @@ export class SaveWatch {
 
     /** The user changed the text: the next save is another one, also where nothing names it. */
     userChanged(): void {
-        this.isReported = false;
+        this.changes += 1;
     }
 
     /** The field is left. No answer counts any more, and the next one starts anew. */
@@ -116,7 +123,7 @@ export class SaveWatch {
         this.isReading = false;
         this.readAt = -Infinity;
         this.tag = null;
-        this.isReported = false;
+        this.reportedAt = null;
     }
 
     private stop(): void {
@@ -149,22 +156,23 @@ export class SaveWatch {
         if (question === null || text === null) {
             return;
         }
+        const { changes } = this;
         this.read(question.column, (reading) => {
             // What the user types while the column is read is newer than what the form saved.
             if (reading === null || reading.text === null || canonicalPlainText(reading.text) !== canonicalPlainText(text)) {
                 return;
             }
-            if (reading.tag === null ? this.isReported : reading.tag === this.tag) {
+            if (reading.tag === null ? this.reportedAt === changes : reading.tag === this.tag) {
                 return;
             }
-            this.remember(reading.tag);
+            this.remember(reading.tag, changes);
             question.report(reading.text);
         });
     };
 
-    private remember(tag: string | null): void {
+    private remember(tag: string | null, changes: number): void {
         this.tag = tag;
-        this.isReported = true;
+        this.reportedAt = changes;
     }
 
     /** Reads the column once. `done` gets null when there is no answer, or none in time. */
