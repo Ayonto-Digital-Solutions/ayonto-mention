@@ -35,7 +35,7 @@ FIELDS = {
 }
 OPTIONAL = {"opens": ["note"], "reads": ["note", "markdown"], "picks": ["note"]}
 #: Why the list does not write a person. The two reasons that hang on a limit have no case.
-REFUSALS = ["same-name", "unusable-name"]
+REFUSALS = ["same-name", "unusable-name", "read-otherwise"]
 
 
 def units(text: str) -> int:
@@ -121,15 +121,21 @@ def picked(rules: dict, case: dict) -> dict:
     if not person["name"].strip(WHITE_SPACE) or re.search(r"[\r\n]", person["name"]):
         return {"refused": "unusable-name"}
     names = {entry["userId"]: entry["name"] for entry in case["directory"]}
-    for other in once_each(read(rules, text, case["directory"])):
+    # What was typed is replaced. A whole name that stands there is none of the text any more.
+    place = text.rindex("@", 0, caret)
+    elsewhere = [mention for mention in read(rules, text, case["directory"]) if mention["start"] != units(text[:place])]
+    for other in once_each(elsewhere):
         if other != person["userId"] and same_name(rules, names[other], person["name"]):
             return {"refused": "same-name"}
-    head = text[: text.rindex("@", 0, caret)] + "@" + person["name"] + " "
+    head = text[:place] + "@" + person["name"] + " "
     tail = text[caret:]
     tail = tail[1:] if tail.startswith(" ") else tail
     # Whoever is known by this name and does not stand in the text is not meant by it.
     known = [person] + [entry for entry in case["directory"] if not same_name(rules, entry["name"], person["name"])]
-    return {"text": head + tail, "caret": units(head), "directory": once_each(read(rules, head + tail, known))}
+    mentions = read(rules, head + tail, known)
+    if not any(mention["start"] == units(text[:place]) and mention["userId"] == person["userId"] for mention in mentions):
+        return {"refused": "read-otherwise"}
+    return {"text": head + tail, "caret": units(head), "directory": once_each(mentions)}
 
 
 def is_directory(value) -> bool:

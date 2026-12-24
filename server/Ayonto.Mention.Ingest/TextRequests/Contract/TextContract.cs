@@ -264,6 +264,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const int OpenMentionsSeen = 200;
         public const int UnlistedMentionHours = 24;
         public const int PendingDeliveryHours = 24;
+        public const int EmailConfirmationHours = 72;
         public const int SharesPerCall = 50;
         public const int InAppTitleMaxLength = 256;
         public const int InAppBodyMaxLength = 500;
@@ -310,6 +311,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new KeyValuePair<string, int>("openMentionsSeen", OpenMentionsSeen),
             new KeyValuePair<string, int>("unlistedMentionHours", UnlistedMentionHours),
             new KeyValuePair<string, int>("pendingDeliveryHours", PendingDeliveryHours),
+            new KeyValuePair<string, int>("emailConfirmationHours", EmailConfirmationHours),
             new KeyValuePair<string, int>("sharesPerCall", SharesPerCall),
             new KeyValuePair<string, int>("inAppTitleMaxLength", InAppTitleMaxLength),
             new KeyValuePair<string, int>("inAppBodyMaxLength", InAppBodyMaxLength),
@@ -903,7 +905,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new CleanupPhaseSpec("usage", new[] { "u" }, "delete", "M1", new[] { "expired", "planted" }),
             new CleanupPhaseSpec("stale", new[] { "f" }, "empty", "M1", new[] { "columnNotSupported", "staleTooLong", "planted" }),
             new CleanupPhaseSpec("draft", new[] { "d", "dn" }, "delete", "M1", new[] { "expired", "planted" }),
-            new CleanupPhaseSpec("mention", new[] { "m" }, "settle", "M2", new[] { "pendingTooLong", "emailSending", "planted" }),
+            new CleanupPhaseSpec("mention", new[] { "m" }, "requestAgain", "M2", new[] { "pendingTooLong", "emailSending", "planted" }),
             new CleanupPhaseSpec("request", new[] { "r" }, "delete", "M1", new[] { "expired", "noExpiryAndOld" }),
         };
 
@@ -1011,7 +1013,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             new KeyValuePair<string, IReadOnlyList<string>>(Share, new[] { "on", "code" }),
             new KeyValuePair<string, IReadOnlyList<string>>(InApp, new[] { "on", "code", "notificationId" }),
-            new KeyValuePair<string, IReadOnlyList<string>>(Email, new[] { "on", "code", "activityId" }),
+            new KeyValuePair<string, IReadOnlyList<string>>(Email, new[] { "on", "code" }),
             new KeyValuePair<string, IReadOnlyList<string>>(Teams, new[] { "on", "code" }),
         };
 
@@ -1052,6 +1054,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             new KeyValuePair<string, string>("ayonto_name", "eventId"),
             new KeyValuePair<string, string>("ayonto_eventid", "eventId"),
+            new KeyValuePair<string, string>("ayonto_mentionid", "mentionId"),
             new KeyValuePair<string, string>("ayonto_recipientuserid", "recipientUserId"),
             new KeyValuePair<string, string>("ayonto_title", "title"),
             new KeyValuePair<string, string>("ayonto_body", "body"),

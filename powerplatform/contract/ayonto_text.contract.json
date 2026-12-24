@@ -1000,7 +1000,7 @@
     },
     {
       "name": "settingsValid",
-      "description": "The settings follow the contract. With e-mail switched on they name the queue that sends it."
+      "description": "The settings follow the contract. With the column, its mentions and their e-mail switched on they name the queue that sends it."
     },
     {
       "name": "settingsVersionExpected",
@@ -3588,7 +3588,13 @@
       "name": "pendingDeliveryHours",
       "value": 24,
       "unit": "hours",
-      "description": "How long a delivery may be pending or a share undecided before the clean-up sets it to failed."
+      "description": "How long a delivery may be pending or a share undecided. After that the step delivers nothing any more and sets it to failed."
+    },
+    {
+      "name": "emailConfirmationHours",
+      "value": 72,
+      "unit": "hours",
+      "description": "How long an e-mail that was handed over waits for its confirmation, counted from when its delivery was requested."
     },
     {
       "name": "sharesPerCall",
@@ -3880,14 +3886,19 @@
       "writes": [
         "create",
         "update"
-      ]
+      ],
+      "again": "cleanup.run"
     },
     "run": {
       "worksOn": "pending",
-      "writes": ["grantedBeforeSharing", "everythingAtTheEnd"],
+      "confirms": "sending",
+      "sendingBesidePending": "confirmsOnly",
+      "tooLate": "pendingDeliveryHours",
+      "writes": ["grantedBeforeSharing", "sendingBeforeCreating", "everythingAtTheEnd"],
       "rowVersion": "notChecked",
       "ends": "alwaysSuccessfully",
-      "attempts": "atMostOnce",
+      "attempts": "atMostOncePerRun",
+      "unanswered": "mayHaveHappened",
       "channelFails": "othersGoOn",
       "skippedShare": "none",
       "sharesIf": ["cannotRead", "actorMayShare", "noOwnShare"],
@@ -3943,8 +3954,7 @@
         ],
         "email": [
           "on",
-          "code",
-          "activityId"
+          "code"
         ],
         "teams": [
           "on",
@@ -4026,7 +4036,8 @@
     "emailHtml": "<p>{body}</p><p><a href=\"{link}\">{linkText}</a></p>",
     "emailConfirmation": {
       "status": "sending",
-      "by": "cleanup.run",
+      "by": "delivery",
+      "activityId": "ayonto_textid",
       "activityStatus": {
         "sent": [
           2,
@@ -4039,7 +4050,8 @@
         ]
       },
       "otherwise": "leave",
-      "activityAfterwards": "deleted"
+      "activityAfterwards": "deleted",
+      "endsAfter": "emailConfirmationHours"
     },
     "codes": [
       {
@@ -4092,7 +4104,7 @@
         "channels": [
           "share"
         ],
-        "description": "Granting read access failed, it could not be written down beforehand, or nobody could tell whether the recipient has a share already."
+        "description": "Granting read access was refused, or got no answer and was taken back. Or it could not be written down beforehand, or nobody could tell whether the recipient has a share already."
       },
       {
         "code": "SHARE_INEFFECTIVE",
@@ -4132,7 +4144,7 @@
         "channels": [
           "email"
         ],
-        "description": "The e-mail could not be created or handed over for sending."
+        "description": "The platform refused to create the e-mail or to send it, or it could not be written down beforehand."
       },
       {
         "code": "NOT_SENT",
@@ -4140,7 +4152,7 @@
         "channels": [
           "email"
         ],
-        "description": "The platform gave up sending the e-mail."
+        "description": "The platform gave up sending the e-mail, or did not confirm it in time."
       },
       {
         "code": "ACTIVITY_GONE",
@@ -4148,7 +4160,7 @@
         "channels": [
           "email"
         ],
-        "description": "The e-mail activity was gone before it was confirmed as sent."
+        "description": "There is no e-mail activity, or no longer. Nobody knows whether the e-mail was sent."
       },
       {
         "code": "TEAMS_NOT_INSTALLED",
@@ -4175,7 +4187,7 @@
           "email",
           "teams"
         ],
-        "description": "The delivery did not finish in time. Set by the clean-up."
+        "description": "The delivery did not finish in time."
       },
       {
         "code": "INTERNAL",
@@ -4199,6 +4211,10 @@
         {
           "logicalName": "ayonto_eventid",
           "holds": "eventId"
+        },
+        {
+          "logicalName": "ayonto_mentionid",
+          "holds": "mentionId"
         },
         {
           "logicalName": "ayonto_recipientuserid",
@@ -4423,7 +4439,7 @@
         "keyPrefixes": [
           "m"
         ],
-        "action": "settle",
+        "action": "requestAgain",
         "availableFrom": "M2",
         "when": [
           "pendingTooLong",
@@ -4556,8 +4572,7 @@
         "beforeOptional": [
           "people",
           "gone",
-          "shares",
-          "emails"
+          "shares"
         ],
         "person": [
           "userId",
@@ -4590,16 +4605,12 @@
           "assign",
           "share"
         ],
-        "email": [
-          "activityId",
-          "statusCode"
-        ],
         "scenarioOptional": [
           "outside"
         ],
         "outside": [
           "sharesRevoked",
-          "emailsDeleted"
+          "deliveriesRequested"
         ],
         "after": "everyChangedColumn",
         "covers": [
@@ -4611,8 +4622,7 @@
           "everyInvalidRecipient",
           "bothClosingRules",
           "changeOfHour",
-          "everyConditionOfSettling",
-          "everyActivityStatus",
+          "everyConditionOfRequestingAgain",
           "extendedShare",
           "everyAfterFailedAddedInM2",
           "everyClassAddedInM2",
