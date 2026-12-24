@@ -326,7 +326,7 @@
             <displayname description="Name" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Display label of the mention, for example @Marc Mirschel - DEC-00123." languagecode="1033" />
+            <Description description="Display label of the mention, for example @Dana Winter - REC-00123." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_RecordId">
