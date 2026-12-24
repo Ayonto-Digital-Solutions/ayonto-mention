@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Ayonto.Mention.Ingest.TextRequests;
@@ -68,6 +69,119 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal("delivered", world.StatusOf(DeliverySpecs.Email));
             Assert.Empty(world.Delivery.Activities);
             Assert.Equal(new[] { "email" }, report.Channels.Select(channel => channel.Channel));
+        }
+
+        public enum Meanwhile
+        {
+            Nothing,
+            TheEpisodeCloses,
+            TheOtherRunWrites,
+            TheEpisodeClosesAndAgain,
+            TheRowGoes,
+        }
+
+        /// <summary>
+        /// The run that hands an e-mail over can still be at work when another one confirms
+        /// it. The one that confirms writes only what is still true, and tries it twice.
+        /// </summary>
+        [Theory]
+        [InlineData(Meanwhile.Nothing, "delivered", "failed", 1)]
+        [InlineData(Meanwhile.TheEpisodeCloses, "delivered", "skipped", 2)]
+        [InlineData(Meanwhile.TheOtherRunWrites, "failed", "delivered", 1)]
+        [InlineData(Meanwhile.TheEpisodeClosesAndAgain, "sending", "skipped", 2)]
+        [InlineData(Meanwhile.TheRowGoes, null, null, 1)]
+        public void a_run_that_confirms_writes_only_what_is_still_true(Meanwhile what, string email, string teams, int writes)
+        {
+            DeliveryWorld world = OnItsWay("teams");
+            world.Delivery.Activities[world.MentionId] = 3;
+            world.Platform.Advance(TimeSpan.FromHours(25));
+            int seen = 0;
+            world.Platform.BeforeCall = call =>
+            {
+                if (!call.StartsWith("rows.update mention", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                Assert.EndsWith("if version", call);
+                seen++;
+                FakeRow row = world.Platform.Row(world.MentionId);
+                if (what == Meanwhile.TheRowGoes)
+                {
+                    world.Platform.RemoveRow(row.Id);
+                }
+                else if (what == Meanwhile.TheOtherRunWrites && seen == 1)
+                {
+                    row.Values[TextColumns.EmailStatus] = ChannelStatuses.Failed;
+                    row.Values[TextColumns.TeamsStatus] = ChannelStatuses.Delivered;
+                    row.Values[TextColumns.Data] = "{\"texts\":{\"teams\":{\"title\":\"of the other\"}},\"delivery\":{}}";
+                    Written(row);
+                }
+                else if (what == Meanwhile.TheEpisodeClosesAndAgain || (what == Meanwhile.TheEpisodeCloses && seen == 1))
+                {
+                    row.Values[TextColumns.EpisodeOpen] = false;
+                    row.Values[TextColumns.TeamsStatus] = ChannelStatuses.Skipped;
+                    Written(row);
+                }
+            };
+
+            StepReport report = world.Platform.Deliver(world.MentionId);
+            Assert.Null(report.Code);
+            Assert.Equal(writes, seen);
+            if (email == null)
+            {
+                Assert.Null(world.Platform.Row(world.MentionId));
+                Assert.Empty(report.Channels);
+                return;
+            }
+
+            RowValues after = world.Platform.Row(world.MentionId).Values;
+            Assert.Equal(email, DeliveryWorld.StatusName(DeliverySpecs.Email, after.Number(TextColumns.EmailStatus)));
+            Assert.Equal(teams, DeliveryWorld.StatusName(DeliverySpecs.Teams, after.Number(TextColumns.TeamsStatus)));
+            string data = after.Text(TextColumns.Data);
+            Assert.Equal(what == Meanwhile.TheOtherRunWrites, data.Contains("of the other"));
+            Assert.Equal(teams == "failed", data.Contains(DeliverySpecs.TimedOut));
+            Assert.Equal(email == "delivered", report.Channels.Any(channel => channel.Channel == DeliverySpecs.Email));
+        }
+
+        [Fact]
+        public void a_run_that_gives_up_writes_nothing_over_a_row_that_has_changed()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.InApp);
+            world.Platform.Advance(TimeSpan.FromHours(25));
+            int seen = 0;
+            world.Platform.BeforeCall = call =>
+            {
+                if (call.StartsWith("rows.update mention", StringComparison.Ordinal))
+                {
+                    seen++;
+                    FakeRow row = world.Platform.Row(world.MentionId);
+                    row.Values[TextColumns.InAppStatus] = ChannelStatuses.Delivered;
+                    Written(row);
+                }
+            };
+
+            StepReport report = world.Platform.Deliver(world.MentionId);
+            Assert.Equal(1, seen);
+            Assert.Null(report.Code);
+            Assert.Empty(report.Channels);
+            Assert.Equal(
+                ChannelStatuses.Delivered,
+                world.Platform.Row(world.MentionId).Values.Number(TextColumns.InAppStatus));
+        }
+
+        /// <summary>Somebody has written the row: it has another version now.</summary>
+        private static void Written(FakeRow row)
+        {
+            row.Version = (long.Parse(row.Version, CultureInfo.InvariantCulture) + 1000).ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>An e-mail nobody has confirmed yet, and these channels beside it that still wait.</summary>
+        private static DeliveryWorld OnItsWay(params string[] pending)
+        {
+            DeliveryWorld world = DeliveryWorld.Usual(pending);
+            world.Row[TextColumns.EmailStatus] = ChannelStatuses.Sending;
+            return world;
         }
 
         [Fact]

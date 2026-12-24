@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Ayonto.Mention.Ingest.TextRequests
 {
@@ -74,9 +75,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
     /// Each channel is tried at most once, and what one of them throws stops none of the
     /// others.
     ///
-    /// **A run that finds the e-mail on `sending` delivers nothing.** The run before it broke
+    /// **A run that finds the e-mail tried already delivers nothing.** The run before it broke
     /// off or is still at work, and a message could go out twice. It confirms the e-mail and
     /// gives up what has been waiting for too long; all else waits for that time to come.
+    ///
+    /// **Who delivers writes in any case, who clears up only what is still true.** What was
+    /// sent only the delivering run knows, so it does not look at the row version. The other
+    /// one works on a row that can belong to a run which is still at work.
     /// </summary>
     internal sealed class MentionDelivery
     {
@@ -103,7 +108,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
         private readonly TextServices _services;
         private readonly DateTime _now;
         private readonly List<ChannelReport> _reports = new List<ChannelReport>();
-        private readonly RowValues _changes = new RowValues();
 
         private MentionData _data;
         private MentionContext _mention;
@@ -131,38 +135,33 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             List<string> pending = PendingOf(row);
-            bool confirms = row.Values.Number(TextColumns.EmailStatus) == ChannelStatuses.Sending;
+            bool confirms = EmailIs(row, ChannelStatuses.Sending);
             if (pending.Count == 0 && !confirms)
             {
                 return;
             }
 
-            _data = MentionData.Read(row.Values.Text(TextColumns.Data));
+            _begun = Elapsed();
             bool late = RequestedBefore(row, TextLimits.PendingDeliveryHours);
             if (confirms || late)
             {
-                Finish(row, confirms, late);
+                ClearUp(row, late);
             }
-            else
+            else if (!EmailIs(row, ChannelStatuses.Delivered) && !EmailIs(row, ChannelStatuses.Failed))
             {
                 DeliverAll(row, pending);
-            }
-
-            // An e-mail that still waits is no outcome: then there is nothing to write.
-            if (_changes.Count > 0)
-            {
-                _changes[TextColumns.Data] = _data.Write();
-                Write(row.Id, _changes);
             }
         }
 
         private void DeliverAll(TextRow row, List<string> pending)
         {
+            _data = MentionData.Read(row.Values.Text(TextColumns.Data));
             _mention = new MentionContext(_services, row);
 
             string refusal;
             Attempt common = Attempt.At(_mention.WhyNothingGoesOut, out refusal);
             _begun = Elapsed();
+            var ends = new List<KeyValuePair<string, ChannelEnd>>();
             foreach (string channel in pending)
             {
                 string current = channel;
@@ -178,8 +177,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
                         return refusal != null ? ChannelEnd.Because(current, refusal) : Deliver(current, row.Id);
                     },
                     out end);
-                Note(current, work.Failed ? ChannelEnd.Unexpected(current, work.Failure) : end);
+                Note(ends, current, work.Failed ? ChannelEnd.Unexpected(current, work.Failure) : end);
             }
+
+            Write(row.Id, Changes(ends, _data));
         }
 
         /// <summary>
@@ -187,26 +188,73 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// pending for too long. Neither asks for settings, record or person. A share on
         /// `granted` is not touched, because it can be there.
         /// </summary>
-        private void Finish(TextRow row, bool confirms, bool late)
+        private void ClearUp(TextRow row, bool late)
         {
-            List<string> pending = PendingOf(row);
-            _begun = Elapsed();
+            var ends = new List<KeyValuePair<string, ChannelEnd>>();
+            bool confirmed = false;
             foreach (string channel in DeliverySpecs.Order)
             {
-                if (confirms && string.Equals(channel, DeliverySpecs.Email, StringComparison.Ordinal))
+                if (IsPending(row, channel))
                 {
-                    ChannelEnd end = new MentionEmail(_services.Delivery, row.Id)
-                        .Confirm(RequestedBefore(row, TextLimits.EmailConfirmationHours));
-                    if (end != null)
+                    if (late)
                     {
-                        Note(channel, end);
+                        Note(ends, channel, ChannelEnd.Because(channel, DeliverySpecs.TimedOut));
                     }
                 }
-                else if (late && pending.Contains(channel))
+                else if (string.Equals(channel, DeliverySpecs.Email, StringComparison.Ordinal)
+                    && EmailIs(row, ChannelStatuses.Sending))
                 {
-                    Note(channel, ChannelEnd.Because(channel, DeliverySpecs.TimedOut));
+                    ChannelEnd end = new MentionEmail(_services.Delivery, row.Id)
+                        .Confirm(late, RequestedBefore(row, TextLimits.EmailConfirmationHours));
+                    if (end != null)
+                    {
+                        confirmed = true;
+                        Note(ends, channel, end);
+                    }
                 }
             }
+
+            // An e-mail that still waits is no outcome: then there is nothing to write.
+            if (ends.Count == 0 || WriteIfUnchanged(row, ends))
+            {
+                return;
+            }
+
+            // The activity is gone by now, and nobody could find out again what became of
+            // it. So this one outcome gets a second try, if it is still the one missing.
+            TextRow now = confirmed ? Find() : null;
+            if (now == null || !EmailIs(now, ChannelStatuses.Sending) || !WriteIfUnchanged(now, ends))
+            {
+                // The trace says nothing the row does not say.
+                _reports.Clear();
+            }
+        }
+
+        /// <summary>
+        /// Writes these ends if nobody has changed the row since it was read, and says whether
+        /// it could. A channel that has got another status in the meantime keeps it.
+        /// </summary>
+        private bool WriteIfUnchanged(TextRow row, IReadOnlyList<KeyValuePair<string, ChannelEnd>> ends)
+        {
+            List<KeyValuePair<string, ChannelEnd>> open = ends
+                .Where(end => IsPending(row, end.Key) || string.Equals(end.Key, DeliverySpecs.Email, StringComparison.Ordinal))
+                .ToList();
+            RowValues changes = Changes(open, MentionData.Read(row.Values.Text(TextColumns.Data)));
+            MarkOwnWrites();
+            return Attempt.WithoutConflict(() => _services.Rows.Update(row.Id, changes, row.VersionForWrite()));
+        }
+
+        /// <summary>The statuses of these channels, and the data with their ends in it. The rest of the data stays.</summary>
+        private RowValues Changes(IEnumerable<KeyValuePair<string, ChannelEnd>> ends, MentionData data)
+        {
+            var changes = new RowValues();
+            foreach (KeyValuePair<string, ChannelEnd> end in ends)
+            {
+                changes[StatusColumn(end.Key)] = end.Value.Status;
+                data.End(end.Key, _now, end.Value.Code);
+            }
+
+            return changes.Set(TextColumns.Data, data.Write());
         }
 
         /// <summary>Whether the delivery was requested more than this many hours ago.</summary>
@@ -237,19 +285,20 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         private static List<string> PendingOf(TextRow row)
         {
-            var pending = new List<string>();
-            foreach (string channel in DeliverySpecs.Order)
-            {
-                int waits = string.Equals(channel, DeliverySpecs.Share, StringComparison.Ordinal)
-                    ? ShareStatuses.Pending
-                    : ChannelStatuses.Pending;
-                if (row.Values.Number(StatusColumn(channel)) == waits)
-                {
-                    pending.Add(channel);
-                }
-            }
+            return DeliverySpecs.Order.Where(channel => IsPending(row, channel)).ToList();
+        }
 
-            return pending;
+        private static bool IsPending(TextRow row, string channel)
+        {
+            int waits = string.Equals(channel, DeliverySpecs.Share, StringComparison.Ordinal)
+                ? ShareStatuses.Pending
+                : ChannelStatuses.Pending;
+            return row.Values.Number(StatusColumn(channel)) == waits;
+        }
+
+        private static bool EmailIs(TextRow row, int status)
+        {
+            return row.Values.Number(TextColumns.EmailStatus) == status;
         }
 
         private ChannelEnd Deliver(string channel, Guid rowId)
@@ -352,11 +401,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
         }
 
-        /// <summary>Enters the end of a channel into the last write and into the trace.</summary>
-        private void Note(string channel, ChannelEnd end)
+        /// <summary>Takes down the end of a channel, for the last write and for the trace.</summary>
+        private void Note(List<KeyValuePair<string, ChannelEnd>> ends, string channel, ChannelEnd end)
         {
-            _changes[StatusColumn(channel)] = end.Status;
-            _data.End(channel, _now, end.Code);
+            ends.Add(new KeyValuePair<string, ChannelEnd>(channel, end));
             long now = Elapsed();
             _reports.Add(new ChannelReport(channel, end.Code, end.Cause, now - _begun));
             _begun = now;
@@ -369,17 +417,21 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>
-        /// A write of the step to its mention. It does not look at the row version: only the
-        /// step knows what it has sent, so whoever changed the row meanwhile does not stop it.
+        /// A write of the run that delivers. It does not look at the row version: only this
+        /// run knows what it has sent, so whoever changed the row meanwhile does not stop it.
         /// </summary>
         private void Write(Guid rowId, RowValues changes)
+        {
+            MarkOwnWrites();
+            _services.Rows.UpdateLocking(rowId, changes);
+        }
+
+        private void MarkOwnWrites()
         {
             if (_call.MarkOwnWrites != null)
             {
                 _call.MarkOwnWrites();
             }
-
-            _services.Rows.UpdateLocking(rowId, changes);
         }
 
         private static string StatusColumn(string channel)

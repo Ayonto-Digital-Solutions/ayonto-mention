@@ -20,11 +20,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>
         /// `statuscode` of an e-mail (contract §10.2, `emailConfirmation.activityStatus`):
-        /// completed and sent, and draft, cancelled and failed. With every other one it is
-        /// still on its way.
+        /// completed and sent, cancelled and failed, and the draft. With every other one it
+        /// is still on its way.
         /// </summary>
         private static readonly int[] Sent = { 2, 3 };
-        private static readonly int[] NotSent = { 1, 5, 8 };
+        private static readonly int[] NotSent = { 5, 8 };
+        private const int Draft = 1;
 
         private readonly IDeliveryPlatform _platform;
         private readonly Guid _activityId;
@@ -92,20 +93,25 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// Looks what has become of the e-mail an earlier run handed over. Null: it is still
         /// on its way, or nobody can tell, and the next clean-up has the step look again.
         ///
+        /// No activity, or one that is still a draft, can mean that the run which hands it
+        /// over is just at work. Only once the request is `late` nobody can be any more.
+        ///
         /// `atLast` ends the waiting in any case: the activity is deleted whatever its state,
         /// and what cannot be deleted stays behind. Nothing is ever sent here.
         /// </summary>
-        public ChannelEnd Confirm(bool atLast)
+        public ChannelEnd Confirm(bool late, bool atLast)
         {
             int? status;
             Attempt asked = Attempt.At(() => _platform.EmailStatus(_activityId), out status);
             if (!asked.Failed && !status.HasValue)
             {
-                return Failed(DeliverySpecs.ActivityGone);
+                return late ? Failed(DeliverySpecs.ActivityGone) : null;
             }
 
             bool sent = status.HasValue && Array.IndexOf(Sent, status.Value) >= 0;
-            bool decided = sent || (status.HasValue && Array.IndexOf(NotSent, status.Value) >= 0);
+            bool decided = sent
+                || (status.HasValue && Array.IndexOf(NotSent, status.Value) >= 0)
+                || (status == Draft && late);
             if (!decided && !atLast)
             {
                 return null;

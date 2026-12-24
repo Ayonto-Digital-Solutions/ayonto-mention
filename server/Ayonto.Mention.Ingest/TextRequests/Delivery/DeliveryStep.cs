@@ -76,5 +76,22 @@ namespace Ayonto.Mention.Ingest.TextRequests
             answer = attempt.Failed ? default(T) : found;
             return attempt;
         }
+
+        /// <summary>
+        /// A write that depends on the row version. False: somebody has changed the row, and
+        /// nothing was written. Every other failure goes on.
+        /// </summary>
+        public static bool WithoutConflict(Action write)
+        {
+            try
+            {
+                write();
+                return true;
+            }
+            catch (RowConflictException)
+            {
+                return false;
+            }
+        }
     }
 }
