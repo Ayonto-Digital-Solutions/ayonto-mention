@@ -32,6 +32,9 @@ export const ADOPTION_GRACE_SECONDS = 120;
 /** How long a mention no version ever named goes on, in hours (`unlistedMentionHours`). */
 export const UNLISTED_MENTION_HOURS = 24;
 
+/** How many open mentions of a field an adoption looks at (`openMentionsSeen`). The next one sees to the rest. */
+export const OPEN_MENTIONS_SEEN = 200;
+
 /** Who the plug-in itself writes as. */
 export const SYSTEM_USER = "99999999-9999-4999-8999-999999999999";
 
@@ -469,9 +472,14 @@ export class FakeTextFields {
         const oldest = this.clock.now() - UNLISTED_MENTION_HOURS * 3_600_000;
         const ends = ({ userId, requestedOn }: FakeEpisode): boolean =>
             !names(after, userId) && (names(before, userId) || requestedOn < oldest);
+        const seen = new Set(
+            this.episodesOf(field)
+                .filter((episode) => episode.isOpen)
+                .slice(0, OPEN_MENTIONS_SEEN)
+        );
         this.episodes.set(
             fieldKey(field),
-            this.episodesOf(field).map((episode) => (episode.isOpen && ends(episode) ? { ...episode, isOpen: false } : episode))
+            this.episodesOf(field).map((episode) => (seen.has(episode) && ends(episode) ? { ...episode, isOpen: false } : episode))
         );
     }
 }

@@ -3,6 +3,7 @@ import { FakeClock } from "../../src/services/text/fake/fakeClock";
 import {
     ADOPTION_GRACE_SECONDS,
     FakeTextFields,
+    OPEN_MENTIONS_SEEN,
     SYSTEM_USER,
     UNLISTED_MENTION_HOURS,
 } from "../../src/services/text/fake/fakeTextFields";
@@ -170,6 +171,7 @@ describe("the fake with versions", () => {
         }
         expect(ADOPTION_GRACE_SECONDS).toBe(limit("adoptionGraceSeconds"));
         expect(UNLISTED_MENTION_HOURS).toBe(limit("unlistedMentionHours"));
+        expect(OPEN_MENTIONS_SEEN).toBe(limit("openMentionsSeen"));
     });
 
     it("knows those of the second milestone about texts without formatting and about mentions", () => {
