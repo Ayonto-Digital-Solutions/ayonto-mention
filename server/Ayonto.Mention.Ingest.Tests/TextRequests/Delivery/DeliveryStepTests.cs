@@ -143,6 +143,88 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(email == "delivered", report.Channels.Any(channel => channel.Channel == DeliverySpecs.Email));
         }
 
+        /// <summary>
+        /// Whoever has not deleted the activity knows nothing the next clean-up could not find
+        /// out as well. Another run may have sent the e-mail only now, and an end written over
+        /// that would hide the activity for good.
+        /// </summary>
+        [Theory]
+        [InlineData("there is no activity", 25)]
+        [InlineData("nobody lets it be deleted", 73)]
+        [InlineData("deleting it gets no answer", 73)]
+        public void only_who_has_deleted_the_activity_writes_its_end_once_more(string why, int hours)
+        {
+            DeliveryWorld world = OnItsWay();
+            if (why == "there is no activity")
+            {
+                world.Delivery.Activities.Remove(world.MentionId);
+            }
+            else
+            {
+                world.Delivery.Activities[world.MentionId] = 6;
+                Func<string, bool> deletes = call => call.StartsWith(FakeDelivery.DeleteMail, StringComparison.Ordinal);
+                world.Platform.FailWhen = why == "nobody lets it be deleted" ? deletes : null;
+                world.Delivery.Unanswered = why == "deleting it gets no answer" ? deletes : null;
+            }
+
+            world.Platform.Advance(TimeSpan.FromHours(hours));
+            int writes = 0;
+            world.BeforeWrite = row =>
+            {
+                writes++;
+                DeliveryWorld.Written(row);
+            };
+            StepReport report = world.Platform.Deliver(world.MentionId);
+            Assert.Null(report.Code);
+            Assert.Empty(report.Channels);
+            Assert.Equal(1, writes);
+            Assert.Equal("sending", world.StatusOf(DeliverySpecs.Email));
+
+            // Nobody is in between any more: now the end stays.
+            world.BeforeWrite = null;
+            world.Platform.Deliver(world.MentionId);
+            Assert.Equal("failed", world.StatusOf(DeliverySpecs.Email));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("no JSON")]
+        [InlineData("{\"texts\":{\"email\":{\"subject\":\"old\"}},\"delivery\":{}")]
+        [InlineData("[]")]
+        [InlineData("null")]
+        [InlineData("\"old\"")]
+        [InlineData("{}")]
+        [InlineData("{\"texts\":{\"email\":{\"subject\":\"old\"}}}")]
+        [InlineData("{\"texts\":{\"email\":{\"subject\":\"old\"}},\"delivery\":null}")]
+        [InlineData("{\"texts\":{\"email\":{\"subject\":\"old\"}},\"delivery\":[]}")]
+        [InlineData("{\"texts\":{\"email\":{\"subject\":\"old\"}},\"delivery\":\"old\"}")]
+        [InlineData("{\"delivery\":{\"inApp\":{\"notificationId\":\"old\"}}}")]
+        [InlineData("{\"texts\":[],\"delivery\":{\"inApp\":{\"notificationId\":\"old\"}}}")]
+        [InlineData("{\"texts\":7,\"delivery\":{\"inApp\":{\"notificationId\":\"old\"}}}")]
+        public void data_without_both_parts_counts_as_empty(string data)
+        {
+            Assert.Equal("{\"texts\":{},\"delivery\":{\"email\":{\"on\":\"2026-01-15T08:00:07Z\"}}}", DataAfterConfirming(data));
+        }
+
+        [Fact]
+        public void data_with_both_parts_stay()
+        {
+            Assert.Equal(
+                "{\"texts\":{\"email\":{\"subject\":\"old\"}},\"delivery\":{\"email\":{\"on\":\"2026-01-15T08:00:07Z\"}}}",
+                DataAfterConfirming("{\"delivery\":{},\"texts\":{\"email\":{\"subject\":\"old\"}}}"));
+        }
+
+        private static string DataAfterConfirming(string data)
+        {
+            DeliveryWorld world = OnItsWay();
+            world.Delivery.Activities[world.MentionId] = 3;
+            world.Platform.Row(world.MentionId).Values[TextColumns.Data] = data;
+            world.Platform.Deliver(world.MentionId);
+            Assert.Equal("delivered", world.StatusOf(DeliverySpecs.Email));
+            return world.Platform.Row(world.MentionId).Values.Text(TextColumns.Data);
+        }
+
         [Fact]
         public void a_run_that_gives_up_writes_nothing_over_a_row_that_has_changed()
         {

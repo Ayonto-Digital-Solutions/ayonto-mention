@@ -190,6 +190,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// </summary>
         private void ClearUp(TextRow row, bool late)
         {
+            var email = new MentionEmail(_services.Delivery, row.Id);
             var ends = new List<KeyValuePair<string, ChannelEnd>>();
             foreach (string channel in DeliverySpecs.Order)
             {
@@ -202,8 +203,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 }
                 else if (IsEmail(channel) && EmailIs(row, ChannelStatuses.Sending))
                 {
-                    ChannelEnd end = new MentionEmail(_services.Delivery, row.Id)
-                        .Confirm(late, RequestedBefore(row, TextLimits.EmailConfirmationHours));
+                    ChannelEnd end = email.Confirm(late, RequestedBefore(row, TextLimits.EmailConfirmationHours));
                     if (end != null)
                     {
                         Note(ends, channel, end);
@@ -217,13 +217,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return;
             }
 
-            // The activity is gone by now, and nobody could find out again what became of
-            // it. So this one outcome gets a second try, if it is still the one missing. An
-            // e-mail that was only given up gets none: somebody may have begun to send it.
-            // The trace says nothing the row does not say.
+            // Once this run has deleted the activity, nobody else can find out what became of
+            // the e-mail. So this one outcome gets a second try, if it is still the one
+            // missing. Without that the next clean-up asks again: another run may have sent
+            // the e-mail only now. The trace says nothing the row does not say.
             ends.RemoveAll(end => !IsEmail(end.Key));
             _reports.RemoveAll(report => !IsEmail(report.Channel));
-            TextRow now = ends.Count == 0 || !EmailIs(row, ChannelStatuses.Sending) ? null : Find();
+            TextRow now = email.HasDeleted ? Find() : null;
             if (now == null || !EmailIs(now, ChannelStatuses.Sending) || !WriteIfUnchanged(now, ends))
             {
                 _reports.Clear();

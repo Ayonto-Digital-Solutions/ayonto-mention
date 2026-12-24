@@ -38,6 +38,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>
+        /// Whether this run has deleted the activity while it confirmed the e-mail. Then only
+        /// this run knows what became of it.
+        /// </summary>
+        public bool HasDeleted { get; private set; }
+
+        /// <summary>
         /// Creates the e-mail and has it sent. `writeSending` puts the status into the row;
         /// `keep` is given the texts as soon as the handover is tried.
         /// </summary>
@@ -117,7 +123,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return null;
             }
 
-            if (Attempt.At(() => _platform.DeleteEmail(_activityId)).Failed && !atLast)
+            HasDeleted = !Attempt.At(() => _platform.DeleteEmail(_activityId)).Failed;
+            if (!HasDeleted && !atLast)
             {
                 return null;
             }
