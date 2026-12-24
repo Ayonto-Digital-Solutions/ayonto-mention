@@ -21,7 +21,7 @@
  * entry holds, with every line of it indented to belong there.
  */
 import { ChangeSet, Text } from "@codemirror/state";
-import type { ChangeSpec, EditorState } from "@codemirror/state";
+import type { ChangeSpec, EditorState, Line } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
 import { LINE_PREFIX, MAX_TEXT_LENGTH } from "../domain/plainText";
@@ -194,6 +194,37 @@ export function isBehindMark({ doc }: EditorState, tree: Tree, from: number, to:
     );
 }
 
+/** The column a place on a line stands in, as Markdown counts: a tab goes on to the next one that four divides. */
+function columnAt(line: string, offset: number): number {
+    return [...line.slice(0, offset)].reduce((column, character) => column + (character === "\t" ? 4 - (column % 4) : 1), 0);
+}
+
+/**
+ * What has to stand in front of a line that goes on with what the marks at the
+ * start of another one opened: a quote by its mark, an entry by its width.
+ *
+ * A blank behind the mark of a quote belongs to the mark. Where there is none,
+ * what follows was counted from the mark itself, and has to stand one further
+ * right behind a mark that has one.
+ */
+function goingOn(front: string): string {
+    return front.replace(/[^]/g, (character, at: number) => {
+        if (character === ">") {
+            return /[ >]/.test(front.charAt(at + 1)) ? ">" : "> ";
+        }
+        return " ".repeat(columnAt(front, at + 1) - columnAt(front, at));
+    });
+}
+
+/** How far behind the start of its mark the text of an entry begins, in columns. Code starts one behind the mark. */
+function textIndent({ from, text }: Line, mark: SyntaxNode): number {
+    const end = mark.to - from;
+    const blanks = /^[ \t]*/.exec(text.slice(end))?.[0].length ?? 0;
+    const behind = columnAt(text, end);
+    const width = columnAt(text, end + blanks) - behind;
+    return behind - columnAt(text, mark.from - from) + (width === 0 || width > 4 ? 1 : width);
+}
+
 /**
  * Markdown written so that all of it goes on in the entry the selection starts
  * in: every line but the first gets the indent of what that entry holds. Without
@@ -209,18 +240,18 @@ export function heldByEntry({ doc, selection }: EditorState, tree: Tree, pasted:
     if (entry === null || from < entry.mark.to || hasList) {
         return null;
     }
-    const { item, mark } = entry;
-    const [blanks] = /^ {1,4}(?! )/.exec(doc.sliceString(mark.to, doc.lineAt(mark.to).to)) ?? [" "];
-    const prefix = prefixOf(doc, item);
-    const indent = prefix + " ".repeat(mark.to - mark.from + blanks.length);
+    const { mark } = entry;
+    const line = doc.lineAt(mark.from);
+    const prefix = goingOn(line.text.slice(0, mark.from - line.from));
+    const indent = prefix + " ".repeat(textIndent(line, mark));
     const rest = doc.sliceString(to, doc.lineAt(to).to);
     const [first = "", ...lines] = pasted.markdown.split("\n");
     return [
         first,
-        ...lines.map((line, index) => {
-            // The last line goes on with what stood behind the selection.
-            const whole = index === lines.length - 1 ? line + rest : line;
-            return whole.trim() === "" ? prefix.trimEnd() : indent + line;
+        ...lines.map((below, index) => {
+            // The last line goes on with what stood behind the selection. In code, a line can be nothing but blanks.
+            const isEmpty = index === lines.length - 1 ? /^[ \t]*$/.test(below + rest) : below === "";
+            return isEmpty ? prefix.trimEnd() : indent + below;
         }),
     ].join("\n");
 }

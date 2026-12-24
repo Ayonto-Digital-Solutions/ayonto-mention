@@ -412,10 +412,14 @@ function placedStretch(state: EditorState, markdown: string, text: string, begun
     // Behind a line break the rest of the line starts one. What was text in the middle of a line stays text there.
     const rest = doc.sliceString(to, doc.lineAt(to).to);
     const starts = /\n[ \t]*$/.test(markdown) && rest.trim() !== "" && insideText(original, to);
-    // Several paragraphs in the text of an entry stay in that entry.
+    // Several paragraphs in the text of an entry stay in that entry. The indent
+    // makes them longer: where only that is too long, they go in without it.
     const held = heldByEntry(state, original, { markdown, tree: parse(markdown) });
+    const inEntry = held === null ? null : shown(state, text, [() => asWritten(state, held, original, { from, to }, NOTHING)]);
+    if (inEntry !== null && typeof inEntry !== "string") {
+        return inEntry;
+    }
     return shown(state, text, [
-        ...(held === null ? [] : [() => asWritten(state, held, original, { from, to }, NOTHING)]),
         () => asWritten(state, markdown, original, { from, to }, NOTHING),
         ...(starts ? [() => asWritten(state, markdown, original, { from, to }, maskedStart(rest))] : []),
         () => placement(state, withoutOuterBreaks(markdown), begun, original),
