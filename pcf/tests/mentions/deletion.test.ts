@@ -1,10 +1,12 @@
 /** One press deletes a mention as a whole, and leaves nothing of it behind. */
 import { deleteGroupBackward, deleteLineBoundaryBackward, redo, undo } from "@codemirror/commands";
 
+import * as emphasis from "../../src/editor/mentions/emphasis";
 import { press, take, unmountAll } from "../editor/support";
 import { DANA, DANA_WINTER, ERIKA, Field, personOf } from "./support";
 
 afterEach(() => {
+    jest.restoreAllMocks();
     unmountAll();
 });
 
@@ -63,6 +65,17 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         const field = at(before, formatting);
         press(field.view, key);
         expect(marked(field)).toBe(after);
+    });
+
+    it("deletes a character as anywhere else when what belongs to the name cannot be found out", () => {
+        const field = at("Hallo @Dana Winter¦ und", formatting);
+        jest.spyOn(emphasis, "emphasisAt").mockImplementation(() => {
+            throw new Error("not to be had");
+        });
+
+        press(field.view, "Backspace");
+
+        expect(marked(field)).toBe("Hallo @Dana Winte¦ und");
     });
 
     it("takes the whole name when a word of it is deleted", () => {

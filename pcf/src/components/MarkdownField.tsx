@@ -7,7 +7,7 @@ import { EDITOR_MODES } from "../editor/content";
 import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../editor/content";
 import type { LinkOpener } from "../editor/fieldState";
 import { FIELD_NOTICES } from "../editor/fieldView";
-import type { FieldNotice } from "../editor/fieldView";
+import type { FieldNotice, NotTold } from "../editor/fieldView";
 import { effectiveMode } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
@@ -32,12 +32,16 @@ export interface MarkdownFieldProps {
     readonly formatting?: boolean | undefined;
     /** What is added to the editor by somebody else. Read when the editor is built, as in `MarkdownEditor`. */
     readonly additions?: readonly Extension[] | undefined;
+    /** How the caller finds the editor again, as in `MarkdownEditor`. */
+    readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
     readonly readOnly?: boolean | undefined;
     /** True for a field whose value the user may not read. */
     readonly masked?: boolean | undefined;
     /** Shown above the text: what there is to say about the field. Each kind once, in a fixed order. */
     readonly notices?: readonly FieldNotice[] | undefined;
+    /** Shown below the notices: who will not hear of being mentioned. Each reason once. */
+    readonly notTold?: readonly NotTold[] | undefined;
     /** The accessible name of the field. */
     readonly label: string;
     readonly minRows?: number | undefined;
@@ -82,6 +86,7 @@ const useStyles = makeStyles({
     notice: {
         color: tokens.colorNeutralForeground2,
         display: "block",
+        overflowWrap: "anywhere",
         paddingBottom: tokens.spacingVerticalXS,
     },
 });
@@ -178,6 +183,11 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                                 {strings.fieldNotices[notice]}
                             </Text>
                         ))}
+                        {props.notTold?.map(({ reason, names }) => (
+                            <Text className={styles.notice} key={`not-told-${reason}`} size={200}>
+                                {strings.notTold[reason](names.join(", "))}
+                            </Text>
+                        ))}
                     </div>
                     <MarkdownEditor
                         additions={props.additions}
@@ -190,6 +200,7 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                         mode={mode}
                         onChange={props.onChange}
                         onStatus={handleStatus}
+                        seat={props.seat}
                         openLink={props.openLink}
                         readOnly={readOnly}
                         revision={props.revision}

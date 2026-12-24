@@ -134,11 +134,18 @@ export class PickedPeople {
      * registered now, because the name does not stand in the text or because
      * there is no record yet, waits for the form to be saved or the field to
      * be left.
+     *
+     * @param inSaved Whom the text mentions that the form saved, where that is the occasion and it is known. The user
+     * can have typed on since: for whoever does not stand in it the time of grace goes on.
      */
-    turn(occasion: Occasion, now: number): readonly Pick[] {
-        const due = this.picks.filter(
-            (pick) => !pick.isSending && (occasion === "now" || (pick.dueAt !== null && pick.dueAt <= now))
-        );
+    turn(occasion: Occasion, now: number, inSaved: MentionDirectory | null = null): readonly Pick[] {
+        const due = this.picks.filter(({ isSending, dueAt, person }) => {
+            if (isSending) {
+                return false;
+            }
+            const isOver = dueAt !== null && dueAt <= now;
+            return occasion === "graceOver" ? isOver : isOver || dueAt === null || inSaved === null || isIn(inSaved, person);
+        });
         const isPutOff = this.isPutOff(now);
         for (const pick of due) {
             pick.dueAt = null;

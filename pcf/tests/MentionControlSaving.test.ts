@@ -7,7 +7,7 @@ import { COLUMN, LIMITS } from "../src/services/text/contract";
 import type { FakeField, FakeVersion } from "../src/services/text/fake/fakeTextFields";
 import { TextFieldController } from "../src/textfield";
 import type { TextFieldSaved } from "../src/textfield";
-import { Form, RECORD_A, RECORD_B, draw, editor, fieldProps, host, pass, settle, stage, start, type, useControlStage } from "./editor/controlStage";
+import { Form, RECORD_A, RECORD_B, draw, editor, fieldNotices, fieldProps, host, pass, settle, stage, start, type, useControlStage } from "./editor/controlStage";
 import { withoutKeyborgNoise } from "./editor/support";
 import { OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USER, expectRowsToFollowContract } from "./text/support/harness";
 
@@ -132,6 +132,106 @@ describe("a whole session", () => {
 
         expect(version()).toMatchObject({ version: 4, markdown: `${STORED_MARKDOWN} **eins** **zwei** **drei**` });
         expect(commits()).toBe(3);
+    });
+});
+
+describe("a save that takes its time while the user types on", () => {
+    it.each([
+        ["of a record that is there, not repeated", RECORD_A, "not"],
+        ["of a record that is there, repeated at once", RECORD_A, "at once"],
+        ["of a record that is there, repeated for a moment", RECORD_A, "for a moment"],
+        ["of a new record, not repeated", null, "not"],
+        ["of a new record, repeated at once", null, "at once"],
+        ["of a new record, repeated for a moment", null, "for a moment"],
+    ] as const)("keeps what was typed: %s", async (_which, recordId, repeats) => {
+        if (recordId !== null) {
+            stored();
+        }
+        const form = await Form.open({ recordId });
+        form.type("**eins**");
+        await pass(400);
+        const saveEnds = form.startSaving(RECORD_A);
+        form.type(" **zwei**");
+        await pass(400);
+        const typed = form.held();
+        const text = readMarkdown(typed).projection?.text;
+
+        await saveEnds(repeats);
+        await pass(5000);
+
+        expect(readMarkdown(form.held()).projection?.text).toBe(text);
+        expect(form.values.get("description")).toBe(text);
+        // A text the form holds for a moment is the form's: what comes after it is brought in line with it.
+        const kept = repeats === "for a moment" ? typed.replace("eins** **zwei", "eins zwei") : typed;
+        expect(form.held()).toBe(kept);
+        await form.save();
+        await pass(5000);
+        await form.close();
+        expect([typed, kept]).toContain((await Form.open({ recordId: RECORD_A })).held());
+        expect([typed, kept]).toContain(version()?.markdown);
+    });
+});
+
+describe("a text that was saved while the user typed on, and never the newer one", () => {
+    it.each([
+        ["of a record that is there", RECORD_A, STORED_MARKDOWN],
+        ["of a new record", null, ""],
+    ] as const)("has the formatting it was saved with: %s", async (_which, recordId, before) => {
+        if (recordId !== null) {
+            stored();
+        }
+        const form = await Form.open({ recordId });
+        form.type(" **eins**");
+        await pass(400);
+        const saveEnds = form.startSaving(RECORD_A);
+        form.type(" *zwei*");
+        await pass(400);
+        await saveEnds();
+        await pass(5000);
+        expect(form.held()).toBe(`${before} **eins** *zwei*`);
+        expect(fieldNotices()).toEqual([]);
+
+        await form.close();
+
+        expect(version()?.markdown).toBe(`${before} **eins**`);
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe(`${before} **eins**`);
+    });
+
+    it("has it, too, where its draft became the version unheard of, and the newer text is saved after that", async () => {
+        stored();
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type(" **eins**");
+        await pass(400);
+        await form.save();
+        // The plug-in makes the draft the version when the next one takes its place.
+        form.type(" *zwei*");
+        await pass(400);
+        expect(version()?.markdown).toBe(`${STORED_MARKDOWN} **eins**`);
+
+        await pass(5000);
+        expect(version()?.version).toBe(2);
+        expect(fieldNotices()).toEqual([]);
+        await form.save();
+        await pass(5000);
+
+        expect(version()).toMatchObject({ version: 3, markdown: `${STORED_MARKDOWN} **eins** *zwei*` });
+        expect(form.held()).toBe(`${STORED_MARKDOWN} **eins** *zwei*`);
+    });
+
+    it("is not looked for in a text nobody typed here, nor in the one the field was opened with", async () => {
+        stored();
+        const saved = watchSaved();
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type("!");
+        await pass(400);
+        for (const text of ["Von jemand anderem", STORED_TEXT]) {
+            stage.hostTable.save(RECORD_A, { description: text });
+            form.draw();
+            await pass(5000);
+        }
+        expect(stage.hostTable.reads).toHaveLength(2);
+
+        expect(saved()).toEqual([]);
     });
 });
 
@@ -289,6 +389,33 @@ describe("finding out that the form was saved", () => {
             await pass(5000);
 
             expect(saved().map(({ columnText }) => columnText)).toEqual([`${STORED_TEXT}!`, `${STORED_TEXT}!?`]);
+        });
+
+        it.each([
+            ["of a record that is there", RECORD_A],
+            ["that gives a new record its id", null],
+        ] as const)("reports what was typed while the column was read for a save %s", async (_which, recordId) => {
+            if (recordId !== null) {
+                stored();
+            }
+            stage.on.api.answerAlways("draft.bind", REFUSED);
+            const saved = watchSaved();
+            const form = await Form.open({ recordId });
+            form.type("eins");
+            await pass(400);
+            stage.hostTable.answers = "late";
+            const first = form.values.get("description");
+            await form.save(RECORD_A);
+            await pass(recordId === null ? 100 : 1100);
+            expect(stage.hostTable.reads).toHaveLength(1);
+            form.type("zwei");
+            await pass(3000);
+            expect(saved().map(({ columnText }) => columnText)).toEqual([first]);
+
+            await form.save();
+            await pass(5000);
+
+            expect(saved().map(({ columnText }) => columnText)).toEqual([first, `${first ?? ""}zwei`]);
         });
     });
 

@@ -228,6 +228,9 @@
   <data name="Editor_Placeholder" xml:space="preserve">
     <value>Enter text</value>
   </data>
+  <data name="Editor_People" xml:space="preserve">
+    <value>People</value>
+  </data>
   <data name="Editor_NoResults" xml:space="preserve">
     <value>No people found</value>
   </data>
@@ -239,6 +242,42 @@
   </data>
   <data name="Editor_MentionTooLong" xml:space="preserve">
     <value>The mention does not fit within the remaining characters.</value>
+  </data>
+  <data name="Editor_MentionSameName" xml:space="preserve">
+    <value>Another person with this name is mentioned here already.</value>
+  </data>
+  <data name="Editor_MentionTooMany" xml:space="preserve">
+    <value>This field already mentions as many people as it can hold.</value>
+  </data>
+  <data name="Editor_MentionUnusableName" xml:space="preserve">
+    <value>This name cannot be written as a mention.</value>
+  </data>
+  <data name="Editor_MentionReadOtherwise" xml:space="preserve">
+    <value>With the text around it, this would mean somebody else.</value>
+  </data>
+  <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
+    <value>Mentions are not available right now. The text is saved as usual.</value>
+  </data>
+  <data name="Editor_NotToldAccount" xml:space="preserve">
+    <value>Not notified: {0}. This works only for other people whose account is active and readable here.</value>
+  </data>
+  <data name="Editor_NotToldRecently" xml:space="preserve">
+    <value>Not notified: {0}. The last mention on this record was only a short while ago.</value>
+  </data>
+  <data name="Editor_NotToldFieldFull" xml:space="preserve">
+    <value>Not notified: {0}. This field already has as many open notifications as are allowed.</value>
+  </data>
+  <data name="Editor_NotToldHourFull" xml:space="preserve">
+    <value>Not notified: {0}. The number of mentions allowed per hour has been reached.</value>
+  </data>
+  <data name="Editor_NotToldNotAvailable" xml:space="preserve">
+    <value>Not notified: {0}. Notifications are not available in this environment yet.</value>
+  </data>
+  <data name="Editor_NotToldTurnedOff" xml:space="preserve">
+    <value>Not notified: {0}. Mentions are turned off for this field.</value>
+  </data>
+  <data name="Editor_NotToldOther" xml:space="preserve">
+    <value>Not notified: {0}. The notification could not be set up.</value>
   </data>
   <data name="Editor_MoreResults" xml:space="preserve">
     <value>More results available. Keep typing to narrow them down.</value>
@@ -254,6 +293,9 @@
   </data>
   <data name="Editor_OfflineNotice" xml:space="preserve">
     <value>No connection. You can keep editing the text.</value>
+  </data>
+  <data name="Editor_OfflineLockedNotice" xml:space="preserve">
+    <value>No connection.</value>
   </data>
   <data name="Editor_IncompleteNotice" xml:space="preserve">
     <value>This field is not set up completely. The text is saved as usual, without formatting.</value>
@@ -272,6 +314,12 @@
   </data>
   <data name="Editor_NotStoredNotice" xml:space="preserve">
     <value>The formatting is not saved yet. The text is not affected.</value>
+  </data>
+  <data name="Editor_NotStoredAnyMoreNotice" xml:space="preserve">
+    <value>The formatting is no longer saved until the form is loaded again. The text is not affected.</value>
+  </data>
+  <data name="Editor_NotStoredLockedNotice" xml:space="preserve">
+    <value>The formatting is not saved. The text is not affected.</value>
   </data>
   <data name="Editor_OpenMentionedUser" xml:space="preserve">
     <value>Open {0}</value>

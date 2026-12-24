@@ -4,11 +4,14 @@ import type { Theme } from "@fluentui/react-components";
 import { IInputs, IOutputs } from "./generated/ManifestTypes";
 import { ConnectedField } from "../src/components/ConnectedField";
 import { clampFieldRows } from "../src/domain/fieldRows";
+import type { MentionSetup, MentionStrings } from "../src/domain/mentionTypes";
 import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
 import type { MentionRecordContext } from "../src/domain/recordContext";
 import type { EditorChange } from "../src/editor/content";
 import type { MarkdownFieldStrings } from "../src/editor/strings";
+import { DataverseUserSearchService } from "../src/services/dataverseUserSearchService";
+import { LIMITS } from "../src/services/text/contract";
 import { FieldConnection } from "./fieldConnection";
 import type { ConnectionOptions } from "./fieldConnection";
 import { SaveWatch } from "./saveWatch";
@@ -146,6 +149,8 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * over the life of a control instance, so they are read once.
      */
     private strings: MarkdownFieldStrings | undefined;
+    /** What every picker of people is built from; null where the host cannot look anybody up. Made once, as the strings are. */
+    private mentions: MentionSetup | null | undefined;
 
     /** @param runsOn What the connection runs on in a test. The framework hands nothing in. */
     constructor(private readonly runsOn: ConnectionOptions = {}) {}
@@ -172,11 +177,21 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * Which record it is only shows once the control is drawn, so the first
      * loading is asked for by the first `updateView` and not by `init`. A new
      * record has no id yet, and is loaded without one. Once it has one it was
-     * saved, and that comes first: only then the field is the record's.
+     * saved, and that comes first: only then the field is the record's. What
+     * the form holds by then does not wait for that. Somebody can have taken a
+     * name out in a second control, and nobody is to hear of it after that.
+     *
+     * @param isNews The form holds another text now, or another lock.
      */
-    private openField(): void {
+    private openField(isNews = false): void {
         const { target } = this;
-        if (this.masked || this.savedAs !== null) {
+        if (this.masked) {
+            return;
+        }
+        if (this.savedAs !== null) {
+            if (isNews && target !== null) {
+                this.connection.opened({ ...target, recordId: null, columnText: this.current, readOnly: this.readOnly });
+            }
             return;
         }
         if (this.isNew && this.due !== "load" && target !== null && target.recordId !== null) {
@@ -249,6 +264,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         return {
             column: { ...target, recordId },
             text,
+            wasStored: (columnText) => this.connection.wasStored(columnText),
             report: (columnText) => {
                 this.connection.saved({ recordId, columnText });
             },
@@ -418,6 +434,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             }),
         );
 
+        let isNews = false;
         if (crossedBoundary) {
             // A different record's value is simply the truth, and it has to be
             // taken as such before anything compares it to the record just
@@ -436,7 +453,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // Somebody else decided this record's text. An acknowledgement, a
             // late echo and a text already accepted change nothing, so none of
             // them disturbs what the editor is holding.
-            this.due ??= "opened";
+            isNews = true;
         }
 
         // A column the user may not write to is read-only even when the form as
@@ -444,6 +461,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const disabled = context.mode.isControlDisabled || field.security?.editable === false;
         if (disabled !== this.readOnly) {
             this.readOnly = disabled;
+            isNews = true;
+        }
+        if (isNews) {
             this.due ??= "opened";
         }
         // A column the user may not read shows nothing at all. The value stays
@@ -454,7 +474,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         this.masked = masked;
         this.target = targetOf(context.parameters);
         this.connection.quietly(() => {
-            this.openField();
+            this.openField(isNews);
         });
         this.saves.look(this.saveQuestion());
         const strings = this.getStrings(context);
@@ -477,6 +497,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // nothing of the record just left stays in it.
             key: `markdown-field-${this.editorGeneration.toString()}`,
             source: masked ? null : this.connection,
+            mentions: this.getMentions(context),
             readOnly: disabled,
             masked,
             notices: offline ? ["offline"] : [],
@@ -524,12 +545,64 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         return client.isOffline?.() === true || client.isNetworkAvailable?.() === false;
     }
 
+    /**
+     * What the picker of people is built from. It is there from the first
+     * editor on, also while the field is read and where its value may not be
+     * read: whether anybody can be mentioned, it asks before it does anything.
+     */
+    private getMentions(context: ComponentFramework.Context<IInputs>): MentionSetup | null {
+        if (this.mentions === undefined) {
+            // Not every host has every part of the context.
+            const { webAPI }: Partial<ComponentFramework.Context<IInputs>> = context;
+            const { retrieveMultipleRecords }: Partial<ComponentFramework.WebApi> = webAPI ?? {};
+            this.mentions =
+                webAPI === undefined || typeof retrieveMultipleRecords !== "function"
+                    ? null
+                    : {
+                          directory: () => this.connection.directory,
+                          enabled: () => this.connection.canMention,
+                          search: new DataverseUserSearchService(webAPI),
+                          maxPeople: LIMITS.directoryMaxEntries,
+                          strings: this.mentionStrings(context),
+                          onChange: (change) => {
+                              this.connection.mentioned(change);
+                          },
+                      };
+        }
+        return this.mentions;
+    }
+
+    /** The localized strings for the picker of people. */
+    private mentionStrings({ resources, formatting }: ComponentFramework.Context<IInputs>): MentionStrings {
+        const text = (id: string): string => resources.getString(id);
+        return {
+            people: text("Editor_People"),
+            searching: text("Editor_Searching"),
+            noMatches: text("Editor_NoResults"),
+            searchFailed: text("Editor_LookupFailed"),
+            moreMatches: text("Editor_MoreResults"),
+            peopleFound: (count: number) =>
+                interpolate(
+                    count === 1 ? text("Editor_SuggestionCountOne") : text("Editor_SuggestionCount"),
+                    formatting.formatInteger(count),
+                ),
+            refusals: {
+                "same-name": text("Editor_MentionSameName"),
+                "too-long": text("Editor_MentionTooLong"),
+                "too-many": text("Editor_MentionTooMany"),
+                "unusable-name": text("Editor_MentionUnusableName"),
+                "read-otherwise": text("Editor_MentionReadOtherwise"),
+            },
+        };
+    }
+
     /** The localized strings for the editor, read from the control's resources. */
     private getStrings(context: ComponentFramework.Context<IInputs>): MarkdownFieldStrings {
         const resources = context.resources;
         const formatting = context.formatting;
         const text = (id: string): string => resources.getString(id);
         const limit = formatting.formatInteger(MAX_TEXT_LENGTH);
+        const named = (template: string) => (names: string) => interpolate(template, names);
         const strings: MarkdownFieldStrings = (this.strings ??= {
             placeholder: text("Editor_Placeholder"),
             maskedValue: text("Editor_MaskedValue"),
@@ -556,12 +629,25 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 interpolate(text("Editor_CharactersLeft"), formatting.formatInteger(remaining)),
             fieldNotices: {
                 offline: text("Editor_OfflineNotice"),
+                "offline-locked": text("Editor_OfflineLockedNotice"),
                 incomplete: text("Editor_IncompleteNotice"),
                 unavailable: text("Editor_UnavailableNotice"),
+                "mentions-unavailable": text("Editor_MentionsUnavailableNotice"),
                 "other-version": text("Editor_OtherVersionNotice"),
                 "outside-partly": text("Editor_OutsidePartlyNotice"),
                 "outside-replaced": text("Editor_OutsideReplacedNotice"),
                 "not-stored": text("Editor_NotStoredNotice"),
+                "not-stored-any-more": text("Editor_NotStoredAnyMoreNotice"),
+                "not-stored-locked": text("Editor_NotStoredLockedNotice"),
+            },
+            notTold: {
+                account: named(text("Editor_NotToldAccount")),
+                recently: named(text("Editor_NotToldRecently")),
+                "field-full": named(text("Editor_NotToldFieldFull")),
+                "hour-full": named(text("Editor_NotToldHourFull")),
+                "not-available": named(text("Editor_NotToldNotAvailable")),
+                "turned-off": named(text("Editor_NotToldTurnedOff")),
+                other: named(text("Editor_NotToldOther")),
             },
             notices: {
                 "paste-too-large": text("Editor_PasteTooLarge"),

@@ -228,6 +228,9 @@
   <data name="Editor_Placeholder" xml:space="preserve">
     <value>Text eingeben</value>
   </data>
+  <data name="Editor_People" xml:space="preserve">
+    <value>Personen</value>
+  </data>
   <data name="Editor_NoResults" xml:space="preserve">
     <value>Keine Personen gefunden</value>
   </data>
@@ -239,6 +242,42 @@
   </data>
   <data name="Editor_MentionTooLong" xml:space="preserve">
     <value>Die Erwähnung passt nicht mehr in die verbleibenden Zeichen.</value>
+  </data>
+  <data name="Editor_MentionSameName" xml:space="preserve">
+    <value>Eine andere Person mit diesem Namen ist hier schon erwähnt.</value>
+  </data>
+  <data name="Editor_MentionTooMany" xml:space="preserve">
+    <value>In diesem Feld sind schon so viele Personen erwähnt wie möglich.</value>
+  </data>
+  <data name="Editor_MentionUnusableName" xml:space="preserve">
+    <value>Dieser Name lässt sich nicht als Erwähnung schreiben.</value>
+  </data>
+  <data name="Editor_MentionReadOtherwise" xml:space="preserve">
+    <value>Mit dem Text daneben wäre jemand anderes gemeint.</value>
+  </data>
+  <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
+    <value>Erwähnungen sind gerade nicht verfügbar. Der Text wird normal gespeichert.</value>
+  </data>
+  <data name="Editor_NotToldAccount" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Das geht nur bei anderen Personen, deren Konto aktiv und hier lesbar ist.</value>
+  </data>
+  <data name="Editor_NotToldRecently" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Die letzte Erwähnung an diesem Datensatz liegt erst kurz zurück.</value>
+  </data>
+  <data name="Editor_NotToldFieldFull" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Für dieses Feld sind schon so viele Benachrichtigungen offen, wie erlaubt sind.</value>
+  </data>
+  <data name="Editor_NotToldHourFull" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Die erlaubte Zahl an Erwähnungen je Stunde ist erreicht.</value>
+  </data>
+  <data name="Editor_NotToldNotAvailable" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Benachrichtigungen sind in dieser Umgebung noch nicht verfügbar.</value>
+  </data>
+  <data name="Editor_NotToldTurnedOff" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Erwähnungen sind für dieses Feld ausgeschaltet.</value>
+  </data>
+  <data name="Editor_NotToldOther" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Die Benachrichtigung konnte nicht eingerichtet werden.</value>
   </data>
   <data name="Editor_MoreResults" xml:space="preserve">
     <value>Weitere Treffer vorhanden. Weitertippen, um die Suche einzugrenzen.</value>
@@ -254,6 +293,9 @@
   </data>
   <data name="Editor_OfflineNotice" xml:space="preserve">
     <value>Keine Verbindung. Der Text lässt sich weiter bearbeiten.</value>
+  </data>
+  <data name="Editor_OfflineLockedNotice" xml:space="preserve">
+    <value>Keine Verbindung.</value>
   </data>
   <data name="Editor_IncompleteNotice" xml:space="preserve">
     <value>Dieses Feld ist nicht vollständig eingerichtet. Der Text wird normal gespeichert, ohne Formatierung.</value>
@@ -272,6 +314,12 @@
   </data>
   <data name="Editor_NotStoredNotice" xml:space="preserve">
     <value>Die Formatierung ist noch nicht gesichert. Der Text ist davon nicht betroffen.</value>
+  </data>
+  <data name="Editor_NotStoredAnyMoreNotice" xml:space="preserve">
+    <value>Die Formatierung wird bis zum Neuladen des Formulars nicht mehr gesichert. Der Text ist davon nicht betroffen.</value>
+  </data>
+  <data name="Editor_NotStoredLockedNotice" xml:space="preserve">
+    <value>Die Formatierung ist nicht gesichert. Der Text ist davon nicht betroffen.</value>
   </data>
   <data name="Editor_OpenMentionedUser" xml:space="preserve">
     <value>{0} öffnen</value>

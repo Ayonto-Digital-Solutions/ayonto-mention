@@ -145,7 +145,8 @@ function reachOf(state: EditorState, { from, to }: Stretch): Stretch {
     return reach;
 }
 
-export const wholeDeletion = EditorState.transactionFilter.of((asked): TransactionSpec | readonly TransactionSpec[] => {
+/** What becomes of a change: the same one, or the deletion of every mention it takes a part of. */
+function withWholeMentions(asked: Transaction): TransactionSpec {
     if (!asked.docChanged) {
         return asked;
     }
@@ -176,4 +177,13 @@ export const wholeDeletion = EditorState.transactionFilter.of((asked): Transacti
         annotations: isolateHistory.of("full"),
         ...(userEvent === undefined ? {} : { userEvent }),
     };
+}
+
+export const wholeDeletion = EditorState.transactionFilter.of((asked) => {
+    try {
+        return withWholeMentions(asked);
+    } catch {
+        // The key does what it does anywhere else. It must not do nothing: the page would show another text than the field has.
+        return asked;
+    }
 });

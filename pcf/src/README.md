@@ -16,24 +16,26 @@ Power Apps component framework host.
 
 The PCF adapter lives in `../MentionControl/index.ts` and is the only place
 allowed to touch the framework API. Next to it are `fieldConnection.ts`, which
-connects the editor with the controller of `textfield/`, and `saveWatch.ts`,
-which finds out that the form was saved. Neither imports the framework.
+connects the editor with the controller of `textfield/`, `saveWatch.ts`, which
+finds out that the form was saved, and `notTold.ts`, which sorts the people who
+will not hear of being mentioned by the reason. None imports the framework.
 
 ## What the control loads
 
-Version 2.0 shows a field as formatted text. The adapter renders
+A field is formatted text, plain text in which people can be mentioned, or
+both, as its column is set up. The adapter renders
 `components/ConnectedField.tsx`, and through it `components/MarkdownField.tsx`,
 the editor under `editor/`, the plain text rules, the paste conversion and the
 URL check under `domain/`. The Markdown comes from the controller under
-`textfield/`. The fake of the tool table (`services/text/fake/`) is for tests
-only, and the same test that holds the mentions out keeps it out.
+`textfield/`. People are picked with `editor/mentions/`, and found by
+`services/dataverseUserSearchService.ts`.
 
-The mention modules of 1.x — `domain/mention*.ts`, the user search,
-`components/MentionEditor.tsx`, `components/SuggestionList.tsx`,
-`hooks/useMentionSearch.ts` — stay in the repository and their tests keep
-running. The control does not load them in this version; mentions come back on
-top of the editor. A test follows the imports of the adapter and fails as soon
-as one of these modules is reachable from it.
+The field of 1.x — `components/MentionEditor.tsx`,
+`components/SuggestionList.tsx`, `hooks/useMentionSearch.ts` and the modules
+under `domain/` that only it uses — stays in the repository, and its tests keep
+running. The control does not load it. A test follows the imports of the
+adapter and fails as soon as one of these modules is reachable from it, or the
+fake of the tool table (`services/text/fake/`), which is for tests only.
 
 ## The editor
 
@@ -64,6 +66,7 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/limits.ts`      | The limits the editor itself sets.                                            |
 | `editor/strings.ts`     | The words the field shows, with English defaults.                             |
 | `editor/theme.ts`       | The look, from Fluent tokens only.                                            |
+| `editor/mentions/`      | The picker of people, as one addition to the editor (`mentionPicker.ts`).     |
 
 Rules that hold throughout, each with a test that fails when it is broken:
 
@@ -103,6 +106,14 @@ Rules that hold throughout, each with a test that fails when it is broken:
 - **Read-only is in the state.** A locked field is read-only in CodeMirror
   itself, not greyed out on top of it. A masked field has no editor at all.
 - **The editor holds `\n`.** Line ends are those of `canonicalMarkdown`.
+- **An addition costs no text.** The picker is handed to the editor as an
+  addition. When it fails, the editor goes on without it and with what was
+  typed, its history included.
+- **One editor for one kind of field.** An editor is built with formatting or
+  without. Only the first answer of the tool says which it is, so a field that
+  turns out to be the other one gets another editor (`hooks/useEditorBuild.ts`),
+  with the text, the caret and the focus where they were. That one starts with a
+  history of its own: what was typed before can no longer be undone.
 
 ## The connection to the stored Markdown
 
@@ -118,9 +129,10 @@ table.
 | The first drawing, another record  | `load`                                                      |
 | Another text for the same record, or another lock | `opened`                                     |
 | The user types                     | writes the column, then `change`                            |
+| The user picks somebody, or the people in the text are others | `mentioned`                      |
 | The focus leaves the field         | takes over content that waited for that, then `leave`       |
 | The form was saved                 | `saved`, once for each save                                 |
-| A new record has an id             | `saved` with it, then `opened`                              |
+| A new record has an id             | `saved` with it, then `opened`. Another text of the form in between is told at once |
 | The control is taken off the form  | `dispose`                                                   |
 
 `FieldConnection` turns a snapshot of the controller into a `FieldView`, and the
@@ -134,13 +146,26 @@ is its plain text, with the switch of the modes in place but out of use.
 form drew the field the last time, and only while a save would bring something
 about, `SaveWatch` reads the bound column: one question at a time, one in two
 seconds, no loop. The form was saved when the column holds the text of the user
-and `@odata.etag` is another one than at the last save that was reported. A save
-that goes unnoticed is caught up when the field is read the next time.
+and `@odata.etag` is another one than at the last save that was reported. The
+text can be one the user has typed on from while the form was saving
+(`wasStored` of the controller). A save that goes unnoticed is caught up when
+the field is read the next time.
+
+**Mentions.** Whether people can be mentioned is up to the controller
+(`features` of its snapshot) and is asked anew each time, so the picker falls
+silent when mentions are turned off or the tool drops out. It is not built where
+the host cannot look anybody up, and it does nothing in a field that is locked.
+A masked field has no editor, and so no picker. The control hands on whom the
+picker names and registers nobody itself: the controller does, once for each
+pick.
 
 **Notices.** At most one of each kind, in the order of `FIELD_NOTICES`. Only
 what came anew is read out. Formatting that was carried over whole is no news,
 a field without formatting says why and nothing else about it, and no notice
-names a code of the plug-in.
+names a code of the plug-in. A field that cannot be changed has words of its own
+where the others speak of editing or of what will be stored (`noticesFor`).
+Below them stands who will not hear of being mentioned: everybody the same is
+true of in one sentence, with the reason in words.
 
 ## Properties of the manifest
 

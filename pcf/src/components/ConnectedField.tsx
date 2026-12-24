@@ -1,28 +1,73 @@
 import * as React from "react";
+import type { Extension } from "@codemirror/state";
 
+import type { MentionSetup } from "../domain/mentionTypes";
 import type { EditorContent } from "../editor/content";
+import { noticesFor } from "../editor/fieldView";
 import type { FieldSource } from "../editor/fieldView";
+import { mentionPicker } from "../editor/mentions/mentionPicker";
+import { useEditorBuild } from "../hooks/useEditorBuild";
 import { useFieldView } from "../hooks/useFieldView";
 import { MarkdownField } from "./MarkdownField";
 import type { MarkdownFieldProps } from "./MarkdownField";
 
-export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "content" | "revision"> {
+export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "additions" | "content" | "formatting" | "notTold" | "revision" | "seat"> {
     /** Where the field gets its content; null for a field whose value may not be read. */
     readonly source: FieldSource | null;
+    /**
+     * What the picker of people is built from, read with every editor that is
+     * built. Null where nobody can be looked up. Whether anybody can be
+     * mentioned right now is asked of the setup, and not said by leaving it out.
+     */
+    readonly mentions: MentionSetup | null;
 }
 
 const NO_CONTENT: EditorContent = { kind: "markdown", markdown: "" };
 
+/** The picker for one editor. A field that cannot have one is a field without mentions, and nothing else. */
+function pickerFrom(setup: MentionSetup | null): readonly Extension[] {
+    try {
+        return setup === null ? [] : [mentionPicker(setup)];
+    } catch {
+        return [];
+    }
+}
+
+interface FieldWithEditorProps extends Omit<MarkdownFieldProps, "additions"> {
+    readonly mentions: MentionSetup | null;
+}
+
+/** The field with one editor. What is added to that is made once, with it. */
+const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ mentions, ...rest }) => {
+    const [additions] = React.useState(() => pickerFrom(mentions));
+    return <MarkdownField {...rest} additions={additions} />;
+};
+
 /** The field, showing what a source holds. What the form says about the field is added to it. */
-export const ConnectedField: React.FC<ConnectedFieldProps> = ({ source, readOnly, notices, ...rest }) => {
+export const ConnectedField: React.FC<ConnectedFieldProps> = ({ source, readOnly, notices, onBlur, ...rest }) => {
     const view = useFieldView(source);
+    const { key, formatting, seat } = useEditorBuild(view);
+
+    // Another editor may have waited for the person to leave the text.
+    const [, lookAgain] = React.useReducer((count: number) => count + 1, 0);
+    const handleBlur = React.useCallback(() => {
+        onBlur?.();
+        lookAgain();
+    }, [onBlur]);
+
+    const isLocked = readOnly === true || view?.readOnly === true;
     return (
-        <MarkdownField
+        <FieldWithEditor
             {...rest}
+            key={key}
             content={view?.content ?? NO_CONTENT}
-            notices={[...(notices ?? []), ...(view?.notices ?? [])]}
-            readOnly={readOnly === true || view?.readOnly === true}
+            formatting={formatting}
+            notices={noticesFor([...(notices ?? []), ...(view?.notices ?? [])], isLocked || rest.masked === true)}
+            notTold={view?.notTold}
+            onBlur={handleBlur}
+            readOnly={isLocked}
             revision={view?.revision ?? 0}
+            seat={seat}
         />
     );
 };

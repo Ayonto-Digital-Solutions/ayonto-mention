@@ -15,9 +15,12 @@ No test depends on the clock.
 | Path                         | What is tested                                                        |
 | ---------------------------- | --------------------------------------------------------------------- |
 | `*.test.ts(x)`               | The modules under `../src/domain`, `../src/services`, `../src/hooks`, and the 1.x components. |
-| `MentionControl.test.ts`     | The adapter of 2.0: loading, reconciling host values against typing, record change, masking, locks, offline, and what it loads. |
+| `MentionControl.test.ts`     | The adapter: loading, reconciling host values against typing, record change, masking, locks, offline, and what it loads. |
 | `MentionControlConnected.test.ts` | The adapter with the tool table: what it asks when, what the field shows for every answer, and a table that cannot be had. |
-| `MentionControlSaving.test.ts` | Whole sessions with a form that saves: finding out about a save, new records, two users, two fields. |
+| `MentionControlSaving.test.ts` | Whole sessions with a form that saves: finding out about a save, one that takes its time, new records, two users, two fields. |
+| `MentionControlFeatures.test.ts` | Formatting and mentions, each on or off: which editor the field gets, and what is kept when it gets another one. |
+| `MentionControlMentions.test.ts` | Picking people through the whole control: one registration for one pick, none for a name that is gone, locked and masked fields, and the text when the picker or the search fails. |
+| `MentionControlNotTold.test.ts` | Who will not hear of being mentioned, and why; mentions that drop out. |
 | `MentionControlNotices.test.ts` | What the field says about its formatting, and when it stops saying so. |
 | `paste*.test.ts`             | What pasted HTML becomes, how the pasted document is read, what is kept from the parser, and the rules the source of the conversion keeps. |
 | `controlIdentity.test.ts`    | The name in the manifest, and the properties of 1.1.0.3: all there, unchanged, nothing new required. |
@@ -50,14 +53,14 @@ No test depends on the clock.
 ## The 1.x adapter as a test carrier
 
 `support/mentionField1x.ts` is the adapter of 1.x, kept as it was. The control
-of 2.0 no longer renders the mention editor, but the mention modules stay and
-their behaviour inside a control is still worth holding on to. Five test files
+no longer renders the mention editor of 1.x, but its modules stay and their
+behaviour inside a control is still worth holding on to. Five test files
 run against this carrier instead of the shipped control:
 `mentionField1x.test.ts`, `editorParity.test.tsx`, `fieldHeight.test.tsx`,
 `mentionMetadataIntegration.test.tsx` and `mentionTokens.test.tsx`.
 
 The carrier is reachable from no entry point of the control and is not part of
-the bundle. It goes when mentions are built on the new editor.
+the bundle. It goes together with the modules of 1.x.
 
 ## Notes on jsdom
 
