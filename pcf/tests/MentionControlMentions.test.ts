@@ -323,6 +323,81 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
     });
 
+    it("also when that happens while the registration is still on its way", async () => {
+        const form = await opened();
+        await focusEditor();
+        stage.on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 3000 }, 1, "mention.register");
+        await mention("Da");
+        await blurEditor();
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+
+        await form.save();
+        await pass(2000);
+        await blurEditor();
+        await pass(LONG);
+        await form.save();
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+    });
+
+    it("in their own time, where the form saved the text of before and that is only found out after the pick", async () => {
+        const form = await opened();
+        form.type("neu ");
+        await pass(400);
+        await form.save();
+        caret(undefined, form.rootOf());
+        await mention("Da");
+
+        // Long enough for the control to find the save out, and too short for the time of grace.
+        await pass(GRACE - 1000);
+        expect(stage.hostTable.reads.length).toBeGreaterThan(0);
+        expect(registeredBy(stage.on)).toEqual([]);
+
+        await pass(1000);
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+    });
+
+    it("and none, where the form saved the text of before and the name was taken out again in time", async () => {
+        const form = await opened();
+        form.type("neu ");
+        await pass(400);
+        await form.save();
+        caret(undefined, form.rootOf());
+        await mention("Da");
+        await pass(GRACE - 1000);
+        act(() => {
+            undo(editor(form.rootOf()));
+        });
+        expect(form.values.get("description")).not.toContain(DANA.name);
+
+        await pass(LONG);
+        await form.save();
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
+    });
+
+    it("in a record that is new, as soon as there is one, where their own time was over before it was stored", async () => {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null });
+        form.type("neu ");
+        await pass(400);
+        const store = form.startSaving(RECORD_A);
+        caret();
+        await mention("Da");
+        await pass(GRACE + 1000);
+        expect(registeredBy(stage.on)).toEqual([]);
+
+        await store();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        await form.close();
+    });
+
     it("however often the form draws the field with what it holds", async () => {
         const form = await opened();
         await mention("Da");

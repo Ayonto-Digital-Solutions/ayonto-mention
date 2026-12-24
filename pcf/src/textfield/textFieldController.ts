@@ -1921,7 +1921,9 @@ export class TextFieldController {
             return waiting;
         }
         try {
-            return this.readBack(session, draft.markdown).draft ?? waiting;
+            const { draft: text } = this.readBack(session, draft.markdown);
+            // A name can mean somebody else by now.
+            return text === null ? waiting : { ...text, directory: draft.directory };
         } catch {
             // The core failed. The text is in the column.
             return waiting;
@@ -2627,7 +2629,8 @@ export class TextFieldController {
             return null;
         }
         const { picked } = session;
-        const due = picked.turn(occasion, this.scheduler.now());
+        const inSaved = savedText === null ? null : this.mentionedIn(session, canonicalPlainText(savedText));
+        const due = picked.turn(occasion, this.scheduler.now(), inSaved);
         return due.length === 0
             ? null
             : this.enqueue(async () => {

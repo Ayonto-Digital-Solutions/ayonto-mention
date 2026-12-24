@@ -1,17 +1,23 @@
+import type { MentionPerson } from "../../src/domain/mentionTypes";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import { doneAnswer } from "./support/contractFiles";
 import {
+    DANA,
+    KIM,
     NOT_SENT,
     OTHER_RECORD,
     RECORD,
     STORED_MARKDOWN,
     STORED_TEXT,
+    afterDraftDelay,
     answerAsUsual,
     draftSaved,
     input,
     loadedField,
+    pick,
     rejected,
+    settingsWith,
     useBench,
 } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
@@ -475,6 +481,26 @@ describe("a text the form saved whose draft gave way to a newer one", () => {
         await field.controller.saved(saved(FIRST));
 
         expect(draftRequests(on, mark)[0]).toEqual(["draft.save", 4, 5, FIRST_REFORMATTED]);
+    });
+
+    it("names whom it named then, also where the name means somebody else by now", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+        const field = await loadedField(on);
+        const other: MentionPerson = { ...DANA, userId: KIM.userId };
+        const pickNow = async (markdown: string, person: MentionPerson): Promise<void> => {
+            pick(field, { markdown }, person);
+            await afterDraftDelay(on);
+        };
+        await pickNow(`${FIRST} @${DANA.name}`, DANA);
+        await pickNow(`${SECOND} @${DANA.name}`, other);
+        const mark = on.api.sent("draft.save").length;
+
+        await field.controller.saved(saved(`${FIRST} @${DANA.name}`));
+
+        const [again] = on.api.sent("draft.save").slice(mark);
+        expect(again).toMatchObject({ [COLUMN.markdown]: `${FIRST} @${DANA.name}` });
+        expect(JSON.parse(String(again?.[COLUMN.data]))).toMatchObject({ directory: [DANA] });
     });
 
     it.each([

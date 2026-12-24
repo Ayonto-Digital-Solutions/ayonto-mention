@@ -367,7 +367,8 @@ change from outside and a second control register nobody. The occasions are:
 
 - the time of grace is over (`graceSeconds` of the settings), counted from the
   moment they were picked;
-- the form was saved, or the user left the field: that ends the time of grace;
+- the form was saved, or the user left the field: that ends the time of grace.
+  Whoever was picked after the text that was saved keeps theirs;
 - the field is left for good (`load`, `dispose`).
 
 At every one of them the name has to stand in the text at that moment. Where it
