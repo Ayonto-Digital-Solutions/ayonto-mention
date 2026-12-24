@@ -327,6 +327,21 @@ jobs:
           # the pull request the commit came in through.
           dotnet test server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj -c Release
 
+      # The setup page ships as it is: nothing compiles it, so nothing further
+      # down would notice a mistake in it. The same steps as in ci.yml.
+      - name: Install the tools for the setup page
+        run: npm ci --prefix setup-page
+
+      - name: Type-check the setup page
+        run: npm run typecheck --prefix setup-page
+
+      - name: Install Chromium
+        working-directory: setup-page
+        run: npx playwright install --with-deps chromium
+
+      - name: Test the setup page
+        run: npm test --prefix setup-page
+
       # What actually ships is React, Fluent and this control. A release stops if
       # an advisory reaches that, at high or worse.
       #

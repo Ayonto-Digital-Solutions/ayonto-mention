@@ -8,7 +8,7 @@
       <LocalizedName description="Ayonto Mention" languagecode="1033" />
     </LocalizedNames>
     <Descriptions />
-    <Version>2.0.0.0</Version>
+    <Version>2.0.1.0</Version>
     <!-- Solution Package Type: Unmanaged(0)/Managed(1)/Both(2)-->
     <Managed>2</Managed>
     <Publisher>
@@ -100,6 +100,11 @@
            tools/powerplatform/generate-text-entity.py from the data contract. -->
       <RootComponent type="20" id="{bb22315f-fe5a-4ee5-90f6-d91aeea0f538}" behavior="0" />
       <RootComponent type="20" id="{64eda698-44d8-4824-a3c6-385537511d81}" behavior="0" />
+      <!-- type 61 = web resource, named by its name. The setup page and its style and script;
+           the files and what is said about them are under src/WebResources. -->
+      <RootComponent type="61" schemaName="ayonto_/mention/setup.html" behavior="0" />
+      <RootComponent type="61" schemaName="ayonto_/mention/setup.css" behavior="0" />
+      <RootComponent type="61" schemaName="ayonto_/mention/setup.js" behavior="0" />
       <!-- type 91 = plug-in assembly, type 92 = step. The registration of the plug-in that
            guards ayonto_text; its files are under src/PluginAssemblies and
            src/SdkMessageProcessingSteps. They and these lines are written by

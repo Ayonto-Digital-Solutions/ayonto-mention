@@ -558,6 +558,26 @@ FILES_OF_SECTION = {
     "SdkMessageProcessingSteps": "src/SdkMessageProcessingSteps",
 }
 
+#: The setup page: name, type (1 a page, 2 a style sheet, 3 a script) and
+#: identifier of its three web resources. A test holds this together with
+#: `EXPECTED_WEB_RESOURCES` in `check-release-package.py`.
+WEB_RESOURCE_COMPONENT_TYPE = "61"
+EXPECTED_WEB_RESOURCES = {
+    "ayonto_/mention/setup.html": ("1", "4bf00de6-020c-551e-aa66-4ea1c8641d20"),
+    "ayonto_/mention/setup.css": ("2", "e38e933a-748b-5ec5-bc4d-b465e0a73163"),
+    "ayonto_/mention/setup.js": ("3", "f3568807-1cae-58f7-a688-68aaa88cbe5a"),
+}
+#: What the description of each says besides what identifies it. The reasons for
+#: the managed properties stand in `powerplatform/README.md`.
+WEB_RESOURCE_VALUES = {
+    "IntroducedVersion": "2.0.1.0",
+    "IsEnabledForMobileClient": "0",
+    "IsAvailableForMobileOffline": "0",
+    "IsCustomizable": "0",
+    "CanBeDeleted": "1",
+    "IsHidden": "0",
+}
+
 #: The identifiers Dataverse gives its messages, the same in every environment.
 #: Where each comes from stands beside `SDK_MESSAGE_IDS` in
 #: `check-release-package.py`; a test holds the two and the generator together.
@@ -1561,6 +1581,53 @@ def check_customizations() -> None:
     print("  customizations: every section childless that is filled from files, no workflows, connections or variables")
 
 
+def check_web_resources() -> None:
+    """The files of the setup page, what describes them, the section and the root components.
+
+    The packer needs all four. Without the section it registers no page, puts
+    the files into the package all the same and reports nothing.
+    """
+    section = read_xml(SRC / "Other" / "Customizations.xml").findall("WebResources")
+    if len(section) != 1 or len(section[0]) > 0:
+        fail(
+            "src/Other/Customizations.xml needs exactly one childless <WebResources /> — without it the packer "
+            "registers no page and leaves its files loose in the package"
+        )
+
+    folder = SRC / "WebResources"
+    found = [path.relative_to(folder).as_posix() for path in files_under(folder)]
+    expected = sorted(name + ending for name in EXPECTED_WEB_RESOURCES for ending in ("", ".data.xml"))
+    if sorted(found) != expected:
+        fail(f"src/WebResources holds {sorted(found)}, expected exactly {expected}")
+
+    for name, (kind, identifier) in EXPECTED_WEB_RESOURCES.items():
+        if not (folder / name).read_text(encoding="utf-8").strip():
+            fail(f"src/WebResources/{name} is empty")
+        described = flat_values(read_xml(folder / f"{name}.data.xml"), f"{name}.data.xml")
+        if not described.pop("DisplayName", ""):
+            fail(f"{name}.data.xml: DisplayName is missing")
+        compare_values(
+            f"{name}.data.xml",
+            described,
+            {
+                "WebResourceId": f"{{{identifier}}}",
+                "Name": name,
+                "WebResourceType": kind,
+                "FileName": f"/WebResources/{re.sub('[^a-z_]', '', name)}{identifier.upper()}",
+                **WEB_RESOURCE_VALUES,
+            },
+        )
+
+    declared = sorted(
+        component.get("schemaName", "")
+        for component in read_xml(SRC / "Other" / "Solution.xml").iter("RootComponent")
+        if component.get("type") == WEB_RESOURCE_COMPONENT_TYPE
+    )
+    if declared != sorted(EXPECTED_WEB_RESOURCES):
+        fail(f"Solution.xml declares the web resources {declared}, expected exactly {sorted(EXPECTED_WEB_RESOURCES)}")
+    print(f"  setup page: {len(EXPECTED_WEB_RESOURCES)} web resources, described and declared")
+
+
 def main() -> None:
     # First, and inside the run: the data contract is read here, not when the
     # file is loaded, so that whatever reading it raises ends like the rest.
@@ -1574,6 +1641,7 @@ def main() -> None:
     check_roles(declared_roles)
     check_registration(declared_plugin)
     check_customizations()
+    check_web_resources()
     print(f"solution source: {files} XML file(s) checked, {SOLUTION_UNIQUE_NAME} contract holds")
 
 

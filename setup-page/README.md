@@ -1,0 +1,25 @@
+# Tests of the setup page
+
+The page itself is in [`../powerplatform/src/WebResources/ayonto_/mention`](../powerplatform/src/WebResources/ayonto_/mention):
+three static files that ship in the solution as they are. Nothing compiles them, so this folder holds what
+checks them. Nothing in here is shipped.
+
+```bash
+npm ci --prefix setup-page
+npm run typecheck --prefix setup-page
+npm test --prefix setup-page
+```
+
+On a developer's machine the tests use the Chrome that is installed. On the build server (`CI` is set) they
+use the Chromium that Playwright installs.
+
+| Path | What it is |
+|---|---|
+| `mock/dataverse.mjs` | A stand-in for the Web API and the plug-in. It refuses what Dataverse refuses: unknown columns, values outside the limits of the data contract, missing rights, templates without a proper id, XML that is not well-formed |
+| `mock/example.mjs` | An invented environment, complete and correct. A test breaks what it is about |
+| `tests/fixture.mjs` | Serves the page under a strict Content Security Policy and asks after every test whether the page kept to it, called no other host and deleted its request rows |
+| `tests/functions.test.mjs` | Tries the functions that need no page: reading and correcting form XML, comparing settings and versions |
+| `tests/contract.test.mjs` | Holds the constants and error codes in the page against `powerplatform/contract/ayonto_text.contract.json` |
+
+A step, a kind of request or an error code that is added to the contract makes `contract.test.mjs` fail. That
+is on purpose: whoever adds it decides there whether the page has to follow.

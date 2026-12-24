@@ -1,0 +1,19 @@
+{
+  "name": "ayonto-mention-setup-page-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Type check and browser tests of the setup page in ../powerplatform/src/WebResources",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "typescript": "5.9.3"
+  }
+}

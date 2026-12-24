@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # PCF control project. The only npm manifest with dependencies.
+  # PCF control project.
   - package-ecosystem: "npm"
     directory: "/pcf"
     schedule:
@@ -64,6 +64,14 @@ updates:
           - "@types/powerapps-component-framework"
           - "pcf-scripts"
           - "pcf-start"
+
+  # Type check and browser tests of the setup page. Nothing of it is shipped.
+  - package-ecosystem: "npm"
+    directory: "/setup-page"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "Update"
 
   - package-ecosystem: "github-actions"
     directory: "/"
