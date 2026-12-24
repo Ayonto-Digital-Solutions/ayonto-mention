@@ -204,6 +204,36 @@ describe("the memory the controls of one page share", () => {
         });
     });
 
+    describe("who was picked in a field", () => {
+        const FIELD = "account|1|description";
+        const dana = { name: "Dana Winter", userId: "55555555-5555-4555-8555-555555555555" };
+        const kim = { name: "Kim Sommer", userId: "66666666-6666-4666-8666-666666666666" };
+
+        it("is known for that field alone, the last one first, until it is left", () => {
+            const page = createPageMemory();
+            expect(page.pickedIn(FIELD)).toEqual([]);
+
+            page.notePicked(FIELD, dana);
+            page.notePicked(FIELD, kim);
+
+            expect(page.pickedIn(FIELD)).toEqual([kim, dana]);
+            expect(page.pickedIn(`${FIELD}2`)).toEqual([]);
+
+            page.forgetPicked(FIELD);
+
+            expect(page.pickedIn(FIELD)).toEqual([]);
+        });
+
+        it("is the one picked last, where two have the same name", () => {
+            const page = createPageMemory();
+            page.notePicked(FIELD, dana);
+
+            page.notePicked(FIELD, { ...dana, userId: kim.userId });
+
+            expect(page.pickedIn(FIELD)).toEqual([{ ...dana, userId: kim.userId }]);
+        });
+    });
+
     describe("the clean-up", () => {
         it("has not begun on a new page, and remembers when it did", () => {
             const page = createPageMemory();

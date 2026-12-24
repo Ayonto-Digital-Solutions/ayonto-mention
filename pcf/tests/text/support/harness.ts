@@ -1,4 +1,4 @@
-import { COLUMN, REQUEST_KINDS, ROW_KIND_REQUEST, TEXT_SCHEMA_VERSION } from "../../../src/services/text/contract";
+import { COLUMN, REQUEST_KINDS_M2, ROW_KIND_REQUEST, TEXT_SCHEMA_VERSION } from "../../../src/services/text/contract";
 import { FakeClock } from "../../../src/services/text/fake/fakeClock";
 import { FakeTextWebApi } from "../../../src/services/text/fake/fakeTextWebApi";
 import type { FakeAnswer, FakeAnswerSource, FakeFault } from "../../../src/services/text/fake/fakeTextWebApi";
@@ -7,7 +7,8 @@ import type { PageMemory } from "../../../src/services/text/pageMemory";
 import { requestKey } from "../../../src/services/text/transport";
 import { TextFieldController } from "../../../src/textfield/textFieldController";
 import type { TextFieldControllerOptions } from "../../../src/textfield/textFieldController";
-import type { TextFieldInput, TextFieldSnapshot } from "../../../src/textfield/types";
+import type { TextFieldEdit, TextFieldInput, TextFieldSnapshot } from "../../../src/textfield/types";
+import type { MentionDirectory, MentionPerson } from "../../../src/domain/mentionTypes";
 import { doneAnswer, withResult } from "./contractFiles";
 import { complaintsAbout } from "./rowRules";
 
@@ -21,6 +22,10 @@ export const START = "2026-12-22T19:30:00Z";
 /** The Markdown of the valid version in the scenarios, and the plain text that belongs to it. */
 export const STORED_MARKDOWN = "**Hallo** Welt";
 export const STORED_TEXT = "Hallo Welt";
+
+/** People to mention, invented as well. */
+export const DANA: MentionPerson = { name: "Dana Winter", userId: "55555555-5555-4555-8555-555555555555" };
+export const KIM: MentionPerson = { name: "Kim Berg", userId: "66666666-6666-4666-8666-666666666666" };
 
 /** A call that gets no answer at all. */
 export const UNANSWERED: FakeFault = { takesEffect: false, answer: "never" };
@@ -81,7 +86,11 @@ export function input(change: Partial<TextFieldInput> = {}): TextFieldInput {
 
 // --- answers of the plug-in, taken from the shared scenarios -------------------
 
-/** The column uses the tool, and no clean-up is due. */
+/**
+ * The column uses the tool, and no clean-up is due. This is what a plug-in of
+ * 2.0 answers, which says nothing about Markdown: the text is formatted, and
+ * nobody can be mentioned.
+ */
 export const SETTINGS_ENABLED: FakeAnswer = doneAnswer("settings.read", (result) => {
     const cleanup = result.cleanup as { due?: unknown } | undefined;
     return result.enabled === true && cleanup?.due === false;
@@ -97,6 +106,17 @@ export const SETTINGS_NOT_ENABLED: FakeAnswer = withResult(
     doneAnswer("settings.read", (result) => result.enabled === false),
     { cleanup: SETTINGS_ENABLED.result?.cleanup }
 );
+
+/** How long the time of grace is in these tests, in seconds. */
+export const GRACE_SECONDS = 5;
+
+/** What a plug-in of 2.1 answers for a column that uses the tool, with its two switches. */
+export function settingsWith(formatting: boolean, mentions: boolean, graceSeconds = GRACE_SECONDS): FakeAnswer {
+    return withResult(SETTINGS_ENABLED, {
+        markdown: { enabled: formatting },
+        mentions: { enabled: mentions, graceSeconds, maxRecipientsPerField: 20 },
+    });
+}
 
 /** A valid version that belongs to the plain text, and no draft of the user. */
 export const FIELD_CURRENT: FakeAnswer = doneAnswer(
@@ -114,6 +134,13 @@ export const FIELD_WITHHELD: FakeAnswer = doneAnswer("field.read", (result) => r
 export const FIELD_NONE: FakeAnswer = doneAnswer("field.read", (result) => result.state === "none");
 export const FIELD_OVERSIZE: FakeAnswer = doneAnswer("field.read", (result) => result.state === "oversize");
 
+const FIELD_PLAIN: FakeAnswer = doneAnswer("field.read", (result) => result.state === "plain");
+
+/** A version without formatting that names these people. */
+export function plainRead(directory: MentionDirectory, change: Readonly<Record<string, unknown>> = {}): FakeAnswer {
+    return withResult(FIELD_PLAIN, { directory, ...change });
+}
+
 const DRAFT_SAVED: FakeAnswer = doneAnswer("draft.save");
 
 /** A draft that is stored under the sequence number the request names. */
@@ -127,6 +154,10 @@ const COMMITTED: FakeAnswer = doneAnswer("draft.commit");
 export function committed(version: number): FakeAnswer {
     return withResult(COMMITTED, { version });
 }
+
+/** The person was registered, or had been already. */
+export const REGISTERED: FakeAnswer = doneAnswer("mention.register", (result) => result.outcome === "created");
+export const REGISTERED_BEFORE: FakeAnswer = doneAnswer("mention.register", (result) => result.outcome === "duplicate");
 
 export const CLEANUP_RUNNING: FakeAnswer = doneAnswer("cleanup.run", (result) => result.state === "running");
 export const CLEANUP_FINISHED: FakeAnswer = doneAnswer("cleanup.run", (result) => result.state === "finished");
@@ -150,6 +181,7 @@ export function answerAsUsual(on: Bench): void {
         .answerAlways("field.read", FIELD_CURRENT)
         .answerAlways("draft.save", draftSaved(false))
         .answerAlways("draft.commit", committed(6))
+        .answerAlways("mention.register", REGISTERED)
         .answerAlways("cleanup.run", CLEANUP_FINISHED);
 }
 
@@ -162,6 +194,20 @@ export async function loadedField(
     const field = makeField(on, options);
     await field.controller.load(input(change));
     return field;
+}
+
+/** Picks somebody the way the picker does it: the text with the name in it, and who that is. */
+export function pick(field: FieldUnderTest, edit: TextFieldEdit, person: MentionPerson, others: MentionDirectory = []): void {
+    field.controller.change(edit);
+    field.controller.mentioned({ directory: [...others, person], picked: person });
+}
+
+/** Whom the control registered, in order. A request the transport created twice counts once. */
+export function registeredBy(on: Bench): readonly unknown[] {
+    const creates = on.api.callsOf("createRecord", "mention.register");
+    return creates
+        .filter((call, index) => creates.findIndex((other) => other.id === call.id) === index)
+        .map((call) => call.row?.[COLUMN.recipientUserId]);
 }
 
 /** Lets the time of the draft delay pass and everything it sets off settle. */
@@ -189,7 +235,7 @@ export function expectRowsToFollowContract(api: FakeTextWebApi): void {
             [COLUMN.name]: requestKey(call.id),
             [COLUMN.kind]: ROW_KIND_REQUEST,
             [COLUMN.schemaVersion]: TEXT_SCHEMA_VERSION,
-            [COLUMN.requestKind]: REQUEST_KINDS[kind as keyof typeof REQUEST_KINDS].value,
+            [COLUMN.requestKind]: REQUEST_KINDS_M2[kind as keyof typeof REQUEST_KINDS_M2].value,
         });
     }
 }

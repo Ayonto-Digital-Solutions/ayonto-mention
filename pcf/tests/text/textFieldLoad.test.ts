@@ -62,24 +62,30 @@ describe("loading a field", () => {
         const loading = field.controller.load(input());
         expect(field.controller.snapshot).toEqual({
             state: "loading",
+            features: null,
             markdown: null,
             plainText: STORED_TEXT,
             rewriteColumn: false,
+            directory: [],
             revision: 0,
             commitPending: false,
             hints: [],
+            notTold: [],
         });
         await loading;
 
         expect(on.api.sentKinds).toEqual(["settings.read", "field.read"]);
         expect(field.controller.snapshot).toEqual({
             state: "formatted",
+            features: { formatting: true, mentions: false },
             markdown: STORED_MARKDOWN,
             plainText: STORED_TEXT,
             rewriteColumn: false,
+            directory: [],
             revision: 1,
             commitPending: false,
             hints: [],
+            notTold: [],
         });
         expect(field.snapshots.map((snapshot) => snapshot.state)).toEqual(["loading", "formatted"]);
         expect(on.api.rowIds).toEqual([]);
@@ -572,6 +578,9 @@ describe("loading a field", () => {
                 countChange: () => on.page.countChange(),
                 noteSent: (key, change) => on.page.noteSent(key, change),
                 isOvertaken: (key, change) => on.page.isOvertaken(key, change),
+                pickedIn: (key) => on.page.pickedIn(key),
+                notePicked: (key, person) => on.page.notePicked(key, person),
+                forgetPicked: (key) => on.page.forgetPicked(key),
                 get cleanupStartedAt() {
                     return on.page.cleanupStartedAt;
                 },

@@ -2,6 +2,8 @@ import { readMarkdown } from "../../src/domain/plainText";
 import { applyOutsideChange } from "../../src/domain/outsideChanges";
 import { plainTextHash } from "../../src/domain/plainTextHash";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
+import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
+import type { FakeField } from "../../src/services/text/fake/fakeTextFields";
 import type { FakeAnswer, FakeAnswerSource, FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import type { PageMemory } from "../../src/services/text/pageMemory";
 import type { TextRow } from "../../src/services/text/webApi";
@@ -13,7 +15,10 @@ import {
     FIELD_WITHHELD,
     NOT_SENT,
     OTHER_RECORD,
+    OTHER_USER,
     RECORD,
+    SETTINGS_ENABLED,
+    STORED_MARKDOWN,
     STORED_TEXT,
     UNANSWERED,
     answerAsUsual,
@@ -156,8 +161,26 @@ describe.each(WAYS)("a field that is left because %s", (_way, leave) => {
             });
         });
 
+        it("reads once when its commit meets another version, and leaves the one of somebody else alone", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            on.api
+                .answer("draft.save", draftSaved(true))
+                .answer("draft.commit", rejected("VERSION_CONFLICT"))
+                .answerAlways("field.read", {
+                    ...withResult(FIELD_CURRENT, { version: 9 }),
+                    outputColumns: { [COLUMN.markdown]: "Hallo **Welt**" },
+                });
+            field.controller.change({ markdown: FORMATTED });
+
+            leave(field);
+            const shown = await shownAfterLeaving(on, field);
+            await expectNothingMoreToShow(on, field, shown);
+
+            expect(kinds(sentForRecord(on))).toEqual(["draft.save", "draft.commit", "field.read"]);
+        });
+
         it.each([
-            ["VERSION_CONFLICT", rejected("VERSION_CONFLICT")],
             ["COMMIT_DENIED", rejected("COMMIT_DENIED")],
             ["DRAFT_OUTDATED", rejected("DRAFT_OUTDATED", { sequence: 9 })],
         ])("does not try the commit again and reads nothing when it is refused with %s", async (_code, answer) => {
@@ -1424,12 +1447,118 @@ describe("what goes out when a field is left while it is read again", () => {
         void field.controller.opened(input());
         await on.clock.settle();
 
-        field.controller.change({ markdown: EDITED });
+        const markdown = `${EDITED} @Some One`;
+        field.controller.change({ markdown });
         field.controller.dispose();
         await on.clock.advance(HOUR);
 
         expect(on.api.sent("draft.save")).toMatchObject([
-            { [COLUMN.markdown]: EDITED, [COLUMN.data]: JSON.stringify({ directory }) },
+            { [COLUMN.markdown]: markdown, [COLUMN.data]: JSON.stringify({ directory }) },
         ]);
+    });
+});
+
+describe("the last formatting of a field that is left, when the server made an earlier draft the version meanwhile", () => {
+    const bench = useBench();
+    const FIELD: FakeField = { recordTable: "account", recordId: RECORD, sourceField: "description" };
+    const LAST = "*Hallo* **Welt**";
+
+    /** The user formats, types on before the answer is there, and goes back to the stored text with another formatting. */
+    async function adoptedOnTheWay(on: Bench): Promise<{ fields: FakeTextFields; field: FieldUnderTest }> {
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const fields = new FakeTextFields(on.api, on.clock)
+            .save(RECORD, STORED_TEXT, OTHER_USER)
+            .putVersion(FIELD, STORED_MARKDOWN, STORED_TEXT, OTHER_USER);
+        const field = makeField(on);
+        await field.controller.load(input());
+        on.api.fault("createRecord", LATE, 1, "draft.save");
+        field.controller.change({ markdown: FORMATTED });
+        await on.clock.advance(400);
+        field.controller.change({ markdown: `${FORMATTED} und mehr` });
+        await on.clock.advance(2000);
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 2, markdown: FORMATTED });
+        field.controller.change({ markdown: LAST });
+        return { fields, field };
+    }
+
+    it.each(WAYS)("is stored once more on top of that version, when %s", async (_way, leave) => {
+        const on = bench();
+        const { fields, field } = await adoptedOnTheWay(on);
+
+        leave(field);
+        await on.clock.advance(HOUR);
+
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 3, markdown: LAST });
+        expect(kinds(requestsFor(on, (row) => row[COLUMN.recordId] === RECORD)).slice(-5)).toEqual([
+            "draft.save",
+            "draft.commit",
+            "field.read",
+            "draft.save",
+            "draft.commit",
+        ]);
+    });
+
+    it.each([
+        // The commit of the last draft is under way, or it was refused and the field is being read again.
+        ["its commit is under way", "draft.commit"],
+        ["the field is read again after its commit", "field.read"],
+    ])("is stored once more also when the control ends while %s", async (_what, kind) => {
+        const on = bench();
+        const { fields, field } = await adoptedOnTheWay(on);
+        on.api.fault("createRecord", LATE, 1, kind);
+        await on.clock.advance(400);
+        const last = on.api.sentKinds.at(-1);
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(last).toBe(kind);
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 3, markdown: LAST });
+    });
+
+    it("is stored once more also when the reading after its commit had no answer", async () => {
+        const on = bench();
+        const { fields, field } = await adoptedOnTheWay(on);
+        on.api.fault("createRecord", UNANSWERED, 2, "field.read");
+        await on.clock.advance(300_000);
+        // The reading is over: it is said that the formatting is not stored.
+        expect(field.controller.snapshot.hints).toMatchObject([{ kind: "notStored" }]);
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 2, markdown: FORMATTED });
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 3, markdown: LAST });
+    });
+
+    it("is not looked for when loading stored a change from outside unasked, and the user changed nothing", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const text = `${STORED_TEXT} und mehr`;
+        new FakeTextFields(on.api, on.clock)
+            .save(RECORD, STORED_TEXT, OTHER_USER)
+            .putVersion(FIELD, STORED_MARKDOWN, STORED_TEXT, OTHER_USER)
+            .save(RECORD, text, OTHER_USER);
+        on.api.answer("draft.commit", rejected("VERSION_CONFLICT")).fault("createRecord", LATE, 1, "draft.commit");
+        const field = makeField(on);
+        void field.controller.load(input({ columnText: text }));
+        await on.clock.advance(400);
+        expect(on.api.sentKinds.slice(-2)).toEqual(["draft.save", "draft.commit"]);
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(on.api.sentKinds.at(-1)).toBe("draft.commit");
+    });
+
+    it("does not take the place of a version somebody else made", async () => {
+        const on = bench();
+        const { fields, field } = await adoptedOnTheWay(on);
+        fields.putVersion(FIELD, "Hallo **Welt**", STORED_TEXT, OTHER_USER);
+
+        field.controller.dispose();
+        await on.clock.advance(HOUR);
+
+        expect(fields.versionOf(FIELD)?.markdown).toBe("Hallo **Welt**");
     });
 });

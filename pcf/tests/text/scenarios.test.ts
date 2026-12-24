@@ -5,10 +5,11 @@ import {
     NEVER_RETRIED,
     RETRY_CODES,
     SENT_REQUEST_KINDS,
+    SENT_REQUEST_KINDS_M2,
     TEXT_SCHEMA_VERSION,
     TEXT_TABLE,
 } from "../../src/services/text/contract";
-import type { RequestKind, RereadKind, RereadRow } from "../../src/services/text/contract";
+import type { RequestKindM2, RereadKind, RereadRow } from "../../src/services/text/contract";
 import { reactionAfterReread, reactionTo, reactionToCode, rereadRowFor } from "../../src/services/text/reactions";
 import { readField, readOutcome } from "../../src/services/text/requests";
 import { RequestTransport } from "../../src/services/text/transport";
@@ -16,15 +17,30 @@ import type { RequestOutcome } from "../../src/services/text/transport";
 import {
     answerOf,
     contract,
+    contractM2,
     faultCode,
     requestColumns,
-    scenarioById,
+    scenarioBefore,
     scenarioFile,
+    scenarioFileM2,
     scenarios,
+    scenariosM2,
     webApiScenarios,
+    webApiScenariosM2,
 } from "./support/contractFiles";
 import type { Scenario, ScenarioSession } from "./support/contractFiles";
-import { ANSWER_LOST, RECORD, UNANSWERED, bench, exception, input, makeField, rejected, useBench } from "./support/harness";
+import {
+    ANSWER_LOST,
+    DANA,
+    RECORD,
+    UNANSWERED,
+    bench,
+    exception,
+    input,
+    makeField,
+    rejected,
+    useBench,
+} from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
 import { DENIED, expectRow, stageReread, whatFollows } from "./support/reread";
 import type { SessionFacts } from "./support/reread";
@@ -33,18 +49,23 @@ import type { Staged } from "./support/stage";
 
 /**
  * The runner for the scenarios the plug-in's tests and the control's tests
- * share. It takes every scenario of the file that names the fake of the Web
+ * share. It takes every scenario of the files that names the fake of the Web
  * API and knows none of them by name: what it does with one follows from the
  * request kind and from what the scenario states — its transport, its fault,
  * the scenario it follows, the session it reads for, and its outcome.
+ *
+ * Both files count. The second milestone's says which scenarios of the first
+ * end differently since then; those are what a plug-in of 2.0 still answers,
+ * and the control has to get along with that one too.
  */
 
-function isSent(kind: string): kind is RequestKind {
-    return (SENT_REQUEST_KINDS as readonly string[]).includes(kind);
+function isSent(kind: string): kind is RequestKindM2 {
+    return (SENT_REQUEST_KINDS_M2 as readonly string[]).includes(kind);
 }
 
-const mine = webApiScenarios.filter((scenario) => isSent(scenario.request.kind));
-const notMine = webApiScenarios.filter((scenario) => !isSent(scenario.request.kind));
+const both = [...webApiScenarios, ...webApiScenariosM2];
+const mine = both.filter((scenario) => isSent(scenario.request.kind));
+const notMine = both.filter((scenario) => !isSent(scenario.request.kind));
 /**
  * A scenario that follows another one is about what a page remembers. The
  * transport knows nothing of that, so such a scenario runs through the
@@ -52,8 +73,13 @@ const notMine = webApiScenarios.filter((scenario) => !isSent(scenario.request.ki
  */
 const alone = mine.filter((scenario) => scenario.follows === undefined);
 
+/** The two files may have the same id: one is what 2.0 answers, the other what 2.1 does. */
+function nameOf(scenario: Scenario): string {
+    return scenariosM2.includes(scenario) ? `${scenario.id} (M2)` : scenario.id;
+}
+
 function tableOf(list: readonly Scenario[]): (readonly [string, Scenario])[] {
-    return list.map((scenario) => [scenario.id, scenario] as const);
+    return list.map((scenario) => [nameOf(scenario), scenario] as const);
 }
 
 function isRetryCode(code: string | null): boolean {
@@ -164,13 +190,30 @@ describe("the file of the shared scenarios", () => {
         const ids = scenarios.map((scenario) => scenario.id);
 
         expect(new Set(ids).size).toBe(ids.length);
-        expect(mine.length).toBeGreaterThanOrEqual(100);
+        expect(webApiScenarios.length).toBeGreaterThanOrEqual(100);
+    });
+
+    it("goes on in the file of the second milestone, which replaces some and adds the others", () => {
+        const ids = scenariosM2.map((scenario) => scenario.id);
+        const replaced = scenarioFileM2.replaces.map((entry) => entry.id);
+        const before = scenarios.map((scenario) => scenario.id);
+
+        expect(scenarioFileM2.contract).toBe(TEXT_TABLE);
+        expect(scenarioFileM2.schemaVersion).toBe(TEXT_SCHEMA_VERSION);
+        expect(new Set(ids).size).toBe(ids.length);
+        expect(replaced.length).toBeGreaterThan(0);
+        expect(ids.filter((id) => before.includes(id)).sort()).toEqual([...replaced].sort());
+        expect(webApiScenariosM2.length).toBeGreaterThanOrEqual(50);
     });
 
     it("has a scenario for every request kind the control sends", () => {
         const kinds = new Set(mine.map((scenario) => scenario.request.kind));
 
-        expect([...kinds].sort()).toEqual([...SENT_REQUEST_KINDS].sort());
+        expect([...kinds].sort()).toEqual([...SENT_REQUEST_KINDS_M2].sort());
+        // Those of the first milestone have theirs in its own file.
+        expect([...new Set(webApiScenarios.map((scenario) => scenario.request.kind))].sort()).toEqual(
+            [...SENT_REQUEST_KINDS].sort()
+        );
     });
 
     it("knows no outcome and no transport the runner does not carry out", () => {
@@ -182,7 +225,7 @@ describe("the file of the shared scenarios", () => {
     });
 
     it("states an outcome the format knows, with a code exactly where the plug-in answered with one", () => {
-        for (const scenario of webApiScenarios) {
+        for (const scenario of both) {
             const { outcome, code, reaction } = scenario.expect;
             const withCode = outcome === "rejected" || outcome === "exception";
 
@@ -197,7 +240,7 @@ describe("the file of the shared scenarios", () => {
             expect({ id: scenario.id, follows: scenario.follows !== undefined }).toEqual({ id: scenario.id, follows: true });
         }
         for (const scenario of mine.filter((candidate) => candidate.follows !== undefined)) {
-            const before = scenarioById(scenario.follows ?? "");
+            const before = scenarioBefore(scenario);
 
             expect({ id: scenario.id, before: mine.includes(before) && before.follows === undefined }).toEqual({
                 id: scenario.id,
@@ -240,7 +283,7 @@ describe("every shared scenario that is one request, through the transport", () 
     const ran = new Set<string>();
 
     it.each(tableOf(alone))("%s ends as the file says, and the reaction is the one it names", async (_id, scenario) => {
-        const kind = scenario.request.kind as RequestKind;
+        const kind = scenario.request.kind as RequestKindM2;
         const on = bench(scenario.now);
         const transport = new RequestTransport({ api: on.api, scheduler: on.clock, newId: on.newId });
         if (isRetried(scenario)) {
@@ -293,22 +336,22 @@ describe("every shared scenario that is one request, through the transport", () 
         }
         // Whatever the outcome: no row of the request is left behind.
         expect(on.api.rowIds).toEqual([]);
-        ran.add(scenario.id);
+        ran.add(nameOf(scenario));
     });
 
     it("left out none", () => {
-        expect([...ran].sort()).toEqual(alone.map((scenario) => scenario.id).sort());
+        expect([...ran].sort()).toEqual(alone.map(nameOf).sort());
     });
 });
 
 /** A control that has just sent the one request of a scenario, on a page with a second field. */
 async function stageScenario(on: Bench, scenario: Scenario): Promise<Staged> {
-    return stage(on, scenario.request.kind as RequestKind, (page) => arrange(page, scenario), waitOf(scenario));
+    return stage(on, scenario.request.kind as RequestKindM2, (page) => arrange(page, scenario), waitOf(scenario));
 }
 
 /** What a scenario that stands alone says, by what the control shows and sends after its request. */
 async function expectOutcome(staged: Staged, scenario: Scenario): Promise<void> {
-    const kind = scenario.request.kind as RequestKind;
+    const kind = scenario.request.kind as RequestKindM2;
     const { code, result, reaction } = scenario.expect;
 
     if (isRetried(scenario)) {
@@ -349,7 +392,8 @@ async function attempt(staged: Staged, scenario: Scenario): Promise<{ readonly f
         void field.controller.load(input({ sourceField }));
         await on.clock.settle();
     }
-    field.controller.change({ markdown: EDITED });
+    field.controller.change({ markdown: `${EDITED} @${DANA.name}` });
+    field.controller.mentioned({ directory: [DANA], picked: DANA });
     field.controller.leave();
     await field.controller.saved({ recordId: RECORD, columnText: EDITED_TEXT });
     await on.clock.advance(LIMITS.cleanupIntervalMinutes * 60_000);
@@ -452,7 +496,7 @@ describe("every shared scenario, through the control", () => {
         if (scenario.session !== undefined) {
             await expectReread(on, scenario, scenario.session);
         } else if (scenario.follows !== undefined) {
-            const before = scenarioById(scenario.follows);
+            const before = scenarioBefore(scenario);
             const staged = await stageScenario(on, before);
             // What went wrong on the way was that one request's. What it turned off stays.
             on.api.stopFaulting(before.request.kind);
@@ -461,18 +505,20 @@ describe("every shared scenario, through the control", () => {
         } else {
             await expectOutcome(await stageScenario(on, scenario), scenario);
         }
-        ran.add(scenario.id);
+        ran.add(nameOf(scenario));
     });
 
     it("left out none", () => {
-        expect([...ran].sort()).toEqual(mine.map((scenario) => scenario.id).sort());
+        expect([...ran].sort()).toEqual(mine.map(nameOf).sort());
     });
 });
 
 describe("scenarios of request kinds the control does not send", () => {
     it("do not exist for the fake of the Web API: every one of its scenarios runs here", () => {
         expect(notMine.map((scenario) => scenario.id)).toEqual([]);
-        expect(mine.length).toBe(scenarios.filter((scenario) => scenario.runs.includes("webApi")).length);
+        expect(mine.length).toBe(
+            [...scenarios, ...scenariosM2].filter((scenario) => scenario.runs.includes("webApi")).length
+        );
     });
 
     it("are left out by the file itself, which says so", () => {
@@ -481,6 +527,14 @@ describe("scenarios of request kinds the control does not send", () => {
         expect(kinds).toEqual(contract.client.reactions.notSentInM1);
         for (const kind of kinds) {
             expect(scenarioFile.leftOut.map((entry) => entry.item)).toContain(`afterFailed ${kind}`);
+        }
+        // The second file adds one the control does not send either.
+        const added = [...new Set(scenariosM2.map((scenario) => scenario.request.kind))].filter(
+            (kind) => !isSent(kind) && !kinds.includes(kind)
+        );
+        expect(contractM2.requestKinds.map((kind) => kind.name)).toEqual(expect.arrayContaining(added));
+        for (const kind of added) {
+            expect(scenarioFileM2.leftOut.map((entry) => entry.item)).toContain(`afterFailed ${kind}`);
         }
     });
 });

@@ -1,28 +1,39 @@
 /**
- * Fields with versions and drafts, for tests: what the plug-in makes of
- * `field.read`, `draft.save`, `draft.commit` and `draft.bind` when they follow
- * each other.
+ * Fields with versions, drafts and mentions, for tests: what the plug-in makes
+ * of `field.read`, `draft.save`, `draft.commit`, `draft.bind` and
+ * `mention.register` when they follow each other.
  *
  * `FakeTextWebApi` stands in for the platform and is told every answer. That
  * is enough for one request. For a course of many the answers have to fit each
  * other: a commit on top of an old version has to be refused, and a reading
- * catches up a commit that is still outstanding. This keeps the host columns,
- * the versions and the drafts, and answers as the contract says, with its
- * checks in its order (docs/v2-data-contract.de.md, sections 6.6, 6.8 and 6.9).
+ * catches up a commit that is still outstanding. A mention is registered once
+ * for as long as the person stands in the versions of the field, and that time
+ * ends with the version that does not name them any more. This keeps the host
+ * columns, the versions, the drafts and the mentions, and answers as the
+ * contract says, with its checks in its order (docs/v2-data-contract.de.md,
+ * sections 6.6, 6.8, 6.9 and 8.2).
  *
  * It has no rights: everybody may read and write every record. Nothing expires,
- * no limit counts, and every column uses the tool; what `settings.read` says
- * is still the test's to tell. Not part of the shipped bundle.
+ * no limit counts, nobody is sent anything, and every column uses the tool;
+ * what `settings.read` says is still the test's to tell. Not part of the
+ * shipped bundle.
  */
 import { PLAIN_TEXT_RULES_VERSION, withinLengthLimit } from "../../../domain/plainText";
 import { plainTextHash } from "../../../domain/plainTextHash";
-import { COLUMN } from "../contract";
+import { COLUMN, FIELD_STATE_PLAIN, MENTION_OUTCOME } from "../contract";
+import type { MentionDirectory } from "../../../domain/mentionTypes";
 import type { TextRow } from "../webApi";
 import type { FakeClock } from "./fakeClock";
 import type { FakeAnswer, FakeRequest, FakeTextWebApi } from "./fakeTextWebApi";
 
 /** How much younger than the save of a record a draft may be that is taken for it (`adoptionGraceSeconds`). */
 export const ADOPTION_GRACE_SECONDS = 120;
+
+/** How long a mention no version ever named goes on, in hours (`unlistedMentionHours`). */
+export const UNLISTED_MENTION_HOURS = 24;
+
+/** How many open mentions of a field an adoption looks at (`openMentionsSeen`). The next one sees to the rest. */
+export const OPEN_MENTIONS_SEEN = 200;
 
 /** Who the plug-in itself writes as. */
 export const SYSTEM_USER = "99999999-9999-4999-8999-999999999999";
@@ -50,6 +61,15 @@ export interface FakeDraft {
     readonly savedOn: number;
 }
 
+/** The time in which a person is mentioned in a field: from the registration to the version that does not name them. */
+export interface FakeEpisode {
+    readonly eventId: string;
+    readonly episode: number;
+    readonly userId: string;
+    readonly requestedOn: number;
+    readonly isOpen: boolean;
+}
+
 interface HostRecord {
     /** The bound column as it is stored. */
     text: string;
@@ -67,6 +87,15 @@ function textOf(row: TextRow, column: string): string {
 function numberOf(row: TextRow, column: string): number | null {
     const value = row[column];
     return typeof value === "number" ? value : null;
+}
+
+/** Whom `ayonto_data` names. */
+function directoryOf(data: string): MentionDirectory {
+    return (JSON.parse(data) as { directory: MentionDirectory }).directory;
+}
+
+function names(data: string, userId: string): boolean {
+    return directoryOf(data).some((entry) => entry.userId === userId);
 }
 
 /** A time as the plug-in writes it: UTC, in whole seconds. */
@@ -91,6 +120,9 @@ export class FakeTextFields {
     private readonly versions = new Map<string, FakeVersion[]>();
     private readonly drafts = new Map<string, FakeDraft>();
     private readonly records = new Map<string, HostRecord>();
+    /** Every episode there ever was, by field, the oldest first. */
+    private readonly episodes = new Map<string, FakeEpisode[]>();
+    private registered = 0;
     /** The readings whose create was worked on. What follows for them only works out the answer. */
     private readonly read = new Set<string>();
 
@@ -101,7 +133,8 @@ export class FakeTextFields {
         api.answerAlways("field.read", (request) => this.fieldRead(request))
             .answerAlways("draft.save", (request) => this.draftSave(request))
             .answerAlways("draft.commit", (request) => this.draftCommit(request))
-            .answerAlways("draft.bind", (request) => this.draftBind(request));
+            .answerAlways("draft.bind", (request) => this.draftBind(request))
+            .answerAlways("mention.register", (request) => this.mentionRegister(request));
     }
 
     // --- what a test does and asks ---------------------------------------------
@@ -117,9 +150,15 @@ export class FakeTextFields {
         return this;
     }
 
-    /** Writes the next version of a field, as somebody who committed it. */
-    putVersion(field: FakeField, markdown: string, plainText: string, user = this.api.caller): this {
-        this.write(field, { ...newContent(markdown, plainText), actorUserId: user });
+    /** Writes the next version of a field, as somebody who committed it. Without Markdown it is one without formatting. */
+    putVersion(
+        field: FakeField,
+        markdown: string,
+        plainText: string,
+        user = this.api.caller,
+        directory: MentionDirectory = []
+    ): this {
+        this.write(field, { ...newContent(markdown, plainText, directory), actorUserId: user });
         return this;
     }
 
@@ -148,6 +187,24 @@ export class FakeTextFields {
     /** The last version of a field; null when it has none. Whether it belongs to the column is another question. */
     versionOf(field: FakeField): FakeVersion | null {
         return this.versionsOf(field).at(-1) ?? null;
+    }
+
+    /** Whom the last version of a field names. */
+    directoryOf(field: FakeField): MentionDirectory {
+        const version = this.versionOf(field);
+        return version === null ? [] : directoryOf(version.data);
+    }
+
+    /** Puts an episode into the table as it is. */
+    setEpisode(field: FakeField, episode: FakeEpisode): this {
+        this.episodes.set(fieldKey(field), [...this.episodesOf(field), episode]);
+        return this;
+    }
+
+    /** The episodes of a field, or those of one person in it, the oldest first. */
+    episodesOf(field: FakeField, userId?: string): readonly FakeEpisode[] {
+        const all = this.episodes.get(fieldKey(field)) ?? [];
+        return userId === undefined ? all : all.filter((episode) => episode.userId === userId);
     }
 
     draftOf(field: FakeField, user = this.api.caller): FakeDraft | null {
@@ -256,6 +313,26 @@ export class FakeTextFields {
         return done({ bound: true, committed: false, version: 0, images: 0 });
     }
 
+    /** Without the checks of the person and without the limits: whoever is named can be told. */
+    private mentionRegister(request: FakeRequest): FakeAnswer {
+        const field = fieldOf(request.row);
+        const userId = textOf(request.row, COLUMN.recipientUserId);
+        if (!this.records.has(field.recordId)) {
+            return rejected("HOST_NOT_READABLE");
+        }
+        const mine = this.episodesOf(field, userId);
+        const open = mine.find((episode) => episode.isOpen);
+        if (open !== undefined) {
+            const { eventId, episode } = open;
+            return done({ eventId, episode, outcome: MENTION_OUTCOME.duplicate });
+        }
+        this.registered += 1;
+        const eventId = `eeeeeeee-eeee-4eee-8eee-${String(this.registered).padStart(12, "0")}`;
+        const episode = Math.max(0, ...mine.map((entry) => entry.episode)) + 1;
+        this.setEpisode(field, { eventId, episode, userId, requestedOn: this.clock.now(), isOpen: true });
+        return done({ eventId, episode, outcome: MENTION_OUTCOME.created });
+    }
+
     private fieldRead(request: FakeRequest): FakeAnswer {
         const field = fieldOf(request.row);
         const record = this.records.get(field.recordId);
@@ -277,7 +354,20 @@ export class FakeTextFields {
         const version = this.versionOf(field);
         const draftSequence = this.draftOf(field)?.sequence ?? 0;
         const fits = version?.plainHash === storedHash;
-        if (version === null || (!fits && version.markdown === "")) {
+        const directory = version === null ? [] : directoryOf(version.data);
+        if (version?.markdown === "" && record.text !== "" && directory.length > 0) {
+            // No formatting, whether it belongs to the text or not: whoever is named is known all the same.
+            return done({
+                state: FIELD_STATE_PLAIN,
+                version: version.version,
+                rulesVersion: version.rulesVersion,
+                storedHash,
+                modifiedOn: timeText(version.savedOn),
+                directory,
+                draftSequence,
+            });
+        }
+        if (version === null || (version.markdown === "" && (!fits || record.text !== ""))) {
             return done({ state: "none", version: version?.version ?? 0, storedHash, draftSequence });
         }
         return done(
@@ -288,7 +378,7 @@ export class FakeTextFields {
                 storedHash,
                 actorUserId: version.actorUserId,
                 modifiedOn: timeText(version.savedOn),
-                directory: (JSON.parse(version.data) as { directory: unknown }).directory,
+                directory,
                 withheld: false,
                 draftSequence,
             },
@@ -320,8 +410,8 @@ export class FakeTextFields {
         if (version?.plainHash === hash) {
             return;
         }
-        const hasMarkdown = version !== null && version.markdown !== "";
-        if (record.text === "" && hasMarkdown) {
+        const holdsSomething = version !== null && (version.markdown !== "" || directoryOf(version.data).length > 0);
+        if (record.text === "" && holdsSomething) {
             this.write(field, {
                 markdown: "",
                 plainHash: hash,
@@ -362,21 +452,47 @@ export class FakeTextFields {
     private write(field: FakeField, content: Omit<FakeVersion, "version" | "savedOn">): number {
         const { markdown, plainHash, data, rulesVersion, actorUserId } = content;
         const all = this.versionsOf(field);
-        const version = (all.at(-1)?.version ?? 0) + 1;
+        const replaced = all.at(-1);
+        const version = (replaced?.version ?? 0) + 1;
         const savedOn = this.clock.now();
+        this.closeEpisodes(field, replaced?.data ?? EMPTY_DIRECTORY, data);
         this.versions.set(fieldKey(field), [
             ...all,
             { version, markdown, plainHash, data, rulesVersion, actorUserId, savedOn },
         ]);
         return version;
     }
+
+    /**
+     * What a new version ends (section 8.2): the episodes of everybody it does
+     * not name, where the version before it named them, or where they were
+     * registered so long ago that no draft can name them any more.
+     */
+    private closeEpisodes(field: FakeField, before: string, after: string): void {
+        const oldest = this.clock.now() - UNLISTED_MENTION_HOURS * 3_600_000;
+        const ends = ({ userId, requestedOn }: FakeEpisode): boolean =>
+            !names(after, userId) && (names(before, userId) || requestedOn < oldest);
+        const seen = new Set(
+            this.episodesOf(field)
+                .filter((episode) => episode.isOpen)
+                .slice(0, OPEN_MENTIONS_SEEN)
+        );
+        this.episodes.set(
+            fieldKey(field),
+            this.episodesOf(field).map((episode) => (seen.has(episode) && ends(episode) ? { ...episode, isOpen: false } : episode))
+        );
+    }
 }
 
-function newContent(markdown: string, plainText: string): Pick<FakeDraft, "markdown" | "plainHash" | "data" | "rulesVersion"> {
+function newContent(
+    markdown: string,
+    plainText: string,
+    directory: MentionDirectory
+): Pick<FakeDraft, "markdown" | "plainHash" | "data" | "rulesVersion"> {
     return {
         markdown,
         plainHash: plainTextHash(plainText),
-        data: EMPTY_DIRECTORY,
+        data: JSON.stringify({ directory }),
         rulesVersion: PLAIN_TEXT_RULES_VERSION,
     };
 }

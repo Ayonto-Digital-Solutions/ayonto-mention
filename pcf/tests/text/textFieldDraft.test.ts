@@ -168,15 +168,18 @@ describe("storing the draft of a field", () => {
         expect(lastOf(drafts(on))).toMatchObject({ [COLUMN.plainHash]: plainTextHash(""), [COLUMN.sequence]: 1 });
     });
 
-    it("hands the directory back as it was read, without white space", async () => {
+    it("names everybody it read whose name stands in the text, without white space, and nobody else", async () => {
         const on = bench();
-        const directory = [{ name: "Some One", userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }];
+        const directory = [
+            { name: "Some One", userId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" },
+            { name: "Some Two", userId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" },
+        ];
         on.api.answer("field.read", withResult(FIELD_CURRENT, { directory }));
         const field = await loadedField(on);
 
-        await changeAndWait(on, field, EDITED);
+        await changeAndWait(on, field, `${EDITED} @Some One`);
 
-        expect(lastOf(drafts(on))[COLUMN.data]).toBe(JSON.stringify({ directory }));
+        expect(lastOf(drafts(on))[COLUMN.data]).toBe(JSON.stringify({ directory: directory.slice(0, 1) }));
     });
 
     it("hands back of each entry what the plug-in takes: the name and the user id, and nothing else", async () => {
@@ -185,7 +188,7 @@ describe("storing the draft of a field", () => {
         on.api.answer("field.read", withResult(FIELD_CURRENT, { directory: [{ ...person, type: "systemuser" }] }));
         const field = await loadedField(on);
 
-        await changeAndWait(on, field, EDITED);
+        await changeAndWait(on, field, `${EDITED} @Some One`);
 
         expect(lastOf(drafts(on))[COLUMN.data]).toBe(JSON.stringify({ directory: [person] }));
     });
@@ -345,24 +348,33 @@ describe("storing the draft of a field", () => {
             expect(drafts(on)).toHaveLength(0);
         });
 
-        it("sends no draft whose data would be longer than the column takes", async () => {
+        it("sends no draft that names more people than a directory takes", async () => {
             const on = bench();
-            // As many people as a directory takes, with names that become twice as long as JSON.
-            const directory = Array.from({ length: limit("directoryMaxEntries") }, (_unused, index) => ({
-                name: `${String(index)}${'"'.repeat(190)}`,
+            const directory = Array.from({ length: limit("directoryMaxEntries") + 1 }, (_unused, index) => ({
+                name: `P${String(index)}`,
                 userId: `dddddddd-dddd-4ddd-8ddd-${String(index).padStart(12, "0")}`,
             }));
-            expect(JSON.stringify({ directory }).length).toBeGreaterThan(LIMITS.draftDataMaxLength);
             on.api.answer("field.read", withResult(FIELD_CURRENT, { directory }));
             const field = await loadedField(on);
+            const all = directory.map(({ name }) => `@${name}`);
 
-            expect(await changeAndWait(on, field, EDITED)).toEqual([]);
-
+            expect(await changeAndWait(on, field, all.join(" "))).toEqual([]);
             expect(field.controller.snapshot).toMatchObject({
                 state: "formatted",
-                markdown: EDITED,
                 hints: [{ kind: "notStored", reaction: null, code: null }],
             });
+
+            // One less, and it goes out.
+            expect(await changeAndWait(on, field, all.slice(1).join(" "))).toEqual(["draft.save"]);
+        });
+
+        it("has room for the data of every directory a text can have", () => {
+            // The longest there is: as many people as possible, their names all of a sign that becomes two as JSON.
+            const people = limit("directoryMaxEntries");
+            const length = Math.floor(LIMITS.markdownMaxLength / people) - 2;
+            const directory = Array.from({ length: people }, () => ({ name: '"'.repeat(length), userId: "d".repeat(36) }));
+
+            expect(JSON.stringify({ directory }).length).toBeLessThan(LIMITS.draftDataMaxLength);
         });
 
         it("goes on like a field without a version once a plain text that was too long is short enough", async () => {

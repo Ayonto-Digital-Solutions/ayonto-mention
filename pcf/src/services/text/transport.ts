@@ -20,7 +20,7 @@ import {
     NEVER_RETRIED,
     REQUEST_KEY_FORMAT,
     REQUEST_KEY_PLACEHOLDER,
-    REQUEST_KINDS,
+    REQUEST_KINDS_M2,
     REQUEST_STATUS,
     RETRY_CODES,
     ROW_KIND_REQUEST,
@@ -28,7 +28,7 @@ import {
     TEXT_TABLE,
     UNKNOWN_FIELD_STATE_COUNTS_AS,
 } from "./contract";
-import type { RequestKind, ResultCase } from "./contract";
+import type { RequestKindM2, ResultCase } from "./contract";
 import { createRequestId, systemScheduler } from "./webApi";
 import type { Scheduler, TextRow, TextWebApi } from "./webApi";
 
@@ -147,7 +147,7 @@ export function requestKey(requestId: string): string {
  * it is; the callers in `requests.ts` build nothing but the input columns of
  * their kind.
  */
-export function requestRow(kind: RequestKind, requestId: string, columns: TextRow): TextRow {
+export function requestRow(kind: RequestKindM2, requestId: string, columns: TextRow): TextRow {
     const key = requestKey(requestId);
     return {
         ...columns,
@@ -156,13 +156,13 @@ export function requestRow(kind: RequestKind, requestId: string, columns: TextRo
         [COLUMN.name]: key,
         [COLUMN.kind]: ROW_KIND_REQUEST,
         [COLUMN.schemaVersion]: TEXT_SCHEMA_VERSION,
-        [COLUMN.requestKind]: REQUEST_KINDS[kind].value,
+        [COLUMN.requestKind]: REQUEST_KINDS_M2[kind].value,
     };
 }
 
 /** The `$select` of the retrieve of a request row of this kind. */
-export function retrieveOptions(kind: RequestKind): string {
-    return `?$select=${[...ANSWER_COLUMNS, ...REQUEST_KINDS[kind].outputColumns].join(",")}`;
+export function retrieveOptions(kind: RequestKindM2): string {
+    return `?$select=${[...ANSWER_COLUMNS, ...REQUEST_KINDS_M2[kind].outputColumns].join(",")}`;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -189,8 +189,8 @@ function objectIn(column: unknown): JsonObject | null {
  * of `field.read` the control does not know counts as `none`, as the contract
  * says; a known state whose other telling field is missing fits no case.
  */
-function caseOf(kind: RequestKind, result: JsonObject): ResultCase | null {
-    const cases = REQUEST_KINDS[kind].cases;
+function caseOf(kind: RequestKindM2, result: JsonObject): ResultCase | null {
+    const cases = REQUEST_KINDS_M2[kind].cases;
     const exact = cases.find((candidate) =>
         Object.entries(candidate.when).every(([field, value]) => result[field] === value)
     );
@@ -211,7 +211,7 @@ function caseOf(kind: RequestKind, result: JsonObject): ResultCase | null {
  * or that fits no case at all, is no result: "not available", never "not
  * enabled".
  */
-export function evaluateRow(kind: RequestKind, row: unknown): RequestOutcome {
+export function evaluateRow(kind: RequestKindM2, row: unknown): RequestOutcome {
     if (!isObject(row)) {
         return FAILED_TRANSPORT;
     }
@@ -302,7 +302,7 @@ export class RequestTransport {
      *
      * @param columns The input columns of the request, as they go into the row.
      */
-    async send(kind: RequestKind, columns: TextRow): Promise<RequestOutcome> {
+    async send(kind: RequestKindM2, columns: TextRow): Promise<RequestOutcome> {
         if (this.disposed) {
             return CANCELLED;
         }
@@ -342,7 +342,7 @@ export class RequestTransport {
         }
     }
 
-    private async run(kind: RequestKind, request: OpenRequest, row: TextRow): Promise<RequestOutcome> {
+    private async run(kind: RequestKindM2, request: OpenRequest, row: TextRow): Promise<RequestOutcome> {
         const create = async (): Promise<unknown> => {
             const answer = await this.api.createRecord(TEXT_TABLE, row);
             const isMissed = !this.open.has(request) && (request.row !== "known" || request.created > 0);
@@ -368,7 +368,7 @@ export class RequestTransport {
         // Without a code of the plug-in nobody knows whether the row was written.
         request.row = first.code === null ? "possible" : "none";
 
-        if (NEVER_RETRIED.includes(kind)) {
+        if ((NEVER_RETRIED as readonly string[]).includes(kind)) {
             // No read and no second create, whatever the reason.
             return first.code !== null && !isRetryCode(first.code)
                 ? { kind: "rejected", code: first.code, result: {}, from: "create" }
@@ -415,7 +415,7 @@ export class RequestTransport {
     }
 
     /** 2. Read, at most as often as the contract allows, and 3. evaluate. */
-    private async readAndEvaluate(kind: RequestKind, retrieve: () => Promise<TextRow>): Promise<RequestOutcome> {
+    private async readAndEvaluate(kind: RequestKindM2, retrieve: () => Promise<TextRow>): Promise<RequestOutcome> {
         for (let attempt = 0; attempt < LIMITS.retrieveAttempts; attempt += 1) {
             const read = await this.call(retrieve);
             if (read.state === "cancelled") {

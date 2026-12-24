@@ -1,8 +1,10 @@
+import { LIMITS } from "../../src/services/text/contract";
 import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
 import type { FakeField } from "../../src/services/text/fake/fakeTextFields";
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import type { TextFieldInput } from "../../src/textfield/types";
 import {
+    NOT_SENT,
     OTHER_USER,
     RECORD,
     SETTINGS_ENABLED,
@@ -156,6 +158,39 @@ describe("two controls on the same field", () => {
         expect(fields.versionOf(FIELD)?.markdown).toBe(SECOND);
         expect(one.controller.snapshot.commitPending).toBe(false);
         expect(two.controller.snapshot.commitPending).toBe(false);
+    });
+
+    it("still sends a change that failed when the other control only brought the version in line, which nobody asked for", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        const fields = new FakeTextFields(on.api, on.clock)
+            .save(RECORD, STORED_TEXT, OTHER_USER)
+            .putVersion(FIELD, STORED_MARKDOWN, STORED_TEXT, OTHER_USER)
+            // Something else wrote the column since.
+            .save(RECORD, plainTextOf(FIRST), OTHER_USER);
+        const one = makeField(on);
+        const two = makeField(on);
+        // The net fails for what the first control stores: what it brought in line, and then the user's change.
+        on.api.fault("createRecord", NOT_SENT, 2 * LIMITS.createAttempts, "draft.save");
+        await one.controller.load(input({ columnText: plainTextOf(FIRST) }));
+        const made = "Hallo *neue* Welt";
+        one.controller.change({ markdown: made });
+        await on.clock.advance(300);
+        expect(one.controller.snapshot.hints).toContainEqual(expect.objectContaining({ kind: "notStored" }));
+
+        // The user goes on in another field of the form: changes are counted over the page.
+        const elsewhere = makeField(on);
+        await elsewhere.controller.load(input({ sourceField: "name", columnText: "" }));
+        elsewhere.controller.change({ markdown: "x" });
+
+        await two.controller.load(input({ columnText: plainTextOf(FIRST) }));
+        expect(fields.versionOf(FIELD)).toMatchObject({ version: 2 });
+        one.controller.leave();
+        await on.clock.advance(1000);
+
+        expect(fields.versionOf(FIELD)?.markdown).toBe(made);
+        expect(one.controller.snapshot).toMatchObject({ markdown: made, commitPending: false });
+        expect(one.controller.snapshot.hints.filter((hint) => hint.kind === "notStored")).toEqual([]);
     });
 
     it("sends it only once more", async () => {

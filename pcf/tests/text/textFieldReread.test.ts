@@ -374,7 +374,7 @@ describe("a newer version that is not the session's", () => {
         });
         expect(last(on.api.sent("draft.save"))?.[COLUMN.data]).toBe(JSON.stringify({ directory: [] }));
 
-        await changeAndWait(on, field, "*Hallo* **Welt**");
+        await changeAndWait(on, field, "*Hallo* **Welt** @Some One");
 
         expect(last(on.api.sent("draft.save"))?.[COLUMN.data]).toBe(JSON.stringify({ directory }));
     });
