@@ -157,73 +157,73 @@
     <value>Email notifications</value>
   </data>
   <data name="EmailEnabled_Desc_Key" xml:space="preserve">
-    <value>Enable email notifications for mentions in this field. Off unless you turn it on.</value>
+    <value>No longer used, without effect. What counts is mentions.email.enabled in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="EmailSubject_Display_Key" xml:space="preserve">
     <value>Email subject</value>
   </data>
   <data name="EmailSubject_Desc_Key" xml:space="preserve">
-    <value>Subject used for email notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.email.subject in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="EmailBody_Display_Key" xml:space="preserve">
     <value>Email message</value>
   </data>
   <data name="EmailBody_Desc_Key" xml:space="preserve">
-    <value>Message body used for email notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.email.body in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="EmailLinkText_Display_Key" xml:space="preserve">
     <value>Email link text</value>
   </data>
   <data name="EmailLinkText_Desc_Key" xml:space="preserve">
-    <value>Text of the link back to the record, used in email notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.email.linkText in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="TeamsEnabled_Display_Key" xml:space="preserve">
     <value>Teams notifications</value>
   </data>
   <data name="TeamsEnabled_Desc_Key" xml:space="preserve">
-    <value>Enable Teams notifications for mentions in this field. Off unless you turn it on.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="TeamsTitle_Display_Key" xml:space="preserve">
     <value>Teams title</value>
   </data>
   <data name="TeamsTitle_Desc_Key" xml:space="preserve">
-    <value>Title used for Teams notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="TeamsBody_Display_Key" xml:space="preserve">
     <value>Teams message</value>
   </data>
   <data name="TeamsBody_Desc_Key" xml:space="preserve">
-    <value>Message body used for Teams notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="TeamsLinkText_Display_Key" xml:space="preserve">
     <value>Teams link text</value>
   </data>
   <data name="TeamsLinkText_Desc_Key" xml:space="preserve">
-    <value>Text of the link back to the record, used in Teams notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="InAppEnabled_Display_Key" xml:space="preserve">
     <value>In-app notifications</value>
   </data>
   <data name="InAppEnabled_Desc_Key" xml:space="preserve">
-    <value>Enable in-app notifications for mentions in this field. Off unless you turn it on.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.enabled in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="InAppTitle_Display_Key" xml:space="preserve">
     <value>In-app title</value>
   </data>
   <data name="InAppTitle_Desc_Key" xml:space="preserve">
-    <value>Title used for in-app notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.title in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="InAppBody_Display_Key" xml:space="preserve">
     <value>In-app message</value>
   </data>
   <data name="InAppBody_Desc_Key" xml:space="preserve">
-    <value>Message body used for in-app notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.body in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="InAppLinkText_Display_Key" xml:space="preserve">
     <value>In-app link text</value>
   </data>
   <data name="InAppLinkText_Desc_Key" xml:space="preserve">
-    <value>Text of the link back to the record, used in in-app notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. There is no setting in its place: the link of an in-app notification has a fixed text.</value>
   </data>
   <data name="Editor_Placeholder" xml:space="preserve">
     <value>Enter text</value>

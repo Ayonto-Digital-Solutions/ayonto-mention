@@ -61,10 +61,15 @@ is in `pcf/src/domain/mentionMetadata.ts`. What the control does since 2.0 is in
 where they appear.** What exists is the event table's solution source, shipped
 since v1.1.0.1, and — from this change — the ingest and the authoritative
 configuration resolution, implemented in code and unit-tested, with their
-environment registration and import proof still pending. The dispatcher and every
-delivery channel are unbuilt. It is recorded so the shape is settled before
-anything is written against it, and so the places that are *not* settled are
+environment registration and import proof still pending. The dispatcher and the
+delivery channels behind it are unbuilt. It is recorded so the shape is settled
+before anything is written against it, and so the places that are *not* settled are
 visible rather than assumed.
+
+**None of this is what delivers a mention today.** It is the target 1.x had. The
+mentions of 2.1 are registered in `ayonto_text` and
+[delivered from there](#the-delivery-of-a-mention), without this table, this ingest
+and this dispatcher.
 
 ### The product event table
 
@@ -113,8 +118,8 @@ and reusing another product's table is not the target.
 
 ### Two version numbers, and they are not the same number
 
-The Dataverse solution and the release carry **`2.0.1.0`**. The last version a real
-environment imported is `1.1.0.2`. *"A solution's version
+The Dataverse solution and the release carry **`2.1.0.0`**. The last version a real
+environment imported is `2.0.0.0`. *"A solution's version
 has the following format: major.minor.build.revision"*, and the article's own
 example of a small update on top of `3.1.5.7` is `3.1.5.8`
 ([Update a solution](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/update-solutions)).
@@ -125,7 +130,7 @@ Semantic Versioning"*
 ([control element](https://learn.microsoft.com/en-us/power-apps/developer/component-framework/manifest-schema-reference/control)),
 which is three-part `MAJOR.MINOR.PATCH`.
 
-Both are correct; they are simply not the same thing. The component is at `2.0.0`,
+Both are correct; they are simply not the same thing. The component is at `2.1.0`,
 and a revision of the solution alone leaves it there.
 
 ### One event row means one recipient in one episode
@@ -147,6 +152,14 @@ eventId + recordTable + recordId + sourceField + recipientUserId
 ```
 
 ### One configuration surface, on the component
+
+**This is the design of 1.x, and it does not hold any more.** Whether a person who is
+mentioned is told, how, and in which words is in the settings of the column in
+`ayonto_text`. An administrator writes them through a request, and the plug-in checks them. The
+twelve notification properties are still in the manifest, because a property cannot
+be taken out of a component that has been imported. They are hidden, and nothing that
+runs reads them: the ingest that would is registered nowhere. This section and the
+four after it say how that was meant to work.
 
 For every mention-enabled field, the maker should configure notification
 behaviour **on the Mention component itself** — the place where the field is
@@ -436,9 +449,14 @@ in-app. **Not one shared status for all three** — one column cannot mean both
 "the mail arrived" and "the chat message did not", and a single status that
 reports only the first channel is worse than none, because it reads as success.
 
-The delivery table itself is later work and is not designed here.
+The delivery table itself is later work and is not designed here. The mentions of 2.1
+need none: the row of a mention in `ayonto_text` has a status and a code for each
+channel.
 
 ### The companion metadata transition
+
+**This is how it was seen in 1.x.** What was decided, and what is built, is at the end of
+this section.
 
 The record Save stays the commit boundary. The control must **not** create a
 durable Mention Event because somebody picked a person in a browser — a
@@ -461,24 +479,34 @@ trade a solved problem for an unsolved one.
 | **End state** | manual companion-column configuration disappears from maker setup |
 | **Open** | what replaces it, while preserving recipient identity, `eventId`, readback identity **and** the save commit boundary |
 
-**The decision has been made since.** In 2.0 the tool table takes the place of the
-column: the control reports a mention with a request row in `ayonto_text`, and the
-plug-in checks it. The [concept](v2-concept.de.md) says how; it is not built yet.
+**This is decided and built since.** The tool table has taken the place of the column.
+The control of 2.0 writes no companion column, and since 2.1 it reports a mention with a
+request row in `ayonto_text`. The plug-in checks the request, writes a row of the kind
+`mention` for each person and [delivers it](#the-delivery-of-a-mention). That row is the
+identity of a mention, not the request, which is gone after minutes: its alternate key
+names the table, the record, the column, the person and the episode, and the `eventId` is
+computed from the same five. Whom a name in the text means when the record is read back is
+in the directory that is kept with the formatted text. The commit boundary was given up for it, knowingly: a person who was
+picked is registered after a short time of grace and not only when the record is saved,
+so a form that is discarded can have notified ([concept](v2-concept.de.md)). A new
+record notifies nobody before it is saved for the first time.
 
 ### Release 1.x against its target, plainly
 
-| | Current release | Target |
+| | Release 1.x | Its target |
 |---|---|---|
 | Code component | `Ayonto.AyontoMentionControl` | unchanged |
 | Product table | the legacy-derived table, **UserOwned**, plus `ayonto_mentionevent`, **Organization-owned** — import-proven by the real `v1.1.0.2` managed import; its new alternate key is not | `ayonto_mentionevent` alone, once the legacy table is retired |
-| Ingest | implemented in code under `server/`, its assembly packaged, not registered, never run | async PostOperation step, host-registered |
+| Ingest | implemented in code under `server/`, not registered, never run; its assembly is in the package since 2.0 | async PostOperation step, host-registered |
 | Dispatcher | none | one universal solution-aware flow, in its own central automation solution |
 | Delivery | none | e-mail · Teams · in-app, state per channel |
 | Maker notification config | the twelve manifest settings exist; the server-side resolution is implemented in code | set on the component, resolved server-side from published `FormXml` per `recordTable + sourceField` |
 | Companion metadata | required, host-owned, hand-configured | required today; hand-configuration to disappear later |
 
 Two rows have moved: the product table, and the ingest. Everything below the ingest
-is unbuilt. A table's presence in a package is not the same claim as its presence in
+is unbuilt, and the last two rows are history: 2.0 needs no companion column, and the
+settings are the column's. What delivers since 2.1 is
+[the request plug-in](#20-the-request-plug-in). A table's presence in a package is not the same claim as its presence in
 an environment, and an ingest's presence in this repository is not the same claim as
 a step calling it.
 
@@ -496,7 +524,8 @@ flowchart TD
     dispatcher -.-> channels["planned: e-mail · Teams · in-app"]
 ```
 
-Solid arrows exist today. Dotted ones do not — including the two around the step,
+This is the shape 1.x was going for. Solid arrows are what it did; since 2.0 the control
+writes the text and no companion metadata. Dotted ones never existed — including the two around the step,
 whose code exists while nothing registers or calls it. The ledger box is a table the
 package carries; the dispatcher and the channels are not written at all.
 
@@ -524,9 +553,15 @@ Owns everything that is the same for every host:
   [`server/`](../server/README.md) into every package; registered is the type for
   `ayonto_text`, and the type of the ingest not yet**
 - the security components the ledger needs
-- later: the dispatcher and per-channel delivery state
+- the tool table `ayonto_text` with its steps and roles — **shipped since 2.0**, and
+  what delivers mentions since 2.1
+- the dispatcher for the event table — **unbuilt**, and not needed for the mentions of 2.1
 
 ### The host solution
+
+**This list is the one of the 1.x ingest.** Since 2.0 a host owns its tables, its text
+columns and the form bindings, and nothing else for this product: no companion column, no
+mapping, and no step on its tables.
 
 Owns everything that is specific to one application:
 
@@ -638,8 +673,8 @@ and *"Whether the values are actually changed isn't relevant"* (Include filterin
 attributes). Both articles add the corresponding expectation of the caller:
 *"Only changed values should be included in the payload of update requests."*
 
-Whether this control's host meets that expectation is **not known yet**. The
-control's `getOutputs` returns both bound outputs — the text and the companion
+Whether this control's host meets that expectation was **not known** for 1.x. Its
+`getOutputs` returned both bound outputs — the text and the companion
 metadata — on every cycle, because they describe one moment of the editor and are
 set together. What a model-driven form then puts into the Dataverse `Update`
 request is the host's decision, and nobody here has watched it make that decision
@@ -910,7 +945,10 @@ event anonymous — it separates *who did it*, which comes from the platform, fr
 
 Out of scope for the ingest work, and listed here so its scope is not quietly
 lost: the dispatcher is expected to cover **e-mail, Teams and in-app
-notification** — three channels, not one.
+notification** — three channels, not one. That is the dispatcher of the event table,
+and it is unbuilt. The mentions of 2.1 do not wait for it: the request plug-in
+[delivers them](#the-delivery-of-a-mention) in the app and by e-mail. Teams waits for a
+solution of its own.
 
 Delivery state is kept **per channel**. One column cannot mean both "the mail
 arrived" and "the chat message did not", so it does not try to.
@@ -928,6 +966,11 @@ claim is made anywhere in this product.
 | A central table mapping every text column to its companion column | Unnecessary once the host registers its own steps — see the note below |
 | A Power Automate ingest flow per source table | Not chosen — see the note below. Power Automate is supported server-side technology; it is simply not the mechanism this architecture uses |
 | Synchronous ingest inside the save transaction | Lets a notification defect refuse somebody's business record |
+
+**These are the choices of the ingest.** 2.1 takes the second route after all: a mention
+is registered by a request row of its own, sent apart from the save. It has no second write path into
+the source text, because it writes nothing into the host's table. What is left of the
+objection is the discarded form, which can have notified, and that was accepted.
 
 **On the mapping table specifically.** No central Ayonto table is needed to say
 which text column a companion column belongs to. The host-owned step carries that
@@ -968,7 +1011,9 @@ product better:
 ## What must be proven in a real environment
 
 None of this is finished until it has run somewhere. The following are proofs,
-not features, and none of them can be claimed from documentation alone:
+not features, and none of them can be claimed from documentation alone. They are the
+proofs of the ingest; what 2.0 and the mentions of 2.1 still have to show in an
+environment is in [`ZIELUMGEBUNG-PRUEFLISTE.md`](ZIELUMGEBUNG-PRUEFLISTE.md):
 
 - registering both steps against a plug-in type supplied by a *different*
   installed solution
@@ -978,8 +1023,8 @@ not features, and none of them can be claimed from documentation alone:
 - post images arriving with the expected columns on both `Create` and `Update`,
   and the `Update` pre image carrying the metadata needed for the comparison
 - **whether a text-only edit through this control puts the unchanged companion
-  metadata column into the Dataverse `Update` request at all** — the control emits
-  both bound outputs on every cycle, and what the host forwards is unverified
+  metadata column into the Dataverse `Update` request at all** — the control of 1.x
+  emitted both bound outputs on every cycle, and what the host forwards is unverified
 - what filtering attributes then actually do with that payload
 - an asynchronous failure leaving the source-record save untouched
 - the same-display-name replacement waking the `Update` step
