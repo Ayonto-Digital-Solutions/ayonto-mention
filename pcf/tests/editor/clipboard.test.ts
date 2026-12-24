@@ -373,6 +373,13 @@ describe("a copy of several paragraphs that goes into the text of an entry", () 
         ],
         ["with a tab behind its mark", "-\talpha| beta\n\t- unter", "-\talpha**eins**\n\n    zwei beta\n\t- unter", "•\talphaeins\n\n    zwei beta\n\t◦ unter"],
         ["with its text below its mark", "-\n  alpha| beta\n  - unter", "-\n  alpha**eins**\n\n  zwei beta\n  - unter", "•\n  alphaeins\n\n  zwei beta\n  ◦ unter"],
+        ["with blanks behind its mark, and its text below", "-   \n  alpha| beta\n  - unter", "-   \n  alpha**eins**\n\n  zwei beta\n  - unter", "•   \n  alphaeins\n\n  zwei beta\n  ◦ unter"],
+        [
+            "with a tab in a quote that began above",
+            "1. > - a\n   >\t- alpha| beta",
+            "1. > - a\n   >\t- alpha**eins**\n   >\n   >\t  zwei beta",
+            "1. │ ◦ a\n   │\t◦ alphaeins\n   │\n   │\t  zwei beta",
+        ],
         [
             "with code behind its mark, and text below that",
             "-     code\n\n  alpha| beta\n  - unter",
@@ -392,17 +399,13 @@ describe("a copy of several paragraphs that goes into the text of an entry", () 
         expect(docOf(view).slice(0, view.state.selection.main.head)).toMatch(/zwei$/);
     });
 
-    it("stays in it however the marks are written", () => {
-        const { parser } = markdownLanguage;
-        const random = seededRandom(73);
-        const any = (from: readonly string[]): string => from[Math.floor(random() * from.length)] ?? "";
-        const heldBack: string[] = [];
-        let taken = 0;
-        for (let round = 0; round < 600; round++) {
-            // Marks in a row, in quotes and in lists, with blanks and tabs between them.
-            const marks = Array.from({ length: 1 + Math.floor(random() * 2) }, () => any(["-", "*", "1.", "10)", ">"]) + any(["", " ", "  ", "    ", "     ", "\t"]));
-            const above = any(["", "- oben\n", "> - oben\n", "1. oben\n   - innen\n"]);
-            const front = `${above}${any(["", " ", "  ", "\t"])}${marks.join("")}${any(["-", "+", "7."])}${any([" ", "  ", "    ", "     ", "\t"])}alpha`;
+    it(
+        "stays in it however the marks are written, and to the column",
+        () => {
+            const { parser } = markdownLanguage;
+            const random = seededRandom(73);
+            const any = (from: readonly string[]): string => from[Math.floor(random() * from.length)] ?? "";
+            /** Where the entry starts that holds a word. */
             const holding = (doc: string, word: string): number | undefined => {
                 let node: SyntaxNode | null = parser.parse(doc).resolveInner(doc.indexOf(word) + 1);
                 while (node !== null && node.name !== "ListItem") {
@@ -410,21 +413,41 @@ describe("a copy of several paragraphs that goes into the text of an entry", () 
                 }
                 return node?.from;
             };
-            const entry = holding(front, "alpha");
-            if (entry === undefined || parser.parse(front).resolveInner(front.length - 1).name !== "Paragraph") {
-                continue;
+            // One blank less in front of it and code is text, one more and it starts with a blank.
+            const code = { "text/plain": "eins\n\n    zwei", [MARKDOWN_TYPE]: "**eins**\n\n    zwei" };
+            const wrong: string[] = [];
+            let taken = 0;
+            for (let round = 0; round < 600; round++) {
+                // Marks in a row, of quotes and of lists, with blanks and tabs between them, below a line that began some of them.
+                const gap = ["", " ", "  ", "    ", "     ", "\t"];
+                const above = any(["", "- oben\n", "> - oben\n", "1. oben\n   - innen\n", "1. > - oben\n   ", "- > oben\n  ", "> > oben\n> "]);
+                const marks = Array.from({ length: 1 + Math.floor(random() * 2) }, () => any(["-", "*", "1.", "10)", ">", ">"]) + any(gap)).join("");
+                const front = `${above}${any(["", "", " ", "  ", "\t"])}${marks}${any(["-", "+", "7."])}${any(gap.slice(1))}alpha`;
+                const entry = holding(front, "alpha");
+                if (entry === undefined || parser.parse(front).resolveInner(front.length - 1).name !== "Paragraph") {
+                    continue;
+                }
+                taken++;
+                const { view } = into(`${front}|`, code);
+                const doc = docOf(view);
+                const inner = parser.parse(doc).resolveInner(doc.indexOf("zwei") + 1);
+                if (!doc.includes("**eins**") || holding(doc, "zwei") !== entry || inner.name !== "CodeText" || doc.slice(inner.from, inner.to) !== "zwei") {
+                    wrong.push(doc);
+                }
+                unmountAll();
             }
-            taken++;
-            const { view } = into(`${front}| beta`, COPY);
-            const doc = docOf(view);
-            const inner = parser.parse(doc).resolveInner(doc.indexOf("zwei") + 1).name;
-            if (!doc.includes("**eins**") || holding(doc, "zwei") !== entry || inner !== "Paragraph") {
-                heldBack.push(front);
-            }
-            unmountAll();
-        }
-        expect(heldBack).toEqual([]);
-        expect(taken).toBeGreaterThan(200);
+            expect(wrong).toEqual([]);
+            expect(taken).toBeGreaterThan(200);
+        },
+        LOOP_TIMEOUT_MS,
+    );
+
+    it("keeps the tabs of code from ending up in other columns", () => {
+        const copy = "**s**\n\n\ta*b*c\n\t\td\n  \te";
+        const { view } = into("- alpha|\n- weiter", { "text/plain": "s\n\n    a*b*c\n    \td\n    e", [MARKDOWN_TYPE]: copy });
+
+        expect(docOf(view)).toBe("- alpha**s**\n\n      a*b*c\n      \td\n      e\n- weiter");
+        expect(column(view)).toContain("a*b*c");
     });
 
     it("keeps the blanks of code, and a line of nothing else that is seen", () => {
