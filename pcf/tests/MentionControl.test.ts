@@ -896,6 +896,19 @@ describe("the strings the editor ships", () => {
         }
     });
 
+    it("are, with the texts the manifest names, all there are, in both languages alike", () => {
+        const manifest = fs.readFileSync(path.join(__dirname, "..", "MentionControl", "ControlManifest.Input.xml"), "utf8");
+        const named = [...manifest.matchAll(/(?:display-name|description)-key="([^"]+)"/g)].map((match) => match[1] ?? "");
+
+        // The control and each of its properties: a name and a description.
+        expect(named.length).toBeGreaterThan(10);
+        expect(named.filter((key) => key.endsWith("_Display_Key"))).toHaveLength(named.length / 2);
+        for (const strings of [english, german]) {
+            expect([...strings.keys()].sort()).toEqual([...new Set([...named, ...editorKeys])].sort());
+            expect(named.filter((key) => (strings.get(key) ?? "").trim() === "")).toEqual([]);
+        }
+    });
+
     it("keep the placeholder in the strings that take a value", () => {
         for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne"]) {
             expect(english.get(key)).toContain("{0}");
@@ -924,10 +937,11 @@ describe("the strings the editor ships", () => {
         expect(german.get("MentionMetadata_Desc_Key")).toMatch(/^Nicht mehr verwendet, leer lassen\./);
     });
 
-    it("promise a maker nothing this version does not do", () => {
+    it("tell a maker what this version does, and promise nothing it does not do", () => {
         for (const strings of [english, german]) {
             expect(strings.get("MentionControl_Desc_Key")).toMatch(/format/i);
-            expect(strings.get("MentionControl_Desc_Key")).not.toMatch(/@|mention|erwähn/i);
+            expect(strings.get("MentionControl_Desc_Key")).toMatch(/(?:mention|erwähn).*@/i);
+            expect(strings.get("MentionControl_Desc_Key")).not.toMatch(/teams/i);
         }
     });
 });

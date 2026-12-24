@@ -18,7 +18,8 @@ export function readResources(language: keyof typeof RESOURCE_FILES): ReadonlyMa
     if (file === undefined) {
         throw new Error(`no resource file for language ${language}`);
     }
-    const xml = fs.readFileSync(file, "utf8");
+    // The comment at the top of a .resx file holds entries of its own, as examples.
+    const xml = fs.readFileSync(file, "utf8").replace(/<!--[\s\S]*?-->/g, "");
     const entries = new Map<string, string>();
     const pattern = /<data name="([^"]+)"[^>]*>\s*<value>([\s\S]*?)<\/value>/g;
 
