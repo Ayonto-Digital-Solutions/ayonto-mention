@@ -18,6 +18,8 @@ diese Punkte, damit keiner davon stillschweigend als geprüft gilt.
 - Keine Kennungen der Umgebung, keine Benutzernamen und keine Kundendaten in diese
   Datei (`CONTRIBUTING.md`).
 - Jedes Arbeitspaket ergänzt einen eigenen Abschnitt.
+- Eine Zelle „Ergebnis“ ohne Eintrag heißt: in keiner Umgebung geprüft. Bisher gab es einen Import,
+  am 24.12.2026 mit 2.0.0.0 in eine Entwicklungsumgebung, als Update einer Vorversion.
 - **Bis Punkt 9.3 bestanden ist, nur in Entwicklungsumgebungen importieren und die
   Rollen nur Testbenutzern zuweisen.** Die Rollen geben Create, und ohne den
   Wächter kann ein Rolleninhaber beliebige Zeilen anlegen (Vertrag §7). Der Wächter
@@ -37,7 +39,7 @@ Grundlage: [`v2-data-contract.de.md`](v2-data-contract.de.md) und
 Lokal belegt und deshalb hier nicht aufgeführt: Die Lösung packt verwaltet und
 unverwaltet ohne Warnung, beide Pakete enthalten die Tabelle mit 34 Spalten, den
 Schlüssel, die Ansicht, sechs Besitz-Beziehungen und beide Rollen, dazu die Assembly
-`Ayonto.Mention.Ingest` mit einem registrierten Typ und fünf Schritten.
+`Ayonto.Mention.Ingest` mit einem registrierten Typ und sechs Schritten, fünf davon synchron.
 
 ### Zuerst prüfen
 
@@ -57,7 +59,7 @@ weiteren Punkte ab `M1` sagen dann nichts aus.
 | Nr. | Ab | Prüfung | Erwartung | Ergebnis |
 |---|---|---|---|---|
 | 1.1 | P2 | Verwaltetes Paket in eine leere Umgebung importieren. | Import ohne Fehler und ohne Warnung. Tabelle `ayonto_text` vorhanden, benutzereigen. | |
-| 1.2 | P2 | Verwaltetes Paket in eine Umgebung mit der Vorversion importieren (Upgrade). | Import ohne Fehler. `ayonto_mention` und `ayonto_mentionevent` unverändert, `ayonto_text` neu. | |
+| 1.2 | P2 | Verwaltetes Paket in eine Umgebung mit der Vorversion importieren (Upgrade). | Import ohne Fehler. `ayonto_mention` und `ayonto_mentionevent` unverändert, `ayonto_text` neu. | 24.12.2026, 2.0.0.0: Import ohne Fehler, als Update einer Vorversion. Je Rolle der Hinweis `0x80048017`, dass `IsInherited` übergangen wird. |
 | 1.3 | P2 | Dasselbe Paket ein zweites Mal importieren. | Kein Fehler, keine Änderung. | |
 | 1.4 | P2 | Unverwaltetes Paket in eine Entwicklungsumgebung importieren. | Wie 1.1. | |
 | 1.5 | P2 | Spalten zählen und Typen vergleichen (34 Spalten laut Vertrag §3). | Alle vorhanden. Typ, Länge und Pflicht wie im Vertrag. | |
@@ -76,7 +78,7 @@ Microsoft, nicht aus einem eigenen Export. 1.5 bis 1.7 entscheiden, ob diese
 
 | Nr. | Ab | Prüfung | Erwartung | Ergebnis |
 |---|---|---|---|---|
-| 2.1 | P2 | Status des Schlüssels `ayonto_text_ak_key` ansehen. Der Index entsteht nach dem Import in einem Systemauftrag. | Status „Aktiv“. Dauer notieren. | |
+| 2.1 | P2 | Status des Schlüssels `ayonto_text_ak_key` ansehen. Der Index entsteht nach dem Import in einem Systemauftrag. | Status „Aktiv“. Dauer notieren. | 24.12.2026, 2.0.0.0: bestanden. Dauer nicht notiert. |
 | 2.2 | P2 | Zwei Zeilen mit demselben `ayonto_key` anlegen. | Die zweite wird abgelehnt. Fehlercode notieren. Das Plug-in steuert seinen Ablauf nicht über diesen Fehler (Vertrag §6.5); es erkennt an ihm nur den erwartbaren Konflikt und meldet ihn als `CONCURRENT_UPDATE` (7.11). | |
 | 2.3 | P2 | Zeile mit dem längsten Schlüssel des Vertrags anlegen (362 Zeichen) und über den Schlüssel abrufen. | Anlegen und Abruf gelingen. | |
 | 2.4 | P2 | Zeile über einen Schlüssel mit `\|` abrufen, über das SDK und über die Web-API. | Abruf gelingt. Für die Web-API die nötige Kodierung notieren. | |
@@ -85,9 +87,9 @@ Microsoft, nicht aus einem eigenen Export. 1.5 bis 1.7 entscheiden, ob diese
 
 | Nr. | Ab | Prüfung | Erwartung | Ergebnis |
 |---|---|---|---|---|
-| 3.1 | P2 | Rollen nach dem Import ansehen. | „Ayonto Text – Benutzer“ und „Ayonto Text – Verwaltung“ vorhanden, der Halbgeviertstrich im Namen ist erhalten. | |
-| 3.2 | P2 | Privilegien beider Rollen ansehen. | Benutzer: Erstellen, Lesen, Löschen auf Ebene „Benutzer“. Verwaltung: zusätzlich Schreiben auf Ebene „Benutzer“. Sonst nichts, auch nicht auf anderen Tabellen. | |
-| 3.3 | P2 | Mitgliedsvererbung beider Rollen ansehen. | „Direkter Benutzerzugriff (Basis) und Teamprivilegien“. | |
+| 3.1 | P2 | Rollen nach dem Import ansehen. | „Ayonto Text – Benutzer“ und „Ayonto Text – Verwaltung“ vorhanden, der Halbgeviertstrich im Namen ist erhalten. | 24.12.2026, 2.0.0.0: bestanden. |
+| 3.2 | P2 | Privilegien beider Rollen ansehen. | Benutzer: Erstellen, Lesen, Löschen auf Ebene „Benutzer“. Verwaltung: zusätzlich Schreiben auf Ebene „Benutzer“. Sonst nichts, auch nicht auf anderen Tabellen. | 24.12.2026, 2.0.0.0: bestanden. |
+| 3.3 | P2 | Mitgliedsvererbung beider Rollen ansehen. | „Direkter Benutzerzugriff (Basis) und Teamprivilegien“. | 24.12.2026, 2.0.0.0: bestanden. |
 | 3.4 | P2 | Ein Benutzer mit einer üblichen Grundrolle und „Ayonto Text – Benutzer“ legt eine Zeile an, liest und löscht sie. | Alle drei gelingen. | |
 | 3.5 | P2 | Derselbe Benutzer versucht, die eigene Zeile zu ändern. | Abgelehnt, es fehlt das Privileg. | |
 | 3.6 | P2 | Derselbe Benutzer fragt alle Zeilen ab, während ein zweiter Benutzer und ein Administrator eigene Zeilen haben. | Er sieht nur die eigenen. | |
@@ -136,7 +138,7 @@ Passt die Schreibweise nicht, kommt die Rolle leer an oder der Import schlägt f
 | 6.1 | P2 | Verwaltete Lösung deinstallieren, während beide Rollen Benutzern zugewiesen sind und Zeilen existieren. | Deinstallation gelingt. Festhalten, ob die Zuweisungen vorher entfernt werden müssen. | |
 | 6.2 | P2 | Nach 6.1 die Umgebung ansehen. | Tabelle, Schlüssel, Rollen und Zeilen sind weg. In keiner Host-Tabelle ist etwas zurückgeblieben. | |
 | 6.3 | M1 | Nur mit einem Job aus 5.1: Deinstallieren, ohne den Job vorher zu löschen. | Festhalten, was mit dem Job geschieht. Er ist kein Teil der Lösung (Vertrag §13, F10). Für Jobs, die jemand in eine Lösung aufnimmt, ist das Verhalten bei der Deinstallation nicht belegt (Vertrag §14 Nr. 5); auch das hier festhalten, wenn es geprüft wird. | |
-| 6.4 | M3 | Deinstallieren, nachdem das Plug-in Freigaben auf Host-Datensätze vergeben hat. | Festhalten, ob die Freigaben bleiben. Der Vertrag verlangt, sie vorher zurückzunehmen (§8). | |
+| 6.4 | M2 | Deinstallieren, nachdem Erwähnungen Freigaben auf Host-Datensätze vergeben haben: einmal, ohne sie zurückzunehmen, einmal nach der Reihenfolge aus der Anleitung („Deinstallieren“, mit dem Skript). | Ohne das Zurücknehmen bleiben die Freigaben; festhalten. Nach der Reihenfolge ist von den Freigaben und den E-Mail-Aktivitäten nichts übrig. Dauer bis „Fertig“ notieren, erwartet sind höchstens gut 73 h (Vertrag §8.3). | |
 
 ## Nacharbeit – Annahmen, auf denen Vertrag und Paketprüfer stehen
 
@@ -186,7 +188,7 @@ den Abschnitten 1 bis 3, was eine Abweichung bedeutet.
 |---|---|---|---|---|---|
 | 8.1 | P2 | Nach dem Import des verwalteten Pakets die Metadaten der Tabelle lesen: die drei verwalteten Eigenschaften für Überwachung, externen Suchindex und Änderungsnachverfolgung. Dazu `CanChangeDateTimeBehavior` der Datumsspalten. | Der Import nimmt die Werte an. Alle stehen auf „nicht änderbar“. | Lehnt der Import eine Eigenschaft ab oder übernimmt sie nicht: Form im Generator anpassen (`TABLE_SWITCHES`); beide Prüfer und der Vertrag folgen. Lässt sie sich in der Lösungsquelle gar nicht ausdrücken, heißt es in Vertrag §2 und im README wieder „aus, aber änderbar“, und die Installationsanleitung nennt die Folge. | |
 | 8.2 | P2 | Als Systemadministrator versuchen, für `ayonto_text` einzuschalten: Überwachung der Tabelle, Überwachung einer einzelnen Spalte, „Änderungen nachverfolgen“, Aufnahme in die Dataverse-Suche. Über die Oberfläche und über die Metadaten-API. | An der Tabelle lässt sich keines einschalten. Für die einzelne Spalte notieren, ob sich der Schalter umlegen lässt: Die Lösungsquelle kennt dafür keine Sperre (Vertrag §2). Ein Audit-Eintrag entsteht in keinem Fall, auch nicht für diese Spalte (Gegenprobe wie 5.2). | Lässt sich etwas an der Tabelle einschalten: wie 8.1. Entsteht ein Audit-Eintrag: Inhalte stehen im Audit-Protokoll. Kein Release, bis die Ursache geklärt ist. | |
-| 8.3 | P2 | Gleich nach dem Import den Status des Schlüsselindex abfragen (`EntityKeyIndexStatus`), in einer leeren Umgebung und beim Upgrade einer Umgebung mit vielen Zeilen. Ergänzt 2.1. | „Active“. Dauer notieren. Solange er es nicht ist, antwortet der Wächter mit `KEY_INDEX_INACTIVE` (ab M1). | Bleibt er hängen oder scheitert: Systemauftrag ansehen und den Schlüssel neu aktivieren. Scheitert er an doppelten Werten: Zeilen bereinigen und klären, wie sie ohne Wächter entstanden sind. Die Installationsanleitung nennt die Prüfung als Schritt nach dem Import. | |
+| 8.3 | P2 | Gleich nach dem Import den Status des Schlüsselindex abfragen (`EntityKeyIndexStatus`), in einer leeren Umgebung und beim Upgrade einer Umgebung mit vielen Zeilen. Ergänzt 2.1. | „Active“. Dauer notieren. Solange er es nicht ist, antwortet der Wächter mit `KEY_INDEX_INACTIVE` (ab M1). | Bleibt er hängen oder scheitert: Systemauftrag ansehen und den Schlüssel neu aktivieren. Scheitert er an doppelten Werten: Zeilen bereinigen und klären, wie sie ohne Wächter entstanden sind. Die Installationsanleitung nennt die Prüfung als Schritt nach dem Import. | 24.12.2026, 2.0.0.0: bestanden. |
 | 8.4 | P2 | Ohne Plug-in über die Web-API anlegen: je eine Zeile ohne `ayonto_name`, ohne `ayonto_kind`, ohne `ayonto_key`, ohne `ayonto_schemaversion`, und zwei Zeilen mit leerem `ayonto_key`. | Die Plattform lässt alle zu: Die Pflicht einer Spalte gilt nur in Formularen, und ein leerer Schlüssel ist für den Alternativschlüssel kein Wert. Ab M1 lehnt der Wächter jede davon mit `PROTOCOL_FIELDS` ab (§6.4). | Lehnt schon die Plattform ab: nichts zu tun, der Wächter prüft trotzdem. Lässt der Wächter eine durch: Fehler im Plug-in, kein M1. | |
 | 8.5 | P2 | Eine Zeile ohne Wert in den Auswahlspalten über die Web-API anlegen. `ayonto_expireson` mit Zeitzone schreiben und als Benutzer einer anderen Zeitzone lesen, über die Web-API und im SDK. | Ohne Wert bleibt die Auswahl leer; die Plattform setzt keinen Vorgabewert. Der Zeitpunkt ist derselbe Augenblick in UTC. | Setzt die Plattform einen Wert: Vorgabe im Generator prüfen; der Wächter verlangt die Spalte ohnehin ausdrücklich. Kommt ein Datum ohne Uhrzeit oder eine verschobene Zeit an: `Behavior` im Generator korrigieren. Ablaufzeiten wären sonst um Stunden falsch. | |
 | 8.6 | P2 | Wie 3.2: Privilegien beider Rollen nach dem Import. | Wie 3.2. | Kommt eine Rolle leer an oder scheitert der Import an einem Privileg: In der Umgebung eine Rolle von Hand anlegen, exportieren und die Schreibweise der Privilegnamen von dort übernehmen. Vertrag (`roles`), Generator und beide Prüfer folgen. | |
@@ -201,15 +203,15 @@ den Abschnitten 1 bis 3, was eine Abweichung bedeutet.
 Ob der Wächter im Paket ist, liest der Paketprüfer aus dem Paket (Vertrag §6.2,
 `powerplatform/README.md`). Er prüft auch, dass die gepackte Datei die registrierte
 Assembly ist, eine Signatur trägt und den Typ enthält. Die Registrierung selbst ist aus dem Vertrag
-erzeugt und folgt veröffentlichten Exporten anderer Lösungen; in einer Umgebung
-registriert war dieses Plug-in noch nie. Ob Dataverse sie annimmt, zeigt der erste
-Import.
+erzeugt und folgt veröffentlichten Exporten anderer Lösungen. Mit 2.0.0.0 hat eine
+Entwicklungsumgebung sie angenommen (9.3). Der asynchrone Schritt aus 2.1 war noch in
+keiner.
 
 | Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
 |---|---|---|---|---|---|
 | 9.1 | M1 | In der Umgebung, in der das Plug-in zuerst registriert wird, die Kennungen der Nachrichten lesen: `sdkmessages?$select=name,sdkmessageid` für Create, Update, Delete, Retrieve und Restore. In einer zweiten Umgebung wiederholen. Alle fünf Werte Zeichen für Zeichen mit `SDK_MESSAGE_IDS` des Paketprüfers vergleichen (`.github/scripts/check-release-package.py`) und hier eintragen. | Dieselbe Abfrage liefert alle fünf Kennungen, in beiden Umgebungen dieselben: Sie gehören zur Plattform, nicht zur Umgebung. Es sind die Werte in `SDK_MESSAGE_IDS`. Die vier für Create, Update, Delete und Retrieve stammen dort aus veröffentlichten Lösungsexporten; erst diese Prüfung bestätigt sie an einer Umgebung. Die für Restore ist `47d627c8-a324-400e-a59f-d25877550f06`, aus der Tabelle `sdkmessages` dreier Umgebungen gelesen, 23.12.2026. | Weicht einer der fünf Werte ab: Der Prüfer erkennt den Schritt auf dieser Nachricht nicht und weist auch ein Paket mit dem vollständigen Wächter zurück. Das ist die sichere Richtung, aber es gibt dann kein Release. Den Wert in `SDK_MESSAGE_IDS` berichtigen, mit dieser Prüfung als Quelle, und die Herkunft im Kommentar nennen. Weicht eine Kennung zwischen den Umgebungen ab: Der Prüfer kann die Nachricht nicht an der Kennung erkennen. Dann legt das Paket-Arbeitspaket fest, woran sonst. | |
 | 9.2 | M1 | Das unverwaltete Paket importieren, die Lösung wieder exportieren, entpacken und mit `powerplatform/src/PluginAssemblies` und `powerplatform/src/SdkMessageProcessingSteps` vergleichen, außerdem mit dem, was `read_text_plugin` liest: `PluginAssembly` mit `FullName` samt `PublicKeyToken`, `CustomizationLevel`, `IsolationMode`, `SourceType`, `IntroducedVersion` und `FileName` unter `PluginAssemblies/`, `PluginType` mit `Name`, `AssemblyQualifiedName`, `PluginTypeId` und `FriendlyName`; je Schritt `SdkMessageProcessingStepId`, `SdkMessageId`, `PluginTypeName` (mit Version, Kultur und Token der Assembly), `PluginTypeId`, `PrimaryEntity`, `Stage`, `Mode`, `InvocationSource`, `FilteringAttributes`, `SupportedDeployment`, `ImpersonatingUserIdName`; die Wurzelkomponenten vom Typ 91 und 92. | Jede Angabe steht im Export, wo der Prüfer sie sucht, und weder ein Schritt noch die Assembly trägt ein Element, das nicht in seiner Liste steht (`STEP_CHILDREN`, `ASSEMBLY_VALUES`). Die Kennungen sind die aus der Quelle. Der Dateiname der Assembly steht im Export ohne Punkte (`AyontoMentionIngest.dll`), in der Quelle mit. | Generator und Prüfer werden nach dem echten Export gerichtet, nicht umgekehrt, und der Prüfer bekommt den Ausschnitt als Testfall. Bis dahin lehnt er ab, was er nicht als vollständig erkennt, und kein Paket mit den Rollen wird veröffentlicht. | |
-| 9.3 | M1 | Nach dem Import des verwalteten Pakets die Schritte ansehen. Ob ein Schritt aktiv ist, zeigt nur die Umgebung: Keiner der angesehenen Exporte nennt den Zustand, der Paketprüfer kann ihn also nicht lesen. | Fünf Schritte auf `ayonto_text`, Nachricht und Stufe wie in Vertrag §6.2: alle, die dort in der Spalte „Im Paket“ ein „ja“ tragen. Der Schritt auf `Restore` fehlt, solange er im Vertrag `packaged: false` trägt (11.1). Alle aktiv, synchron, ohne Filterspalten, und als Ausführungskontext steht bei jedem „Calling User“. Die Assembly ist signiert und läuft in der Sandbox. | Die Registrierung in der Lösungsquelle korrigieren, nicht in der Umgebung. Ein Schritt mit Identitätswechsel verfälscht `UserId` und damit jede Rechteprüfung: kein Release. | |
+| 9.3 | M1 | Nach dem Import des verwalteten Pakets die Schritte ansehen. Ob ein Schritt aktiv ist, zeigt nur die Umgebung: Keiner der angesehenen Exporte nennt den Zustand, der Paketprüfer kann ihn also nicht lesen. | Sechs Schritte auf `ayonto_text` (bis 2.0.1 fünf), Nachricht und Stufe wie in Vertrag §6.2: alle, die dort in der Spalte „Im Paket“ ein „ja“ tragen. Der Schritt auf `Restore` fehlt, solange er im Vertrag `packaged: false` trägt (11.1). Alle aktiv, und als Ausführungskontext steht bei jedem „Calling User“. Fünf sind synchron und ohne Filterspalten. Der sechste, `delivery`, ist asynchron, auf `ayonto_deliveryrequestedon` gefiltert und löscht erledigte Aufträge (12.1). Die Assembly ist signiert und läuft in der Sandbox. | Die Registrierung in der Lösungsquelle korrigieren, nicht in der Umgebung. Ein Schritt mit Identitätswechsel verfälscht `UserId` und damit jede Rechteprüfung: kein Release. | 24.12.2026, 2.0.0.0: Fünf Schritte da und aktiv, Nachricht und Stufe richtig. **Offen:** Ausführungskontext und Filterspalten, dazu ab 2.1 der sechste Schritt. |
 | 9.4 | M1 | Ein Paket ohne Plug-in, aber mit den Rollen, in eine Umgebung importieren, in der das Plug-in läuft: ein älteres Paket oder ein Probe-Paket (`…-NOT-FOR-RELEASE`), als Update und als Upgrade. | Festhalten, ob der Import die Schritte entfernt oder deaktiviert. | Entfernt er sie, stehen die Rollen danach ohne Wächter da. Die Installationsanleitung verbietet dann, ein Paket ohne Plug-in in eine Umgebung mit Rolleninhabern zu importieren. | |
 | 9.5 | M1 | Austausch der DLL. In eine Umgebung mit dem Paket aus 9.3 ein zweites verwaltetes Paket einspielen, dessen DLL aus geändertem Code gebaut ist und dessen Lösungsversion höher ist; die Version der Assembly bleibt `1.0.0.0`. Einmal als Update, einmal als Upgrade, jeweils mit einer DLL, die vorher nicht in der Umgebung war. Nach jedem Import die Zeile der Assembly in `pluginassemblies` lesen (`name`, `version`, `modifiedon`, `content`), `content` aus Base64 zurückwandeln und den SHA-256 mit dem der DLL im eingespielten Paket vergleichen. | Nach jedem Import derselbe SHA-256 wie im Paket. Es gibt genau eine Assembly dieses Namens, und die Schritte aus 9.3 sind unverändert aktiv. | Bleibt der alte Inhalt stehen, läuft nach einem Update der alte Wächter weiter, während die Lösung die neue Version nennt: kein weiteres Release mit geändertem Plug-in-Code. Dann legt der Vertrag fest, wie die Version der Assembly steigt (§6.2, `plugin.version`), und diese Prüfung wird damit wiederholt. | |
 
@@ -234,15 +236,59 @@ Import.
 | 11.5 | M1 | Nach der Deinstallation ansehen, was von der Lösung bleibt: Systemaufträge (Index des Schlüssels), Einträge im Plug-in-Ablaufprotokoll. | Wie in Vertrag §8.3: Sie bleiben bis zum Ende ihrer Aufbewahrung und enthalten keinen Inhalt. | Enthält ein Eintrag Inhalt eines Felds: Fehler im Plug-in (§6.12), kein Release. Bleibt anderes zurück, kommt es in die Tabelle in §8.3. | |
 | 11.6 | P2 | **Früher Prüfpunkt für P3**, in der ersten Entwicklungsumgebung: Den Papierkorb der Umgebung einschalten. Eine Zeile unter einem Schlüssel anlegen (`d\|…`), löschen und sofort eine neue Zeile unter demselben `ayonto_key` anlegen. Das zehnmal hintereinander und einmal in derselben Transaktion (Änderungssatz in `$batch`: löschen und anlegen). Dazu dasselbe für eine Anfragezeile mit derselben `ayonto_textid`. | Das Neuanlegen gelingt jedes Mal: Eine Zeile im Papierkorb belegt weder den Alternativschlüssel noch die Id. Das ist der Normalfall des Protokolls: Jede Übernahme löscht den Entwurf, und das nächste `draft.save` legt ihn unter demselben Schlüssel neu an (Vertrag §6.6, §6.8); das Ersetzen einer untergeschobenen Zeile löscht und legt im selben Vorgang an (§6.4). Fehlercode notieren, falls eines scheitert. | Belegt die gelöschte Zeile den Schlüssel: Mit eingeschaltetem Papierkorb scheitert jedes `draft.save` nach einer Übernahme. Dann ändert das Plug-in den Entwurf bei der Übernahme, statt ihn zu löschen (leeren und als tot kennzeichnen), oder die Installationsanleitung verlangt, den Papierkorb für `ayonto_text` auszuschalten; beides ändert den Vertrag (§6.6, §8) und kommt vor den Dirigenten, bevor P3 die Übernahme baut. Belegt sie nur die Id: Das betrifft nur Anfragezeilen mit wiederholter `requestId` und ist folgenlos (§6.1). | |
 
-### 12. Vorgemerkt für die Zustellung (M2)
+### 12. Erwähnungen und Zustellung (2.1)
 
-Die Zustellung ist nicht Teil des ersten Meilensteins. Diese Punkte stehen hier,
-damit die offenen Annahmen aus Vertrag §14 nicht verloren gehen.
+Grundlage: Vertrag §6.2, §10 und §14, `server/Ayonto.Mention.Ingest/TextRequests/Delivery/`.
+Prüfbar mit dem ersten Paket von 2.1. Zuerst 12.1, 12.3 und 12.5: Trägt eine dieser Annahmen
+nicht, wird nichts zugestellt, und die übrigen Punkte sagen nichts aus.
+
+Lokal belegt und deshalb hier nicht aufgeführt: Reihenfolge, Status, Codes, Texte und Links jedes
+Laufs, auch nach Abbruch und Zeitüberschreitung, gegen eine nachgebaute Plattform
+(`testvectors/mention-delivery.json`).
+
+**Schritt und Auftrag**
 
 | Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
 |---|---|---|---|---|---|
-| 12.1 | M2 | Den Systemauftrag eines asynchronen Schritts auf `ayonto_text` ansehen: Was vom Kontext liegt in der Umgebung, und wer kann es lesen? | Kein Inhalt eines Felds, nur Kennungen und Status (Vertrag §14 Punkt 13). | Der Auslöser wird so gewählt, dass der Kontext keine Inhaltsspalte trägt: Schritt auf Update, gefiltert auf die Kanalstatus-Spalten (§14 Punkt 2). | |
-| 12.2 | M2 | Als SYSTEM eine In-App-Benachrichtigung für einen Benutzer anlegen, mit der größten Lebensdauer, die die Einstellung erlaubt (90 Tage). | Gelingt. Die Lebensdauer wird angenommen. Nötige Rechte notieren. | Nimmt die Plattform weniger an: Obergrenze der Einstellung im Vertrag senken (§9.2). Fehlen Rechte: in die Installationsanleitung. | |
+| 12.1 | M2 | Nach dem Import von 2.1 den Schritt `delivery` ansehen. Dann jemanden erwähnen und den Systemauftrag ansehen: Was vom Kontext liegt in der Umgebung, wer kann es lesen, und ist der erledigte Auftrag danach weg? | Der Schritt ist da: Update, Stufe 40, asynchron, Filter `ayonto_deliveryrequestedon`. Der Auftrag trägt nur die Id der Zeile und diesen Zeitpunkt, keinen Inhalt (Vertrag §6.2, §14 Nr. 13). Erledigte Aufträge löscht die Plattform (`asyncAutoDelete`). | Trägt der Auftrag mehr, kommt es darauf an, was: Die Auslösespalte selbst enthält nie Inhalt. Dann im Plug-in prüfen, was es beim Schreiben mitgibt; kein Release, solange Feldtext darin steht. Bleiben erledigte Aufträge liegen: in die Anleitung. | |
+| 12.2 | M2 | Als SYSTEM eine In-App-Benachrichtigung für jemand anderen senden (`SendAppNotification`), mit `Expiry` als ganzer Zahl in Sekunden und der größten Lebensdauer, die die Einstellung erlaubt (90 Tage). Einmal in einer App mit eingeschalteten In-App-Benachrichtigungen, einmal in einer ohne. | Gelingt, und die Lebensdauer wird angenommen. Nötige Rechte notieren. In der App ohne die Einstellung ist nichts zu sehen. | Nimmt die Plattform weniger an: Obergrenze der Einstellung im Vertrag senken (§9.2), ohne bestehende Zeilen unlesbar zu machen. Fehlen Rechte: in die Anleitung. | |
+| 12.3 | M2 | `mention.register` senden und die Zahl der Systemaufträge ansehen: Das Plug-in legt die Zeile an und schreibt danach `ayonto_deliveryrequestedon`. | Genau ein Auftrag je Erwähnung. Kein weiterer durch den eigenen Schreibzugriff des Schritts am Ende. | Läuft er zweimal, geht jede Nachricht doppelt hinaus: kein Release. Läuft er nicht, wird nie zugestellt. | |
+| 12.4 | M2 | Eine Erwähnung mit einer E-Mail auf `sending` stehen lassen und `cleanup.run` senden, bis der Lauf fertig ist. Das Aufräumen schreibt denselben Wert noch einmal in `ayonto_deliveryrequestedon`. | Der Schritt läuft auch bei gleichem Wert (Vertrag §8.1). | Läuft er nicht, werden E-Mails nie bestätigt und gelöscht. Dann braucht die Anforderung einen anderen Wert oder eine zweite Spalte: Vertrag §8.1 und §10.2 ändern. | |
+| 12.5 | M2 | Im asynchronen Schritt eine eigene Zeile schreiben. Das Plug-in setzt dafür seine Markierung im gemeinsamen Speicher. | Schreibschutz und Wächter sehen die Markierung auch im Kontext des asynchronen Schritts (Vertrag §6.4). | Lehnt der Schreibschutz ab (`PROTOCOL_WRITE`), bleibt jede Erwähnung auf `pending`: kein Release von 2.1, §6.4 neu festlegen. | |
+| 12.6 | M2 | Einen Lauf künstlich verlängern oder den asynchronen Dienst neu starten, während `delivery` arbeitet. | Die Plattform startet keinen zweiten Lauf, solange der erste noch arbeitet. | Tut sie es doch, können zwei Läufe dieselbe Erwähnung zustellen (Vertrag §10.2, „Versionsprüfung“). Häufigkeit notieren; die Abwägung kommt neu vor den Dirigenten. | |
+
+**Texte und Links**
+
+| Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
+|---|---|---|---|---|---|
+| 12.7 | M2 | Eine Benachrichtigung mit und eine ohne `mentions.appId` öffnen, je einmal in der App und aus der E-Mail. Die Umgebung hat mindestens zwei modellgesteuerte Apps. | Mit der Id öffnet sich der Datensatz in dieser App. Ohne sie öffnet die In-App-Benachrichtigung ihn in der App, in der die Person gerade ist; der Link beginnt mit `?`. Die Adresse in der E-Mail kommt aus `RetrieveCurrentOrganization` (`WebApplication`) und stimmt auch bei eigener Domäne. | Öffnet sich nichts oder die falsche App: Form des Links notieren, Vertrag §10.3 ändern. | |
+| 12.8 | M2 | Datensätze einer Tabelle erwähnen, deren Primärname nicht geschützt, geschützt und das Feld selbst ist. | Der Name steht nur im ersten Fall in der Nachricht, sonst der Name der Tabelle. Die Metadatenabfrage nach `IsPrimaryName` nennt die Spalte mit `IsSecured`. | Steht immer der Name der Tabelle da, findet die Abfrage die Spalte nicht: Abfrage im Plug-in anpassen. Steht ein geschützter Name da: kein Release. | |
+| 12.9 | M2 | Personen mit deutscher, englischer und französischer Oberfläche erwähnen, dazu eine, die ihre Sprache nie gewählt hat. | Deutsch, Englisch, Englisch. Für die letzte festhalten, was in `usersettings.uilanguageid` steht. Fehlt ein Anzeigename in der Sprache, steht der aus der Basissprache da (`organization.languagecode`). | Eine nicht gesetzte Sprache führt zu Englisch. Passt das nicht zur Umgebung, die Regel in §10.3 ergänzen. | |
+
+**E-Mail**
+
+| Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
+|---|---|---|---|---|---|
+| 12.10 | M2 | E-Mail einschalten, mit einer Warteschlange, deren Postfach genehmigt und getestet ist, und jemanden erwähnen. Die Aktivität ansehen, solange es sie gibt. | SYSTEM legt die Aktivität an, mit der Id der Erwähnungszeile und ohne Bezug, und sendet sie (`SendEmail`, leeres `TrackingToken`). `statuscode` ist danach 6 oder 7, nach dem Versand 3. Ihr Betreff trägt keine Kennung zur Nachverfolgung. | Lehnt die Plattform die vorgegebene Id oder den Absender ab: Fehlercode notieren, Vertrag §10.2 ändern. Kommen andere Werte vor, `emailConfirmation.activityStatus` ergänzen. | |
+| 12.11 | M2 | Nach 12.10 `cleanup.run` senden, bis der Lauf fertig ist. | Die Aktivität ist gelöscht, `ayonto_emailstatus` ist `delivered`. Die E-Mail im Postfach bleibt. | Verweigert die Umgebung das Löschen: festhalten, wodurch. Dann bleibt sie, und die Anleitung sagt es schon. | |
+| 12.12 | M2 | 12.10 mit einem Postfach, das nicht genehmigt ist, mit einer gelöschten Warteschlange und mit einer Person ohne E-Mail-Adresse. | Das erste endet spätestens nach gut 73 h mit `NOT_SENT` oder gleich mit `SEND_FAILED`, das zweite mit `SENDER_MISSING`, das dritte mit `ADDRESS_MISSING`. Die In-App-Benachrichtigung kommt in jedem Fall an. | Bricht der ganze Schritt ab statt nur ein Kanal, lässt sich ein gescheiterter Aufruf im asynchronen Schritt nicht abfangen: kein Release von 2.1, §10.2 neu festlegen. | |
+
+**Freigaben**
+
+| Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
+|---|---|---|---|---|---|
+| 12.13 | M2 | **Vor dem ersten Einschalten von `mentions.share.enabled`:** einen `account` mit einem Kontakt und einer Aktivität für jemanden freigeben, über das Werkzeug, und als diese Person die drei lesen. Dann `shares.revoke` senden und wieder lesen. | Festhalten, welche untergeordneten Datensätze die Freigabe erreicht (`Share`) und ob das Zurücknehmen dort ebenso ankommt (`Unshare`), Vertrag §14 Nr. 15. | Erreicht das Zurücknehmen etwas nicht, was die Freigabe erreicht hat: Der Zugriff bliebe für immer. In die Anleitung, mit den betroffenen Beziehungen. | |
+| 12.14 | M2 | Als SYSTEM lesen, was eine Person über eine Freigabe darf: nach dem Vergeben, nach dem Zurücknehmen und für jemanden, der nur geerbten Zugriff hat (`RetrieveSharedPrincipalsAndAccess`). Dasselbe mit Personen und Datensätzen aus verschiedenen Unternehmenseinheiten. | Nach dem Vergeben genau Lesezugriff, danach nichts. Geerbter Zugriff erscheint nicht. | Erscheint geerbter Zugriff, hält der Schritt ihn für eine eigene Freigabe der Person und vergibt keine: Vertrag §10.2 ändern. | |
+| 12.15 | M2 | Eine Freigabe an jemanden vergeben, dessen Rolle die Tabelle nicht lesen darf. Eine Freigabe zurücknehmen, die es nicht mehr gibt, und eine von jemandem, dessen Konto deaktiviert ist. | Das erste endet mit `SHARE_INEFFECTIVE`, die Freigabe ist wieder weg. Die beiden anderen gelingen. | Lehnt die Plattform das Zurücknehmen ab, hält der Fall `shares.revoke` auf: Fehlercode notieren, Vertrag §6.8.12 ergänzen. | |
+
+**Anmelden**
+
+| Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
+|---|---|---|---|---|---|
+| 12.16 | M2 | `mention.register` als Benutzer, dem das Leserecht auf Benutzer (`prvReadUser`) fehlt, und als einer, der nur einen Teil der Benutzer lesen darf. | `RECIPIENT_INVALID`, auch im ersten Fall, nie `INTERNAL`. Die Auswahl zeigt genau die Personen, die der Benutzer lesen darf. | Kommt `INTERNAL`, wirft die Rechteprüfung, statt nein zu sagen: im Plug-in abfangen. | |
+| 12.17 | M2 | Zwei Personen erwähnen dieselbe dritte im selben Feld im selben Augenblick, zwanzigmal. | Je Durchgang genau eine offene Erwähnung und eine Nachricht. Die zweite Anfrage endet mit `duplicate` oder mit `CONCURRENT_UPDATE` und nach der Wiederholung mit `duplicate`. | Entstehen zwei Zeilen, trägt der Schlüssel nicht: kein Release. | |
+| 12.18 | M2 | Während eine Transaktion eine Zeile geändert und noch nicht abgeschlossen hat, dieselbe Zeile aus einer zweiten abfragen. | Festhalten, ob die Abfrage wartet oder den letzten abgeschlossenen Stand liefert. Beides ist zulässig. | Davon hängt nur ab, wie oft die hingenommenen doppelten Nachrichten vorkommen (Vertrag §9.3). Häufigkeit notieren. | |
+| 12.19 | M2 | 2.1 über 2.0 importieren, in einer Umgebung mit eingeschalteten Spalten und gespeicherter Formatierung. | Spalten, Formatierung und Texte bleiben, Erwähnungen sind aus. `ayonto_text` hat die neuen Spalten. | Ist eine Spalte danach ausgeschaltet, kann das Plug-in ihre Einstellungen nicht lesen: kein Release. | |
 
 ## P5 – Control 2.0 auf Formularen
 
@@ -276,6 +322,21 @@ keinen Wert dafür zurück.
 | 13.12 | M1 | Einen neuen Datensatz anlegen, formatierten Text schreiben, speichern und das Formular offen lassen. Festhalten, ob das Control weiterläuft oder neu entsteht (`init` läuft noch einmal) und ob die Id im selben `updateView` kommt wie der Text. Dann neu öffnen. 13.6 prüft dasselbe beim Weitertippen. | Gleich nach dem Speichern folgt `draft.bind`, und nach dem Öffnen ist die Formatierung da. | Entsteht das Control neu, bevor es die Id gesehen hat, bleibt der Entwurf ohne Datensatz und die Formatierung geht verloren, der Text nicht. Dann braucht der erste Entwurf einen anderen Weg zum Datensatz: vor dem Release klären. | |
 | 13.13 | M1 | Im Lesemodus und in einem gesperrten Feld einen Link auf `https://example.com/` und einen auf eine E-Mail-Adresse antippen: in der mobilen App unter iOS und Android, in der Tablet-App und in Teams. | Der Link öffnet sich im Browser oder in der E-Mail-App, das Formular bleibt offen. | Öffnet er sich nicht oder verlässt der Client das Formular: Client und Verhalten festhalten. Den Link stattdessen über `context.navigation.openUrl` öffnen. | |
 | 13.14 | M1 | Echte Zwischenablagen einfügen: eine und zehn Seiten aus Word, eine Tabelle mit 20 Spalten und 100 Zeilen aus Excel, eine längere Mail aus Outlook, ein Google-Dokument, eine Webseite mit Links und Bildern. Je Fall die Länge von `text/html` in der Zwischenablage notieren. | Alle werden umgewandelt, nichts kommt als reiner Text mit Hinweis an. Die Länge bleibt unter 256.000 Zeichen. | Kommt etwas als reiner Text an: Quelle, Browser und Länge festhalten, aber keinen Inhalt. Die Grenzen beim Einfügen prüfen. | |
+
+### 15. Erwähnungen und Spalten ohne Formatierung (2.1)
+
+Grundlage: Vertrag §6.14 und §10.5.
+
+| Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
+|---|---|---|---|---|---|
+| 15.1 | M2 | Eine Spalte ohne Formatierung (`markdown.enabled` = `false`), mit und ohne Erwähnungen: `**fett**`, `# Titel`, `[x](y)` und `<b>` tippen, speichern, neu laden. | Alles steht unverändert da, nur `<` und `>` als `‹` und `›`. Es gibt keinen Umschalter für Ansichten. | Fehlt oder ändert sich Text: Eingabe und gespeicherten Wert notieren, kein Release. | |
+| 15.2 | M2 | Dieselbe Spalte auf iPhone und iPad: Text markieren und im Auswahlmenü „Fett“ oder „Kursiv“ antippen. | Es geschieht nichts. | Ändert sich der Text oder erscheint Formatierung: Client notieren. | |
+| 15.3 | M2 | Dieselbe Spalte mit Eingabemethode, Android-Tastatur und japanischer Eingabe. | Jedes Wort kommt einmal und vollständig an. | Fehlt oder verdoppelt sich ein Wort: Client und Tastatur notieren, kein Release. | |
+| 15.4 | M2 | In dieselbe Spalte aus Word, Outlook und Excel einfügen. | Reiner Text, ohne Formatierung und ohne Zeichen dafür. | Kommt Markdown oder HTML an: Quelle notieren, keinen Inhalt. | |
+| 15.5 | M2 | `@` tippen und eine Person wählen: mit der Tastatur, mit der Maus, mit dem Finger in der mobilen App, mit einer Eingabemethode und mit der Android-Tastatur, auch Enter mitten in einer offenen Eingabe. | Der Name steht einmal da, dahinter ein Leerzeichen, und die Schreibmarke dahinter. Enter in einer offenen Eingabe bestätigt die Eingabe, nicht die Person. | Client und Weg notieren. Wird eine Person ungewollt gewählt: kein Release, denn sie bekommt eine Nachricht. | |
+| 15.6 | M2 | Die Liste ganz unten im Formular, in einem Abschnitt mit eigenem Bildlauf, in einer Schnellerfassung und bei 400 % Vergrößerung öffnen. | Sie ist ganz zu sehen oder lässt sich ganz erreichen. | Wird sie abgeschnitten: Stelle notieren. | |
+| 15.7 | M2 | Die Auswahl mit einem Bildschirmleser bedienen (NVDA, VoiceOver), dazu in hohem Kontrast. | Vorgelesen werden die Zahl der Treffer und jede Person mit Name. Die gewählte Zeile ist in hohem Kontrast zu erkennen. | Ausgabe des Bildschirmlesers notieren. | |
+| 15.8 | M2 | Zwei Controls auf derselben Spalte in einem Formular. Im ersten jemanden wählen, im zweiten den Namen löschen, speichern. Dasselbe nach einem Wechsel des Formulars ohne Neuladen. | Niemand wird benachrichtigt: Beide Controls teilen sich ein Modul (7.25), und das Formular meldet das Speichern beiden, mit dem gespeicherten Text. | Kommt eine Nachricht an: festhalten, ob sich die Controls das Modul teilen und was der Host dem zweiten meldet. | |
 
 ## Einrichtungsseite (Lösung 2.0.1.0)
 

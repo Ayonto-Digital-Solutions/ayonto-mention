@@ -23,7 +23,7 @@ Dieser Vertrag legt verbindlich fest, was in `ayonto_text` steht und wie das Con
 - **Längengrenze:** `markdownMaxLength` (§9.1). Sie gilt für das Markdown und für den Klartext eines Felds. Gezählt wird nach dem Angleichen der Zeilenenden (§11).
 - **Zeichen:** Wo dieser Vertrag eine Länge in Zeichen nennt, zählt er UTF-16-Einheiten.
 - **Anleitung:** die Hinweise für Administratoren in [`powerplatform/README.md`](../powerplatform/README.md), Abschnitt „Notes for administrators“.
-- **M1, M2, M3:** die Ausbaustufen. M1 liefert formatierten Text, M2 Erwähnungen, M3 Bilder und die Verwaltungsseite. M1 ist als Version 2.0 veröffentlicht, M2 wird 2.1. Was M2 zu bestehenden Listen dazugibt, steht gesammelt in §15.
+- **M1, M2, M3:** die Ausbaustufen. M1 liefert formatierten Text, M2 Erwähnungen, M3 Bilder und den Ausbau der Verwaltungsseite, die es in einer ersten Stufe seit 2.0.1 gibt. M1 ist als Version 2.0 veröffentlicht, M2 wird 2.1. Was M2 zu bestehenden Listen dazugibt, steht gesammelt in §15.
 
 ## 1. Grundsätze
 
@@ -494,7 +494,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | `markdownOfSession.asPlainTextBy` | `oversize`, `MARKDOWN_TOO_LONG` | Dem Klartext weicht es in diesen beiden Fällen: Ein Lesen meldet `oversize`, beim Laden wie beim erneuten Lesen (§6.8), oder eine Anfrage endet mit `MARKDOWN_TOO_LONG` (Klasse `plainText`). Ausnahme beim erneuten Lesen desselben Felds (`opened`): Hat der Nutzer das Markdown inzwischen gekürzt, liegt es innerhalb der Längengrenze und hält das Formular genau seinen Text, geht es damit weiter, gleich ob er vor oder nach der Antwort gekürzt hat. Der nächste Entwurf nennt dann keine Basisversion. |
 | `markdownOfSession.sendAgainWith` | `userChange`, `formSaved`, `fieldLeft` | Nach einem gescheiterten `draft.save` sendet das Control seinen Stand bei jedem dieser Anlässe höchstens einmal erneut: Der Benutzer ändert etwas, das Formular wird gespeichert, oder der Benutzer verlässt das Feld. |
 | `kinds` | `settings.read`, `field.read`, `draft.save`, `draft.commit`, `draft.bind`, `mention.register`, `cleanup.run` | Die Anfragearten, die das Control sendet; `mention.register` ab M2. Für sie gelten die Klassen und die Abweichungen. |
-| `notSentInM1` | `settings.save` | Sendet das Control in M1 nicht. Für diese Anfrageart gilt hier nur die Zeile nach „gescheitert“; alles Weitere legt die Verwaltungsseite in M3 fest. |
+| `notSentInM1` | `settings.save` | Sendet das Control in M1 nicht. Für diese Anfrageart gilt hier nur die Zeile nach „gescheitert“; alles Weitere legt die Verwaltungsseite selbst fest. |
 | `pageOff` | `pluginInactive`, `KEY_INDEX_INACTIVE`, `PROTOCOL_VERSION` | Nur in diesen Fällen sendet das Control auf der ganzen Seite nichts weiter. |
 | `lasts.pageOff` | `untilPageReload` | „Seite aus“ gilt, bis die Seite im Browser neu geladen wird. |
 | `lasts.fieldOff` | `untilFormReload` | „Feld aus“ gilt für das eine Feld, bis das Formular neu geladen wird. |
@@ -504,7 +504,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | `notSentInM2` | `settings.save`, `shares.revoke` | Sendet das Control in M2 nicht. Auch für `shares.revoke` gilt hier nur die Zeile nach „gescheitert“. |
 
 - **„Gescheitert“ gilt für die eine Anfrage, nie dauerhaft für das Feld.** Das Control verwirft das Markdown der Sitzung nicht, weil eine Anfrage gescheitert ist. Der Nutzer arbeitet mit Formatierung weiter, und das Control zeigt den Hinweis, dass die Formatierung gerade nicht gespeichert wird. Ersetzt wird das Markdown der Sitzung nur an einer Stelle: wenn das erneute Lesen eine neuere Fassung findet, die nicht die der Sitzung ist (`foreignVersion`, siehe „Nach dem erneuten Lesen“). Text des Benutzers geht auch dort nie verloren. Dem Klartext weicht es in zwei Fällen (`asPlainTextBy`): wenn ein Lesen `oversize` meldet und nach `MARKDOWN_TOO_LONG`.
-- **Für welche Anfragearten das gilt.** Klassen und Abweichungen gelten für die sieben Anfragearten, die das Control sendet (`kinds`); in M1 sind es sechs, `mention.register` kommt mit M2 dazu. `settings.save` und `shares.revoke` sendet es nicht: Dafür steht hier nur die Zeile nach „gescheitert“, und alles Weitere legt die Verwaltungsseite in M3 fest.
+- **Für welche Anfragearten das gilt.** Klassen und Abweichungen gelten für die sieben Anfragearten, die das Control sendet (`kinds`); in M1 sind es sechs, `mention.register` kommt mit M2 dazu. `settings.save` und `shares.revoke` sendet es nicht: Dafür steht hier nur die Zeile nach „gescheitert“, und alles Weitere legt die Verwaltungsseite selbst fest.
 - **„Gescheitert“ sagt nichts über die Wirkung.** Nach der Zeitgrenze läuft der Aufruf auf dem Server weiter; ein `draft.commit` kann also gewirkt haben. Deshalb steht je Anfrageart fest, was folgt:
 
 <!-- contract:reactions failed -->
@@ -1553,7 +1553,7 @@ Ablehnungen: `NOT_AVAILABLE`, `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOS
 
 #### 6.8.10 `settings.save` – Einstellungen speichern
 
-Die Verwaltung bindet eine Spalte ein oder ändert ihre Einstellungen: ab M3 über die Verwaltungsseite, bis dahin von Hand (Rezept in der Anleitung).
+Die Verwaltung bindet eine Spalte ein oder ändert ihre Einstellungen: seit 2.0.1 über die Verwaltungsseite, sonst von Hand (Rezept in der Anleitung).
 
 <!-- contract:request settings.save -->
 | Richtung | Feld | Pflicht | Bedeutung |
@@ -1592,7 +1592,7 @@ Ablehnungen: `ADMIN_REQUIRED`, `COLUMN_NOT_SUPPORTED`, `SETTINGS_INVALID`, `VERS
 
 **Für das Control:**
 - Nach `VERSION_CONFLICT` liest die Verwaltungsseite mit `settings.read` neu und zeigt die Änderung des anderen, bevor sie wieder speichert.
-- **In M1 gibt es keine Verwaltungsseite.** Eine Spalte bindet ein, wer das Verwaltungsrecht hat und die Anfrage von Hand sendet. Das Rezept mit vollständigen Beispielen steht in der Anleitung, Abschnitt „Sending a request by hand“.
+- **Die Verwaltungsseite gibt es seit 2.0.1.** Ohne sie bindet eine Spalte ein, wer das Verwaltungsrecht hat und die Anfrage von Hand sendet. Das Rezept mit vollständigen Beispielen steht in der Anleitung, Abschnitt „Sending a request by hand“.
 
 #### 6.8.11 `cleanup.run` – Aufräumen
 
@@ -2073,7 +2073,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | `withoutSettingsRow` | `false` | Ist kein Lauf beendet und hat die Spalte keine echte Einstellungszeile, ist `overdue` falsch. |
 
 <!-- contract:says cleanup calls -->
-- **In M1 wertet das Control `overdue` nicht aus.** Die Verwaltung liest den Wert mit `settings.read` von Hand (Rezept in der Anleitung). Eine Verwaltungsseite, die ihn anzeigt, kommt in M3.
+- **In M1 wertet das Control `overdue` nicht aus.** Die Verwaltung liest den Wert mit `settings.read` von Hand (Rezept in der Anleitung). Seit 2.0.1 zeigt ihn die Verwaltungsseite in ihrer Übersicht.
 - Ist `due` wahr, sendet das Control `cleanup.run`, im Hintergrund und ohne Wirkung auf das Feld. Das hängt allein an `due`: Es sendet auch, wenn die Spalte nicht eingebunden ist oder keine Einstellungszeile hat. Meldet die Antwort `running`, wartet es 10 s und sendet den nächsten, höchstens 5 Aufrufe hintereinander. Nach `finished` oder `skipped` sendet es nichts mehr.
 - **Je Seite, nicht je Instanz, und höchstens eine Folge in 60 Minuten.** Die Instanzen einer Seite teilen sich einen Merker im Speicher des Moduls, nicht im Speicher des Browsers: den Beginn der letzten Folge von Aufrufen. Eine neue Folge beginnt eine Instanz nur, wenn ihr `settings.read` `due` meldet und seit dem Beginn der letzten Folge mindestens 60 Minuten vergangen sind; sie trägt dann ihren Beginn ein, und die anderen senden nichts. Der Merker lebt so lange wie das Modul, in einer App aus einer Seite also über viele Formulare. Er wird nie zurückgesetzt, nur überschrieben. Die Zeit dafür ist die Uhr des Browsers; sie dient nur diesem Abstand.
 - **Neben den Feldern.** `cleanup.run` steht in keiner Warteschlange eines Felds (§6.10) und hält keine fachliche Anfrage auf.
@@ -2237,7 +2237,7 @@ Die verwaltete Lösung entfernt, was sie mitgebracht hat. Alles andere bleibt, b
 | Rückstand | verschwindet durch |
 |---|---|
 | Tabelle `ayonto_text` mit allen Zeilen: Markdown, Verzeichnisse, Erwähnungen, Bilder, Einstellungen | die Deinstallation |
-| Plug-in und seine Schritte, Rollen, Ansicht, Verwaltungsseite (M3) | die Deinstallation |
+| Plug-in und seine Schritte, Rollen, Ansicht, Verwaltungsseite (seit 2.0.1) | die Deinstallation |
 | Zuweisungen der Rollen an Benutzer und Teams | die Deinstallation mit den Rollen. Ob sie vorher entfernt werden müssen, zeigt die Prüfliste. |
 | Gelöschte Zeilen im Papierkorb der Umgebung | den Ablauf der dort eingestellten Frist, bis zu 30 Tage. Ob die Deinstallation ihn leert, zeigt die Prüfliste. |
 | Freigaben auf Host-Datensätze, die eine Erwähnung vergeben hat (M2) | Zurücknehmen **vor** der Deinstallation: erst die Erwähnungen in allen Spalten ausschalten und laufende Zustellungen abwarten, sonst entstehen dabei neue Freigaben. Dann `shares.revoke` (§6.8.12), bis die Antwort `done` lautet: von Hand, ab M3 über die Verwaltungsseite. Danach weiß niemand mehr, welche Freigaben vom Tool stammen; sie bleiben, bis jemand sie von Hand entfernt. |
@@ -2918,7 +2918,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 1. **Erledigt mit M2:** E-Mail mit Bezug auf die Erwähnungszeile. Die Aktivität hat keinen Bezug, und der Schritt `delivery` löscht sie nach dem Versand (F70). `ayonto_text` lässt weiter keine Aktivitäten zu.
 2. **Erledigt mit M2:** Auslöser der Zustellung. Ein Schritt auf Update, gefiltert auf die eigene Spalte `ayonto_deliveryrequestedon` (F66).
 3. **Abstimmung mit dem Klartext-Kern.** Hash-Regeln, Längengrenze und Regelversion sind übernommen (§11). Offen ist ein Punkt: Verändert Dataverse oder das Formular beim Speichern Leerraum am Textende oder die Unicode-Form, passt danach kein Entwurf mehr; das zeigt nur eine Umgebung (Prüfliste). Ebenso offen: ob `ayonto_markdown` Zeichen für Zeichen zurückkommt. Daran hängt, dass das Control seine eigene Fassung wiedererkennt (§6.1, „Nach dem erneuten Lesen“). Erledigt ist der Bildverweis: Die URL-Prüfung lässt genau die Form des Vertrags zu, `ayonto-image:` und danach die Bild-Id, 64 Hex-Zeichen, klein geschrieben (`imageReference`, §5.5). Der Editor folgt ihr.
-4. **Verwaltungsseite (M3).** Vorgesehene weitere Anfragearten: `settings.list`, `settings.remove`, `mention.history`. `shares.revoke` gibt es ab M2 (F74); die Seite dazu kommt mit M3. `cleanup.run` erhält in M3 weitere Abschnitte (§8.1). Sie sind noch nicht Teil des Vertrags.
+4. **Ausbau der Verwaltungsseite (M3).** Die Seite gibt es seit 2.0.1. Vorgesehene weitere Anfragearten: `settings.list`, `settings.remove`, `mention.history`. `shares.revoke` gibt es ab M2 (F74), auf der Seite noch nicht. `cleanup.run` erhält in M3 weitere Abschnitte (§8.1). Sie sind noch nicht Teil des Vertrags.
 5. **Bulk-Delete-Job.** Kein Teil der Lösung (F10). Ob zusätzlich einer eingerichtet wird, entscheidet der Auftraggeber. Der Vertrag ist darauf vorbereitet (§8). Nicht belegt ist, was mit einem solchen Auftrag bei der Deinstallation geschieht (Prüfliste 6.3).
 6. **Geschützte Spalten.** Spalten mit Spaltensicherheit oder Maskierung sind in Fassung 1 ausgeschlossen (F27). Eine spätere Fassung kann sie zulassen, wenn sich das Schreibrecht auf die Spalte ohne Nachbau der Spaltensicherheit prüfen lässt.
 7. **Assembly und Schritte in der Lösungsquelle.** Das Anfrage-Plug-in gehört in die bestehende, signierte Assembly `Ayonto.Mention.Ingest` (§6.2). Die Registrierung von Assembly und Schritten steht in der Lösungsquelle, erzeugt aus `contract.json`. Die Quellprüfung erlaubt genau diese eine Assembly, diesen einen Typ und diese Schritte. Offen ist, ob eine Umgebung die Registrierung so annimmt; das zeigt erst der Import (Prüfliste, Abschnitt 9). Ein gepackter Schritt nennt seine Nachricht nur als Kennung. Für Create, Update, Delete und Retrieve sind die Kennungen aus veröffentlichten Lösungen belegt, die für `Restore` ist aus der Tabelle `sdkmessages` dreier Umgebungen gelesen, 23.12.2026. Der Paketprüfer kennt damit alle fünf und erkennt den vollständigen Wächter. Ein Paket mit den Rollen und ohne ihn wird nicht veröffentlicht.

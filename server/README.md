@@ -31,10 +31,9 @@ not changed by it.
 | Strong-named assembly, which registering a standalone assembly requires | **done**, and the identity is pinned by a test |
 | Packaging the assembly into the `AyontoMention` solution | **done** — the assembly is built into every package, see [Packaging](#packaging); imported into one development environment with `2.0.0.0` |
 | Registering the two steps on a host table | **host-owned**, and nothing here can do it |
-| Dispatcher, e-mail, Teams, in-app, per-channel delivery state | **not started** |
+| A dispatcher for the event rows | **not started.** The mentions of 2.1 do not need one: the [request plug-in](#20-the-request-plug-in-of-ayonto_text) delivers them |
 
-Nothing in this directory sends a notification, and nothing of the ingest has run in
-a Dataverse environment. The tests prove the rules; they cannot prove the platform.
+The ingest sends no notification, and nothing of it has run in a Dataverse environment. The tests prove the rules; they cannot prove the platform.
 
 ## The shape of the code
 
@@ -221,7 +220,7 @@ workflow had installed. Both workflows install from `global.json`, and
 **The assembly is in the solution package, and the ingest is not registered.** The
 solution project references `Ayonto.Mention.Ingest.csproj`, so every package carries
 the assembly, built from the source beside it. What the package registers is one of
-its two plug-in types: `TextRequestPlugin`, with five steps on `ayonto_text`
+its two plug-in types: `TextRequestPlugin`, with six steps on `ayonto_text`
 ([its own section](#20-the-request-plug-in-of-ayonto_text)). `MentionIngestPlugin` is
 code in the same file and nothing more: Dataverse is not told about the type, so no
 step can name it.
@@ -399,11 +398,14 @@ is built the way it is, is in
 
 | | |
 |---|---|
-| The six steps of the contract: guard, processing, write protection, delete protection, restore block, result | **implemented, unit-tested** |
+| The seven steps of the contract: guard, processing, write protection, delete protection, restore block, result, delivery | **implemented, unit-tested** |
 | The request kinds of the first milestone: `settings.read`, `settings.save`, `field.read`, `draft.save`, `draft.bind`, `draft.commit`, `cleanup.run` | **implemented, unit-tested** |
-| `mention.register`, `mention.list`, `image.upload`, `image.read` | **not built.** The guard checks their form like any other request, the processing step answers `NOT_AVAILABLE` |
+| Those of the second: `mention.register`, `shares.revoke` | **implemented, unit-tested** |
+| Delivery: share, in-app, e-mail from a queue | **implemented, unit-tested**, in no environment yet |
+| Delivery in Teams | **half.** The step hands the message over to the table of a solution that does not exist yet, and skips the channel without it |
+| `mention.list`, `image.upload`, `image.read` | **not built.** The guard checks their form like any other request, the processing step answers `NOT_AVAILABLE` |
 | Assembly and steps in the solution source | **entered**, generated from the contract; `restoreBlock` is held back. What the registration says is [below](#the-registration) |
-| A run in a Dataverse environment | **one**, with `2.0.0.0` in a development environment: the steps and the key were active, and a field stored its formatting |
+| A run in a Dataverse environment | **one**, with `2.0.0.0` in a development environment: its five steps and the key were active, and a field stored its formatting. Nothing of 2.1 has run in one |
 
 That run was no proof of the rules. The tests prove them against a model of the
 organization service; [what only an environment can
@@ -425,6 +427,7 @@ nothing, least of all something the checks of the right step would have refused.
 | `deleteProtection` | `Delete` | 10 | Lets through the plug-in's own deletes, the caller's own request row, and rows whose expiry is reached (`PROTOCOL_DELETE` otherwise) |
 | `restoreBlock` | `Restore` | 10 | Refuses always (`PROTOCOL_RESTORE`) |
 | `result` | `Retrieve` | 40 | Works out the answer of a reading request (`settings.read`, `field.read`) at every retrieve, for the user who created the row and nobody else, and never for a row whose expiry is reached. It honours the column selection of the retrieve and stores nothing |
+| `delivery` | `Update` of `ayonto_deliveryrequestedon` | 40, asynchronous | Shares, notifies and sends for the mention of the row, or confirms an e-mail an earlier run has sent. Writes the outcome of each channel into the row. Always ends well, because the platform would repeat a failed job, and with it what went out |
 
 **An own write is recognised by two things together and never by depth:** the call
 runs as SYSTEM, and a context above it — any ancestor, not only the nearest — is a
@@ -450,11 +453,12 @@ SDK and is what the tests run against.
 | | |
 |---|---|
 | `TextRequestPlugin` | `IPlugin`. Takes the execution context apart, hands the steps a call without any SDK type, carries back what they changed, turns their one kind of exception into the platform's. Reads the clock, once per step, in UTC — nothing else does |
-| `TextRequests/Platform/` | The SDK adapters behind the ports: rows of the tool table as SYSTEM, host records as the caller or as SYSTEM, rights, metadata, and the conversion of values. They hand the platform's words on — an error code, a table type, a format name, a privilege name — and what those words mean is decided in the ports, where the tests reach it |
+| `TextRequests/Platform/` | The SDK adapters behind the ports: rows of the tool table as SYSTEM, host records as the caller or as SYSTEM, rights, metadata, what the delivery does outside the table, and the conversion of values. They hand the platform's words on — an error code, a table type, a format name, a privilege name — and what those words mean is decided in the ports, where the tests reach it |
 | `TextRequests/Steps/` | `TextRequestSteps` decides which step a call is and what an exception becomes. `Guard` holds the checks of §6.3 and §6.4. `StepCall` is the call, the own-write rule, the error text and the trace line |
-| `TextRequests/Requests/` | One class per request kind, the adoption rule (§6.6 and §6.9), the service rows and the rights building blocks (§6.5), the clean-up run (§8.1) |
-| `TextRequests/Ports/` | The four small interfaces through which the logic reaches the platform — rows, host records, rights, metadata — and the cache that keeps metadata for five minutes at most. Also what the platform's answers mean: which fault of which write is the expected conflict (`RowConflicts`), and what makes a table and a column supported (`HostColumn.From`) |
-| `TextRequests/Text/` | Length and hash of plain text, the keys, a strict reader and writer for the JSON in `ayonto_data` and `ayonto_result`, and the check whether a text is a JSON object by the grammar alone |
+| `TextRequests/Requests/` | The request kinds, the adoption rule (§6.6 and §6.9), the episodes of mentions (§8.2), the service rows and the rights building blocks (§6.5), the clean-up run (§8.1) |
+| `TextRequests/Delivery/` | The step `delivery` (§10.2): `MentionDelivery` is the order of a run, `MentionShare` and `MentionEmail` the two channels that leave something behind, `MentionContext` what a run knows of person and record, `DeliveryTexts` the texts and links (§10.3). `SharesRevoke` answers `shares.revoke` (§6.8.12) |
+| `TextRequests/Ports/` | The five small interfaces through which the logic reaches the platform — rows, host records, rights, metadata, delivery — and the cache that keeps metadata for five minutes at most. Also what the platform's answers mean: which fault of which write is the expected conflict (`RowConflicts`), and what makes a table and a column supported (`HostColumn.From`) |
+| `TextRequests/Text/` | Length and hash of plain text, the keys, the id of a mention's episode, a strict reader and writer for the JSON in `ayonto_data` and `ayonto_result`, and the check whether a text is a JSON object by the grammar alone |
 | `TextRequests/Contract/` | The constants of the contract as code |
 
 A few rules decide more than their size suggests:
@@ -532,11 +536,12 @@ A few rules decide more than their size suggests:
   not follow — nested too deep, a name used twice — is `SETTINGS_INVALID`, like any
   other object that does not conform to §9.2. A member name with a dot in it is
   never a path.
-- **A rejection writes nothing but the request row.** The one exception is the one
-  the contract names (`requestRow.rejectionWrites`): the lock write on the usage row
+- **A rejection writes nothing but the request row.** There are two exceptions, both
+  named by the contract (`requestRow.rejectionWrites`). The lock write on the usage row
   precedes the check of the daily amount, so after `LIMIT_DAILY_BYTES` that row
   carries the time of the request in `ayonto_savedon`. Amount and expiry are as they
-  were, and no row is created. The one rejection that stores a result is
+  were, and no row is created. `LIMIT_INITIATOR_HOUR` of `mention.register` is checked
+  behind the same lock and leaves the same trace. The one rejection that stores a result is
   `DRAFT_OUTDATED`, which names the stored sequence number. An exception has written
   nothing at all.
 - **The Markdown is stored and delivered character for character.** No line end is
@@ -656,7 +661,12 @@ of its own in `TextGuardTests`.
 
 | | |
 |---|---|
-| `TextProtocolScenarioTests` | Every scenario of `testvectors/text-protocol.json` that names the organization service, with its faults and its state after, and a test that none is left out |
+| `TextProtocolScenarioTests` | Every scenario of `testvectors/text-protocol.json` and `testvectors/text-protocol-m2.json` that names the organization service, with its faults and its state after, and a test that none is left out. The four of `shares.revoke` run in `SharesRevokeTests` |
+| `TextMentionTests` | Mentions as the request plug-in keeps them: who can be registered, each limit, two requests at once, and which adoption closes an episode |
+| `DeliveryRunTests`, `DeliveryTextsTests` | Every case of `testvectors/mention-delivery.json`: whole runs, texts, HTML and links |
+| `DeliveryStepTests`, `DeliveryAbortTests` | What the step holds beyond those cases, and what stays behind if any single call of a run fails or gets no answer: no share without `granted` in its row, no e-mail without `sending`, and none sent twice |
+| `SharesRevokeTests` | Taking shares back, with the calls in between |
+| `PlatformQueryTests`, `PlatformDeliveryTests` | What the adapters hand to the SDK. They need it, so they run in `Ayonto.Mention.Ingest.Tests` on Windows only |
 | `TextContractTests` | The constants against `ayonto_text.contract.json` |
 | `PlainTextTests` | Every vector of `testvectors/plain-text-hash.json` including the lone surrogates, the length rule, and the source checks: no normalisation, no file access, no depth |
 | `TextGuardTests`, `TextRejectionTests` | The guard in its order, the protection steps, own writes, id, key and name that must name one request, the codes of an exception per message, and every rejection of every request kind with the order of the checks |
@@ -688,8 +698,9 @@ holds back. These are the values they have.
 | Assembly | `Ayonto.Mention.Ingest`, version `1.0.0.0`, culture neutral, public key token `0e66244ba4f12435` — the same assembly and identity as the ingest, pinned by `AssemblyIdentityTests` |
 | Plug-in type | `Ayonto.Mention.Ingest.TextRequestPlugin` |
 | Primary entity of every step | `ayonto_text` |
-| Execution mode | **synchronous**, every step |
-| Filtering attributes, images, configuration | **none** |
+| Execution mode | **synchronous**, every step but `delivery`, which is asynchronous and has its finished jobs deleted |
+| Filtering attributes | **none**, but `ayonto_deliveryrequestedon` on `delivery` |
+| Images, configuration | **none** |
 | Run in user's context | **Calling User**, no impersonation. With a fixed user here, the user of the call is never the one who started it, and every request ends with `PROTOCOL_CALLER` |
 | Deployment | server only (`SupportedDeployment` 0), step active |
 
@@ -701,14 +712,15 @@ holds back. These are the values they have.
 | `deleteProtection` | `Delete` | 10, PreValidation |
 | `restoreBlock` | `Restore` | 10, PreValidation |
 | `result` | `Retrieve` | 40, PostOperation |
+| `delivery` | `Update` | 40, PostOperation |
 
-Exactly these six. The plug-in refuses any other combination, and `TextContractTests`
-keeps the six equal to the `steps` of the contract. The steps carry no
+Exactly these seven. The plug-in refuses any other combination, and `TextContractTests`
+keeps the seven equal to the `steps` of the contract. The steps carry no
 configuration: the type accepts the two configuration strings the platform passes
 and ignores them.
 
 **Register `restoreBlock` last.** Whether there is a message filter for `Restore` on a
-new table, Microsoft does not say. The five other steps do not depend on it.
+new table, Microsoft does not say. The other steps do not depend on it.
 
 **Two findings of the Solution Checker are intended.** It reports a step on `Retrieve`
 and an `Update` step without filtering attributes, both as "Medium". The answer of a
@@ -725,15 +737,18 @@ assumption fails if it does:
 3. `draft.save`. It shows that the plug-in recognises its own writes.
 4. A second `draft.save` to the same draft, with a higher sequence number. It shows
    that the rows come with a row version.
+5. `mention.register`, with only in-app switched on. It shows that the asynchronous step
+   starts once, recognises its own write, and may notify as SYSTEM.
 
 ### What is deliberately missing
 
-- **The request kinds of the later milestones**, `mention.register`,
-  `mention.list`, `image.upload` and `image.read`. Their constants are in the code
+- **The request kinds of the later milestones**, `mention.list`, `image.upload` and
+  `image.read`. Their constants are in the code
   because the contract test covers the whole contract; their logic is not.
 - **Any reading of the contract file at run time**, any configuration of a step, any
   setting outside the tool table.
 - **A parser.** The server does not know Markdown.
+- **A second try of a delivery.** A channel that failed stays failed; the row says why.
 - **A change to the ingest.** `MentionIngestPlugin` and what belongs to it is not
   touched, not rebuilt, and not registered by this.
 - **A second assembly, a dependent assembly, a merged DLL.** One signed net48
@@ -743,8 +758,9 @@ assumption fails if it does:
 
 ### What must still be proven in an environment for the request plug-in
 
-The classes under `TextRequests/Platform/` and `TextRequestPlugin` itself are
-covered by compilation only. No local test can tell whether one of them reads the
+`TextRequestPlugin` and most classes under `TextRequests/Platform/` are covered by
+compilation only; for the queries and the delivery a test holds what they hand to the
+SDK. No local test can tell whether one of them reads the
 platform correctly, and each line below is an assumption about Dataverse that the
 tests model and cannot confirm.
 
