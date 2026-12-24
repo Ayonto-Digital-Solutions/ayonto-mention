@@ -499,13 +499,18 @@ DELIVERY_ORDER = ["share", "inApp", "email", "teams"]
 #: How the step runs. It never fails: a job that fails may be run again by the platform, and then a message goes out twice.
 DELIVERY_RUN = {
     "worksOn": "pending",
-    "writes": "oneUpdateAtTheEnd",
+    # A share nobody has written down is one `shares.revoke` never finds. So it is written down before it exists.
+    "writes": ["grantedBeforeSharing", "everythingAtTheEnd"],
     "rowVersion": "notChecked",
     "ends": "alwaysSuccessfully",
     "attempts": "atMostOnce",
     "channelFails": "othersGoOn",
     "skippedShare": "none",
+    "failedShare": "onlyIfNothingIsShared",
+    "commonCheckFails": "everythingPending",
 }
+#: Whose language a message has. A table may have a name in the language of the environment alone.
+DELIVERY_LANGUAGE = {"of": "recipient", "otherwise": "en", "names": ["textLanguage", "baseLanguage", "logicalName"]}
 DELIVERY_REQUESTED_BY = {"request": "mention.register", "column": "ayonto_deliveryrequestedon", "writes": ["create", "update"]}
 #: What a mention starts with. A share that is not allowed is refused right away, with the rights of the author.
 AT_REGISTRATION = {
@@ -1987,8 +1992,8 @@ def delivery_problems(contract: dict) -> list[str]:
     # The texts nobody has set.
     if delivery.get("placeholders") != PLACEHOLDERS:
         say(f"delivery: the placeholders are {PLACEHOLDERS}, and none gives text of the field")
-    if delivery.get("language") != {"of": "recipient", "otherwise": "en"}:
-        say("delivery: a default text is in the language of the recipient, otherwise in English")
+    if delivery.get("language") != DELIVERY_LANGUAGE:
+        say(f"delivery: a message is written in the language {DELIVERY_LANGUAGE}")
     defaults = delivery.get("defaultTexts") or []
     if [text.get("path") for text in defaults] != [f"mentions.{text}" for text in texts]:
         say("delivery: every text that can be set has a default, in the same order")
@@ -4531,7 +4536,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         self.slips({
             # Whoever is mentioned may not be allowed to read the record.
             "and none gives text of the field": lambda: delivery()["placeholders"].append("excerpt"),
-            "delivery: a default text is in the language of the recipient": lambda: delivery()["language"].update(of="author"),
+            "delivery: a message is written in the language": lambda: delivery()["language"].update(of="author"),
             "delivery: every text that can be set has a default, in the same order": lambda: delivery()["defaultTexts"].reverse(),
             "delivery: the default of mentions.inApp.title is written in": lambda: text("mentions.inApp.title").update(fr="…"),
             "delivery: the default of mentions.inApp.title in en is no value the setting could have": lambda: text(

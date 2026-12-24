@@ -1783,7 +1783,7 @@
                   <label description="Granted" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Read access was granted by this mention and is still in place." languagecode="1033" />
+                  <Description description="Read access was granted by this mention, or is just being granted, and has not been taken back." languagecode="1033" />
                 </Descriptions>
               </option>
               <option value="141440005" ExternalValue="">

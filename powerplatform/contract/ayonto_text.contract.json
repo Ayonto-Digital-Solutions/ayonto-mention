@@ -542,7 +542,7 @@
         "value": 141440004,
         "name": "granted",
         "label": "Granted",
-        "description": "Read access was granted by this mention and is still in place."
+        "description": "Read access was granted by this mention, or is just being granted, and has not been taken back."
       },
       {
         "value": 141440005,
@@ -560,7 +560,7 @@
         "value": 141440007,
         "name": "failed",
         "label": "Failed",
-        "description": "Granting read access failed."
+        "description": "Granting read access failed, or had no effect and was taken back. Nothing is shared."
       }
     ]
   },
@@ -3884,12 +3884,14 @@
     },
     "run": {
       "worksOn": "pending",
-      "writes": "oneUpdateAtTheEnd",
+      "writes": ["grantedBeforeSharing", "everythingAtTheEnd"],
       "rowVersion": "notChecked",
       "ends": "alwaysSuccessfully",
       "attempts": "atMostOnce",
       "channelFails": "othersGoOn",
-      "skippedShare": "none"
+      "skippedShare": "none",
+      "failedShare": "onlyIfNothingIsShared",
+      "commonCheckFails": "everythingPending"
     },
     "order": [
       "share",
@@ -3964,7 +3966,8 @@
     },
     "language": {
       "of": "recipient",
-      "otherwise": "en"
+      "otherwise": "en",
+      "names": ["textLanguage", "baseLanguage", "logicalName"]
     },
     "defaultTexts": [
       {
@@ -4087,7 +4090,7 @@
         "channels": [
           "share"
         ],
-        "description": "Granting read access failed."
+        "description": "Granting read access failed, or it could not be written down beforehand."
       },
       {
         "code": "SHARE_INEFFECTIVE",
