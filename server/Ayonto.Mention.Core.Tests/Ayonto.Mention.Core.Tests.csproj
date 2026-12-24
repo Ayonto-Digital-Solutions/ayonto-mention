@@ -55,6 +55,7 @@
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionIngestPluginTests.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionIngestTests.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\TextRequests\Delivery\Platform\**\*.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\TextRequests\Platform\**\*.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakeOrganizationService.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakePluginExecutionContext.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakeServiceProvider.cs" />

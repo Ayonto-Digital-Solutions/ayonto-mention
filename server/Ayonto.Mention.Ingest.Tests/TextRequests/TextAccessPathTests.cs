@@ -25,7 +25,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private const string FieldStateByKey = "rows.query by key f|account|{record}|description top=1";
         private const string DraftByKey = "rows.query by key d|account|{record}|description|{caller} top=1";
         private const string UnboundByKey = "rows.query by key dn|{caller}|account|{draft}|description top=1";
-        private const string OpenMentions = "rows.query by key range m|account|{record}|description|% genuine episodeOpen top=200";
+        private const string OpenMentions = "rows.query by key range m|account|{record}|description|% genuine episodeOpen order=KeyAscending top=200";
         private const string UsageByKey = "rows.query by key u|{caller}|20261222 top=1";
 
         private static readonly Dictionary<string, string[]> Expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
