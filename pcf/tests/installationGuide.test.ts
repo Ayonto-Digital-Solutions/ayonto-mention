@@ -2,7 +2,8 @@
  * The guide has a script that an administrator pastes into the browser console.
  * Nobody compiles it, so this runs it, as it stands in the guide, against a
  * table that answers as the contract says: only the columns of a request are
- * accepted, and settings that are there are not replaced.
+ * accepted, no number outside its column's range, and settings that are there
+ * are not replaced.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +17,14 @@ interface Choice {
     readonly value: number;
 }
 
+interface Column {
+    readonly logicalName: string;
+    readonly minValue?: number;
+    readonly maxValue?: number;
+}
+
 interface Contract {
+    readonly columns: readonly Column[];
     readonly requestRow: { readonly clientColumns: readonly string[] };
     readonly requestKinds: readonly (Choice & { readonly input: readonly { readonly column: string; readonly need: string }[] })[];
 }
@@ -33,6 +41,10 @@ function script(): string {
     const blocks = [...GUIDE.matchAll(/```js\n([\s\S]*?)```/g)];
     expect(blocks).toHaveLength(1);
     return blocks[0]?.[1] ?? "";
+}
+
+function outsideRange({ minValue = -Infinity, maxValue = Infinity }: Column, value: unknown): boolean {
+    return typeof value === "number" && (value < minValue || value > maxValue);
 }
 
 /** The table, seen from the console: who asks, and what was saved for the column before. */
@@ -55,6 +67,8 @@ class Table {
         const allowed = [...CONTRACT.requestRow.clientColumns, ...(kind?.input ?? []).map(({ column }) => column)];
         expect(Object.keys(row).filter((column) => !allowed.includes(column))).toEqual([]);
         expect((kind?.input ?? []).filter(({ column, need }) => need === "required" && row[column] === undefined)).toEqual([]);
+        // Dataverse refuses such a number (0x8004432F) before the plug-in is asked.
+        expect(CONTRACT.columns.filter((column) => outsideRange(column, row[column.logicalName]))).toEqual([]);
         expect(row.ayonto_key).toBe(`r|${String(row.ayonto_textid)}`);
         this.kinds.push(kind?.name ?? "unknown");
         this.rows.set(String(row.ayonto_textid), this.active ? { ...row, ...this.answer(kind?.name, row) } : row);
@@ -74,7 +88,8 @@ class Table {
         if (kind === "settings.read") {
             return this.done({ enabled: this.enabled, version: this.version });
         }
-        const code = !this.admin ? "ADMIN_REQUIRED" : !this.supported ? "COLUMN_NOT_SUPPORTED" : row.ayonto_version === this.version ? null : "VERSION_CONFLICT";
+        const expected = row.ayonto_version ?? this.version;
+        const code = !this.admin ? "ADMIN_REQUIRED" : !this.supported ? "COLUMN_NOT_SUPPORTED" : expected === this.version ? null : "VERSION_CONFLICT";
         if (code !== null) {
             return { ayonto_requeststatus: REJECTED, ayonto_errorcode: code };
         }
