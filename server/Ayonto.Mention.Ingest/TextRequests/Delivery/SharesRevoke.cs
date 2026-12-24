@@ -36,6 +36,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 KeyPattern = TextKeys.BeginsWithPattern(search.Prefix),
                 GenuineFor = request.Rows.SystemUserId,
                 ShareStatus = ShareStatuses.Granted,
+                Order = RowOrder.KeyAscending,
                 Most = search.Most,
                 Columns = Columns,
             });
@@ -117,8 +118,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>
-        /// The search promises no order and compares keys without regard to case. Both are
-        /// put right here: ascending by key, and only keys that really begin like a mention.
+        /// The search says which mentions come first, but in the order of the database, and it
+        /// compares keys without regard to case. Both are put right here: written ascending by
+        /// key as everywhere else, and only keys that really begin like a mention.
         /// </summary>
         private static IEnumerable<TextRow> InOrder(IReadOnlyList<TextRow> found, string prefix, Guid systemUserId)
         {
