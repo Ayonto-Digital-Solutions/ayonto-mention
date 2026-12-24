@@ -93,6 +93,7 @@ import { RequestTransport } from "../services/text/transport";
 import type { RequestOutcome } from "../services/text/transport";
 import { createRequestId, systemScheduler } from "../services/text/webApi";
 import type { Scheduler, TextRow, TextWebApi, TimerHandle } from "../services/text/webApi";
+import type { UnclearSave } from "./newRecord";
 import { PickedPeople, directoryOf, isIn, knownFrom, usablePeople } from "./people";
 import type { Occasion, Pick } from "./people";
 import type {
@@ -215,6 +216,23 @@ interface Remembered {
     readonly isVersion: boolean;
 }
 
+/**
+ * What is still to happen before anything is sent for a record that had no id
+ * a moment ago, and need not be the one that was new. Until then nothing with
+ * content goes out and nobody is registered: it could take the place of what
+ * another record has, and somebody could hear of that one.
+ */
+interface Awaited {
+    /** The field is read, and there is nothing yet that another one would have. */
+    reading: boolean;
+    /** The user goes on with the text: then it is one of this record, whichever that is. */
+    change: boolean;
+}
+
+function awaitsAnything({ awaits }: Session): boolean {
+    return awaits.reading || awaits.change;
+}
+
 /** What the controller holds about the field between one loading and the next. */
 interface Session {
     readonly column: HostColumn;
@@ -228,6 +246,8 @@ interface Session {
     recordId: string | null;
     /** The id the drafts of a record that is not saved yet run under. */
     draftId: string | null;
+    /** What is waited for while it is open whether the record is the one that was new (`savedOtherwise`). */
+    awaits: Awaited;
     readOnly: boolean;
     /** True once `settings.read` said that the column uses the tool. */
     settingsKnown: boolean;
@@ -378,6 +398,19 @@ const NO_RESEND: Attempt = { ...FIRST_ATTEMPT, resent: true };
  */
 const UNASKED: Attempt = { ...FIRST_ATTEMPT, resent: true, unasked: true };
 const NOT_SENT: RequestOutcome = { kind: "cancelled" };
+/** Why somebody is not registered where nobody can tell which record they were picked for. The plug-in is not asked. */
+const RECORD_UNSURE = "RECORD_UNSURE";
+
+/** Whether a reading says that something was stored for the field. Of a text that is too long it does not say. */
+function isThere(reading: FieldReading): boolean {
+    switch (reading.state) {
+        case "oversize":
+        case "withheld":
+            return true;
+        default:
+            return reading.baseVersion > 0 || reading.draftSequence > 0;
+    }
+}
 
 const INITIAL: TextFieldSnapshot = {
     state: "loading",
@@ -705,6 +738,7 @@ export class TextFieldController {
             this.showError();
         }
         session.lastChange = this.page.countChange();
+        session.awaits.change = false;
         if (this.reopen !== null) {
             this.reopen.changedSince = true;
         }
@@ -763,9 +797,10 @@ export class TextFieldController {
      * For a record that was new the draft is bound to the record instead, which
      * makes it the valid version in the same step. After that whoever was
      * picked is registered, whatever became of the draft: for a record that was
-     * new this is the first time that is possible. The promise is fulfilled
-     * when that is through; it is never rejected, and the editor need not wait
-     * for it: `opened` may follow at once.
+     * new this is the first time that is possible, and only those have their
+     * turn who stand in the text it was saved with, where that is known. The
+     * promise is fulfilled when that is through; it is never rejected, and the
+     * editor need not wait for it: `opened` may follow at once.
      */
     saved(info: TextFieldSaved): Promise<void> {
         const session = this.session;
@@ -778,17 +813,18 @@ export class TextFieldController {
             // Nothing this field has to do with. A change that is waiting goes on waiting for its moment.
             return Promise.resolve();
         }
-        if (this.reopen !== null && normalizeDataverseId(this.reopen.input.recordId ?? "") === "") {
-            // `opened` was called before the record had an id, and still waits. It is this record.
-            this.reopen.input = { ...this.reopen.input, recordId };
-        }
+        this.nameReopened(recordId);
+        // The column holds what the user has here, so that belongs to the record, and whoever was picked for it does.
+        session.awaits = { reading: false, change: false };
+        session.picked.release();
         const epoch = this.epoch;
+        const isFirst = session.recordId === null && session.saves.length === 0;
         this.stopDraftTimer();
         // The column and the change that is waiting are taken in now: what the user types from here on is newer.
         const savedHash = this.takeSavedColumn(session, info.columnText) ?? this.hashOfText(session);
         const save: SaveToFollow = { recordId, savedHash, change: this.changeSaved(session, savedHash) };
         session.savedText = info.columnText === null ? null : canonicalPlainText(info.columnText);
-        if (session.recordId === null && session.saves.length === 0) {
+        if (isFirst) {
             // The next new record of the form is another one.
             this.page.forgetPicked(this.pickedKeyOf(session));
         }
@@ -798,7 +834,58 @@ export class TextFieldController {
                 await this.afterSave(epoch, session, save);
             }
         }, true);
-        return this.registerPicked("now", info.columnText) ?? followed;
+        return this.registerPicked(isFirst ? "firstSave" : "now", info.columnText) ?? followed;
+    }
+
+    /**
+     * There is an id where there was none, and the column holds another text
+     * than the user had. Something changed it while it was saved, or this is
+     * another record. No draft belongs to that text: the one that is stored
+     * stays under its preliminary id, where it runs out. What the user made of
+     * the field stays, as a change that is in no draft. `opened` follows, and
+     * may at once: it brings the Markdown in line with what the form holds.
+     *
+     * Nothing is sent before the field is read. Where a version or a draft
+     * turns out to be there already it is another record, and is loaded as any
+     * other. A notification cannot be taken back, nor what the person got to
+     * read with it: whoever was picked before waits until `saved` says that the
+     * column holds the text, or until the field is left for good after that.
+     *
+     * @param became What is known. While it is `unproven`, nothing is sent before the user goes on with the text, and
+     * this can be called once more when the form shows something else. With a `similar` text nobody who was picked is
+     * registered: the user is told so, and can pick them again.
+     */
+    savedOtherwise(recordId: string, became: UnclearSave): Promise<void> {
+        const { session, epoch } = this;
+        const id = savedRecordId({ recordId });
+        if (this.disposed || session === null || id === null || session.saves.length > 0) {
+            // As in `saved`: nothing this field has to do with.
+            return Promise.resolve();
+        }
+        if (session.recordId !== null && (session.recordId !== id || !session.awaits.change)) {
+            return Promise.resolve();
+        }
+        this.nameReopened(id);
+        this.page.forgetPicked(this.pickedKeyOf(session));
+        session.awaits = { reading: true, change: became === "unproven" };
+        if (became === "similar") {
+            session.picked.refuseAll(RECORD_UNSURE, this.peopleOf(session));
+        } else {
+            session.picked.hold();
+        }
+        return this.enqueue(async () => {
+            if (this.alive(epoch) && session.recordId === null) {
+                this.leaveUnbound(session, id);
+            }
+            return Promise.resolve();
+        }, true);
+    }
+
+    /** `opened` can have been called before the record had an id, and still wait. It is this record. */
+    private nameReopened(recordId: string): void {
+        if (this.reopen !== null && normalizeDataverseId(this.reopen.input.recordId ?? "") === "") {
+            this.reopen.input = { ...this.reopen.input, recordId };
+        }
     }
 
     /**
@@ -916,6 +1003,7 @@ export class TextFieldController {
             before,
             recordId: isNew ? null : recordId,
             draftId: isNew ? (unsaved?.draftId ?? this.newId()) : null,
+            awaits: { reading: false, change: false, ...same?.awaits },
             readOnly: input.readOnly === true,
             settingsKnown: kept?.settingsKnown ?? false,
             features: kept?.settingsKnown === true ? kept.features : null,
@@ -1065,6 +1153,16 @@ export class TextFieldController {
             this.leaveLoading();
             return;
         }
+        const wasOpen = awaitsAnything(session);
+        if (wasOpen && isThere(read.value)) {
+            // The record had something stored before this session did that: it is another one. Nothing of the one that
+            // was new follows, and what is there is left alone.
+            const { recordTable, sourceField } = session.column;
+            const { recordId, columnText, readOnly } = session;
+            void this.begin({ recordTable, sourceField, recordId, columnText, readOnly }, true);
+            return;
+        }
+        session.awaits.reading = false;
         if (this.takeReading(session, read.value, this.heldOf(before, false))) {
             // In this task still, so that a second control of the field reads only after it is through.
             session.outsideStoreTried = true;
@@ -1074,6 +1172,9 @@ export class TextFieldController {
                 session.stored = null;
                 this.refreshCommitPending();
             }
+        } else if (wasOpen && session.dirty) {
+            // The user typed on while nothing was to be sent. Its moment is over, so it gets another one.
+            this.startDraftTimer();
         }
     }
 
@@ -1826,7 +1927,7 @@ export class TextFieldController {
         const text = this.isBehind(session) ? (session.savedText ?? this.latestText(session)) : this.latestText(session);
         const people = this.mentionedIn(session, text);
         const picks =
-            (session.recordId === null && save === null) || !this.mayRegister(session)
+            (session.recordId === null && save === null) || awaitsAnything(session) || !this.mayRegister(session)
                 ? []
                 : session.picked.lastTurn(people);
         if (!isOpen && picks.length === 0) {
@@ -2153,6 +2254,7 @@ export class TextFieldController {
             !this.disposed &&
             this.page.off === null &&
             !session.fieldOff &&
+            !awaitsAnything(session) &&
             session.draftsOff === null &&
             !session.readOnly &&
             session.settingsKnown &&
@@ -2389,9 +2491,10 @@ export class TextFieldController {
     }
 
     /**
-     * Something newer from a second control is the record's draft already.
-     * Bound now, the older one of this control would take its place. It stays
-     * under the preliminary id, where it runs out.
+     * The draft of a record that was new does not become the record's: something
+     * newer from a second control is that already, and bound now the older one
+     * of this control would take its place, or the record was saved with another
+     * text. It stays under the preliminary id, where it runs out.
      */
     private leaveUnbound(session: Session, recordId: string): void {
         session.recordId = recordId;
@@ -2661,7 +2764,7 @@ export class TextFieldController {
         // What a second control stored of the text since is newer than what is known here. The form knows the text
         // of both, and says it as it saves.
         const text = this.isBehind(session) ? savedText : this.latestText(session);
-        if (recordId === null || text === null || !this.mayRegister(session)) {
+        if (recordId === null || awaitsAnything(session) || text === null || !this.mayRegister(session)) {
             picked.skip(pick);
             return;
         }
@@ -2720,7 +2823,8 @@ export class TextFieldController {
                 break;
             case "registerAgain":
             case "retryOnce":
-                // Without a hint. Where the first one took effect after all, the plug-in says so, and nobody is told twice.
+                // Without a hint. Where the first one took effect after all, the plug-in says so. In rare cases it
+                // cannot (contract, section 10.1).
                 picked.again(pick, isPutOff(outcome) ? this.scheduler.now() + LIMITS.retryLaterSeconds * 1000 : null);
                 break;
             case "mentionsOff":
@@ -3405,6 +3509,10 @@ export class TextFieldController {
         }
         if (COMMITS_NOTHING.includes(state) || this.isOvertaken(session)) {
             return false;
+        }
+        if (awaitsAnything(session)) {
+            // Not even a change of the user goes out by itself: the save is what it waits for.
+            return session.dirty || session.unstored;
         }
         return this.hasOpenDraft(session) || (state !== "tooLong" && !session.dirty && this.mayGoAgain(session));
     }

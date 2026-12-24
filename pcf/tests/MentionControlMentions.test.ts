@@ -3,7 +3,8 @@ import { redo, undo } from "@codemirror/commands";
 
 import { FieldConnection } from "../MentionControl/fieldConnection";
 import type { MentionSetup } from "../src/domain/mentionTypes";
-import { readMarkdown } from "../src/domain/plainText";
+import { PLAIN_TEXT_RULES_VERSION, readMarkdown } from "../src/domain/plainText";
+import { plainTextHash } from "../src/domain/plainTextHash";
 import { ANSWER_LIMIT, LOOKUP_DELAY } from "../src/editor/mentions/lookup";
 import * as pickerModule from "../src/editor/mentions/mentionPicker";
 import { COLUMN, LIMITS } from "../src/services/text/contract";
@@ -650,10 +651,54 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         await pass(GRACE + 1000);
         expect(registeredBy(stage.on)).toEqual([]);
 
+        // The form saved the text without them. They are registered with the next occasion, and not before.
         await store();
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([]);
+        await focusEditor();
+        await blurEditor();
         await pass(LONG);
 
         expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        await form.save();
+        await pass(LONG);
+        await form.close();
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
+    });
+
+    it("in a record that was saved empty: once their time is over, as in any other", async () => {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null });
+        await form.save(RECORD_A);
+        await pass(LONG);
+        caret();
+        await mention("Da");
+        await pass(GRACE + 1000);
+
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        await form.close();
+    });
+
+    it("in a record that is new: at once for whoever is in the text it was saved with, later for who came after", async () => {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null });
+        caret();
+        await mention("Ki");
+        await pass(400);
+        const store = form.startSaving(RECORD_A);
+        caret();
+        await mention("Da");
+        await pass(LONG);
+
+        await store();
+        await settle();
+        expect(registeredBy(stage.on)).toEqual([KIM.userId]);
+
+        await form.save();
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([KIM.userId, DANA.userId]);
         await form.close();
     });
 
@@ -742,6 +787,28 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         expect(registeredBy(stage.on)).toEqual([]);
     });
 
+    it("also where the other control goes on with the text, before the first save and right after it", async () => {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null, fields: ["description", "description"] });
+        await mention("Da", form.rootOf(0));
+        await settle();
+        caret(undefined, form.rootOf(1));
+        write("und mehr", form.rootOf(1));
+        await pass(300);
+        stage.hostTable.answers = "late";
+        await form.save(RECORD_A);
+        write("!", form.rootOf(1));
+        await pass(LONG);
+        write("!", form.rootOf(1));
+        await pass(LONG);
+        await form.save();
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
+    });
+
     it("also when it is undone and done again", async () => {
         const form = await opened();
         await mention("Da");
@@ -758,6 +825,413 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         await pass(LONG);
 
         expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+    });
+});
+
+describe.each(KINDS)("a new record that is given up for another one, in a field %s", (_kind, formatting) => {
+    const OTHER: FakeField = { ...FIELD, recordId: RECORD_B };
+    const RECORD_C = "cccccccc-5555-6666-7777-888888888888";
+
+    /** Dana is picked in a record that is new, and nothing is saved. */
+    async function pickedInNew(until: () => Promise<void>, there: string, people: (typeof DANA)[] | null = []): Promise<Form> {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        stage.fields.save(RECORD_B, there);
+        if (there !== "" && people !== null) {
+            stage.fields.putVersion(OTHER, formatting ? there.replace("Vorgang", "*Vorgang*") : "", there, undefined, people);
+        }
+        stage.hostTable.save(RECORD_B, { description: there });
+        const form = await Form.open({ recordId: null });
+        await focusEditor();
+        write("Bitte ");
+        await mention("Da");
+        await until();
+        expect(registeredBy(stage.on)).toEqual([]);
+        return form;
+    }
+
+    /** What was sent for a record that changes something there. */
+    function sentTo(recordId: string): unknown[] {
+        return stage.on.api.calls
+            .filter((call) => call.row?.[COLUMN.recordId] === recordId && call.kind !== "field.read")
+            .map((call) => call.kind);
+    }
+
+    /** The user has a draft of their own for the other record. */
+    function draftThere(text: string, version: number | null): void {
+        stage.fields.setDraft(
+            { [COLUMN.recordTable]: OTHER.recordTable, [COLUMN.recordId]: RECORD_B, [COLUMN.sourceField]: OTHER.sourceField },
+            {
+                markdown: formatting ? `**${text}**` : "",
+                plainHash: plainTextHash(text),
+                data: JSON.stringify({ directory: [DANA] }),
+                rulesVersion: PLAIN_TEXT_RULES_VERSION,
+                sequence: 4,
+                version,
+                user: stage.on.api.caller,
+                savedOn: stage.on.clock.now(),
+            },
+        );
+    }
+
+    const UNTIL = [
+        ["their time was over", () => pass(GRACE + 1000)],
+        ["the field was left", () => blurEditor()],
+    ] as const;
+    const THERE = [
+        ["with a text", "Anderer Vorgang"],
+        ["without one", ""],
+    ] as const;
+
+    it.each(UNTIL.flatMap(([when, until]) => THERE.map(([what, there]) => [when, what, until, there] as const)))(
+        "tells nobody of the other one, after %s, for a record %s",
+        async (_when, _what, until, there) => {
+            const form = await pickedInNew(until, there);
+
+            await form.goTo(RECORD_B);
+            await blurEditor();
+            await pass(LONG);
+            await focusEditor();
+            await blurEditor();
+            form.draw();
+            await pass(LONG);
+
+            expect(plainTextOf(formatting)).toBe(there);
+            expect(form.values.get("description")).toBe(there);
+            expect(registeredBy(stage.on)).toEqual([]);
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect(stage.on.api.sent("draft.save").filter((row) => row[COLUMN.recordId] === RECORD_B)).toEqual([]);
+            expect(stage.fields.draftOf(OTHER)).toBeNull();
+            expect(stage.fields.versionOf(OTHER)?.version ?? 0).toBe(there === "" ? 0 : 1);
+
+            // What is written there from here on is that record's, and no pick of before comes along.
+            caret();
+            write("!");
+            await form.save();
+            await form.close();
+            await pass(LONG);
+            expect(stage.fields.columnOf(RECORD_B)).toBe(`${there}!`);
+            expect(registeredBy(stage.on)).toEqual([]);
+            expect(stage.fields.directoryOf(OTHER)).toEqual([]);
+        },
+    );
+
+    it("tells nobody of the other one either, where that mentions the same person already", async () => {
+        const form = await pickedInNew(() => blurEditor(), `Der Vorgang ist erledigt, danke @${DANA.name}`, [DANA]);
+
+        await form.goTo(RECORD_B);
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+        expect(held()).toBe(formatting ? `Der *Vorgang* ist erledigt, danke @${DANA.name}` : `Der Vorgang ist erledigt, danke @${DANA.name}`);
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect(stage.fields.directoryOf(OTHER)).toEqual([DANA]);
+    });
+
+    it.each([
+        ["that belongs to a version", true, () => pass(LONG)],
+        ["of a field without a version", false, () => pass(LONG)],
+        ["also where the form is closed before the field was read", false, () => {
+            expect(stage.on.api.sentKinds).toContain("field.read");
+            return Promise.resolve();
+        }],
+        ["even where the user typed until then", false, () => {
+            caret();
+            write("!");
+            return Promise.resolve();
+        }],
+    ])("tells nobody of the other one and leaves its draft alone, %s, where the texts are nearly the same", async (_what, hasVersion, next) => {
+        const there = `Bitte @${DANA.name} zum Vorgang`;
+        const form = await pickedInNew(() => blurEditor(), there, hasVersion ? [DANA] : null);
+        draftThere(`${there} heute`, hasVersion ? 1 : null);
+        const before = stage.fields.draftOf(OTHER);
+        expect(before).not.toBeNull();
+        stage.on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 1000 }, 1, "field.read");
+
+        await form.goTo(RECORD_B);
+        await next();
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect(stage.fields.draftOf(OTHER)).toEqual(before);
+        expect(sentTo(RECORD_B)).toEqual([]);
+    });
+
+    describe("that is named before its text is there", () => {
+        const TEXTS = [
+            ["with another text", "Anderer Vorgang", false],
+            ["with a draft and another text", "Anderer Vorgang", true],
+            ["with nearly the same text and a draft", `Bitte @${DANA.name} zum Vorgang`, true],
+            ["without a text", "", false],
+        ] as const;
+
+        it.each(TEXTS)("gets nothing of the new one: %s", async (_what, there, hasDraft) => {
+            const form = await pickedInNew(() => pass(GRACE + 1000), there, hasDraft ? [DANA] : null);
+            if (hasDraft) {
+                draftThere(`${there} heute`, 1);
+            }
+            const before = stage.fields.draftOf(OTHER);
+            const versions = stage.fields.versionsOf(OTHER).length;
+
+            await form.goTo(RECORD_B, async () => {
+                // The column is read long since, the field is left, and the form draws it once more.
+                await pass(LONG);
+                await focusEditor();
+                await blurEditor();
+                form.draw();
+                await pass(LONG);
+                expect(registeredBy(stage.on)).toEqual([]);
+            });
+            await focusEditor();
+            await blurEditor();
+            await pass(LONG);
+            expect(plainTextOf(formatting)).toBe(there);
+            expect(form.values.get("description")).toBe(there);
+            await form.close();
+            await pass(LONG);
+
+            expect(registeredBy(stage.on)).toEqual([]);
+            expect(sentTo(RECORD_B)).toEqual([]);
+            expect(stage.fields.draftOf(OTHER)).toEqual(before);
+            expect(stage.fields.versionsOf(OTHER)).toHaveLength(versions);
+        });
+
+        it.each(TEXTS)("gets nothing where the form is closed before that: %s", async (_what, there, hasDraft) => {
+            const form = await pickedInNew(() => blurEditor(), there, hasDraft ? [DANA] : null);
+            if (hasDraft) {
+                draftThere(`${there} heute`, 1);
+            }
+            const before = stage.fields.draftOf(OTHER);
+
+            form.recordId = RECORD_B;
+            form.draw();
+            await pass(LONG);
+            await form.close();
+            await pass(LONG);
+
+            expect(registeredBy(stage.on)).toEqual([]);
+            expect(sentTo(RECORD_B)).toEqual([]);
+            expect(stage.fields.draftOf(OTHER)).toEqual(before);
+        });
+    });
+
+    it.each([
+        ["the form is closed", (form: Form) => form.close()],
+        ["it goes on to a third one", (form: Form) => form.goTo(RECORD_C)],
+    ])("gets nothing where %s before its column was read", async (_what, next) => {
+        const form = await pickedInNew(() => blurEditor(), `Danke @${DANA.name}`, [DANA]);
+        stage.hostTable.answers = "late";
+
+        await form.goTo(RECORD_B);
+        await next(form);
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(sentTo(RECORD_B)).toEqual([]);
+    });
+
+    it("tells nobody and stores nothing there while it is open, where the texts are nearly the same and nothing is there yet", async () => {
+        const form = await pickedInNew(() => blurEditor(), `Bitte @${DANA.name} zum Vorgang`, null);
+
+        await form.goTo(RECORD_B);
+        await pass(LONG);
+        expect(stage.on.api.sentKinds).toContain("field.read");
+        expect(sentTo(RECORD_B)).toEqual([]);
+        // The formatting goes on, as it does where a rule changed the text: the two cannot be told apart.
+        await form.close();
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+    });
+
+    it("stores nothing there while the field cannot be read, where the texts are nearly the same", async () => {
+        const there = `Bitte @${DANA.name} zum Vorgang`;
+        const form = await pickedInNew(() => blurEditor(), there, null);
+        draftThere(`${there} heute`, null);
+        const before = stage.fields.draftOf(OTHER);
+        stage.on.api.fault("createRecord", { takesEffect: false, answer: "transportError" }, 20, "field.read");
+
+        await form.goTo(RECORD_B);
+        await pass(LONG);
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+        await form.close();
+        await pass(LONG);
+
+        expect(sentTo(RECORD_B)).toEqual([]);
+        expect(stage.fields.draftOf(OTHER)).toEqual(before);
+    });
+
+    it("reads the field before it stores anything there, also where the user types on and a draft is under way", async () => {
+        const there = `Bitte @${DANA.name} zum Vorgang`;
+        stage.on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 3000 }, 1, "draft.save");
+        const form = await pickedInNew(() => pass(400), there, null);
+
+        await blurEditor();
+        await form.goTo(RECORD_B);
+        caret();
+        write(" heute");
+        await pass(LONG);
+
+        const kinds = stage.on.api.calls.filter((call) => call.row?.[COLUMN.recordId] === RECORD_B).map((call) => call.kind);
+        expect(kinds[0]).toBe("field.read");
+        expect(kinds).toContain("draft.save");
+        // With formatting the field is typed into before it shows the other text, and what is typed counts.
+        expect(plainTextOf(formatting)).toBe(formatting ? `Bitte @${DANA.name}  heute` : `${there} heute`);
+        expect(form.values.get("description")).toBe(plainTextOf(formatting));
+        expect(registeredBy(stage.on)).toEqual([]);
+        await form.close();
+    });
+});
+
+describe.each(KINDS)("a new record whose text something else changed while it was saved, in a field %s", (_kind, formatting) => {
+    const TYPED = `Bitte @${DANA.name} `;
+    const RULED = `${TYPED}(Vorgang 7)`;
+
+    /** The text is saved as something else made it. The form shows that right away, or goes on with what was typed. */
+    async function savedAs(text: string, shows: "at once" | "not"): Promise<Form> {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null });
+        await focusEditor();
+        write("Bitte ");
+        await mention("Da");
+        await blurEditor();
+        await pass(400);
+        stage.fields.save(RECORD_A, text);
+        stage.hostTable.save(RECORD_A, { description: text });
+        if (shows === "at once") {
+            form.values.set("description", text);
+        }
+        form.recordId = RECORD_A;
+        form.draw();
+        await settle();
+        return form;
+    }
+
+    it.each(["at once", "not"] as const)("binds nothing and tells nobody of it unasked, where the form shows that %s", async (shows) => {
+        const form = await savedAs(RULED, shows);
+        await pass(LONG);
+
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(form.values.get("description")).toBe(shows === "at once" ? RULED : TYPED);
+        expect(plainTextOf(formatting)).toBe(shows === "at once" ? RULED : TYPED);
+        expect(mentioned()).toEqual([`@${DANA.name}`]);
+        await form.close();
+    });
+
+    it("tells whoever is in it with the next save, where the form still shows what was typed", async () => {
+        const form = await savedAs(RULED, "not");
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+        // The form can be on its way to another record, whose text is still to come.
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(fieldNotices()).toEqual([]);
+
+        caret();
+        write("bald ");
+        await blurEditor();
+        await form.save();
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        expect(stage.on.api.sent("mention.register")[0]).toMatchObject({ [COLUMN.recordId]: RECORD_A });
+        expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
+
+        // From there on it is a record like any other.
+        caret();
+        await mention("Ki");
+        await pass(GRACE + 1000);
+        expect(registeredBy(stage.on)).toEqual([DANA.userId, KIM.userId]);
+        await form.close();
+        expect(fieldNotices()).toEqual([]);
+    });
+
+    it("finds out about that save also where the user types on before it is noticed", async () => {
+        const form = await savedAs(RULED, "not");
+        await pass(LONG);
+        caret();
+        write("bald ");
+        const store = form.startSaving();
+        write("und gern");
+        await store("not");
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        expect(plainTextOf(formatting)).toBe(`${TYPED}bald und gern`);
+        await form.close();
+    });
+
+    it("tells whoever is picked from there on in their time, and the others when the field is left at the latest", async () => {
+        const form = await savedAs(RULED, "not");
+        await pass(LONG);
+        await focusEditor();
+        caret();
+        await mention("Ki");
+        await blurEditor();
+        await pass(LONG);
+        // Dana was picked before that, and no save said yet that it is the same record.
+        expect(registeredBy(stage.on)).toEqual([KIM.userId]);
+
+        await form.close();
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([KIM.userId, DANA.userId]);
+    });
+
+    it("says that nobody is told where the form shows the other text only later", async () => {
+        const form = await savedAs(RULED, "not");
+        await pass(LONG);
+        form.values.set("description", RULED);
+        form.draw();
+        await pass(LONG);
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+
+        expect(plainTextOf(formatting)).toBe(RULED);
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(fieldNotices()).toContain(resourceValue("Editor_NotToldOther").replace("{0}", DANA.name));
+        await form.close();
+    });
+
+    it.each([
+        ["with something after it", RULED],
+        ["with something at both ends", `Vorgang 7: ${TYPED}(neu)`],
+    ])("tells nobody where the form shows the text %s, which can be another record's, and says so", async (_what, ruled) => {
+        const form = await savedAs(ruled, "at once");
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(fieldNotices()).toContain(resourceValue("Editor_NotToldOther").replace("{0}", DANA.name));
+
+        // Picked once more, they hear of it, and the notice goes.
+        caret();
+        write(" ");
+        await mention("Da");
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        expect(fieldNotices()).not.toContain(resourceValue("Editor_NotToldOther").replace("{0}", DANA.name));
+        await form.close();
+    });
+
+    it("tells nobody whom that took out of the text the form shows", async () => {
+        const form = await savedAs("Bitte jemand anders (Vorgang 7)", "at once");
+        await focusEditor();
+        await blurEditor();
+        await pass(LONG);
+        expect(fieldNotices()).toEqual([]);
+        await form.close();
+        await pass(LONG);
+
+        expect(registeredBy(stage.on)).toEqual([]);
     });
 });
 
