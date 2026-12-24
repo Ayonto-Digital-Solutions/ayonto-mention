@@ -434,7 +434,7 @@ UTF-16 code units. White space is the list given for `url-policy.json` above.
 | `at` | The position of the `@` |
 | `formatting` | Whether the column works with formatting |
 | `where` | What a Markdown parser finds there: `text`, `code`, `codeBlock` or `linkTarget`. Without formatting it is always `text` |
-| `before` | The character that stands before the `@` in the plain text, which decides. Empty at the start of the text. Marks of formatting are not in the plain text; marks that format nothing are |
+| `before` | The character that stands before the `@` in the plain text, which decides. It can have two UTF-16 units. Empty at the start of the text. Marks of formatting are not in the plain text; marks that format nothing are |
 | `expected.opens` | `true` or `false` |
 
 `rule` is `reads`: who is mentioned in a plain text.
@@ -457,7 +457,12 @@ backslashes where it needs them; `plain-text-escape.json` has the cases for that
 | `directory` | Everyone who is known before |
 | `person` | Who is picked |
 | `expected.text`, `expected.caret`, `expected.directory` | The field afterwards. One space stands behind the name, and the caret behind it |
-| `expected.refused` | In place of these when nobody is written: `same-name` or `unusable-name` |
+| `expected.refused` | In place of these when nobody is written: `same-name`, `unusable-name` or `read-otherwise` |
+
+Everything from the `@` to the caret is replaced. A name that was typed there in
+full does not count as a name in the text any more. The pick is refused with
+`read-otherwise` when the reading rule would not find the person who was picked
+at this place afterwards.
 
 A pick can also be refused because of a limit: the text would become too long, or
 the directory too full. The limits are in the contract, and there is no case for
@@ -495,28 +500,43 @@ and `link` holds.
 | --- | --- |
 | `now` | The time of the plug-in during the run |
 | `settings` | `ayonto_data` of the settings row, or `null` when there is none. What is missing has its default |
-| `mention` | The row, or `null` when there is none. `statuses` has the names of the options, by channel |
+| `mention` | The row, or `null` when there is none. `mentionId` is its id, `requestedOn` the value of `ayonto_deliveryrequestedon`, `data` what `ayonto_data` holds. `statuses` has the names of the options, by channel. `genuine` is `false` for a row the plug-in did not write |
+| `table`, `field` | The logical name of the table and of the column, and the display names by their LCID |
 | `record` | The host record with its name, or `null` when it is gone |
-| `actor.mayShare` | Whether whoever mentioned somebody may share the record |
-| `recipient` | `null` when the person is gone. `reads` is `already`, `whenShared` or `never`: a share has no effect without a role that lets somebody read the table. `ownShare` is the share the person has at the record before the step runs: `none`, `read` or `write`. With `sharedMeanwhile` somebody else gives them write access between that question and the share of the step |
-| `environment` | Its address and language, the ids of the queues there are, and whether the solution for Teams is installed |
-| `creates` | The ids of the notification and of the e-mail activity, if they come to be |
-| `fails` | What throws an error in this run |
+| `actor` | `name` is the name of whoever mentioned somebody, `mayShare` whether they may share the record |
+| `recipient` | `null` when the person is gone. `active` is whether the account is enabled, `languageId` their LCID or `null`, `hasAddress` whether they have an e-mail address. `ownShare` is the share the person has at the record before the step runs: `none`, `read` or `write`. `reads` is `already`, `whenShared` (as soon as a share allows reading, also the one in `ownShare`) or `never`: a share has no effect without a role that lets somebody read the table. With `sharedMeanwhile` somebody else gives them write access between the question for their share and the share of the step |
+| `environment` | `webApplication` is its address, `baseLanguageId` its language, `queues` the ids of the queues there are, `teamsInstalled` whether there is the solution for Teams |
+| `activity` | The status (`statuscode`) of the e-mail activity that has the id of the row, before the run. `null` when there is none |
+| `creates` | The id the notification gets, if it comes to be |
+| `fails` | What goes wrong in this run |
 | `expected.does` | Everything the step does, in this order. What fails is there too, because it was tried |
 
 A step in `expected.does` is named by `do`: `write`, `grantRead`, `revokeRead`,
 `notify`, `createEmail`, `sendEmail`, `deleteEmail` or `createTeamsMessage`. A
 `write` is one update of the mention. It names the statuses it writes, and the
-last one `data`, the whole of `ayonto_data`. Questions are not listed.
+last one `data`, the whole of `ayonto_data`. Questions are not listed. A run
+that finds out nothing writes nothing.
 
-In `fails` the two writes are `writeGranted` and `writeEnd`, and the other steps
-have the names above. The questions are `askRecord` (is the record still there),
-`askRead` (can the recipient read it), `askOwnShare` (does the recipient have
-a share already), `askEffect` (can the recipient read it after sharing),
-`askShare` (what the share allows, before it is taken back), `askQueue`, `askAddress` (of the environment) and `askTeamsTable`. With
-`grantReadButShared` the call reports an error, and the share is there all the
-same; with `grantRead` it is not. The step ends well in every case, whatever
-fails.
+`fails` names calls the platform refuses: such a call has been rolled back, and
+nothing has happened. The three writes are `writeGranted`, `writeSending` and
+`writeEnd`; the other steps have the names above. The questions are
+
+- `askSettings`, `askRecord` and `askRecipient`: is the column taken in, are the
+  record and the person still there,
+- `askRead`: can the recipient read the record,
+- `askMayShare` and `askOwnShare`: may whoever mentioned them share it, and does
+  the recipient have a share already,
+- `askEffect`: can the recipient read the record after sharing,
+- `askShare`: what the share allows, before it is taken back,
+- `askQueue`, `askAddress` (of the environment), `askTeamsTable`,
+- `askActivity`: what has become of the e-mail.
+
+Four more words are calls that get no answer, a time limit for one. Such a call
+may have worked. After `grantReadUnanswered` there is no share when the step
+looks, after `grantReadUnansweredButShared` there is one. The others are
+`createEmailUnanswered` and `sendEmailUnanswered`. A fake throws a
+`FaultException<OrganizationServiceFault>` for a refusal and any other exception
+for a call without an answer. The step ends well in every case, whatever fails.
 
 ## `text-protocol-m2.json`
 
@@ -543,10 +563,9 @@ did there:
 | `before.people` | Users who are not simply there and active, and what they are instead |
 | `before.gone` | Host records that do not exist any more. `recordId` is `null` when the whole table is gone |
 | `before.shares` | What a host record shares with a person. What is not listed is not shared |
-| `before.emails` | E-mail activities and their `statuscode`. An id that only a mention names is gone |
 | `caller.hostShare` | Whether the caller may share the host record. Left out: no |
 | `outside.sharesRevoked` | The shares the request took back, in the order it worked on them |
-| `outside.emailsDeleted` | The activities it deleted, in the same order |
+| `outside.deliveriesRequested` | The keys of the mentions `cleanup.run` asked the step `delivery` for once more, in the order of the keys. It writes `ayonto_deliveryrequestedon` with the value it has, so `after` does not show it |
 
 The expectations are written by hand. The model the check compares them with
 (`.github/scripts/text_protocol_model.py`) reads the contract and no line of
