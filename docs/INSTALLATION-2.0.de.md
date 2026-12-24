@@ -177,8 +177,9 @@ Spalten aus 2.0 arbeiten nach dem Update genauso weiter.
 | nein | ja | reiner Text mit Erwähnungen |
 | nein | nein | ein einfaches Textfeld |
 
-Formatierung auszuschalten löscht nichts. Schaltest du sie wieder ein, ist sie wieder da, soweit sie
-noch zum Text passt.
+Formatierung auszuschalten löscht zunächst nichts: Ein Text, den niemand ändert, hat seine Formatierung nach dem
+Wiedereinschalten zurück. Wird er in der Zwischenzeit geändert, kann sie für den ganzen Text verloren gehen: sofort, wenn im
+alten oder neuen Text jemand erwähnt ist, sonst frühestens nach sieben Tagen. Schalte sie also nicht zur Probe aus.
 
 ### Einstellungen ändern
 
@@ -359,7 +360,7 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
 
 | Einstellung | Vorgabe | Bedeutung |
 |---|---|---|
-| `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort. 0 bis 60 |
+| `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort. Wer das Formular danach ohne Speichern schließt, hat sie trotzdem benachrichtigt. 0 bis 60 |
 | `mentions.appId` | leer | ID der App, in der der Link den Datensatz öffnet. Sie steht hinter `appid=` in der Adresszeile der App |
 | `mentions.inApp.enabled` | `true` | Benachrichtigung in der App |
 | `mentions.inApp.title`, `.body` | leer | eigener Titel und Text, höchstens 200 und 1000 Zeichen. Verschickt werden vom Text höchstens 500, der Rest wird abgeschnitten |

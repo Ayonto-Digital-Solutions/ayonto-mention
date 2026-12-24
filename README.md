@@ -69,8 +69,10 @@ Two switches decide, once the column is switched on at all:
 | off | on | plain text with mentions |
 | off | off | a simple text field |
 
-Switching formatting off deletes nothing. When it is switched on again, the
-formatting is back as far as it still fits the text.
+Switching formatting off deletes nothing at first: a text nobody changes has its
+formatting back when it is switched on again. Whoever changes a text meanwhile can
+lose its formatting for good: at once where the text mentions somebody, and after
+seven days at the earliest everywhere else.
 
 **Formatting** is CommonMark and GitHub Flavored Markdown: headings, bold, italic,
 strikethrough, lists, tasks, quotes, code, links, tables. The field has three views,
