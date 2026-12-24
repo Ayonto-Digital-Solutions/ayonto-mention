@@ -6,6 +6,7 @@ import { markdownParser } from "../../src/domain/markdownSyntax";
 import { MAX_TEXT_LENGTH, readMarkdown } from "../../src/domain/plainText";
 import { fieldReading } from "../../src/editor/fieldState";
 import { markdownLanguage } from "../../src/editor/language";
+import { isLinkWithin } from "../../src/editor/treeReading";
 import { LOOP_TIMEOUT_MS, randomEdit, randomMarkdown, seededRandom } from "../support/randomText";
 import { projectionVectors } from "../support/testVectors";
 import { mount, parsed, settle, stateFor, treeOf, unmountAll } from "./support";
@@ -186,5 +187,28 @@ describe("a parser that fails", () => {
         spy.mockRestore();
 
         expect(written(markdownLanguage.parser.parse(text))).toEqual(written(markdownParser.parse(text)));
+    });
+});
+
+describe("a link within a stretch of the document", () => {
+    const markdown = "vor [Text](https://example.com/a) und <https://example.com/b> und https://example.com/c [kein] [Wort][eins]\n\n> [!NOTE]\n> x\n\n[eins]: https://example.com/d";
+    const tree = editorTree(markdown);
+    const within = (from: number, to: number): boolean => isLinkWithin(tree, (start, end) => markdown.slice(start, end), from, to);
+    const at = (text: string): readonly [number, number] => [markdown.indexOf(text), markdown.indexOf(text) + text.length];
+
+    it.each(["Text", "vor [Te", ") und", "example.com/a", "example.com/b", "example.com/c", "Wort", "example.com/d", markdown])("is one for %j", (text) => {
+        expect(within(...at(text))).toBe(true);
+    });
+
+    it.each(["vor ", " und", "kein", "[kein]", "[!NOTE]"])("is none for %j", (text) => {
+        expect(within(...at(text))).toBe(false);
+    });
+
+    it("is none where the link only begins or ends beside it", () => {
+        const [from, to] = at("[Text](https://example.com/a)");
+        expect(within(from - 2, from)).toBe(false);
+        expect(within(to, to + 2)).toBe(false);
+        expect(within(from - 2, from + 1)).toBe(true);
+        expect(within(to - 1, to + 2)).toBe(true);
     });
 });

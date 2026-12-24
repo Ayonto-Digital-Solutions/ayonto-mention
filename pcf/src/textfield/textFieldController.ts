@@ -54,7 +54,7 @@ import { plainTextHash } from "../domain/plainTextHash";
 import { normalizeDataverseId } from "../domain/recordContext";
 import { CleanupSequence } from "../services/text/cleanup";
 import { LIMITS } from "../services/text/contract";
-import type { Reaction, ReactionM2, RequestKindM2, RereadRow } from "../services/text/contract";
+import type { FieldReaction, Reaction, RequestKind, RereadRow } from "../services/text/contract";
 import { sharedPageMemory } from "../services/text/pageMemory";
 import type { PageMemory, PageOffCause } from "../services/text/pageMemory";
 import {
@@ -202,7 +202,7 @@ interface SaveToFollow {
 }
 
 /** How a request is sent: by the controller, or for a field that was left. */
-type Send = (kind: RequestKindM2, columns: TextRow) => Promise<RequestOutcome>;
+type Send = (kind: RequestKind, columns: TextRow) => Promise<RequestOutcome>;
 
 /** Markdown that comes from the session, or that it goes on from: a version as it was read, or a draft that was sent. */
 interface Remembered {
@@ -479,7 +479,7 @@ function isOwedCommit(stored: StoredDraft | null): boolean {
  * left. It holds for that field alone: the page and the field that is shown
  * now find out for themselves.
  */
-function lockAfter(session: Session, kind: RequestKindM2, outcome: RequestOutcome, now: number): void {
+function lockAfter(session: Session, kind: RequestKind, outcome: RequestOutcome, now: number): void {
     const reaction = reactionTo(kind, outcome);
     switch (reaction) {
         case "pageOff":
@@ -2752,7 +2752,7 @@ export class TextFieldController {
     private async afterProblem(
         epoch: number,
         session: Session,
-        kind: RequestKindM2,
+        kind: RequestKind,
         outcome: RequestOutcome,
         attempt: Attempt,
         draft: DraftFacts
@@ -2783,7 +2783,7 @@ export class TextFieldController {
      * it can be done at once, and answers with it. Sending again and reading
      * again are the caller's.
      */
-    private react(session: Session, kind: RequestKindM2, outcome: RequestOutcome): ReactionM2 | null {
+    private react(session: Session, kind: RequestKind, outcome: RequestOutcome): Reaction | null {
         const reaction = reactionTo(kind, outcome);
         const code = outcome.kind === "rejected" ? outcome.code : null;
         switch (reaction) {
@@ -2848,7 +2848,7 @@ export class TextFieldController {
     private async reread(
         epoch: number,
         session: Session,
-        kind: RequestKindM2,
+        kind: RequestKind,
         first: RequestOutcome,
         attempt: Attempt,
         draft: DraftFacts
@@ -2956,7 +2956,7 @@ export class TextFieldController {
         row: RereadRow,
         reading: FieldReading,
         first: {
-            readonly kind: RequestKindM2;
+            readonly kind: RequestKind;
             readonly firstCode: string | null;
             readonly unanswered: boolean;
             readonly attempt: Attempt;
@@ -3331,7 +3331,7 @@ export class TextFieldController {
         }
     }
 
-    private showNotStored(session: Session, reaction: Reaction | null, code: string | null): void {
+    private showNotStored(session: Session, reaction: FieldReaction | null, code: string | null): void {
         const hint = this.notStoredHint(session, reaction, code);
         if (hint !== null) {
             this.publish({ hints: this.withHint(hint) });
@@ -3345,7 +3345,7 @@ export class TextFieldController {
      * held back until their first change. Where no draft goes out until the
      * form is loaded again, that is what it says, whatever fails after it.
      */
-    private notStoredHint(session: Session, reaction: Reaction | null, code: string | null): NotStoredHint | null {
+    private notStoredHint(session: Session, reaction: FieldReaction | null, code: string | null): NotStoredHint | null {
         const hint: NotStoredHint = session.draftsOff ?? { kind: "notStored", reaction, code };
         if (session.touched) {
             return hint;
@@ -3522,7 +3522,7 @@ export class TextFieldController {
     }
 
     /** Sends a request, unless nothing is sent for this page or this field any more. */
-    private async request(session: Session, kind: RequestKindM2, columns: TextRow): Promise<RequestOutcome> {
+    private async request(session: Session, kind: RequestKind, columns: TextRow): Promise<RequestOutcome> {
         if (this.disposed || this.page.off !== null || session.fieldOff) {
             return NOT_SENT;
         }

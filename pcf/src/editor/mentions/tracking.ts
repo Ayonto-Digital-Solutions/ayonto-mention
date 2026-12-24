@@ -13,8 +13,8 @@
 import { invertedEffects } from "@codemirror/commands";
 import { Annotation, StateEffect, StateField } from "@codemirror/state";
 import type { EditorState, Extension, Transaction } from "@codemirror/state";
-import { Decoration, EditorView } from "@codemirror/view";
-import type { DecorationSet, ViewUpdate } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
+import type { ViewUpdate } from "@codemirror/view";
 
 import { isSameDirectory, knownWith, peopleIn, readMentions } from "../../domain/mentionDirectory";
 import type { MentionDirectory, MentionPerson, MentionPlace } from "../../domain/mentionTypes";
@@ -41,7 +41,6 @@ export interface Mentions {
     readonly spans: readonly MentionSpan[];
     /** Everyone who stands in the text now. */
     readonly directory: MentionDirectory;
-    readonly decorations: DecorationSet;
     /** The directory the setup gave when it was last asked. */
     readonly told: MentionDirectory;
 }
@@ -60,8 +59,6 @@ export function pickOf(
     const { known, told } = state.field(mentions);
     return { effect: setKnown.of({ known: knownWith(known, person), told }), annotation: picked.of(person) };
 }
-
-const MENTION = Decoration.mark({ class: "cm-ay-mention" });
 
 /**
  * Where a place of the plain text stands in the document. Null when the
@@ -95,7 +92,6 @@ function mentionsOf(state: EditorState, known: MentionDirectory, told: MentionDi
         known,
         spans,
         directory: peopleIn(places),
-        decorations: Decoration.set(spans.map((span) => MENTION.range(span.from, span.to))),
         told,
     };
 }
@@ -139,7 +135,6 @@ export const mentions = StateField.define<Mentions>({
         }
         return mentionsOf(transaction.state, known, told);
     },
-    provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
 });
 
 /** Has the history take along who is known. */
@@ -166,5 +161,5 @@ function report(update: ViewUpdate): void {
     }
 }
 
-/** Knows who is mentioned, shows it, and tells about it. */
+/** Knows who is mentioned, and tells about it. */
 export const tracking: Extension = [mentions, undoing, EditorView.updateListener.of(report)];

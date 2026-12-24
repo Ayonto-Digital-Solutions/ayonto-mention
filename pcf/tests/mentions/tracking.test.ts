@@ -54,11 +54,44 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         ]);
     });
 
-    it.each(["(", "[", "{", "\t", "\n"])("keeps a mention behind %j", (before) => {
-        const field = new Field("Hallo @Dana", { formatting, people: [personOf(DANA)] });
-        field.caret(6);
-        field.type(before);
-        expect(field.names).toEqual(["Dana"]);
+    describe.each([
+        ["at the start of the text", ""],
+        ["behind a word and a space", "Hallo "],
+    ])("a mention %s", (_where, text) => {
+        it.each(["(", "[", "{", ">", " ", "\t", "\n"])("stays one when %j is typed in front of it", (before) => {
+            const field = new Field(`${text}@Dana`, { formatting, people: [personOf(DANA)] });
+            field.caret(text.length);
+            field.type(before);
+            expect(field.names).toEqual(["Dana"]);
+            expect(field.changes).toEqual([]);
+        });
+
+        it.each(["x", "email", "."])("is none any more when %j is typed in front of it, and is one again without that", (before) => {
+            const field = new Field(`${text}@Dana`, { formatting, people: [personOf(DANA)] });
+            field.caret(text.length);
+            field.type(before);
+            expect(field.doc).toBe(`${text}${before}@Dana`);
+            expect(field.shown).toEqual([]);
+            expect(field.changes).toEqual([{ directory: [], picked: null }]);
+
+            for (let left = before.length; left > 0; left--) {
+                press(field.view, "Backspace");
+            }
+            expect(field.shown).toEqual(["@Dana"]);
+            expect(field.changes.at(-1)).toEqual({ directory: [personOf(DANA)], picked: null });
+        });
+    });
+
+    it("keeps somebody who stands there twice as long as one of the two is left, and tells nobody of the other", () => {
+        const field = new Field("@Dana und @Dana", { formatting, people: [personOf(DANA)] });
+        press(field.view, "Backspace");
+        expect(field.shown).toEqual(["@Dana"]);
+        expect(field.changes).toEqual([]);
+
+        field.caretBehind("@Dana");
+        press(field.view, "Backspace");
+        expect(field.shown).toEqual([]);
+        expect(field.changes).toEqual([{ directory: [], picked: null }]);
     });
 
     it("loses a mention whose space in front is deleted, and has it back with the next", () => {

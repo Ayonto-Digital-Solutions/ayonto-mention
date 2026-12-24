@@ -4,7 +4,7 @@ import type { Theme } from "@fluentui/react-components";
 import { IInputs, IOutputs } from "./generated/ManifestTypes";
 import { ConnectedField } from "../src/components/ConnectedField";
 import { clampFieldRows } from "../src/domain/fieldRows";
-import type { MentionSetup, MentionStrings } from "../src/domain/mentionTypes";
+import type { MentionPerson, MentionSetup, MentionStrings } from "../src/domain/mentionTypes";
 import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
 import type { MentionRecordContext } from "../src/domain/recordContext";
@@ -138,6 +138,12 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private target: FieldTarget | null = null;
     private readOnly = false;
     private masked = false;
+    /**
+     * What the last `updateView` was given. Kept to ask the host about the
+     * connection, and to have it open a person, at the moment it matters, which
+     * is not when the field is drawn.
+     */
+    private lastContext: ComponentFramework.Context<IInputs>;
     /** Finds out when the form was saved. */
     private saves: SaveWatch;
     /** True while the connection holds the field of a record that has no id yet. */
@@ -421,6 +427,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * @returns The root React element for the control.
      */
     public updateView(context: ComponentFramework.Context<IInputs>): React.ReactElement {
+        this.lastContext = context;
         const field = context.parameters.field;
         const host = field.raw ?? "";
 
@@ -553,23 +560,48 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private getMentions(context: ComponentFramework.Context<IInputs>): MentionSetup | null {
         if (this.mentions === undefined) {
             // Not every host has every part of the context.
-            const { webAPI }: Partial<ComponentFramework.Context<IInputs>> = context;
+            const { webAPI, navigation }: Partial<ComponentFramework.Context<IInputs>> = context;
             const { retrieveMultipleRecords }: Partial<ComponentFramework.WebApi> = webAPI ?? {};
             this.mentions =
                 webAPI === undefined || typeof retrieveMultipleRecords !== "function"
                     ? null
                     : {
                           directory: () => this.connection.directory,
-                          enabled: () => this.connection.canMention,
+                          // Made once, asked every time: the connection comes and goes while the form is open.
+                          enabled: () => this.connection.canMention && !this.isOffline(this.lastContext),
                           search: new DataverseUserSearchService(webAPI),
                           maxPeople: LIMITS.directoryMaxEntries,
                           strings: this.mentionStrings(context),
+                          open:
+                              typeof (navigation as Partial<ComponentFramework.Navigation> | undefined)?.openForm === "function"
+                                  ? (person) => {
+                                        void this.openPerson(person);
+                                    }
+                                  : null,
                           onChange: (change) => {
                               this.connection.mentioned(change);
                           },
                       };
         }
         return this.mentions;
+    }
+
+    /**
+     * Opens the record of a person, through the framework's own navigation. A
+     * failure is consumed: it can carry the address of the environment, the text
+     * is as readable as before, and whoever reads it could do nothing about it.
+     */
+    private async openPerson({ userId }: MentionPerson): Promise<void> {
+        const entityId = normalizeDataverseId(userId);
+        // The id was read from a table. Only one that can be a record goes into a navigation.
+        if (!isDataverseId(entityId)) {
+            return;
+        }
+        try {
+            await this.lastContext.navigation.openForm({ entityName: "systemuser", entityId });
+        } catch {
+            // Said above.
+        }
     }
 
     /** The localized strings for the picker of people. */
@@ -586,6 +618,8 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                     count === 1 ? text("Editor_SuggestionCountOne") : text("Editor_SuggestionCount"),
                     formatting.formatInteger(count),
                 ),
+            openPerson: (name) => interpolate(text("Editor_OpenPerson"), name),
+            openPersonHint: (name) => interpolate(text("Editor_OpenPersonHint"), name),
             refusals: {
                 "same-name": text("Editor_MentionSameName"),
                 "too-long": text("Editor_MentionTooLong"),

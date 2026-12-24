@@ -1,5 +1,5 @@
-import { LIMITS, SENT_REQUEST_KINDS_M2 } from "../../src/services/text/contract";
-import type { RequestKindM2 } from "../../src/services/text/contract";
+import { LIMITS, SENT_REQUEST_KINDS } from "../../src/services/text/contract";
+import type { RequestKind } from "../../src/services/text/contract";
 import type { FakeAnswer } from "../../src/services/text/fake/fakeTextWebApi";
 import { isPutOff, reactionTo, reactionToCode, reactionToFailure } from "../../src/services/text/reactions";
 import { contractM2 as contract, doneAnswer } from "./support/contractFiles";
@@ -59,7 +59,7 @@ function detailOf(code: string | null) {
 }
 
 /** An answer the plug-in gives when a request of the kind was done. */
-function doneFor(kind: RequestKindM2): FakeAnswer {
+function doneFor(kind: RequestKind): FakeAnswer {
     return doneAnswer(kind, (result) => kind !== "settings.read" || result.enabled === true);
 }
 
@@ -67,7 +67,7 @@ function createsOf(on: Bench, kind: string, mark: number) {
     return on.api.calls.slice(mark).filter((call) => call.call === "createRecord" && call.kind === kind);
 }
 
-const kinds: readonly RequestKindM2[] = SENT_REQUEST_KINDS_M2;
+const kinds: readonly RequestKind[] = SENT_REQUEST_KINDS;
 
 describe("the codes the tests stand on", () => {
     it("are what they are taken for", () => {
@@ -239,7 +239,7 @@ describe("the request kinds that answer some classes differently", () => {
 
                 expect({ name, codes: codes.length > 0 }).toEqual({ name, codes: true });
                 for (const code of codes) {
-                    expect({ code, reaction: reactionToCode(kind as RequestKindM2, code) }).toEqual({ code, reaction });
+                    expect({ code, reaction: reactionToCode(kind as RequestKind, code) }).toEqual({ code, reaction });
                 }
             }
         }
@@ -249,7 +249,7 @@ describe("the request kinds that answer some classes differently", () => {
         for (const row of reactions.overrides) {
             for (const entry of reactions.classes.filter((candidate) => !row.classes.includes(candidate.name))) {
                 for (const code of entry.codes) {
-                    expect({ kind: row.request, code, reaction: reactionToCode(row.request as RequestKindM2, code) }).toEqual({
+                    expect({ kind: row.request, code, reaction: reactionToCode(row.request as RequestKind, code) }).toEqual({
                         kind: row.request,
                         code,
                         reaction: entry.name,

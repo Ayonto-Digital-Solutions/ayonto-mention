@@ -41,6 +41,8 @@ export const STRINGS: MentionStrings = {
     searchFailed: "Suche fehlgeschlagen",
     moreMatches: "Es gibt weitere Treffer",
     peopleFound: (count) => `${count.toString()} gefunden`,
+    openPerson: (name) => `${name} öffnen`,
+    openPersonHint: (name) => `Strg+Klick öffnet ${name}`,
     refusals: {
         "same-name": "Name schon vergeben",
         "too-long": "Kein Platz mehr",
@@ -103,6 +105,8 @@ export interface FieldOptions extends Omit<SetupOverrides, "content" | "formatti
 export class Field {
     public readonly search = new ManualSearch();
     public readonly changes: MentionChange[] = [];
+    /** Whoever was opened, in order. */
+    public readonly opened: MentionPerson[] = [];
     public readonly view: EditorView;
     /** How many of the questions asked were answered, for a test that keeps count. */
     public answered = 0;
@@ -122,6 +126,9 @@ export class Field {
             search: this.search,
             maxPeople: 100,
             strings: STRINGS,
+            open: (person) => {
+                this.opened.push(person);
+            },
             onChange: (change) => {
                 this.changes.push(change);
             },

@@ -47,6 +47,7 @@ beforeEach(() => {
                 search,
                 maxPeople: 100,
                 strings: STRINGS,
+                open: null,
                 onChange: (change) => {
                     changes.push(change);
                 },

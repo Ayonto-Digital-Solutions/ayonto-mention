@@ -1,10 +1,9 @@
 /**
  * Environment shims for jsdom.
  *
- * jsdom implements no ResizeObserver, while several Fluent UI v9 components —
- * MessageBar among them — construct one on mount. Real browsers, which is where
- * a PCF control actually runs, provide it. This fills the gap so those
- * components can be rendered in tests at all.
+ * jsdom implements no ResizeObserver. Real browsers, which is where a PCF
+ * control actually runs, provide it, and CodeMirror makes one for every editor
+ * where there is one. This fills the gap so that the tests go the same way.
  *
  * It is a polyfill for a missing platform API, not a stand-in for any of this
  * repository's own code, and it is only installed when the environment has none.

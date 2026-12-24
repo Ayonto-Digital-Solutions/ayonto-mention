@@ -2,6 +2,7 @@ import { act } from "react-dom/test-utils";
 import { redo, undo } from "@codemirror/commands";
 
 import { FieldConnection } from "../MentionControl/fieldConnection";
+import type { MentionSetup } from "../src/domain/mentionTypes";
 import { readMarkdown } from "../src/domain/plainText";
 import { ANSWER_LIMIT, LOOKUP_DELAY } from "../src/editor/mentions/lookup";
 import * as pickerModule from "../src/editor/mentions/mentionPicker";
@@ -11,6 +12,7 @@ import type { TextWebApi } from "../src/services/text/webApi";
 import {
     Form,
     RECORD_A,
+    RECORD_B,
     blurEditor,
     begin,
     caret,
@@ -90,6 +92,27 @@ function directories(): unknown[] {
     return stage.on.api.sent("draft.save").map((row) => (JSON.parse(String(row[COLUMN.data])) as { directory: unknown }).directory);
 }
 
+/** The first name that is shown as a mention. */
+function nameOnPage(): HTMLElement {
+    const name = stage.container.querySelector<HTMLElement>(".cm-ay-mention");
+    if (name === null) {
+        throw new Error("nobody is mentioned on the page");
+    }
+    return name;
+}
+
+function clickOn(element: Element, modifiers: MouseEventInit = {}): void {
+    act(() => {
+        element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...modifiers }));
+    });
+}
+
+/** What the control hands to its picker for opening somebody, once it has made one. */
+function pickerSetup(): () => MentionSetup["open"] {
+    const made = jest.spyOn(pickerModule, "mentionPicker");
+    return () => made.mock.calls[0]?.[0].open ?? null;
+}
+
 afterEach(() => {
     expectRowsToFollowContract(stage.on.api);
     expect(stage.touched).toEqual([]);
@@ -143,6 +166,30 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
 
         expect(control.getOutputs().field).toBe(`${STORED_TEXT} @${KIM.name} `);
         expect(document.activeElement).toBe(editor().contentDOM);
+    });
+
+    it("tells the host and the table nothing for a list that opens and closes again", async () => {
+        setUp(formatting);
+        const control = await start(FORM);
+        await focusEditor();
+        caret();
+        write(" @Da");
+        await pass(LOOKUP_DELAY - 1);
+        expect(offered()).toEqual([]);
+        const told = stage.notified;
+        const text = control.getOutputs().field;
+
+        await pass(1);
+        expect(offered()).toEqual([DANA.name]);
+        key("Escape");
+        expect(offered()).toEqual([]);
+
+        expect(stage.notified).toBe(told);
+        expect(control.getOutputs().field).toBe(text);
+        await pass(LONG);
+        expect(stage.notified).toBe(told);
+        expect(directories().flat()).toEqual([]);
+        expect(registeredBy(stage.on)).toEqual([]);
     });
 
     it("shows who the version names, and registers nobody for being read, shown, locked or saved", async () => {
@@ -234,6 +281,200 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         expect(plainTextOf(formatting)).toBe(NAMED);
         expect(offered()).toEqual([]);
         expect(stage.users.lookups).toEqual([]);
+    });
+
+    it.each([
+        ["the client is offline", { offline: true }, { offline: false }],
+        ["there is no network", { networkAvailable: false }, { networkAvailable: true }],
+    ])("asks nobody while %s, and offers people again after that", async (_why, without, again) => {
+        setUp(formatting);
+        const control = await start({ ...FORM, ...without });
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("da");
+        expect(offered()).toEqual([]);
+        expect(stage.users.lookups).toEqual([]);
+        expect(control.getOutputs().field).toBe(`${STORED_TEXT} @da`);
+        expect(stage.container.textContent).toContain(resourceValue("Editor_OfflineNotice"));
+
+        await host(control, { ...FORM, value: `${STORED_TEXT} @da`, ...again });
+        write("n");
+        await pass(LOOKUP_DELAY);
+        expect(offered()).toEqual([DANA.name]);
+    });
+
+    it("takes a host that has no answer about the connection for one that is connected", async () => {
+        setUp(formatting);
+        await start({ ...FORM, withoutConnectionAnswers: true });
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("da");
+        expect(offered()).toEqual([DANA.name]);
+    });
+
+    it("asks the host about the connection anew, and not only when the field is drawn", async () => {
+        setUp(formatting);
+        const form = { ...FORM, offline: false };
+        await start(form);
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("d");
+        expect(offered()).toEqual([DANA.name]);
+        expect(stage.users.lookups).toHaveLength(1);
+
+        // From here on the form does not draw the field again.
+        form.offline = true;
+        write("a");
+        await pass(LOOKUP_DELAY);
+        expect(offered()).toEqual([]);
+        expect(stage.users.lookups).toHaveLength(1);
+
+        form.offline = false;
+        write("n");
+        await pass(LOOKUP_DELAY);
+        expect(offered()).toEqual([DANA.name]);
+        expect(stage.users.lookups).toHaveLength(2);
+    });
+
+    it("closes a list that was there when the connection went, and writes nobody from it", async () => {
+        setUp(formatting);
+        const form = { ...FORM, offline: false };
+        const control = await start(form);
+        await focusEditor();
+        caret();
+        write(" ");
+        await lookUp("da");
+        expect(offered()).toEqual([DANA.name]);
+
+        form.offline = true;
+        act(() => {
+            stage.container
+                .querySelector('[role="option"]')
+                ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+        });
+        expect(offered()).toEqual([]);
+        expect(mentioned()).toEqual([]);
+        expect(control.getOutputs().field).toBe(`${STORED_TEXT} @da`);
+    });
+
+    it("does not take whoever is known in one record for known in the next", async () => {
+        setUp(formatting, NAMED);
+        // The other record says the same, and nobody was mentioned there: the name was typed.
+        const other: FakeField = { ...FIELD, recordId: RECORD_B };
+        stage.fields.save(RECORD_B, NAMED).putVersion(other, formatting ? NAMED : "", NAMED, undefined, []);
+        stage.hostTable.save(RECORD_B, { description: NAMED });
+        const control = await start({ ...FORM, value: NAMED });
+        expect(mentioned()).toEqual([`@${DANA.name}`]);
+
+        await host(control, { recordId: RECORD_B, value: NAMED });
+        await pass(LONG);
+        expect(mentioned()).toEqual([]);
+
+        await focusEditor();
+        caret();
+        write(" weiter");
+        expect(mentioned()).toEqual([]);
+        await pass(LONG);
+        // Without formatting there is no draft to send for a text that names nobody.
+        expect(directories()).toEqual(formatting ? [[]] : []);
+        expect(registeredBy(stage.on)).toEqual([]);
+
+        await host(control, { ...FORM, value: NAMED });
+        await pass(LONG);
+        expect(mentioned()).toEqual([`@${DANA.name}`]);
+    });
+
+    it("opens the record of whoever is mentioned, and says so in the language of the user", async () => {
+        setUp(formatting, NAMED);
+        const control = await start({ ...FORM, value: NAMED });
+        const wanted = { entityName: "systemuser", entityId: DANA.userId };
+        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPersonHint").replace("{0}", DANA.name));
+
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([]);
+        clickOn(nameOnPage(), { ctrlKey: true });
+        expect(stage.openedForms).toEqual([wanted]);
+
+        await host(control, { ...FORM, value: NAMED, disabled: true });
+        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPerson").replace("{0}", DANA.name));
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([wanted, wanted]);
+
+        // Nobody is told of it, and nothing is written.
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([]);
+        expect(directories()).toEqual([]);
+        expect(control.getOutputs().field).toBe(NAMED);
+    });
+
+    it.each(["with an error", "with an exception"] as const)("keeps to itself what went wrong when the record opens %s", async (answer) => {
+        const said = [jest.spyOn(console, "error"), jest.spyOn(console, "warn"), jest.spyOn(console, "log")];
+        const lost = jest.fn();
+        process.on("unhandledRejection", lost);
+        try {
+            setUp(formatting, NAMED);
+            const control = await start({ ...FORM, value: NAMED, disabled: true });
+            stage.openForm = answer;
+            const before = stage.container.textContent;
+
+            clickOn(nameOnPage());
+            await settle();
+            await new Promise((resolve) => {
+                setTimeout(resolve, 0);
+            });
+
+            expect(stage.openedForms).toHaveLength(1);
+            expect(stage.container.textContent).toBe(before);
+            expect(control.getOutputs().field).toBe(NAMED);
+            expect(lost).not.toHaveBeenCalled();
+            expect(said.flatMap((spy) => spy.mock.calls)).toEqual([]);
+        } finally {
+            process.off("unhandledRejection", lost);
+        }
+    });
+
+    it("opens nothing for an id that is none, and one that is by its usual form", async () => {
+        const open = pickerSetup();
+        setUp(formatting, NAMED);
+        await start({ ...FORM, value: NAMED });
+        for (const userId of ["", "dana", "00000000-0000-4000-8000-00000000000", `${DANA.userId}/x`, "../systemusers"]) {
+            open()?.({ ...DANA, userId });
+        }
+        await settle();
+        expect(stage.openedForms).toEqual([]);
+
+        // One that is, however it is written, goes out the way every id does.
+        open()?.({ ...DANA, userId: " {ABCDEF01-0000-4000-8000-00000000000A} " });
+        await settle();
+        expect(stage.openedForms).toEqual([{ entityName: "systemuser", entityId: "abcdef01-0000-4000-8000-00000000000a" }]);
+    });
+
+    it.each([
+        ["has no navigation", undefined],
+        ["cannot open a form", {}],
+    ])("does not offer to open anybody where the host %s", async (_why, navigation) => {
+        setUp(formatting, NAMED);
+        await start({ ...FORM, value: NAMED, disabled: true, navigation });
+        expect(mentioned()).toEqual([`@${DANA.name}`]);
+        expect(nameOnPage().getAttribute("title")).toBeNull();
+
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([]);
+    });
+
+    it("opens a record by the navigation the host handed over last", async () => {
+        setUp(formatting, NAMED);
+        const form = { ...FORM, value: NAMED, disabled: true };
+        const control = await start(form);
+        const openForm = jest.fn().mockResolvedValue({ savedEntityReference: [] });
+        await host(control, { ...form, navigation: { openForm } });
+
+        clickOn(nameOnPage());
+        expect(openForm).toHaveBeenCalledTimes(1);
+        expect(stage.openedForms).toEqual([]);
     });
 
     it("has nothing of the people on the page where the value may not be read, and asks for nobody", async () => {

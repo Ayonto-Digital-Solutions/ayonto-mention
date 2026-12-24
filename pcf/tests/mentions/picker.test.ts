@@ -287,6 +287,34 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.box).toBeNull();
     });
 
+    it("stays as it is while the caret stays where it is", async () => {
+        const field = new Field("Hallo ", { formatting });
+        await field.ask("@Da", [DANA, DANA_WINTER]);
+        press(field.view, "ArrowDown");
+        field.caret(field.head);
+        await field.pause();
+        expect(field.offered).toEqual(["Dana", "Dana Winter"]);
+        expect(field.active).toBe("Dana Winter");
+        expect(field.search.asked).toEqual(["Da"]);
+    });
+
+    it("asks for what is in front of the caret when that moves within the name", async () => {
+        const field = new Field("Hallo ", { formatting });
+        await field.ask("@Da", [DANA]);
+        field.caret(field.head - 1);
+        await field.pause();
+        expect(field.search.asked).toEqual(["Da", "D"]);
+    });
+
+    it("closes when the caret goes to another @, and does not ask for what stands there", async () => {
+        const field = new Field("Hallo @Er und ", { formatting });
+        await field.ask("@Da", [DANA]);
+        field.caretBehind("@Er");
+        await field.pause();
+        expect(field.box).toBeNull();
+        expect(field.search.asked).toEqual(["Da"]);
+    });
+
     it("closes when something is selected", async () => {
         const field = new Field("Hallo ", { formatting });
         await field.ask("@Da", [DANA]);
@@ -320,6 +348,45 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         await field.pause();
         expect(field.search.asked).toEqual(["DanaX"]);
         expect(field.changes).toEqual([{ directory: [], picked: null }]);
+    });
+
+    it("starts at the top again with every new answer", async () => {
+        const field = new Field("", { formatting });
+        await field.ask("@Da", [DANA, DANA_WINTER]);
+        press(field.view, "ArrowDown");
+        expect(field.active).toBe("Dana Winter");
+
+        await field.ask("n", [DANA, DANA_WINTER]);
+        expect(field.offered).toEqual(["Dana", "Dana Winter"]);
+        expect(field.active).toBe("Dana");
+        press(field.view, "Enter");
+        expect(field.changes.map(({ picked }) => picked)).toEqual([personOf(DANA)]);
+    });
+
+    it("has no line for details nobody has, and nothing the tab key would stop at", async () => {
+        const field = new Field("", { formatting });
+        const { id, name } = ERIKA;
+        await field.ask("@a", [{ id, name }, { id: DANA.id, name: DANA.name, jobTitle: "", email: "" }, DANA_WINTER]);
+
+        expect(field.options.map((option) => option.querySelectorAll(".cm-ay-person-details").length)).toEqual([0, 0, 1]);
+        const inside = [field.box, ...(field.box?.querySelectorAll("*") ?? [])];
+        expect(inside.filter((element) => element?.hasAttribute("tabindex") === true || element?.matches("a, button, input") === true)).toEqual([]);
+    });
+
+    it("writes the one of two people of the same name who was chosen", async () => {
+        const field = new Field("", { formatting });
+        await field.ask("@Da", [DANA_WINTER, OTHER_DANA_WINTER]);
+        expect(field.offered).toEqual(["Dana Winter", "Dana Winter"]);
+        // Only what stands under the name tells them apart.
+        expect(field.options.map((option) => option.querySelector(".cm-ay-person-details")?.textContent)).toEqual([
+            "dana.winter@example.com",
+            "winter@example.com",
+        ]);
+        expect(field.options[0]?.id).not.toBe(field.options[1]?.id);
+
+        press(field.view, "ArrowDown");
+        press(field.view, "Enter");
+        expect(field.changes).toEqual([{ directory: [personOf(OTHER_DANA_WINTER)], picked: personOf(OTHER_DANA_WINTER) }]);
     });
 
     describe("a person who cannot be written", () => {
@@ -612,6 +679,55 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
             expect(moved.flatMap(({ removedNodes }) => [...removedNodes])).toEqual([]);
             expect([...(box?.children ?? [])]).toEqual([field.list, box?.querySelector(".cm-ay-people-status")]);
             observer.disconnect();
+        });
+
+        it("leaves the list alone for a key that means nothing to it", async () => {
+            const field = new Field("", { formatting });
+            await field.ask("@Da", [DANA, DANA_WINTER]);
+            press(field.view, "ArrowDown");
+            for (const key of ["Shift", "F2", "a"]) {
+                expect(press(field.view, key)).toBe(false);
+            }
+            expect(field.active).toBe("Dana Winter");
+            expect(field.doc).toBe("@Da");
+        });
+
+        it("scrolls the list to the active person, and nothing around it", async () => {
+            // jsdom lays nothing out: every person is 40 high, and the list shows two of them.
+            const height = (element: HTMLElement): number => (element.getAttribute("role") === "listbox" ? 80 : 40);
+            const layout = {
+                offsetTop: (element: HTMLElement) => 10 + 40 * Array.from(element.parentElement?.children ?? []).indexOf(element),
+                offsetHeight: height,
+                clientHeight: height,
+            };
+            const before = Object.keys(layout).map((name) => {
+                const owner = name === "clientHeight" ? Element.prototype : HTMLElement.prototype;
+                return [owner, name, Object.getOwnPropertyDescriptor(owner, name)] as const;
+            });
+            for (const [owner, name] of before) {
+                Object.defineProperty(owner, name, {
+                    configurable: true,
+                    get(this: HTMLElement) {
+                        return layout[name as keyof typeof layout](this);
+                    },
+                });
+            }
+            try {
+                const field = new Field("", { formatting });
+                await field.ask("@Da", [DANA, DANA_WINTER, ERIKA, ERIKA_LONG]);
+                const seen = [field.list?.scrollTop];
+                for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp"]) {
+                    press(field.view, key);
+                    seen.push(field.list?.scrollTop);
+                }
+                expect(seen).toEqual([0, 0, 40, 80, 80, 40, 0, 80]);
+                expect(field.box?.scrollTop).toBe(0);
+                expect(field.view.scrollDOM.scrollTop).toBe(0);
+            } finally {
+                for (const [owner, name, descriptor] of before) {
+                    Object.defineProperty(owner, name, descriptor ?? {});
+                }
+            }
         });
 
         it("goes round at both ends", async () => {

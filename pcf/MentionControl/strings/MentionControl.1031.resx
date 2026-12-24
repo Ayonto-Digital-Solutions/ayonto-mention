@@ -121,7 +121,7 @@
     <value>Ayonto Mention</value>
   </data>
   <data name="MentionControl_Desc_Key" xml:space="preserve">
-    <value>Texteditor mit Formatierung für eine Textspalte. In der Spalte steht der Text ohne Formatierung.</value>
+    <value>Texteditor für eine Textspalte, mit Formatierung und mit Erwähnungen von Personen über @. In der Spalte steht der Text ohne Formatierung.</value>
   </data>
   <data name="Field_Display_Key" xml:space="preserve">
     <value>Textspalte</value>
@@ -255,6 +255,12 @@
   <data name="Editor_MentionReadOtherwise" xml:space="preserve">
     <value>Mit dem Text daneben wäre jemand anderes gemeint.</value>
   </data>
+  <data name="Editor_OpenPerson" xml:space="preserve">
+    <value>{0} öffnen</value>
+  </data>
+  <data name="Editor_OpenPersonHint" xml:space="preserve">
+    <value>Strg+Klick (Mac: Cmd+Klick) öffnet {0}</value>
+  </data>
   <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
     <value>Erwähnungen sind gerade nicht verfügbar. Der Text wird normal gespeichert.</value>
   </data>
@@ -321,9 +327,6 @@
   <data name="Editor_NotStoredLockedNotice" xml:space="preserve">
     <value>Die Formatierung ist nicht gesichert. Der Text ist davon nicht betroffen.</value>
   </data>
-  <data name="Editor_OpenMentionedUser" xml:space="preserve">
-    <value>{0} öffnen</value>
-  </data>
   <data name="Editor_MaskedValue" xml:space="preserve">
     <value>* * * * *</value>
   </data>
@@ -373,7 +376,7 @@
     <value>Der kopierte Inhalt ließ sich nicht umwandeln. Eingefügt wurde nur sein reiner Text, soweit vorhanden.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
-    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link oder die erwähnte Person an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
   </data>
   <data name="Editor_Image" xml:space="preserve">
     <value>Bild: {0}</value>

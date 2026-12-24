@@ -20,6 +20,7 @@ export const mentionTheme = EditorView.theme({
         color: tokens.colorBrandForegroundLink,
         fontWeight: tokens.fontWeightSemibold,
     },
+    ".cm-ay-mention-opens": { cursor: "pointer" },
     ".cm-tooltip.cm-ay-people": {
         backgroundColor: tokens.colorNeutralBackground1,
         border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`,

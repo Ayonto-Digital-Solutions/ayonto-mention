@@ -10,7 +10,7 @@ import {
 import type { FakeDraft, FakeEpisode, FakeField, FakeVersion } from "../../src/services/text/fake/fakeTextFields";
 import { FakeTextWebApi } from "../../src/services/text/fake/fakeTextWebApi";
 import { requestRow } from "../../src/services/text/transport";
-import type { RequestKindM2 } from "../../src/services/text/contract";
+import type { RequestKind } from "../../src/services/text/contract";
 import { limit, requestColumns, scenarios, scenariosM2 } from "./support/contractFiles";
 import type { Scenario, ScenarioRow } from "./support/contractFiles";
 
@@ -204,7 +204,7 @@ describe("the fake with versions", () => {
         rows.forEach((row) => put(fields, row));
         const versionsBefore = fields.versionsOf(field);
 
-        await api.createRecord("ayonto_text", requestRow(scenario.request.kind as RequestKindM2, REQUEST_ID, columns));
+        await api.createRecord("ayonto_text", requestRow(scenario.request.kind as RequestKind, REQUEST_ID, columns));
         const answer = await api.retrieveRecord("ayonto_text", REQUEST_ID);
 
         const result = answer[COLUMN.result];

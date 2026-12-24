@@ -721,7 +721,7 @@ describe("a client with no connection", () => {
 });
 
 describe("what the control asks of the framework", () => {
-    it("is its parameters and the Web API: no navigation, no device, no companion column, with or without a connection", async () => {
+    it("is its parameters and the Web API: no navigation while nobody is opened, no device, no companion column, with or without a connection", async () => {
         for (const options of [{}, { offline: true }, { recordId: RECORD_A }, { readable: false }, { disabled: true }] as const) {
             const control = await start({ value: "Text mit [Link](https://example.com/)", ...options });
             await host(control, { value: "Anders", ...options });
@@ -735,6 +735,7 @@ describe("what the control asks of the framework", () => {
             control.destroy();
         }
 
+        expect(stage.openedForms).toEqual([]);
         expect(stage.touched).toEqual([]);
     });
 
@@ -835,6 +836,17 @@ describe("what the control hands to the field", () => {
         expect(fieldProps(control, { value: "Text", ...(minRows === undefined ? {} : { minRows }) }).minRows).toBe(rows);
     });
 
+    it("is another height as soon as the form has another, and no edit", async () => {
+        const height = (): string => stage.container.querySelector<HTMLElement>("[data-ayonto-editor]")?.style.minHeight ?? "";
+        const control = await start({ value: "Text", minRows: 4 });
+        expect(height()).toContain("calc(4 *");
+
+        await host(control, { value: "Text", minRows: 9 });
+        expect(height()).toContain("calc(9 *");
+        expect(stage.notified).toBe(0);
+        expect(control.getOutputs().field).toBe("Text");
+    });
+
     it("is every word the field shows, from the resources", async () => {
         await start({ value: "Text" });
 
@@ -883,6 +895,7 @@ describe("the strings the editor ships", () => {
         "Editor_People", "Editor_Searching", "Editor_NoResults", "Editor_LookupFailed", "Editor_MoreResults", "Editor_SuggestionCount", "Editor_SuggestionCountOne",
         "Editor_MentionsUnavailableNotice", "Editor_NotToldAccount", "Editor_NotToldRecently", "Editor_NotToldFieldFull", "Editor_NotToldHourFull",
         "Editor_NotToldNotAvailable", "Editor_NotToldTurnedOff", "Editor_NotToldOther",
+        "Editor_OpenPerson", "Editor_OpenPersonHint",
         "Editor_MentionSameName", "Editor_MentionTooLong", "Editor_MentionTooMany", "Editor_MentionUnusableName", "Editor_MentionReadOtherwise",
     ];
 
@@ -896,8 +909,21 @@ describe("the strings the editor ships", () => {
         }
     });
 
+    it("are, with the texts the manifest names, all there are, in both languages alike", () => {
+        const manifest = fs.readFileSync(path.join(__dirname, "..", "MentionControl", "ControlManifest.Input.xml"), "utf8");
+        const named = [...manifest.matchAll(/(?:display-name|description)-key="([^"]+)"/g)].map((match) => match[1] ?? "");
+
+        // The control and each of its properties: a name and a description.
+        expect(named.length).toBeGreaterThan(10);
+        expect(named.filter((key) => key.endsWith("_Display_Key"))).toHaveLength(named.length / 2);
+        for (const strings of [english, german]) {
+            expect([...strings.keys()].sort()).toEqual([...new Set([...named, ...editorKeys])].sort());
+            expect(named.filter((key) => (strings.get(key) ?? "").trim() === "")).toEqual([]);
+        }
+    });
+
     it("keep the placeholder in the strings that take a value", () => {
-        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne"]) {
+        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne", "Editor_OpenPerson", "Editor_OpenPersonHint"]) {
             expect(english.get(key)).toContain("{0}");
             expect(german.get(key)).toContain("{0}");
         }
@@ -924,10 +950,11 @@ describe("the strings the editor ships", () => {
         expect(german.get("MentionMetadata_Desc_Key")).toMatch(/^Nicht mehr verwendet, leer lassen\./);
     });
 
-    it("promise a maker nothing this version does not do", () => {
+    it("tell a maker of formatting and mentions, and promise nothing about Teams", () => {
         for (const strings of [english, german]) {
             expect(strings.get("MentionControl_Desc_Key")).toMatch(/format/i);
-            expect(strings.get("MentionControl_Desc_Key")).not.toMatch(/@|mention|erwähn/i);
+            expect(strings.get("MentionControl_Desc_Key")).toMatch(/(?:mention|erwähn).*@/i);
+            expect(strings.get("MentionControl_Desc_Key")).not.toMatch(/teams/i);
         }
     });
 });
@@ -986,8 +1013,8 @@ describe("what the control loads", () => {
         expect(reached().filter((file) => file.split(path.sep).includes("fake"))).toEqual([]);
     });
 
-    it("is what mentions are made of now, and nothing of the mentions of 1.x, which stay in the repository", () => {
-        const mention = /mention(?!Control)|userSearch|SuggestionList|eventId/i;
+    it("is what mentions are made of now, and not the payload of 1.x, which only the server reads", () => {
+        const mention = /mention(?!Control)|userSearch/i;
         const picker = `src${path.sep}editor${path.sep}mentions${path.sep}`;
         const found = reached().filter((file) => mention.test(file));
 
@@ -999,16 +1026,7 @@ describe("what the control loads", () => {
             "src/services/dataverseUserSearchService.ts",
         ]);
         expect(found.filter((file) => file.startsWith(picker)).length).toBeGreaterThan(5);
-        // What is not loaded is still there.
-        for (const kept of [
-            "src/domain/mentionEpisodes.ts",
-            "src/domain/mentionMetadata.ts",
-            "src/components/MentionEditor.tsx",
-            "src/components/SuggestionList.tsx",
-            "src/hooks/useMentionSearch.ts",
-        ]) {
-            expect({ kept, there: fs.existsSync(path.join(root, kept)) }).toEqual({ kept, there: true });
-            expect(reached()).not.toContain(kept.split("/").join(path.sep));
-        }
+        // The server names this one as the format it reads, so it is still there.
+        expect(fs.existsSync(path.join(root, "src", "domain", "mentionMetadata.ts"))).toBe(true);
     });
 });

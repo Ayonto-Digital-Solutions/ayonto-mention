@@ -5,11 +5,10 @@ import {
     NEVER_RETRIED,
     RETRY_CODES,
     SENT_REQUEST_KINDS,
-    SENT_REQUEST_KINDS_M2,
     TEXT_SCHEMA_VERSION,
     TEXT_TABLE,
 } from "../../src/services/text/contract";
-import type { RequestKindM2, RereadKind, RereadRow } from "../../src/services/text/contract";
+import type { RequestKind, RereadKind, RereadRow } from "../../src/services/text/contract";
 import { reactionAfterReread, reactionTo, reactionToCode, rereadRowFor } from "../../src/services/text/reactions";
 import { readField, readOutcome } from "../../src/services/text/requests";
 import { RequestTransport } from "../../src/services/text/transport";
@@ -59,8 +58,8 @@ import type { Staged } from "./support/stage";
  * and the control has to get along with that one too.
  */
 
-function isSent(kind: string): kind is RequestKindM2 {
-    return (SENT_REQUEST_KINDS_M2 as readonly string[]).includes(kind);
+function isSent(kind: string): kind is RequestKind {
+    return (SENT_REQUEST_KINDS as readonly string[]).includes(kind);
 }
 
 const both = [...webApiScenarios, ...webApiScenariosM2];
@@ -209,10 +208,10 @@ describe("the file of the shared scenarios", () => {
     it("has a scenario for every request kind the control sends", () => {
         const kinds = new Set(mine.map((scenario) => scenario.request.kind));
 
-        expect([...kinds].sort()).toEqual([...SENT_REQUEST_KINDS_M2].sort());
+        expect([...kinds].sort()).toEqual([...SENT_REQUEST_KINDS].sort());
         // Those of the first milestone have theirs in its own file.
         expect([...new Set(webApiScenarios.map((scenario) => scenario.request.kind))].sort()).toEqual(
-            [...SENT_REQUEST_KINDS].sort()
+            [...contract.client.reactions.kinds].sort()
         );
     });
 
@@ -283,7 +282,7 @@ describe("every shared scenario that is one request, through the transport", () 
     const ran = new Set<string>();
 
     it.each(tableOf(alone))("%s ends as the file says, and the reaction is the one it names", async (_id, scenario) => {
-        const kind = scenario.request.kind as RequestKindM2;
+        const kind = scenario.request.kind as RequestKind;
         const on = bench(scenario.now);
         const transport = new RequestTransport({ api: on.api, scheduler: on.clock, newId: on.newId });
         if (isRetried(scenario)) {
@@ -346,12 +345,12 @@ describe("every shared scenario that is one request, through the transport", () 
 
 /** A control that has just sent the one request of a scenario, on a page with a second field. */
 async function stageScenario(on: Bench, scenario: Scenario): Promise<Staged> {
-    return stage(on, scenario.request.kind as RequestKindM2, (page) => arrange(page, scenario), waitOf(scenario));
+    return stage(on, scenario.request.kind as RequestKind, (page) => arrange(page, scenario), waitOf(scenario));
 }
 
 /** What a scenario that stands alone says, by what the control shows and sends after its request. */
 async function expectOutcome(staged: Staged, scenario: Scenario): Promise<void> {
-    const kind = scenario.request.kind as RequestKindM2;
+    const kind = scenario.request.kind as RequestKind;
     const { code, result, reaction } = scenario.expect;
 
     if (isRetried(scenario)) {

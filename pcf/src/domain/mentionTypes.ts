@@ -119,6 +119,10 @@ export interface MentionStrings {
     readonly moreMatches: string;
     /** Read out when the list is there, with the number of people in it. */
     readonly peopleFound: (count: number) => string;
+    /** The title of a name while the field is read: a click opens the person. */
+    readonly openPerson: (name: string) => string;
+    /** The title of a name while the field is edited: which click opens the person. */
+    readonly openPersonHint: (name: string) => string;
     /** Shown instead of writing a person into the text, by reason. */
     readonly refusals: Readonly<Record<MentionRefusal, string>>;
 }
@@ -139,9 +143,10 @@ export interface MentionSetup {
     readonly directory: () => MentionDirectory;
     /**
      * Whether people can be mentioned at this moment. Delivered by the
-     * controller, false once a registration was answered with "mentions are
-     * off". Read by the picker before it opens; names that stand in the text
-     * stay what they are.
+     * control: false once a registration was answered with "mentions are off",
+     * and while there is no connection. Read by the picker before it opens,
+     * looks anybody up or writes somebody into the text; names that stand in
+     * the text stay what they are.
      */
     readonly enabled: () => boolean;
     /** Looks people up. Delivered by the control, from `services/`; read by the picker, never before a character follows the "@". */
@@ -150,6 +155,12 @@ export interface MentionSetup {
     readonly maxPeople: number;
     /** Delivered by the control; read by the picker. */
     readonly strings: MentionStrings;
+    /**
+     * Opens the record of somebody who is mentioned. Delivered by the control,
+     * null where the host has no way to; called by the picker on the act that
+     * opens a link. A name then says that it can be opened, and otherwise not.
+     */
+    readonly open: ((person: MentionPerson) => void) | null;
     /**
      * Told about a change of who is mentioned. Delivered by the control, which
      * passes it on to the controller; called by the picker. The editor reports
