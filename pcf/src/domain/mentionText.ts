@@ -88,8 +88,16 @@ export interface MentionTrigger {
  * would keep swallowing the rest of the sentence and every further keystroke
  * would trigger another lookup. The query also never crosses a line break and
  * never grows past MAX_QUERY_LENGTH.
+ *
+ * `opens` answers for the one "@" that is looked at. Left out, the text itself
+ * is asked. An editor whose text is Markdown asks the plain text instead: there
+ * the asterisks in front of a bold name are no character of the text.
  */
-export function findMentionTrigger(text: string, caret: number): MentionTrigger | null {
+export function findMentionTrigger(
+    text: string,
+    caret: number,
+    opens: (text: string, at: number) => boolean = opensMention
+): MentionTrigger | null {
     if (caret < 0 || caret > text.length) {
         return null;
     }
@@ -103,7 +111,7 @@ export function findMentionTrigger(text: string, caret: number): MentionTrigger 
         }
 
         if (character === "@") {
-            if (!opensMention(text, i)) {
+            if (!opens(text, i)) {
                 return null;
             }
 
@@ -206,13 +214,19 @@ export function mentionDeletionRange(
         return null;
     }
 
-    // A mention standing in a sentence has a space on either side of it. Leaving
-    // both behind would put a double space where the name was, so the one behind
-    // the mention goes with it.
-    const takesFollowingSpace =
-        span.start > 0 && text[span.start - 1] === " " && text[span.end] === " ";
+    return withFollowingSpace(text, span);
+}
 
-    return { start: span.start, end: takesFollowingSpace ? span.end + 1 : span.end };
+/**
+ * The stretch that goes when a mention is deleted.
+ *
+ * A mention standing in a sentence has a space on either side of it. Leaving
+ * both behind would put a double space where the name was, so the one behind
+ * the mention goes with it.
+ */
+export function withFollowingSpace(text: string, span: TextSpan): TextSpan {
+    const takesIt = span.start > 0 && text[span.start - 1] === " " && text[span.end] === " ";
+    return takesIt ? { start: span.start, end: span.end + 1 } : span;
 }
 
 /** True when "@name" opens as a mention at this position and ends where a mention may end. */

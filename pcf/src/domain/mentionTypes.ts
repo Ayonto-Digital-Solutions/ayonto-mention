@@ -84,7 +84,9 @@ export type MentionRefusal =
     /** The field names as many people as a directory may hold. */
     | "too-many"
     /** The name cannot be found again in a text: it is empty, too long, or has a line break. */
-    | "unusable-name";
+    | "unusable-name"
+    /** With the text around it, the name or one that stands there already would mean somebody else. */
+    | "read-otherwise";
 
 /** What the picker says about the people it mentions, after one change of the text. */
 export interface MentionChange {

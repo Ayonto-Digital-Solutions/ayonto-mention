@@ -17,6 +17,22 @@ function triggerAt(text: string, caret: number): MentionTrigger {
     return trigger;
 }
 
+describe("findMentionTrigger, told where a mention may open", () => {
+    it("asks about the one @ in front of the caret, and takes the word for it", () => {
+        const asked: number[] = [];
+        const opens = (answer: boolean) => (_text: string, at: number) => {
+            asked.push(at);
+            return answer;
+        };
+
+        // The asterisks would keep it from opening, were the text itself asked.
+        expect(findMentionTrigger("@a **@Dana", 10)).toBeNull();
+        expect(findMentionTrigger("@a **@Dana", 10, opens(true))).toEqual({ start: 5, end: 10, query: "Dana" });
+        expect(findMentionTrigger("@a @Dana", 8, opens(false))).toBeNull();
+        expect(asked).toEqual([5, 3]);
+    });
+});
+
 describe("findMentionTrigger", () => {
     it("finds a trigger at the start of the text", () => {
         expect(findMentionTrigger("@Ale", 4)).toEqual({ start: 0, end: 4, query: "Ale" });
