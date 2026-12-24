@@ -252,6 +252,18 @@ class ThisRepository(unittest.TestCase):
         code, said = run(REPOSITORY, solution.group(1), control)
         self.assertEqual(code, 0, said)
 
+    def test_the_committed_version_says_what_is_new_in_it(self) -> None:
+        """The release page takes it from a file the workflow finds by the version."""
+        workflow = (REPOSITORY / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn('cat "docs/releases/${SOLUTION_VERSION}.md"', workflow)
+        committed = re.search(
+            r"<Version>([^<]*)</Version>",
+            (REPOSITORY / checker.SOLUTION_MANIFEST).read_text(encoding="utf-8"),
+        ).group(1)
+        notes = REPOSITORY / "docs/releases" / f"{committed}.md"
+        self.assertTrue(notes.is_file(), f"{notes.relative_to(REPOSITORY)} is missing")
+        self.assertTrue(notes.read_text(encoding="utf-8").strip(), "it says nothing")
+
     def test_the_checker_reads_the_manifest_the_workflow_stamps(self) -> None:
         """One file, named once, or the check and the stamp drift apart."""
         self.assertEqual(
