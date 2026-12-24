@@ -112,7 +112,7 @@ and reusing another product's table is not the target.
 
 ### Two version numbers, and they are not the same number
 
-The Dataverse solution and the release carry **`2.0.0.0`**. The last version a real
+The Dataverse solution and the release carry **`2.0.1.0`**. The last version a real
 environment imported is `1.1.0.2`. *"A solution's version
 has the following format: major.minor.build.revision"*, and the article's own
 example of a small update on top of `3.1.5.7` is `3.1.5.8`

@@ -21,6 +21,7 @@ Stand: 22.12.2026 · Fassung 7, abgenommen: alles in der verwalteten Lösung, De
 
 **Wie das Control mit dem Tool spricht:**
 - Ein PCF-Control kann über `context.webAPI` nur Zeilen lesen, anlegen, ändern und löschen. Custom APIs kann es nicht aufrufen, und rohes `fetch` ist bei Ayonto ausgeschlossen.
+- **Ausnahme:** Die Einrichtungsseite (ab 2.0.1) ist kein Control. Sie läuft als Webressource in einem eigenen Tab und hat dort weder `context.webAPI` noch `Xrm`. Sie ruft deshalb mit `fetch` die Web-API auf, und zwar nur die der eigenen Umgebung (`/api/data/v9.2/`), in der Anmeldung des Benutzers. Einstellungen liest und schreibt auch sie nur über Anfragezeilen. Für das Control gilt der Ausschluss weiter.
 - Deshalb legt das Control **Anfragezeilen** in `ayonto_text` an: Entwurf speichern, Lesen, Übernehmen, Erwähnung anmelden, Bild hochladen.
 - Ein **synchrones Plug-in auf `ayonto_text`** (Teil der Lösung) prüft die Rechte des Aufrufers, erledigt die Anfrage und schreibt das Ergebnis in die Zeile. Das Control liest es und löscht die Anfrage.
 
@@ -83,7 +84,7 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 - Alle anderen Zeilen gehören einem Verwaltungsteam.
 - Hierarchiesicherheit ist für die Tabelle ausgeschlossen.
 
-**Einbinden einer Spalte:** per Klick auf der Verwaltungsseite. Dabei entsteht nur die Einstellungszeile, an der Host-Tabelle wird nichts registriert.
+**Einbinden einer Spalte:** per Klick auf der Verwaltungsseite (ab 2.0.1: `ayonto_/mention/setup.html`). Dabei entsteht nur die Einstellungszeile, an der Host-Tabelle wird nichts registriert.
 
 **Aufräumen:**
 - Wiederkehrende Bulk-Delete-Jobs der Lösung entfernen Anfragen (älter als 1 h), Entwürfe (älter als 24 h) und beendete Erwähnungen (nach einer einstellbaren Frist).
@@ -175,3 +176,5 @@ Abgenommen am 22.12.2026.
 - PR #47 ist geschlossen: Er hätte die alte Begleitspalte ausgeliefert.
 
 **M1, Stand 23.12.2026:** Editor, Klartext-Kern, Tooltabelle mit Rollen, Anfrage-Plug-in und Anbindung sind gebaut und lokal geprüft (Lösungsversion 2.0.0.0). In eine Umgebung importiert ist noch nichts; was nur dort zu sehen ist, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md). Abweichung von §4: Aufgeräumt wird ohne wiederkehrenden Löschjob, das Plug-in löscht Abgelaufenes selbst (Plan, §5).
+
+**Einrichtungsseite, Stand 24.12.2026:** Die Verwaltungsseite kommt früher als geplant, in einer ersten Stufe mit der Lösungsversion 2.0.1.0: Stand der Installation, Spalten samt Übertragung der Einstellungen, Formulare, Zugriff und Hilfe. Geprüft ist sie gegen eine nachgebaute Web-API. Noch nicht enthalten sind „Aufräumen“ und „Freigaben zurücknehmen“. Schalter für Erwähnungen, Bilder und Vorlagen gibt es erst, wenn sie etwas bewirken.

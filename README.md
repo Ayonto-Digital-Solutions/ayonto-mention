@@ -75,7 +75,7 @@ milestone.
 | Tool table `ayonto_text`, two security roles, request plug-in with five steps | ✅ in the package, checked by the build |
 | Import of 2.0 into a Dataverse environment | ⏳ not done yet. What only an environment can show is listed in [`docs/ZIELUMGEBUNG-PRUEFLISTE.md`](docs/ZIELUMGEBUNG-PRUEFLISTE.md) |
 | Mentions and their delivery by e-mail, Teams and in-app | ⏳ next milestone |
-| Administration page for switching columns on | ⏳ planned; until then a [script](docs/INSTALLATION-2.0.de.md) does it |
+| Setup page: state of the installation, columns, forms, access, help | ✅ from 2.0.1, tested in a browser against a model of the Web API; not yet opened in an environment |
 
 The tests run against a model of the platform. They do not prove how a field
 behaves in a browser on a real form, and no environment has been validated.
@@ -84,8 +84,15 @@ Install in a development environment first.
 ## Installation
 
 Step by step, in German: **[`docs/INSTALLATION-2.0.de.md`](docs/INSTALLATION-2.0.de.md)**.
-In short: import the package, check that the five plug-in steps are active,
-assign the roles, switch the column on, add the control to the form.
+In short: import the package and open the setup page of the environment,
+
+```
+https://<environment>/WebResources/ayonto_/mention/setup.html
+```
+
+It shows whether the plug-in steps and the key are active, assigns the roles to
+teams, switches columns on, and says whether the control is set up right on each
+form. Adding the control to a form stays a step in the form designer.
 
 Each release publishes two packages of the solution `AyontoMention`:
 
@@ -100,6 +107,8 @@ The solution holds:
 - the table `ayonto_text`, and the roles "Ayonto Text – Benutzer" and
   "Ayonto Text – Verwaltung"
 - the signed plug-in assembly with five synchronous steps, all on `ayonto_text`
+- the setup page: the web resources `setup.html`, `setup.css` and `setup.js` under
+  `ayonto_/mention/`
 - the tables `ayonto_mention` and `ayonto_mentionevent` of 1.x, unchanged. 2.0.0
   neither reads nor writes them
 
@@ -141,6 +150,9 @@ update. 2.0.0 uses none of them.
 - No third-party calls: the manifest declares `external-service-usage` as disabled.
   All access goes through the documented `context.webAPI`.
 - No `Xrm`, no form context, no host DOM, no `innerHTML`, no browser storage.
+- The setup page is no control and has no `context.webAPI`. It calls the Web API of
+  its own environment with `fetch`, as the person who is signed in, and nothing
+  else. It loads nothing from elsewhere, and changes nothing without a question.
 - **The table trusts nobody.** The control only creates request rows. The plug-in
   checks each one with the rights of the caller, column security included, and
   refuses every other write to the table. Nobody reads a formatted text whose
@@ -177,6 +189,14 @@ npm run typecheck
 npm test
 ```
 
+The setup page has no build step; its tests run it in a browser
+([`setup-page/README.md`](setup-page/README.md)):
+
+```bash
+npm ci --prefix setup-page
+npm test --prefix setup-page
+```
+
 The rules of the plug-in are tested on any system:
 
 ```bash
@@ -191,7 +211,8 @@ dotnet test server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj -c
 │   ├── MentionControl/  # manifest, resources, framework adapter
 │   ├── src/             # editor, plain text core, field controller, services
 │   └── tests/
-├── powerplatform/       # Dataverse solution project, source and contract
+├── powerplatform/       # Dataverse solution project, source and contract, setup page
+├── setup-page/          # tests of the setup page and the model they run against
 ├── server/              # plug-in assembly (net48), its rules and their tests
 ├── testvectors/         # expected results shared by client and server
 ├── tools/powerplatform/ # generators for the solution source
@@ -217,10 +238,10 @@ repository.
 
 ## Roadmap
 
-1. **2.0.0** — Markdown editor and tool table
+1. **2.0.0** — Markdown editor and tool table; **2.0.1** — setup page
 2. Mentions with a directory of who was mentioned where, and their delivery by
    e-mail, Teams and in-app
-3. Toolbar, tables, images, templates, administration page
+3. Toolbar, tables, images, templates
 4. Replacing the older mention control, and taking over its history
 
 No release date is promised.

@@ -30,6 +30,7 @@ powerplatform/
     ├── Roles/                      # the two roles of the tool table, generated
     ├── PluginAssemblies/           # the registration of the plug-in, generated; never the .dll
     ├── SdkMessageProcessingSteps/  # its steps, one file each, generated
+    ├── WebResources/               # the setup page: three files, each with its .data.xml
     └── Other/
         ├── Solution.xml            # AyontoMention identity, publisher, root components
         ├── Customizations.xml      # its sections stay childless — see below
@@ -38,8 +39,8 @@ powerplatform/
 
 `ayonto_Mention/Entity.xml` is byte-for-byte the file the legacy solution
 exports, and so are the six `ayonto_mention` relationships in `Relationships.xml`.
-`Customizations.xml` has one line more, the empty `<SdkMessageProcessingSteps />`
-the packer fills. `Solution.xml` differs in the unique name, the display name, the
+`Customizations.xml` has two lines more, the empty `<WebResources />` and
+`<SdkMessageProcessingSteps />` the packer fills. `Solution.xml` differs in the unique name, the display name, the
 version and the root components. No metadata of the legacy table was touched.
 
 ## The table is UserOwned, and that is a decision rather than an omission
@@ -159,6 +160,29 @@ accepts them.
 What only an import can show is listed in
 [`../docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md).
 
+### The setup page
+
+`src/WebResources/ayonto_/mention/` holds `setup.html`, `setup.css` and `setup.js`.
+They ship as they are written: no build step, no library, nothing loaded from
+elsewhere, no inline script or style. They are written by hand, and their tests are
+in [`../setup-page`](../setup-page). The address in an environment is
+`https://<environment>/WebResources/ayonto_/mention/setup.html`; the solution has no
+configuration page that points there.
+
+The page has no way around the plug-in. It reads and saves settings through request
+rows like everybody else, and what Dataverse or the plug-in refuses stays refused.
+
+Three managed properties are set on purpose, and both checkers insist on them:
+
+| Property | Value | Why |
+|---|---|---|
+| `IsCustomizable` | 0 | Nobody changes the page in an environment by accident and then keeps the old one over every update |
+| `CanBeDeleted` | 1 | Removing the solution has to take the page with it |
+| `IsHidden` | 0 | Whoever looks into the solution sees that it brings a page |
+
+The identifiers in the `.data.xml` files are assigned once and never change, for the
+same reason as those of the plug-in steps.
+
 ### Notes for administrators
 
 The contract calls this section "die Anleitung". It is what an administrator has
@@ -230,8 +254,8 @@ to know before the table is used.
   (`overdue`). The same holds when no run has ever finished and the settings row
   of the column asked about was created at least seven days ago, both again
   measured in either direction: a clean-up whose every call fails never
-  starts a run. In M1 nothing shows `overdue` on a page; read it by hand
-  (recipe below). Then nothing clears away what has run out: expired requests
+  starts a run. The setup page shows it in its overview; by hand it is in
+  `settings.read` (recipe below). Then nothing clears away what has run out: expired requests
   and expired drafts stay as dead rows, and versions that went stale keep
   their Markdown. A call that fails is an exception. With the plug-in trace log
   of the environment set to "Exception" or "All", its entry names the code
@@ -260,8 +284,8 @@ to know before the table is used.
 
 ### Sending a request by hand
 
-Until the administration page exists (M3), this is how a column is taken in.
-Every request is a row of `ayonto_text`, so the browser console of the
+The setup page switches columns on and off. This is the way without it, and the
+only way to send `cleanup.run` by hand. Every request is a row of `ayonto_text`, so the browser console of the
 model-driven app is enough and no other tool is needed. The contract calls this
 "das Rezept".
 
@@ -404,6 +428,10 @@ the assembly beside it *under the assembly's own file name*. `<FileName>` theref
 ends in `Ayonto.Mention.Ingest.dll`. An export writes the name without the dots;
 with that one the packer reports that it cannot find the file. The source checker
 expects the name with dots.
+
+**A missing `<WebResources />` in `Customizations.xml` is a sixth.** The packer then
+puts the files under `src/WebResources` into the package, registers none of them and
+reports nothing. The element has to be there and childless, like `<Entities />`.
 
 ## Conventions
 
