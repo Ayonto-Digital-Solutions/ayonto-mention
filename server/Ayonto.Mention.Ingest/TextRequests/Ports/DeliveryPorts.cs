@@ -26,10 +26,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public string ReadPrivilege { get; set; }
 
         /// <summary>
-        /// The columns of the table that column security protects, by logical name. Null:
-        /// nobody knows. SYSTEM reads them all, a recipient does not.
+        /// Whether column security protects the primary name. Null: nobody knows. SYSTEM
+        /// reads it all the same, a recipient may not.
         /// </summary>
-        public IReadOnlyCollection<string> SecuredColumns { get; set; }
+        public bool? IsPrimaryNameSecured { get; set; }
 
         /// <summary>The display names of the table by their language (LCID).</summary>
         public IReadOnlyDictionary<int, string> TableLabels { get; set; }

@@ -255,7 +255,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
-        public void the_facts_of_a_table_name_its_labels_and_every_secured_column()
+        public void the_facts_of_a_table_name_its_labels_and_whether_its_name_is_secured()
         {
             var field = new StringAttributeMetadata { LogicalName = "description", DisplayName = Labels(1033, "Description", 1031, "Beschreibung") };
             var name = new StringAttributeMetadata { LogicalName = "name", DisplayName = Labels(1033, "Name") };
@@ -276,13 +276,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal("UserOwned", facts.Ownership);
             Assert.Equal("Account", facts.TableLabels[1033]);
             Assert.Equal(new[] { "Beschreibung", "Description" }, facts.ColumnLabels.OrderBy(label => label.Key).Select(label => label.Value));
-            Assert.Equal(new[] { "name" }, facts.SecuredColumns);
+            Assert.True(facts.IsPrimaryNameSecured);
             Assert.Equal("prvReadAccount", facts.ReadPrivilege);
 
-            // Either condition is enough: the one column by its name, and all that are secured.
+            // Either condition is enough: the one column by its name, and the primary name.
             var query = (EntityQueryExpression)((RetrieveMetadataChangesRequest)_service.Requests.Single()).Query;
             Assert.Equal(LogicalOperator.Or, query.AttributeQuery.Criteria.FilterOperator);
-            Assert.Equal(new[] { "LogicalName", "IsSecured" }, query.AttributeQuery.Criteria.Conditions.Select(condition => condition.PropertyName));
+            Assert.Equal(new[] { "LogicalName", "IsPrimaryName" }, query.AttributeQuery.Criteria.Conditions.Select(condition => condition.PropertyName));
             Assert.Equal(new object[] { "description", true }, query.AttributeQuery.Criteria.Conditions.Select(condition => condition.Value));
             Assert.All(query.AttributeQuery.Criteria.Conditions, condition => Assert.Equal(MetadataConditionOperator.Equals, condition.ConditionOperator));
             MetadataConditionExpression table = Assert.Single(query.Criteria.Conditions);
@@ -304,13 +304,30 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [Fact]
         public void what_nobody_says_about_column_security_is_no_all_clear()
         {
-            AnswerMetadata(new EntityMetadata { LogicalName = Table });
-            Assert.Null(Platform.FindTable(Table, "description").SecuredColumns);
+            Assert.Null(NameSecured(null));
+            Assert.Null(NameSecured(new AttributeMetadata[0]));
 
-            var silent = new EntityMetadata { LogicalName = Table };
-            Set(silent, "Attributes", new AttributeMetadata[] { new StringAttributeMetadata { LogicalName = "name" } });
-            AnswerMetadata(silent);
-            Assert.Equal(new[] { "name" }, Platform.FindTable(Table, "description").SecuredColumns);
+            // The name does not come along, and whatever else is open says nothing about it.
+            Assert.Null(NameSecured(Column("description", false)));
+            Assert.Null(NameSecured(Column("name", null)));
+            Assert.False(NameSecured(Column("description", true), Column("name", false)));
+            Assert.True(NameSecured(Column("description", false), Column("name", true)));
+        }
+
+        private bool? NameSecured(params AttributeMetadata[] columns)
+        {
+            var table = new EntityMetadata { LogicalName = Table };
+            Set(table, "PrimaryNameAttribute", "name");
+            Set(table, "Attributes", columns);
+            AnswerMetadata(table);
+            return Platform.FindTable(Table, "description").IsPrimaryNameSecured;
+        }
+
+        private static AttributeMetadata Column(string name, bool? secured)
+        {
+            var column = new StringAttributeMetadata { LogicalName = name };
+            Set(column, "IsSecured", secured);
+            return column;
         }
 
         [Fact]

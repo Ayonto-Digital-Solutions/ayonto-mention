@@ -31,6 +31,7 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
     {
         private const string LogicalName = "LogicalName";
         private const string IsSecured = "IsSecured";
+        private const string IsPrimaryName = "IsPrimaryName";
         private const string UserTable = "systemuser";
         private const string UserId = "systemuserid";
         private const string FullName = "fullname";
@@ -59,14 +60,14 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
 
         public DeliveryTable FindTable(string table, string column)
         {
-            // The column for its display name, and every one that column security protects.
+            // The column for its display name, and the primary name for its column security.
             var attributes = new MetadataFilterExpression(LogicalOperator.Or);
             attributes.Conditions.Add(new MetadataConditionExpression(
                 LogicalName,
                 MetadataConditionOperator.Equals,
                 column));
             attributes.Conditions.Add(new MetadataConditionExpression(
-                IsSecured,
+                IsPrimaryName,
                 MetadataConditionOperator.Equals,
                 true));
             EntityMetadata found = Ask(
@@ -89,7 +90,6 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 return null;
             }
 
-            var secured = new List<string>();
             var facts = new DeliveryTable
             {
                 Table = table,
@@ -98,9 +98,6 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 Ownership = found.OwnershipType.HasValue ? found.OwnershipType.Value.ToString() : null,
                 TableLabels = Labels(found.DisplayName),
                 ColumnLabels = Labels(null),
-
-                // No answer is not the answer that nothing is protected.
-                SecuredColumns = found.Attributes == null ? null : secured,
             };
             foreach (AttributeMetadata attribute in found.Attributes ?? new AttributeMetadata[0])
             {
@@ -109,10 +106,10 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                     facts.ColumnLabels = Labels(attribute.DisplayName);
                 }
 
-                // The query asks for those that are secured: one that does not say so counts as such.
-                if (attribute.IsSecured != false)
+                // Without the primary name in the answer it stays open whether it is protected.
+                if (string.Equals(attribute.LogicalName, found.PrimaryNameAttribute, StringComparison.Ordinal))
                 {
-                    secured.Add(attribute.LogicalName);
+                    facts.IsPrimaryNameSecured = attribute.IsSecured;
                 }
             }
 

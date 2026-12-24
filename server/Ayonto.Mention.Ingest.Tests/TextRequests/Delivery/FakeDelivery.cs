@@ -128,7 +128,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 PrimaryNameColumn = "name",
                 Ownership = "UserOwned",
                 ReadPrivilege = "prvRead" + name,
-                SecuredColumns = new string[0],
+                IsPrimaryNameSecured = false,
                 TableLabels = new Dictionary<int, string> { { 1033, label } },
                 ColumnLabels = new Dictionary<int, string> { { 1033, columnLabel } },
             };

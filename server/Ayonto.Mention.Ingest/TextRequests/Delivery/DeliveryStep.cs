@@ -22,10 +22,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             var delivery = new MentionDelivery(call, services, now);
             Attempt all = Attempt.At(delivery.Run);
-            StepReport outcome = all.Failed
-                ? new StepReport(report.Step, report.RequestKind, report.RequestId, TextErrors.Internal)
-                : report;
-            return outcome.WithChannels(delivery.Reports);
+
+            // The job ends well, so the trace is the only place that says what went wrong. The
+            // channels stay in it: they were through before.
+            return (all.Failed ? report.WithFailure(all.Failure) : report).WithChannels(delivery.Reports);
         }
     }
 

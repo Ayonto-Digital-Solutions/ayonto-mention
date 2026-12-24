@@ -393,8 +393,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 { "the field itself", table => table.PrimaryNameColumn = TextWorld.Field },
 
                 // Reading the record is not reading a column that column security protects.
-                { "a protected column", table => table.SecuredColumns = new[] { "other", table.PrimaryNameColumn } },
-                { "nobody knows what is protected", table => table.SecuredColumns = null },
+                { "a protected column", table => table.IsPrimaryNameSecured = true },
+                { "nobody knows what is protected", table => table.IsPrimaryNameSecured = null },
             };
             foreach (KeyValuePair<string, Action<DeliveryTable>> case1 in closed)
             {
@@ -406,9 +406,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Assert.Contains(FakeDelivery.AskRecord + " " + TextWorld.Table + " without name", world.Platform.AllCalls);
             }
 
-            // A protected column that is not the name changes nothing.
             DeliveryWorld open = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
-            open.Delivery.Tables[TextWorld.Table].SecuredColumns = new[] { "other" };
             open.Platform.Deliver(open.MentionId);
             Assert.Contains(DeliveryWorld.RecordName, open.Delivery.Notifications.Single().Body, StringComparison.Ordinal);
         }
@@ -462,7 +460,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public void the_trace_names_channels_and_codes_and_nothing_of_the_content()
         {
             var line = new Regex(
-                "^ayonto_text step=delivery( (share|inApp|email|teams)=(ok|[A-Z_]+)(:[A-Za-z0-9`]+)?/[0-9]+)*( code=INTERNAL)? ms=[0-9]+$",
+                "^ayonto_text step=delivery( (share|inApp|email|teams)=(ok|[A-Z_]+)(:[A-Za-z0-9`]+)?/[0-9]+)*( code=INTERNAL type=[A-Za-z0-9`]+)? ms=[0-9]+$",
                 RegexOptions.CultureInvariant);
             string[] secrets =
             {
@@ -505,6 +503,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             unread.Platform.FailWhen = call => call.StartsWith("rows.query", StringComparison.Ordinal);
             StepReport report = unread.Platform.Deliver(unread.MentionId);
             Assert.Equal(TextErrors.Internal, report.Code);
+            Assert.NotNull(report.ExceptionType);
             Assert.Empty(report.Channels);
             Assert.Equal("pending", unread.StatusOf(DeliverySpecs.InApp));
 
@@ -516,6 +515,32 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal("inApp", report.Channels.Single().Channel);
             Assert.Single(unwritten.Delivery.Notifications);
             Assert.Equal("pending", unwritten.StatusOf(DeliverySpecs.InApp));
+        }
+
+        /// <summary>The job ends well, so this line is all anybody will ever see of the failure.</summary>
+        [Theory]
+        [InlineData("rows.query", "ayonto_text step=delivery code=INTERNAL type=TimeoutException ms=0")]
+        [InlineData(
+            "rows.update",
+            "ayonto_text step=delivery inApp=ok/0 teams=TEAMS_NOT_INSTALLED/0 code=INTERNAL type=TimeoutException ms=0")]
+        public void what_stops_a_whole_run_is_in_the_trace_by_its_type_and_never_by_its_text(string fails, string line)
+        {
+            DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.InApp, DeliverySpecs.Teams);
+            world.Delivery.OtherTables.Clear();
+            world.Platform.FailWhen = call =>
+            {
+                if (call.StartsWith(fails, StringComparison.Ordinal))
+                {
+                    throw new TimeoutException("Dana Winter could not be told about Example Ltd");
+                }
+
+                return false;
+            };
+            StepReport report = world.Platform.Deliver(world.MentionId);
+            Assert.Equal(TextErrors.Internal, report.Code);
+            Assert.Equal(line, world.Platform.Trace.Last());
+            Assert.All(world.Platform.Trace, text => Assert.DoesNotContain("Dana Winter", text));
+            Assert.All(world.Platform.Trace, text => Assert.DoesNotContain("Example Ltd", text));
         }
 
         [Fact]

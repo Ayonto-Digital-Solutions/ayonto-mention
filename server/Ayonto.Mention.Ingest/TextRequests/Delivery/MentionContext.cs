@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Ayonto.Mention.Ingest.TextRequests
 {
@@ -169,8 +168,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             string name = _table.PrimaryNameColumn;
             bool isTheField = string.Equals(name, _field, StringComparison.Ordinal);
-            bool isOpen = _table.SecuredColumns != null && !_table.SecuredColumns.Contains(name, StringComparer.Ordinal);
-            return isTheField || !isOpen ? null : name;
+            return isTheField || _table.IsPrimaryNameSecured != false ? null : name;
         }
 
         /// <summary>For the name of the record: only a clear yes counts.</summary>
