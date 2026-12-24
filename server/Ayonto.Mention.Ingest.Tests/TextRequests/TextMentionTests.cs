@@ -538,6 +538,35 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(new[] { mention.Id }, world.Platform.DeliveriesRequested);
         }
 
+        [Theory]
+        [InlineData(5, true)]
+        [InlineData(2, false)]
+        public void two_registrations_of_one_caller_are_queued_and_both_are_counted(int most, bool bothFit)
+        {
+            // Two columns of one form. The first has found the usage row and is about to lock
+            // it; the second gets there before it and takes the last place of the hour.
+            TextWorld world = World(",\"maxPerInitiatorPerHour\":" + most);
+            Register(world, TextWorld.Admin).AssertDone();
+            TextAnswer second = null;
+            Func<bool> ran = Meanwhile(world, "rows.update usage", () => second = Register(world, TextWorld.Stranger));
+            TextAnswer first = Register(world);
+            world.Platform.BeforeCall = null;
+
+            Assert.True(ran());
+            AssertOutcome(second, "created", 1, TextWorld.Stranger);
+            if (bothFit)
+            {
+                AssertOutcome(first, "created", 1);
+            }
+            else
+            {
+                first.AssertRejected(TextErrors.LimitInitiatorHour);
+                Assert.Null(world.MentionRow(TextWorld.Other));
+            }
+
+            Assert.Equal(Counted(19, bothFit ? 3 : 2), world.UsageRow(TextWorld.Caller).Values.Text(TextColumns.Data));
+        }
+
         [Fact]
         public void two_registrations_and_an_adoption_at_once_leave_one_open_row()
         {
