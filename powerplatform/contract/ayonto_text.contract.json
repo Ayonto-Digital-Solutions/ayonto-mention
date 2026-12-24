@@ -1187,10 +1187,46 @@
         "whiteSpace",
         "openingBracket"
       ],
+      "openingBrackets": [
+        "(",
+        "[",
+        "{",
+        ">",
+        "\u203a"
+      ],
       "notIn": [
         "code",
         "codeBlock",
         "linkTarget"
+      ],
+      "nameEndsBefore": [
+        "textEnd",
+        "whiteSpace",
+        "punctuation"
+      ],
+      "punctuation": [
+        ",",
+        ".",
+        ";",
+        ":",
+        "!",
+        "?",
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        "\""
+      ],
+      "nameReadAs": [
+        "written",
+        "headingCapitals"
+      ],
+      "samePlace": [
+        "longest",
+        "written",
+        "firstInDirectory"
       ]
     },
     "withoutFormatting": {

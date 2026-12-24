@@ -462,7 +462,14 @@ CLIENT_MENTIONS = {
     "nameWrittenAs": "plainTextForm",
     "sameNameOtherPerson": "refused",
     "opensAfter": ["textStart", "whiteSpace", "openingBracket"],
+    # The last one is how the plain text writes the ">" before it.
+    "openingBrackets": ["(", "[", "{", ">", "\u203a"],
     "notIn": ["code", "codeBlock", "linkTarget"],
+    "nameEndsBefore": ["textEnd", "whiteSpace", "punctuation"],
+    "punctuation": [",", ".", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", '"'],
+    # The plain text writes a level 1 heading in capitals, and with it the names in it.
+    "nameReadAs": ["written", "headingCapitals"],
+    "samePlace": ["longest", "written", "firstInDirectory"],
 }
 #: What the control does in a column without formatting. A result without the field comes from a plug-in that knows neither
 #: the switch nor mentions.
