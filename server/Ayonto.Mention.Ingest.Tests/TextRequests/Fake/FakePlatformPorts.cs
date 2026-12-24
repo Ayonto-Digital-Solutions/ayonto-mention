@@ -88,10 +88,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         return byEpisode != 0 ? byEpisode : string.CompareOrdinal(left.Key, right.Key);
                     });
                 }
+                else if (query.Order == RowOrder.KeyAscending)
+                {
+                    hits.Sort((left, right) => CompareKeys(left.Key, right.Key));
+                }
                 else
                 {
-                    // Without an order the database answers in the order of the index it used.
-                    hits.Sort((left, right) => CompareKeys(left.Key, right.Key));
+                    // Without an order the platform promises none. Backwards, so that nobody
+                    // who needs one gets by without asking for it or sorting.
+                    hits.Sort((left, right) => CompareKeys(right.Key, left.Key));
                 }
 
                 var rows = new List<TextRow>();

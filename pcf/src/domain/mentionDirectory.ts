@@ -13,7 +13,8 @@
  * Nothing here knows the editor, React or Dataverse.
  */
 import { endsMention, opensMention } from "./mentionText";
-import type { MentionDirectory, MentionPerson, MentionPlace, ReadMentions } from "./mentionTypes";
+import type { MentionDirectory, MentionPerson, MentionPlace, MentionRefusal, ReadMentions } from "./mentionTypes";
+import { canonicalPlainText } from "./plainText";
 
 /**
  * A name in the capitals the plain text writes a level 1 heading in.
@@ -100,4 +101,64 @@ export function peopleIn(places: readonly MentionPlace[]): MentionDirectory {
         }
     }
     return people;
+}
+
+/** Whether two directories name the same people by the same names, in the same order. */
+export function isSameDirectory(left: MentionDirectory, right: MentionDirectory): boolean {
+    return (
+        left.length === right.length &&
+        left.every((person, index) => person.name === right[index]?.name && person.userId === right[index].userId)
+    );
+}
+
+/** The longest name a directory takes, in UTF-16 units: section 5.3 of the data contract. */
+export const MAX_NAME_LENGTH = 200;
+
+/**
+ * The name somebody is mentioned by: their display name in the one form plain
+ * text has, so that it is found again in the text it is written into. Null for
+ * one that could not be: an empty one, one that is too long, and one with a line
+ * break.
+ */
+export function mentionName(displayName: string): string | null {
+    const name = canonicalPlainText(displayName.trim());
+    return name === "" || name.length > MAX_NAME_LENGTH || name.includes("\n") ? null : name;
+}
+
+/**
+ * Whether two names cannot be told apart in every text. Names that differ in
+ * capitals alone look the same in a level 1 heading.
+ */
+function isSameName(left: string, right: string): boolean {
+    return headingCapitals(left) === headingCapitals(right);
+}
+
+/**
+ * Why somebody cannot be mentioned next to the people who stand in the text
+ * already, or null when they can.
+ */
+export function refusalBeside(
+    person: MentionPerson,
+    standing: MentionDirectory,
+    maxPeople: number,
+): Extract<MentionRefusal, "same-name" | "too-many"> | null {
+    if (standing.some((other) => !isSameUser(other.userId, person.userId) && isSameName(other.name, person.name))) {
+        return "same-name";
+    }
+    const stands = standing.some((other) => isSameUser(other.userId, person.userId));
+    const people = new Set(standing.map((other) => other.userId.toLowerCase())).size;
+    return !stands && people >= maxPeople ? "too-many" : null;
+}
+
+/**
+ * The people known once somebody was picked. Whoever else was known by that name
+ * is not meant by it any more: they do not stand in the text, or the pick would
+ * have been refused.
+ */
+export function knownWith(known: MentionDirectory, person: MentionPerson): MentionDirectory {
+    const others = known.filter(
+        (other) =>
+            other.name !== person.name && (isSameUser(other.userId, person.userId) || !isSameName(other.name, person.name)),
+    );
+    return [...others, person];
 }
