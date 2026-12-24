@@ -58,6 +58,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// </summary>
         public Guid? WithMarkdownOrNotOwnedBy { get; set; }
 
+        /// <summary>Mentions the clean-up has something to do with.</summary>
+        public MentionsToSettle ToSettle { get; set; }
+
         public RowOrder Order { get; set; }
 
         /// <summary>The most rows the query asks for. It never asks for more.</summary>
@@ -65,6 +68,25 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>The columns to read. Owner, creator, creation time and row version always come along.</summary>
         public IReadOnlyList<string> Columns { get; set; }
+    }
+
+    /// <summary>
+    /// The condition of the clean-up for mentions (contract §8.1). One of the three is
+    /// enough: the row is not owned and created by this user, an e-mail of it was handed
+    /// over and waits to be confirmed, or a channel or the share is still pending although
+    /// the delivery was asked for before this moment.
+    /// </summary>
+    public sealed class MentionsToSettle
+    {
+        public MentionsToSettle(Guid notOwnedBy, DateTime requestedBefore)
+        {
+            NotOwnedBy = notOwnedBy;
+            RequestedBefore = requestedBefore;
+        }
+
+        public Guid NotOwnedBy { get; }
+
+        public DateTime RequestedBefore { get; }
     }
 
     /// <summary>
@@ -491,12 +513,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
             IHostRecords hosts,
             IRights rights,
             HostMetadata metadata,
+            IDeliveryPlatform delivery,
             Guid systemUserId)
         {
             Rows = rows;
             Hosts = hosts;
             Rights = rights;
             Metadata = metadata;
+            Delivery = delivery;
             SystemUserId = systemUserId;
         }
 
@@ -507,6 +531,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public IRights Rights { get; }
 
         public HostMetadata Metadata { get; }
+
+        /// <summary>What only the delivery of mentions, their shares and their e-mails need.</summary>
+        public IDeliveryPlatform Delivery { get; }
 
         /// <summary>The id of the SYSTEM user, found out with `WhoAmI` over the SYSTEM access.</summary>
         public Guid SystemUserId { get; }
