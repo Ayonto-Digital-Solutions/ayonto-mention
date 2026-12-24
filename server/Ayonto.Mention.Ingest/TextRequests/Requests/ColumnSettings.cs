@@ -29,6 +29,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const string MarkdownEnabledPath = "markdown.enabled";
         public const string MentionsEnabledPath = "mentions.enabled";
         public const string EmailEnabledPath = "mentions.email.enabled";
+        public const string MaxPerInitiatorPerHourPath = "mentions.maxPerInitiatorPerHour";
+        public const string CooldownMinutesPath = "mentions.cooldownMinutes";
+        public const string MaxRecipientsPerFieldPath = "mentions.maxRecipientsPerField";
         public const string SenderQueueIdPath = "mentions.email.senderQueueId";
         public const string AllowedHostsPath = "images.allowedHosts";
         public const string TemplatesPath = "templates";
@@ -65,6 +68,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public IReadOnlyList<TextTemplate> Templates
         {
             get { return (List<TextTemplate>)_values[TemplatesPath]; }
+        }
+
+        /// <summary>The switch of a channel or of the share, by its name in the contract (<see cref="DeliverySpecs.Order"/>).</summary>
+        public static string ChannelEnabledPath(string channel)
+        {
+            return "mentions." + channel + ".enabled";
         }
 
         public static ColumnSettings Defaults()

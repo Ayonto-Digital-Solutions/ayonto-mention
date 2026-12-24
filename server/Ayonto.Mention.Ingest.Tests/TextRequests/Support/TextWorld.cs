@@ -230,6 +230,71 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     .Set(TextColumns.DraftId, draftId));
         }
 
+        /// <summary>
+        /// Switches mentions on for the column. `more` are further members of `mentions`,
+        /// each with a comma in front.
+        /// </summary>
+        public void EnableMentions(string more = "")
+        {
+            Platform.RowByKey(TextKeys.Settings(Table, Field)).Values[TextColumns.Data] =
+                "{\"enabled\":true,\"mentions\":{\"enabled\":true" + more + "}}";
+        }
+
+        /// <summary>
+        /// A mention of a person that was registered some time ago: by default yesterday, with
+        /// the in-app notification delivered and no other channel switched on.
+        /// </summary>
+        public FakeRow Mention(
+            Guid recipient,
+            int episode = 1,
+            bool open = true,
+            DateTime? requestedOn = null,
+            string field = Field,
+            string recordId = RecordId,
+            Guid? owner = null,
+            int inApp = ChannelStatuses.Delivered)
+        {
+            return Platform.AddRow(
+                RowKinds.Mention,
+                TextKeys.Mention(Table, recordId, field, Id(recipient), episode),
+                owner ?? FakePlatform.SystemUserId,
+                new RowValues()
+                    .Set(TextColumns.RecordTable, Table)
+                    .Set(TextColumns.RecordId, recordId)
+                    .Set(TextColumns.SourceField, field)
+                    .Set(TextColumns.ActorUserId, Id(Admin))
+                    .Set(TextColumns.RecipientUserId, Id(recipient))
+                    .Set(TextColumns.EventId, MentionEventId.Create(Table, recordId, field, Id(recipient), episode))
+                    .Set(TextColumns.Episode, episode)
+                    .Set(TextColumns.EpisodeOpen, open)
+                    .Set(TextColumns.InAppStatus, inApp)
+                    .Set(TextColumns.EmailStatus, ChannelStatuses.Notrequested)
+                    .Set(TextColumns.TeamsStatus, ChannelStatuses.Notrequested)
+                    .Set(TextColumns.ShareStatus, ShareStatuses.None)
+                    .Set(TextColumns.Data, "{\"texts\":{},\"delivery\":{}}")
+                    .Set(TextColumns.DeliveryRequestedOn, requestedOn ?? Now.AddHours(-23)));
+        }
+
+        /// <summary>Open mentions of people nobody has heard of.</summary>
+        public void OpenMentions(int count)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                Mention(Person(index));
+            }
+        }
+
+        /// <summary>The id of a person there is no user for.</summary>
+        public static Guid Person(int index)
+        {
+            return new Guid("e0000000-0000-4000-8000-" + index.ToString("x12", CultureInfo.InvariantCulture));
+        }
+
+        public FakeRow MentionRow(Guid recipient, int episode = 1, string field = Field)
+        {
+            return Platform.RowByKey(TextKeys.Mention(Table, RecordId, field, Id(recipient), episode));
+        }
+
         public FakeRow Usage(Guid user, int size, Guid? owner = null)
         {
             return Platform.AddRow(
@@ -323,6 +388,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public RowValues Bind(string draftId = DraftId)
         {
             return RecordRequest(RequestKinds.DraftBind).Set(TextColumns.DraftId, draftId);
+        }
+
+        public RowValues Register(Guid recipient)
+        {
+            return RecordRequest(RequestKinds.MentionRegister).Set(TextColumns.RecipientUserId, Id(recipient));
+        }
+
+        /// <summary>The stored form of a directory that names these people.</summary>
+        public static string Directory(params Guid[] people)
+        {
+            var entries = new System.Collections.Generic.List<string>();
+            foreach (Guid person in people)
+            {
+                entries.Add("{\"name\":\"Person " + entries.Count + "\",\"userId\":\"" + Id(person) + "\"}");
+            }
+
+            return "{\"directory\":[" + string.Join(",", entries) + "]}";
         }
 
         public RowValues SaveSettings(string data, int? version = null)

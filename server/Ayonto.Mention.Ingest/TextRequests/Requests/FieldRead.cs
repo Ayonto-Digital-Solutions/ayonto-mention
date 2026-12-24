@@ -223,14 +223,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
             if (empty && fieldState != null && (Adoption.HasMarkdown(fieldState) || Adoption.NamesPeople(fieldState)))
             {
                 // What was deleted from the field does not stay behind as a copy, nor who it named.
-                Adoption.WriteFieldState(
+                Episodes.Close(request, Adoption.WriteFieldState(
                     request,
                     found,
                     null,
                     PlainText.Hash(string.Empty),
                     Directory.Empty,
                     TextRules.RulesVersion,
-                    TextKeys.IdText(request.Rows.SystemUserId));
+                    TextKeys.IdText(request.Rows.SystemUserId)));
                 return true;
             }
 

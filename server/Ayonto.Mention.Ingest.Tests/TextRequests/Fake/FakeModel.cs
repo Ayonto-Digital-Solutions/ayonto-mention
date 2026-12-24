@@ -50,6 +50,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
     public sealed class FakeUser
     {
+        /// <summary>The Read privilege on the table of users. Everybody has it unless a test takes it away.</summary>
+        public const string ReadPrivilege = "prvReadUser";
+
         /// <summary>The values of `accessmode`: a person who reads and writes, and the two that are none.</summary>
         public const int ReadWriteAccess = 0;
         public const int SupportAccess = 3;
@@ -63,6 +66,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Id = id;
             Active = true;
             AccessMode = ReadWriteAccess;
+            _privileges.Add(ReadPrivilege);
         }
 
         public Guid Id { get; }
@@ -73,6 +77,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             get { return _privileges; }
         }
+
+        /// <summary>`isdisabled` as a query delivers it; null if it does not (<see cref="HidesDisabled"/>).</summary>
+        public bool? DisabledFact
+        {
+            get { return HidesDisabled ? null : (bool?)!Active; }
+        }
+
+        /// <summary>The query does not deliver `isdisabled`.</summary>
+        public bool HidesDisabled { get; set; }
 
         /// <summary>An identity for code: `applicationid` is set.</summary>
         public bool IsApplication { get; set; }

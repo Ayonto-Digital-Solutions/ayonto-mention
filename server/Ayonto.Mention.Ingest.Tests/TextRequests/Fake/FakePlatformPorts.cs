@@ -50,6 +50,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         && (query.SourceField == null
                             || string.Equals(values.Text(TextColumns.SourceField), query.SourceField, StringComparison.Ordinal))
                         && (!query.ExpiresAfter.HasValue || (expires.HasValue && expires.Value > query.ExpiresAfter.Value))
+                        && (query.RecipientUserId == null
+                            || string.Equals(values.Text(TextColumns.RecipientUserId), query.RecipientUserId, StringComparison.Ordinal))
+                        && (!query.DeliveryRequestedAfter.HasValue
+                            || (values.Time(TextColumns.DeliveryRequestedOn).HasValue
+                                && values.Time(TextColumns.DeliveryRequestedOn).Value > query.DeliveryRequestedAfter.Value))
+                        && (!query.EpisodeOpen.HasValue || values.Flag(TextColumns.EpisodeOpen) == query.EpisodeOpen.Value)
                         && (!query.ShareStatus.HasValue || values.Number(TextColumns.ShareStatus) == query.ShareStatus.Value)
                         && (!query.WithMarkdownOrNotOwnedBy.HasValue
                             || values.Has(TextColumns.Markdown)
@@ -70,6 +76,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         DateTime rightSaved = right.Values.Time(TextColumns.SavedOn) ?? DateTime.MinValue;
                         int bySaved = rightSaved.CompareTo(leftSaved);
                         return bySaved != 0 ? bySaved : string.CompareOrdinal(left.Key, right.Key);
+                    });
+                }
+                else if (query.Order == RowOrder.EpisodeDescending)
+                {
+                    hits.Sort((left, right) =>
+                    {
+                        int byEpisode = (right.Values.Number(TextColumns.Episode) ?? int.MinValue)
+                            .CompareTo(left.Values.Number(TextColumns.Episode) ?? int.MinValue);
+                        return byEpisode != 0 ? byEpisode : string.CompareOrdinal(left.Key, right.Key);
                     });
                 }
                 else
@@ -312,6 +327,21 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     text.Append(" notExpired");
                 }
 
+                if (query.RecipientUserId != null)
+                {
+                    text.Append(" recipient");
+                }
+
+                if (query.DeliveryRequestedAfter.HasValue)
+                {
+                    text.Append(" withinCooldown");
+                }
+
+                if (query.EpisodeOpen.HasValue)
+                {
+                    text.Append(query.EpisodeOpen.Value ? " episodeOpen" : " episodeClosed");
+                }
+
                 if (query.ShareStatus.HasValue)
                 {
                     text.Append(query.ShareStatus.Value == ShareStatuses.Granted ? " shareGranted" : " shareStatus");
@@ -439,6 +469,20 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
                 return new HostRecord(text, record.CreatedBy, record.CreatedOn, record.ModifiedBy, record.ModifiedOn);
             }
+
+            public HostUser FindUser(Guid userId, Guid asUser)
+            {
+                Transaction transaction = _platform.Service("hosts.user by primary key as user");
+                if (!_platform.KnownUser(transaction, asUser).Privileges.Contains(FakeUser.ReadPrivilege))
+                {
+                    throw Lost(transaction, new FakeFault("the user lacks the Read privilege on the table of users"));
+                }
+
+                FakeUser user;
+                return _platform._users.TryGetValue(userId, out user) && !user.HiddenFrom.Contains(asUser)
+                    ? new HostUser(user.DisabledFact, user.IsApplication, user.AccessMode)
+                    : null;
+            }
         }
 
         /// <summary>Questions about rights, as SYSTEM.</summary>
@@ -478,7 +522,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
                 return new RecordAccess(
                     record.Readers.Contains(userId) && user.Privileges.Contains(table.ReadPrivilege),
-                    record.Writers.Contains(userId) && user.Privileges.Contains(table.WritePrivilege));
+                    record.Writers.Contains(userId) && user.Privileges.Contains(table.WritePrivilege),
+                    record.Sharers.Contains(userId));
             }
 
             public bool IsActiveUser(Guid userId)

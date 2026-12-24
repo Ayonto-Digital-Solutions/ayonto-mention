@@ -25,6 +25,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private const string FieldStateByKey = "rows.query by key f|account|{record}|description top=1";
         private const string DraftByKey = "rows.query by key d|account|{record}|description|{caller} top=1";
         private const string UnboundByKey = "rows.query by key dn|{caller}|account|{draft}|description top=1";
+        private const string OpenMentions = "rows.query by key range m|account|{record}|description|% genuine episodeOpen top=200";
         private const string UsageByKey = "rows.query by key u|{caller}|20261222 top=1";
 
         private static readonly Dictionary<string, string[]> Expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -92,6 +93,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     "rights.access account",
                     "rows.create fieldstate f|account|{record}|description",
                     "rows.update draft d|account|{record}|description|{caller} if version",
+                    OpenMentions,
                     "--",
                     RowOfTheRequest,
                 }
@@ -121,6 +123,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     "rights.access account",
                     "rows.create fieldstate f|account|{record}|description",
                     "rows.delete draft d|account|{record}|description|{caller}",
+                    OpenMentions,
                     "--",
                     RowOfTheRequest,
                 }
@@ -134,6 +137,28 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     DraftByKey,
                     "rows.create fieldstate f|account|{record}|description",
                     "rows.delete draft dn|{caller}|account|{draft}|description",
+                    OpenMentions,
+                    "--",
+                    RowOfTheRequest,
+                }
+            },
+            {
+                // The person the creator of the record is, mentioned for the first time.
+                "mention.register",
+                new[]
+                {
+                    Guard, Processing, E, U, L,
+                    "rights.access account",
+                    "rights.privilege prvReadUser\nhosts.user by primary key as user",
+                    "rows.query by key range m|account|{record}|description|{creator}|% genuine order=EpisodeDescending top=1",
+                    "rows.query by key range m|account|{record}|% genuine recipient withinCooldown top=1",
+                    OpenMentions, UsageByKey,
+                    "rows.create usage u|{caller}|20261222",
+                    UsageByKey,
+                    "rows.update usage u|{caller}|20261222 without version",
+                    "rows.query by key m|account|{record}|description|{creator}|1 top=1",
+                    "rows.create mention m|account|{record}|description|{creator}|1",
+                    "rows.update mention m|account|{record}|description|{creator}|1 without version",
                     "--",
                     RowOfTheRequest,
                 }
@@ -182,13 +207,20 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [Fact]
         public void every_request_kind_of_this_version_has_its_list()
         {
-            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            foreach (TestJson kind in TestData.InstalledContract["requestKinds"].Items)
             {
-                if (kind["availableFrom"].AsString() == "M1")
+                if (IsInstalled(kind))
                 {
                     Assert.True(Expected.ContainsKey(kind["name"].AsString()), "no list of calls for " + kind["name"].AsString());
                 }
             }
+        }
+
+        /// <summary>`shares.revoke` belongs to the delivery, and so do the tests of what it asks.</summary>
+        private static bool IsInstalled(TestJson kind)
+        {
+            RequestKindSpec spec = Contract.RequestKind(TextContractTests.Number(kind["value"]));
+            return spec.IsAvailable && spec.Value != RequestKinds.SharesRevoke;
         }
 
         [Theory]
@@ -227,6 +259,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 case "draft.bind":
                     world.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
                     request = world.Bind();
+                    break;
+                case "mention.register":
+                    world.EnableMentions();
+                    request = world.Register(TextWorld.Other);
                     break;
                 case "settings.save":
                     user = TextWorld.Admin;
@@ -308,16 +344,20 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 "draft.bind",
                 w => w.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain),
                 w => w.Platform.Create(TextWorld.Caller, w.Bind()));
+            run(
+                "mention.register",
+                w => w.EnableMentions(),
+                w => w.Platform.Create(TextWorld.Caller, w.Register(TextWorld.Other)));
             run("settings.save", null, w => w.Platform.Create(TextWorld.Admin, w.SaveSettings("{\"enabled\":true}")));
             run(
                 "cleanup.run",
                 w => w.FieldState("Fassung", TextWorld.Plain, 3),
                 w => w.Platform.Create(TextWorld.Caller, w.Request(RequestKinds.CleanupRun)));
 
-            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            foreach (TestJson kind in TestData.InstalledContract["requestKinds"].Items)
             {
                 string name = kind["name"].AsString();
-                if (kind["availableFrom"].AsString() == "M1")
+                if (IsInstalled(kind))
                 {
                     Assert.True(asked.ContainsKey(name), "no case for " + name);
                     Assert.True(anew.Contains(name) == asked[name], name + (asked[name] ? " asks anew" : " uses the cache"));
@@ -362,7 +402,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             // Everything this suite of requests asks, taken together.
             var world = new TextWorld();
+            world.EnableMentions();
             world.GrantHost(TextWorld.Other, true, true, false);
+            world.Send(TextWorld.Caller, world.Register(TextWorld.Other));
             world.Send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead));
             world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
             world.Send(TextWorld.Caller, world.SaveDraft(TextWorld.Markdown, TextWorld.Plain));
@@ -414,7 +456,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 if (call.StartsWith("hosts.", StringComparison.Ordinal))
                 {
                     Assert.True(
-                        call == "hosts.query account by primary key as user" || call == "hosts.query account by primary key as system",
+                        call == "hosts.query account by primary key as user"
+                            || call == "hosts.query account by primary key as system"
+                            || call == "hosts.user by primary key as user",
                         call);
                 }
             }

@@ -96,6 +96,24 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 where.AddCondition(TextColumns.ExpiresOn, ConditionOperator.GreaterThan, query.ExpiresAfter.Value);
             }
 
+            if (query.RecipientUserId != null)
+            {
+                where.AddCondition(TextColumns.RecipientUserId, ConditionOperator.Equal, query.RecipientUserId);
+            }
+
+            if (query.DeliveryRequestedAfter.HasValue)
+            {
+                where.AddCondition(
+                    TextColumns.DeliveryRequestedOn,
+                    ConditionOperator.GreaterThan,
+                    query.DeliveryRequestedAfter.Value);
+            }
+
+            if (query.EpisodeOpen.HasValue)
+            {
+                where.AddCondition(TextColumns.EpisodeOpen, ConditionOperator.Equal, query.EpisodeOpen.Value);
+            }
+
             if (query.ShareStatus.HasValue)
             {
                 where.AddCondition(TextColumns.ShareStatus, ConditionOperator.Equal, query.ShareStatus.Value);
@@ -131,6 +149,10 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             else if (query.Order == RowOrder.SavedOnDescending)
             {
                 expression.AddOrder(TextColumns.SavedOn, OrderType.Descending);
+            }
+            else if (query.Order == RowOrder.EpisodeDescending)
+            {
+                expression.AddOrder(TextColumns.Episode, OrderType.Descending);
             }
 
             var rows = new List<TextRow>();

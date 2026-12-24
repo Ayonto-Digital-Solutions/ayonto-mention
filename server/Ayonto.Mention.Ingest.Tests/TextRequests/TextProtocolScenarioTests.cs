@@ -49,25 +49,6 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             "cleanup-run-settles-both-at-once",
         };
 
-        // To come with the registration of mentions and the closing of their episodes.
-        private static readonly string[] StillToCome =
-        {
-            "draft-save-adopts-replaced-and-closes",
-            "draft-commit-closes-who-was-removed",
-            "draft-commit-closes-who-was-never-saved",
-            "draft-commit-first-version-closes",
-            "draft-commit-closes-with-mentions-off",
-            "field-read-catches-up-plain",
-            "field-read-plain-emptied-text",
-        };
-
-        private static bool IsStillToCome(TestJson scenario)
-        {
-            return Array.IndexOf(StillToCome, scenario["id"].AsString()) >= 0
-                || (scenario["request"]["kind"].AsString() == "mention.register"
-                    && (scenario["expect"]["outcome"].AsString() != "exception" || scenario.Has("fault")));
-        }
-
         private static TestJson Format
         {
             get { return TestData.InstalledContract["fakes"]["scenarioFormat"]; }
@@ -84,7 +65,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             foreach (TestJson scenario in ScenariosThatHold())
             {
                 string id = scenario["id"].AsString();
-                if (scenario["runs"].Strings().Contains(ThisFake) && Array.IndexOf(LeftToTheDelivery, id) < 0 && !IsStillToCome(scenario))
+                if (scenario["runs"].Strings().Contains(ThisFake) && Array.IndexOf(LeftToTheDelivery, id) < 0)
                 {
                     yield return new object[] { id };
                 }
@@ -294,7 +275,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
 
                 Assert.True(onlyTheOther != runs.Contains(ThisFake), id + " is run by the wrong fake");
-                Assert.Equal(!onlyTheOther && Array.IndexOf(LeftToTheDelivery, id) < 0 && !IsStillToCome(scenario), here.Contains(id));
+                Assert.Equal(!onlyTheOther && Array.IndexOf(LeftToTheDelivery, id) < 0, here.Contains(id));
 
                 string outcome = scenario["expect"]["outcome"].AsString();
                 Assert.Contains(outcome, Format["outcomes"].Strings());
