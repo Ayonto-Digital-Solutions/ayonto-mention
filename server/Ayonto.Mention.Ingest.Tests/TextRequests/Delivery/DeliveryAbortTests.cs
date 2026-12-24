@@ -13,7 +13,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
     ///
     /// The three ways a call can go wrong are tried at every single call of a run: only
     /// this call fails; the step is gone from this call on; the call did its work, and the
-    /// step is gone after it.
+    /// step is gone after it. And the two ways a call gets no answer: it has worked, or it
+    /// has not.
+    ///
+    /// After each of them two things still have to work: the next run of the step confirms
+    /// the e-mail and never sends one, and `shares.revoke` finds every share the tool gave.
     /// </summary>
     public sealed class DeliveryAbortTests
     {
@@ -22,7 +26,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             OnlyThisCallFails,
             NothingWorksFromHereOn,
             NothingWorksAfterIt,
-            ThisCallWorksAndReportsAnError,
+            ThisCallWorksAndGetsNoAnswer,
+            ThisCallGetsNoAnswer,
         }
 
         /// <summary>What a run can find, each with what the recipient has at the record already.</summary>
@@ -80,9 +85,75 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
                 if (world.StatusOf(DeliverySpecs.Share) == "failed")
                 {
-                    Assert.True(gained.Count == 0, where + ": failed, and shared all the same");
+                    Assert.False(gained.Contains(ShareRights.Read), where + ": failed, and shared all the same");
                 }
             }
+        }
+
+        /// <summary>
+        /// As soon as there can be an e-mail the row says `sending`, and whoever comes after
+        /// the broken run confirms it, removes the activity and sends nothing.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(EverySituationAndWay))]
+        public void what_a_broken_run_leaves_the_next_one_and_a_revoke_clear_up(string situation, Way way)
+        {
+            int calls = CallsOf(situation);
+            for (int at = 0; at < calls; at++)
+            {
+                DeliveryWorld world = Prepared(situation);
+                FakeDelivery delivery = world.Delivery;
+                var before = new SortedSet<string>(world.RecipientShare, StringComparer.Ordinal);
+                string failed = Run(world, at, way);
+                string where = situation + ", " + way + " at call " + at + ": " + failed;
+                if (delivery.Activities.Count > 0)
+                {
+                    Assert.True(world.StatusOf(DeliverySpecs.Email) == "sending", where + ": an e-mail, and the row says " + world.StatusOf(DeliverySpecs.Email));
+                }
+
+                int sent = delivery.Sent.Count;
+                int messages = delivery.Notifications.Count + delivery.Created.Count;
+                foreach (Guid activity in delivery.Sent.Where(delivery.Activities.ContainsKey))
+                {
+                    delivery.Activities[activity] = 3;
+                }
+
+                world.Platform.FailWhen = null;
+                delivery.FailsAfterwards = null;
+                delivery.Unanswered = null;
+                world.Platform.Advance(TimeSpan.FromHours(25));
+                world.Platform.Deliver(world.MentionId);
+
+                Assert.True(delivery.Activities.Count == 0, where + ": an activity stays behind");
+                Assert.True(delivery.Sent.Count == sent, where + ": the next run sent an e-mail");
+                Assert.True(delivery.Notifications.Count + delivery.Created.Count == messages, where + ": the next run sent a message");
+                Assert.DoesNotContain("pending", DeliverySpecs.Order.Select(world.StatusOf));
+                Assert.NotEqual("sending", world.StatusOf(DeliverySpecs.Email));
+
+                world.RevokeShares().AssertDone();
+                Assert.NotEqual("granted", world.StatusOf(DeliverySpecs.Share));
+                if (!world.RecipientShare.Contains(ShareRights.Write))
+                {
+                    Assert.True(before.SetEquals(world.RecipientShare), where + ": a share of the tool outlives the revoke");
+                }
+            }
+        }
+
+        /// <summary>A share that comes to be after nobody waits for it any more (contract §10.2, `run.unanswered`).</summary>
+        [Fact]
+        public void a_share_that_comes_late_is_found_by_the_revoke()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Share);
+            world.Delivery.Unanswered = call => call.StartsWith(FakeDelivery.Grant, StringComparison.Ordinal);
+            world.Platform.Deliver(world.MentionId);
+            Assert.Empty(world.RecipientShare);
+            Assert.Equal("granted", world.StatusOf(DeliverySpecs.Share));
+
+            world.Delivery.Unanswered = null;
+            world.RecipientShare.Add(ShareRights.Read);
+            world.RevokeShares().AssertDone();
+            Assert.Empty(world.RecipientShare);
+            Assert.Equal("revoked", world.StatusOf(DeliverySpecs.Share));
         }
 
         /// <summary>Each channel is tried at most once, and what one of them meets does not stop the others.</summary>
@@ -97,14 +168,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 string failed = Run(world, at, way);
                 string where = situation + ", " + way + " at call " + at + ": " + failed;
 
-                foreach (string deed in new[] { "grantRead", "revokeRead", "notify", "createTeamsMessage" })
+                foreach (string deed in new[] { "grantRead", "revokeRead", "notify", "createEmail", "sendEmail", "deleteEmail", "createTeamsMessage" })
                 {
                     Assert.True(world.Delivery.Deeds.Count(made => made == deed) <= 1, where + ": " + deed + " twice");
                 }
 
-                // Only the model of the delivery can do its work and report an error.
+                // Only the model of the delivery can leave a call without an answer.
                 bool oneFailed = way == Way.OnlyThisCallFails
-                    || (way == Way.ThisCallWorksAndReportsAnError && !failed.StartsWith("rows.", StringComparison.Ordinal));
+                    || ((way == Way.ThisCallWorksAndGetsNoAnswer || way == Way.ThisCallGetsNoAnswer)
+                        && !failed.StartsWith("rows.", StringComparison.Ordinal));
                 if (!oneFailed)
                 {
                     continue;
@@ -144,7 +216,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     if (call.StartsWith(FakeDelivery.Grant, StringComparison.Ordinal))
                     {
                         Assert.Equal("granted", world.StatusOf(DeliverySpecs.Share));
-                        world.Row[TextColumns.ShareStatus] = ShareStatuses.Revoked;
+                        world.RevokeShares().AssertDone();
+                        Assert.Equal("revoked", world.StatusOf(DeliverySpecs.Share));
                     }
                     else if (dies && world.Delivery.Deeds.Contains("grantRead"))
                     {
@@ -176,7 +249,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         private static DeliveryWorld Prepared(string situation)
         {
-            DeliveryWorld world = DeliveryWorld.Usual();
+            DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
             Situations.Single(item => item.Key == situation).Value(world);
             return world;
         }
@@ -219,9 +292,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         return false;
                 }
             };
-            if (way == Way.ThisCallWorksAndReportsAnError)
+            if (way == Way.ThisCallWorksAndGetsNoAnswer)
             {
                 world.Delivery.FailsAfterwards = call => number == at;
+            }
+            else if (way == Way.ThisCallGetsNoAnswer)
+            {
+                world.Delivery.Unanswered = call => number == at;
             }
 
             StepReport report = world.Platform.Deliver(world.MentionId);

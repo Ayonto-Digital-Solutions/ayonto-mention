@@ -68,11 +68,15 @@ namespace Ayonto.Mention.Ingest.TextRequests
     ///
     /// The order is the rule: what holds for every channel first, then the channels one
     /// after the other, and at the end one write that says what became of them. In between
-    /// there is only one more write, the one that says `granted` before a share comes to be
-    /// (<see cref="MentionShare"/>).
+    /// there are only the two that say what is about to be: `granted` before a share
+    /// (<see cref="MentionShare"/>), `sending` before an e-mail (<see cref="MentionEmail"/>).
     ///
     /// Each channel is tried at most once, and what one of them throws stops none of the
     /// others.
+    ///
+    /// **A run that finds the e-mail on `sending` delivers nothing.** The run before it broke
+    /// off or is still at work, and a message could go out twice. It confirms the e-mail and
+    /// gives up what has been waiting for too long; all else waits for that time to come.
     /// </summary>
     internal sealed class MentionDelivery
     {
@@ -91,6 +95,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             TextColumns.InAppStatus,
             TextColumns.EmailStatus,
             TextColumns.TeamsStatus,
+            TextColumns.DeliveryRequestedOn,
             TextColumns.Data,
         };
 
@@ -102,6 +107,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         private MentionData _data;
         private MentionContext _mention;
+        private long _begun;
 
         public MentionDelivery(StepCall call, TextServices services, DateTime now)
         {
@@ -125,16 +131,38 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             List<string> pending = PendingOf(row);
-            if (pending.Count == 0)
+            bool confirms = row.Values.Number(TextColumns.EmailStatus) == ChannelStatuses.Sending;
+            if (pending.Count == 0 && !confirms)
             {
                 return;
             }
 
             _data = MentionData.Read(row.Values.Text(TextColumns.Data));
+            bool late = RequestedBefore(row, TextLimits.PendingDeliveryHours);
+            if (confirms || late)
+            {
+                Finish(row, confirms, late);
+            }
+            else
+            {
+                DeliverAll(row, pending);
+            }
+
+            // An e-mail that still waits is no outcome: then there is nothing to write.
+            if (_changes.Count > 0)
+            {
+                _changes[TextColumns.Data] = _data.Write();
+                Write(row.Id, _changes);
+            }
+        }
+
+        private void DeliverAll(TextRow row, List<string> pending)
+        {
             _mention = new MentionContext(_services, row);
 
             string refusal;
             Attempt common = Attempt.At(_mention.WhyNothingGoesOut, out refusal);
+            _begun = Elapsed();
             foreach (string channel in pending)
             {
                 string current = channel;
@@ -152,9 +180,40 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     out end);
                 Note(current, work.Failed ? ChannelEnd.Unexpected(current, work.Failure) : end);
             }
+        }
 
-            _changes[TextColumns.Data] = _data.Write();
-            Write(row.Id, _changes);
+        /// <summary>
+        /// What is left of an earlier run: confirms its e-mail, and gives up what has been
+        /// pending for too long. Neither asks for settings, record or person. A share on
+        /// `granted` is not touched, because it can be there.
+        /// </summary>
+        private void Finish(TextRow row, bool confirms, bool late)
+        {
+            List<string> pending = PendingOf(row);
+            _begun = Elapsed();
+            foreach (string channel in DeliverySpecs.Order)
+            {
+                if (confirms && string.Equals(channel, DeliverySpecs.Email, StringComparison.Ordinal))
+                {
+                    ChannelEnd end = new MentionEmail(_services.Delivery, row.Id)
+                        .Confirm(RequestedBefore(row, TextLimits.EmailConfirmationHours));
+                    if (end != null)
+                    {
+                        Note(channel, end);
+                    }
+                }
+                else if (late && pending.Contains(channel))
+                {
+                    Note(channel, ChannelEnd.Because(channel, DeliverySpecs.TimedOut));
+                }
+            }
+        }
+
+        /// <summary>Whether the delivery was requested more than this many hours ago.</summary>
+        private bool RequestedBefore(TextRow row, int hours)
+        {
+            DateTime? requested = row.Values.Time(TextColumns.DeliveryRequestedOn);
+            return requested.HasValue && requested.Value < _now.AddHours(-hours);
         }
 
         /// <summary>The mention, if it is one the plug-in made. A planted row is no mention.</summary>
@@ -208,8 +267,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
                         () => Write(rowId, new RowValues().Set(TextColumns.ShareStatus, ShareStatuses.Granted))).Give();
                 case DeliverySpecs.InApp:
                     return Notify();
+                case DeliverySpecs.Email:
+                    return new MentionEmail(_services.Delivery, rowId).Send(
+                        _mention,
+                        () => Write(rowId, new RowValues().Set(TextColumns.EmailStatus, ChannelStatuses.Sending)),
+                        texts => Keep(DeliverySpecs.Email, texts));
                 case DeliverySpecs.Teams:
-                    return HandOverToTeams();
+                    return HandOverToTeams(rowId);
                 default:
                     throw new InvalidOperationException("a channel of the contract nobody delivers on");
             }
@@ -221,8 +285,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
             var message = new InAppMessage
             {
                 RecipientId = _mention.RecipientId,
-                Title = Field(texts, "title"),
-                Body = Field(texts, "body"),
+                Title = DeliveryTexts.Field(texts, "title"),
+                Body = DeliveryTexts.Field(texts, "body"),
                 TtlSeconds = _mention.Settings.Number(ExpiryDays) * SecondsPerDay,
                 ActionText = _mention.ActionText,
                 Link = _mention.InAppLink,
@@ -241,7 +305,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>`delivered` means handed over: whether it arrived only the Teams solution knows (contract §10.4).</summary>
-        private ChannelEnd HandOverToTeams()
+        private ChannelEnd HandOverToTeams(Guid mentionId)
         {
             if (!_services.Delivery.HasTable(DeliverySpecs.TeamsTable))
             {
@@ -253,7 +317,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             var columns = new List<KeyValuePair<string, string>>();
             foreach (KeyValuePair<string, string> column in DeliverySpecs.TeamsColumns)
             {
-                columns.Add(new KeyValuePair<string, string>(column.Key, TeamsValue(column.Value, texts, link)));
+                columns.Add(new KeyValuePair<string, string>(column.Key, TeamsValue(column.Value, mentionId, texts, link)));
             }
 
             Keep(DeliverySpecs.Teams, texts);
@@ -262,18 +326,20 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 : ChannelEnd.With(ChannelStatuses.Delivered);
         }
 
-        private string TeamsValue(string holds, IReadOnlyList<KeyValuePair<string, string>> texts, string link)
+        private string TeamsValue(string holds, Guid mentionId, IReadOnlyList<KeyValuePair<string, string>> texts, string link)
         {
             switch (holds)
             {
                 case "eventId":
                     return _mention.EventId;
+                case "mentionId":
+                    return TextKeys.IdText(mentionId);
                 case "recipientUserId":
                     return TextKeys.IdText(_mention.RecipientId);
                 case "link":
                     return link;
                 default:
-                    return Field(texts, holds);
+                    return DeliveryTexts.Field(texts, holds);
             }
         }
 
@@ -291,7 +357,15 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             _changes[StatusColumn(channel)] = end.Status;
             _data.End(channel, _now, end.Code);
-            _reports.Add(new ChannelReport(channel, end.Code, end.Cause, 0));
+            long now = Elapsed();
+            _reports.Add(new ChannelReport(channel, end.Code, end.Cause, now - _begun));
+            _begun = now;
+        }
+
+        /// <summary>For the trace alone: nothing is decided by it.</summary>
+        private long Elapsed()
+        {
+            return _call.ElapsedMilliseconds == null ? 0 : _call.ElapsedMilliseconds();
         }
 
         /// <summary>
@@ -319,19 +393,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             throw new ArgumentException("not a channel of the contract", nameof(channel));
-        }
-
-        private static string Field(IReadOnlyList<KeyValuePair<string, string>> texts, string name)
-        {
-            foreach (KeyValuePair<string, string> text in texts)
-            {
-                if (string.Equals(text.Key, name, StringComparison.Ordinal))
-                {
-                    return text.Value;
-                }
-            }
-
-            throw new ArgumentException("not a text of this channel", nameof(name));
         }
     }
 }

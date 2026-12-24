@@ -16,9 +16,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public const string FailedWrite = "write failed";
         public const string RecordName = "Example Ltd";
         public const string ActorName = "Erika Muster";
+        public const string Queue = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
 
         public const string AllOn =
-            "{\"enabled\":true,\"mentions\":{\"enabled\":true,\"inApp\":{\"enabled\":true},\"email\":{\"enabled\":true},"
+            "{\"enabled\":true,\"mentions\":{\"enabled\":true,\"inApp\":{\"enabled\":true},\"email\":{\"enabled\":true,"
+            + "\"senderQueueId\":\"" + Queue + "\"},"
             + "\"teams\":{\"enabled\":true},\"share\":{\"enabled\":true}}}";
 
         public static readonly Guid Actor = new Guid("11111111-1111-4111-8111-111111111111");
@@ -28,7 +30,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private RowValues _beforeWrite;
 
         public DeliveryWorld(string now)
-            : this(DateTime.Parse(now, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal))
+            : this(Time(now))
         {
         }
 
@@ -40,7 +42,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         /// <summary>
-        /// The usual case: every channel but the e-mail waits, somebody who may share has
+        /// The usual case: every channel but the e-mail waits, or those that are named; an
+        /// e-mail could be sent. Somebody who may share has
         /// mentioned somebody who cannot read the record, and whose role gives a share its
         /// effect.
         /// </summary>
@@ -57,6 +60,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             delivery.People[Recipient] = new DeliveryPerson("Dana Winter", false);
             delivery.Languages[Recipient] = 1033;
             delivery.WithRole.Add(Recipient);
+            delivery.Queues.Add(new Guid(Queue));
+            delivery.Addresses[Recipient] = "dana.winter@example.com";
             world.Settings(TextWorld.Table, TextWorld.Field, AllOn);
 
             if (waiting.Length == 0)
@@ -76,6 +81,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     channel => channel,
                     channel => waiting.Contains(channel) ? "pending" : channel == DeliverySpecs.Share ? "none" : "notrequested")).Id;
             return world;
+        }
+
+        public static DateTime Time(string text)
+        {
+            return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
         }
 
         public FakePlatform Platform { get; }
@@ -150,6 +160,55 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 string.Join("|", "m", table, recordId, field, person, episode.ToString(CultureInfo.InvariantCulture)),
                 genuine ? FakePlatform.SystemUserId : actor,
                 values);
+        }
+
+        /// <summary>
+        /// The administration sends `shares.revoke`, as the control or a script would. The
+        /// calls of the request are none of the delivery's, so the world takes no notes.
+        /// </summary>
+        internal TextAnswer RevokeShares()
+        {
+            EndOfWrite();
+            Action<string> watch = Platform.BeforeCall;
+            Func<string, bool> fails = Platform.FailWhen;
+            Platform.BeforeCall = null;
+            Platform.FailWhen = null;
+            try
+            {
+                return Send(TextWorld.Admin);
+            }
+            finally
+            {
+                Platform.BeforeCall = watch;
+                Platform.FailWhen = fails;
+            }
+        }
+
+        /// <summary>Sends `shares.revoke` in the name of this user, with whatever the platform is set to do.</summary>
+        internal TextAnswer Send(Guid user)
+        {
+            Guid id = Ask(user);
+            return new TextAnswer(id, Platform.Retrieve(user, id));
+        }
+
+        /// <summary>Creates the request and does not read the answer.</summary>
+        public Guid Ask(Guid user)
+        {
+            if (!Platform.HasUser(user))
+            {
+                Platform.AddUser(user, admin: user == TextWorld.Admin);
+            }
+
+            Guid id = Guid.NewGuid();
+            string key = TextKeys.Request(TextWorld.Id(id));
+            Platform.Create(user, new RowValues()
+                .Set(TextColumns.PrimaryId, id)
+                .Set(TextColumns.Key, key)
+                .Set(TextColumns.Name, key)
+                .Set(TextColumns.Kind, RowKinds.Request)
+                .Set(TextColumns.SchemaVersion, TextRules.SchemaVersion)
+                .Set(TextColumns.RequestKind, RequestKinds.SharesRevoke));
+            return id;
         }
 
         public static int Status(string channel, string name)

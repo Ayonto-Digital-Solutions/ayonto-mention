@@ -49,15 +49,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>
         /// A display name: in the language of the text, else in the base language, else the
-        /// logical name. `baseLanguage` is asked only if it is needed.
+        /// logical name. `languageId` is the language of the recipient, which decides on the
+        /// language of the text. `baseLanguage` is asked only if it is needed.
         /// </summary>
         public static string Label(
             IReadOnlyDictionary<int, string> labels,
-            bool german,
+            int? languageId,
             Func<int?> baseLanguage,
             string logicalName)
         {
-            string name = InTextLanguage(labels, german);
+            string name = InTextLanguage(labels, languageId);
             if (name == null)
             {
                 int? language = baseLanguage();
@@ -72,6 +73,20 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             return name ?? logicalName;
+        }
+
+        /// <summary>One of the texts <see cref="Of"/> delivers.</summary>
+        public static string Field(IReadOnlyList<KeyValuePair<string, string>> texts, string name)
+        {
+            foreach (KeyValuePair<string, string> text in texts)
+            {
+                if (string.Equals(text.Key, name, StringComparison.Ordinal))
+                {
+                    return text.Value;
+                }
+            }
+
+            throw new ArgumentException("not a text of this channel", nameof(name));
         }
 
         /// <summary>The texts of one channel, by field and in the order of the contract.</summary>
@@ -238,18 +253,26 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// The name in German or English. An environment can hold several forms of one
         /// language; the one with the lowest number counts, so that the choice is always the same.
         /// </summary>
-        private static string InTextLanguage(IReadOnlyDictionary<int, string> labels, bool german)
+        private static string InTextLanguage(IReadOnlyDictionary<int, string> labels, int? languageId)
         {
-            int wanted = german ? German : English;
+            int wanted = IsGerman(languageId) ? German : English;
             int best = int.MaxValue;
             string name = null;
             if (labels != null)
             {
                 foreach (KeyValuePair<int, string> label in labels)
                 {
-                    if ((label.Key & PrimaryLanguageMask) == wanted
-                        && label.Key < best
-                        && !string.IsNullOrEmpty(label.Value))
+                    if ((label.Key & PrimaryLanguageMask) != wanted || string.IsNullOrEmpty(label.Value))
+                    {
+                        continue;
+                    }
+
+                    if (label.Key == languageId)
+                    {
+                        return label.Value;
+                    }
+
+                    if (label.Key < best)
                     {
                         best = label.Key;
                         name = label.Value;

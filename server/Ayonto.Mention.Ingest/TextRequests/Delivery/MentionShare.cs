@@ -8,7 +8,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
     /// **A share of the tool without `granted` in its row must not remain, wherever the
     /// step stops.** Nobody would find it again to take it back. So the row says `granted`
     /// first, and it says something else only where it is certain that nothing is shared.
-    /// An error does not make that certain: a call can fail and have worked.
+    /// Only a refusal of the platform makes that certain: a call without an answer can have
+    /// worked, or can still work.
     ///
     /// **What was there before is not touched.** If the person has a share of any kind at
     /// the record, nothing is given; and what is taken back is read access that stands
@@ -45,7 +46,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return ChannelEnd.Because(DeliverySpecs.Share, DeliverySpecs.ShareFailed);
             }
 
-            if (IsShared(before))
+            if (RecordShares.IsThere(before))
             {
                 return ChannelEnd.With(ShareStatuses.Existing);
             }
@@ -55,9 +56,15 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return ChannelEnd.Because(DeliverySpecs.Share, DeliverySpecs.ShareFailed);
             }
 
-            if (Attempt.At(_mention.GrantRead).Failed)
+            Attempt granted = Attempt.At(_mention.GrantRead);
+            if (granted.Refused)
             {
-                return TakeBack(DeliverySpecs.ShareFailed);
+                return ChannelEnd.Because(DeliverySpecs.Share, DeliverySpecs.ShareFailed);
+            }
+
+            if (granted.Failed)
+            {
+                return TakeBack(DeliverySpecs.ShareFailed, true);
             }
 
             bool reads;
@@ -66,15 +73,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return ChannelEnd.With(ShareStatuses.Granted);
             }
 
-            return TakeBack(DeliverySpecs.ShareIneffective);
+            return TakeBack(DeliverySpecs.ShareIneffective, false);
         }
 
         /// <summary>
         /// Makes sure nothing of the tool is shared, and only then lets the share end with
         /// this code. Wherever that is not certain the row keeps `granted`, so that
-        /// `shares.revoke` finds it.
+        /// `shares.revoke` finds it. `mayStillCome`: the platform has not answered, and a
+        /// share that is not there yet can still come to be.
         /// </summary>
-        private ChannelEnd TakeBack(string code)
+        private ChannelEnd TakeBack(string code, bool mayStillCome)
         {
             OwnShare now;
             if (Attempt.At(_mention.AskForOwnShare, out now).Failed)
@@ -82,17 +90,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return ChannelEnd.With(ShareStatuses.Granted);
             }
 
-            if (IsShared(now) && (now.More || Attempt.At(_mention.Revoke).Failed))
-            {
-                return ChannelEnd.With(ShareStatuses.Granted);
-            }
-
-            return ChannelEnd.Because(DeliverySpecs.Share, code);
-        }
-
-        private static bool IsShared(OwnShare share)
-        {
-            return share.Read || share.More;
+            bool gone = RecordShares.IsReadAlone(now)
+                ? !Attempt.At(_mention.Revoke).Failed
+                : !RecordShares.IsThere(now) && !mayStillCome;
+            return gone
+                ? ChannelEnd.Because(DeliverySpecs.Share, code)
+                : ChannelEnd.With(ShareStatuses.Granted);
         }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ServiceModel;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -16,10 +17,14 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
     /// calls run as SYSTEM, and whatever can be asked with a query is: a question about
     /// something that is not there has an empty answer then, not a fault (contract §6.5).
     ///
+    /// One exception is given another name, <see cref="Answered"/>: what a refusal means is
+    /// decided in the core, which does not know the SDK.
+    ///
     /// The messages and their parameters, as Microsoft documents them:
     /// SendAppNotification: https://learn.microsoft.com/power-apps/developer/model-driven-apps/clientapi/send-in-app-notifications
     /// GrantAccess, RevokeAccess, RetrieveSharedPrincipalsAndAccess, RetrievePrincipalAccess:
     /// https://learn.microsoft.com/power-apps/developer/data-platform/security-sharing-assigning
+    /// SendEmail: https://learn.microsoft.com/dotnet/api/microsoft.crm.sdk.messages.sendemailrequest
     /// RetrieveCurrentOrganization: https://learn.microsoft.com/dotnet/api/microsoft.crm.sdk.messages.retrievecurrentorganizationrequest
     /// </summary>
     internal sealed class PlatformDelivery : IDeliveryPlatform
@@ -30,6 +35,12 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
         private const string UserId = "systemuserid";
         private const string FullName = "fullname";
         private const string IsDisabled = "isdisabled";
+        private const string EmailAddress = "internalemailaddress";
+        private const string QueueTable = "queue";
+        private const string QueueId = "queueid";
+        private const string EmailTable = "email";
+        private const string ActivityId = "activityid";
+        private const string StatusCode = "statuscode";
         private const string UserSettingsTable = "usersettings";
         private const string UserLanguage = "uilanguageid";
         private const string OrganizationTable = "organization";
@@ -183,7 +194,7 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
 
         public void GrantRead(Guid userId, DeliveryTable table, Guid recordId)
         {
-            _system.Execute(new GrantAccessRequest
+            Answered(() => _system.Execute(new GrantAccessRequest
             {
                 Target = Record(table, recordId),
                 PrincipalAccess = new PrincipalAccess
@@ -191,7 +202,7 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                     Principal = User(userId),
                     AccessMask = AccessRights.ReadAccess,
                 },
-            });
+            }));
         }
 
         public void Revoke(Guid userId, DeliveryTable table, Guid recordId)
@@ -231,6 +242,51 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             return _system.Execute(request).Results.TryGetValue("NotificationId", out id) ? id as Guid? : null;
         }
 
+        public bool HasQueue(Guid queueId)
+        {
+            return First(QueueTable, QueueId, queueId, QueueId) != null;
+        }
+
+        public string AddressOf(Guid userId)
+        {
+            Entity user = First(UserTable, UserId, userId, EmailAddress);
+            return user == null ? null : user.GetAttributeValue<string>(EmailAddress);
+        }
+
+        /// <summary>Without `regardingobjectid`: the activity refers to no record.</summary>
+        public void CreateEmail(EmailMessage message)
+        {
+            var email = new Entity(EmailTable, message.Id);
+            email["subject"] = message.Subject;
+            email["description"] = message.Html;
+            email["directioncode"] = true;
+            email["from"] = Party(new EntityReference(QueueTable, message.QueueId));
+            email["to"] = Party(User(message.RecipientId));
+            Answered(() => _system.Create(email));
+        }
+
+        /// <summary>The token is empty: nobody is to answer this e-mail into the environment.</summary>
+        public void SendEmail(Guid activityId)
+        {
+            Answered(() => _system.Execute(new SendEmailRequest
+            {
+                EmailId = activityId,
+                IssueSend = true,
+                TrackingToken = string.Empty,
+            }));
+        }
+
+        public int? EmailStatus(Guid activityId)
+        {
+            Entity email = First(EmailTable, ActivityId, activityId, StatusCode);
+            return email == null ? (int?)null : email.GetAttributeValue<OptionSetValue>(StatusCode).Value;
+        }
+
+        public void DeleteEmail(Guid activityId)
+        {
+            _system.Delete(EmailTable, activityId);
+        }
+
         public bool HasTable(string table)
         {
             return Ask(table, new MetadataPropertiesExpression(LogicalName), null) != null;
@@ -245,6 +301,29 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             }
 
             _system.Create(row);
+        }
+
+        /// <summary>
+        /// The fault of the platform is a refusal, and gets the name the core knows it by.
+        /// Everything else goes on as it is: a call without an answer.
+        /// </summary>
+        private static void Answered(Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (FaultException<OrganizationServiceFault> fault)
+            {
+                throw new PlatformRefusedException(fault);
+            }
+        }
+
+        private static EntityCollection Party(EntityReference who)
+        {
+            var party = new Entity("activityparty");
+            party["partyid"] = who;
+            return new EntityCollection(new List<Entity> { party });
         }
 
         private static EntityReference User(Guid userId)

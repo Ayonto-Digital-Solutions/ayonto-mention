@@ -40,6 +40,58 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void a_run_that_finds_an_e_mail_on_its_way_sends_nothing_and_asks_only_for_the_activity()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
+            world.Platform.FailWhen = call => call.StartsWith(FakeDelivery.SendMail, StringComparison.Ordinal);
+            world.Delivery.Unanswered = call => call.StartsWith(FakeDelivery.CreateMail, StringComparison.Ordinal);
+            world.Platform.Deliver(world.MentionId);
+            Assert.Equal("sending", world.StatusOf(DeliverySpecs.Email));
+
+            // The activity came to be all the same, and somebody else has sent it since.
+            world.Delivery.Activities[world.MentionId] = 6;
+            world.Platform.FailWhen = null;
+            world.Delivery.Unanswered = null;
+            int deeds = world.Delivery.Deeds.Count;
+            List<string> first = world.Done();
+            world.Platform.Deliver(world.MentionId);
+            Assert.Equal(2, world.Platform.LastCalls.Count);
+            Assert.Equal(FakeDelivery.AskActivity, world.Platform.LastCalls[1]);
+            Assert.Equal(deeds, world.Delivery.Deeds.Count);
+            Assert.Equal(first, world.Done());
+
+            // It is sent. Neither the settings nor the record matter for the end of it.
+            world.Delivery.Activities[world.MentionId] = 3;
+            world.Delivery.RemoveRecord(TextWorld.Table, TextWorld.RecordId);
+            world.Platform.RemoveRow(world.Platform.RowByKey(TextKeys.Settings(TextWorld.Table, TextWorld.Field)).Id);
+            StepReport report = world.Platform.Deliver(world.MentionId);
+            Assert.Equal("delivered", world.StatusOf(DeliverySpecs.Email));
+            Assert.Empty(world.Delivery.Activities);
+            Assert.Equal(new[] { "email" }, report.Channels.Select(channel => channel.Channel));
+        }
+
+        [Fact]
+        public void every_channel_says_how_long_it_took()
+        {
+            DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
+            var takes = new Dictionary<string, int>
+            {
+                { "rows.query", 1000 },
+                { FakeDelivery.AskRecord, 500 },
+                { FakeDelivery.Grant, 7 },
+                { FakeDelivery.Send, 20 },
+                { FakeDelivery.CreateMail, 300 },
+                { FakeDelivery.SendMail, 4000 },
+                { FakeDelivery.Create, 50 },
+            };
+            world.BeforeCall = call => world.Platform.Advance(
+                TimeSpan.FromMilliseconds(takes.Where(one => call.StartsWith(one.Key, StringComparison.Ordinal)).Sum(one => one.Value)));
+
+            StepReport report = world.Platform.Deliver(world.MentionId);
+            Assert.Equal(new long[] { 7, 20, 4300, 50 }, report.Channels.Select(channel => channel.Milliseconds));
+        }
+
+        [Fact]
         public void an_episode_closed_during_the_delivery_stays_closed_and_gets_its_outcome()
         {
             DeliveryWorld world = DeliveryWorld.Usual();

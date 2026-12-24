@@ -85,13 +85,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             //
             // The delivery is the other world: it runs outside a transaction and has to end
             // well whatever fails (§10.2), so it goes on after a failed call. All of that
-            // happens in one place, `Attempt` in DeliveryStep.cs.
+            // happens in one place, `Attempt` in DeliveryStep.cs. Its adapter gives the fault
+            // of the platform a name the core can read, and decides nothing by it.
             var allowed = new HashSet<string>(StringComparer.Ordinal)
             {
                 "TextRequestPlugin.cs",
                 "TextRequestSteps.cs",
                 "PlatformTextRows.cs",
                 "DeliveryStep.cs",
+                "PlatformDelivery.cs",
             };
             var catches = new Regex("\\bcatch\\s*[({]", RegexOptions.CultureInvariant);
             var found = new HashSet<string>(StringComparer.Ordinal);

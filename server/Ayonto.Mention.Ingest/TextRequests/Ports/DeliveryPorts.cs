@@ -112,9 +112,49 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public string Link { get; set; }
     }
 
+    /// <summary>An e-mail activity. It refers to no record and belongs to SYSTEM.</summary>
+    public sealed class EmailMessage
+    {
+        /// <summary>The id the activity gets: the one of the mention it is for.</summary>
+        public Guid Id { get; set; }
+
+        /// <summary>The queue it is sent from.</summary>
+        public Guid QueueId { get; set; }
+
+        public Guid RecipientId { get; set; }
+
+        public string Subject { get; set; }
+
+        /// <summary>The body, complete and masked.</summary>
+        public string Html { get; set; }
+    }
+
+    /// <summary>
+    /// The platform itself has refused a call. It is rolled back then, and nothing has
+    /// happened. Every other exception means that there was no answer: the call may have
+    /// worked, or may still work (contract §10.2, `run.unanswered`).
+    ///
+    /// The message is a fixed one. What the platform says can quote names and texts, and
+    /// it is only in the inner exception, which nobody reads.
+    /// </summary>
+    public sealed class PlatformRefusedException : Exception
+    {
+        public PlatformRefusedException()
+            : this(null)
+        {
+        }
+
+        public PlatformRefusedException(Exception innerException)
+            : base("the platform refused the call", innerException)
+        {
+        }
+    }
+
     /// <summary>
     /// The accesses of the delivery (contract §10.2 to §10.4) and of `shares.revoke`
-    /// (§6.8.12). All of them run as SYSTEM.
+    /// (§6.8.12). All of them run as SYSTEM. What <see cref="GrantRead"/>,
+    /// <see cref="CreateEmail"/> and <see cref="SendEmail"/> are refused is a
+    /// <see cref="PlatformRefusedException"/>.
     ///
     /// A question for something that is not there has an answer, null or false. That
     /// matters for `shares.revoke`, which runs inside the transaction of its request: a
@@ -157,6 +197,22 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>Sends a notification. Returns its id, or null if the platform names none.</summary>
         Guid? Notify(InAppMessage message);
+
+        /// <summary>Whether there is a queue with this id, by a query.</summary>
+        bool HasQueue(Guid queueId);
+
+        /// <summary>The e-mail address of a user, by a query. Null or empty: he has none.</summary>
+        string AddressOf(Guid userId);
+
+        /// <summary>Creates the activity with the id of the message. Does not send it.</summary>
+        void CreateEmail(EmailMessage message);
+
+        void SendEmail(Guid activityId);
+
+        /// <summary>The `statuscode` of an e-mail activity, by a query. Null: no such activity.</summary>
+        int? EmailStatus(Guid activityId);
+
+        void DeleteEmail(Guid activityId);
 
         /// <summary>Whether there is a table of this name, asked over the metadata.</summary>
         bool HasTable(string table);

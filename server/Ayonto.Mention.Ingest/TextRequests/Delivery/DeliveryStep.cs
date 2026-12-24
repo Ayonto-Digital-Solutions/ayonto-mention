@@ -5,7 +5,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
 {
     /// <summary>
     /// The step `delivery` (contract §10.2): Update of `ayonto_deliveryrequestedon`, stage
-    /// 40, asynchronous. It hands a registered mention over to the channels that wait.
+    /// 40, asynchronous. It hands a registered mention over to the channels that wait, and
+    /// confirms an e-mail an earlier run has handed over.
     ///
     /// **It always ends well.** The platform starts a job that failed once more, and
     /// everything that went out the first time would go out again. That is why this is one
@@ -46,6 +47,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public bool Failed
         {
             get { return Failure != null; }
+        }
+
+        /// <summary>The platform refused, so nothing has happened. A failure without this is a call without an answer.</summary>
+        public bool Refused
+        {
+            get { return Failure is PlatformRefusedException; }
         }
 
         public static Attempt At(Action work)

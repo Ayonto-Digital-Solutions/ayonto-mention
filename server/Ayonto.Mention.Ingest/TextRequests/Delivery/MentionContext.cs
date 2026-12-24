@@ -11,7 +11,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
     /// </summary>
     internal sealed class MentionContext
     {
-        private const string OrganizationOwnership = "OrganizationOwned";
         private const string MentionsEnabled = "mentions.enabled";
         private const string AppId = "mentions.appId";
 
@@ -26,7 +25,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
         private DeliveryRecord _record;
         private DeliveryPerson _actor;
         private bool? _mayRead;
-        private bool? _german;
+        private int? _language;
+        private bool _languageAsked;
         private int? _baseLanguage;
         private bool _baseLanguageAsked;
 
@@ -53,7 +53,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public string ActionText
         {
-            get { return DeliveryTexts.ActionText(German()); }
+            get { return DeliveryTexts.ActionText(DeliveryTexts.IsGerman(Language())); }
         }
 
         public string InAppLink
@@ -139,8 +139,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The texts of a channel as they go out.</summary>
         public IReadOnlyList<KeyValuePair<string, string>> TextsOf(string channel)
         {
-            bool german = German();
-            string table = DeliveryTexts.Label(_table.TableLabels, german, BaseLanguage, _tableName);
+            int? language = Language();
+            string table = DeliveryTexts.Label(_table.TableLabels, language, BaseLanguage, _tableName);
             if (_actor == null)
             {
                 _actor = _services.Delivery.FindPerson(Id(_actorId));
@@ -151,9 +151,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 Actor = _actor == null ? null : _actor.FullName,
                 Record = RecipientReads() && !string.IsNullOrEmpty(_record.Name) ? _record.Name : table,
                 Table = table,
-                Field = DeliveryTexts.Label(_table.ColumnLabels, german, BaseLanguage, _field),
+                Field = DeliveryTexts.Label(_table.ColumnLabels, language, BaseLanguage, _field),
             };
-            return DeliveryTexts.Of(channel, Settings.Text, german, names);
+            return DeliveryTexts.Of(channel, Settings.Text, DeliveryTexts.IsGerman(language), names);
         }
 
         /// <summary>
@@ -186,12 +186,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>
-        /// In a table of the organization no row has an owner, and nothing of it can be
-        /// shared: there the privilege decides, as it does everywhere else (contract §6.5).
+        /// In a table of the organization no row has an owner: there the privilege decides, as
+        /// it does everywhere else (contract §6.5), and nobody can share.
         /// </summary>
         private DeliveryAccess AccessOf(Guid userId)
         {
-            if (string.Equals(_table.Ownership, OrganizationOwnership, StringComparison.Ordinal))
+            if (!RecordShares.ArePossible(_table))
             {
                 return new DeliveryAccess(
                     !string.IsNullOrEmpty(_table.ReadPrivilege)
@@ -203,16 +203,15 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>The language of the recipient. If nobody can tell it, the texts are English.</summary>
-        private bool German()
+        private int? Language()
         {
-            if (!_german.HasValue)
+            if (!_languageAsked)
             {
-                int? language;
-                Attempt.At(() => _services.Delivery.LanguageOf(RecipientId), out language);
-                _german = DeliveryTexts.IsGerman(language);
+                _languageAsked = true;
+                Attempt.At(() => _services.Delivery.LanguageOf(RecipientId), out _language);
             }
 
-            return _german.Value;
+            return _language;
         }
 
         /// <summary>If nobody can tell it, the logical name stands in, and the message goes out.</summary>

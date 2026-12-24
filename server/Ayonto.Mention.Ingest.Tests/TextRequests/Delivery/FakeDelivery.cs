@@ -18,9 +18,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
     /// the environment, and everything that was sent.
     ///
     /// Every access is announced to the <see cref="FakePlatform"/> it belongs to, so it is
-    /// in the list of calls, `BeforeCall` runs before it and `FailWhen` lets it fail. A call
-    /// that failed is a call that did nothing; one that did its work and fails all the same
-    /// is what <see cref="FailsAfterwards"/> is for.
+    /// in the list of calls, `BeforeCall` runs before it and `FailWhen` lets it fail. That is
+    /// a refusal of the platform: the call did nothing. One that gets no answer, whether it
+    /// did its work or not, is what <see cref="Unanswered"/> and <see cref="FailsAfterwards"/>
+    /// are for.
     ///
     /// **It is strict where the platform is.** Asking for the rights of somebody who does
     /// not exist, or at a record that is gone, fails; so do sharing it and taking it back.
@@ -37,6 +38,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public const string AskAccess = "delivery.access";
         public const string AskShare = "delivery.share";
         public const string AskHasTable = "delivery.hasTable";
+        public const string AskQueue = "delivery.queue";
+        public const string AskEmailAddress = "delivery.emailAddress";
+        public const string AskActivity = "delivery.emailStatus";
+        public const string CreateMail = "delivery.createEmail";
+        public const string SendMail = "delivery.sendEmail";
+        public const string DeleteMail = "delivery.deleteEmail";
         public const string Grant = "delivery.grant";
         public const string TakeBack = "delivery.revoke";
         public const string Send = "delivery.notify";
@@ -81,13 +88,30 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public Guid? NotificationId { get; set; }
 
-        /// <summary>The call did what it was asked to, and reports an error all the same.</summary>
+        /// <summary>The call did what it was asked to, and nobody hears of it.</summary>
         public Func<string, bool> FailsAfterwards { get; set; }
+
+        /// <summary>The call gets no answer, and has done nothing so far.</summary>
+        public Func<string, bool> Unanswered { get; set; }
+
+        /// <summary>The queues there are.</summary>
+        public HashSet<Guid> Queues { get; } = new HashSet<Guid>();
+
+        public Dictionary<Guid, string> Addresses { get; } = new Dictionary<Guid, string>();
+
+        /// <summary>The `statuscode` of the e-mail activities there are.</summary>
+        public Dictionary<Guid, int> Activities { get; } = new Dictionary<Guid, int>();
+
+        /// <summary>The e-mails that were handed over for sending: what went out, it cannot be called back.</summary>
+        public List<Guid> Sent { get; } = new List<Guid>();
 
         public List<InAppMessage> Notifications { get; } = new List<InAppMessage>();
 
         public List<KeyValuePair<string, IReadOnlyList<KeyValuePair<string, string>>>> Created { get; } =
             new List<KeyValuePair<string, IReadOnlyList<KeyValuePair<string, string>>>>();
+
+        /// <summary>The shares that were taken back, each as table, record and person.</summary>
+        public List<string> Revoked { get; } = new List<string>();
 
         /// <summary>Everything the plug-in did or tried to do, in order: one name per deed.</summary>
         public List<string> Deeds { get; } = new List<string>();
@@ -209,11 +233,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public void GrantRead(Guid userId, DeliveryTable table, Guid recordId)
         {
-            Deed("grantRead", "grantRead", Grant + " " + userId.ToString("D"), () =>
+            Answered(() => Deed("grantRead", "grantRead", Grant + " " + userId.ToString("D"), () =>
             {
                 MustExist(userId, table, recordId);
                 Shared(table.Table, recordId.ToString("D"), userId).Add(ShareRights.Read);
-            });
+            }));
         }
 
         public void Revoke(Guid userId, DeliveryTable table, Guid recordId)
@@ -222,6 +246,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             {
                 MustExist(userId, table, recordId);
                 Shared(table.Table, recordId.ToString("D"), userId).Clear();
+                Revoked.Add(string.Join("|", table.Table, recordId.ToString("D"), userId.ToString("D")));
             });
         }
 
@@ -233,6 +258,69 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Send,
                 () => Notifications.Add(message));
             return NotificationId;
+        }
+
+        public bool HasQueue(Guid queueId)
+        {
+            return Do(AskQueue, () => Queues.Contains(queueId));
+        }
+
+        public string AddressOf(Guid userId)
+        {
+            return Do(AskEmailAddress + " " + userId.ToString("D"), () =>
+            {
+                string address;
+                return Addresses.TryGetValue(userId, out address) ? address : null;
+            });
+        }
+
+        public void CreateEmail(EmailMessage message)
+        {
+            string line = "createEmail " + string.Join(
+                " | ", message.Id.ToString("D"), message.QueueId.ToString("D"), message.RecipientId.ToString("D"), message.Subject, message.Html);
+            Answered(() => Deed("createEmail", line, CreateMail, () =>
+            {
+                if (Activities.ContainsKey(message.Id))
+                {
+                    throw _platform.ServiceFault("an activity with this id is there already");
+                }
+
+                Activities.Add(message.Id, 1);
+            }));
+        }
+
+        public void SendEmail(Guid activityId)
+        {
+            Answered(() => Deed("sendEmail", "sendEmail " + activityId.ToString("D"), SendMail, () =>
+            {
+                if (!Activities.ContainsKey(activityId))
+                {
+                    throw _platform.ServiceFault("there is no such activity");
+                }
+
+                Activities[activityId] = 6;
+                Sent.Add(activityId);
+            }));
+        }
+
+        public int? EmailStatus(Guid activityId)
+        {
+            return Do(AskActivity, () =>
+            {
+                int status;
+                return Activities.TryGetValue(activityId, out status) ? status : (int?)null;
+            });
+        }
+
+        public void DeleteEmail(Guid activityId)
+        {
+            Deed("deleteEmail", "deleteEmail " + activityId.ToString("D"), DeleteMail, () =>
+            {
+                if (!Activities.Remove(activityId))
+                {
+                    throw _platform.ServiceFault("there is no such activity");
+                }
+            });
         }
 
         public bool HasTable(string table)
@@ -269,13 +357,31 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             });
         }
 
+        /// <summary>What the adapter does: a fault of the platform is a refusal, everything else is no answer.</summary>
+        private static void Answered(Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (FakeFault fault)
+            {
+                throw new PlatformRefusedException(fault);
+            }
+        }
+
         private T Do<T>(string description, Func<T> work)
         {
             _platform.ServiceCall(description);
+            if (Unanswered != null && Unanswered(description))
+            {
+                throw new TimeoutException("no answer to " + description);
+            }
+
             T answer = work();
             if (FailsAfterwards != null && FailsAfterwards(description))
             {
-                throw _platform.ServiceFault("the answer to " + description + " never came");
+                throw new TimeoutException("the answer to " + description + " never came");
             }
 
             return answer;

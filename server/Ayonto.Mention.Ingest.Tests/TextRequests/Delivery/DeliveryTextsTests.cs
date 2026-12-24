@@ -26,23 +26,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             TestJson given = Case("texts", name);
             string channel = given["channel"].AsString();
-            bool german = DeliveryTexts.IsGerman(Number(given["languageId"]));
+            int? language = Number(given["languageId"]);
             Func<int?> baseLanguage = () => Number(given["baseLanguageId"]);
-            string table = DeliveryTexts.Label(Labels(given["table"]), german, baseLanguage, given["table"]["logicalName"].AsString());
+            string table = DeliveryTexts.Label(Labels(given["table"]), language, baseLanguage, given["table"]["logicalName"].AsString());
             string record = given["record"].IsNull ? null : given["record"].AsString();
             var names = new DeliveryNames
             {
                 Actor = given["actor"].AsString(),
                 Record = given["mayRead"].AsBool() && !string.IsNullOrEmpty(record) ? record : table,
                 Table = table,
-                Field = DeliveryTexts.Label(Labels(given["field"]), german, baseLanguage, given["field"]["logicalName"].AsString()),
+                Field = DeliveryTexts.Label(Labels(given["field"]), language, baseLanguage, given["field"]["logicalName"].AsString()),
             };
 
             string prefix = "mentions." + channel + ".";
             IReadOnlyList<KeyValuePair<string, string>> texts = DeliveryTexts.Of(
                 channel,
                 path => given["settings"][path.Substring(prefix.Length)].AsString(),
-                german,
+                DeliveryTexts.IsGerman(language),
                 names);
 
             Assert.Equal(
@@ -135,15 +135,21 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public void a_name_in_another_form_of_the_language_counts_as_the_language()
         {
             var labels = new Dictionary<int, string> { { 3079, "Oesterreich" }, { 2055, "Schweiz" }, { 1033, "Account" } };
-            Assert.Equal("Schweiz", DeliveryTexts.Label(labels, true, () => throw new InvalidOperationException("asked without need"), "account"));
+            Func<int?> notAsked = () => throw new InvalidOperationException("asked without need");
+            Assert.Equal("Schweiz", DeliveryTexts.Label(labels, 1031, notAsked, "account"));
+            Assert.Equal("Oesterreich", DeliveryTexts.Label(labels, 3079, notAsked, "account"));
+
+            // The language of the text is what counts: somebody who reads French gets English.
+            labels.Add(1036, "Compte");
+            Assert.Equal("Account", DeliveryTexts.Label(labels, 1036, notAsked, "account"));
 
             // Without a name in the language of the text the base language counts, and an
             // empty name is none.
             var others = new Dictionary<int, string> { { 1031, string.Empty }, { 1036, "Compte" } };
-            Assert.Equal("Compte", DeliveryTexts.Label(others, true, () => 1036, "account"));
-            Assert.Equal("account", DeliveryTexts.Label(others, true, () => 1031, "account"));
-            Assert.Equal("account", DeliveryTexts.Label(others, true, () => null, "account"));
-            Assert.Equal("account", DeliveryTexts.Label(null, true, () => 1036, "account"));
+            Assert.Equal("Compte", DeliveryTexts.Label(others, 1031, () => 1036, "account"));
+            Assert.Equal("account", DeliveryTexts.Label(others, 1031, () => 1031, "account"));
+            Assert.Equal("account", DeliveryTexts.Label(others, 1031, () => null, "account"));
+            Assert.Equal("account", DeliveryTexts.Label(null, 1031, () => 1036, "account"));
         }
 
         private static TestJson Case(string rule, string name)
