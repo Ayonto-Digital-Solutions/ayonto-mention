@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace Ayonto.Mention.Ingest.TextRequests
 {
@@ -32,7 +31,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
     /// <summary>
     /// One try at something that may fail, and what came of it. Only here does the
-    /// delivery catch anything; what a failure means is decided where the try was made.
+    /// delivery catch anything, apart from its adapter, which puts a refusal of the platform
+    /// into an exception of its own. What a failure means is decided where the try was made.
     /// </summary>
     internal sealed class Attempt
     {

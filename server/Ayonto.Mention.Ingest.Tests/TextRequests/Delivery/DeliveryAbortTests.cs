@@ -13,8 +13,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
     ///
     /// The three ways a call can go wrong are tried at every single call of a run: only
     /// this call fails; the step is gone from this call on; the call did its work, and the
-    /// step is gone after it. And the two ways a call gets no answer: it has worked, or it
-    /// has not.
+    /// step is gone after it. And the two ways a call of the delivery's own port gets no
+    /// answer: it has worked, or it has not. A write without an answer counts as one that
+    /// failed (contract §10.2), so the rows need no way of their own.
     ///
     /// After each of them two things still have to work: the next run of the step confirms
     /// the e-mail and never sends one, and `shares.revoke` finds every share the tool gave.
@@ -132,6 +133,57 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
                 world.RevokeShares().AssertDone();
                 Assert.NotEqual("granted", world.StatusOf(DeliverySpecs.Share));
+                if (!world.RecipientShare.Contains(ShareRights.Write))
+                {
+                    Assert.True(before.SetEquals(world.RecipientShare), where + ": a share of the tool outlives the revoke");
+                }
+            }
+        }
+
+        /// <summary>
+        /// The platform can start a job once more right away, long before the 24 hours are
+        /// over. A notification may then go out twice, if the first run broke off before the
+        /// e-mail was on `sending` (contract §10.2). An e-mail never does.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(EverySituationAndWay))]
+        public void a_run_started_again_at_once_sends_no_second_e_mail(string situation, Way way)
+        {
+            int calls = CallsOf(situation);
+            for (int at = 0; at < calls; at++)
+            {
+                DeliveryWorld world = Prepared(situation);
+                FakeDelivery delivery = world.Delivery;
+                var before = new SortedSet<string>(world.RecipientShare, StringComparer.Ordinal);
+                string failed = Run(world, at, way);
+                string where = situation + ", " + way + " at call " + at + ": " + failed;
+                bool untried = world.StatusOf(DeliverySpecs.Email) == "pending";
+
+                world.Platform.FailWhen = null;
+                delivery.FailsAfterwards = null;
+                delivery.Unanswered = null;
+                world.Platform.Deliver(world.MentionId);
+                foreach (string deed in new[] { "createEmail", "sendEmail" })
+                {
+                    Assert.True(delivery.Deeds.Count(made => made == deed) <= 1, where + ": " + deed + " twice");
+                }
+
+                Assert.True(delivery.Notifications.Count <= 1 || untried, where + ": a notification beside an e-mail that was tried");
+                if (delivery.Activities.Count > 0)
+                {
+                    Assert.True(world.StatusOf(DeliverySpecs.Email) == "sending", where + ": an e-mail nobody will find");
+                }
+
+                if (world.RecipientShare.Except(before).Contains(ShareRights.Read))
+                {
+                    Assert.True(world.StatusOf(DeliverySpecs.Share) == "granted", where + ": a share nobody will find");
+                }
+
+                world.Platform.Advance(TimeSpan.FromHours(73));
+                world.Platform.Deliver(world.MentionId);
+                world.RevokeShares().AssertDone();
+                Assert.True(delivery.Activities.Count == 0, where + ": an activity stays behind");
+                Assert.True(delivery.Sent.Count <= 1, where + ": sent twice");
                 if (!world.RecipientShare.Contains(ShareRights.Write))
                 {
                     Assert.True(before.SetEquals(world.RecipientShare), where + ": a share of the tool outlives the revoke");

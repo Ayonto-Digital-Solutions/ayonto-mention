@@ -98,7 +98,9 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 Ownership = found.OwnershipType.HasValue ? found.OwnershipType.Value.ToString() : null,
                 TableLabels = Labels(found.DisplayName),
                 ColumnLabels = Labels(null),
-                SecuredColumns = secured,
+
+                // No answer is not the answer that nothing is protected.
+                SecuredColumns = found.Attributes == null ? null : secured,
             };
             foreach (AttributeMetadata attribute in found.Attributes ?? new AttributeMetadata[0])
             {
@@ -107,7 +109,8 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                     facts.ColumnLabels = Labels(attribute.DisplayName);
                 }
 
-                if (attribute.IsSecured == true)
+                // The query asks for those that are secured: one that does not say so counts as such.
+                if (attribute.IsSecured != false)
                 {
                     secured.Add(attribute.LogicalName);
                 }

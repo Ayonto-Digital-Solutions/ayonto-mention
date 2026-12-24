@@ -376,10 +376,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             };
             foreach (KeyValuePair<string, Action<DeliveryWorld>> case1 in hidden)
             {
-                DeliveryWorld world = DeliveryWorld.Usual();
+                DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
                 case1.Value(world);
                 world.Platform.Deliver(world.MentionId);
-                Assert.Equal(2, world.Delivery.Deeds.Count(deed => deed == "notify" || deed == "createTeamsMessage"));
+                Assert.Equal(3, world.Delivery.Deeds.Count(deed => deed == "notify" || deed == "sendEmail" || deed == "createTeamsMessage"));
                 AssertSilent(world, DeliveryWorld.RecordName, case1.Key);
             }
         }
@@ -398,7 +398,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             };
             foreach (KeyValuePair<string, Action<DeliveryTable>> case1 in closed)
             {
-                DeliveryWorld world = DeliveryWorld.Usual();
+                DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
                 case1.Value(world.Delivery.Tables[TextWorld.Table]);
                 world.Platform.Deliver(world.MentionId);
                 AssertSilent(world, DeliveryWorld.RecordName, case1.Key);
@@ -407,7 +407,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             // A protected column that is not the name changes nothing.
-            DeliveryWorld open = DeliveryWorld.Usual();
+            DeliveryWorld open = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
             open.Delivery.Tables[TextWorld.Table].SecuredColumns = new[] { "other" };
             open.Platform.Deliver(open.MentionId);
             Assert.Contains(DeliveryWorld.RecordName, open.Delivery.Notifications.Single().Body, StringComparison.Ordinal);
@@ -470,7 +470,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 DeliveryWorld.Actor.ToString("D"), DeliveryWorld.Recipient.ToString("D"),
             };
             int calls = 0;
-            DeliveryWorld counted = DeliveryWorld.Usual();
+            DeliveryWorld counted = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
             counted.Platform.FailWhen = call =>
             {
                 calls++;
@@ -480,7 +480,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             var seen = new HashSet<string>(counted.Platform.Trace, StringComparer.Ordinal);
             for (int at = 0; at < calls; at++)
             {
-                DeliveryWorld world = DeliveryWorld.Usual();
+                DeliveryWorld world = DeliveryWorld.Usual(DeliverySpecs.Order.ToArray());
                 int number = -1;
                 world.Platform.FailWhen = call => ++number == at;
                 world.Platform.Deliver(world.MentionId);
@@ -488,7 +488,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             Assert.True(seen.Count >= 6, "only " + seen.Count + " different lines");
-            Assert.Contains("ayonto_text step=delivery share=ok/0 inApp=ok/0 teams=ok/0 ms=0", seen);
+            Assert.Contains("ayonto_text step=delivery share=ok/0 inApp=ok/0 email=ok/0 teams=ok/0 ms=0", seen);
             foreach (string text in seen)
             {
                 // The step's own writes run through the write protection, which has its line too.
@@ -498,7 +498,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
-        public void an_unexpected_error_names_its_type_and_leaves_the_mention_to_the_clean_up()
+        public void an_unexpected_error_leaves_the_mention_to_the_clean_up()
         {
             // The row cannot be read: the step cannot say anything about any channel.
             DeliveryWorld unread = DeliveryWorld.Usual();

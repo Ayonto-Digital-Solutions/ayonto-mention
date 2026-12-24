@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Ayonto.Mention.Ingest.TextRequests
 {
@@ -19,12 +20,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         private const string SenderQueue = "mentions.email.senderQueueId";
 
         /// <summary>
-        /// `statuscode` of an e-mail (contract §10.2, `emailConfirmation.activityStatus`):
-        /// completed and sent, cancelled and failed, and the draft. With every other one it
-        /// is still on its way.
+        /// The one `statuscode` among <see cref="DeliverySpecs.ActivityFailed"/> that needs
+        /// time to mean anything: the run that made the draft may be about to send it.
         /// </summary>
-        private static readonly int[] Sent = { 2, 3 };
-        private static readonly int[] NotSent = { 5, 8 };
         private const int Draft = 1;
 
         private readonly IDeliveryPlatform _platform;
@@ -114,10 +112,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return late ? Failed(DeliverySpecs.ActivityGone) : null;
             }
 
-            bool sent = status.HasValue && Array.IndexOf(Sent, status.Value) >= 0;
-            bool decided = sent
-                || (status.HasValue && Array.IndexOf(NotSent, status.Value) >= 0)
-                || (status == Draft && late);
+            // With every other status it is still on its way.
+            bool sent = status.HasValue && DeliverySpecs.ActivitySent.Contains(status.Value);
+            bool failed = status.HasValue && DeliverySpecs.ActivityFailed.Contains(status.Value);
+            bool decided = sent || (failed && (status != Draft || late));
             if (!decided && !atLast)
             {
                 return null;

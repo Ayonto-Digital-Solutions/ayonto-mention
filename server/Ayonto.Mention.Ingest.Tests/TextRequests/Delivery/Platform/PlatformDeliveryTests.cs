@@ -85,7 +85,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             AssertAsks("email", "activityid", Activity, "statuscode");
         }
 
-        /// <summary>Only the fault of the platform says that nothing has happened (contract §10.2, `run.refused`).</summary>
+        /// <summary>Only the fault of the platform says that nothing has happened (contract §10.2, `run.unanswered`).</summary>
         [Fact]
         public void a_fault_of_the_platform_is_a_refusal_and_nothing_else_is()
         {
@@ -178,6 +178,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             OwnShare share = Platform.ShareWith(Person, Account, RecordId);
             Assert.Equal(read, share.Read);
             Assert.Equal(more, share.More);
+            var request = Assert.IsType<RetrieveSharedPrincipalsAndAccessRequest>(Assert.Single(_service.Requests));
+            Assert.Equal(new EntityReference(Table, RecordId), request.Target);
         }
 
         [Theory]
@@ -247,6 +249,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Null(Platform.WebApplication());
             detail.Endpoints[EndpointType.WebApplication] = "https://org.example.com/";
             Assert.Equal("https://org.example.com/", Platform.WebApplication());
+            Assert.All(
+                _service.Requests,
+                request => Assert.Equal(EndpointAccessType.Default, Assert.IsType<RetrieveCurrentOrganizationRequest>(request).AccessType));
         }
 
         [Fact]
@@ -254,12 +259,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             var field = new StringAttributeMetadata { LogicalName = "description", DisplayName = Labels(1033, "Description", 1031, "Beschreibung") };
             var name = new StringAttributeMetadata { LogicalName = "name", DisplayName = Labels(1033, "Name") };
+            Set(field, "IsSecured", false);
             Set(name, "IsSecured", true);
             var account = new EntityMetadata { LogicalName = Table, DisplayName = Labels(1033, "Account") };
             Set(account, "OwnershipType", OwnershipTypes.UserOwned);
             Set(account, "PrimaryIdAttribute", "accountid");
             Set(account, "PrimaryNameAttribute", "name");
             Set(account, "Attributes", new AttributeMetadata[] { field, name });
+            Set(account, "Privileges", new[] { Privilege("prvWriteAccount", PrivilegeType.Write), Privilege("prvReadAccount", PrivilegeType.Read) });
             AnswerMetadata(account);
 
             DeliveryTable facts = Platform.FindTable(Table, "description");
@@ -270,12 +277,40 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal("Account", facts.TableLabels[1033]);
             Assert.Equal(new[] { "Beschreibung", "Description" }, facts.ColumnLabels.OrderBy(label => label.Key).Select(label => label.Value));
             Assert.Equal(new[] { "name" }, facts.SecuredColumns);
+            Assert.Equal("prvReadAccount", facts.ReadPrivilege);
 
             // Either condition is enough: the one column by its name, and all that are secured.
             var query = (EntityQueryExpression)((RetrieveMetadataChangesRequest)_service.Requests.Single()).Query;
             Assert.Equal(LogicalOperator.Or, query.AttributeQuery.Criteria.FilterOperator);
             Assert.Equal(new[] { "LogicalName", "IsSecured" }, query.AttributeQuery.Criteria.Conditions.Select(condition => condition.PropertyName));
-            Assert.Equal(Table, Assert.Single(query.Criteria.Conditions).Value);
+            Assert.Equal(new object[] { "description", true }, query.AttributeQuery.Criteria.Conditions.Select(condition => condition.Value));
+            Assert.All(query.AttributeQuery.Criteria.Conditions, condition => Assert.Equal(MetadataConditionOperator.Equals, condition.ConditionOperator));
+            MetadataConditionExpression table = Assert.Single(query.Criteria.Conditions);
+            Assert.Equal("LogicalName", table.PropertyName);
+            Assert.Equal(Table, table.Value);
+
+            // What is not asked for comes back empty, and would read like an answer.
+            Assert.False(query.Properties.AllProperties);
+            Assert.Equal(
+                new[] { "Attributes", "DisplayName", "LogicalName", "OwnershipType", "PrimaryIdAttribute", "PrimaryNameAttribute", "Privileges" },
+                query.Properties.PropertyNames.OrderBy(property => property, StringComparer.Ordinal));
+            Assert.False(query.AttributeQuery.Properties.AllProperties);
+            Assert.Equal(
+                new[] { "DisplayName", "IsSecured", "LogicalName" },
+                query.AttributeQuery.Properties.PropertyNames.OrderBy(property => property, StringComparer.Ordinal));
+        }
+
+        /// <summary>Whoever cannot tell what is protected must not say that nothing is.</summary>
+        [Fact]
+        public void what_nobody_says_about_column_security_is_no_all_clear()
+        {
+            AnswerMetadata(new EntityMetadata { LogicalName = Table });
+            Assert.Null(Platform.FindTable(Table, "description").SecuredColumns);
+
+            var silent = new EntityMetadata { LogicalName = Table };
+            Set(silent, "Attributes", new AttributeMetadata[] { new StringAttributeMetadata { LogicalName = "name" } });
+            AnswerMetadata(silent);
+            Assert.Equal(new[] { "name" }, Platform.FindTable(Table, "description").SecuredColumns);
         }
 
         [Fact]
@@ -366,6 +401,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             return label;
+        }
+
+        private static SecurityPrivilegeMetadata Privilege(string name, PrivilegeType type)
+        {
+            var privilege = (SecurityPrivilegeMetadata)Activator.CreateInstance(typeof(SecurityPrivilegeMetadata), true);
+            Set(privilege, "Name", name);
+            Set(privilege, "PrivilegeType", type);
+            return privilege;
         }
 
         /// <summary>What only the platform sets has no setter anybody else could use.</summary>

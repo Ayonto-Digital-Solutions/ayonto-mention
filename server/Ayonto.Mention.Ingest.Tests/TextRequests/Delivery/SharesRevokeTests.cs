@@ -151,6 +151,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal("revoked", world.StatusOf(DeliverySpecs.Share));
         }
 
+        /// <summary>
+        /// It is the rows that are compared. That a share taken back comes back as well is
+        /// for the transaction of the platform to do, and the model of it has no shares.
+        /// </summary>
         [Fact]
         public void a_call_that_fails_leaves_every_row_as_it_was()
         {
