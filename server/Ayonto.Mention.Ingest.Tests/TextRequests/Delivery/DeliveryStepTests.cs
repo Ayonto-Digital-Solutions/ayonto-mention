@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Ayonto.Mention.Ingest.TextRequests;
@@ -115,13 +114,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     row.Values[TextColumns.EmailStatus] = ChannelStatuses.Failed;
                     row.Values[TextColumns.TeamsStatus] = ChannelStatuses.Delivered;
                     row.Values[TextColumns.Data] = "{\"texts\":{\"teams\":{\"title\":\"of the other\"}},\"delivery\":{}}";
-                    Written(row);
+                    DeliveryWorld.Written(row);
                 }
                 else if (what == Meanwhile.TheEpisodeClosesAndAgain || (what == Meanwhile.TheEpisodeCloses && seen == 1))
                 {
                     row.Values[TextColumns.EpisodeOpen] = false;
                     row.Values[TextColumns.TeamsStatus] = ChannelStatuses.Skipped;
-                    Written(row);
+                    DeliveryWorld.Written(row);
                 }
             };
 
@@ -157,7 +156,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     seen++;
                     FakeRow row = world.Platform.Row(world.MentionId);
                     row.Values[TextColumns.InAppStatus] = ChannelStatuses.Delivered;
-                    Written(row);
+                    DeliveryWorld.Written(row);
                 }
             };
 
@@ -168,12 +167,6 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(
                 ChannelStatuses.Delivered,
                 world.Platform.Row(world.MentionId).Values.Number(TextColumns.InAppStatus));
-        }
-
-        /// <summary>Somebody has written the row: it has another version now.</summary>
-        private static void Written(FakeRow row)
-        {
-            row.Version = (long.Parse(row.Version, CultureInfo.InvariantCulture) + 1000).ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>An e-mail nobody has confirmed yet, and these channels beside it that still wait.</summary>

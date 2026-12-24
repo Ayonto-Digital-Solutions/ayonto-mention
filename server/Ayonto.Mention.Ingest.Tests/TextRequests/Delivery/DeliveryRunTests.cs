@@ -51,6 +51,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             { "grantReadUnanswered", FakeDelivery.Grant },
             { "createEmailUnanswered", FakeDelivery.CreateMail },
             { "sendEmailUnanswered", FakeDelivery.SendMail },
+            { "notifyUnanswered", FakeDelivery.Send },
+            { "createTeamsMessageUnanswered", FakeDelivery.Create },
         };
 
         private const string WorksUnanswered = "grantReadUnansweredButShared";
@@ -63,8 +65,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [Fact]
         public void every_run_of_the_file_is_one_of_these()
         {
-            Assert.Equal(98, Cases().Count());
-            Assert.Equal(143, TestData.DeliveryCases["cases"].Items.Count);
+            Assert.Equal(117, Cases().Count());
+            Assert.Equal(162, TestData.DeliveryCases["cases"].Items.Count);
         }
 
         [Theory]
@@ -78,25 +80,51 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 "nobody lets " + fail + " fail"));
 
             List<string> expected = Expected(given);
-            List<string> done = Run(given, fails);
+            int changes = given["changed"].Items.Count;
+            List<string> done = Run(given, fails, changes);
             foreach (string write in Writes.Where(fails.Contains))
             {
                 // What a write that failed had named shows when it does not fail: until then
                 // both runs are the same.
                 int at = expected.FindIndex(line => WriteOf(line) == write);
                 Assert.Equal(DeliveryWorld.FailedWrite, done[at]);
-                done[at] = Run(given, new HashSet<string>(fails.Where(fail => fail != write), StringComparer.Ordinal))[at];
+                done[at] = Run(given, new HashSet<string>(fails.Where(fail => fail != write), StringComparer.Ordinal), changes)[at];
+            }
+
+            for (int change = 0; change < changes; change++)
+            {
+                // The same for a write that met a conflict: without this change it goes through.
+                int at = Enumerable.Range(0, expected.Count).Where(line => WriteOf(expected[line]) == "writeEnd").ElementAt(change);
+                Assert.Equal(DeliveryWorld.FailedWrite, done[at]);
+                done[at] = Run(given, fails, change)[at];
             }
 
             Assert.Equal(expected, done);
         }
 
-        private static List<string> Run(TestJson given, HashSet<string> fails)
+        /// <summary>The run of the case, with the first of what somebody else writes in between.</summary>
+        private static List<string> Run(TestJson given, HashSet<string> fails, int changes)
         {
             var world = new DeliveryWorld(given["now"].AsString());
             Prepare(world, given);
             List<string> writes = Expected(given).Select(WriteOf).Where(write => write != null).ToList();
             int written = 0;
+            int ends = 0;
+            world.BeforeWrite = row =>
+            {
+                if (written < writes.Count && writes[written] == "writeEnd" && ends++ < changes)
+                {
+                    TestJson change = given["changed"].Items[ends - 1];
+                    foreach (KeyValuePair<string, TestJson> status in change["statuses"].Members)
+                    {
+                        row.Values[DeliverySpecs.StatusColumns.Single(column => column.Key == status.Key).Value] =
+                            DeliveryWorld.Status(status.Key, status.Value.AsString());
+                    }
+
+                    row.Values[TextColumns.Data] = change["data"].ToCompact();
+                    DeliveryWorld.Written(row);
+                }
+            };
             world.Platform.FailWhen = call =>
             {
                 if (call.StartsWith("rows.update", StringComparison.Ordinal))
@@ -152,7 +180,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     case "write":
                         expected.Add(DeliveryWorld.WriteLine(
                             deed["statuses"].Members.Select(status => status.Key + "=" + status.Value.AsString()),
-                            deed.Has("data") ? deed["data"].ToCompact() : null));
+                            deed.Has("data") ? deed["data"].ToCompact() : null,
+                            deed.Has("ifUnchanged") && deed["ifUnchanged"].AsBool()));
                         break;
                     case "notify":
                         expected.Add(DeliveryWorld.NotifyLine(

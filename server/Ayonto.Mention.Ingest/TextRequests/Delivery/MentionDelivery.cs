@@ -155,7 +155,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         private void DeliverAll(TextRow row, List<string> pending)
         {
-            _data = MentionData.Read(row.Values.Text(TextColumns.Data));
+            _data = DataWithout(pending, row);
             _mention = new MentionContext(_services, row);
 
             string refusal;
@@ -191,7 +191,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
         private void ClearUp(TextRow row, bool late)
         {
             var ends = new List<KeyValuePair<string, ChannelEnd>>();
-            bool confirmed = false;
             foreach (string channel in DeliverySpecs.Order)
             {
                 if (IsPending(row, channel))
@@ -201,14 +200,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
                         Note(ends, channel, ChannelEnd.Because(channel, DeliverySpecs.TimedOut));
                     }
                 }
-                else if (string.Equals(channel, DeliverySpecs.Email, StringComparison.Ordinal)
-                    && EmailIs(row, ChannelStatuses.Sending))
+                else if (IsEmail(channel) && EmailIs(row, ChannelStatuses.Sending))
                 {
                     ChannelEnd end = new MentionEmail(_services.Delivery, row.Id)
                         .Confirm(late, RequestedBefore(row, TextLimits.EmailConfirmationHours));
                     if (end != null)
                     {
-                        confirmed = true;
                         Note(ends, channel, end);
                     }
                 }
@@ -221,27 +218,39 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             // The activity is gone by now, and nobody could find out again what became of
-            // it. So this one outcome gets a second try, if it is still the one missing.
-            TextRow now = confirmed ? Find() : null;
+            // it. So this one outcome gets a second try, if it is still the one missing. An
+            // e-mail that was only given up gets none: somebody may have begun to send it.
+            // The trace says nothing the row does not say.
+            ends.RemoveAll(end => !IsEmail(end.Key));
+            _reports.RemoveAll(report => !IsEmail(report.Channel));
+            TextRow now = ends.Count == 0 || !EmailIs(row, ChannelStatuses.Sending) ? null : Find();
             if (now == null || !EmailIs(now, ChannelStatuses.Sending) || !WriteIfUnchanged(now, ends))
             {
-                // The trace says nothing the row does not say.
                 _reports.Clear();
             }
         }
 
-        /// <summary>
-        /// Writes these ends if nobody has changed the row since it was read, and says whether
-        /// it could. A channel that has got another status in the meantime keeps it.
-        /// </summary>
+        /// <summary>Writes these ends if nobody has changed the row since it was read, and says whether it could.</summary>
         private bool WriteIfUnchanged(TextRow row, IReadOnlyList<KeyValuePair<string, ChannelEnd>> ends)
         {
-            List<KeyValuePair<string, ChannelEnd>> open = ends
-                .Where(end => IsPending(row, end.Key) || string.Equals(end.Key, DeliverySpecs.Email, StringComparison.Ordinal))
-                .ToList();
-            RowValues changes = Changes(open, MentionData.Read(row.Values.Text(TextColumns.Data)));
+            RowValues changes = Changes(ends, DataWithout(ends.Select(end => end.Key), row));
             MarkOwnWrites();
             return Attempt.WithoutConflict(() => _services.Rows.Update(row.Id, changes, row.VersionForWrite()));
+        }
+
+        /// <summary>
+        /// The data of the row, without what is kept there of an earlier delivery on these
+        /// channels. Their texts stay until there are new ones: they show what was to go out.
+        /// </summary>
+        private static MentionData DataWithout(IEnumerable<string> channels, TextRow row)
+        {
+            MentionData data = MentionData.Read(row.Values.Text(TextColumns.Data));
+            foreach (string channel in channels)
+            {
+                data.SetDelivery(channel, MentionData.NotificationId, null);
+            }
+
+            return data;
         }
 
         /// <summary>The statuses of these channels, and the data with their ends in it. The rest of the data stays.</summary>
@@ -294,6 +303,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 ? ShareStatuses.Pending
                 : ChannelStatuses.Pending;
             return row.Values.Number(StatusColumn(channel)) == waits;
+        }
+
+        private static bool IsEmail(string channel)
+        {
+            return string.Equals(channel, DeliverySpecs.Email, StringComparison.Ordinal);
         }
 
         private static bool EmailIs(TextRow row, int status)

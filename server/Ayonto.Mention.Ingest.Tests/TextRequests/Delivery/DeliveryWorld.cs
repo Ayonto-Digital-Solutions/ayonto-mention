@@ -28,6 +28,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         private readonly List<string> _done = new List<string>();
         private RowValues _beforeWrite;
+        private bool _ifUnchanged;
 
         public DeliveryWorld(string now)
             : this(Time(now))
@@ -109,6 +110,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public FakeDelivery Delivery { get; }
 
         public Guid MentionId { get; set; }
+
+        /// <summary>Runs before every write of the mention, before the world looks at the row: somebody else may write it here.</summary>
+        public Action<FakeRow> BeforeWrite { get; set; }
 
         /// <summary>Runs before every service call, after the world has taken its notes. For the test that needs one.</summary>
         public Action<string> BeforeCall { get; set; }
@@ -211,6 +215,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return id;
         }
 
+        /// <summary>Somebody has written the row: it has another version now.</summary>
+        public static void Written(FakeRow row)
+        {
+            row.Version = (long.Parse(row.Version, CultureInfo.InvariantCulture) + 1000).ToString(CultureInfo.InvariantCulture);
+        }
+
         public static int Status(string channel, string name)
         {
             return StatusesOf(channel).Single(status => status.Key == name).Value;
@@ -247,8 +257,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             EndOfWrite();
             if (call.StartsWith("rows.update mention", StringComparison.Ordinal))
             {
+                if (BeforeWrite != null)
+                {
+                    BeforeWrite(Platform.Row(MentionId));
+                }
+
                 RowValues row = Platform.Row(MentionId).Values;
                 _beforeWrite = row.Copy();
+                _ifUnchanged = call.EndsWith(" if version", StringComparison.Ordinal);
                 foreach (string column in Writable())
                 {
                     row.Remove(column);
@@ -274,7 +290,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 .Where(column => row.Contains(column.Value))
                 .Select(column => column.Key + "=" + StatusName(column.Key, row.Number(column.Value)))
                 .ToList();
-            _done.Add(statuses.Count == 0 && data == null ? FailedWrite : WriteLine(statuses, data));
+            _done.Add(statuses.Count == 0 && data == null ? FailedWrite : WriteLine(statuses, data, _ifUnchanged));
             foreach (string column in Writable())
             {
                 if (!row.Contains(column))
@@ -306,9 +322,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return DeliverySpecs.StatusColumns.Select(column => column.Value).Concat(new[] { TextColumns.Data });
         }
 
-        public static string WriteLine(IEnumerable<string> statuses, string data)
+        public static string WriteLine(IEnumerable<string> statuses, string data, bool ifUnchanged)
         {
-            return "write " + string.Join(",", statuses) + (data == null ? string.Empty : " " + data);
+            return (ifUnchanged ? "write if unchanged " : "write ") + string.Join(",", statuses) + (data == null ? string.Empty : " " + data);
         }
 
         public static string NotifyLine(string title, string body, string link, string actionText, int ttlSeconds)
