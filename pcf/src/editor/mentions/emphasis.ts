@@ -1,9 +1,10 @@
 /**
- * Bold, italic, struck and marked text, as the picker has to know it: a blank
- * next to one of its signs, or nothing between them, and they format nothing any
- * more and stand in the plain text.
+ * Bold, italic, struck and marked text and code, as the picker has to know it: a
+ * blank next to one of its signs, or nothing between them, and they format
+ * nothing any more and stand in the plain text.
  */
 import type { EditorState } from "@codemirror/state";
+import type { Tree } from "@lezer/common";
 
 import { fieldReading } from "../fieldState";
 import { wholeTree } from "./trigger";
@@ -16,15 +17,18 @@ export interface Emphasis {
     readonly to: number;
 }
 
-const EMPHASIS: ReadonlySet<string> = new Set(["Emphasis", "StrongEmphasis", "Strikethrough", "Highlight"]);
+const EMPHASIS: ReadonlySet<string> = new Set([
+    "Emphasis",
+    "StrongEmphasis",
+    "Strikethrough",
+    "Highlight",
+    "InlineCode",
+]);
 
-/** All emphasised text that touches a stretch, the innermost first. None in a field without formatting. */
-export function emphasisAt(state: EditorState, from: number, to: number): readonly Emphasis[] {
+/** All emphasised text of a tree that touches a stretch, the innermost first. */
+export function emphasisIn(tree: Tree, from: number, to: number): readonly Emphasis[] {
     const found: Emphasis[] = [];
-    if (state.field(fieldReading).kind === "plain") {
-        return found;
-    }
-    wholeTree(state).iterate({
+    tree.iterate({
         from,
         to,
         enter: () => undefined,
@@ -36,4 +40,9 @@ export function emphasisAt(state: EditorState, from: number, to: number): readon
         },
     });
     return found;
+}
+
+/** The same for the text of the editor. None in a field without formatting. */
+export function emphasisAt(state: EditorState, from: number, to: number): readonly Emphasis[] {
+    return state.field(fieldReading).kind === "plain" ? [] : emphasisIn(wholeTree(state), from, to);
 }

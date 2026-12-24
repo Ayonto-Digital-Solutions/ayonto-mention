@@ -109,6 +109,28 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.doc).toBe("Hallo ");
     });
 
+    it("takes the whole name when the keyboard of a screen deletes several characters at once", () => {
+        // Which the editor takes for typing.
+        const field = at("Hallo @Dana Winter¦", formatting);
+        field.view.dispatch({ changes: { from: 12, to: 18 }, userEvent: "input.type" });
+        expect(marked(field)).toBe("Hallo ¦");
+    });
+
+    it.each([
+        ["what is written over a part of a name", { from: 12, to: 18, insert: "x" }, "Hallo @Dana x und"],
+        ["what goes away from elsewhere", { from: 9, to: 11 }, "Hallo @Da Winter und"],
+    ])("leaves alone %s", (_what, changes, after) => {
+        const field = at("Hallo @Dana Winter¦ und", formatting);
+        field.view.dispatch({ changes, userEvent: "input.type" });
+        expect(field.doc).toBe(after);
+    });
+
+    it("takes no more than the line up to the caret when a name ends there", () => {
+        const field = at("Hallo @Dana¦ und", formatting);
+        deleteLineBoundaryBackward(field.view);
+        expect(marked(field)).toBe("¦ und");
+    });
+
     it("deletes a mention while mentions are turned off", () => {
         const field = new Field("Hallo @Dana", { formatting, people: PEOPLE, setup: { enabled: () => false } });
         press(field.view, "Backspace");
@@ -142,6 +164,56 @@ describe("in a field with formatting", () => {
         press(field.view, "Backspace");
         expect(marked(field)).toBe(after);
         expect(field.names).toEqual([]);
+    });
+
+    // White space next to a sign ends what the sign began, whatever kind it is.
+    it.each([
+        ["**@Dana¦\ndanke**", "¦\ndanke"],
+        ["*@Dana¦\ndanke*", "¦\ndanke"],
+        ["~~@Dana¦\ndanke~~", "¦\ndanke"],
+        ["==@Dana¦\ndanke==", "¦\ndanke"],
+        ["**Bitte:\n@Dana¦**", "Bitte:\n¦"],
+        ["> **@Dana¦\n> danke**", "> ¦\n> danke"],
+        ["> **Bitte:\n> @Dana¦**", "> Bitte:\n>¦"],
+        ["***@Dana¦\ndanke***", "¦\ndanke"],
+        ["**a *b\n@Dana¦* c**", "**a b\n¦ c**"],
+        ["**@Dana¦\u00a0danke**", "**¦danke**"],
+        ["**danke\u00a0@Dana¦**", "**danke¦**"],
+    ])("leaves no sign behind that formats nothing any more: %j becomes %j", (before, after) => {
+        const field = at(before, true);
+        press(field.view, "Backspace");
+        expect(marked(field)).toBe(after);
+        undo(field.view);
+        expect(field.doc).toBe(before.replace("¦", ""));
+    });
+
+    it.each([
+        ["Hallo `@Dana¦` und", "Hallo ¦und"],
+        ["Hallo `a @Dana¦` und", "Hallo `a¦` und"],
+    ])("takes the signs of code along like others: %j becomes %j", (before, after) => {
+        const field = at(before, true);
+        press(field.view, "Backspace");
+        expect(marked(field)).toBe(after);
+    });
+
+    it.each([
+        ["Backspace", "Hallo **@Dana**¦ und", "Hallo ¦und"],
+        ["Backspace", "Hallo **@Dana*¦* und", "Hallo ¦und"],
+        ["Backspace", "Hallo ***@Dana***¦", "Hallo ¦"],
+        ["Delete", "Hallo ¦**@Dana** und", "Hallo ¦und"],
+        // Next to more than the name the signs are characters like others.
+        ["Backspace", "**a @Dana**¦", "**a @Dana*¦"],
+        ["Delete", "¦**@Dana a**", "¦*@Dana a**"],
+    ])("%s on the signs around a name means the name: %j becomes %j", (key, before, after) => {
+        const field = at(before, true);
+        press(field.view, key);
+        expect(marked(field)).toBe(after);
+    });
+
+    it("takes the signs along when the line is deleted up to the caret behind the name", () => {
+        const field = at("Hallo **@Dana¦** und", true);
+        deleteLineBoundaryBackward(field.view);
+        expect(marked(field)).toBe("¦ und");
     });
 
     it("deletes a name with signs of its own as a whole", () => {

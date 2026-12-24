@@ -64,7 +64,7 @@ let count = 0;
 export function mentionPicker(setup: MentionSetup): Extension {
     count++;
     return [
-        mentionConfig.of({ setup, listId: `ayonto-people-${count.toString()}` }),
+        mentionConfig.of({ setup, listId: `ayonto-people-${count.toString()}`, lane: { last: Promise.resolve() } }),
         tracking,
         wholeDeletion,
         picker,

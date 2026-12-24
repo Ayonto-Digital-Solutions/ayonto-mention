@@ -14,7 +14,9 @@ import { EditorState, Transaction } from "@codemirror/state";
 import type { ChangeSpec, TransactionSpec } from "@codemirror/state";
 
 import { withFollowingSpace } from "../../domain/mentionText";
-import { emphasisAt } from "./emphasis";
+import { markdownLanguage } from "../language";
+import { emphasisAt, emphasisIn } from "./emphasis";
+import type { Emphasis } from "./emphasis";
 import { mentions } from "./tracking";
 
 interface Stretch {
@@ -22,8 +24,41 @@ interface Stretch {
     readonly to: number;
 }
 
-function isBlank(character: string): boolean {
-    return character === " " || character === "\t";
+/** White space within a line. */
+const BLANK = /^[^\S\n]$/;
+
+/**
+ * Adds the signs that would format nothing any more once the stretches are gone:
+ * a line break next to a sign ends what it began. What makes a sign one is
+ * decided by the parser, so it is asked. What stood between the signs stays,
+ * without its formatting.
+ */
+function withStrandedSigns(
+    state: EditorState,
+    stretches: readonly Stretch[],
+    around: readonly Emphasis[],
+): readonly Stretch[] {
+    const gone = [...stretches];
+    const left = [...around];
+    while (left.length > 0) {
+        const changes = state.changes(gone);
+        const tree = markdownLanguage.parser.parse(changes.apply(state.doc).toString());
+        // The innermost: the signs of one can be what keeps those around it from being any.
+        const stranded = left.findIndex((emphasis) => {
+            const from = changes.mapPos(emphasis.from, 1);
+            const to = changes.mapPos(emphasis.to, -1);
+            return !emphasisIn(tree, from, to).some((other) => other.from === from && other.to === to);
+        });
+        const [emphasis] = stranded === -1 ? [] : left.splice(stranded, 1);
+        if (emphasis === undefined) {
+            break;
+        }
+        gone.push(
+            { from: emphasis.from, to: emphasis.insideFrom },
+            { from: emphasis.insideTo, to: emphasis.to },
+        );
+    }
+    return gone;
 }
 
 /**
@@ -35,11 +70,12 @@ function isBlank(character: string): boolean {
  * A name that is only partly bold takes the signs of that part along. What is
  * left of the bold text is plain then.
  */
-function deletionOf(state: EditorState, mention: Stretch): readonly Stretch[] {
+function deletionOf(state: EditorState, mention: Stretch, andSpace: boolean): readonly Stretch[] {
     const { doc } = state;
-    const char = (at: number): string => (at < 0 ? "" : doc.sliceString(at, at + 1));
+    const isBlank = (at: number): boolean => at >= 0 && BLANK.test(doc.sliceString(at, at + 1));
     let { from, to } = mention;
     const others: Stretch[] = [];
+    const around: Emphasis[] = [];
 
     for (const emphasis of emphasisAt(state, mention.from, mention.to)) {
         const { insideFrom, insideTo } = emphasis;
@@ -47,12 +83,12 @@ function deletionOf(state: EditorState, mention: Stretch): readonly Stretch[] {
             continue;
         }
         if (from === insideFrom) {
-            while (to < insideTo && isBlank(char(to))) {
+            while (to < insideTo && isBlank(to)) {
                 to++;
             }
         }
         if (to === insideTo) {
-            while (from > insideFrom && isBlank(char(from - 1))) {
+            while (from > insideFrom && isBlank(from - 1)) {
                 from--;
             }
         }
@@ -63,11 +99,15 @@ function deletionOf(state: EditorState, mention: Stretch): readonly Stretch[] {
             others.push({ from: insideTo, to: emphasis.to });
         } else if (from <= insideTo && insideTo < to) {
             others.push({ from: emphasis.from, to: insideFrom });
+        } else {
+            around.push(emphasis);
         }
     }
 
-    const { start, end } = withFollowingSpace(doc.toString(), { start: from, end: to });
-    return [{ from: start, to: end }, ...others].sort((left, right) => left.from - right.from);
+    if (andSpace) {
+        ({ start: from, end: to } = withFollowingSpace(doc.toString(), { start: from, end: to }));
+    }
+    return withStrandedSigns(state, [{ from, to }, ...others], around);
 }
 
 /** The one stretch a change deletes, or null for a change that does anything else. */
@@ -81,26 +121,54 @@ function deletedStretch(transaction: Transaction): Stretch | null {
     return onlyDeletes && stretches.length === 1 ? (stretches[0] ?? null) : null;
 }
 
+/** Whether something is deleted from the caret on, and not because it was selected. */
+function isByCaret(transaction: Transaction, { from, to }: Stretch): boolean {
+    if (transaction.isUserEvent("delete.backward") || transaction.isUserEvent("delete.forward")) {
+        return true;
+    }
+    // A keyboard on a screen can take several characters at once. The editor
+    // sees a text that changed, and calls that typing.
+    const { main } = transaction.startState.selection;
+    return transaction.isUserEvent("input.type") && main.empty && (from === main.head || to === main.head);
+}
+
+/**
+ * Where a key means a mention: on its name, and on the signs around it when the
+ * name is all there is between them. A pick in bold text leaves the caret behind
+ * them, and to delete one of them would leave the others as characters.
+ */
+function reachOf(state: EditorState, { from, to }: Stretch): Stretch {
+    let reach: Stretch = { from, to };
+    for (const emphasis of emphasisAt(state, from, to)) {
+        if (emphasis.insideFrom === reach.from && emphasis.insideTo === reach.to) {
+            reach = { from: emphasis.from, to: emphasis.to };
+        }
+    }
+    return reach;
+}
+
 export const wholeDeletion = EditorState.transactionFilter.of((asked): TransactionSpec | readonly TransactionSpec[] => {
-    const { startState } = asked;
-    const byCaret = asked.isUserEvent("delete.backward") || asked.isUserEvent("delete.forward");
-    if (!asked.docChanged || !byCaret) {
+    if (!asked.docChanged) {
         return asked;
     }
+    const { startState } = asked;
     const deleted = deletedStretch(asked);
-    const touched = startState
-        .field(mentions)
-        .spans.filter((span) => deleted !== null && span.from < deleted.to && deleted.from < span.to);
+    if (deleted === null || !isByCaret(asked, deleted)) {
+        return asked;
+    }
+    const { spans } = startState.field(mentions);
+    const touched = spans
+        .map((span) => reachOf(startState, span))
+        .filter((reach) => reach.from < deleted.to && deleted.from < reach.to);
     const first = touched[0];
     const last = touched[touched.length - 1];
-    if (deleted === null || first === undefined || last === undefined) {
-        return asked;
-    }
-    if (deleted.from <= first.from && last.to <= deleted.to) {
+    if (first === undefined || last === undefined) {
         return asked;
     }
     const whole = { from: Math.min(deleted.from, first.from), to: Math.max(deleted.to, last.to) };
-    const changes: readonly ChangeSpec[] = deletionOf(startState, whole);
+    // Whoever deletes more than the name has said how much.
+    const isMore = whole.from === deleted.from && whole.to === deleted.to;
+    const changes: readonly ChangeSpec[] = deletionOf(startState, whole, !isMore);
     const main = startState.changes(changes);
     const userEvent = asked.annotation(Transaction.userEvent);
     return {

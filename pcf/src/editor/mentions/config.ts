@@ -11,6 +11,12 @@ export interface MentionConfig {
     readonly setup: MentionSetup;
     /** The id of the list of people. Every picker has its own, because a form can show many. */
     readonly listId: string;
+    /**
+     * The newest question, settled once it is answered. It outlives the state of
+     * the editor: one that is given another text starts anew, and the question
+     * of before may still be on its way.
+     */
+    readonly lane: { last: Promise<unknown> };
 }
 
 export const mentionConfig = Facet.define<MentionConfig, MentionConfig | null>({

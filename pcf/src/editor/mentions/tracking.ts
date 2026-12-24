@@ -16,7 +16,7 @@ import type { EditorState, Extension, Transaction } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 
-import { isSameDirectory, knownBesides, knownWith, peopleIn, readMentions } from "../../domain/mentionDirectory";
+import { isSameDirectory, knownWith, peopleIn, readMentions } from "../../domain/mentionDirectory";
 import type { MentionDirectory, MentionPerson, MentionPlace } from "../../domain/mentionTypes";
 import { sourceOffsetAt } from "../../domain/plainText";
 import type { FieldReading } from "../content";
@@ -45,8 +45,8 @@ export interface Mentions {
     readonly told: MentionDirectory;
 }
 
-/** Says anew who is known. Travels with a pick, and with the undoing of it. */
-const setKnown = StateEffect.define<MentionDirectory>();
+/** Says anew who is known, and what was told when that was so. Travels with a pick, and with the undoing of it. */
+const setKnown = StateEffect.define<Pick<Mentions, "known" | "told">>();
 
 /** Marks the transaction that writes somebody into the text. */
 const picked = Annotation.define<MentionPerson>();
@@ -56,7 +56,8 @@ export function pickOf(
     state: EditorState,
     person: MentionPerson,
 ): { readonly effect: StateEffect<unknown>; readonly annotation: Annotation<unknown> } {
-    return { effect: setKnown.of(knownWith(state.field(mentions).known, person)), annotation: picked.of(person) };
+    const { known, told } = state.field(mentions);
+    return { effect: setKnown.of({ known: knownWith(known, person), told }), annotation: picked.of(person) };
 }
 
 const MENTION = Decoration.mark({ class: "cm-ay-mention" });
@@ -116,9 +117,12 @@ export const mentions = StateField.define<Mentions>({
         let { known, told } = value;
         for (const effect of transaction.effects) {
             if (effect.is(setKnown)) {
-                // A step back leads to a time before some were told of. They
-                // stand in the text all the same.
-                known = knownBesides(effect.value, told);
+                // A step in the history can lead to a time before others were
+                // told of. They have been since, and are who is meant.
+                known = effect.value.known;
+                if (!isSameDirectory(effect.value.told, told)) {
+                    known = told.reduce(knownWith, known);
+                }
             } else if (effect.is(contentTakenUp)) {
                 const now = directoryTold(transaction.state);
                 // Told the same as before is told nothing: since then somebody
@@ -138,11 +142,10 @@ export const mentions = StateField.define<Mentions>({
 });
 
 /** Has the history take along who is known. */
-const undoing = invertedEffects.of((transaction) =>
-    transaction.effects.some((effect) => effect.is(setKnown))
-        ? [setKnown.of(transaction.startState.field(mentions).known)]
-        : [],
-);
+const undoing = invertedEffects.of((transaction) => {
+    const { known, told } = transaction.startState.field(mentions);
+    return transaction.effects.some((effect) => effect.is(setKnown)) ? [setKnown.of({ known, told })] : [];
+});
 
 /** Tells about every other directory, and once about every pick. */
 function report(update: ViewUpdate): void {

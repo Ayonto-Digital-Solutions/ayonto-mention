@@ -46,7 +46,7 @@ export const setAnswer = StateEffect.define<{ readonly query: string; readonly a
 export const setActive = StateEffect.define<number>();
 export const setRefusal = StateEffect.define<MentionRefusal>();
 export const dismiss = StateEffect.define<null>();
-/** Ends the asking: somebody was written into the text. */
+/** Ends the asking: somebody was written into the text, or nobody can be any more. */
 export const finish = StateEffect.define<null>();
 
 /** What is being looked up or shown, or null when nothing is: before the first character behind the "@", too. */

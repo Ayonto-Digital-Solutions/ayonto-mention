@@ -115,10 +115,17 @@ function createList(view: EditorView): TooltipView {
         });
         status.textContent = statusOf(value, strings);
         // A list without anybody in it is none, and an empty line says nothing.
-        dom.replaceChildren(
-            ...(options.length === 0 ? [] : [list]),
-            ...(status.textContent === "" ? [] : [status]),
-        );
+        // Neither is taken out and put back: the text field names one of the list.
+        if (options.length === 0) {
+            list.remove();
+        } else if (list.parentNode === null) {
+            dom.prepend(list);
+        }
+        if (status.textContent === "") {
+            status.remove();
+        } else if (status.parentNode === null) {
+            dom.append(status);
+        }
         const active = options[value.active];
         if (active !== undefined) {
             reveal(list, active);

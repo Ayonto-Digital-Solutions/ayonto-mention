@@ -162,9 +162,3 @@ export function knownWith(known: MentionDirectory, person: MentionPerson): Menti
     );
     return [...others, person];
 }
-
-/** The people known, and those of a directory whose names nobody of them has. */
-export function knownBesides(known: MentionDirectory, directory: MentionDirectory): MentionDirectory {
-    const others = directory.filter(({ name }) => !known.some((person) => isSameName(person.name, name)));
-    return others.length === 0 ? known : [...known, ...others];
-}

@@ -1,0 +1,154 @@
+/**
+ * The picker in the component that shows a field: what the form does to the
+ * field reaches it. The other tests build the editor themselves.
+ */
+import * as React from "react";
+import * as ReactDOM from "react-dom";
+import { act } from "react-dom/test-utils";
+import { EditorView } from "@codemirror/view";
+
+import { MarkdownEditor } from "../../src/components/MarkdownEditor";
+import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
+import type { MentionChange, MentionDirectory } from "../../src/domain/mentionTypes";
+import type { UserSuggestion } from "../../src/domain/userSearch";
+import type { EditorContent } from "../../src/editor/content";
+import { LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
+import { mentionPicker } from "../../src/editor/mentions/mentionPicker";
+import { press } from "../editor/support";
+import { DANA, ERIKA, ManualSearch, STRINGS, flush, personOf } from "./support";
+
+const markdown = (text: string): EditorContent => ({ kind: "markdown", markdown: text });
+
+let container: HTMLDivElement;
+let search: ManualSearch;
+let directory: MentionDirectory;
+let changes: MentionChange[];
+let props: MarkdownEditorProps;
+
+beforeEach(() => {
+    jest.useFakeTimers();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    search = new ManualSearch();
+    directory = [];
+    changes = [];
+    props = {
+        content: markdown(""),
+        revision: 1,
+        mode: "edit",
+        readOnly: false,
+        masked: false,
+        label: "Comment",
+        onChange: () => undefined,
+        additions: [
+            mentionPicker({
+                directory: () => directory,
+                enabled: () => true,
+                search,
+                maxPeople: 100,
+                strings: STRINGS,
+                onChange: (change) => {
+                    changes.push(change);
+                },
+            }),
+        ],
+    };
+});
+
+afterEach(() => {
+    act(() => {
+        ReactDOM.unmountComponentAtNode(container);
+    });
+    container.remove();
+    jest.useRealTimers();
+});
+
+function render(next: Partial<MarkdownEditorProps> = {}): void {
+    props = { ...props, ...next };
+    act(() => {
+        ReactDOM.render(<MarkdownEditor {...props} />, container);
+    });
+}
+
+function editor(): EditorView {
+    const dom = container.querySelector<HTMLElement>(".cm-editor");
+    const view = dom === null ? null : EditorView.findFromDOM(dom);
+    if (view === null) {
+        throw new Error("no editor is mounted");
+    }
+    return view;
+}
+
+/** Types at the end of the text, a character at a time, and lets the typing settle. */
+async function type(text: string): Promise<void> {
+    await act(async () => {
+        for (const insert of text) {
+            const { length } = editor().state.doc;
+            editor().dispatch({
+                changes: { from: length, insert },
+                selection: { anchor: length + 1 },
+                userEvent: "input.type",
+            });
+        }
+        jest.advanceTimersByTime(LOOKUP_DELAY);
+        await flush();
+    });
+}
+
+async function answer(users: readonly UserSuggestion[]): Promise<void> {
+    await act(() => search.answer(users));
+}
+
+const box = (): Element | null => container.querySelector(".cm-ay-people");
+const shown = (): (string | null)[] =>
+    [...container.querySelectorAll(".cm-ay-mention")].map((element) => element.textContent);
+
+it("writes a pick into the field, and tells of it", async () => {
+    render();
+    await type("Hallo @Da");
+    await answer([DANA]);
+    act(() => {
+        press(editor(), "Enter");
+    });
+    expect(editor().state.doc.toString()).toBe("Hallo @Dana ");
+    expect(changes).toEqual([{ directory: [personOf(DANA)], picked: personOf(DANA) }]);
+});
+
+it("knows who belongs to another text that is handed in, and forgets who was being asked for", async () => {
+    render({ content: markdown("Hallo @Dana ") });
+    expect(shown()).toEqual([]);
+    await type("@Er");
+    expect(box()).not.toBeNull();
+
+    directory = [personOf(DANA)];
+    render({ content: markdown("Neu: @Dana "), revision: 2 });
+    expect(shown()).toEqual(["@Dana"]);
+    expect(box()).toBeNull();
+
+    // The question that was on its way is the only one until it is answered.
+    await type("@Da");
+    expect(search.asked).toEqual(["Er"]);
+    await answer([ERIKA]);
+    expect(search.asked).toEqual(["Er", "Da"]);
+    expect(search.mostOpen).toBe(1);
+    await answer([DANA]);
+    expect(container.querySelectorAll("[role=option]")).toHaveLength(1);
+});
+
+it.each([
+    ["locked", { readOnly: true }],
+    ["masked", { masked: true }],
+])("offers nobody any more once the field is %s, and has nobody looked up", async (_what, next) => {
+    render();
+    await type("@Da");
+    expect(box()).not.toBeNull();
+    render(next);
+    expect(box()).toBeNull();
+    await answer([DANA]);
+    expect(box()).toBeNull();
+    expect(changes).toEqual([]);
+
+    render({ readOnly: false, masked: false });
+    expect(box()).toBeNull();
+    expect(search.asked).toEqual(["Da"]);
+});

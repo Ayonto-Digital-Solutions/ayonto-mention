@@ -3,7 +3,6 @@ import {
     MAX_NAME_LENGTH,
     isSameDirectory,
     isSameUser,
-    knownBesides,
     knownWith,
     mentionName,
     refusalBeside,
@@ -66,17 +65,6 @@ describe("who is known after a pick", () => {
         const renamed = { ...DANA_WINTER, name: "Dana Sommer" };
         expect(knownWith([DANA_WINTER], renamed)).toEqual([DANA_WINTER, renamed]);
         expect(knownWith([DANA_WINTER], DANA_WINTER)).toEqual([DANA_WINTER]);
-    });
-});
-
-describe("who is known besides", () => {
-    it("adds those whose names are not taken", () => {
-        expect(knownBesides([DANA], [ERIKA, { ...DANA_WINTER, name: "DANA" }])).toEqual([DANA, ERIKA]);
-    });
-
-    it("is the same list when there is nobody to add", () => {
-        const known = [DANA, ERIKA];
-        expect(knownBesides(known, [{ ...DANA }])).toBe(known);
     });
 });
 

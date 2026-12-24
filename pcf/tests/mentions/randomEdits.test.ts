@@ -9,6 +9,7 @@ import {
     deleteGroupForward,
     redo,
     undo,
+    undoDepth,
 } from "@codemirror/commands";
 import type { Command } from "@codemirror/view";
 
@@ -65,12 +66,22 @@ describe.each([
                 const field = new Field(start, { formatting, people: known });
                 let told: MentionDirectory = field.view.state.field(mentions).directory;
                 const done: string[] = [];
+                /** What the field held last at each depth of its history: where a step back or forth leads to. */
+                const held = new Map<number, { readonly doc: string; readonly directory: MentionDirectory }>();
+                const hold = (): void => {
+                    held.set(undoDepth(field.view.state), {
+                        doc: field.doc,
+                        directory: field.view.state.field(mentions).directory,
+                    });
+                };
+                hold();
 
                 for (let step = 0; step < STEPS; step++) {
                     const { view } = field;
                     const kind = below(8);
                     done.push(kind.toString());
                     const before = field.changes.length;
+                    const meant = view.state.field(mentions).directory;
                     if (kind === 0) {
                         field.caret(below(view.state.doc.length + 1));
                     } else if (kind <= 2) {
@@ -88,6 +99,7 @@ describe.each([
                     } else {
                         const user = oneOf(USERS);
                         field.type(` @${user.name.slice(0, 2)}`);
+                        hold();
                         await field.pause();
                         if (field.search.asked.length > field.answered) {
                             await field.search.answer([user]);
@@ -113,7 +125,23 @@ describe.each([
                     if (!isSameDirectory(told, value.directory)) {
                         throw new Error(`the directory was not told: ${where}`);
                     }
-                    // Nobody is in it who was neither known nor picked, and no name means two people.
+                    // A name means whom it meant, until somebody else of that name is picked.
+                    const { picked = null } = field.changes.slice(before).find((change) => change.picked !== null) ?? {};
+                    if (kind === 6) {
+                        const then = held.get(undoDepth(state));
+                        if (then?.doc !== field.doc || !isSameDirectory(then.directory, value.directory)) {
+                            throw new Error(`a step in the history leads elsewhere: ${where}`);
+                        }
+                    } else {
+                        for (const { name, userId } of value.directory) {
+                            const earlier = name === picked?.name ? picked : meant.find((person) => person.name === name);
+                            if (earlier !== undefined && earlier.userId !== userId) {
+                                throw new Error(`a name means somebody else: ${where}`);
+                            }
+                        }
+                    }
+                    hold();
+                    // No name means two people.
                     const names = value.directory.map(({ name }) => name);
                     if (new Set(names).size !== names.length) {
                         throw new Error(`one name for two people: ${where}`);
@@ -155,11 +183,9 @@ describe.each([
                 oneOf(DELETIONS)(field.view);
 
                 // Every name is there as it was, or not at all.
-                for (const name of written) {
-                    const first = name.split(" ")[0] ?? name;
-                    if (field.doc.includes(first) && !field.doc.includes(name)) {
-                        throw new Error(`a part of ${name} is left: seed ${seed.toString()}, ${field.doc}`);
-                    }
+                const rest = written.reduce((left, name) => left.replace(name, ""), field.doc);
+                if (/@|Dana|Winter|Erika|Muster/.test(rest) && written.length > 0) {
+                    throw new Error(`a part of a name is left: seed ${seed.toString()}, ${field.doc}`);
                 }
                 unmountAll();
             }

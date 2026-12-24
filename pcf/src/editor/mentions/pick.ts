@@ -17,7 +17,7 @@ import type { UserSuggestion } from "../../domain/userSearch";
 import { fieldReading } from "../fieldState";
 import { canMention, mentionConfig } from "./config";
 import { emphasisAt } from "./emphasis";
-import { finish, offered, picker, setRefusal } from "./pickerState";
+import { finish, offered, picker, setActive, setRefusal } from "./pickerState";
 import type { Picker } from "./pickerState";
 import { mentions, pickOf } from "./tracking";
 
@@ -78,6 +78,22 @@ function writing(state: EditorState, value: Picker, person: MentionPerson, spell
     });
 }
 
+/**
+ * Whether everybody the text names besides the pick is still named by it, at the
+ * same place. "@Dana" in front of a "Winter" means somebody else as soon as
+ * there is a Dana Winter to be meant.
+ */
+function keepsOthers(state: EditorState, { changes, state: after }: Transaction, { at, to }: Picker): boolean {
+    const { spans } = after.field(mentions);
+    return state
+        .field(mentions)
+        .spans.filter((span) => span.to <= at || to <= span.from)
+        .every(({ at: before, person }) => {
+            const now = spans.find((span) => span.at === changes.mapPos(before, 1));
+            return now !== undefined && isSameUser(now.person.userId, person.userId);
+        });
+}
+
 /** The change that writes somebody into the text, or why there is none. */
 function pickFor(
     state: EditorState,
@@ -94,6 +110,7 @@ function pickFor(
     if (refusal !== null) {
         return refusal;
     }
+    let isTaken = false;
     for (const spelling of spellingsOf(state, name)) {
         const transaction = writing(state, value, person, spelling);
         const { kind } = transaction.state.field(fieldReading);
@@ -101,12 +118,14 @@ function pickFor(
             return "too-long";
         }
         const there = transaction.state.field(mentions).spans.find((span) => span.at === value.at);
-        if (there !== undefined) {
-            // With the words behind it the name can be the longer one of somebody else.
-            return isSameUser(there.person.userId, person.userId) ? transaction : "same-name";
+        // With the words behind it the name can be the longer one of somebody else.
+        const isMeant = there !== undefined && isSameUser(there.person.userId, person.userId);
+        if (isMeant && keepsOthers(state, transaction, value)) {
+            return transaction;
         }
+        isTaken ||= there !== undefined;
     }
-    return "unusable-name";
+    return isTaken ? "same-name" : "unusable-name";
 }
 
 /** Picks one of the people offered. Returns false when there is nobody at this place of the list. */
@@ -126,7 +145,12 @@ export function pickPerson(view: EditorView, index: number): boolean {
     const result = pickFor(state, setup, value, user);
     if (typeof result === "string") {
         view.dispatch({
-            effects: [setRefusal.of(result), EditorView.announce.of(setup.strings.refusals[result])],
+            effects: [
+                // The mouse can choose another one than the keys did.
+                setActive.of(index),
+                setRefusal.of(result),
+                EditorView.announce.of(setup.strings.refusals[result]),
+            ],
         });
     } else {
         view.dispatch(result);

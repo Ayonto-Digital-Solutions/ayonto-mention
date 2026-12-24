@@ -51,7 +51,7 @@ export const STRINGS: MentionStrings = {
 
 /** Lets every promise that is ready go on. */
 export async function flush(): Promise<void> {
-    for (let turn = 0; turn < 6; turn++) {
+    for (let turn = 0; turn < 12; turn++) {
         await Promise.resolve();
     }
 }

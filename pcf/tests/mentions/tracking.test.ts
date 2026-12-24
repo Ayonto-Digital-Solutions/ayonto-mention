@@ -196,6 +196,21 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.names).toEqual(["Erika Muster", "Dana"]);
     });
 
+    it("does not go back to whom a name meant before it was told of somebody else", async () => {
+        const field = new Field("Hallo @Dana Winter ", { formatting, people: [personOf(DANA_WINTER)] });
+        await field.ask("@Er", [ERIKA]);
+        press(field.view, "Enter");
+        field.takeUp([personOf(OTHER_DANA_WINTER), personOf(ERIKA)]);
+
+        undo(field.view);
+        expect(field.changes.at(-1)).toEqual({ directory: [personOf(OTHER_DANA_WINTER)], picked: null });
+        redo(field.view);
+        expect(field.changes.at(-1)).toEqual({
+            directory: [personOf(OTHER_DANA_WINTER), personOf(ERIKA)],
+            picked: null,
+        });
+    });
+
     it("tells of every pick, also of somebody who stands there already", async () => {
         const field = new Field("", { formatting });
         await field.ask("@Da", [DANA]);

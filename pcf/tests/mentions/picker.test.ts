@@ -8,6 +8,7 @@ import { MAX_TEXT_LENGTH, canonicalPlainText } from "../../src/domain/plainText"
 import type { UserSearchProvider } from "../../src/domain/userSearch";
 import { fieldReading, setFocused } from "../../src/editor/fieldState";
 import { lock } from "../../src/editor/lock";
+import { ANSWER_LIMIT } from "../../src/editor/mentions/lookup";
 import { focus, press, unmountAll } from "../editor/support";
 import { DANA, DANA_WINTER, ERIKA, ERIKA_LONG, Field, OTHER_DANA_WINTER, STRINGS, flush, personOf } from "./support";
 
@@ -184,6 +185,28 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.status).toBe(STRINGS.searchFailed);
     });
 
+    it("gives up on an answer that does not come, and looks again for the next question", async () => {
+        const field = new Field("", { formatting });
+        field.type("@Da");
+        await field.pause();
+        jest.advanceTimersByTime(ANSWER_LIMIT - 1);
+        await flush();
+        expect(field.status).toBe(STRINGS.searching);
+        jest.advanceTimersByTime(1);
+        await flush();
+        expect(field.status).toBe(STRINGS.searchFailed);
+        expect(field.spoken).toBe(STRINGS.searchFailed);
+
+        field.type("n");
+        await field.pause();
+        expect(field.search.asked).toEqual(["Da", "Dan"]);
+        // The first one, after all.
+        await field.search.answer([ERIKA]);
+        expect(field.status).toBe(STRINGS.searching);
+        await field.search.answer([DANA]);
+        expect(field.offered).toEqual(["Dana"]);
+    });
+
     it("says when there are more matches than it holds", async () => {
         const field = new Field("", { formatting });
         await field.ask("@Da", [DANA, DANA_WINTER], true);
@@ -333,6 +356,25 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
             field.caretBehind("und ");
             await field.ask("@Da", [DANA]);
             await refused(field, "same-name");
+        });
+
+        it.each([
+            ["the only mention of somebody", "@Dana Winter und "],
+            ["one mention of somebody who has another", "@Dana, @Dana Winter und "],
+        ])("because it would make %s mean this person", async (_what, before) => {
+            const field = new Field(before, { formatting, people: [personOf(DANA)] });
+            await field.ask("@Da", [DANA_WINTER]);
+            await refused(field, "same-name");
+            expect(field.names).toEqual(["Dana"]);
+        });
+
+        it("and shows whom it was about when the mouse chose", async () => {
+            const field = new Field("@Dana Winter ", { formatting, people: [personOf(DANA_WINTER)] });
+            await field.ask("@Da", [DANA, OTHER_DANA_WINTER]);
+            field.options[1]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+            expect(field.doc).toBe("@Dana Winter @Da");
+            expect(field.status).toBe(STRINGS.refusals["same-name"]);
+            expect(field.active).toBe("Dana Winter");
         });
 
         it("because the column has no room", async () => {
@@ -496,8 +538,21 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
             const field = new Field("", { formatting, setup: { enabled: () => on } });
             field.type("@Da");
             on = false;
+            expect(field.status).toBe(STRINGS.searching);
             await field.pause();
             expect(field.search.asked).toEqual([]);
+            expect(field.box).toBeNull();
+        });
+
+        it("an answer that comes is not read out", async () => {
+            let on = true;
+            const field = new Field("", { formatting, setup: { enabled: () => on } });
+            field.type("@Da");
+            await field.pause();
+            on = false;
+            await field.search.answer([DANA]);
+            expect(field.box).toBeNull();
+            expect(field.spoken).toBe("");
         });
     });
 
@@ -523,6 +578,25 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
             for (const name of ["aria-controls", "aria-haspopup", "aria-autocomplete", "aria-activedescendant"]) {
                 expect(field.attribute(name)).toBeNull();
             }
+        });
+
+        it("leaves the list where it is while the active person changes", async () => {
+            const field = new Field("@Dana Winter ", { formatting, people: [personOf(DANA_WINTER)] });
+            await field.ask("@Da", [DANA, OTHER_DANA_WINTER]);
+            const { box } = field;
+            const moved: MutationRecord[] = [];
+            const observer = new MutationObserver((records) => moved.push(...records));
+            observer.observe(box ?? document.body, { childList: true });
+            press(field.view, "ArrowDown");
+            moved.push(...observer.takeRecords());
+            expect(moved).toEqual([]);
+
+            // The line that says why somebody is refused comes in under the list.
+            press(field.view, "Enter");
+            moved.push(...observer.takeRecords());
+            expect(moved.flatMap(({ removedNodes }) => [...removedNodes])).toEqual([]);
+            expect([...(box?.children ?? [])]).toEqual([field.list, box?.querySelector(".cm-ay-people-status")]);
+            observer.disconnect();
         });
 
         it("goes round at both ends", async () => {
@@ -742,6 +816,14 @@ describe("a name in a field with formatting", () => {
         press(field.view, "Enter");
         expect(field.doc).toBe("<div>\n@Dana_W_ ");
         expect(field.names).toEqual(["Dana_W_"]);
+    });
+
+    it("is not taken for somebody else because of a backslash that shows", async () => {
+        const field = new Field("<div>\n", { people: [personOf(DANA)] });
+        await field.ask("@Da", [{ ...ERIKA, name: "Dana [IT]" }]);
+        press(field.view, "Enter");
+        expect(field.doc).toBe("<div>\n@Dana [IT] ");
+        expect(field.names).toEqual(["Dana [IT]"]);
     });
 
     it("is refused when it would cost the field its formatting", async () => {
