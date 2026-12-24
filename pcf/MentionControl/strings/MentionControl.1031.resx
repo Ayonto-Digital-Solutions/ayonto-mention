@@ -157,73 +157,73 @@
     <value>E-Mail-Benachrichtigungen</value>
   </data>
   <data name="EmailEnabled_Desc_Key" xml:space="preserve">
-    <value>E-Mail-Benachrichtigungen für Erwähnungen in diesem Feld aktivieren. Ohne Aktivierung ausgeschaltet.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.email.enabled der Spalte.</value>
   </data>
   <data name="EmailSubject_Display_Key" xml:space="preserve">
     <value>E-Mail-Betreff</value>
   </data>
   <data name="EmailSubject_Desc_Key" xml:space="preserve">
-    <value>Betreff für E-Mail-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.email.subject der Spalte.</value>
   </data>
   <data name="EmailBody_Display_Key" xml:space="preserve">
     <value>E-Mail-Nachricht</value>
   </data>
   <data name="EmailBody_Desc_Key" xml:space="preserve">
-    <value>Nachrichtentext für E-Mail-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.email.body der Spalte.</value>
   </data>
   <data name="EmailLinkText_Display_Key" xml:space="preserve">
     <value>E-Mail-Linktext</value>
   </data>
   <data name="EmailLinkText_Desc_Key" xml:space="preserve">
-    <value>Text des Links zurück zum Datensatz, verwendet in E-Mail-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.email.linkText der Spalte.</value>
   </data>
   <data name="TeamsEnabled_Display_Key" xml:space="preserve">
     <value>Teams-Benachrichtigungen</value>
   </data>
   <data name="TeamsEnabled_Desc_Key" xml:space="preserve">
-    <value>Teams-Benachrichtigungen für Erwähnungen in diesem Feld aktivieren. Ohne Aktivierung ausgeschaltet.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.teams.enabled der Spalte.</value>
   </data>
   <data name="TeamsTitle_Display_Key" xml:space="preserve">
     <value>Teams-Titel</value>
   </data>
   <data name="TeamsTitle_Desc_Key" xml:space="preserve">
-    <value>Titel für Teams-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.teams.title der Spalte.</value>
   </data>
   <data name="TeamsBody_Display_Key" xml:space="preserve">
     <value>Teams-Nachricht</value>
   </data>
   <data name="TeamsBody_Desc_Key" xml:space="preserve">
-    <value>Nachrichtentext für Teams-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.teams.body der Spalte.</value>
   </data>
   <data name="TeamsLinkText_Display_Key" xml:space="preserve">
     <value>Teams-Linktext</value>
   </data>
   <data name="TeamsLinkText_Desc_Key" xml:space="preserve">
-    <value>Text des Links zurück zum Datensatz, verwendet in Teams-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.teams.linkText der Spalte.</value>
   </data>
   <data name="InAppEnabled_Display_Key" xml:space="preserve">
     <value>In-App-Benachrichtigungen</value>
   </data>
   <data name="InAppEnabled_Desc_Key" xml:space="preserve">
-    <value>In-App-Benachrichtigungen für Erwähnungen in diesem Feld aktivieren. Ohne Aktivierung ausgeschaltet.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.inApp.enabled der Spalte.</value>
   </data>
   <data name="InAppTitle_Display_Key" xml:space="preserve">
     <value>In-App-Titel</value>
   </data>
   <data name="InAppTitle_Desc_Key" xml:space="preserve">
-    <value>Titel für In-App-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.inApp.title der Spalte.</value>
   </data>
   <data name="InAppBody_Display_Key" xml:space="preserve">
     <value>In-App-Nachricht</value>
   </data>
   <data name="InAppBody_Desc_Key" xml:space="preserve">
-    <value>Nachrichtentext für In-App-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt die Einstellung mentions.inApp.body der Spalte.</value>
   </data>
   <data name="InAppLinkText_Display_Key" xml:space="preserve">
     <value>In-App-Linktext</value>
   </data>
   <data name="InAppLinkText_Desc_Key" xml:space="preserve">
-    <value>Text des Links zurück zum Datensatz, verwendet in In-App-Benachrichtigungen aus Erwähnungen in diesem Feld.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Eine Einstellung dafür gibt es nicht: Der Link einer In-App-Benachrichtigung hat einen festen Text.</value>
   </data>
   <data name="Editor_Placeholder" xml:space="preserve">
     <value>Text eingeben</value>
