@@ -11,6 +11,7 @@ no clipboard and does not look for names in a text.
 | `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`. No second implementation reads it yet; the rules below are written so that one could, without guessing |
 | `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` and `pcf/tests/pasteNodes.test.ts` |
 | `mention-text.json` | Where an `@` opens the list of people, who is mentioned in a text, and what picking a person writes | The tests of the picker in the control. `.github/scripts/test_mention_text_vectors.py` works every case out from the contract |
+| `mention-delivery.json` | The texts, links and HTML of a message about a mention, and what the step that delivers it does and writes, in which order | The tests of the delivery in the plug-in, from milestone 2 on. `.github/scripts/test_mention_delivery_vectors.py` works every case out from the contract |
 | `text-protocol.json` | Requests to `ayonto_text`: the state before, the request, and the outcome. It holds `scenarios` instead of `cases`, and says in `leftOut` what it does not cover. The format is in §6.13 of the [data contract](../docs/v2-data-contract.de.md); the file is maintained with that contract, and the rules below are not written for it | the tests of the plug-in under `server/`, and the stand-in of the control under `pcf/src/services/text/fake/` |
 | `text-protocol-m2.json` | The same for what came with milestone 2, or ends differently since then. `replaces` names the scenarios of `text-protocol.json` it takes the place of | the same tests, from milestone 2 on. `.github/scripts/test_text_protocol_m2_scenarios.py` works every scenario of both files out from the contract |
 
@@ -462,6 +463,57 @@ A pick can also be refused because of a limit: the text would become too long, o
 the directory too full. The limits are in the contract, and there is no case for
 them here. How far what is typed behind the `@` counts as a search is left to the
 control as well.
+
+## `mention-delivery.json`
+
+A case follows one of four rules. They are laid down in §10.2 and §10.3 of the
+[data contract](../docs/v2-data-contract.de.md) and in `mentionDelivery` of its
+`contract.json`.
+
+`rule` is `texts`: the texts of one channel.
+
+| Field | Meaning |
+| --- | --- |
+| `channel` | `inApp`, `email` or `teams` |
+| `settings` | The texts of that channel in the settings of the column. Empty: not set |
+| `languageId`, `baseLanguageId` | The LCID of the recipient, `null` when nobody knows it, and the one of the environment |
+| `actor`, `record` | The name of whoever mentioned somebody, and of the record. `record` can be `null` |
+| `mayRead` | Whether the recipient may read the record |
+| `table`, `field` | The logical name, and the display names by their LCID |
+| `expected` | The texts as they go out. This is also what the mention keeps |
+
+`rule` is `links`: the two links to a record. `appId` is the one of the
+settings, empty when none is set. `expected.inApp` is the link of a
+notification, `expected.absolute` the one of an e-mail and of Teams.
+
+`rule` is `html`: `expected.html` is what an e-mail with this `body`, `linkText`
+and `link` holds.
+
+`rule` is `runs`: one run of the step.
+
+| Field | Meaning |
+| --- | --- |
+| `now` | The time of the plug-in during the run |
+| `settings` | `ayonto_data` of the settings row, or `null` when there is none. What is missing has its default |
+| `mention` | The row, or `null` when there is none. `statuses` has the names of the options, by channel |
+| `record` | The host record with its name, or `null` when it is gone |
+| `actor.mayShare` | Whether whoever mentioned somebody may share the record |
+| `recipient` | `null` when the person is gone. `reads` is `already`, `whenShared` or `never`: a share has no effect without a role that lets somebody read the table |
+| `environment` | Its address and language, the ids of the queues there are, and whether the solution for Teams is installed |
+| `creates` | The ids of the notification and of the e-mail activity, if they come to be |
+| `fails` | What throws an error in this run |
+| `expected.does` | Everything the step does, in this order. What fails is there too, because it was tried |
+
+A step in `expected.does` is named by `do`: `write`, `grantRead`, `revokeRead`,
+`notify`, `createEmail`, `sendEmail`, `deleteEmail` or `createTeamsMessage`. A
+`write` is one update of the mention. It names the statuses it writes, and the
+last one `data`, the whole of `ayonto_data`. Questions are not listed.
+
+In `fails` the two writes are `writeGranted` and `writeEnd`, and the other steps
+have the names above. The questions are `askRecord` (is the record still there),
+`askRead` (can the recipient read it), `askEffect` (the same after sharing),
+`askQueue`, `askAddress` (of the environment) and `askTeamsTable`. The step ends
+well in every case, whatever fails.
 
 ## `text-protocol-m2.json`
 
