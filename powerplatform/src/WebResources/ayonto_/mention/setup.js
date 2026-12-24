@@ -267,8 +267,9 @@
     "value.off": "aus",
     "value.on": "an",
     "value.text": "„{text}“",
+    "value.number": "{value}",
 
-    "download.done": "Die Datei enthält die Einstellungen von {count} Spalten.",
+    "download.done": "Heruntergeladen. Spalten in der Datei: {count}",
     "download.nothing": "Es gibt keine Einstellungen zum Herunterladen.",
     "download.noVersion": "Die Version der Lösung ist nicht lesbar. Ohne sie entsteht keine Datei.",
     "file.damaged": "Die Datei ist beschädigt. Es wurde nichts übernommen.",
@@ -321,7 +322,7 @@
     "forms.repair.title": "„{form}“ korrigieren",
     "forms.repair.recordId": "Datensatz-ID wird an {value} gebunden.",
     "forms.repair.recordTable": "Tabellenname wird fest auf {value} gesetzt.",
-    "forms.repair.places": "Betroffen sind {wrong} von {all} Stellen des Controls. Alles andere bleibt, wie es ist.",
+    "forms.repair.places": "Das Control steht hier {all}-mal, etwa für Web und Smartphone, davon {wrong}-mal falsch. Alles andere bleibt, wie es ist.",
     "forms.repair.onlyPublish": "Der gespeicherte Entwurf ist schon richtig. Er wird nur noch veröffentlicht.",
     "forms.repair.openChanges": "Das Formular hat gespeicherte Änderungen, die noch nicht veröffentlicht sind. Sie werden mit veröffentlicht.",
     "forms.repair.publishes": "Veröffentlicht wird die ganze Tabelle „{table}“, auch andere offene Änderungen an ihr.",
@@ -329,6 +330,7 @@
     "forms.repair.unmanaged":
       "Ob das Formular hier schon angepasst ist, war nicht festzustellen. In Test und Produktion entsteht dabei eine nicht verwaltete Anpassung, die über der verwalteten Lösung liegt. Formulare gehören in der Entwicklungsumgebung korrigiert.",
     "forms.onlyManaged": "nur aus verwalteter Lösung",
+    "forms.repair.nothingElse": "Alles andere am Formular bleibt, wie es ist.",
     "formKind.card": "Karte",
     "formKind.main": "Hauptformular",
     "formKind.mobile": "Mobiles Formular",
@@ -365,7 +367,7 @@
     "access.take.title": "Rolle entziehen?",
     "access.give": "{team} bekommt die Rolle „{role}“.",
     "access.take": "{team} verliert die Rolle „{role}“.",
-    "access.members.count": "Das Team hat {count} Mitglieder.",
+    "access.members.count": "Mitglieder des Teams: {count}",
     "access.members.unknown": "Wie viele Mitglieder das Team hat, ist nicht lesbar.",
     "access.defaultTeam": "Das ist das Standardteam. Zu ihm gehören alle Benutzer der Einheit „{unit}“.",
     "access.give.adminNote": "Mit dieser Rolle schalten alle Mitglieder Spalten für die ganze Umgebung ein und aus.",
@@ -394,7 +396,7 @@
     "help.uninstall": "Vor dem Deinstallieren",
     "help.uninstall.1": "Lade die Einstellungen herunter, falls du sie noch einmal brauchst.",
     "help.uninstall.2": "Nimm das Control von allen Formularen und veröffentliche sie. Vorher lässt sich die Lösung nicht löschen.",
-    "help.uninstall.3": "Entziehe den Teams die beiden Rollen.",
+    "help.uninstall.3": "Entferne eigene Ansichten, Flows oder Berichte auf der Tabelle ayonto_text.",
     "help.uninstall.4": "Lösche die Lösung. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
     "help.uninstall.found": "Das Control sitzt noch auf Formularen: {count}",
     "help.uninstall.nothing": "Das Control wurde auf keinem Formular gefunden.",
@@ -632,8 +634,9 @@
     "value.off": "off",
     "value.on": "on",
     "value.text": "“{text}”",
+    "value.number": "{value}",
 
-    "download.done": "The file has the settings of {count} columns.",
+    "download.done": "Downloaded. Columns in the file: {count}",
     "download.nothing": "There are no settings to download.",
     "download.noVersion": "The version of the solution cannot be read. Without it no file is written.",
     "file.damaged": "The file is damaged. Nothing was taken over.",
@@ -686,7 +689,7 @@
     "forms.repair.title": "Correct “{form}”",
     "forms.repair.recordId": "Record ID is bound to {value}.",
     "forms.repair.recordTable": "Table name is set to the fixed value {value}.",
-    "forms.repair.places": "This concerns {wrong} of {all} places of the control. Everything else stays as it is.",
+    "forms.repair.places": "The control is here {all} times, for example for web and phone, {wrong} of them wrong. Everything else stays as it is.",
     "forms.repair.onlyPublish": "The saved draft is right already. It only has to be published.",
     "forms.repair.openChanges": "The form has saved changes that are not published yet. They are published as well.",
     "forms.repair.publishes": "The whole table “{table}” is published, including other open changes to it.",
@@ -694,6 +697,7 @@
     "forms.repair.unmanaged":
       "It could not be determined whether the form is already customized here. In test and production this creates an unmanaged customization above the managed solution. Forms should be corrected in the development environment.",
     "forms.onlyManaged": "only from a managed solution",
+    "forms.repair.nothingElse": "Everything else on the form stays as it is.",
     "formKind.card": "Card",
     "formKind.main": "Main form",
     "formKind.mobile": "Mobile form",
@@ -730,7 +734,7 @@
     "access.take.title": "Remove role?",
     "access.give": "{team} gets the role “{role}”.",
     "access.take": "{team} loses the role “{role}”.",
-    "access.members.count": "The team has {count} members.",
+    "access.members.count": "Members of the team: {count}",
     "access.members.unknown": "The number of members of the team cannot be read.",
     "access.defaultTeam": "This is the default team. Every user of the unit “{unit}” belongs to it.",
     "access.give.adminNote": "With this role every member switches columns on and off for the whole environment.",
@@ -759,7 +763,7 @@
     "help.uninstall": "Before uninstalling",
     "help.uninstall.1": "Download the settings if you may need them again.",
     "help.uninstall.2": "Take the control off every form and publish them. The solution cannot be deleted before that.",
-    "help.uninstall.3": "Remove the two roles from the teams.",
+    "help.uninstall.3": "Remove your own views, flows or reports on the table ayonto_text.",
     "help.uninstall.4": "Delete the solution. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
     "help.uninstall.found": "The control is still on forms: {count}",
     "help.uninstall.nothing": "The control was found on no form.",
@@ -1163,6 +1167,14 @@
     }
   }
 
+  /** How many calls are waiting for their answer. */
+  let openCalls = 0;
+
+  /** Says to whoever cannot see it that the page is not finished yet. */
+  function showBusy() {
+    byId("main").setAttribute("aria-busy", String(openCalls > 0 || state.busy !== null));
+  }
+
   /**
    * @param {string} method
    * @param {string} path below the root of the Web API, or the whole address of a next page
@@ -1176,6 +1188,8 @@
     }
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), seconds * 1000);
+    openCalls += 1;
+    showBusy();
     try {
       const response = await fetch(address, {
         method,
@@ -1203,6 +1217,8 @@
       throw new CallError("");
     } finally {
       clearTimeout(timer);
+      openCalls -= 1;
+      showBusy();
     }
   }
 
@@ -1544,6 +1560,8 @@
 
     /** The table picked in „Spalten“ and in „Formulare“. Empty: every column that is switched on. */
     table: "",
+    /** What is typed in the field for the table and is no table yet. */
+    tableTyped: "",
     columnSearch: "",
     columnFilter: /** @type {"all" | "enabled"} */ ("all"),
     /** @type {{solutionVersion: string, rows: ImportRow[]} | null} */
@@ -1897,7 +1915,7 @@
         .filter((table) => !table.IsIntersect && !table.IsPrivate && isName(table.LogicalName) && table.LogicalName !== CONTRACT.table)
         .map((table) => ({ logical: table.LogicalName, label: labelOf(table.DisplayName, table.LogicalName) }))
         .sort((left, right) => left.label.localeCompare(right.label, state.language) || left.logical.localeCompare(right.logical));
-    });
+    }).then(() => typeTable(state.tableTyped));
   }
 
   /** @param {string} table */
@@ -2235,6 +2253,9 @@
     if (Array.isArray(value)) {
       return { key: "value.entries", values: { count: value.length, names: value.map((entry) => (isObject(entry) ? String(entry.name ?? "?") : String(entry))).join(", ") } };
     }
+    if (typeof value === "number") {
+      return { key: "value.number", values: { value } };
+    }
     const text = typeof value === "string" ? value : JSON.stringify(value);
     return { key: "value.text", values: { text: text.length > 80 ? `${text.slice(0, 80)}…` : text } };
   }
@@ -2464,7 +2485,7 @@
           : [
               { key: "forms.repair.recordId", values: { value: info.primaryId } },
               { key: "forms.repair.recordTable", values: { value: table } },
-              { key: "forms.repair.places", values: { wrong: wrong.length, all: places.length } },
+              places.length > 1 ? { key: "forms.repair.places", values: { wrong: wrong.length, all: places.length } } : { key: "forms.repair.nothingElse" },
             ],
       notes: [
         ...(before !== form.xml ? [/** @type {Message} */ ({ key: "forms.repair.openChanges" })] : []),
@@ -2689,7 +2710,26 @@
   /** The element that had the focus and could not get it back, say because it is locked right now. */
   let focusWanted = "";
 
+  /** What a draw is asked for while it is under way: taking a field away can make it report a change. */
+  let drawing = { now: false, again: false };
+
   function draw() {
+    if (drawing.now) {
+      drawing.again = true;
+      return;
+    }
+    drawing = { now: true, again: false };
+    try {
+      drawPage();
+    } finally {
+      drawing.now = false;
+    }
+    if (drawing.again) {
+      draw();
+    }
+  }
+
+  function drawPage() {
     const active = document.activeElement;
     const id = active?.id || (active === document.body ? focusWanted : "");
     const selection = active instanceof HTMLInputElement && active.type === "search" ? [active.selectionStart, active.selectionEnd] : null;
@@ -2699,7 +2739,7 @@
     place(byId(`panel-${state.area}`), areas[state.area]());
 
     // What was redrawn has lost the focus. Its successor has the same id.
-    if (id && document.activeElement !== active) {
+    if (id && document.activeElement?.id !== id) {
       const next = document.getElementById(id);
       next?.focus({ preventScroll: true });
       if (selection && next instanceof HTMLInputElement) {
@@ -2718,6 +2758,7 @@
     byId("environment").textContent = name;
     byId("environment-type").textContent = type === "loading" ? "" : textOf(`environment.${type}`);
     byId("header").className = `header is-${type}`;
+    showBusy();
     byId("language").setAttribute("aria-label", textOf("page.language"));
     byId("tabs").setAttribute("aria-label", textOf("page.areas"));
     for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-language]"))) {
@@ -2799,8 +2840,6 @@
   /** The table to work with. Empty: everything that is switched on. @param {"columns" | "forms"} area */
   function tablePicker(area) {
     const tables = state.tables.value ?? [];
-    /** @param {{logical: string, label: string}} table */
-    const shownAs = ({ logical, label }) => `${label} · ${logical}`;
     const current = tables.find(({ logical }) => logical === state.table);
     const id = `${area}-table`;
     const input = el("input", {
@@ -2811,28 +2850,34 @@
       autocomplete: "off",
       "aria-label": textOf("table.label"),
       placeholder: textOf(state.tables.status === "loading" ? "table.loading" : "table.placeholder"),
-      // Picking from the list, or emptying the field, counts at once. A name typed by hand counts when
-      // it is finished: one table's name may be the beginning of another's.
-      oninput: () => {
-        const found = tables.find((table) => shownAs(table) === input.value);
-        if (found || input.value === "") {
-          pickTable(found?.logical ?? "");
-        }
-      },
-      onchange: () => {
-        const typed = input.value.trim().toLowerCase();
-        const found = tables.find((table) => shownAs(table).toLowerCase() === typed || table.logical === typed || table.label.toLowerCase() === typed);
-        if (found) {
-          pickTable(found.logical);
-        }
-      },
+      oninput: () => (input.value === "" ? pickTable("") : typeTable(input.value)),
+      // A name typed by hand counts when it is finished: it may be the beginning of another one.
+      onchange: () => typeTable(input.value, true),
     });
-    input.value = current ? shownAs(current) : state.table;
-    return el("span", {}, input, el("datalist", { id: `${id}-list` }, ...tables.map((table) => el("option", { value: shownAs(table) }))));
+    input.value = state.tableTyped || (current ? tableShownAs(current) : state.table);
+    return el("span", {}, input, el("datalist", { id: `${id}-list` }, ...tables.map((table) => el("option", { value: tableShownAs(table) }))));
+  }
+
+  /** @param {{logical: string, label: string}} table */
+  function tableShownAs({ logical, label }) {
+    return `${label} · ${logical}`;
+  }
+
+  /** Takes what was typed for a table, if it names one. The list may arrive later than the text. @param {string} text @param {boolean} [finished] */
+  function typeTable(text, finished = false) {
+    state.tableTyped = text;
+    const typed = text.trim().toLowerCase();
+    const found = (state.tables.value ?? []).find(
+      (table) => tableShownAs(table).toLowerCase() === typed || (finished && (table.logical === typed || table.label.toLowerCase() === typed)),
+    );
+    if (found) {
+      pickTable(found.logical);
+    }
   }
 
   /** @param {string} table */
   function pickTable(table) {
+    state.tableTyped = "";
     if (state.table !== table) {
       state.table = table;
       state.columnSearch = "";
@@ -2855,7 +2900,7 @@
         "tr",
         { id: `check-${name}`, "data-light": light },
         el("th", { scope: "row", class: "nowrap" }, lightOf(light, { key: `check.${name}` })),
-        el("td", {}, el("span", { class: "badge", hidden: light === "good" || light === "neutral" || light === "loading" }, { key: `light.${light}` }), " ", text),
+        el("td", {}, el("span", { class: `badge is-${light}`, hidden: light === "good" || light === "neutral" || light === "loading" }, { key: `light.${light}` }), " ", text),
         el("td", {}, link && todo ? el("a", { id: `check-${name}-link`, href: `#${link}`, onclick: (/** @type {Event} */ event) => (event.preventDefault(), show(link)) }, todo) : (todo ?? "–")),
       );
     });
@@ -3367,7 +3412,16 @@
     const { name, type } = state.environment;
     focusWanted = document.activeElement?.id ?? "";
     return new Promise((resolve) => {
-      const yes = button("dialog-confirm", confirm, () => dialog.close("yes"), { primary: true, disabled: check !== undefined });
+      const opener = focusWanted;
+      /** @param {boolean} answer */
+      const finish = (answer) => {
+        dialog.onclose = null;
+        dialog.close();
+        // The button that asked may have been drawn anew since.
+        document.getElementById(opener)?.focus();
+        resolve(answer);
+      };
+      const yes = button("dialog-confirm", confirm, () => finish(true), { primary: true, disabled: check !== undefined });
       const agreed = el("input", { type: "checkbox", id: "dialog-check", onchange: () => (yes.disabled = !agreed.checked) });
       dialog.replaceChildren(
         el("h2", { id: "dialog-title" }, title),
@@ -3375,20 +3429,10 @@
         el("ul", {}, ...lines.map((line) => el("li", {}, line))),
         ...notes.map((text) => note("warning", el("p", {}, text))),
         ...(check ? [el("label", { class: "check" }, agreed, el("span", {}, check))] : []),
-        el("div", { class: "dialog-buttons" }, button("dialog-cancel", { key: "button.cancel" }, () => dialog.close("")), yes),
+        el("div", { class: "dialog-buttons" }, button("dialog-cancel", { key: "button.cancel" }, () => finish(false)), yes),
       );
-      // Escape closes the dialog without a value, and that is a no.
-      dialog.returnValue = "";
-      const opener = focusWanted;
-      dialog.addEventListener(
-        "close",
-        () => {
-          // The button that asked may have been drawn anew since.
-          byId(opener)?.focus();
-          resolve(dialog.returnValue === "yes");
-        },
-        { once: true },
-      );
+      // Escape closes the dialog too, and that is a no.
+      dialog.onclose = () => finish(false);
       dialog.showModal();
       byId("dialog-cancel").focus();
     });

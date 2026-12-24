@@ -1,0 +1,146 @@
+/** The two roles: who has them, and giving them to teams. */
+import { contract } from "../mock/dataverse.mjs";
+import { id, TEAM, UNIT } from "../mock/example.mjs";
+import { dialog, expect, notice, test, written } from "./fixture.mjs";
+
+const [USER_ROLE, ADMIN_ROLE] = contract.roles.map(({ name }) => name);
+const team = (page, which) => page.locator(`#team-${which}`);
+const toggle = (page, which, role) => page.locator(`#team-${which}-${role}`);
+const has = (dataverse, which, name, unit) => dataverse.roles.find((role) => role.name === name && role._businessunitid_value === unit).teams.includes(which);
+
+test("teams and people with a role are shown, access teams are not", async ({ open }) => {
+  const page = await open("access");
+  await expect(page.locator("#panel-access tbody tr")).toHaveCount(3);
+  await expect(team(page, TEAM.a)).toContainText("Team AContoso24");
+  await expect(toggle(page, TEAM.a, "user")).toBeChecked();
+  await expect(toggle(page, TEAM.a, "admin")).not.toBeChecked();
+  await expect(team(page, TEAM.b)).toContainText("Team BContoso Nord3");
+  await expect(toggle(page, TEAM.b, "admin")).toBeChecked();
+  const person = page.locator(`#person-${id(1, 7)}`);
+  await expect(person).toContainText("Person CContoso–direkt zugewiesen–");
+  await expect(person.locator("input, button"), "people are only shown").toHaveCount(0);
+
+  await page.locator("#access-teams").click();
+  await expect(page.locator("#panel-access tbody tr")).toHaveCount(3);
+  await expect(page.locator("#panel-access tbody")).toContainText("Standardteam");
+  await expect(page.locator("#panel-access tbody")).not.toContainText("Zugriffsteam");
+});
+
+test("giving the user role: one question, then the copy of the team's own unit", async ({ open, dataverse }) => {
+  dataverse.roles.forEach((role) => (role.teams = role.teams.filter((which) => which !== TEAM.b)));
+  const page = await open("access");
+  await page.locator("#access-teams").click();
+  await toggle(page, TEAM.b, "user").click();
+  await expect(dialog(page)).toContainText(`Team B bekommt die Rolle „${USER_ROLE}“.`);
+  await expect(dialog(page)).toContainText("Mitglieder des Teams: 3");
+  await expect(dialog(page).getByRole("checkbox")).toHaveCount(0);
+  expect(written(dataverse)).toEqual([]);
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Team B hat jetzt die Rolle „${USER_ROLE}“.`);
+  expect(written(dataverse)).toEqual([`POST teams(${TEAM.b})/teamroles_association/$ref`]);
+  expect(has(dataverse, TEAM.b, USER_ROLE, UNIT.north)).toBe(true);
+  expect(has(dataverse, TEAM.b, USER_ROLE, UNIT.root)).toBe(false);
+  await expect(toggle(page, TEAM.b, "user")).toBeChecked();
+});
+
+test("the administration role takes one more yes", async ({ open, dataverse }) => {
+  const page = await open("access");
+  await toggle(page, TEAM.a, "admin").click();
+  await expect(dialog(page)).toContainText("Mit dieser Rolle schalten alle Mitglieder Spalten für die ganze Umgebung ein und aus.");
+  await expect(page.locator("#dialog-confirm")).toBeDisabled();
+  await page.locator("#dialog-check").check();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Team A hat jetzt die Rolle „${ADMIN_ROLE}“.`);
+  expect(has(dataverse, TEAM.a, ADMIN_ROLE, UNIT.root)).toBe(true);
+});
+
+test("the default team is said to hold everybody", async ({ open }) => {
+  const page = await open("access");
+  await page.locator("#access-teams").click();
+  await toggle(page, TEAM.everybody, "user").click();
+  await expect(dialog(page)).toContainText("Das ist das Standardteam. Zu ihm gehören alle Benutzer der Einheit „Contoso“.");
+});
+
+test("taking a role away", async ({ open, dataverse }) => {
+  const page = await open("access");
+  await toggle(page, TEAM.a, "user").click();
+  await expect(dialog(page)).toContainText("Wer die Rolle nur über dieses Team hat, verliert den Zugriff sofort.");
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Team A hat die Rolle „${USER_ROLE}“ nicht mehr.`);
+  expect(has(dataverse, TEAM.a, USER_ROLE, UNIT.root)).toBe(false);
+  await expect(team(page, TEAM.a), "without a role it is not in this list any more").toHaveCount(0);
+});
+
+test("saying no puts the switch back", async ({ open, dataverse }) => {
+  const page = await open("access");
+  await toggle(page, TEAM.a, "admin").click();
+  await page.keyboard.press("Escape");
+  await expect(toggle(page, TEAM.a, "admin")).not.toBeChecked();
+  await expect(toggle(page, TEAM.a, "admin")).toBeFocused();
+  expect(written(dataverse)).toEqual([]);
+});
+
+test("Dataverse refuses: the switch goes back, and the page says why", async ({ open, dataverse }) => {
+  const page = await open("access");
+  delete dataverse.me.privileges.prvAssignRole;
+  await toggle(page, TEAM.a, "user").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Bei Team A hat sich an der Rolle „${USER_ROLE}“ nichts geändert. Dir fehlt das Recht dafür.`);
+  await expect(toggle(page, TEAM.a, "user")).toBeChecked();
+});
+
+test("the answer gets lost: the page looks at what the team has", async ({ open, dataverse }) => {
+  const page = await open("access");
+  dataverse.next(/^DELETE teams/, "lose");
+  await toggle(page, TEAM.b, "admin").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Team B hat die Rolle „${ADMIN_ROLE}“ nicht mehr.`);
+});
+
+test("nothing answers any more: the page says that it does not know", async ({ open, dataverse }) => {
+  const page = await open("access");
+  dataverse.next(/teamroles_association/, "refuse", 10);
+  await toggle(page, TEAM.a, "user").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText("Ob die Änderung ankam, ist nicht sicher.");
+});
+
+test("without the right to assign roles everything is read only", async ({ open, dataverse }) => {
+  delete dataverse.me.privileges.prvAssignRole;
+  const page = await open("access");
+  await expect(page.locator("#panel-access")).toContainText("Nur lesen. Rollen weist zu, wer in der Umgebung Sicherheitsrollen vergeben darf.");
+  await expect(page.locator("#panel-access [role=switch]:enabled")).toHaveCount(0);
+});
+
+test("a unit without its copy of a role cannot be given it", async ({ open, dataverse }) => {
+  dataverse.roles = dataverse.roles.filter((role) => role.name !== ADMIN_ROLE || role._businessunitid_value !== UNIT.north);
+  const page = await open("access");
+  await expect(team(page, TEAM.b)).toContainText("Rolle fehlt in dieser Einheit");
+  await expect(toggle(page, TEAM.b, "admin")).toBeDisabled();
+});
+
+test("what cannot be read is said, and can be tried again", async ({ open, dataverse }) => {
+  dataverse.denied = ["teams"];
+  const page = await open("access");
+  await expect(page.locator("#panel-access")).toContainText("Das ließ sich nicht lesen. Dir fehlt das Recht dafür.");
+  dataverse.denied = [];
+  await page.getByRole("button", { name: "Noch einmal versuchen" }).click();
+  await expect(team(page, TEAM.a)).toBeVisible();
+});
+
+test("search finds teams and people, and a long list is cut with a word about it", async ({ open, dataverse }) => {
+  for (let number = 100; number < 260; number += 1) {
+    dataverse.teams.push({ teamid: id(3, number), name: `Weiteres ${number}`, teamtype: 0, isdefault: false, _businessunitid_value: UNIT.root, members: 1 });
+  }
+  const page = await open("access");
+  await page.locator("#access-teams").click();
+  await expect(page.locator("#panel-access tbody tr")).toHaveCount(100);
+  await expect(page.locator("#panel-access")).toContainText("Es erscheinen höchstens 100 Teams und 100 Personen.");
+  await page.locator("#access-search").pressSequentially("weiteres 25");
+  await expect(page.locator("#panel-access tbody tr")).toHaveCount(10);
+  await expect(page.locator("#access-search")).toBeFocused();
+  await expect(team(page, id(3, 250))).toContainText("1");
+  await page.locator("#access-with-role").click();
+  await page.locator("#access-search").fill("person");
+  await expect(page.locator("#panel-access tbody tr")).toHaveCount(1);
+});

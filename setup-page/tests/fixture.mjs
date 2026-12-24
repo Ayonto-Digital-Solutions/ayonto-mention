@@ -79,10 +79,10 @@ export const test = base.extend({
   },
 });
 
-/** Until nothing is being read any more. */
+/** Until the page waits for no answer any more, neither to a question nor to a change. */
 export async function settled(page) {
   await expect(page.locator("#panel-overview [data-light=loading]")).toHaveCount(0);
-  await page.waitForLoadState("networkidle");
+  await expect(page.locator("#main")).toHaveAttribute("aria-busy", "false");
 }
 
 export const light = (page, name) => page.locator(`#check-${name}`);

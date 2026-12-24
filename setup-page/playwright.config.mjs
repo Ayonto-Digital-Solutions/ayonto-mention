@@ -8,6 +8,7 @@ export default defineConfig({
   testMatch: "*.test.mjs",
   outputDir: "out",
   fullyParallel: true,
+  timeout: 20000,
   forbidOnly: Boolean(process.env.CI),
   workers: 2,
   reporter: "list",

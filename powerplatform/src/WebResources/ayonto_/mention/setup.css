@@ -147,8 +147,8 @@ code, .mono { font-family: var(--font-mono); font-size: 12px; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); font-variant-numeric: tabular-nums; }
 caption { padding: 0 0 6px; text-align: left; font-weight: 600; }
 th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+thead th, thead td { border-bottom: 2px solid var(--border-strong); }
 thead th {
-  border-bottom: 2px solid var(--border-strong);
   color: var(--text-muted);
   font-size: 12px;
   line-height: 16px;
