@@ -1,6 +1,6 @@
 # Konzept: Ayonto Mention 2.0 – Markdown und Erwähnungen
 
-Stand: 22.12.2026 · Fassung 7, abgenommen: alles in der verwalteten Lösung, Deinstallation ohne Rückstände
+Stand: 22.12.2026 · Fassung 7, abgenommen: alles in der verwalteten Lösung, Deinstallation ohne Rückstände. Am 24.12.2026 an die Entscheidungen zu M2 angepasst (§11)
 
 ## 1. Kurzfassung
 
@@ -41,10 +41,12 @@ Stand: 22.12.2026 · Fassung 7, abgenommen: alles in der verwalteten Lösung, De
 
 **Neuer Datensatz:** Der Entwurf läuft zunächst mit einer `draftId` und wird nach dem Speichern über den Hash eindeutig zugeordnet.
 
-**Erwähnungen:** Sie laufen wie bei PCF-mention und sind damit erprobt.
+**Erwähnungen:** Der Ablauf folgt PCF-mention.
 1. Die Auswahl schreibt `@Name` in den Text.
-2. Nach der Karenzzeit legt das Control die Erwähnung an.
-3. Ein asynchrones Plug-in auf `ayonto_text` stellt zu, per In-App und E-Mail, optional per Teams.
+2. Nach der Karenzzeit, beim Speichern oder beim Verlassen des Felds meldet das Control die Erwähnung an. Gemeldet wird nur, wer in dieser Sitzung ausgewählt wurde, nie beim Laden.
+3. Ein asynchroner Schritt auf `ayonto_text` stellt zu, per In-App und E-Mail, später auch per Teams (eigenes Release).
+
+**Zwei Schalter je Spalte (ab 2.1):** Formatierung und Erwähnungen lassen sich einzeln ein- und ausschalten. Ohne Formatierung ist das Feld reiner Text, mit oder ohne Erwähnungen.
 
 Verbesserungen gegenüber PCF-mention:
 - Doppelte Nachrichten werden in der Tabelle verhindert, nicht nur im offenen Formular.
@@ -72,23 +74,24 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 
 | Zeile | Inhalt | Wer sie sieht |
 |---|---|---|
-| Einstellung je Tabelle und Spalte | Erwähnungen an/aus, Kanäle, Texte, App für den Link, Grenzen, erlaubte Bild-Hosts, Vorlagen | Verwaltung |
+| Einstellung je Tabelle und Spalte | Formatierung und Erwähnungen an/aus, Kanäle, Texte, App für den Link, Grenzen, erlaubte Bild-Hosts, Vorlagen | Verwaltung |
 | Feldzustand je Datensatz und Spalte | gültige Markdown-Fassung, Klartext-Hash, Entwürfe je Bearbeiter, Erwähnungsverzeichnis | niemand direkt. Lesen nur über eine Anfrage, die die Host-Spalte **mit den Rechten des Aufrufers** liest. |
-| Erwähnung je Person und Episode (**Verlauf aller Erwähnungen**) | Empfänger, Auslöser, Datensatz, Texte, Zustellstatus je Kanal, vergebene Freigabe | Verwaltung |
+| Erwähnung je Person und Episode (**Verlauf aller Erwähnungen**) | Empfänger, Auslöser, Datensatz, Texte, Zustellstatus je Kanal, vergebene Freigabe | bis M3 nur, wer die ganze Tabelle lesen darf; dann die Verwaltung über eine Anfrage |
 | Bild | Bilddatei, Datensatz, Spalte | nur über eine Anfrage mit Leserecht am Datensatz |
 | Anfrage | kurzlebig, gehört dem Anfragenden | nur der Anfragende |
 
 **Rechte und Eigentum:**
 - Die Tabelle gehört Benutzern bzw. Teams.
 - Normale Benutzer dürfen nur **eigene** Zeilen anlegen und lesen, also ihre Anfragen.
-- Alle anderen Zeilen gehören einem Verwaltungsteam.
-- Hierarchiesicherheit ist für die Tabelle ausgeschlossen.
+- Alle anderen Zeilen gehören SYSTEM.
+- Wird Hierarchiesicherheit eingesetzt, gehört die Tabelle in ihre Ausnahmeliste.
 
 **Einbinden einer Spalte:** per Klick auf der Verwaltungsseite (ab 2.0.1: `ayonto_/mention/setup.html`). Dabei entsteht nur die Einstellungszeile, an der Host-Tabelle wird nichts registriert.
 
 **Aufräumen:**
-- Wiederkehrende Bulk-Delete-Jobs der Lösung entfernen Anfragen (älter als 1 h), Entwürfe (älter als 24 h) und beendete Erwähnungen (nach einer einstellbaren Frist).
-- Zeilen zu gelöschten Datensätzen entfernt die Aktion „Aufräumen“ auf der Verwaltungsseite. Bis dahin liegen sie nur in `ayonto_text`, nie in den Host-Tabellen.
+- Das Plug-in räumt selbst auf, angestoßen vom Control: abgelaufene Anfragen und Entwürfe, veraltete Fassungen und E-Mails, deren Versand bestätigt ist. Ein wiederkehrender Löschjob ist nicht nötig.
+- Beendete Erwähnungen bleiben vorerst als Verlauf stehen. Ihre Frist folgt mit M3.
+- Zeilen zu gelöschten Datensätzen entfernt später die Aktion „Aufräumen“ auf der Verwaltungsseite. Bis dahin liegen sie nur in `ayonto_text`, nie in den Host-Tabellen.
 
 ## 5. Deinstallation ohne Rückstände
 
@@ -96,9 +99,9 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 |---|---|---|
 | Markdown, Verzeichnis, Erwähnungen, Bilder, Einstellungen | `ayonto_text` (Lösung) | weg, die Tabelle wird samt Daten entfernt |
 | Plug-ins, Rollen, Ansichten, Verwaltungsseite | Lösung | weg |
-| E-Mail-Benachrichtigungen | E-Mail-Aktivität mit **Bezug auf die Erwähnungszeile**, nicht auf den Host-Datensatz | gehen mit der Erwähnungszeile. Kein Eintrag in der Zeitleiste der Host-Datensätze. |
+| E-Mail-Benachrichtigungen | E-Mail-Aktivität **ohne Bezug**, Absender ist eine Warteschlange | schon vorher weg: Ist der Versand bestätigt, löscht das Plug-in die Aktivität. Vor der Deinstallation das Aufräumen laufen lassen, bis nichts mehr offen ist. Kein Eintrag in der Zeitleiste der Host-Datensätze. |
 | In-App-Benachrichtigungen | `appnotification` mit Ablaufzeit | verschwinden von selbst nach Ablauf (Vorgabe 14 Tage) |
-| Lesezugriff für Erwähnte (falls eingeschaltet) | Freigabe auf dem Host-Datensatz | **Würde bleiben.** Deshalb wird jede Freigabe in der Erwähnungszeile protokolliert, und **„Freigaben zurücknehmen“** auf der Verwaltungsseite entzieht sie vor der Deinstallation. Die Anleitung macht das zum ersten Schritt. |
+| Lesezugriff für Erwähnte (falls eingeschaltet) | Freigabe auf dem Host-Datensatz | **Würde bleiben.** Deshalb wird jede Freigabe in der Erwähnungszeile protokolliert, und **„Freigaben zurücknehmen“** entzieht sie vor der Deinstallation: mit einem Skript aus der Anleitung, später auf der Verwaltungsseite. Die Anleitung nennt die Reihenfolge. |
 | Klartext | Textspalte der Host-Tabelle | **bleibt**. Das ist der Inhalt selbst, nicht Rückstand. |
 | Control auf Formularen | Formulare der Host-Tabelle | Dataverse verlangt, es vor der Deinstallation zu entfernen. Die Spalte zeigt danach wieder das Standardfeld mit dem Klartext. |
 
@@ -116,8 +119,8 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 | **Verworfenes Formular** | Es kann trotzdem benachrichtigen, wie heute bei PCF-mention. Nur das Löschen der Erwähnung verhindert das. |
 | **Tabellen im Klartext** | nur mit Tabs ausgerichtet, im PDF schlichter als im Formular |
 | **Namensvettern im selben Feld** | nicht unterstützt, das Control weist die zweite Person ab |
-| **Missbrauch über Benachrichtigungen** | Höchstzahl je Auslöser und Stunde, Sperrfrist je Datensatz und Empfänger, kein Textauszug in Nachrichten. Freigabe nur, wenn der Autor selbst teilen darf. |
-| **ayonto-mention 1.x stellt noch nichts zu** | Die CI ist wieder grün (SDK-Fix #58). Die Zustellung entsteht in M2. PR #47 nicht mergen, weil er die alte Begleitspalte ausliefert. |
+| **Missbrauch über Benachrichtigungen** | Höchstzahl je Auslöser und Stunde und je Feld, Sperrfrist je Datensatz und Empfänger, kein Textauszug in Nachrichten. Den Namen des Datensatzes nennt sie nur, wer ihn lesen darf. Freigabe nur, wenn der Autor selbst teilen darf. |
+| **ayonto-mention 1.x stellt noch nichts zu** | Die CI ist wieder grün (SDK-Fix #58). Die Zustellung kommt mit M2, aus der Tool-Tabelle statt aus der Begleitspalte. PR #47 ist deshalb geschlossen. |
 | **Das alte Markdown-Control taugt nicht als Basis** | Neubau ohne jsPDF, mit echtem Schreibschutz, ohne `innerHTML` mit Daten, mit Lockfile und Audit in der CI |
 
 ## 7. Was dadurch wegfällt
@@ -125,7 +128,7 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 - Eigener PDF-Befehl und undokumentierte Microsoft-Schnittstelle.
 - OpenXML und Markdig im Server.
 - Spalten, Plug-in-Steps und Notizen in den Host-Tabellen.
-- Das Ingest aus v1 mit Steps auf Host-Tabellen. Wiederverwendet werden seine Empfängerprüfung und die Grenzregeln.
+- Das Ingest aus v1 mit Steps auf Host-Tabellen. Wiederverwendet wird nur sein Leser für JSON. Empfängerprüfung und Grenzen sind nach dem Vertrag neu gebaut.
 
 ## 8. Funktionsumfang des Editors
 
@@ -143,8 +146,8 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 |---|---|
 | M0 | Basis grün: SDK-Fix und PRs. Lokale Werkzeugkette ohne Zielumgebung (§10) |
 | M1 | `ayonto_text`, Anfrage-Plug-in, Editor-Kern, Klartext mit Positionszuordnung, Entwurf und Übernahme, Änderungen von außen, Schreibschutz |
-| M2 | Erwähnungen, Zustellung, Grenzen, Freigaben samt „Freigaben zurücknehmen“ |
-| M3 | Toolbar komplett, Tabellen, Bilder, Vorlagen, Barrierefreiheit, Deinstallationsanleitung, Release 2.0 |
+| M2 (2.1) | Erwähnungen, Zustellung per In-App und E-Mail, Grenzen, Freigaben samt „Freigaben zurücknehmen“, Formatierung je Spalte abschaltbar. Teams danach als eigenes Release |
+| M3 | Toolbar komplett, Tabellen, Bilder, Vorlagen, Barrierefreiheit, Verlauf der Erwähnungen, Ausbau der Verwaltungsseite |
 | M4 | Ablösung von PCF-mention, Übernahme des Erwähnungsverlaufs aus `ayonto_mention`, neues Zuhause für GroupDetailList |
 
 ## 10. Entwicklung ohne Zielumgebung
@@ -178,3 +181,9 @@ Abgenommen am 22.12.2026.
 **M1, Stand 23.12.2026:** Editor, Klartext-Kern, Tooltabelle mit Rollen, Anfrage-Plug-in und Anbindung sind gebaut und lokal geprüft (Lösungsversion 2.0.0.0). In eine Umgebung importiert ist noch nichts; was nur dort zu sehen ist, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md). Abweichung von §4: Aufgeräumt wird ohne wiederkehrenden Löschjob, das Plug-in löscht Abgelaufenes selbst (Plan, §5).
 
 **Einrichtungsseite, Stand 24.12.2026:** Die Verwaltungsseite kommt früher als geplant, in einer ersten Stufe mit der Lösungsversion 2.0.1.0: Stand der Installation, Spalten samt Übertragung der Einstellungen, Formulare, Zugriff und Hilfe. Geprüft ist sie gegen eine nachgebaute Web-API. Noch nicht enthalten sind „Aufräumen“ und „Freigaben zurücknehmen“. Schalter für Erwähnungen, Bilder und Vorlagen gibt es erst, wenn sie etwas bewirken.
+
+**M2, Stand 24.12.2026:** Erwähnungen, Zustellung und der Schalter für die Formatierung sind für 2.1 gebaut; Pakete und Entscheidungen stehen im [M2-Plan](v2-m2-plan.de.md). Entschieden hat der Auftraggeber:
+- Die E-Mail wird nach dem Versand gelöscht. Sie hat keinen Bezug, auch nicht auf die Erwähnungszeile. In Dataverse lässt sie sich danach nicht mehr öffnen.
+- Teams folgt nach 2.1 als eigenes Release.
+
+2.0.0.0 ist in eine Entwicklungsumgebung importiert: Schritte und Schlüssel waren aktiv, ein Feld hat seine Formatierung gespeichert. Erwähnungen und Zustellung sind noch in keiner Umgebung gelaufen.

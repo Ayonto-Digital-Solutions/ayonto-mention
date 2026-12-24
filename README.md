@@ -2,195 +2,226 @@
 
 [![CI](https://github.com/Ayonto-Digital-Solutions/ayonto-mention/actions/workflows/ci.yml/badge.svg)](https://github.com/Ayonto-Digital-Solutions/ayonto-mention/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/status-in%20development-orange.svg)](#current-status)
+[![Status](https://img.shields.io/badge/status-in%20development-orange.svg)](#what-is-proven-and-what-is-not)
 
-Ayonto Mention is a field control for model-driven Power Apps. It turns an
-ordinary Dataverse text column into a Markdown editor with a live preview, and
-keeps the column itself free of markup: what a view, a flow, an export or
-"Export to PDF" reads there is plain, readable text.
+Ayonto Mention turns an ordinary text column on a model-driven Power Apps form
+into a field in which you can
 
-Everything the tool keeps beside that text lives in a table of its own managed
-solution. It adds no column, no plug-in step and no row to anybody else's table,
-so removing the solution leaves nothing behind but the text.
+- **format text** with headings, lists, tables and links, and see it formatted
+  while you type,
+- **mention people** with `@`, who are then told in the app or by e-mail.
 
-**The 2.0 series is the first milestone of a new major version and contains no
-mentions yet.** It brings the Markdown editor, the table behind it and, from 2.0.1,
-the setup page. Mentions come with 2.1. On a form that used the `@` picker of 1.x,
-the picker is gone after the update; see [Coming from 1.x](#coming-from-1x).
+Both can be switched on or off for each column. The column itself always holds
+plain, readable text, so views, flows, Excel and "Export to PDF" show what was
+written and no markup. Everything else is kept in a table of the tool's own
+managed solution. Your tables get no extra column, no plug-in step and no row.
+
+![The field in the view "Edit": a heading, a sentence with bold text, a list with a link, and two tasks, one of them ticked](docs/images/field-edit.png)
+
+![The same field after "@da" was typed: a list below it offers four invented people, each with name and e-mail address](docs/images/field-mention.png)
+
+## Installation
+
+You need a Dataverse environment with a model-driven app, and the rights of a
+system administrator. For now that means a development environment and roles for
+test users only, until point 9.3 of the
+[checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md) has passed.
+
+1. **Import the package.** Take `AyontoMention_<version>_managed.zip` from the
+   [latest release](https://github.com/Ayonto-Digital-Solutions/ayonto-mention/releases/latest)
+   and import it as a solution.
+2. **Open the setup page** at
+   `https://<environment>/WebResources/ayonto_/mention/setup.html`. Under
+   **Overview** every plug-in step and the key have to be active before you go on.
+3. **Assign the roles** under **Access**: "Ayonto Text – Benutzer" to everyone who
+   uses the field, "Ayonto Text – Verwaltung" to whoever sets columns up.
+4. **Switch the column on** under **Columns**.
+5. **Put the control on the form** in the form designer, and publish. **Forms** on
+   the setup page then says whether the control is set up right.
+
+![The setup page of an invented development environment, area Overview: a list of the checks of the installation, each with its result](docs/images/setup-overview.png)
+
+The guide has every step in full, with what to do when something looks different, in
+German: **[`docs/INSTALLATION-2.0.de.md`](docs/INSTALLATION-2.0.de.md)**. It also
+covers updates, going back and removing the solution.
+
+What the control needs on the form:
+
+| Property | Required | Value |
+|---|---|---|
+| `field` | yes | The text column: single or multiple lines, without rich text |
+| `recordId` | yes | Bound to the primary key column of the table, for example `accountid`. Not to the name column |
+| `recordTable` | yes | The logical name of the table as a fixed value, for example `account`. Not bound to a column |
+| `minRows` | no | Smallest height of the field in rows of text, from 1 to 30. Default 3 |
+
+The other properties, for e-mail, Teams and in-app messages, come from 1.x. They
+have no effect any more and are still there because a code component may not lose a
+property in an update. What a message says is a setting of the column.
+
+## What a column can do
+
+Two switches decide, once the column is switched on at all:
+
+| Formatting | Mentions | The field is |
+|---|---|---|
+| on | off | formatted text. This is what a column starts with |
+| on | on | formatted text with mentions |
+| off | on | plain text with mentions |
+| off | off | a simple text field |
+
+Switching formatting off deletes nothing. When it is switched on again, the
+formatting is back as far as it still fits the text.
+
+**Formatting** is CommonMark and GitHub Flavored Markdown: headings, bold, italic,
+strikethrough, lists, tasks, quotes, code, links, tables. The field has three views,
+**Edit** with the live preview, **Source** and **Read**. Pasting from Word, Outlook
+and web pages keeps the formatting and drops everything else.
+
+**Mentions** begin with `@` at the start of the text or after a blank, a line break
+or an opening bracket. The list shows people with an active account that the author may
+read. You cannot mention yourself. In the text stands `@` and the name and nothing
+else, also in the column.
+
+How the switches are set, and all other settings of a column, is described in the
+[guide](docs/INSTALLATION-2.0.de.md#6-erwähnungen-einschalten) and, for doing it by
+hand, in [`powerplatform/README.md`](powerplatform/README.md#sending-a-request-by-hand).
+
+## Who is told, and how
+
+Somebody is told when they are picked from the list: a few seconds later, or as soon
+as the form is saved or the field is left. In a new record it happens after the
+first save. Opening a record tells nobody.
+
+| Channel | At first | What it needs |
+|---|---|---|
+| In the app | on, once mentions are on | in-app notifications switched on for the app |
+| E-mail | off | a queue whose mailbox is approved for sending |
+| Teams | not available yet | follows with a release of its own after 2.1 |
+
+- The message says who mentioned you, in which record and in which field, with a link
+  to the record. Texts can be set for each column. Without them they are in German or
+  English, as the person has set their language, and in English for every other one.
+- The name of the record is only given to people who may read the record. A message
+  never quotes from the text.
+- On request, a mentioned person gets read access to the record, if the author may
+  share it. This is off at first. **Look at the relationships of the table before you
+  switch it on:** Dataverse can pass a share on to child records.
+- An e-mail is sent at most once. In rare cases a message in the app can come twice.
+  A delivery that failed is not tried again.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Length of a text with formatting or mentions | 10,000 characters. A longer text is edited as plain text |
+| People named in one field | 200 |
+| Open mentions in one field | 20, can be set from 1 to 200 |
+| Mentions by one author | 30 per hour, can be set up to 500 |
+| The same person in the same record | once per hour, the time can be set |
+| The same person in the same field | once, until the name was removed and saved |
+
+- Two people with the same name cannot be mentioned in the same field.
+- If the form is closed without saving, a message may already have been sent.
+- The history of mentions is kept in the table, but there is no view of it yet.
+- Columns with column security and rich text columns cannot be switched on.
+- Model-driven apps only. Canvas apps are not a target.
+- `<` and `>` in a text become `‹` and `›`, because "Export to PDF" would swallow
+  what stands between them. Where there is formatting, it keeps the original.
+
+## Privacy and security
+
+- **Nothing leaves the environment** except the e-mails you switch on. The control
+  calls no third party and loads nothing from elsewhere; images show as a placeholder.
+- **The tool's table trusts nobody.** The control only files requests. A plug-in checks
+  each one with the rights of the person who asks and refuses every other write.
+  Through the field nobody gets a formatted text of a record they may not read, and
+  columns with column security are refused altogether.
+- **System administrators** and every role with organization-wide read access on
+  `ayonto_text` can read its rows, formatted texts and mentions included. Give no other
+  role a privilege on that table.
+- **An e-mail is a row in Dataverse until its sending is confirmed**, and is deleted
+  after that. Until then everybody who may read all e-mails in the environment sees it,
+  with the name of the record in the subject. A subject and text of your own without
+  `{{record}}` avoid that.
+- The control uses the documented `context.webAPI` only: no `Xrm`, no form context, no
+  host DOM, no `innerHTML`, no browser storage. It neither shows nor logs errors of
+  Dataverse, because they can carry addresses and schema names.
+- The setup page calls the Web API of its own environment as the person who is signed
+  in, and changes nothing without asking first.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Coming from 1.x
+
+- Forms keep working. Until a column is switched on, its field is a simple text field.
+- **The `@` picker is back with 2.1.** 2.0 did not have it. It has to be switched on for
+  each column, together with how people are told: the settings of 1.x on the form no
+  longer count.
+- Mentions saved with 1.x stay in the text as the names they are. Nobody is told about
+  them again.
+- The companion column of 1.x is no longer read or written. It can stay where it is. A
+  plug-in step you registered on it for 1.x gets no new mentions.
+- Do not import an older package over 2.x.
+- `Ayonto.MentionControl` of the solution `AyontoPcfControls` is a different component
+  and keeps working on its own. Both solutions carry the table `ayonto_mention`; what
+  happens to it when one of them is uninstalled
+  [has not been tested](powerplatform/README.md#unvalidated-what-happens-where-the-legacy-solution-is-already-installed).
+
+## What is proven and what is not
+
+Everything is covered by automated tests against a model of the platform. That does
+not prove how Dataverse behaves.
+
+| Area | In a Dataverse environment |
+|---|---|
+| Import, roles, plug-in steps, key; storing formatted text | seen once, with 2.0.0.0 in one development environment |
+| Setup page | not seen yet |
+| Mentions and their delivery | not seen yet |
+
+What only an environment can show is in the
+[checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Most of its points are still open.
 
 ## How it works
-
-A text exists twice:
-
-| | Where | Who reads it |
-|---|---|---|
-| **Plain text** | the text column on the record, saved by the form like any value | views, Excel, flows, search, "Export to PDF" |
-| **Markdown** | the tool's table `ayonto_text` | the control, which shows it in place of the plain text |
 
 ```mermaid
 flowchart LR
     form["Model-driven form"] --> pcf["Ayonto Mention"]
     pcf -->|"plain text, bound output"| column["Text column"]
     pcf -->|"request rows, context.webAPI"| table["ayonto_text"]
-    table --- plugin["Synchronous plug-in<br/>checks and carries out each request"]
+    table --- plugin["Synchronous plug-in steps<br/>check and carry out each request"]
+    table --- delivery["Asynchronous step<br/>tells mentioned people"]
 ```
 
-- **Writing.** Every change goes to the bound column first, as plain text. The
-  Markdown follows as a draft, 300 ms after the last change and when the field is
-  left.
-- **Saving.** A draft becomes the valid version once the record holds exactly the
-  plain text that belongs to it. The control finds that out after the form was
-  saved, or at the next opening of the record.
-- **Changes from elsewhere.** If a flow, an import or another form changed the
-  column, the change is carried into the Markdown. Where that is not clear, the
-  column wins, and the field says so.
-- **Without the tool table** — no role, a column that is not switched on, no
-  connection — the field is an ordinary text field. The text is always saved.
+Every change goes to the text column first. The formatted version follows as a draft
+and becomes valid once the record is saved with the same text. If a flow, an import or
+another form changes the column, the change is carried over into the formatted version;
+where that is not clear, the column wins and the field says so. Without the tool's table,
+because a role is missing or the column is not switched on, the field is an ordinary text
+field. The text is always saved.
 
-The rules in full: [concept](docs/v2-concept.de.md),
-[data contract](docs/v2-data-contract.de.md) (both in German) and
-[plain text rules](testvectors/plain-text.md).
-
-## The editor
-
-- Headings, bold, italic, strikethrough, lists, tasks, quotes, code, links,
-  tables: CommonMark and GitHub Flavored Markdown
-- Three views: **Edit** with the live preview, **Source**, and **Read**
-- Pasting from Word, Outlook and web pages keeps the formatting and drops
-  everything else
-- Links are opened only after their address was checked; nothing is loaded from
-  elsewhere, and images show as a placeholder
-- Light, dark and high contrast from the Fluent theme, English and German
-- Read-only, column security and offline are respected; the value of a masked
-  column never reaches the page
-- Up to 10,000 characters with formatting. Longer texts are edited as plain text
-
-A toolbar, inserting tables and images, and templates come with a later
-milestone.
-
-## Current status
-
-| Area | Status |
+| Read more about | Where |
 |---|---|
-| Editor, plain text rules, paste conversion, address check | ✅ implemented and tested |
-| Tool table `ayonto_text`, two security roles, request plug-in with five steps | ✅ in the package, checked by the build |
-| Setup page: state of the installation, columns, forms, access, help | ✅ from 2.0.1, implemented and tested |
-| Import of 2.0 into a Dataverse environment | ⏳ 2.0.0.0 into one development environment; 2.0.1.0 not yet |
-| Mentions, delivered by e-mail and in the app | ⏳ 2.1 |
-| Delivery in Teams | ⏳ after 2.1, with a release of its own |
+| Purpose and decisions | [concept](docs/v2-concept.de.md) (German) |
+| The table, the requests, the delivery | [data contract](docs/v2-data-contract.de.md) (German) |
+| Plain text and Markdown | [plain text rules](testvectors/plain-text.md) |
+| The control | [`pcf/src/README.md`](pcf/src/README.md) |
+| The plug-in | [`server/README.md`](server/README.md), [`docs/server-architecture.md`](docs/server-architecture.md) |
+| The solution, notes for administrators | [`powerplatform/README.md`](powerplatform/README.md) |
+| The tests of the setup page | [`setup-page/README.md`](setup-page/README.md) |
 
-2.0.0.0 went into that environment as an update of an earlier version, and a field
-stored its formatting there. The setup page has not been opened in an environment
-yet.
-
-The tests run against a model of the platform. They do not prove how a field
-behaves in a browser on a real form. What only an environment can show is listed in
-[`docs/ZIELUMGEBUNG-PRUEFLISTE.md`](docs/ZIELUMGEBUNG-PRUEFLISTE.md), and that list
-has not been worked through in any environment.
-Install in a development environment first.
-
-## Installation
-
-Step by step, in German: **[`docs/INSTALLATION-2.0.de.md`](docs/INSTALLATION-2.0.de.md)**.
-In short: import the package and open the setup page of the environment,
-
-```
-https://<environment>/WebResources/ayonto_/mention/setup.html
-```
-
-It shows whether the plug-in steps and the key are active, assigns the roles to
-teams, switches columns on, and says whether the control is set up right on each
-form. Adding the control to a form stays a step in the form designer.
-
-![The setup page of an invented development environment, area Overview: a list of the checks of the installation, each with its result](docs/images/setup-overview.png)
-
-Each release publishes two packages of the solution `AyontoMention`:
-
-| File | Use it for |
-|---|---|
-| `AyontoMention_<version>_managed.zip` | every environment in which this control is not developed |
-| `AyontoMention_<version>.zip` | unmanaged: a development environment, or to look inside |
-
-The solution holds:
-
-- the code component `Ayonto.AyontoMentionControl`
-- the table `ayonto_text`, and the roles "Ayonto Text – Benutzer" and
-  "Ayonto Text – Verwaltung"
-- the signed plug-in assembly with five synchronous steps, all on `ayonto_text`
-- the setup page: the web resources `setup.html`, `setup.css` and `setup.js` under
-  `ayonto_/mention/`
-- the tables `ayonto_mention` and `ayonto_mentionevent` of 1.x, unchanged. 2.0
-  neither reads nor writes them
-
-**Beside the older mention control.** `Ayonto.MentionControl` of the solution
-`AyontoPcfControls` is a different component and keeps working on its own. Both
-solutions carry the table `ayonto_mention`; how they behave over it, above all
-when one of them is uninstalled, [has not been tested](powerplatform/README.md#unvalidated-what-happens-where-the-legacy-solution-is-already-installed).
-
-## Configuration
-
-| Property | Usage | Required | Purpose |
-|---|---|---|---|
-| `field` | bound | yes | The text column: single or multiple lines, without rich text |
-| `recordId` | input | yes | The record, bound to the primary key column of the table |
-| `recordTable` | input | yes | Logical name of the table, for example `account` |
-| `minRows` | input | no | Smallest height of the field in rows of text. Default 3, from 1 to 30 |
-
-The record is configured because the framework offers no supported way for a
-control to learn which record it sits on, and the height because a model-driven
-form does not tell a code component how tall it was drawn.
-
-The manifest still declares `mentionMetadata`, hidden and optional, and the
-notification settings of 1.x: a code component may not lose a property in an
-update. 2.0 uses none of them.
-
-## Coming from 1.x
-
-- Forms keep working. The companion column bound to `mentionMetadata` is no longer
-  read or written; it can stay where it is.
-- **There is no `@` picker in 2.0.** Mentions that were saved stay in the text as
-  the names they are. An ingest step a host registered for 1.x gets no new ones.
-- Characters like `<b>` in a text become `‹b›` with the first change made in the
-  field, because "Export to PDF" would swallow them otherwise. The Markdown keeps
-  the original.
-- Do not import an older package over 2.0.
-
-## Privacy and security
-
-- No third-party calls: the manifest declares `external-service-usage` as disabled.
-  All access goes through the documented `context.webAPI`.
-- No `Xrm`, no form context, no host DOM, no `innerHTML`, no browser storage.
-- The setup page is no control and has no `context.webAPI`. It calls the Web API of
-  its own environment with `fetch`, as the person who is signed in, and nothing
-  else. It loads nothing from elsewhere, and changes nothing without a question.
-- **The table trusts nobody.** The control only creates request rows. The plug-in
-  checks each one with the rights of the caller, column security included, and
-  refuses every other write to the table. Nobody reads a formatted text whose
-  column they may not read.
-- The control neither shows nor logs errors of Dataverse: they can carry addresses
-  and schema names. The setup page is for administrators and does show them, to the
-  person whose call was refused.
-- Who holds organization-wide read access on `ayonto_text`, such as a system
-  administrator, sees its rows. Give no other role a privilege on the table.
-
-This repository is public and must stay customer-neutral: no tenant or
-environment identifiers, no real addresses, no customer schema. See
-[CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, see
-[SECURITY.md](SECURITY.md).
-
-## Requirements
-
-- Microsoft Dataverse and **model-driven** Power Apps. Canvas apps are not a
-  target: `context.webAPI` is not documented for them.
-- Platform libraries React `16.14.0` and Fluent `9.46.2`, as the manifest declares
-  them. Power Apps may load a higher compatible version.
-- For development: Node.js ≥ 24, and the .NET SDK named in `global.json` for the
-  server side and the package
+Each release has two packages: `AyontoMention_<version>_managed.zip` for every
+environment in which the control is not developed, and `AyontoMention_<version>.zip`,
+unmanaged, for development or to look inside. They hold the control
+`Ayonto.AyontoMentionControl`, the table `ayonto_text`, two roles, a signed plug-in
+assembly with six steps on that table, the setup page, and the tables `ayonto_mention`
+and `ayonto_mentionevent` of 1.x, which 2.x neither reads nor writes.
 
 ## Development
 
-Everything can be built and tested without a Dataverse environment. The client
-lives in [`pcf/`](pcf); the root forwards the usual commands there:
+Everything can be built and tested without a Dataverse environment. You need Node.js
+≥ 24, and the .NET SDK named in `global.json` for the server side and the package. The
+control uses the platform libraries React `16.14.0` and Fluent `9.46.2`, as its manifest
+declares them.
 
 ```bash
 npm ci --prefix pcf     # install exactly what package-lock.json pins
@@ -200,68 +231,46 @@ npm run typecheck
 npm test
 ```
 
-The setup page has no build step; its tests run it in a browser
-([`setup-page/README.md`](setup-page/README.md)):
+The tests of the setup page run in the Chrome that is installed on your machine:
 
 ```bash
 npm ci --prefix setup-page
 npm test --prefix setup-page
 ```
 
-The rules of the plug-in are tested on any system:
-
 ```bash
 dotnet test server/Ayonto.Mention.Core.Tests/Ayonto.Mention.Core.Tests.csproj -c Release
 ```
 
-## Repository structure
-
 ```
 .
 ├── pcf/                 # the control
-│   ├── MentionControl/  # manifest, resources, framework adapter
-│   ├── src/             # editor, plain text core, field controller, services
-│   └── tests/
-├── powerplatform/       # Dataverse solution project, source and contract, setup page
+├── powerplatform/       # Dataverse solution, data contract, setup page
 ├── setup-page/          # tests of the setup page and the model they run against
 ├── server/              # plug-in assembly (net48), its rules and their tests
 ├── testvectors/         # expected results shared by client and server
 ├── tools/powerplatform/ # generators for the solution source
-└── docs/                # concept, data contract, architecture, checklist
+└── docs/                # guide, concept, data contract, architecture, checklist
 ```
 
-Solution source is generated or exported, never written by hand; see
-[`powerplatform/README.md`](powerplatform/README.md). The server side is described
-in [`server/README.md`](server/README.md) and
-[`docs/server-architecture.md`](docs/server-architecture.md), which also cover the
-ingest of 1.x: its code and its format of the companion column remain in the
-repository.
-
-## Design principles
-
-- Documented platform APIs, never host internals.
-- The text column is the user's. Nothing but readable text ever goes into it.
-- Nothing is stored outside the solution's own tables.
-- When something is unclear, the text wins, and the field says so.
-- The server trusts nothing the client sends.
-- Domain logic is pure, deterministic and directly testable.
-- The public source stays customer-neutral.
+Solution source is generated or exported, never written by hand.
 
 ## Roadmap
 
-1. **2.0.0** — Markdown editor and tool table; **2.0.1** — setup page
-2. **2.1** — mentions with a directory of who was mentioned where, delivered by
-   e-mail and in the app
-3. Delivery in Teams, with a release of its own
-4. Toolbar, tables, images, templates
+1. **2.0** — formatted text and the tool's table, and the setup page with 2.0.1
+2. **2.1** — mentions, told in the app and by e-mail; formatting can be switched off
+3. Teams, with a release of its own
+4. Toolbar, inserting tables and images, templates, a view of the history of mentions
 5. Replacing the older mention control, and taking over its history
 
-No release date is promised.
+No release date is promised. What a release contains is said in its
+[notes](https://github.com/Ayonto-Digital-Solutions/ayonto-mention/releases).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The customer-neutrality rules apply to
-every contribution, including issues and screenshots.
+See [CONTRIBUTING.md](CONTRIBUTING.md). This repository is public and stays
+customer-neutral: no tenant or environment identifiers, no real addresses, no customer
+schema. That applies to every contribution, including issues and screenshots.
 
 ## License
 

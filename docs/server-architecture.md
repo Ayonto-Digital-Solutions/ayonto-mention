@@ -6,9 +6,10 @@ How a mention becomes a notification, and which solution owns which part of that
 everything beside the text in its own table `ayonto_text`, guarded by a plug-in the
 product registers itself: no companion column, and no step on a host table. That is
 described in [its own section](#20-the-request-plug-in) and decided in the
-[concept](v2-concept.de.md). Until the mentions of 2.0 are built, the sections in
-between record the design of the 1.x ingest and the reasons behind it. The control of
-2.0.0 writes no companion column, so nothing feeds that ingest any more.
+[concept](v2-concept.de.md). Since 2.1 that way includes mentions: they are registered in
+`ayonto_text` and [delivered from there](#the-delivery-of-a-mention). The sections in
+between record the design of the 1.x ingest and the reasons behind it. The control has
+written no companion column since 2.0.0, so nothing feeds that ingest any more.
 
 **Some of this now exists, and it is worth being exact about which.** From
 v1.1.0 the solution package installs the central `ayonto_mention` table, and the
@@ -24,9 +25,8 @@ it is registered anywhere, and no event row has ever been created in a Dataverse
 environment. What the ingest still needs is written down in
 [`server/README.md`](../server/README.md#what-the-ingest-still-needs).
 
-The dispatcher and every delivery channel described below are still designed and
-unbuilt, so a mention still becomes a bound output on a business record and stops
-there.
+The dispatcher and the delivery channels described below for the event ledger are still
+designed and unbuilt. The mentions of 2.1 use neither them nor the ledger.
 
 **`ayonto_mention` is not the new product's ledger, and nothing in the ingest
 writes to it.** The two tables are one suffix apart and shared a purpose for a
@@ -996,23 +996,25 @@ is hand-authored for any of it. See
 
 ## 2.0: the request plug-in
 
-Everything above is about mentions becoming notifications. This section is about a
-different part of the server, new with 2.0: the plug-in that guards and answers the
-tool table `ayonto_text`. It shares the ingest's assembly and nothing else.
+Everything above is about the ingest of 1.x. This section is about a different part of
+the server, new with 2.0: the plug-in that guards and answers the tool table
+`ayonto_text`, and since 2.1 delivers its mentions. It shares the ingest's assembly and
+nothing else.
 
 The table holds what the host's plain-text column cannot: the Markdown that belongs
-to a field, drafts, and the settings per column. What a row means, which columns it
+to a field, drafts, mentions, and the settings per column. What a row means, which columns it
 has and which requests exist is the data contract,
 [`v2-data-contract.de.md`](v2-data-contract.de.md), with its machine-readable form
 in `powerplatform/contract/ayonto_text.contract.json`. That document decides; this
 section says how the server side is built and why. The code and the values a
 registration needs are in [`server/README.md`](../server/README.md#20-the-request-plug-in-of-ayonto_text).
 
-**It is implemented and tested, and it has run in one environment.** The assembly and
-five of the six steps are in the solution package. `2.0.0.0` was imported into one
-development environment as an update of an earlier version; the steps and the key were
-active afterwards, and a field stored its formatting there. The checks that only an
-environment allows are still open: [`ZIELUMGEBUNG-PRUEFLISTE.md`](ZIELUMGEBUNG-PRUEFLISTE.md).
+**It is implemented and tested, and its first milestone has run in one environment.** The
+assembly and six of the seven steps are in the solution package. `2.0.0.0`, which had five
+steps and no mentions, was imported into one development environment as an update of an
+earlier version; the steps and the key were active afterwards, and a field stored its
+formatting there. Mentions and their delivery have run in none. Most of the checks that
+only an environment allows are still open: [`ZIELUMGEBUNG-PRUEFLISTE.md`](ZIELUMGEBUNG-PRUEFLISTE.md).
 
 ### One table, one door
 
@@ -1032,7 +1034,9 @@ host table's own rights, and never by a privilege on the tool table.
 flowchart TD
     control["control"] -->|"Create: request row"| guard["guard<br/>stage 10"]
     guard -->|"well-formed, the caller's own"| processing["processing<br/>stage 20, in the transaction"]
-    processing -->|"as SYSTEM"| rows["service rows:<br/>settings · field state · draft<br/>usage · clean-up lock"]
+    processing -->|"as SYSTEM"| rows["service rows:<br/>settings · field state · draft · mention<br/>usage · clean-up lock"]
+    rows -.->|"delivery requested"| delivery["delivery<br/>stage 40, asynchronous"]
+    delivery -.-> person["share · in-app · e-mail"]
     processing -->|"status, code, stored result"| request["request row, stored"]
     control -->|"Retrieve"| result["result<br/>stage 40"]
     request --> result
@@ -1042,7 +1046,8 @@ flowchart TD
 
 ### The steps, and why each sits where it does
 
-Six steps, all synchronous, all on `ayonto_text`, all served by one type.
+Seven steps, all on `ayonto_text`, all served by one type. Six are synchronous; the
+seventh, `delivery`, is not and has [a section of its own](#the-delivery-of-a-mention).
 
 - **`guard`, `Create`, stage 10.** The first thing that sees a request. It decides
   by the form of the row alone whether this is a request the protocol knows, sent by
@@ -1076,10 +1081,10 @@ field. What it returns is computed at stage 40 all the same.
 
 What a request leaves behind is settled before it runs. A request that was worked
 on wrote the rows its kind writes, in one fixed order. A rejection wrote nothing but
-its own row, with the one exception the contract names: the request that meets the
+its own row, with the two exceptions the contract names. The request that meets the
 daily amount had to write the usage row to queue at it before it could read the
-amount, so that row carries the time of the request and nothing else of it. An
-exception wrote nothing at all, and each of its codes leaves only at the messages
+amount, so that row carries the time of the request and nothing else of it. The one
+that meets the hourly number of mentions leaves the same behind. An exception wrote nothing at all, and each of its codes leaves only at the messages
 the contract lists for that code.
 
 ### One type, in the assembly that was already there
@@ -1091,20 +1096,20 @@ a second file that has to agree with both, in the way `server/README.md` describ
 under "Packaging"; a dependent assembly or a merged DLL is a build step whose output
 nobody reads.
 
-One type for six steps means the type has to know which step a call is. It reads
+One type for seven steps means the type has to know which step a call is. It reads
 that from message, stage, mode and table, and **every combination the contract does
 not list fails.** A step somebody registers by hand on another message or another
 table gets `INTERNAL` and does nothing — which matters because the checks of one
 step are the only thing standing between a caller and the work of another.
 
 The 1.x ingest is not part of this. `MentionIngestPlugin` is neither changed nor
-rebuilt nor registered by anything here, and no class is shared.
+rebuilt nor registered by anything here, and no class is shared except the JSON reader.
 
 ### Logic without the SDK, a thin shell with it
 
-Everything that decides anything is written against four small interfaces — rows
-of the tool table, host records, rights, metadata — plus the id of SYSTEM and the
-time as values handed in. The class the platform loads and the adapters behind those
+Everything that decides anything is written against five small interfaces — rows
+of the tool table, host records, rights, metadata, and what the delivery reaches
+outside the table — plus the id of SYSTEM and the time as values handed in. The class the platform loads and the adapters behind those
 interfaces are the only files that reference the SDK, and they are as thin as they
 can be made. They translate, and what the contract decides they do not decide: an
 adapter hands on the error code of a fault, the type of a table, the format of a
@@ -1161,11 +1166,14 @@ chain is not taken for one of the plug-in's.
 **Two requests at one row are expected, not exceptional.** Rows that many requests
 change — the usage of a user, the lock of the clean-up — are written first and read
 afterwards, so the second request waits at the row and then sees the first one's
-value. Rows with one legitimate writer at a time are changed under their row
-version, and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking
-again. A row that was read without a row version is not written under none: the
-request ends as `INTERNAL`. Every request touches service rows in one fixed order,
-so two of them cannot wait for each other.
+value. Rows with one legitimate writer at a time are changed under their row version,
+and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking again. A row
+that was read without a row version is not written under none: the request ends as
+`INTERNAL`. Since 2.1 there are writes without a version on purpose: asking for a
+delivery, which writes the column that asks and nothing else, and every write of the run
+that delivers, because only that run knows what it has sent (contract §10.2). Every
+request touches service rows in one fixed order, so two of them cannot wait for each
+other.
 
 **The Markdown is nobody's to touch.** It is stored and delivered character for
 character: no line end is made alike, no blank trimmed, no Unicode form changed —
@@ -1179,17 +1187,70 @@ them, and the number of the reader's own draft that is not expired.
 
 **Nothing it traces or reports is content.** An error is a code and the contract's
 sentence for it. A trace line is the step, the kind and id of the request, the code
-and the duration; an unexpected error adds the type of the exception and never its
-text, because the text of a platform fault can quote the value that caused it.
+and the duration, for a delivery also each channel with its code and duration. An
+unexpected error adds the type of the exception and never its text, because the text of
+a platform fault can quote the value that caused it.
+
+### The delivery of a mention
+
+The control names a person it saw picked. `mention.register` checks inside the caller's
+transaction that the column has mentions on, that the caller may write the record, that
+the person can be notified and that the limits are kept. Whether the name stands in the
+text it does not check: that is the control's business, and a form that is discarded later
+can have notified. It creates one row
+for the person, the field and the episode, and asks for the delivery by writing
+`ayonto_deliveryrequestedon`. An alternate key holds a second row for the same episode off,
+so two people who save at once do not notify twice.
+
+**Why a step of its own, and why asynchronous.** A share, a notification and an e-mail
+take as long as they take and can fail, and neither may hold up or undo what the user
+saved. The step `delivery` runs on `Update` at stage 40, filtered on the one column that
+asks for it. That column holds a time and nothing else, so what the system job keeps of
+the call is an id and that time.
+
+**Why a filter here and on no other step.** The guards have to see every write, whatever it
+names. This one guards nothing, and without the filter it would start again at its own last
+write.
+
+**It runs in one order:** share, in-app, e-mail, and Teams where its solution is installed.
+The share comes first so that a link can be opened by the time it arrives. Each channel
+ends on its own, with a status and a code in the row; one that fails does not stop the next.
+
+**At most once, and never twice for certainty's sake.** The platform repeats a job that
+failed, and a repeated job would send again what went out before. So the step always ends
+well, and what went wrong stands in the row and in the trace. What it is about to do that
+somebody has to find again is written first: `granted` before the share is given, `sending`
+before the e-mail is created. If the step dies in between, the share can still be taken back
+and the activity can still be found. The price is a message that may be missing. An e-mail
+never goes out twice. An in-app notification can, if a run breaks off after sending it and
+the platform starts the job again; that is accepted.
+
+**An e-mail needs a second run.** It is sent from a queue the administrator names, as an
+activity of SYSTEM without a regarding record, with the id of the mention row. Whether it
+left, only the activity knows, later. The clean-up asks for the delivery again, and that
+run reads the state, writes it into the row and deletes the activity. It never sends.
+After 72 hours it stops waiting. Two things can leave an activity behind: nobody opens a
+form any more, so no clean-up asks, or the environment refuses to delete it.
+
+**What a message says.** The texts of the settings with the names of the person who wrote,
+the record, the table and the field. Never the text of the field. The name of the record is
+there only if the recipient may read the record, and not if column security protects it:
+SYSTEM would read it past that protection.
+
+**A share leaves the tool's own table,** and it is the one permission that would outlive
+it. It is off by default, only for reading, and only if the author may read and share
+the record. The row says whether the tool gave it, and `shares.revoke` takes back what
+it gave and nothing else.
 
 ### What is deliberately missing
 
-- **The request kinds of the later milestones.** Registering and listing mentions
-  and uploading and reading images are in the contract and not in the code. The
-  guard accepts their form; the processing step answers `NOT_AVAILABLE`.
-- **The delivery of mentions.** It gets a step of its own, asynchronous, in a later
-  milestone. Nothing here notifies anybody, and nothing here writes
-  `ayonto_mentionevent`.
+- **The request kinds of the later milestones.** Listing mentions and uploading and reading
+  images are in the contract and not in the code. The guard accepts their form; the
+  processing step answers `NOT_AVAILABLE`.
+- **Teams.** The step hands a message over to a table of the solution for Teams, and that
+  solution does not exist yet. Until it does, the channel ends with `TEAMS_NOT_INSTALLED`.
+- **A second try.** A channel that failed stays failed. Nothing here writes
+  `ayonto_mentionevent` either.
 - **The step on `Restore` in the package.** The plug-in answers it, and the contract
   holds its registration back until an environment has shown that the message can be
   registered for the table.
@@ -1201,7 +1262,7 @@ text, because the text of a platform fault can quote the value that caused it.
 
 ### What only an environment can show
 
-The adapters are compiled and never run, and the model of the organization service
+Most adapters are compiled and never run by a test, and the model of the organization service
 is a statement of what the platform is believed to do. The list of those beliefs —
 beginning with what `Target` holds at stage 10 of a create, whether a key can be
 used again after its row was deleted while the recycle bin is on, and whether the
