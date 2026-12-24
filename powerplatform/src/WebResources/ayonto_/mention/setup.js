@@ -3666,8 +3666,7 @@
         state.tableInfo.delete(state.table);
         loadTable(state.table);
       }
-      // A column with a wish may not be among the ones the page knows.
-      const asked = [...state.columns.values(), ...[...state.changes].flatMap(([key, change]) => (state.columns.has(key) ? [] : [change]))];
+      const asked = [...state.columns.values()];
       await loadColumns();
       for (const { table, field } of state.columnsComplete || state.stopped ? [] : asked) {
         await readSettings(table, field);
