@@ -194,6 +194,37 @@ export function isBehindMark({ doc }: EditorState, tree: Tree, from: number, to:
     );
 }
 
+/**
+ * Markdown written so that all of it goes on in the entry the selection starts
+ * in: every line but the first gets the indent of what that entry holds. Without
+ * it a second paragraph would end the list, and what is below would go with it.
+ *
+ * Null outside of an entry, and for anything with a list in it: those entries
+ * go on with the ones that are there.
+ */
+export function heldByEntry({ doc, selection }: EditorState, tree: Tree, pasted: Pasted): string | null {
+    const { from, to } = selection.main;
+    const entry = entryAt(tree, doc, doc.lineAt(from).number);
+    const hasList = ["BulletList", "OrderedList"].some((kind) => pasted.tree.topNode.getChild(kind) !== null);
+    if (entry === null || from < entry.mark.to || hasList) {
+        return null;
+    }
+    const { item, mark } = entry;
+    const [blanks] = /^ {1,4}(?! )/.exec(doc.sliceString(mark.to, doc.lineAt(mark.to).to)) ?? [" "];
+    const prefix = prefixOf(doc, item);
+    const indent = prefix + " ".repeat(mark.to - mark.from + blanks.length);
+    const rest = doc.sliceString(to, doc.lineAt(to).to);
+    const [first = "", ...lines] = pasted.markdown.split("\n");
+    return [
+        first,
+        ...lines.map((line, index) => {
+            // The last line goes on with what stood behind the selection.
+            const whole = index === lines.length - 1 ? line + rest : line;
+            return whole.trim() === "" ? prefix.trimEnd() : indent + line;
+        }),
+    ].join("\n");
+}
+
 /** Puts the entries into the entry the caret is in, or in place of `all` its text. */
 function insideItem(doc: Text, tree: Tree, item: SyntaxNode, mark: SyntaxNode, caret: number, all: boolean, entries: readonly Entry[]): Insertion {
     const prefix = prefixOf(doc, item);

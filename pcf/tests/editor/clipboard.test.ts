@@ -340,6 +340,56 @@ describe("what is around a place where a copy goes in", () => {
     });
 });
 
+describe("a copy of several paragraphs that goes into the text of an entry", () => {
+    const COPY = { "text/plain": "eins\n\nzwei", [MARKDOWN_TYPE]: "**eins**\n\nzwei" };
+
+    function into(marked: string, data: Record<string, string>): Field {
+        const [front = "", back = ""] = marked.split("|");
+        const target = field(front + back);
+        select(target.view, front.length);
+        paste(target.view, data);
+        return target;
+    }
+
+    it.each([
+        ["with entries below it", "- alpha| beta\n  - unter", "- alpha**eins**\n\n  zwei beta\n  - unter", "• alphaeins\n\n  zwei beta\n  ◦ unter"],
+        ["with one after it", "- alpha| beta\n- weiter", "- alpha**eins**\n\n  zwei beta\n- weiter", "• alphaeins\n\n  zwei beta\n• weiter"],
+        [
+            "in a list in a list",
+            "- a\n  - alpha| beta\n    - unter\n- z",
+            "- a\n  - alpha**eins**\n\n    zwei beta\n    - unter\n- z",
+            "• a\n  ◦ alphaeins\n\n    zwei beta\n    ◦ unter\n• z",
+        ],
+        ["with a number", "10. alpha| beta\n    - unter", "10. alpha**eins**\n\n    zwei beta\n    - unter", "10. alphaeins\n\n    zwei beta\n    ◦ unter"],
+        ["with a wide mark", "-   alpha| beta\n    - unter", "-   alpha**eins**\n\n    zwei beta\n    - unter", "•   alphaeins\n\n    zwei beta\n    ◦ unter"],
+        ["of a task", "- [ ] alpha| beta\n  - unter", "- [ ] alpha**eins**\n\n  zwei beta\n  - unter", "☐ alphaeins\n\n  zwei beta\n  ◦ unter"],
+        ["in a quote", "> - alpha| beta\n>   - unter", "> - alpha**eins**\n>\n>   zwei beta\n>   - unter", "│ • alphaeins\n│\n│   zwei beta\n│   ◦ unter"],
+    ])("stays in it, and all that belongs to it does: %s", (_what, marked, doc, text) => {
+        const { view, notices } = into(marked, COPY);
+
+        expect({ doc: docOf(view), text: column(view), notices }).toEqual({ doc, text, notices: [] });
+        expect(docOf(view).slice(0, view.state.selection.main.head)).toMatch(/zwei$/);
+    });
+
+    it("puts what is left of the line below it when the copy ends with a line break", () => {
+        const { view } = into("- alpha| beta\n  - unter", { "text/plain": "eins\n\nzwei\n", [MARKDOWN_TYPE]: "eins\n\nzwei\n" });
+
+        expect(column(view)).toBe("• alphaeins\n\n  zwei\n   beta\n  ◦ unter");
+    });
+
+    it("is no part of an entry in front of its mark", () => {
+        const { view } = into("|- alpha\n- beta", { "text/plain": "eins\n\nzwei\n\n", [MARKDOWN_TYPE]: "eins\n\nzwei\n\n" });
+
+        expect(docOf(view)).toBe("eins\n\nzwei\n\n- alpha\n- beta");
+    });
+
+    it("leaves a copy that has entries of its own to go on in the list", () => {
+        const { view } = into("- alpha| beta\n- weiter", { "text/plain": "s\n• zwei", [MARKDOWN_TYPE]: "s\n- zwei" });
+
+        expect(docOf(view)).toBe("- alphas\n- zwei beta\n- weiter");
+    });
+});
+
 describe("an entry that was just begun, right below a paragraph", () => {
     // Without a word behind it the mark is none yet: "-" underlines the line above, any other is text.
     const WAYS = {

@@ -21,7 +21,8 @@
  * It goes in as it is written, unless markup would show that way that was none
  * where it came from; then it is placed like Markdown made from HTML. So is a
  * list, code or any other block behind the mark of an entry without text: as it
- * is written, only its first line would belong to that entry. Where a copy
+ * is written, only its first line would belong to that entry. Paragraphs that
+ * go into an entry get its indent, for the same reason. Where a copy
  * stays formatted neither way, and where the field would lose its formatting
  * with it, its plain text goes in. That type can come from anywhere, so nothing
  * is taken on its word: length, depth and addresses are looked at as with text
@@ -46,7 +47,7 @@ import { readField } from "./content";
 import { editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
 import { markdownLanguage } from "./language";
-import { countOn, isBehindMark, placedInEntry, placedInList } from "./listPaste";
+import { countOn, heldByEntry, isBehindMark, placedInEntry, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
 import { isLocked } from "./lock";
 import { insideText, isList, joinsNothing, keepsSurroundings, keepsText, maskedStart, startsText } from "./surroundings";
@@ -411,7 +412,10 @@ function placedStretch(state: EditorState, markdown: string, text: string, begun
     // Behind a line break the rest of the line starts one. What was text in the middle of a line stays text there.
     const rest = doc.sliceString(to, doc.lineAt(to).to);
     const starts = /\n[ \t]*$/.test(markdown) && rest.trim() !== "" && insideText(original, to);
+    // Several paragraphs in the text of an entry stay in that entry.
+    const held = heldByEntry(state, original, { markdown, tree: parse(markdown) });
     return shown(state, text, [
+        ...(held === null ? [] : [() => asWritten(state, held, original, { from, to }, NOTHING)]),
         () => asWritten(state, markdown, original, { from, to }, NOTHING),
         ...(starts ? [() => asWritten(state, markdown, original, { from, to }, maskedStart(rest))] : []),
         () => placement(state, withoutOuterBreaks(markdown), begun, original),
