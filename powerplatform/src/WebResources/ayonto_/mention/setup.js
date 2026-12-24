@@ -1,6 +1,7 @@
 /*
  * The setup page of Ayonto Mention: shows whether the installation is complete, switches columns on
- * and off, checks the settings of the control on the forms and hands out the two roles.
+ * and off and sets what they do, checks the settings of the control on the forms and hands out the two
+ * roles.
  *
  * It is a page of its own in a tab of its own, so there is no `Xrm` here. It talks to the Web API of
  * the environment it was opened from and to nothing else.
@@ -74,6 +75,44 @@
       "images.allowedHosts": [],
       templates: [],
     },
+    /** From and to of the settings the page offers: numbers by value, texts by their UTF-16 length. */
+    limits: {
+      "mentions.graceSeconds": [0, 60],
+      "mentions.appId": [0, 36],
+      "mentions.inApp.title": [0, 200],
+      "mentions.inApp.body": [0, 1000],
+      "mentions.inApp.expiryDays": [1, 90],
+      "mentions.email.senderQueueId": [0, 36],
+      "mentions.email.subject": [0, 200],
+      "mentions.email.body": [0, 4000],
+      "mentions.email.linkText": [0, 200],
+      "mentions.maxPerInitiatorPerHour": [1, 500],
+      "mentions.cooldownMinutes": [0, 10080],
+      "mentions.maxRecipientsPerField": [1, 200],
+    },
+    /** What the texts of a message may name, each written as `{{name}}`. Anything else stays as it is. */
+    placeholders: ["actor", "record", "table", "field"],
+    /** The longest a text is once its placeholders are replaced. The delivery cuts what is longer. */
+    cut: { "mentions.inApp.title": 256, "mentions.inApp.body": 500, "mentions.email.subject": 200 },
+    /** What a message says where the setting is empty. The language is the one of the person it goes to. */
+    defaultTexts: {
+      de: {
+        "mentions.inApp.title": "{{actor}} hat Sie erwähnt",
+        "mentions.inApp.body": "{{table}}: {{record}}, Feld „{{field}}“",
+        "mentions.email.subject": "{{actor}} hat Sie erwähnt: {{record}}",
+        "mentions.email.body": "{{actor}} hat Sie im Feld „{{field}}“ erwähnt.\n{{table}}: {{record}}",
+        "mentions.email.linkText": "Datensatz öffnen",
+      },
+      en: {
+        "mentions.inApp.title": "{{actor}} mentioned you",
+        "mentions.inApp.body": "{{table}}: {{record}}, field “{{field}}”",
+        "mentions.email.subject": "{{actor}} mentioned you: {{record}}",
+        "mentions.email.body": "{{actor}} mentioned you in the field “{{field}}”.\n{{table}}: {{record}}",
+        "mentions.email.linkText": "Open record",
+      },
+    },
+    /** How long a formatted version stays that no longer belongs to its text. */
+    staleVersionDays: 7,
   };
 
   const SOLUTION = "AyontoMention";
@@ -82,6 +121,29 @@
   const DELIVERY_STEP = "delivery";
   /** The queue e-mails come from. Unlike every other setting its value belongs to one environment. */
   const SENDER = "mentions.email.senderQueueId";
+  const APP = "mentions.appId";
+  const SHARE = "mentions.share.enabled";
+  /** What tells a person that somebody mentioned them. Teams follows with a release of its own. */
+  const CHANNELS = ["mentions.inApp.enabled", "mentions.email.enabled"];
+  /** The switches in the list of columns, the main switch first. */
+  const SWITCHES = /** @type {const} */ (["enabled", "markdown.enabled", "mentions.enabled"]);
+  /**
+   * The settings of a column, in the sections the page shows them in. What is missing here on purpose:
+   * Teams and the retention, which do nothing yet, and images and templates.
+   */
+  const SECTIONS = /** @type {const} */ ([
+    { toggle: "mentions.inApp.enabled", fields: ["mentions.inApp.title", "mentions.inApp.body", "mentions.inApp.expiryDays"] },
+    { toggle: "mentions.email.enabled", fields: [SENDER, "mentions.email.subject", "mentions.email.body", "mentions.email.linkText"] },
+    { toggle: SHARE, fields: [] },
+    {
+      toggle: null,
+      fields: ["mentions.graceSeconds", "mentions.cooldownMinutes", "mentions.maxPerInitiatorPerHour", "mentions.maxRecipientsPerField", APP],
+    },
+  ]);
+  /** The texts that need more than one line. */
+  const LONG_TEXTS = ["mentions.inApp.body", "mentions.email.body"];
+  /** Everything a person can change here. No other setting is ever touched. */
+  const EDITABLE = [...SWITCHES, ...SECTIONS.flatMap(({ toggle, fields }) => [...(toggle ? [toggle] : []), ...fields])];
   const CONTROL = "ayonto_Ayonto.AyontoMentionControl";
   const API = "/api/data/v9.2/";
   /** Publishing a table takes longer than any other call, and an answer that is not awaited is no answer. */
@@ -97,6 +159,7 @@
   const COUNT_LIMIT = 5000;
 
   const NAME = /^[a-z][a-z0-9_]{0,127}$/;
+  const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const PLUGIN_CODE = /AYONTO_TEXT\|([A-Z][A-Z0-9_]*)\|/;
 
   /** `OrganizationType` of the environment, which the Web API may give by name or by number. */
@@ -126,6 +189,7 @@
     "button.ask": "Stand lesen",
     "button.cancel": "Abbrechen",
     "button.checkAgain": "Neu prüfen",
+    "button.close": "Schließen",
     "button.copy": "Kopieren",
     "button.discard": "Verwerfen",
     "button.download": "Einstellungen herunterladen",
@@ -247,9 +311,14 @@
     "columns.save.title": "Änderungen speichern?",
     "columns.save.on": "Einschalten: {column}",
     "columns.save.off": "Ausschalten: {column}",
+    "columns.save.change": "Ändern: {column}",
     "columns.save.offNote": "Beim Ausschalten bleiben Einstellungen, Vorlagen und Texte erhalten.",
+    "columns.save.formattingOff":
+      "Formatierung auszuschalten löscht zunächst nichts: Ein Text, den niemand ändert, hat seine Formatierung nach dem Wiedereinschalten zurück. Wird er in der Zwischenzeit geändert, kann sie für den ganzen Text verloren gehen: sofort, wenn im alten oder neuen Text jemand erwähnt ist, sonst frühestens nach {days} Tagen.",
+    "columns.save.notifies": "Ab dem Speichern werden echte Personen benachrichtigt, sobald jemand sie erwähnt.",
     "columns.search": "Spalte suchen …",
     "columns.switch": "Ayonto Mention für {column}",
+    "columns.switchSetting": "{setting} für {column}",
     "columns.who": "Spalten schaltet, wer die Rolle „Ayonto Text – Verwaltung“ hat oder Systemadministrator ist.",
     "columns.listFailed": "Die Liste der eingeschalteten Spalten ließ sich nicht lesen, sie ist unvollständig oder veraltet. {reason}",
     "columns.damagedRow": "Mindestens eine Einstellungszeile ist nicht lesbar.",
@@ -259,6 +328,8 @@
     "column.offKept": "aus, Einstellungen sind noch da",
     "column.on": "eingeschaltet",
     "column.onButUnsuitable": "eingeschaltet, wirkt nicht",
+    "column.plain": "einfaches Textfeld",
+    "column.nobodyTold": "niemand wird benachrichtigt",
     "column.unknown": "unbekannt",
     "column.willBeOff": "wird ausgeschaltet",
     "column.willBeOn": "wird eingeschaltet",
@@ -271,10 +342,76 @@
     "unsuitable.table": "Diese Art Tabelle wird nicht unterstützt",
     "unsuitable.virtual": "virtuelle Tabelle",
 
+    "setting.enabled": "Spalte",
+    "setting.markdown.enabled": "Formatierung",
+    "setting.mentions.enabled": "Erwähnungen",
+    "setting.mentions.graceSeconds": "Wartezeit vor der Benachrichtigung (Sekunden)",
+    "setting.mentions.appId": "App für den Link",
+    "setting.mentions.inApp.enabled": "In-App-Benachrichtigung",
+    "setting.mentions.inApp.title": "Titel in der App",
+    "setting.mentions.inApp.body": "Text in der App",
+    "setting.mentions.inApp.expiryDays": "Verschwindet nach so vielen Tagen",
+    "setting.mentions.email.enabled": "E-Mail",
+    "setting.mentions.email.senderQueueId": "Absender der E-Mail",
+    "setting.mentions.email.subject": "Betreff der E-Mail",
+    "setting.mentions.email.body": "Text der E-Mail",
+    "setting.mentions.email.linkText": "Text des Links in der E-Mail",
+    "setting.mentions.teams.enabled": "Teams-Nachricht",
+    "setting.mentions.teams.title": "Titel in Teams",
+    "setting.mentions.teams.body": "Text in Teams",
+    "setting.mentions.teams.linkText": "Text des Links in Teams",
+    "setting.mentions.share.enabled": "Lesezugriff auf den Datensatz geben",
+    "setting.mentions.maxPerInitiatorPerHour": "Erwähnungen je Person und Stunde",
+    "setting.mentions.cooldownMinutes": "Sperrfrist (Minuten)",
+    "setting.mentions.maxRecipientsPerField": "Offene Erwähnungen je Feld",
+    "setting.mentions.retentionDays": "Aufbewahrung (Tage)",
+    "setting.images.enabled": "Bilder",
+    "setting.images.maxBytes": "Größte Bilddatei (Bytes)",
+    "setting.images.maxPerField": "Bilder je Feld",
+    "setting.images.allowedHosts": "Erlaubte Bildquellen",
+    "setting.templates": "Vorlagen",
+
+    "settings.title": "Einstellungen: {column}",
+    "settings.columnOff": "Die Spalte ist aus. Schalte sie ein, um diese Einstellungen zu ändern. Gespeichert bleiben sie auch so.",
+    "settings.mentionsOff": "Erwähnungen sind für diese Spalte aus. Was hier steht, wirkt erst, wenn sie an sind.",
+    "settings.nobodyTold": "Erwähnungen sind an, In-App-Benachrichtigung und E-Mail aber aus: Niemand wird benachrichtigt.",
+    "settings.defaults": "Ein leeres Feld heißt: Es gilt der Standardtext, der grau darin steht, in der Sprache der erwähnten Person.",
+    "settings.more": "Weitere Einstellungen",
+    "settings.placeholders": "Platzhalter für „{setting}“:",
+    "settings.insert": "{name} einfügen in „{setting}“: {meaning}",
+    "placeholder.actor": "wer erwähnt",
+    "placeholder.record": "Name des Datensatzes",
+    "placeholder.table": "Tabelle",
+    "placeholder.field": "Spalte",
+    "hint.length": "Höchstens {max} Zeichen.",
+    "hint.cut": "Mit eingesetzten Platzhaltern kürzt die Zustellung auf {max}.",
+    "hint.plain": "Nur reiner Text, HTML kommt als Text an.",
+    "hint.range": "{min} bis {max}, Vorgabe {default}.",
+    "hint.graceSeconds": "So lange nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort.",
+    "hint.cooldownMinutes": "So lange wird dieselbe Person am selben Datensatz nicht noch einmal benachrichtigt.",
+    "hint.maxPerInitiatorPerHour": "So viele Personen kann jemand je voller Stunde erwähnen, über alle Spalten gezählt.",
+    "hint.maxRecipientsPerField": "So viele offene Erwähnungen hat ein Feld höchstens.",
+    "hint.appId": "Id der App, in der der Link den Datensatz öffnet. Sie steht hinter appid= in der Adresszeile der App. Leer: keine bestimmte App.",
+    "hint.senderQueueId": "Id einer Warteschlange dieser Umgebung. Sie steht hinter id= in der Adresszeile, wenn die Warteschlange geöffnet ist.",
+    "hint.senderFirst": "Trage zuerst den Absender ein. Ohne ihn lässt sich E-Mail nicht einschalten.",
+    "problem.length": "Zu lang: {count} Zeichen, erlaubt sind höchstens {max}.",
+    "problem.number": "Trage eine ganze Zahl von {min} bis {max} ein.",
+    "problem.queue": "Das ist keine Id. Sie sieht so aus: 00000000-0000-0000-0000-000000000000.",
+    "problem.senderMissing": "E-Mail ist an, und der Absender fehlt.",
+    "warning.placeholder": "Kein Platzhalter und bleibt so in der Nachricht stehen: {names}",
+    "warning.app": "Das sieht nicht wie die Id einer App aus. Der Link in der Nachricht führt dann womöglich nirgendwohin.",
+    "share.what": "Wer erwähnt wird, bekommt Lesezugriff auf den Datensatz, sofern er bisher fehlt und die Person, die erwähnt, den Datensatz teilen darf.",
+    "share.children": "Dataverse kann den Zugriff an untergeordnete Datensätze weitergeben, etwa von einer Firma an ihre Aktivitäten. Sieh dir vorher die Beziehungen der Tabelle an.",
+    "share.both": "{what} {children}",
+    "share.check": "Ich habe das geprüft.",
+
     "saved.all": "Gespeichert.",
     "saved.some": "Nicht alles wurde gespeichert wie gewünscht.",
     "saved.on": "Eingeschaltet: {column}",
     "saved.off": "Ausgeschaltet: {column}",
+    "saved.changed": "Geändert: {column}",
+    "saved.invalid": "Noch nichts gespeichert. Berichtige zuerst:",
+    "saved.invalid.line": "{column}, {setting}: {problem}",
     "saved.failed": "Nicht gespeichert: {column}. {reason}",
     "saved.conflict": "Nicht gespeichert: {column}. Jemand anderes hat die Einstellungen inzwischen geändert:",
     "saved.replaced": "Gespeichert, aber mit Vorsicht: {column}. Jemand anderes hat dieselbe Spalte im selben Moment zum ersten Mal eingerichtet. Diese Einstellungen hat deine Speicherung ersetzt.",
@@ -283,9 +420,10 @@
     "conflict.nowOn": "Die Spalte ist jetzt eingeschaltet.",
     "conflict.nowOff": "Die Spalte ist jetzt ausgeschaltet.",
     "conflict.sameContent": "Neu gespeichert, ohne etwas zu ändern.",
-    "difference": "{path}: {before} → {after}",
-    "difference.entries": "{path}: {before} → {after}, Inhalt geändert: {names}",
+    "difference": "{setting}: {before} → {after}",
+    "difference.entries": "{setting}: {before} → {after}, Inhalt geändert: {names}",
     "value.empty": "leer",
+    "value.default": "Standardtext",
     "value.entries": "{count} ({names})",
     "value.off": "aus",
     "value.on": "an",
@@ -510,6 +648,7 @@
     "button.ask": "Read state",
     "button.cancel": "Cancel",
     "button.checkAgain": "Check again",
+    "button.close": "Close",
     "button.copy": "Copy",
     "button.discard": "Discard",
     "button.download": "Download settings",
@@ -630,9 +769,14 @@
     "columns.save.title": "Save changes?",
     "columns.save.on": "Switch on: {column}",
     "columns.save.off": "Switch off: {column}",
+    "columns.save.change": "Change: {column}",
     "columns.save.offNote": "Settings, templates and texts are kept when a column is switched off.",
+    "columns.save.formattingOff":
+      "Switching formatting off deletes nothing at first: a text nobody changes has its formatting back once it is switched on again. If a text is changed in the meantime, the formatting of the whole text can be lost: at once if the old or the new text mentions somebody, otherwise after {days} days at the earliest.",
+    "columns.save.notifies": "From the moment you save, real people are notified as soon as somebody mentions them.",
     "columns.search": "Find a column …",
     "columns.switch": "Ayonto Mention for {column}",
+    "columns.switchSetting": "{setting} for {column}",
     "columns.who": "Columns are switched by whoever has the role “Ayonto Text – Verwaltung” or is a system administrator.",
     "columns.listFailed": "The list of columns that are switched on could not be read; it is incomplete or old. {reason}",
     "columns.damagedRow": "At least one row with settings cannot be read.",
@@ -642,6 +786,8 @@
     "column.offKept": "off, settings are still there",
     "column.on": "switched on",
     "column.onButUnsuitable": "switched on, no effect",
+    "column.plain": "simple text field",
+    "column.nobodyTold": "nobody is notified",
     "column.unknown": "unknown",
     "column.willBeOff": "will be switched off",
     "column.willBeOn": "will be switched on",
@@ -654,10 +800,76 @@
     "unsuitable.table": "this kind of table is not supported",
     "unsuitable.virtual": "virtual table",
 
+    "setting.enabled": "Column",
+    "setting.markdown.enabled": "Formatting",
+    "setting.mentions.enabled": "Mentions",
+    "setting.mentions.graceSeconds": "Wait before notifying (seconds)",
+    "setting.mentions.appId": "App for the link",
+    "setting.mentions.inApp.enabled": "In-app notification",
+    "setting.mentions.inApp.title": "Title in the app",
+    "setting.mentions.inApp.body": "Text in the app",
+    "setting.mentions.inApp.expiryDays": "Disappears after this many days",
+    "setting.mentions.email.enabled": "E-mail",
+    "setting.mentions.email.senderQueueId": "Sender of the e-mail",
+    "setting.mentions.email.subject": "Subject of the e-mail",
+    "setting.mentions.email.body": "Text of the e-mail",
+    "setting.mentions.email.linkText": "Text of the link in the e-mail",
+    "setting.mentions.teams.enabled": "Teams message",
+    "setting.mentions.teams.title": "Title in Teams",
+    "setting.mentions.teams.body": "Text in Teams",
+    "setting.mentions.teams.linkText": "Text of the link in Teams",
+    "setting.mentions.share.enabled": "Give read access to the record",
+    "setting.mentions.maxPerInitiatorPerHour": "Mentions per person and hour",
+    "setting.mentions.cooldownMinutes": "Cooldown (minutes)",
+    "setting.mentions.maxRecipientsPerField": "Open mentions per field",
+    "setting.mentions.retentionDays": "Retention (days)",
+    "setting.images.enabled": "Images",
+    "setting.images.maxBytes": "Largest image file (bytes)",
+    "setting.images.maxPerField": "Images per field",
+    "setting.images.allowedHosts": "Allowed image sources",
+    "setting.templates": "Templates",
+
+    "settings.title": "Settings: {column}",
+    "settings.columnOff": "The column is off. Switch it on to change these settings. They stay stored either way.",
+    "settings.mentionsOff": "Mentions are off for this column. What you see here takes effect once they are on.",
+    "settings.nobodyTold": "Mentions are on, but the in-app notification and the e-mail are off: nobody is notified.",
+    "settings.defaults": "An empty field means: the default text shown in grey counts, in the language of the person who is mentioned.",
+    "settings.more": "More settings",
+    "settings.placeholders": "Placeholders for “{setting}”:",
+    "settings.insert": "Insert {name} into “{setting}”: {meaning}",
+    "placeholder.actor": "who mentions",
+    "placeholder.record": "name of the record",
+    "placeholder.table": "table",
+    "placeholder.field": "column",
+    "hint.length": "At most {max} characters.",
+    "hint.cut": "With its placeholders replaced, the delivery cuts it to {max}.",
+    "hint.plain": "Plain text only, HTML arrives as text.",
+    "hint.range": "{min} to {max}, default {default}.",
+    "hint.graceSeconds": "This long after being picked, the person is notified. Saving and leaving the field do it at once.",
+    "hint.cooldownMinutes": "For this long, the same person is not notified again on the same record.",
+    "hint.maxPerInitiatorPerHour": "The most people somebody can mention per full hour, counted over all columns.",
+    "hint.maxRecipientsPerField": "The most open mentions one field has.",
+    "hint.appId": "Id of the app in which the link opens the record. It is after appid= in the address bar of the app. Empty: no particular app.",
+    "hint.senderQueueId": "Id of a queue of this environment. It is after id= in the address bar while the queue is open.",
+    "hint.senderFirst": "Enter the sender first. Without one, e-mail cannot be switched on.",
+    "problem.length": "Too long: {count} characters, at most {max} are allowed.",
+    "problem.number": "Enter a whole number from {min} to {max}.",
+    "problem.queue": "This is not an id. It looks like this: 00000000-0000-0000-0000-000000000000.",
+    "problem.senderMissing": "E-mail is on, and its sender is missing.",
+    "warning.placeholder": "No placeholder, stays in the message as it is: {names}",
+    "warning.app": "This does not look like the id of an app. The link in the message may then lead nowhere.",
+    "share.what": "Whoever is mentioned gets read access to the record, if they lack it so far and the person who mentions them may share the record.",
+    "share.children": "Dataverse can pass the access on to child records, say from an account to its activities. Look at the relationships of the table first.",
+    "share.both": "{what} {children}",
+    "share.check": "I have checked this.",
+
     "saved.all": "Saved.",
     "saved.some": "Not everything was saved as you wanted.",
     "saved.on": "Switched on: {column}",
     "saved.off": "Switched off: {column}",
+    "saved.changed": "Changed: {column}",
+    "saved.invalid": "Nothing saved yet. Correct this first:",
+    "saved.invalid.line": "{column}, {setting}: {problem}",
     "saved.failed": "Not saved: {column}. {reason}",
     "saved.conflict": "Not saved: {column}. Somebody else has changed the settings in the meantime:",
     "saved.replaced": "Saved, but take care: {column}. Somebody else set up the same column for the first time at the same moment. Your settings replaced theirs.",
@@ -666,9 +878,10 @@
     "conflict.nowOn": "The column is switched on now.",
     "conflict.nowOff": "The column is switched off now.",
     "conflict.sameContent": "Saved again without a change.",
-    "difference": "{path}: {before} → {after}",
-    "difference.entries": "{path}: {before} → {after}, content changed: {names}",
+    "difference": "{setting}: {before} → {after}",
+    "difference.entries": "{setting}: {before} → {after}, content changed: {names}",
     "value.empty": "empty",
+    "value.default": "default text",
     "value.entries": "{count} ({names})",
     "value.off": "off",
     "value.on": "on",
@@ -949,6 +1162,71 @@
     return [...new Set([...old.keys(), ...now.keys()])]
       .map((path) => ({ path, before: valueOf(old, path), after: valueOf(now, path) }))
       .filter((difference) => !isSame(difference.before, difference.after));
+  }
+
+  /** What counts for a setting: the value that is stored, or else its default. @param {Record<string, unknown>} settings @param {string} path @returns {unknown} */
+  function valueAt(settings, path) {
+    let value = /** @type {unknown} */ (settings);
+    for (const name of path.split(".")) {
+      value = isObject(value) && Object.hasOwn(value, name) ? value[name] : undefined;
+    }
+    return value === undefined ? /** @type {Record<string, unknown>} */ (CONTRACT.settings)[path] : value;
+  }
+
+  /** The same settings with other values in some places. Everything else stays, whatever it is. @param {Record<string, unknown>} settings @param {Map<string, unknown>} values */
+  function withValues(settings, values) {
+    const changed = structuredClone(settings);
+    for (const [path, value] of values) {
+      const names = path.split(".");
+      const last = /** @type {string} */ (names.pop());
+      let parent = changed;
+      for (const name of names) {
+        const inner = isObject(parent[name]) ? parent[name] : {};
+        parent[name] = inner;
+        parent = /** @type {Record<string, unknown>} */ (inner);
+      }
+      parent[last] = value;
+    }
+    return changed;
+  }
+
+  /** What is in a text and looks like a placeholder, and is none. @param {string} text @returns {string[]} */
+  function unknownPlaceholders(text) {
+    const known = CONTRACT.placeholders.map((name) => `{{${name}}}`);
+    return [...new Set(text.match(/\{\{[^{}]*\}\}/g) ?? [])].filter((found) => !known.includes(found));
+  }
+
+  /**
+   * Why the plug-in would refuse a value, or nothing.
+   * @param {string} path @param {unknown} value @param {Record<string, unknown>} settings all of them, for what hangs together
+   * @returns {Message | null}
+   */
+  function problemOf(path, value, settings) {
+    if (path === SENDER && value === "" && ["enabled", "mentions.enabled", "mentions.email.enabled"].every((needed) => valueAt(settings, needed) === true)) {
+      return { key: "problem.senderMissing" };
+    }
+    if (path === SENDER && value !== "" && !GUID.test(String(value))) {
+      return { key: "problem.queue" };
+    }
+    const [min, max] = limitsOf(path);
+    if (typeof (/** @type {Record<string, unknown>} */ (CONTRACT.settings)[path]) === "number") {
+      return typeof value === "number" && value >= min && value <= max ? null : { key: "problem.number", values: { min, max } };
+    }
+    return typeof value === "string" && value.length > max ? { key: "problem.length", values: { count: value.length, max } } : null;
+  }
+
+  /** What the plug-in accepts and the person may still not want, or nothing. @param {string} path @param {unknown} value @returns {Message | null} */
+  function doubtOf(path, value) {
+    if (path === APP) {
+      return value === "" || GUID.test(String(value)) ? null : { key: "warning.app" };
+    }
+    const unknown = Object.hasOwn(CONTRACT.defaultTexts.de, path) ? unknownPlaceholders(String(value)) : [];
+    return unknown.length > 0 ? { key: "warning.placeholder", values: { names: unknown.join(", ") } } : null;
+  }
+
+  /** @param {string} path @returns {number[]} */
+  function limitsOf(path) {
+    return /** @type {Record<string, number[]>} */ (CONTRACT.limits)[path] ?? [0, Infinity];
   }
 
   /** @param {string} left @param {string} right @returns {number} below 0 if `left` is the older version */
@@ -1601,6 +1879,9 @@
   /** @typedef {{id: string, name: string, unitName: string, disabled: boolean, roles: Set<string>}} PersonInfo */
   /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], sender: TextKey | null, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
 
+  /** @typedef {{table: string, field: string, values: Map<string, unknown>, seen: ColumnState | null}} Change */
+  /** What a save does to one column. @typedef {{before: Record<string, unknown>, after: Record<string, unknown>, isNew: boolean}} Effect */
+
   /** @template T @typedef {{status: "idle" | "loading" | "ready", value: T | null, problem: Message | null, running: Promise<void>}} Loaded */
 
   /** @template T @returns {Loaded<T>} */
@@ -1641,11 +1922,15 @@
     /** @type {Map<string, ColumnState>} */
     columns: new Map(),
     /**
-     * What the person wants to be different, by column. `seen` is the state the wish starts from, or
-     * null while nobody knows what became of the last try to save it.
-     * @type {Map<string, {table: string, field: string, enabled: boolean, seen: ColumnState | null}>}
+     * What the person wants to be different, by column and there by the path of the setting. `seen` is
+     * the state the wish starts from, or null while nobody knows what became of the last try to save it.
+     * @type {Map<string, Change>}
      */
     changes: new Map(),
+    /** The column whose settings are open. @type {{table: string, field: string} | null} */
+    open: null,
+    /** The text a placeholder goes into: the one that had the focus last. @type {string} */
+    textField: "mentions.inApp.title",
     /** @type {Loaded<{logical: string, label: string}[]>} */
     tables: nothing(),
     /** What the metadata say about a table; the value is null where there is none. @type {Map<string, Loaded<TableInfo>>} */
@@ -2346,6 +2631,10 @@
         announce(null);
       }
       draw();
+      // Where the button that started it is locked or gone now, the result is the next thing to read.
+      if (document.activeElement === document.body) {
+        document.getElementById(`notice-${area}`)?.focus();
+      }
     }
   }
 
@@ -2364,27 +2653,106 @@
 
   // -- Columns ------------------------------------------------------------------------------------
 
-  /** @param {string} table @param {string} field @param {boolean} enabled */
-  function changeColumn(table, field, enabled) {
+  /** Notes that a setting should have another value, or that it should stay as it is after all. @param {string} table @param {string} field @param {string} path @param {unknown} value */
+  function wish(table, field, path, value) {
     const key = keyOf(table, field);
-    const seen = stateOfColumn(table, field);
-    if (!seen || seen.enabled === enabled) {
-      state.changes.delete(key);
+    const known = stateOfColumn(table, field);
+    const change = state.changes.get(key);
+    const values = new Map(change?.values);
+    if (known && isSame(valueAt(settingsOf(known) ?? {}, path), value)) {
+      values.delete(path);
     } else {
-      state.changes.set(key, { table, field, enabled, seen });
+      values.set(path, value);
+    }
+    if (known && values.size > 0) {
+      state.changes.set(key, { table, field, values, seen: change ? change.seen : known });
+    } else {
+      state.changes.delete(key);
     }
     draw();
   }
 
-  /** Holds a wish against what was just read: it is fulfilled, or it starts from there. @param {ColumnState} now */
+  /** Holds the wishes for a column against what was just read: they are fulfilled, or they start from there. @param {ColumnState} now */
   function settleChange(now) {
     const key = keyOf(now.table, now.field);
     const change = state.changes.get(key);
-    if (change?.enabled === now.enabled) {
-      state.changes.delete(key);
-    } else if (change) {
-      state.changes.set(key, { ...change, seen: now });
+    const settings = settingsOf(now);
+    if (!change || !settings) {
+      return;
     }
+    const values = new Map([...change.values].filter(([path, value]) => !isSame(valueAt(settings, path), value)));
+    if (values.size > 0) {
+      state.changes.set(key, { ...change, values, seen: now });
+    } else {
+      state.changes.delete(key);
+    }
+  }
+
+  /** The settings of a column; the defaults where it has none yet, and null for whoever may not see them. @param {ColumnState} column @returns {Record<string, unknown> | null} */
+  function settingsOf({ version, settings }) {
+    return settings ?? (version === 0 ? {} : null);
+  }
+
+  /** The settings of a column as they are and as they should become. @param {string} table @param {string} field @returns {Effect} */
+  function effectOf(table, field) {
+    const known = stateOfColumn(table, field);
+    const before = (known && settingsOf(known)) ?? {};
+    return { before, after: withValues(before, state.changes.get(keyOf(table, field))?.values ?? new Map()), isNew: known?.version === 0 };
+  }
+
+  /** What has to be corrected before a column can be saved. @param {string} table @param {string} field @returns {{path: string, problem: Message}[]} */
+  function problemsOf(table, field) {
+    const { after } = effectOf(table, field);
+    return EDITABLE.flatMap((path) => {
+      const problem = problemOf(path, valueAt(after, path), after);
+      return problem ? [{ path, problem }] : [];
+    });
+  }
+
+  /** @param {Record<string, unknown>} settings whether a column with them registers mentions */
+  function mentions(settings) {
+    return valueAt(settings, "enabled") === true && valueAt(settings, "mentions.enabled") === true;
+  }
+
+  /** @param {Record<string, unknown>} settings whether anybody hears of a mention with them */
+  function notifies(settings) {
+    return mentions(settings) && CHANNELS.some((path) => valueAt(settings, path) === true);
+  }
+
+  /** @param {Record<string, unknown>} settings whether a mention gives read access with them */
+  function shares(settings) {
+    return mentions(settings) && valueAt(settings, SHARE) === true;
+  }
+
+  /** What a save does to texts and to people. It stands in the question before it. @param {Effect[]} effects @returns {Message[]} */
+  function consequencesOf(effects) {
+    /** @param {(effect: Effect) => boolean} test @param {Message} text @returns {Message[]} */
+    const when = (test, text) => (effects.some(test) ? [text] : []);
+    /** @param {string} path @returns {(effect: Effect) => boolean} */
+    const switchedOff = (path) => ({ before, after }) => valueAt(before, path) === true && valueAt(after, path) !== true;
+    const texts = Object.keys(CONTRACT.defaultTexts.de);
+    const unknown = effects.flatMap(({ before, after }) =>
+      texts.filter((path) => !isSame(valueAt(before, path), valueAt(after, path))).flatMap((path) => unknownPlaceholders(String(valueAt(after, path)))),
+    );
+    return [
+      ...when(switchedOff("enabled"), { key: "columns.save.offNote" }),
+      ...when((effect) => !effect.isNew && switchedOff("markdown.enabled")(effect), { key: "columns.save.formattingOff", values: { days: CONTRACT.staleVersionDays } }),
+      ...when(({ before, after }) => !notifies(before) && notifies(after), { key: "columns.save.notifies" }),
+      ...when(({ before, after }) => mentions(after) && !notifies(after) && (!mentions(before) || notifies(before)), { key: "settings.nobodyTold" }),
+      ...(unknown.length > 0 ? [/** @type {Message} */ ({ key: "warning.placeholder", values: { names: [...new Set(unknown)].join(", ") } })] : []),
+      // Last, because the box to tick stands right below it.
+      ...when(gives, { key: "share.both", values: { what: { key: "share.what" }, children: { key: "share.children" } } }),
+    ];
+  }
+
+  /** Whether read access is given from now on that was not given before. @param {Effect} effect */
+  function gives({ before, after }) {
+    return !shares(before) && shares(after);
+  }
+
+  /** What has to be ticked before a save, or nothing. @param {Effect[]} effects @returns {Message | undefined} */
+  function checkOf(effects) {
+    return effects.some(gives) ? { key: "share.check" } : undefined;
   }
 
   /** What is known about a column. With the complete list, a column that is not in it has no settings. @returns {ColumnState | null} @param {string} table @param {string} field */
@@ -2410,9 +2778,14 @@
   /** @param {{path: string, before: unknown, after: unknown}} difference @returns {Message} */
   function lineOf({ path, before, after }) {
     const from = typeof before === "string" && typeof after === "string" ? firstDifference(before, after) : 0;
-    const values = { path, before: shown(before, from), after: shown(after, from) };
+    const values = { setting: settingName(path), before: shown(before, from, path), after: shown(after, from, path) };
     const changed = Array.isArray(before) && Array.isArray(after) ? changedEntries(before, after) : [];
     return changed.length > 0 ? { key: "difference.entries", values: { ...values, names: changed.join(", ") } } : { key: "difference", values };
+  }
+
+  /** What a setting is called here. One this version does not know has nothing but its path. @param {string} path @returns {Message | string} */
+  function settingName(path) {
+    return Object.hasOwn(CONTRACT.settings, path) ? { key: /** @type {TextKey} */ (`setting.${path}`) } : path;
   }
 
   /** @param {string} left @param {string} right */
@@ -2430,8 +2803,11 @@
     return after.filter(isObject).filter((entry) => old.has(entry.id) && !isSame(old.get(entry.id), entry)).map(({ name }) => String(name ?? "?"));
   }
 
-  /** A setting as a person reads it. @param {unknown} value @param {number} [from] where a long text gets interesting @returns {Message} */
-  function shown(value, from = 0) {
+  /** A setting as a person reads it. @param {unknown} value @param {number} [from] where a long text gets interesting @param {string} [path] @returns {Message} */
+  function shown(value, from = 0, path = "") {
+    if (value === "" && Object.hasOwn(CONTRACT.defaultTexts.de, path)) {
+      return { key: "value.default" };
+    }
     if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
       return { key: "value.empty" };
     }
@@ -2450,13 +2826,13 @@
     return { key: "value.text", values: { text: `${start > 0 ? "…" : ""}${part}${start + 80 < text.length ? "…" : ""}` } };
   }
 
-  /** What became of one column. @param {Message} column @param {boolean} enabled @param {Saved} saved @returns {{good: boolean, lines: Message[]}} */
-  function reportOf(column, enabled, saved) {
+  /** What became of one column. @param {Message} column @param {TextKey} done what to say where it worked @param {Saved} saved @returns {{good: boolean, lines: Message[]}} */
+  function reportOf(column, done, saved) {
     if (saved.outcome === "conflict") {
       return { good: false, lines: [{ key: "saved.conflict", values: { column } }, ...changesOf(saved.was, saved.now)] };
     }
     return saved.outcome === "saved"
-      ? { good: true, lines: [{ key: enabled ? "saved.on" : "saved.off", values: { column } }] }
+      ? { good: true, lines: [{ key: done, values: { column } }] }
       : { good: false, lines: [{ key: saved.outcome === "replaced" ? "saved.replaced" : "saved.uncertain", values: { column } }] };
   }
 
@@ -2465,12 +2841,39 @@
     return { good: false, lines: [{ key: "saved.notTried", values: { column } }] };
   }
 
+  /** Leads to the first value that has to be corrected, and names all of them. Answers whether there are any. @param {Change[]} changes */
+  function showProblems(changes) {
+    const problems = changes.flatMap(({ table, field }) => problemsOf(table, field).map((problem) => ({ table, field, ...problem })));
+    if (problems.length === 0) {
+      return false;
+    }
+    const [{ table, field, path }] = problems;
+    state.open = { table, field };
+    tell("columns", {
+      kind: "bad",
+      text: { key: "saved.invalid" },
+      lines: problems.map(({ table, field, path, problem }) => ({ key: "saved.invalid.line", values: { column: nameOf(table, field), setting: settingName(path), problem } })),
+    });
+    focusSetting(path);
+    return true;
+  }
+
   async function saveColumns() {
     const changes = [...state.changes.values()];
+    if (showProblems(changes)) {
+      return;
+    }
+    const effects = changes.map(({ table, field }) => effectOf(table, field));
     const confirmed = await ask({
       title: { key: "columns.save.title" },
-      lines: changes.map(({ table, field, enabled }) => ({ key: enabled ? "columns.save.on" : "columns.save.off", values: { column: nameOf(table, field) } })),
-      notes: changes.some(({ enabled }) => !enabled) ? [{ key: "columns.save.offNote" }] : [],
+      lines: changes.map(({ table, field, values }, index) => ({
+        text: { key: values.has("enabled") ? (values.get("enabled") ? "columns.save.on" : "columns.save.off") : "columns.save.change", values: { column: nameOf(table, field) } },
+        lines: differencesOf(effects[index].before, effects[index].after)
+          .filter(({ path }) => path !== "enabled")
+          .map(lineOf),
+      })),
+      notes: consequencesOf(effects),
+      check: checkOf(effects),
       confirm: { key: "button.saveNow" },
     });
     if (!confirmed) {
@@ -2478,7 +2881,7 @@
     }
     await busyWith("columns", { key: "busy.saving" }, async () => {
       const reports = [];
-      for (const { table, field, enabled, seen } of changes) {
+      for (const { table, field, values, seen } of changes) {
         const key = keyOf(table, field);
         const column = nameOf(table, field);
         if (state.stopped) {
@@ -2489,10 +2892,10 @@
           // After a try that nobody knows the end of, the wish may be fulfilled already.
           const start = seen ?? (await readSettings(table, field));
           /** @type {Saved} */
-          const saved = start.enabled === enabled ? { outcome: "saved" } : await saveSettings(table, field, start, (now) => ({ ...now, enabled }));
-          reports.push(reportOf(column, enabled, saved));
+          const saved = isFulfilled(start, values) ? { outcome: "saved" } : await saveSettings(table, field, start, (now) => withValues(now, values));
+          reports.push(reportOf(column, values.has("enabled") ? (values.get("enabled") ? "saved.on" : "saved.off") : "saved.changed", saved));
           if (saved.outcome === "uncertain") {
-            state.changes.set(key, { table, field, enabled, seen: null });
+            state.changes.set(key, { table, field, values, seen: null });
           } else if (saved.outcome !== "conflict") {
             state.changes.delete(key);
           }
@@ -2503,6 +2906,12 @@
       tellReports("columns", reports);
     });
     await recheck();
+  }
+
+  /** @param {ColumnState} column @param {Map<string, unknown>} values */
+  function isFulfilled(column, values) {
+    const settings = settingsOf(column);
+    return settings !== null && [...values].every(([path, value]) => isSame(valueAt(settings, path), value));
   }
 
   /** @param {Area} area @param {{good: boolean, lines: Message[]}[]} reports */
@@ -2627,10 +3036,12 @@
 
   async function takeSettingsOver() {
     const rows = (state.importing?.rows ?? []).filter((row) => row.chosen && canBeTaken(row));
+    const effects = rows.map(({ settings, now }) => ({ before: (now && settingsOf(now)) ?? {}, after: settings, isNew: now?.version === 0 }));
     const confirmed = await ask({
       title: { key: "import.save.title" },
       lines: rows.map(({ table, field, settings }) => ({ key: settings.enabled === true ? "import.save.on" : "import.save.off", values: { column: nameOf(table, field) } })),
-      notes: [{ key: "import.save.note" }],
+      notes: [{ key: "import.save.note" }, ...consequencesOf(effects)],
+      check: checkOf(effects),
       confirm: { key: "button.takeOverNow" },
     });
     if (!confirmed) {
@@ -2645,7 +3056,7 @@
           continue;
         }
         try {
-          reports.push(reportOf(column, settings.enabled === true, await saveSettings(table, field, now, () => settings)));
+          reports.push(reportOf(column, settings.enabled === true ? "saved.on" : "saved.off", await saveSettings(table, field, now, () => settings)));
           state.changes.delete(keyOf(table, field));
         } catch (error) {
           /** @type {Message} */
@@ -2940,16 +3351,22 @@
     return node;
   }
 
-  /** Puts the parts into an element and leaves alone the ones that are there already. @param {HTMLElement} parent @param {(Node | null)[]} parts */
+  /**
+   * Puts the parts into an element. One that is there already is not touched: a field that is moved
+   * loses the focus, and with it the letter that is being put together from two keys.
+   * @param {HTMLElement} parent @param {(Node | null)[]} parts
+   */
   function place(parent, parts) {
     const nodes = parts.filter((part) => part !== null);
+    for (const child of [...parent.childNodes]) {
+      if (!nodes.includes(child)) {
+        child.remove();
+      }
+    }
     for (const [index, node] of nodes.entries()) {
       if (parent.childNodes[index] !== node) {
         parent.insertBefore(node, parent.childNodes[index] ?? null);
       }
-    }
-    while (parent.childNodes.length > nodes.length) {
-      parent.lastChild?.remove();
     }
   }
 
@@ -3021,9 +3438,17 @@
 
   // -- Pieces -------------------------------------------------------------------------------------
 
-  /** @param {string} id @param {Message} label @param {() => void} action @param {{primary?: boolean, small?: boolean, disabled?: boolean, name?: string}} [options] */
-  function button(id, label, action, { primary = false, small = false, disabled = false, name } = {}) {
-    return el("button", { type: "button", id, class: `button${primary ? " is-primary" : ""}${small ? " is-small" : ""}`, disabled, "aria-label": name, onclick: action }, label);
+  /**
+   * @param {string} id @param {Message | string} label @param {() => void} action
+   * @param {{primary?: boolean, small?: boolean, disabled?: boolean, name?: string, after?: Message}} [options] `after`: what the label means, in the button too
+   */
+  function button(id, label, action, { primary = false, small = false, disabled = false, name, after } = {}) {
+    return el(
+      "button",
+      { type: "button", id, class: `button${primary ? " is-primary" : ""}${small ? " is-small" : ""}`, disabled, "aria-label": name, onclick: action },
+      typeof label === "string" ? el("code", {}, label) : label,
+      after,
+    );
   }
 
   /** @param {string} id @param {Message} label @param {boolean} on @param {() => void} action */
@@ -3045,9 +3470,12 @@
 
   /** @param {Area} area */
   function notesOf(area) {
-    return state.notices[area].map(({ kind, text, lines = [] }) =>
-      note(kind, el("p", {}, text), lines.length > 0 && el("ul", {}, ...lines.map((line) => el("li", {}, line)))),
-    );
+    return state.notices[area].map(({ kind, text, lines = [] }) => {
+      const shown = note(kind, el("p", {}, text), lines.length > 0 && el("ul", {}, ...lines.map((line) => el("li", {}, line))));
+      shown.id = `notice-${area}`;
+      shown.tabIndex = -1;
+      return shown;
+    });
   }
 
   /** Why nothing can be changed in an area, or nothing. @param {Right} right @param {TextKey} who @returns {HTMLElement | null} */
@@ -3127,6 +3555,7 @@
     if (state.table !== table) {
       state.table = table;
       state.columnSearch = "";
+      state.open = null;
       draw();
       loadArea();
     }
@@ -3189,7 +3618,7 @@
     });
     const picker = keep("columns-picker", [state.table, state.tables.status], () => tablePicker("columns"));
     const slot = state.table ? slotOf(state.tableInfo, state.table) : null;
-    const changes = state.changes.size;
+    const changes = [...state.changes.values()].reduce((sum, { values }) => sum + values.size, 0);
     /** @type {TextKey} */
     let empty = "columns.none";
     if (!state.table) {
@@ -3219,7 +3648,8 @@
       ),
       slot ? failureOf(slot) : null,
       listNote(),
-      table(["head.on", "head.column", "head.forms", "head.state"], shownColumns().map(drawColumn), empty),
+      table(["head.on", "head.column", "setting.markdown.enabled", "setting.mentions.enabled", "head.forms", "head.state"], shownColumns().map(drawColumn), empty),
+      drawSettings(),
       el(
         "div",
         { class: "bar" },
@@ -3295,11 +3725,26 @@
     const id = `column-${table}-${column.logical}`;
     const now = stateOfColumn(table, column.logical);
     const change = state.changes.get(key);
-    const on = change ? change.enabled : (now?.enabled ?? false);
+    const settings = now && settingsOf(now);
+    const { after } = effectOf(table, column.logical);
+    const on = settings ? valueAt(after, "enabled") === true : (now?.enabled ?? false);
     // Switching off always works. Switching on takes a column the plug-in would accept.
     const possible = now !== null && (now.enabled || change !== undefined || column.reason === null);
     const forms = state.forms.get(table);
     const count = countForms(table, column.logical);
+    const isOpen = state.open?.table === table && state.open.field === column.logical;
+    const label = [column.label, el("span", { class: "sub" }, `${table} · ${column.logical}`)];
+    /** What the column does while it is on. Off, it shows what is stored. @param {"markdown.enabled" | "mentions.enabled"} path */
+    const part = (path) =>
+      settings && (column.reason === null || now.version > 0)
+        ? toggle(
+            `${id}-${path.split(".")[0]}`,
+            say({ key: "columns.switchSetting", values: { setting: settingName(path), column: nameOf(table, column.logical) } }),
+            valueAt(after, path) === true,
+            !on || column.reason !== null || !mayWrite(state.rights.settings),
+            (value) => wish(table, column.logical, path, value),
+          )
+        : "–";
     return el(
       "tr",
       { id, class: change ? "is-changed" : column.reason && !now?.enabled ? "is-muted" : null },
@@ -3307,10 +3752,32 @@
         "td",
         {},
         toggle(`${id}-switch`, say({ key: "columns.switch", values: { column: nameOf(table, column.logical) } }), on, !possible || !mayWrite(state.rights.settings), (enabled) =>
-          changeColumn(table, column.logical, enabled),
+          wish(table, column.logical, "enabled", enabled),
         ),
       ),
-      el("th", { scope: "row" }, column.label, el("span", { class: "sub" }, `${table} · ${column.logical}`)),
+      el(
+        "th",
+        { scope: "row" },
+        ...(settings && (column.reason === null || now.version > 0)
+          ? [
+              el(
+                "button",
+                {
+                  type: "button",
+                  id: `${id}-open`,
+                  class: "opener",
+                  "aria-expanded": String(isOpen),
+                  "aria-controls": isOpen ? "settings" : null,
+                  "aria-label": say({ key: "settings.title", values: { column: nameOf(table, column.logical) } }),
+                  onclick: () => (isOpen ? closeSettings() : openSettings(table, column.logical)),
+                },
+                ...label,
+              ),
+            ]
+          : label),
+      ),
+      el("td", {}, part("markdown.enabled")),
+      el("td", {}, part("mentions.enabled")),
       el(
         "td",
         {},
@@ -3331,14 +3798,18 @@
   }
 
   /**
-   * @param {string} table @param {ColumnInfo} column @param {ColumnState | null} now @param {{enabled: boolean} | undefined} change
+   * @param {string} table @param {ColumnInfo} column @param {ColumnState | null} now @param {Change | undefined} change
    * @returns {Node[]}
    */
   function drawColumnState(table, column, now, change) {
     /** @param {string} kind @param {Message} text */
     const badge = (kind, text) => el("span", { class: `badge is-${kind}` }, text);
     if (change) {
-      return [badge("warning", { key: change.enabled ? "column.willBeOn" : "column.willBeOff" })];
+      const others = change.values.size - (change.values.has("enabled") ? 1 : 0);
+      return [
+        ...(change.values.has("enabled") ? [badge("warning", { key: change.values.get("enabled") ? "column.willBeOn" : "column.willBeOff" }), document.createTextNode(" ")] : []),
+        ...(others > 0 ? [badge("warning", others === 1 ? { key: "changes.one" } : { key: "changes.many", values: { count: others } })] : []),
+      ];
     }
     if (column.reason) {
       const text = el("span", {}, { key: "unsuitable", values: { reason: { key: column.reason } } });
@@ -3355,7 +3826,233 @@
         }),
       ];
     }
-    return [now.enabled ? badge("good", { key: "column.on" }) : now.version > 0 ? el("span", {}, { key: "column.offKept" }) : el("span", { class: "muted" }, { key: "column.off" })];
+    if (!now.enabled) {
+      return [now.version > 0 ? el("span", {}, { key: "column.offKept" }) : el("span", { class: "muted" }, { key: "column.off" })];
+    }
+    const settings = settingsOf(now);
+    /** @type {Message | null} */
+    let more = null;
+    if (settings && !mentions(settings) && valueAt(settings, "markdown.enabled") !== true) {
+      more = { key: "column.plain" };
+    } else if (settings && mentions(settings) && !notifies(settings)) {
+      more = { key: "column.nobodyTold" };
+    }
+    return [badge("good", { key: "column.on" }), ...(more ? [el("span", { class: "sub is-text" }, more)] : [])];
+  }
+
+  // -- The settings of one column -------------------------------------------------------------------
+
+  /** @param {string} path */
+  function settingId(path) {
+    return `setting-${path.replaceAll(".", "-")}`;
+  }
+
+  /** @param {string} table @param {string} field */
+  function openSettings(table, field) {
+    state.open = { table, field };
+    state.textField = SECTIONS[0].fields[0];
+    draw();
+    byId("settings-title").focus();
+  }
+
+  function closeSettings() {
+    const { table, field } = state.open ?? {};
+    state.open = null;
+    draw();
+    document.getElementById(`column-${table}-${field}-open`)?.focus();
+  }
+
+  /** Leads to one setting, wherever it is. @param {string} path */
+  function focusSetting(path) {
+    const input = byId(settingId(path));
+    const more = input.closest("details");
+    if (more) {
+      more.open = true;
+    }
+    input.focus();
+  }
+
+  /**
+   * The settings of the column that is open. The fields are built once and then only brought up to
+   * date: one that is typed into must not be replaced.
+   */
+  function drawSettings() {
+    const { table, field } = state.open ?? { table: "", field: "" };
+    const known = state.open && stateOfColumn(table, field);
+    if (!known || !settingsOf(known)) {
+      return null;
+    }
+    const panel = keep("settings", [table, field, say(nameOf(table, field))], () => buildSettings(table, field));
+    refreshSettings(panel, table, field);
+    return panel;
+  }
+
+  /** @param {string} table @param {string} field */
+  function buildSettings(table, field) {
+    /** @param {string} path */
+    const nameOfSetting = (path) => /** @type {Message} */ (settingName(path));
+    /** @param {string} path */
+    const input = (path) => {
+      const id = settingId(path);
+      const texts = /** @type {Record<string, string>} */ (CONTRACT.defaultTexts[state.language]);
+      const control = el(LONG_TEXTS.includes(path) ? "textarea" : "input", {
+        id,
+        class: "input",
+        "data-path": path,
+        autocomplete: "off",
+        inputmode: isNumber(path) ? "numeric" : null,
+        rows: LONG_TEXTS.includes(path) ? 3 : null,
+        placeholder: texts[path] ?? null,
+        "aria-describedby": `${id}-note ${id}-hint`,
+        oninput: () => wish(table, field, path, valueIn(control)),
+        onfocus: () => {
+          if (Object.hasOwn(texts, path) && state.textField !== path) {
+            state.textField = path;
+            draw();
+          }
+        },
+      });
+      return el(
+        "div",
+        { class: "setting" },
+        el("label", { for: id }, nameOfSetting(path)),
+        control,
+        el("p", { id: `${id}-note`, class: "setting-note" }),
+        el("p", { id: `${id}-hint`, class: "hint" }, ...hintsOf(path).flatMap((hint) => [hint, " "])),
+      );
+    };
+    /** @param {string} path */
+    const head = (path) => {
+      const control = toggle(settingId(path), say(nameOfSetting(path)), false, false, (on) => wish(table, field, path, on));
+      control.firstElementChild?.setAttribute("data-path", path);
+      return el("h3", {}, control, el("span", {}, nameOfSetting(path)));
+    };
+    /** @param {typeof SECTIONS[number]} section */
+    const group = ({ toggle: path, fields }) => {
+      if (path === null) {
+        return el("details", { class: "setting-more" }, el("summary", { id: "settings-more" }, { key: "settings.more" }), el("div", { class: "setting-groups" }, ...fields.map(input)));
+      }
+      return el(
+        "div",
+        { class: "setting-group", role: "group", "aria-label": say(nameOfSetting(path)) },
+        head(path),
+        path === CHANNELS[1] && el("p", { id: "settings-sender-first", class: "hint" }, { key: "hint.senderFirst" }),
+        path === SHARE && note("warning", el("p", {}, { key: "share.what" }), el("p", {}, { key: "share.children" })),
+        ...fields.map(input),
+      );
+    };
+    const [inApp, email, share, more] = SECTIONS;
+    return el(
+      "div",
+      { id: "settings", class: "settings", role: "region", "aria-labelledby": "settings-title" },
+      el("h2", { id: "settings-title", tabindex: "-1" }, { key: "settings.title", values: { column: nameOf(table, field) } }),
+      el("div", { id: "settings-state" }),
+      el("div", { id: "settings-placeholders" }),
+      el("p", { class: "hint" }, { key: "settings.defaults" }),
+      el("div", { class: "setting-groups" }, group(inApp), group(email)),
+      group(share),
+      group(more),
+      el("div", { id: "settings-buttons" }),
+    );
+  }
+
+  /** @param {string} path */
+  function isNumber(path) {
+    return typeof (/** @type {Record<string, unknown>} */ (CONTRACT.settings)[path]) === "number";
+  }
+
+  /** What stands below a field: what it is for and what it takes. @param {string} path @returns {Message[]} */
+  function hintsOf(path) {
+    const own = `hint.${path.split(".").at(-1)}`;
+    const [min, max] = limitsOf(path);
+    const cut = /** @type {Record<string, number>} */ (CONTRACT.cut)[path];
+    return [
+      ...(Object.hasOwn(GERMAN, own) ? [{ key: /** @type {TextKey} */ (own) }] : []),
+      ...(isNumber(path) ? [{ key: /** @type {const} */ ("hint.range"), values: { min, max, default: /** @type {Record<string, any>} */ (CONTRACT.settings)[path] } }] : []),
+      ...(Object.hasOwn(CONTRACT.defaultTexts.de, path) ? [{ key: /** @type {const} */ ("hint.length"), values: { max } }] : []),
+      ...(cut ? [{ key: /** @type {const} */ ("hint.cut"), values: { max: cut } }] : []),
+      ...(path === "mentions.email.body" ? [{ key: /** @type {const} */ ("hint.plain") }] : []),
+    ];
+  }
+
+  /** What is typed in a field, as the setting takes it. What is no number stays as it was typed, and is named as wrong. @param {HTMLInputElement | HTMLTextAreaElement} input @returns {string | number} */
+  function valueIn(input) {
+    const path = String(input.dataset.path);
+    if (isNumber(path)) {
+      return /^\s*\d{1,9}\s*$/.test(input.value) ? Number(input.value) : input.value;
+    }
+    // An id as an address bar has it, too: in capitals, in braces.
+    return path === SENDER || path === APP ? input.value.trim().replace(/^\{|\}$/g, "").toLowerCase() : input.value;
+  }
+
+  /** @param {HTMLElement} panel @param {string} table @param {string} field */
+  function refreshSettings(panel, table, field) {
+    const { after } = effectOf(table, field);
+    const isOn = valueAt(after, "enabled") === true;
+    const locked = !isOn || infoOf(table, field).reason !== null || !mayWrite(state.rights.settings);
+    const noSender = valueAt(after, SENDER) === "" && valueAt(after, CHANNELS[1]) !== true;
+    /** @param {string} id */
+    const inside = (id) => /** @type {HTMLElement} */ (panel.querySelector(`#${id}`));
+
+    for (const input of /** @type {NodeListOf<HTMLInputElement | HTMLTextAreaElement>} */ (panel.querySelectorAll("[data-path]"))) {
+      const path = String(input.dataset.path);
+      const value = valueAt(after, path);
+      if (input.type === "checkbox") {
+        /** @type {HTMLInputElement} */ (input).checked = value === true;
+        input.disabled = locked || (path === CHANNELS[1] && noSender);
+        continue;
+      }
+      // Only where something else than the typing changed it, or the cursor would jump.
+      if (valueIn(input) !== value) {
+        input.value = String(value);
+      }
+      input.readOnly = locked;
+      const problem = problemOf(path, value, after);
+      const doubt = problem ?? doubtOf(path, value);
+      input.setAttribute("aria-invalid", String(problem !== null));
+      const shown = inside(`${input.id}-note`);
+      shown.className = `setting-note is-${problem ? "bad" : "warning"}`;
+      shown.textContent = doubt ? say(doubt) : "";
+    }
+    inside("settings-sender-first").hidden = !noSender;
+
+    /** @type {TextKey | null} */
+    const why = !isOn ? "settings.columnOff" : !mentions(after) ? "settings.mentionsOff" : !notifies(after) ? "settings.nobodyTold" : null;
+    place(inside("settings-state"), [keep("settings-state", [why], () => (why ? note(why === "settings.nobodyTold" ? "warning" : "info", el("p", {}, { key: why })) : el("span")))]);
+
+    const setting = /** @type {Message} */ (settingName(state.textField));
+    place(inside("settings-placeholders"), [
+      keep("settings-placeholders", [state.textField, locked], () =>
+        el(
+          "div",
+          { class: "bar" },
+          el("span", { class: "muted" }, { key: "settings.placeholders", values: { setting } }),
+          ...CONTRACT.placeholders.map((name) => {
+            const meaning = /** @type {Message} */ ({ key: `placeholder.${name}` });
+            return button(`insert-${name}`, `{{${name}}}`, () => insertPlaceholder(name), { small: true, disabled: locked, name: say({ key: "settings.insert", values: { name: `{{${name}}}`, setting, meaning } }), after: meaning });
+          }),
+        ),
+      ),
+    ]);
+    const mayBeSaved = state.changes.size > 0 && mayWrite(state.rights.settings);
+    place(inside("settings-buttons"), [
+      keep("settings-buttons", [mayBeSaved], () =>
+        el(
+          "div",
+          { class: "bar" },
+          button("settings-save", { key: "button.save" }, saveColumns, { primary: true, disabled: !mayBeSaved }),
+          button("settings-close", { key: "button.close" }, closeSettings),
+        ),
+      ),
+    ]);
+  }
+
+  /** Writes a placeholder where the cursor is, in the text that had the focus last. @param {string} name */
+  function insertPlaceholder(name) {
+    const input = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (byId(settingId(state.textField)));
+    input.setRangeText(`{{${name}}}`, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, "end");
+    input.focus();
+    input.dispatchEvent(new Event("input"));
   }
 
   /** @param {{solutionVersion: string, rows: ImportRow[]}} importing */
@@ -3673,7 +4370,7 @@
 
   /**
    * Asks, and answers whether the person said yes. The environment stands in every question.
-   * @param {{title: Message, lines: Message[], notes?: Message[], check?: Message, confirm: Message}} question
+   * @param {{title: Message, lines: (Message | {text: Message, lines: Message[]})[], notes?: Message[], check?: Message, confirm: Message}} question
    * @returns {Promise<boolean>}
    */
   function ask({ title, lines, notes = [], check, confirm }) {
@@ -3695,13 +4392,14 @@
       dialog.replaceChildren(
         el("h2", { id: "dialog-title" }, title),
         el("p", { class: `where is-${type}` }, { key: `dialog.where.${type === "loading" ? "unknown" : type}`, values: { name: name || location.host } }),
-        el("ul", {}, ...lines.map((line) => el("li", {}, line))),
+        el("ul", {}, ...lines.map((line) => ("text" in line ? el("li", {}, line.text, line.lines.length > 0 && el("ul", {}, ...line.lines.map((inner) => el("li", {}, inner)))) : el("li", {}, line)))),
         ...notes.map((text) => note("warning", el("p", {}, text))),
         ...(check ? [el("label", { class: "check" }, agreed, el("span", {}, check))] : []),
         el("div", { class: "dialog-buttons" }, button("dialog-cancel", { key: "button.cancel" }, () => finish(false)), yes),
       );
-      // Escape closes the dialog too, and that is a no.
-      dialog.onclose = () => finish(false);
+      // Escape closes the dialog too, and that is a no. The browser reports a close a moment later, and
+      // by then the next question may be open: that one is not meant.
+      dialog.onclose = () => dialog.open || finish(false);
       dialog.showModal();
       byId("dialog-cancel").focus();
     });
@@ -3812,7 +4510,7 @@
   if (typeof document === "undefined") {
     // Read by the tests, which hold the statements above against the contract and try the functions
     // that need no page.
-    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, differencesOf, unknownPaths, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
+    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
   } else {
     start();
   }

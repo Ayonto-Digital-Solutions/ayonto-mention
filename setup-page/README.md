@@ -21,6 +21,7 @@ use the Chromium that Playwright installs.
 | `tests/fixture.mjs` | Serves the page under a strict Content Security Policy and asks after every test whether the page kept to it, called no other host and deleted its request rows |
 | `tests/functions.test.mjs` | Tries the functions that need no page: reading and correcting form XML, comparing settings and versions |
 | `tests/contract.test.mjs` | Holds the constants and error codes in the page against the data contract, and what the model answers too |
+| `tests/settings.test.mjs` | The switches and the settings of a column: every limit, every warning, and that nothing else is touched |
 
 A step, a setting, a kind of request or an error code that is added to the contract makes `contract.test.mjs` fail. That
 is on purpose: whoever adds it decides there whether the page has to follow.
