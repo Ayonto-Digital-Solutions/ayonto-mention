@@ -14,7 +14,7 @@ No test depends on the clock.
 
 | Path                         | What is tested                                                        |
 | ---------------------------- | --------------------------------------------------------------------- |
-| `*.test.ts(x)`               | The modules under `../src/domain`, `../src/services`, `../src/hooks`, and the 1.x components. |
+| `*.test.ts(x)`               | The modules under `../src/domain` and `../src/services`.               |
 | `MentionControl.test.ts`     | The adapter: loading, reconciling host values against typing, record change, masking, locks, offline, and what it loads. |
 | `MentionControlConnected.test.ts` | The adapter with the tool table: what it asks when, what the field shows for every answer, and a table that cannot be had. |
 | `MentionControlSaving.test.ts` | Whole sessions with a form that saves: finding out about a save, one that takes its time, new records, two users, two fields. |
@@ -27,6 +27,8 @@ No test depends on the clock.
 | `installationGuide.test.ts`  | The console script in `docs/INSTALLATION-2.0.de.md` runs as it stands there, sends only what the contract allows, and replaces no settings. |
 | `thirdPartyNotices.test.ts`  | `THIRD-PARTY-NOTICES.md` names every package that can be in the bundle, with its copyright. |
 | `editor/`                    | The Markdown editor.                                                  |
+| `mentions/`                  | Mentions in the editor.                                               |
+| `text/`                      | The connection to the tool table: requests, reactions, the controller of a field, and the scenarios shared with the plug-in. |
 | `support/`                   | Helpers shared by tests. Nothing here is a test.                      |
 | `setup/`                     | What jsdom lacks, added before the tests run.                         |
 
@@ -50,17 +52,23 @@ No test depends on the clock.
 | `controlStage.ts`         | A form for the control: the fake of the tool table, the table of the records, a clock that is set, and `Form`, which saves. |
 | `support.ts`              | Mounting an editor in jsdom, fake clipboard and drop data.                  |
 
-## The 1.x adapter as a test carrier
+### `mentions/`
 
-`support/mentionField1x.ts` is the adapter of 1.x, kept as it was. The control
-no longer renders the mention editor of 1.x, but its modules stay and their
-behaviour inside a control is still worth holding on to. Five test files
-run against this carrier instead of the shipped control:
-`mentionField1x.test.ts`, `editorParity.test.tsx`, `fieldHeight.test.tsx`,
-`mentionMetadataIntegration.test.tsx` and `mentionTokens.test.tsx`.
+Unless a file says otherwise, everything is tested in a field with formatting
+and in one without.
 
-The carrier is reachable from no entry point of the control and is not part of
-the bundle. It goes together with the modules of 1.x.
+| File                       | What it proves                                                             |
+| -------------------------- | -------------------------------------------------------------------------- |
+| `readMentions.test.ts`     | Where a mention begins and ends, who is meant, and names in the capitals of a heading. |
+| `mentionVectors.test.ts`   | Every case of `testvectors/mention-text.json`.                             |
+| `mentionDirectory.test.ts` | Names that can be written, who can stand beside whom, and when two directories are the same. |
+| `opening.test.ts`          | Where an "@" asks for people, and what for.                                |
+| `picker.test.ts`           | Looking up, the list, the keys, the mouse and the screen reader, picking, and every reason not to write somebody. |
+| `tracking.test.ts`         | Who stands in the text after a change, an undo or a new directory, and what the control is told. |
+| `deletion.test.ts`         | What goes with a name, and what stays.                                     |
+| `randomPicks.test.ts`, `randomEdits.test.ts` | Random texts and changes with a fixed seed: a pick is found again, the directory belongs to the text. |
+| `component.test.tsx`       | The picker in the React component: a new text, a new directory, locks and masking. |
+| `support.ts`               | A field with mentions, and a search that answers when the test says so.    |
 
 ## Notes on jsdom
 

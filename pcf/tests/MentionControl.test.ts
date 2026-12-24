@@ -986,8 +986,8 @@ describe("what the control loads", () => {
         expect(reached().filter((file) => file.split(path.sep).includes("fake"))).toEqual([]);
     });
 
-    it("is what mentions are made of now, and nothing of the mentions of 1.x, which stay in the repository", () => {
-        const mention = /mention(?!Control)|userSearch|SuggestionList|eventId/i;
+    it("is what mentions are made of now, and not the payload of 1.x, which only the server reads", () => {
+        const mention = /mention(?!Control)|userSearch/i;
         const picker = `src${path.sep}editor${path.sep}mentions${path.sep}`;
         const found = reached().filter((file) => mention.test(file));
 
@@ -999,16 +999,7 @@ describe("what the control loads", () => {
             "src/services/dataverseUserSearchService.ts",
         ]);
         expect(found.filter((file) => file.startsWith(picker)).length).toBeGreaterThan(5);
-        // What is not loaded is still there.
-        for (const kept of [
-            "src/domain/mentionEpisodes.ts",
-            "src/domain/mentionMetadata.ts",
-            "src/components/MentionEditor.tsx",
-            "src/components/SuggestionList.tsx",
-            "src/hooks/useMentionSearch.ts",
-        ]) {
-            expect({ kept, there: fs.existsSync(path.join(root, kept)) }).toEqual({ kept, there: true });
-            expect(reached()).not.toContain(kept.split("/").join(path.sep));
-        }
+        // The server names this one as the format it reads, so it is still there.
+        expect(fs.existsSync(path.join(root, "src", "domain", "mentionMetadata.ts"))).toBe(true);
     });
 });

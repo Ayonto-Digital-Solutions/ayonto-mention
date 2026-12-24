@@ -30,12 +30,12 @@ URL check under `domain/`. The Markdown comes from the controller under
 `textfield/`. People are picked with `editor/mentions/`, and found by
 `services/dataverseUserSearchService.ts`.
 
-The field of 1.x — `components/MentionEditor.tsx`,
-`components/SuggestionList.tsx`, `hooks/useMentionSearch.ts` and the modules
-under `domain/` that only it uses — stays in the repository, and its tests keep
-running. The control does not load it. A test follows the imports of the
-adapter and fails as soon as one of these modules is reachable from it, or the
-fake of the tool table (`services/text/fake/`), which is for tests only.
+The field of 1.x is gone. Of it `domain/mentionMetadata.ts` is left, which says
+how the companion payload of 1.x is written: the server still reads that payload
+and names this file as its format. The control does not load it, and neither
+does it load the fake of the tool table (`services/text/fake/`), which is for
+tests only. A test follows the imports of the adapter and fails as soon as one
+of them is reachable from it.
 
 ## The editor
 
@@ -114,6 +114,60 @@ Rules that hold throughout, each with a test that fails when it is broken:
   turns out to be the other one gets another editor (`hooks/useEditorBuild.ts`),
   with the text, the caret and the focus where they were. That one starts with a
   history of its own: what was typed before can no longer be undone.
+
+## Mentions
+
+`mentionPicker(setup)` in `editor/mentions/mentionPicker.ts` is one addition to
+the editor and works alike with formatting and without. `MentionSetup` in
+`domain/mentionTypes.ts` says what it is built from and who delivers which part.
+It knows neither Dataverse nor the controller.
+
+| File                          | What it holds                                                           |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| `domain/mentionText.ts`       | Where a mention may begin and end, and what an "@" in front of the caret asks for. |
+| `domain/mentionDirectory.ts`  | `readMentions`: who is mentioned in a plain text. Who can stand beside whom, and who is known after a pick. |
+| `editor/mentions/mentionPicker.ts` | Puts the parts together, and the keys of the list.                 |
+| `editor/mentions/config.ts`   | What one picker is built from, and whether somebody can be mentioned now. |
+| `editor/mentions/trigger.ts`  | Whether the caret is behind an "@" that asks for somebody.              |
+| `editor/mentions/pickerState.ts` | What is asked for, what came back, and who is the active one.        |
+| `editor/mentions/lookup.ts`   | Looks people up: the delay, one question at a time, what is read out.    |
+| `editor/mentions/list.ts`     | The list under the "@", and what the text field says about it.          |
+| `editor/mentions/pick.ts`     | Writes the person into the text, or says why not.                       |
+| `editor/mentions/tracking.ts` | Who stands in the text, after every change, and telling the control.    |
+| `editor/mentions/deletion.ts` | Deletes a name as a whole.                                              |
+| `editor/mentions/emphasis.ts` | The bold, italic, struck and marked text and code around a name.        |
+| `editor/mentions/theme.ts`    | The look, from Fluent tokens only.                                      |
+
+The rules, each with a test that fails when it is broken:
+
+- **One rule for who is mentioned.** A mention has no sign of its own in the
+  text. It is the "@name" of somebody the field knows, at a place where a
+  mention may begin and end. `readMentions` finds it in the plain text: for what
+  is shown, for what a key deletes, and for what is stored. Positions are never
+  moved along with a change, they are read anew. So a name stops being a mention
+  when a letter comes to stand in front of its "@", and is one again when that
+  is gone. `testvectors/mention-text.json` holds the cases.
+- **An "@" opens where a name would be found.** The start of the text, white
+  space or an opening bracket has to be in front of it in the plain text, not in
+  the Markdown. In code and in the address of a link it asks for nobody.
+- **Only typing asks for people.** A caret that comes by, a paste and a step back
+  in the history do not. Nothing is looked up before the first character, one
+  question is on its way at a time, and an answer counts for its own question
+  alone. The error of a search that failed is dropped: it can carry the address
+  of the environment.
+- **A pick is written so that it is found again, or not at all.** The change is
+  built and looked at first. It is refused, with the reason in the list, when it
+  would not fit, would cost the field its formatting, or would make a name mean
+  somebody else. The text then stays as it was typed.
+- **A name is one thing.** A deletion with the caret that takes a part of it
+  takes all of it, with the space and the signs of formatting that would be left
+  over. A selection deletes just what was selected.
+- **A pick is told once.** `onChange` names the person who was picked, and
+  otherwise says only that the people in the text are others. Undoing and doing
+  again is no new pick.
+- **Names are text.** The list is built from `span` and `textContent`.
+- **Nobody is offered in a field that must not change,** or once mentions are
+  turned off. What stands in the text stays a mention.
 
 ## The connection to the stored Markdown
 

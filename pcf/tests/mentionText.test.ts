@@ -1,21 +1,27 @@
 import {
     MAX_QUERY_LENGTH,
-    applyMention,
     findMentionTrigger,
-    reanchorMentions,
-    splitMentions,
-    splitTrackedMentions,
+    opensMention,
+    readsAsMentionSpan,
+    withFollowingSpace,
 } from "../src/domain/mentionText";
-import type { MentionTrigger } from "../src/domain/mentionText";
 
-/** Resolves a trigger or fails loudly, so the tests need no non-null assertions. */
-function triggerAt(text: string, caret: number): MentionTrigger {
-    const trigger = findMentionTrigger(text, caret);
-    if (trigger === null) {
-        throw new Error(`expected a mention trigger in ${JSON.stringify(text)} at ${caret}`);
-    }
-    return trigger;
-}
+describe("where a mention may open", () => {
+    // A ">" stands in a text that was written before 2.0. In the plain text of 2.0 it is a "\u203a".
+    it.each([" ", "\t", "\n", "\u00a0", "(", "[", "{", ">", "\u203a"])("is behind %j", (before) => {
+        expect(opensMention(`a${before}@Dana`, 2)).toBe(true);
+    });
+
+    it.each(["a", "1", ".", ",", "-", "_", ")", "*", "@", '"'])("is not behind %j", (before) => {
+        expect(opensMention(`a${before}@Dana`, 2)).toBe(false);
+    });
+
+    it("is at the start of the text, and nowhere without an @", () => {
+        expect(opensMention("@Dana", 0)).toBe(true);
+        expect(opensMention("Dana", 0)).toBe(false);
+        expect(opensMention("", 0)).toBe(false);
+    });
+});
 
 describe("findMentionTrigger, told where a mention may open", () => {
     it("asks about the one @ in front of the caret, and takes the word for it", () => {
@@ -84,325 +90,54 @@ describe("findMentionTrigger", () => {
     });
 });
 
-describe("applyMention", () => {
-    it("replaces the query with the full name and appends a separating space", () => {
-        expect(applyMention("hi @Al", triggerAt("hi @Al", 6), "Alex Rivera")).toEqual({
-            text: "hi @Alex Rivera ",
-            caret: 16,
-        });
+/**
+ * The cases are those of `MentionSpansTests.cs`: the server holds the payload of
+ * 1.x to a copy of this rule, and the two have to stay one.
+ */
+describe("a position a stored payload names", () => {
+    const reads = (text: string, start: number, length: number): boolean =>
+        readsAsMentionSpan(text, { start, end: start + length });
+
+    it.each([
+        ["at the start of the text", "@Alex Rivera said so", 0],
+        ["behind white space", "ask @Alex Rivera", 4],
+        ["behind an opening bracket", "(@Alex Rivera)", 1],
+        ["in front of a comma", "@Alex Rivera, please", 0],
+        ["in front of a full stop", "@Alex Rivera.", 0],
+        ["behind a no-break space", "ask\u00a0@Alex Rivera", 4],
+        ["in front of a no-break space", "@Alex Rivera\u00a0now", 0],
+    ])("reads as a mention %s", (_where, text, start) => {
+        expect(reads(text, start, 12)).toBe(true);
     });
 
-    it("keeps whatever followed the caret", () => {
-        expect(applyMention("hi @Al, bye", triggerAt("hi @Al, bye", 6), "Alex Rivera").text).toBe(
-            "hi @Alex Rivera , bye"
-        );
-    });
-
-    it("does not add a second space when one is already there", () => {
-        // The caret goes behind that space, not in front of it: typing on from
-        // there has to continue the sentence rather than run into the name.
-        expect(applyMention("hi @Al bye", triggerAt("hi @Al bye", 6), "Alex Rivera")).toEqual({
-            text: "hi @Alex Rivera bye",
-            caret: 16,
-        });
-    });
-
-    it("leaves the caret behind the space it wrote itself", () => {
-        const result = applyMention("hi @Al", triggerAt("hi @Al", 6), "Alex Rivera");
-        expect(result.text.slice(0, result.caret)).toBe("hi @Alex Rivera ");
-    });
-});
-
-describe("reanchorMentions", () => {
-    it("moves a mention along when text is inserted in front of it", () => {
-        expect(
-            reanchorMentions(
-                [{ start: 3, name: "Dana", userId: "u-dana" }],
-                "hi @Dana ",
-                "hi there @Dana "
-            )
-        ).toEqual([{ start: 9, name: "Dana", userId: "u-dana" }]);
-    });
-
-    it("leaves a mention that did not move where it is", () => {
-        expect(
-            reanchorMentions(
-                [{ start: 3, name: "Dana", userId: "u-dana" }],
-                "hi @Dana ",
-                "hi @Dana thanks"
-            )
-        ).toEqual([{ start: 3, name: "Dana", userId: "u-dana" }]);
-    });
-
-    it("forgets a mention that is no longer in the text", () => {
-        expect(
-            reanchorMentions([{ start: 3, name: "Dana", userId: "u-dana" }], "hi @Dana ", "hi thanks")
-        ).toEqual([]);
-    });
-
-    it("forgets a mention the edit wrote into", () => {
-        // "@Dana" with an "s" typed onto it is a mention of nobody, so whoever it
-        // stood for is no longer mentioned — and a notification still waiting for
-        // them must not go out.
-        expect(
-            reanchorMentions(
-                [{ start: 3, name: "Dana", userId: "u-dana" }],
-                "hi @Dana ",
-                "hi @Danas "
-            )
-        ).toEqual([]);
-    });
-
-    it("does not mistake a longer name for the one it is looking for", () => {
-        expect(
-            reanchorMentions([{ start: 0, name: "Dana", userId: "u-dana" }], "@Dana ", "@Danae Cole ")
-        ).toEqual([]);
-    });
-
-    it("keeps two mentions of the same person apart when one edit moves both", () => {
-        // Picking a suggestion inserts a whole name at once, and it starts with the
-        // same "@" it is placed in front of — so the change alone cannot say where
-        // it begins. Losing a record here would leave that mention unguarded.
-        const anchored = reanchorMentions(
-            [
-                { start: 0, name: "Dana", userId: "u-dana" },
-                { start: 6, name: "Dana", userId: "u-dana" },
-            ],
-            "@Dana @Dana ",
-            "@Alex Rivera @Dana @Dana "
-        );
-
-        expect(anchored.map((mention) => mention.start)).toEqual([13, 19]);
-    });
-
-    it("does not let a short name take the mention of a longer one", () => {
-        // "@Dana Winter" also reads as a mention of "Dana" followed by a space.
-        const anchored = reanchorMentions(
-            [
-                { start: 0, name: "Dana Winter", userId: "u-dana-winter" },
-                { start: 13, name: "Dana", userId: "u-dana" },
-            ],
-            "@Dana Winter @Dana ",
-            "@Alex Rivera @Dana Winter @Dana "
-        );
-
-        expect(anchored).toEqual([
-            { start: 13, name: "Dana Winter", userId: "u-dana-winter" },
-            { start: 26, name: "Dana", userId: "u-dana" },
-        ]);
-    });
-
-    it("keeps two mentions of the same person apart", () => {
-        const anchored = reanchorMentions(
-            [
-                { start: 0, name: "Dana", userId: "u-dana" },
-                { start: 10, name: "Dana", userId: "u-dana" },
-            ],
-            "@Dana and @Dana ",
-            "cc @Dana and @Dana "
-        );
-
-        expect(anchored).toEqual([
-            { start: 3, name: "Dana", userId: "u-dana" },
-            { start: 13, name: "Dana", userId: "u-dana" },
-        ]);
-    });
-
-    it("drops the namesake who was deleted, not the one still in the text", () => {
-        // Two people share a display name, both are mentioned, and the FIRST
-        // mention is deleted. The text left behind is the same either way, so
-        // looking the name up again handed the surviving mention to the deleted
-        // person — and notified them instead of the other.
-        const anchored = reanchorMentions(
-            [
-                { start: 6, name: "Robin Fox", userId: "id-a" },
-                { start: 21, name: "Robin Fox", userId: "id-b" },
-            ],
-            "Hello @Robin Fox and @Robin Fox ",
-            "Hello and @Robin Fox "
-        );
-
-        expect(anchored).toEqual([{ start: 10, name: "Robin Fox", userId: "id-b" }]);
-    });
-
-    it("drops the right namesake when the second mention is the one deleted", () => {
-        const anchored = reanchorMentions(
-            [
-                { start: 6, name: "Robin Fox", userId: "id-a" },
-                { start: 21, name: "Robin Fox", userId: "id-b" },
-            ],
-            "Hello @Robin Fox and @Robin Fox ",
-            "Hello @Robin Fox and "
-        );
-
-        expect(anchored).toEqual([{ start: 6, name: "Robin Fox", userId: "id-a" }]);
-    });
-
-    it.each(["x@Dana ", "email@Dana ", ".@Dana "])(
-        "drops a mention when an edit removes its opening boundary: %s",
-        (text) => {
-            expect(
-                reanchorMentions(
-                    [{ start: 0, name: "Dana", userId: "u-dana" }],
-                    "@Dana ",
-                    text
-                )
-            ).toEqual([]);
-        }
-    );
-
-    it("drops a mention when the preceding space is deleted", () => {
-        expect(
-            reanchorMentions(
-                [{ start: 3, name: "Dana", userId: "u-dana" }],
-                "hi @Dana ",
-                "hi@Dana "
-            )
-        ).toEqual([]);
-    });
-
-    it.each(["(", "[", "{", ">", "\t", "\n"])(
-        "preserves a mention after inserting an allowed boundary: %j",
-        (prefix) => {
-            expect(
-                reanchorMentions(
-                    [{ start: 0, name: "Dana", userId: "u-dana" }],
-                    "@Dana ",
-                    `${prefix}@Dana `
-                )
-            ).toEqual([{ start: prefix.length, name: "Dana", userId: "u-dana" }]);
-        }
-    );
-});
-
-describe("splitTrackedMentions", () => {
-    const alex = { start: 6, name: "Alex Rivera", userId: "u-alex" };
-    const text = "Hello @Alex Rivera today";
-
-    it("cuts the text into the runs a reader sees", () => {
-        expect(splitTrackedMentions(text, [alex])).toEqual([
-            { text: "Hello " },
-            { text: "@Alex Rivera", mention: alex },
-            { text: " today" },
-        ]);
-    });
-
-    it("gives back every character, in order", () => {
-        const joined = splitTrackedMentions(text, [alex])
-            .map((segment) => segment.text)
-            .join("");
-
-        expect(joined).toBe(text);
-    });
-
-    it("keeps line breaks and runs of spaces", () => {
-        const laid = "one\n\n  @Alex Rivera  two";
-        const segments = splitTrackedMentions(laid, [{ ...alex, start: 7 }]);
-
-        expect(segments.map((segment) => segment.text).join("")).toBe(laid);
-        expect(segments[0]?.text).toBe("one\n\n  ");
-    });
-
-    it("ends with the mention when the text does", () => {
-        expect(splitTrackedMentions("Hi @Alex Rivera", [{ ...alex, start: 3 }])).toEqual([
-            { text: "Hi " },
-            { text: "@Alex Rivera", mention: { ...alex, start: 3 } },
-        ]);
-    });
-
-    it("leaves text without tracked mentions in one piece", () => {
-        expect(splitTrackedMentions(text, [])).toEqual([{ text }]);
-    });
-
-    it("keeps two mentions of one person apart", () => {
-        const twice = "@Alex Rivera and @Alex Rivera ";
-        const segments = splitTrackedMentions(twice, [
-            { ...alex, start: 0 },
-            { ...alex, start: 17 },
-        ]);
-
-        expect(segments.filter((segment) => segment.mention !== undefined)).toHaveLength(2);
-        expect(segments.map((segment) => segment.text).join("")).toBe(twice);
-    });
-
-    it("draws nothing over a mention the text no longer supports", () => {
-        // Points past the end of the text it was recorded against.
-        expect(splitTrackedMentions("short", [alex])).toEqual([{ text: "short" }]);
-    });
-
-    it("draws only the first of two mentions reaching for the same place", () => {
-        const segments = splitTrackedMentions(text, [alex, { ...alex, start: 8 }]);
-
-        expect(segments.filter((segment) => segment.mention !== undefined)).toHaveLength(1);
-        expect(segments.map((segment) => segment.text).join("")).toBe(text);
+    it.each([
+        ["at the @ of an e-mail address", "alex@example.com", 4, 12],
+        ["behind a hyphen", "ask-@Alex Rivera", 4, 12],
+        ["when it stops inside a longer name", "@Alex RiveraX", 0, 12],
+        ["across a line break", "@Alex\nRivera", 0, 12],
+        ["when it does not begin at the @", "ask @Alex Rivera", 5, 11],
+        ["without a character of a name", "@ hello", 0, 1],
+        ["without any length", "@ hello", 0, 0],
+        ["past the end of the text", "@Alex", 0, 12],
+        ["in front of the text", "@Alex", -1, 3],
+        ["backwards", "@Alex", 0, -3],
+    ])("reads as none %s", (_where, text, start, length) => {
+        expect(reads(text, start, length)).toBe(false);
     });
 });
 
-describe("splitMentions", () => {
-    const users = new Map([
-        ["Alex Rivera", "u1"],
-        ["Dana", "u2"],
-        ["Dana Winter", "u3"],
-    ]);
-
-    it("keeps text without mentions in one piece", () => {
-        expect(splitMentions("nothing to see", users)).toEqual([{ text: "nothing to see" }]);
+describe("the space that goes with a name", () => {
+    it("is the one behind it, where there is one on either side", () => {
+        expect(withFollowingSpace("Hallo @Dana und", { start: 6, end: 11 })).toEqual({ start: 6, end: 12 });
     });
 
-    it("returns the text unchanged while no names are known yet", () => {
-        // The editor renders before the user lookup has resolved.
-        expect(splitMentions("hi @Dana", new Map())).toEqual([{ text: "hi @Dana" }]);
-    });
-
-    it("returns nothing for empty text", () => {
-        expect(splitMentions("", users)).toEqual([]);
-    });
-
-    it("marks a known name as a mention", () => {
-        expect(splitMentions("hi @Alex Rivera, thanks", users)).toEqual([
-            { text: "hi " },
-            { text: "@Alex Rivera", userId: "u1" },
-            { text: ", thanks" },
-        ]);
-    });
-
-    it("leaves a name nobody could resolve as plain text", () => {
-        expect(splitMentions("hi @Nils Vogel", users)).toEqual([{ text: "hi @Nils Vogel" }]);
-    });
-
-    it("prefers the longer name", () => {
-        expect(splitMentions("@Dana Winter is here", users)).toEqual([
-            { text: "@Dana Winter", userId: "u3" },
-            { text: " is here" },
-        ]);
-    });
-
-    it("does not read an e-mail address as a mention", () => {
-        expect(splitMentions("mail@Dana now", users)).toEqual([{ text: "mail@Dana now" }]);
-    });
-
-    it("finds several mentions in one text", () => {
-        expect(splitMentions("@Dana and @Alex Rivera", users)).toEqual([
-            { text: "@Dana", userId: "u2" },
-            { text: " and " },
-            { text: "@Alex Rivera", userId: "u1" },
-        ]);
-    });
-
-    it("lets the written mention decide between two namesakes", () => {
-        // The name alone cannot tell the two apart, and a lookup map can only hold
-        // one of them. The records the editor wrote carry the identity.
-        expect(
-            splitMentions("Hello @Robin Fox and @Robin Fox ", new Map([["Robin Fox", "u-fallback"]]), [
-                { start: 6, name: "Robin Fox", userId: "id-a" },
-                { start: 21, name: "Robin Fox", userId: "id-b" },
-            ])
-        ).toEqual([
-            { text: "Hello " },
-            { text: "@Robin Fox", userId: "id-a" },
-            { text: " and " },
-            { text: "@Robin Fox", userId: "id-b" },
-            { text: " " },
-        ]);
+    it.each([
+        ["at the start of the text", "@Dana und", 0],
+        ["behind a line break", "a\n@Dana und", 2],
+        ["in front of a comma", "Hallo @Dana, und", 6],
+        ["at the end of the text", "Hallo @Dana", 6],
+    ])("is none %s", (_where, text, start) => {
+        const span = { start, end: start + 5 };
+        expect(withFollowingSpace(text, span)).toEqual(span);
     });
 });
