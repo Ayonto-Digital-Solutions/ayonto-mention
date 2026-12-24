@@ -12,6 +12,7 @@ import type { TextWebApi } from "../src/services/text/webApi";
 import {
     Form,
     RECORD_A,
+    RECORD_B,
     blurEditor,
     begin,
     caret,
@@ -357,6 +358,33 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         expect(offered()).toEqual([]);
         expect(mentioned()).toEqual([]);
         expect(control.getOutputs().field).toBe(`${STORED_TEXT} @da`);
+    });
+
+    it("does not take whoever is known in one record for known in the next", async () => {
+        setUp(formatting, NAMED);
+        // The other record says the same, and nobody was mentioned there: the name was typed.
+        const other: FakeField = { ...FIELD, recordId: RECORD_B };
+        stage.fields.save(RECORD_B, NAMED).putVersion(other, formatting ? NAMED : "", NAMED, undefined, []);
+        stage.hostTable.save(RECORD_B, { description: NAMED });
+        const control = await start({ ...FORM, value: NAMED });
+        expect(mentioned()).toEqual([`@${DANA.name}`]);
+
+        await host(control, { recordId: RECORD_B, value: NAMED });
+        await pass(LONG);
+        expect(mentioned()).toEqual([]);
+
+        await focusEditor();
+        caret();
+        write(" weiter");
+        expect(mentioned()).toEqual([]);
+        await pass(LONG);
+        // Without formatting there is no draft to send for a text that names nobody.
+        expect(directories()).toEqual(formatting ? [[]] : []);
+        expect(registeredBy(stage.on)).toEqual([]);
+
+        await host(control, { ...FORM, value: NAMED });
+        await pass(LONG);
+        expect(mentioned()).toEqual([`@${DANA.name}`]);
     });
 
     it("opens the record of whoever is mentioned, and says so in the language of the user", async () => {

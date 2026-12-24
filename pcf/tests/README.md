@@ -45,6 +45,8 @@ No test depends on the clock.
 | `paste.test.ts`           | Pasting HTML and text, a notice for every reason HTML is not converted, where the Markdown made from HTML is put, and pastes that come to nothing. |
 | `clipboard.test.ts`       | What copying, cutting and dragging take along, and what becomes of it in a field with formatting, at the limit, in plain text, and from a foreign page, what is around it, and drags nobody heard the end of. |
 | `listPaste.test.ts`       | Pasting a list behind, in front of, into and over a list of its kind, both kinds, nested, and random lists at random places. |
+| `plainMode.test.tsx`, `plainModeMac.test.ts` | A field without formatting: what is typed, pasted and copied stays as it is, and no key formats anything. |
+| `additions.test.tsx`      | What somebody else adds to the editor: when it is asked, what it cannot get past, and a field that goes on without it when it fails. |
 | `noExecution.test.ts`     | Reads the editor's source for what must not be there, and mounts a hostile document in every mode. Every forbidden spelling carries an example it has to find. |
 | `pasteRoundTrip.test.ts`  | Random HTML through `readPaste` and back through the parser, with a fixed seed: runs and blocks, markup nobody would write, and documents such as Word, Excel and Outlook copy them. Both also pasted into a field. |
 | `MarkdownEditor.test.tsx` | The React binding: content by revision, changes reported, masking.          |

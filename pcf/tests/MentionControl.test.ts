@@ -836,6 +836,17 @@ describe("what the control hands to the field", () => {
         expect(fieldProps(control, { value: "Text", ...(minRows === undefined ? {} : { minRows }) }).minRows).toBe(rows);
     });
 
+    it("is another height as soon as the form has another, and no edit", async () => {
+        const height = (): string => stage.container.querySelector<HTMLElement>("[data-ayonto-editor]")?.style.minHeight ?? "";
+        const control = await start({ value: "Text", minRows: 4 });
+        expect(height()).toContain("calc(4 *");
+
+        await host(control, { value: "Text", minRows: 9 });
+        expect(height()).toContain("calc(9 *");
+        expect(stage.notified).toBe(0);
+        expect(control.getOutputs().field).toBe("Text");
+    });
+
     it("is every word the field shows, from the resources", async () => {
         await start({ value: "Text" });
 
@@ -939,7 +950,7 @@ describe("the strings the editor ships", () => {
         expect(german.get("MentionMetadata_Desc_Key")).toMatch(/^Nicht mehr verwendet, leer lassen\./);
     });
 
-    it("tell a maker what this version does, and promise nothing it does not do", () => {
+    it("tell a maker of formatting and mentions, and promise nothing about Teams", () => {
         for (const strings of [english, german]) {
             expect(strings.get("MentionControl_Desc_Key")).toMatch(/format/i);
             expect(strings.get("MentionControl_Desc_Key")).toMatch(/(?:mention|erwähn).*@/i);

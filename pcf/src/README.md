@@ -150,16 +150,19 @@ The rules, each with a test that fails when it is broken:
   is gone. `testvectors/mention-text.json` holds the cases.
 - **An "@" opens where a name would be found.** The start of the text, white
   space or an opening bracket has to be in front of it in the plain text, not in
-  the Markdown. In code and in the address of a link it asks for nobody.
+  the Markdown. In a field with formatting it asks for nobody in code and in the
+  address of a link.
 - **Only typing asks for people.** A caret that comes by, a paste and a step back
   in the history do not. Nothing is looked up before the first character, one
-  question is on its way at a time, and an answer counts for its own question
-  alone. The error of a search that failed is dropped: it can carry the address
-  of the environment.
+  question is on its way at a time — one without an answer is given up after 15
+  seconds — and an answer counts for its own question alone. The error of a
+  search that failed is dropped: it can carry the address of the environment.
 - **A pick is written so that it is found again, or not at all.** The change is
   built and looked at first. It is refused, with the reason in the list, when it
-  would not fit, would cost the field its formatting, or would make a name mean
-  somebody else. The text then stays as it was typed.
+  would not fit or would cost the field its formatting, when the field names as
+  many people as it can hold, and when the name could not be found again or would
+  mean somebody else. `MentionRefusal` has the reasons. The text then stays as it
+  was typed.
 - **A name is one thing.** A deletion with the caret that takes a part of it
   takes all of it, with the space and the signs of formatting that would be left
   over. A selection deletes just what was selected.

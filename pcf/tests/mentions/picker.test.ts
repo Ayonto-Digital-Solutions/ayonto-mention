@@ -350,6 +350,29 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.changes).toEqual([{ directory: [], picked: null }]);
     });
 
+    it("starts at the top again with every new answer", async () => {
+        const field = new Field("", { formatting });
+        await field.ask("@Da", [DANA, DANA_WINTER]);
+        press(field.view, "ArrowDown");
+        expect(field.active).toBe("Dana Winter");
+
+        await field.ask("n", [DANA, DANA_WINTER]);
+        expect(field.offered).toEqual(["Dana", "Dana Winter"]);
+        expect(field.active).toBe("Dana");
+        press(field.view, "Enter");
+        expect(field.changes.map(({ picked }) => picked)).toEqual([personOf(DANA)]);
+    });
+
+    it("has no line for details nobody has, and nothing the tab key would stop at", async () => {
+        const field = new Field("", { formatting });
+        const { id, name } = ERIKA;
+        await field.ask("@a", [{ id, name }, { id: DANA.id, name: DANA.name, jobTitle: "", email: "" }, DANA_WINTER]);
+
+        expect(field.options.map((option) => option.querySelectorAll(".cm-ay-person-details").length)).toEqual([0, 0, 1]);
+        const inside = [field.box, ...(field.box?.querySelectorAll("*") ?? [])];
+        expect(inside.filter((element) => element?.hasAttribute("tabindex") === true || element?.matches("a, button, input") === true)).toEqual([]);
+    });
+
     it("writes the one of two people of the same name who was chosen", async () => {
         const field = new Field("", { formatting });
         await field.ask("@Da", [DANA_WINTER, OTHER_DANA_WINTER]);
