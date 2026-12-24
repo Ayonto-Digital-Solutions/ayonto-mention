@@ -171,7 +171,8 @@ The rules, each with a test that fails when it is broken:
   again is no new pick.
 - **A name opens the person the way a link opens.** For reading it is a click,
   while editing a click with Ctrl or Cmd, and Ctrl+Enter or Cmd+Enter with the
-  caret in the name. In the source mode nothing opens. Where a link has a part of
+  caret in the name. That key is said in the description of the field, with
+  formatting and without. In the source mode nothing opens. Where a link has a part of
   the name, the click is the link's. The editor calls `open` of its setup; the
   control checks the id and asks the framework for the record. A host that cannot
   open a form has no `open`, and the name then does not offer it.

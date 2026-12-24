@@ -261,6 +261,9 @@
   <data name="Editor_OpenPersonHint" xml:space="preserve">
     <value>Ctrl+click (Mac: Cmd+click) opens {0}</value>
   </data>
+  <data name="Editor_OpenPersonKeys" xml:space="preserve">
+    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the mentioned person at the caret.</value>
+  </data>
   <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
     <value>Mentions are not available right now. The text is saved as usual.</value>
   </data>
@@ -376,7 +379,7 @@
     <value>The copied content could not be converted. Only its plain text was pasted, if it has any.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
-    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link or the mentioned person at the caret or ticks the task on its line.</value>
+    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the caret or ticks the task on its line.</value>
   </data>
   <data name="Editor_Image" xml:space="preserve">
     <value>Image: {0}</value>

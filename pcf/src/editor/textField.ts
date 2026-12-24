@@ -20,7 +20,8 @@ const ownKeys: readonly KeyBinding[] = [
     { key: "Enter", run: insertNewline, shift: insertNewline },
     { key: "Backspace", run: deleteCharBackwardStrict, shift: deleteCharBackwardStrict },
     { mac: "Ctrl-h", run: deleteCharBackwardStrict },
-    // It opens links and ticks tasks in a field with formatting. Here it does nothing, not even a new line.
+    // It opens links and ticks tasks in a field with formatting. Here it does nothing, not even a new line,
+    // unless what is added to the editor takes it first.
     { key: "Mod-Enter", run: () => true },
 ];
 

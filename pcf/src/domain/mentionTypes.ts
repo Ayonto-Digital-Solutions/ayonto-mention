@@ -123,6 +123,8 @@ export interface MentionStrings {
     readonly openPerson: (name: string) => string;
     /** The title of a name while the field is edited: which click opens the person. */
     readonly openPersonHint: (name: string) => string;
+    /** Which key opens the person at the caret, for whoever cannot see the title. */
+    readonly openPersonKeys: string;
     /** Shown instead of writing a person into the text, by reason. */
     readonly refusals: Readonly<Record<MentionRefusal, string>>;
 }

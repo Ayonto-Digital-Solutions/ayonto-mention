@@ -42,6 +42,7 @@ export const STRINGS: MentionStrings = {
     moreMatches: "Es gibt weitere Treffer",
     peopleFound: (count) => `${count.toString()} gefunden`,
     openPerson: (name) => `${name} öffnen`,
+    openPersonKeys: "Ctrl+Enter opens the person at the caret",
     openPersonHint: (name) => `Strg+Klick öffnet ${name}`,
     refusals: {
         "same-name": "Name schon vergeben",

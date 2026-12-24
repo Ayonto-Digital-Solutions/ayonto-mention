@@ -412,28 +412,22 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
 
     it.each(["with an error", "with an exception"] as const)("keeps to itself what went wrong when the record opens %s", async (answer) => {
         const said = [jest.spyOn(console, "error"), jest.spyOn(console, "warn"), jest.spyOn(console, "log")];
-        const lost = jest.fn();
-        process.on("unhandledRejection", lost);
-        try {
-            setUp(formatting, NAMED);
-            const control = await start({ ...FORM, value: NAMED, disabled: true });
-            stage.openForm = answer;
-            const before = stage.container.textContent;
+        setUp(formatting, NAMED);
+        const control = await start({ ...FORM, value: NAMED, disabled: true });
+        stage.openForm = answer;
+        const before = stage.container.textContent;
 
-            clickOn(nameOnPage());
-            await settle();
-            await new Promise((resolve) => {
-                setTimeout(resolve, 0);
-            });
+        clickOn(nameOnPage());
+        await settle();
+        // A promise that fails with nobody listening fails the test, once Jest had a turn to hear of it.
+        await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+        });
 
-            expect(stage.openedForms).toHaveLength(1);
-            expect(stage.container.textContent).toBe(before);
-            expect(control.getOutputs().field).toBe(NAMED);
-            expect(lost).not.toHaveBeenCalled();
-            expect(said.flatMap((spy) => spy.mock.calls)).toEqual([]);
-        } finally {
-            process.off("unhandledRejection", lost);
-        }
+        expect(stage.openedForms).toHaveLength(1);
+        expect(stage.container.textContent).toBe(before);
+        expect(control.getOutputs().field).toBe(NAMED);
+        expect(said.flatMap((spy) => spy.mock.calls)).toEqual([]);
     });
 
     it("opens nothing for an id that is none, and one that is by its usual form", async () => {
@@ -463,6 +457,26 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
 
         clickOn(nameOnPage());
         expect(stage.openedForms).toEqual([]);
+    });
+
+    it("says which key opens a person, where people are mentioned and a record can be opened", async () => {
+        const own = formatting ? [resourceValue("Editor_KeyboardHint")] : [];
+        const described = (): string | null => {
+            const id = editor().contentDOM.getAttribute("aria-describedby");
+            return id === null ? null : (document.getElementById(id)?.textContent ?? "");
+        };
+        setUp(formatting);
+        const control = await start(FORM);
+        expect(described()).toBe([...own, resourceValue("Editor_OpenPersonKeys")].join(" "));
+        control.destroy();
+
+        const unable = await start({ ...FORM, navigation: {} });
+        expect(described()).toBe(own[0] ?? null);
+        unable.destroy();
+
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, false));
+        await start(FORM);
+        expect(described()).toBe(own[0] ?? null);
     });
 
     it("opens a record by the navigation the host handed over last", async () => {
