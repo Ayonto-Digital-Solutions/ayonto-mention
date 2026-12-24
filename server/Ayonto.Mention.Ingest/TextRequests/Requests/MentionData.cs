@@ -10,8 +10,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
     /// have a value.
     ///
     /// It holds the channels and fields of the contract and nothing else. The plug-in is
-    /// the only writer of a mention, so there is nothing else to keep; a text that cannot
-    /// be read counts as the empty one.
+    /// the only writer of a mention, so there is nothing else to keep. A text that cannot
+    /// be read counts as the empty one, and so does one that has not both parts.
     /// </summary>
     internal sealed class MentionData
     {
@@ -32,8 +32,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return read;
             }
 
-            Take(json.Member(DeliverySpecs.TextsPart), DeliverySpecs.TextFields, read._texts);
-            Take(json.Member(DeliverySpecs.DeliveryPart), DeliverySpecs.DeliveryFields, read._delivery);
+            JsonValue texts = json.Member(DeliverySpecs.TextsPart);
+            JsonValue delivery = json.Member(DeliverySpecs.DeliveryPart);
+            if (IsObject(texts) && IsObject(delivery))
+            {
+                Take(texts, DeliverySpecs.TextFields, read._texts);
+                Take(delivery, DeliverySpecs.DeliveryFields, read._delivery);
+            }
+
             return read;
         }
 
@@ -76,16 +82,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
             return text.EndObject().ToString();
         }
 
+        private static bool IsObject(JsonValue part)
+        {
+            return part != null && part.Kind == JsonKind.Object;
+        }
+
         private static void Take(
             JsonValue part,
             IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> known,
             Dictionary<string, string> into)
         {
-            if (part == null)
-            {
-                return;
-            }
-
             foreach (KeyValuePair<string, IReadOnlyList<string>> channel in known)
             {
                 JsonValue held = part.Member(channel.Key);

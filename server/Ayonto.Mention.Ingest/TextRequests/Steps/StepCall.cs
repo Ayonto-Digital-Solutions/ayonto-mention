@@ -204,7 +204,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         private static readonly IReadOnlyList<ChannelReport> NoChannels = new ChannelReport[0];
 
         public StepReport(string step, string requestKind, Guid? requestId, string code)
-            : this(step, requestKind, requestId, code, NoChannels)
+            : this(step, requestKind, requestId, code, null, NoChannels)
         {
         }
 
@@ -213,12 +213,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
             string requestKind,
             Guid? requestId,
             string code,
+            string exceptionType,
             IReadOnlyList<ChannelReport> channels)
         {
             Step = step;
             RequestKind = requestKind;
             RequestId = requestId;
             Code = code;
+            ExceptionType = exceptionType;
             Channels = channels;
         }
 
@@ -231,13 +233,25 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The code of a rejection, or null.</summary>
         public string Code { get; }
 
+        /// <summary>For `INTERNAL`: the type of what a step that ends well all the same has caught, or null.</summary>
+        public string ExceptionType { get; }
+
         /// <summary>The step `delivery`: what became of each channel it worked on, in that order.</summary>
         public IReadOnlyList<ChannelReport> Channels { get; }
 
         /// <summary>The same report with what became of the channels.</summary>
         public StepReport WithChannels(IReadOnlyList<ChannelReport> channels)
         {
-            return new StepReport(Step, RequestKind, RequestId, Code, channels ?? NoChannels);
+            return new StepReport(Step, RequestKind, RequestId, Code, ExceptionType, channels ?? NoChannels);
+        }
+
+        /// <summary>
+        /// The same report as `INTERNAL`. Of the cause the trace names the type and nothing
+        /// else (contract §6.12).
+        /// </summary>
+        public StepReport WithFailure(Exception cause)
+        {
+            return new StepReport(Step, RequestKind, RequestId, TextErrors.Internal, cause.GetType().Name, Channels);
         }
 
         /// <summary>
@@ -259,7 +273,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 step.Append('/').Append(channel.Milliseconds.ToString(CultureInfo.InvariantCulture));
             }
 
-            return Line(step.Length == 0 ? null : step.ToString(), RequestKind, RequestId, Code, null, milliseconds);
+            return Line(step.Length == 0 ? null : step.ToString(), RequestKind, RequestId, Code, ExceptionType, milliseconds);
         }
 
         internal static string Line(
