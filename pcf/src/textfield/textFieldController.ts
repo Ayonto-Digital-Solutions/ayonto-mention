@@ -2088,7 +2088,10 @@ export class TextFieldController {
         const { baseVersion, draftId } = session;
         session.sequence += 1;
         session.sending = true;
-        this.page.noteSent(this.keyOf(session), session.lastChange);
+        if (session.touched) {
+            // What loading stores without being asked is no change of the user, and overtakes none.
+            this.page.noteSent(this.keyOf(session), session.lastChange);
+        }
         // It can be stored without an answer, and become the version with the reading of somebody else.
         const isBroughtIn = this.current.hints.some((hint) => hint.kind === "outsideChange" && !hint.stored);
         this.remember(session, baseVersion, markdown, isBroughtIn);
