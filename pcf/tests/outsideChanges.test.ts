@@ -231,16 +231,11 @@ function openedBy(markdown: string): string | null {
     return opened;
 }
 
-/** How many stretches of a line have formatting of their own. */
+/** How many bold or coloured stretches, pieces of code and links there are in a line. */
 function marksIn(markdown: string): number {
-    const marks = ["StrongEmphasis", "Emphasis", "Strikethrough", "Highlight", "InlineCode", "Link", "Autolink"];
-    let found = 0;
-    markdownParser.parse(markdown).iterate({
-        enter: ({ name }) => {
-            found += marks.includes(name) ? 1 : 0;
-        },
-    });
-    return found;
+    const names: string[] = [];
+    markdownParser.parse(markdown).iterate({ enter: ({ name }) => void names.push(name) });
+    return names.filter((name) => /^(?:StrongEmphasis|Emphasis|Highlight|InlineCode|Link|Autolink)$/.test(name)).length;
 }
 
 describe("the shared outside change vectors", () => {
@@ -550,6 +545,16 @@ describe("applyOutsideChange", () => {
     });
 
     it("says so whenever markup goes with the text that was typed over, on random lines", () => {
+        const marks = ["StrongEmphasis", "Emphasis", "Strikethrough", "Highlight", "InlineCode", "Link", "Autolink"];
+        const count = (markdown: string): number => {
+            let found = 0;
+            markdownParser.parse(markdown).iterate({
+                enter: ({ name }) => {
+                    found += marks.includes(name) ? 1 : 0;
+                },
+            });
+            return found;
+        };
         const words = [
             "eins", "zwei", "**drei**", "*vier*", "`fünf`", "~~sechs~~", "==sieben==", "**acht *neun* zehn**", "<name@example.com>",
             "[www.example.com](https://www.example.com/)", "[Wort](https://example.com/a)", "[](https://example.com/b)", "a\\_b", "AT&amp;T",
@@ -569,7 +574,7 @@ describe("applyOutsideChange", () => {
             expectSoundResult(markdown, plainText, result);
             // Text that was only removed leaves nothing to point at.
             const removed = diffText(text, plainText).every((change) => change.insert === "");
-            const lost = marksIn(result.markdown) < marksIn(markdown) && !removed;
+            const lost = count(result.markdown) < count(markdown) && !removed;
             expect({ markdown, plainText, result: result.markdown, silent: lost && result.unformatted.length === 0 }).toEqual({
                 markdown,
                 plainText,
