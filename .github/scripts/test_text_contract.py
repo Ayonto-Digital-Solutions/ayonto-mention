@@ -295,6 +295,7 @@ LIMITS_IN_PROSE = (
     ("unlistedMentionHours", "says closing", "vor mehr als {} h", "how long a mention stays open that no version names"),
     ("pendingDeliveryHours", "says requesting again", "vor mehr als {} h", "from when a delivery counts as stuck"),
     ("pendingDeliveryHours", "says delivery run", "vor mehr als {} h", "from when nothing is delivered any more"),
+    ("pendingDeliveryHours", "says confirming", "vor mehr als {} h", "from when an activity that is not there or a draft counts"),
     ("emailConfirmationHours", "says confirming", "vor mehr als {} h", "how long an e-mail waits for its confirmation"),
     ("sharesPerCall", "on create shares.revoke", "höchstens {} Freigaben", "how many shares one call takes back"),
     ("inAppTitleMaxLength", "says cutting", "Titel auf {} Zeichen", "the longest title of an in-app notification"),
@@ -504,10 +505,15 @@ DELIVERY_RUN = {
     "confirms": "sending",
     # The first run is still at work or was cut off, and it may have sent a message already.
     "sendingBesidePending": "confirmsOnly",
+    # Only a run that confirmed the e-mail of one that was cut off leaves this behind. It may have sent a message as well.
+    "finishedEmailBesidePending": "deliversNothing",
     "tooLate": "pendingDeliveryHours",
     # A share or an e-mail nobody has written down is one nobody ever finds. So it is written down before it exists.
     "writes": ["grantedBeforeSharing", "sendingBeforeCreating", "everythingAtTheEnd"],
-    "rowVersion": "notChecked",
+    # Only a run that delivers knows what it has sent. Any other gives way to whoever was faster.
+    "rowVersion": "checkedUnlessDelivering",
+    # The activity is gone by then. Without a second try a sent e-mail would end as one nobody knows about.
+    "afterConflict": "confirmsOnceMore",
     "ends": "alwaysSuccessfully",
     "attempts": "atMostOncePerRun",
     # Only what the platform refuses has been rolled back.
@@ -552,6 +558,8 @@ EMAIL_CONFIRMATION = {
     "activityId": "ayonto_textid",
     "activityStatus": {"sent": [2, 3], "failed": [1, 5, 8]},
     "otherwise": "leave",
+    # Until then a run may still be at work, or a call without an answer may still work.
+    "missingOrDraftAfter": "pendingDeliveryHours",
     "activityAfterwards": "deleted",
     "endsAfter": "emailConfirmationHours",
 }
@@ -3322,6 +3330,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "keyMaxLength",
                 "openMentionsSeen",
                 "unlistedMentionHours",
+                "pendingDeliveryHours",
                 "pendingDeliveryHours",
                 "pendingDeliveryHours",
                 "emailConfirmationHours",

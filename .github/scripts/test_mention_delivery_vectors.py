@@ -32,7 +32,7 @@ FIELDS = {
     "texts": ["channel", "settings", "languageId", "baseLanguageId", "actor", "record", "mayRead", "table", "field"],
     "links": ["webApplication", "appId", "table", "recordId"],
     "html": ["body", "linkText", "link"],
-    "runs": ["now", "settings", "mention", "table", "field", "record", "actor", "recipient", "environment", "activity", "creates", "fails"],
+    "runs": ["now", "settings", "mention", "table", "field", "record", "actor", "recipient", "environment", "activity", "creates", "fails", "changed"],
 }
 MENTION = ["mentionId", "genuine", "table", "recordId", "field", "actorUserId", "recipientUserId", "episode", "eventId", "requestedOn", "statuses", "data"]
 RECIPIENT = ["active", "languageId", "hasAddress", "reads", "ownShare", "sharedMeanwhile"]
@@ -45,7 +45,10 @@ ASKS = ["askSettings", "askRecord", "askRecipient", "askRead", "askMayShare", "a
 DOES = ["writeGranted", "grantRead", "revokeRead", "notify", "writeSending", "createEmail", "sendEmail", "deleteEmail", "createTeamsMessage", "writeEnd"]
 #: The call gets no answer. With the second one the share is there all the same.
 UNANSWERED = {"grantReadUnanswered": "grantRead", "grantReadUnansweredButShared": "grantRead",
-              "createEmailUnanswered": "createEmail", "sendEmailUnanswered": "sendEmail"}
+              "createEmailUnanswered": "createEmail", "sendEmailUnanswered": "sendEmail",
+              "notifyUnanswered": "notify", "createTeamsMessageUnanswered": "createTeamsMessage"}
+#: The status of an e-mail activity nobody has handed over yet.
+DRAFT = 1
 #: How long ago the delivery was requested may be off by nothing.
 TIME = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -124,7 +127,7 @@ class Unanswered(Exception):
 
 
 def data_held(mention: dict) -> dict:
-    """`ayonto_data` of the row. What nobody can read counts as empty."""
+    """`ayonto_data` of a row. What nobody can read counts as empty."""
     held = mention["data"]
     whole = isinstance(held, dict) and all(isinstance(held.get(part), dict) for part in ("texts", "delivery"))
     return copy.deepcopy(held) if whole else {"texts": {}, "delivery": {}}
@@ -145,6 +148,7 @@ class Run:
         self.settings = stored_settings(contract, case["settings"])
         self.codes = {entry["code"]: entry for entry in self.delivery["codes"]}
         self.readable = False
+        self.conflicts = 0
 
     def ask(self, name: str) -> None:
         if name in self.case["fails"]:
@@ -193,18 +197,39 @@ class Run:
         pending = [channel for channel in self.delivery["order"] if mention["statuses"][channel] == run["worksOn"]]
         late = self.longer_ago(run["tooLate"])
         confirms = mention["statuses"]["email"] == run["confirms"]
+        # A run writes the outcome of an e-mail together with everything else. Alone it stands there after a confirmation.
+        finished = mention["statuses"]["email"] in ("delivered", "failed")
+        delivers = bool(pending) and not late and not confirms and not finished
         if confirms:
             self.confirm()
         if late:
             for channel in pending:
                 self.close(channel, code="TIMED_OUT")
-        elif not confirms and pending:
+        elif delivers:
             self.deliver(pending)
         # A run that has found out nothing writes nothing.
         if self.statuses:
-            self.does.append({"do": "write", "statuses": {channel: self.statuses[channel] for channel in self.delivery["order"] if channel in self.statuses},
-                              "data": self.data})
+            assert run["rowVersion"] == "checkedUnlessDelivering"
+            self.write_end(ifUnchanged=not delivers)
+            if not delivers and self.case["changed"]:
+                self.conflict(confirms, self.case["changed"])
         return self.does
+
+    def write_end(self, ifUnchanged: bool) -> None:
+        statuses = {channel: self.statuses[channel] for channel in self.delivery["order"] if channel in self.statuses}
+        self.does.append({"do": "write", **({"ifUnchanged": True} if ifUnchanged else {}), "statuses": statuses, "data": copy.deepcopy(self.data)})
+
+    def conflict(self, confirms: bool, changed: list[dict]) -> None:
+        """Somebody else has changed the row. The activity is gone by now, so what became of the e-mail is written once more."""
+        assert self.delivery["run"]["afterConflict"] == "confirmsOnceMore"
+        self.conflicts = 1
+        if not confirms or "email" not in self.statuses or changed[0]["statuses"]["email"] != self.delivery["run"]["confirms"]:
+            return
+        outcome = self.data["delivery"]["email"]
+        self.statuses, self.data = {"email": self.statuses["email"]}, data_held(changed[0])
+        self.data["delivery"]["email"] = outcome
+        self.write_end(ifUnchanged=True)
+        self.conflicts = min(2, len(changed))
 
     def deliver(self, pending: list[str]) -> None:
         code = self.common()
@@ -232,6 +257,8 @@ class Run:
             if ends:
                 self.delete_email()
                 self.close("email", code="INTERNAL")
+            return None
+        if (activity is None or activity == DRAFT) and not self.longer_ago(rule["missingOrDraftAfter"]):
             return None
         if activity is None:
             return self.close("email", code="ACTIVITY_GONE")
@@ -319,7 +346,7 @@ class Run:
         try:
             self.do("notify", **texts, link=link, actionText=self.delivery["inAppAction"][language],
                     ttlSeconds=self.settings["mentions"]["inApp"]["expiryDays"] * SECONDS_PER_DAY)
-        except Failed:
+        except (Failed, Unanswered):
             return self.close("inApp", code="NOTIFICATION_FAILED")
         return self.close("inApp", "delivered", notificationId=self.case["creates"]["notificationId"])
 
@@ -362,7 +389,7 @@ class Run:
         holds = {"eventId": mention["eventId"], "mentionId": mention["mentionId"], "recipientUserId": mention["recipientUserId"], "link": link, **texts}
         try:
             self.do("createTeamsMessage", columns={column["logicalName"]: holds[column["holds"]] for column in self.delivery["teamsTable"]["columns"]})
-        except Failed:
+        except (Failed, Unanswered):
             return self.close("teams", code="HANDOVER_FAILED")
         return self.close("teams", "delivered")
 
@@ -454,10 +481,18 @@ def run_form_problems(contract: dict, case: dict) -> list[str]:
         problems.append("the activity is null or has the number of its status")
     if list(case["creates"]) != ["notificationId"]:
         problems.append("what is created has the id of the notification")
+    for row in case["changed"]:
+        if list(row) != ["statuses", "data"] or list(row["statuses"]) != delivery["order"]:
+            return [*problems, "a changed row has its statuses and its data"]
     if not set(case["fails"]) <= {*ASKS, *DOES, *UNANSWERED}:
         problems.append(f"what fails is one of {[*ASKS, *DOES, *UNANSWERED]}")
     elif not problems:
         problems += [f"{name} fails, and nobody notices" for name in case["fails"] if not matters(contract, case, name)]
+        if case["changed"]:
+            run = Run(contract, case)
+            run.go()
+            if run.conflicts != len(case["changed"]):
+                problems.append("the row changes more often than somebody tries to write it")
     return problems
 
 
@@ -501,6 +536,11 @@ def coverage_problems(contract: dict, cases: list[dict]) -> list[str]:
         **{f"shows what happens when {name} fails": any(name in case["fails"] for case in runs) for name in [*ASKS, *DOES, *UNANSWERED]},
         **{f"finds an activity with the status {status}": any(case["activity"] == status for case in asked) for status in [*sorted(known), None]},
         "finds an activity that is on its way": any(case["activity"] not in {*known, None} for case in asked),
+        **{f"waits for an activity that is {name} up to 24 hours": any(
+            case["activity"] == status and longest(case, "pendingDeliveryHours") for case in asked) for name, status in (("a draft", DRAFT), ("not there", None))},
+        **{f"delivers nothing beside an e-mail that is {status}": any(
+            case["mention"] and case["mention"]["statuses"]["email"] == status and "pending" in case["mention"]["statuses"].values()
+            and not case["expected"]["does"] for case in runs) for status in ("delivered", "failed")},
         **{f"is {name} old to the second": any(case["mention"] and longest(case, name) for case in runs) for name in ("pendingDeliveryHours", "emailConfirmationHours")},
         **{f"writes the default of {channel} in {language}": any(
             case["channel"] == channel and not any(case["settings"].values()) and language_of(delivery, case["languageId"]) == language for case in texts)
@@ -517,6 +557,15 @@ def coverage_problems(contract: dict, cases: list[dict]) -> list[str]:
         **{f"shares nothing beside a share to {own}": any(
             case["recipient"] and case["recipient"]["ownShare"] == own and case["recipient"]["reads"] != "already" and not can_read(case["recipient"]) and case["actor"]["mayShare"]
             and case["mention"]["statuses"]["share"] == "pending" for case in runs) for own in OWN_SHARES if own != "none"},
+        "meets a row somebody else has changed twice": any(len(case["changed"]) == 2 for case in runs),
+        "gives way to whoever has confirmed the e-mail": any(
+            case["changed"] and case in asked and case["changed"][0]["statuses"]["email"] != delivery["run"]["confirms"] for case in runs),
+        "gives way when it only gives up": any(
+            case["changed"] and case not in asked and case["changed"][0]["statuses"]["share"] == "granted" for case in runs),
+        "gives way when somebody has begun to send the e-mail": any(
+            case["changed"] and case not in asked and case["changed"][0]["statuses"]["email"] == "sending" for case in runs),
+        "delivers beside an e-mail that is skipped": any(
+            case["mention"] and case["mention"]["statuses"]["email"] == "skipped" and "notify" in done_by(case) for case in runs),
         "does nothing at all": any(not case["expected"]["does"] for case in runs),
         "links with an app": any(case["appId"] for case in cases if case["rule"] == "links"),
         "masks every sign": all(any(sign in case["body"] for case in cases if case["rule"] == "html") for sign in MASKS),
@@ -574,7 +623,13 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
                         self.assertEqual({"do": "write", "statuses": {column: status}}, does[steps.index(done) - 1])
                 # One write at the end, unless nothing was found out but that an activity cannot be deleted.
                 ends = [step for step in does if "data" in step]
-                self.assertEqual(does[-1:] if steps and steps != ["deleteEmail"] else [], ends)
+                # Whoever delivers nothing gives way to a run that was faster.
+                delivers = {"grantRead", "notify", "createEmail", "createTeamsMessage"} & {*steps}
+                self.assertFalse(delivers and any("ifUnchanged" in step for step in does))
+                self.assertTrue(all("ifUnchanged" in step for step in ends) or "deleteEmail" not in steps or delivers)
+                # Whoever confirms an e-mail may try it twice.
+                self.assertEqual(does[-max(1, len(ends)):] if steps and steps != ["deleteEmail"] else [], ends)
+                self.assertTrue(len(ends) < 2 or (len(ends) == 2 and case["changed"] and all(list(step["statuses"]) == ["email"] for step in ends[1:])))
                 status = ends[0]["statuses"] if ends else {}
                 # `failed` says that nothing is shared. The platform refused it, or it was taken back, and that worked.
                 if "grantRead" in steps and "grantRead" not in fails and status.get("share") == "failed":
@@ -609,6 +664,9 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             ("askShare fails, and nobody notices", "keeps the status of a share without an answer that is not there yet", lambda c: c["fails"].append("askShare")),
             ("writeEnd fails, and nobody notices", "waits for an e-mail that is pending", lambda c: c.update(fails=["writeEnd"])),
             ("a mention has the id of its row", everything, lambda c: c["mention"].update(requestedOn="yesterday")),
+            ("a changed row has", everything, lambda c: c["changed"].append({"statuses": {}})),
+            ("the row changes more often", "confirms an e-mail that was sent", lambda c: c["changed"].extend([{"statuses": {**c["mention"]["statuses"], "email": "failed"}, "data": {}}] * 2)),
+            ("the row changes more often", everything, lambda c: c["changed"].append({"statuses": c["mention"]["statuses"], "data": {}})),
             ("the activity is null or has", everything, lambda c: c.update(activity="sent")),
             ("what is created has", everything, lambda c: c["creates"].update(activityId=c["mention"]["mentionId"])),
             # The steps the order is about.
@@ -619,6 +677,9 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             ("and the rules give", everything, lambda c: c["recipient"].update(languageId=1031)),
             ("and the rules give", "confirms an e-mail that was sent", lambda c: c["mention"].update(mentionId=c["mention"]["eventId"])),
             ("and the rules give", "confirms an e-mail that was sent", lambda c: c["expected"]["does"][-1]["data"].update(texts={})),
+            ("and the rules give", "confirms an e-mail that was sent", lambda c: c["expected"]["does"][-1].pop("ifUnchanged")),
+            ("and the rules give", "delivers nothing after more than 24 hours", lambda c: c["expected"]["does"][-1].pop("ifUnchanged")),
+            ("and the rules give", everything, lambda c: c["expected"]["does"][-1].update(ifUnchanged=True)),
             ("and the rules give", "delivers up to 24 hours after it was asked for", lambda c: c["mention"].update(requestedOn="2026-12-21T19:30:04Z")),
             ("and the rules give", "cuts a title of 257 characters", lambda c: c["expected"].update(title="a" * 256)),
             ("and the rules give", "shows signs HTML knows as they are", lambda c: c["expected"].update(html=c["expected"]["html"].replace("&#39;", "'"))),
@@ -643,8 +704,19 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             ("shows what happens when writeSending fails", "creates no e-mail it could not write down"),
             ("shows what happens when sendEmailUnanswered fails", "leaves an e-mail findable that was sent without an answer"),
             ("ends email with ACTIVITY_GONE", "gives up an e-mail that is not there"),
+            ("waits for an activity that is a draft up to 24 hours", "waits for an e-mail that is a draft"),
+            ("waits for an activity that is not there up to 24 hours", "waits for an e-mail that is not there"),
+            ("delivers nothing beside an e-mail that is delivered", "delivers nothing beside an e-mail that was confirmed"),
+            ("delivers nothing beside an e-mail that is failed", "delivers nothing beside an e-mail that was given up"),
+            ("shows what happens when notifyUnanswered fails", "goes on when the notification gets no answer"),
             ("finds an activity with the status 5", "gives up an e-mail that was cancelled"),
-            ("is pendingDeliveryHours old to the second", "delivers up to 24 hours after it was asked for"),
+            ("is pendingDeliveryHours old to the second", "delivers up to 24 hours after it was asked for", "waits for an e-mail that is a draft",
+             "waits for an e-mail that is not there"),
+            ("meets a row somebody else has changed twice", "gives way when the row changes a second time"),
+            ("gives way to whoever has confirmed the e-mail", "gives way to another run that has confirmed the e-mail"),
+            ("gives way when it only gives up", "gives way when it only gives up and the row has changed"),
+            ("gives way when somebody has begun to send the e-mail", "gives way when it only gives up and somebody has begun to send the e-mail"),
+            ("delivers beside an e-mail that is skipped", "delivers beside an e-mail that was skipped"),
             ("is emailConfirmationHours old to the second", "waits for an e-mail for 72 hours"),
             ("writes the default of teams in de", "writes the default texts for Teams in German"),
             ("cuts email.subject", "cuts a subject and no other text of an e-mail"),
