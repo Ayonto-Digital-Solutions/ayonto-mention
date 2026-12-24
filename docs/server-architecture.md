@@ -153,9 +153,9 @@ eventId + recordTable + recordId + sourceField + recipientUserId
 
 ### One configuration surface, on the component
 
-**This is the design of 1.x, and it does not hold any more.** Who is told of a
-mention, how, and in which words is in the settings of the column in `ayonto_text`.
-An administrator writes them through a request, and the plug-in checks them. The
+**This is the design of 1.x, and it does not hold any more.** Whether a person who is
+mentioned is told, how, and in which words is in the settings of the column in
+`ayonto_text`. An administrator writes them through a request, and the plug-in checks them. The
 twelve notification properties are still in the manifest, because a property cannot
 be taken out of a component that has been imported. They are hidden, and nothing that
 runs reads them: the ingest that would is registered nowhere. This section and the
@@ -455,6 +455,9 @@ channel.
 
 ### The companion metadata transition
 
+**This is how it was seen in 1.x.** What was decided, and what is built, is at the end of
+this section.
+
 The record Save stays the commit boundary. The control must **not** create a
 durable Mention Event because somebody picked a person in a browser — a
 notification must never be able to exist for a business record that was never
@@ -478,9 +481,12 @@ trade a solved problem for an unsolved one.
 
 **This is decided and built since.** The tool table has taken the place of the column.
 The control of 2.0 writes no companion column, and since 2.1 it reports a mention with a
-request row in `ayonto_text`, which the plug-in checks and
-[delivers](#the-delivery-of-a-mention). The identity of a mention is that row and its
-alternate key. The commit boundary was given up for it, knowingly: a person who was
+request row in `ayonto_text`. The plug-in checks the request, writes a row of the kind
+`mention` for each person and [delivers it](#the-delivery-of-a-mention). That row is the
+identity of a mention, not the request, which is gone after minutes: its alternate key
+names the table, the record, the column, the person and the episode, and the `eventId` is
+computed from the same five. Whom a name in the text means when the record is read back is
+in the directory that is kept with the formatted text. The commit boundary was given up for it, knowingly: a person who was
 picked is registered after a short time of grace and not only when the record is saved,
 so a form that is discarded can have notified ([concept](v2-concept.de.md)). A new
 record notifies nobody before it is saved for the first time.
@@ -491,7 +497,7 @@ record notifies nobody before it is saved for the first time.
 |---|---|---|
 | Code component | `Ayonto.AyontoMentionControl` | unchanged |
 | Product table | the legacy-derived table, **UserOwned**, plus `ayonto_mentionevent`, **Organization-owned** — import-proven by the real `v1.1.0.2` managed import; its new alternate key is not | `ayonto_mentionevent` alone, once the legacy table is retired |
-| Ingest | implemented in code under `server/`, its assembly packaged, not registered, never run | async PostOperation step, host-registered |
+| Ingest | implemented in code under `server/`, not registered, never run; its assembly is in the package since 2.0 | async PostOperation step, host-registered |
 | Dispatcher | none | one universal solution-aware flow, in its own central automation solution |
 | Delivery | none | e-mail · Teams · in-app, state per channel |
 | Maker notification config | the twelve manifest settings exist; the server-side resolution is implemented in code | set on the component, resolved server-side from published `FormXml` per `recordTable + sourceField` |
@@ -552,6 +558,10 @@ Owns everything that is the same for every host:
 - the dispatcher for the event table — **unbuilt**, and not needed for the mentions of 2.1
 
 ### The host solution
+
+**This list is the one of the 1.x ingest.** Since 2.0 a host owns its tables, its text
+columns and the form bindings, and nothing else for this product: no companion column, no
+mapping, and no step on its tables.
 
 Owns everything that is specific to one application:
 
@@ -958,7 +968,7 @@ claim is made anywhere in this product.
 | Synchronous ingest inside the save transaction | Lets a notification defect refuse somebody's business record |
 
 **These are the choices of the ingest.** 2.1 takes the second route after all: a mention
-is a request row of its own, sent apart from the save. It has no second write path into
+is registered by a request row of its own, sent apart from the save. It has no second write path into
 the source text, because it writes nothing into the host's table. What is left of the
 objection is the discarded form, which can have notified, and that was accepted.
 
