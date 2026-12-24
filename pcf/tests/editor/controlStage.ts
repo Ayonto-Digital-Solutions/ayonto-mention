@@ -550,6 +550,24 @@ export class Form {
         };
     }
 
+    /**
+     * Goes on to another record without saving, and keeps its controls for that.
+     *
+     * @param between What happens while the form names the other record already and still shows the text of this one.
+     */
+    async goTo(recordId: string, between?: () => Promise<void>): Promise<void> {
+        this.recordId = recordId;
+        if (between !== undefined) {
+            this.draw();
+            await between();
+        }
+        for (const column of this.values.keys()) {
+            this.values.set(column, stage.fieldsOf(column).columnOf(recordId) ?? "");
+        }
+        this.draw();
+        await settle();
+    }
+
     async close(): Promise<void> {
         this.isOpen = false;
         this.fields.forEach(({ control, root }) => {

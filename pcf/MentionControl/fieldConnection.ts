@@ -13,6 +13,7 @@ import { contentAfter, contentFromStored, formattingFor, plainContent } from "..
 import type { EditorChange, EditorContent, PlainReason } from "../src/editor/content";
 import type { FieldNotice, FieldSource, FieldView, NotTold } from "../src/editor/fieldView";
 import { TextFieldController } from "../src/textfield";
+import type { UnclearSave } from "../src/textfield";
 import type {
     TextFieldControllerOptions,
     TextFieldInput,
@@ -212,6 +213,13 @@ export class FieldConnection implements FieldSource {
     saved(info: TextFieldSaved): void {
         this.tell((controller) => {
             void controller.saved(info);
+        });
+    }
+
+    /** There is an id where there was none, and its column holds another text than the user had. */
+    savedOtherwise(recordId: string, became: UnclearSave): void {
+        this.tell((controller) => {
+            void controller.savedOtherwise(recordId, became);
         });
     }
 

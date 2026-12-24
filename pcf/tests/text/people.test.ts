@@ -76,6 +76,61 @@ describe("the turn of whoever was picked", () => {
         expect(picked.nextDue).toBeNull();
     });
 
+    it("comes with the first save of a new record only for whoever is in the text that was saved, however long they waited", () => {
+        const picked = new PickedPeople();
+        picked.add(DANA, 100);
+        picked.add(KIM, 100);
+        picked.turn("graceOver", 100);
+
+        expect(picked.turn("firstSave", 200, [KIM]).map((pick) => pick.person)).toEqual([KIM]);
+        expect(picked.turn("firstSave", 200, [])).toEqual([]);
+        // The next occasion is theirs. Where nobody knows what was saved, the first one was.
+        expect(picked.turn("now", 200, []).map((pick) => pick.person)).toEqual([DANA, KIM]);
+        expect(picked.turn("firstSave", 200).map((pick) => pick.person)).toEqual([DANA, KIM]);
+    });
+
+    it("never comes for those who were refused together, but for whoever is picked after that", () => {
+        const picked = new PickedPeople();
+        picked.add(DANA, 100);
+        picked.add(KIM, 100);
+        picked.refuseAll("SOMETHING", [DANA]);
+
+        expect(picked.off).toBe(false);
+        expect(picked.notTold).toEqual([{ person: DANA, code: "SOMETHING" }]);
+        expect(picked.turn("now", 1000)).toEqual([]);
+
+        picked.add(DANA, 2000);
+        expect(picked.notTold).toEqual([]);
+        expect(picked.turn("graceOver", 2000)).toHaveLength(1);
+    });
+
+    it("does not come for those who are held, before they are released or the field is left for good", () => {
+        const picked = new PickedPeople();
+        picked.add(DANA, 100);
+        picked.hold();
+        // Nobody waits for the time to be over, and a save still has to be found out.
+        expect(picked.nextDue).toBeNull();
+        expect(picked.isPending([DANA])).toBe(true);
+        picked.add(KIM, 200);
+
+        expect(picked.turn("graceOver", 300).map((pick) => pick.person)).toEqual([KIM]);
+        expect(picked.turn("now", 300).map((pick) => pick.person)).toEqual([KIM]);
+        expect(picked.lastTurn([DANA]).map((pick) => pick.person)).toEqual([DANA]);
+
+        picked.release();
+        expect(picked.turn("now", 300).map((pick) => pick.person)).toEqual([DANA, KIM]);
+    });
+
+    it("comes in their time again for whoever is picked anew while they are held", () => {
+        const picked = new PickedPeople();
+        picked.add(DANA, 100);
+        picked.hold();
+        picked.add(DANA, 200);
+
+        expect(picked.nextDue).toBe(200);
+        expect(picked.turn("graceOver", 200)).toHaveLength(1);
+    });
+
     it("is over once they were registered, and a second occasion at the same moment finds that out", () => {
         const picked = new PickedPeople();
         picked.add(DANA, 100);

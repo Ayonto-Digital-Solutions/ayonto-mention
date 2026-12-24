@@ -3,6 +3,8 @@
  * The interface, the states and the flow are described in
  * `../services/text/README.md`.
  */
+export { NewRecordTexts } from "./newRecord";
+export type { FirstSave, UnclearSave } from "./newRecord";
 export { DRAFT_DELAY_MILLISECONDS, TextFieldController } from "./textFieldController";
 export type { TextCore, TextFieldControllerOptions } from "./textFieldController";
 export type {

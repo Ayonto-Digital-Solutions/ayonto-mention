@@ -56,9 +56,11 @@ export function isIn(people: MentionDirectory, person: MentionPerson): boolean {
 
 /**
  * When somebody is registered (contract, `client.mentions.when`): the time of
- * grace is over, or the form was saved or the field left, which ends it.
+ * grace is over, or the form was saved or the field left, which ends it. The
+ * first save of a record that was new is an occasion of its own: before it
+ * there was no record anybody could have been mentioned in.
  */
-export type Occasion = "graceOver" | "now";
+export type Occasion = "graceOver" | "now" | "firstSave";
 
 /** Somebody the user picked and who is still to be registered. */
 export interface Pick {
@@ -75,6 +77,8 @@ export interface Pick {
     occasions: number;
     /** True while the registration is under way. */
     isSending: boolean;
+    /** True while it is open which record they were picked for: only a save that proves it is an occasion (`hold`). */
+    isHeld: boolean;
 }
 
 /**
@@ -119,7 +123,7 @@ export class PickedPeople {
         }
         this.picks = [
             ...this.picks.filter((pick) => pick.isSending || !isSameUser(pick.person.userId, person.userId)),
-            { person, dueAt, occasions: 0, isSending: false },
+            { person, dueAt, occasions: 0, isSending: false, isHeld: false },
         ];
     }
 
@@ -136,15 +140,24 @@ export class PickedPeople {
      * be left.
      *
      * @param inSaved Whom the text mentions that the form saved, where that is the occasion and it is known. The user
-     * can have typed on since: for whoever does not stand in it the time of grace goes on.
+     * can have typed on since: for whoever does not stand in it the time of grace goes on. With the first save it is
+     * nobody else's turn, also where their time is over: the record was not saved with them. The next occasion is theirs.
      */
     turn(occasion: Occasion, now: number, inSaved: MentionDirectory | null = null): readonly Pick[] {
-        const due = this.picks.filter(({ isSending, dueAt, person }) => {
-            if (isSending) {
+        const due = this.picks.filter(({ isSending, isHeld, dueAt, person }) => {
+            if (isSending || isHeld) {
                 return false;
             }
             const isOver = dueAt !== null && dueAt <= now;
-            return occasion === "graceOver" ? isOver : isOver || dueAt === null || inSaved === null || isIn(inSaved, person);
+            const isMeant = inSaved === null || isIn(inSaved, person);
+            switch (occasion) {
+                case "graceOver":
+                    return isOver;
+                case "firstSave":
+                    return isMeant;
+                case "now":
+                    return isOver || dueAt === null || isMeant;
+            }
         });
         const isPutOff = this.isPutOff(now);
         for (const pick of due) {
@@ -165,6 +178,25 @@ export class PickedPeople {
             pick.occasions = Math.max(1, pick.occasions);
         }
         return due;
+    }
+
+    /**
+     * It is open which record those were picked for who wait now. It is not
+     * their turn before `release`, or before the field is left for good.
+     * Whoever is picked from here on is not among them.
+     */
+    hold(): void {
+        for (const pick of this.picks) {
+            pick.dueAt = null;
+            pick.isHeld = true;
+        }
+    }
+
+    /** It is known now. */
+    release(): void {
+        for (const pick of this.picks) {
+            pick.isHeld = false;
+        }
     }
 
     /** Whether the plug-in asked to wait, and the time is not up. */
@@ -238,6 +270,13 @@ export class PickedPeople {
             } else {
                 this.refuse(pick, code, inText);
             }
+        }
+    }
+
+    /** Nobody who was picked so far is registered. Who still waits and stands in the text is said not to hear of it. */
+    refuseAll(code: string, inText: MentionDirectory): void {
+        for (const pick of this.picks) {
+            this.refuse(pick, code, inText);
         }
     }
 

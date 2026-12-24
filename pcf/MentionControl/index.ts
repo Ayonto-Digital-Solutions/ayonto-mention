@@ -12,6 +12,8 @@ import type { EditorChange } from "../src/editor/content";
 import type { MarkdownFieldStrings } from "../src/editor/strings";
 import { DataverseUserSearchService } from "../src/services/dataverseUserSearchService";
 import { LIMITS } from "../src/services/text/contract";
+import { NewRecordTexts } from "../src/textfield";
+import type { FirstSave } from "../src/textfield";
 import { FieldConnection } from "./fieldConnection";
 import type { ConnectionOptions } from "./fieldConnection";
 import { SaveWatch } from "./saveWatch";
@@ -148,7 +150,11 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private saves: SaveWatch;
     /** True while the connection holds the field of a record that has no id yet. */
     private isNew = false;
-    /** The id a new record was saved under, until the connection was told. */
+    /** The texts the field had since a new record was opened, until it is known what became of that; null for any other. */
+    private newTexts: NewRecordTexts | null = null;
+    /** The id there is by now, while nothing proves yet that it is that record's. */
+    private unprovenId: string | null = null;
+    /** The id a new record seems to have been saved under, until the connection was told. */
     private savedAs: string | null = null;
     /**
      * The localized strings the editor shows. Resource lookups do not change
@@ -182,10 +188,13 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      *
      * Which record it is only shows once the control is drawn, so the first
      * loading is asked for by the first `updateView` and not by `init`. A new
-     * record has no id yet, and is loaded without one. Once it has one it was
-     * saved, and that comes first: only then the field is the record's. What
-     * the form holds by then does not wait for that. Somebody can have taken a
-     * name out in a second control, and nobody is to hear of it after that.
+     * record has no id yet, and is loaded without one. Once there is one it was
+     * saved, or the form went on to another record, and finding that out comes
+     * first: only then the field is the record's. What the form holds by then
+     * does not wait for that. Somebody can have taken a name out in a second
+     * control, and nobody is to hear of it after that. Only a text that comes
+     * with the id and that the field had before does wait: a form can repeat
+     * what it saved for a moment, and the user has typed on since.
      *
      * @param isNews The form holds another text now, or another lock.
      */
@@ -194,19 +203,22 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         if (this.masked) {
             return;
         }
+        let isRepeated = false;
+        if (this.savedAs === null && this.isNew && this.due !== "load" && target !== null && target.recordId !== null) {
+            this.isNew = false;
+            this.due = "opened";
+            isRepeated = this.newTexts?.canRepeat(this.current) === true;
+            if (this.connection.isInUse) {
+                this.takeFirstSave({ ...target, recordId: target.recordId });
+            } else {
+                this.newTexts = null;
+            }
+        }
         if (this.savedAs !== null) {
-            if (isNews && target !== null) {
+            if (isNews && !isRepeated && target !== null) {
                 this.connection.opened({ ...target, recordId: null, columnText: this.current, readOnly: this.readOnly });
             }
             return;
-        }
-        if (this.isNew && this.due !== "load" && target !== null && target.recordId !== null) {
-            this.isNew = false;
-            this.due = "opened";
-            if (this.connection.isInUse) {
-                this.takeFirstSave({ ...target, recordId: target.recordId });
-                return;
-            }
         }
         if (this.due === null) {
             return;
@@ -223,11 +235,14 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         } else {
             this.connection.opened(input);
         }
+        if (this.due === "load") {
+            this.newTexts = target.recordId === null ? new NewRecordTexts(this.current) : null;
+        }
         this.due = null;
         this.isNew = target.recordId === null;
     }
 
-    /** A new record was saved: the connection is told with what, and the field is read as the record's after that. */
+    /** There is an id where there was none: the connection is told what that means, and the field is read after that. */
     private takeFirstSave(column: HostColumn): void {
         this.savedAs = column.recordId;
         this.saves.readFirstSave(column, (columnText) => {
@@ -236,21 +251,67 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         });
     }
 
+    /**
+     * Without the text there is nothing to tell a save by, and it is taken for
+     * one: that is what an id most often means, and otherwise the formatting
+     * would stay with a record that does not exist.
+     */
     private tellFirstSave(columnText: string | null): void {
-        const recordId = this.savedAs;
+        const { savedAs: recordId } = this;
         this.savedAs = null;
-        if (recordId !== null) {
-            this.connection.saved({ recordId, columnText });
+        if (recordId === null) {
+            return;
         }
+        const became = columnText === null ? "saved" : (this.newTexts?.judge(columnText) ?? "saved");
+        if (became === "saved") {
+            this.newTexts = null;
+            this.connection.saved({ recordId, columnText });
+        } else {
+            this.unprovenId = recordId;
+            this.takeAsOther(became);
+        }
+    }
+
+    /**
+     * It is open whether an id is that of the record that was new, or it is
+     * another one. While nothing says anything about that the texts are kept:
+     * the form can show the text of another record later than it names that.
+     */
+    private takeAsOther(became: Exclude<FirstSave, "saved">): void {
+        const { unprovenId } = this;
+        if (unprovenId === null) {
+            return;
+        }
+        if (became !== "unproven") {
+            this.unprovenId = null;
+        }
+        if (became === "another") {
+            // Nothing of the one that was given up follows. The editor stays, and shows the other text once the
+            // focus is not in it: somebody can be typing, and what is typed counts.
+            this.due = "load";
+        } else {
+            this.connection.savedOtherwise(unprovenId, became);
+        }
+    }
+
+    /** Nothing more is to be found out about the record that was new. */
+    private settleNew(): void {
+        this.newTexts = null;
+        this.unprovenId = null;
     }
 
     /**
      * The record is left, or the control is. A first save that was not told yet
      * is told now, without the text: the formatting would stay with a record
-     * that does not exist.
+     * that does not exist. Where the form shows the text of somebody else by
+     * then, it is no save anybody could be sure of, and nothing is told.
      */
     private leaveRecord(): void {
-        this.tellFirstSave(null);
+        if (this.newTexts?.isElsewhere !== true) {
+            this.tellFirstSave(null);
+        }
+        this.savedAs = null;
+        this.settleNew();
         this.saves.forget();
     }
 
@@ -258,11 +319,15 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * What to find out after this drawing, or null. A save is worth finding out
      * where something waits for it, and can be told where the form holds the
      * text of the user: while that is still on its way, the form cannot have
-     * saved it.
+     * saved it. While an id is not proven, only a text that proves it is
+     * looked for: any record can have been saved with the others.
      */
     private saveQuestion(): SaveQuestion | null {
         const { target } = this;
-        const text = (): string | null => (this.pending === null && this.connection.commitPending ? this.current : null);
+        const text = (): string | null => {
+            const isTelling = this.unprovenId === null || this.newTexts?.knows(this.current) === true;
+            return this.pending === null && this.connection.commitPending && isTelling ? this.current : null;
+        };
         if (target === null || target.recordId === null || this.masked || this.savedAs !== null || text() === null) {
             return null;
         }
@@ -270,8 +335,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         return {
             column: { ...target, recordId },
             text,
-            wasStored: (columnText) => this.connection.wasStored(columnText),
+            wasStored: (columnText) => this.connection.wasStored(columnText) || this.newTexts?.knows(columnText) === true,
             report: (columnText) => {
+                this.settleNew();
                 this.connection.saved({ recordId, columnText });
             },
         };
@@ -288,6 +354,10 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         if (change.plainText !== sameLineEnds(this.current)) {
             this.emit(change.plainText);
         }
+        this.newTexts?.typed(change.plainText, this.recordContext !== null);
+        // The user goes on with what the field shows: that is a text of this record, whichever it is. The texts are
+        // kept, because whoever was picked before still waits for a save that proves it.
+        this.unprovenId = null;
         this.saves.userChanged();
         this.connection.change(change);
     };
@@ -395,12 +465,14 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      *
      * Going from "no id yet" to a real id is **not** a boundary: that is the
      * same editing session finally becoming persistable, and what was typed in
-     * it — with its formatting — must stay. A host that kept this instance and
-     * went from an unsaved record to another, existing one would look the
-     * same, and nothing it reports could tell the two apart. Of the two, the
+     * it — with its formatting — must stay. A host that keeps this instance
+     * and goes from an unsaved record to another, existing one looks the same
+     * at this point. The editor stays in both cases, because of the two the
      * record that was saved while somebody types on is the common one, and the
-     * one where text would be lost. Whether a host does the other at all is a
-     * point of the checklist for the target environment.
+     * one where text would be lost. Which of them it was is found out by the
+     * text of the column (`NewRecordTexts`), and the other record is loaded
+     * then. Whether a host does that at all is a point of the checklist for
+     * the target environment.
      *
      * Anything else — another record, another table, another column, or losing
      * the context entirely — is a boundary, and nothing from the old scope may
@@ -461,6 +533,16 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // late echo and a text already accepted change nothing, so none of
             // them disturbs what the editor is holding.
             isNews = true;
+            this.newTexts?.given(host, this.recordContext !== null);
+            if (this.unprovenId !== null && this.newTexts?.isElsewhere === true) {
+                // What the form shows is what the column holds, now that it is no text of the user.
+                const became = this.newTexts.judge(host);
+                if (became !== "saved") {
+                    this.connection.quietly(() => {
+                        this.takeAsOther(became);
+                    });
+                }
+            }
         }
 
         // A column the user may not write to is read-only even when the form as
