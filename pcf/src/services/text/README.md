@@ -428,6 +428,11 @@ name in such a text means whoever was picked for it last. Where only the person
 behind a name changed and the text did not, the form has nothing to tell: the
 other control learns of it when the form is loaded again.
 
+A control that goes before the form told it a text the other one wrote knows only
+its own. If somebody it picked was taken out there, and nothing was saved yet or
+the draft is not bound yet, they are registered all the same. So the form has to
+pass every new text to each control of the field at once.
+
 Whoever was picked is registered by the control they were picked in, where the
 newest text it knows names them: its own, or the one the form named since. Where
 the other control stored something newer, that waits for the save of the form,
