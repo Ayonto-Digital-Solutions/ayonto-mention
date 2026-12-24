@@ -80,7 +80,7 @@ function formattedNotices({ state, hints }: TextFieldSnapshot, { kind }: EditorC
                 // Formatting that was carried over whole is no news.
                 return hint.outcome === "carried" ? [] : [hint.outcome === "partly" ? "outside-partly" : "outside-replaced"];
             case "notStored":
-                return ["not-stored"];
+                return [hint.reaction === "noDraft" ? "not-stored-any-more" : "not-stored"];
             case "unavailable":
             case "error":
                 return ["unavailable"];

@@ -24,6 +24,8 @@ import type { EditorContent } from "./content";
  *                    formatting did not outlast that.
  * `outside-replaced`: the same, and none of it did.
  * `not-stored`:      the formatting shown is not stored yet.
+ * `not-stored-any-more`: it is not, and nothing is until the form is loaded
+ *                    again.
  */
 export const FIELD_NOTICES = [
     "offline",
@@ -34,6 +36,7 @@ export const FIELD_NOTICES = [
     "outside-partly",
     "outside-replaced",
     "not-stored",
+    "not-stored-any-more",
 ] as const;
 
 export type FieldNotice = (typeof FIELD_NOTICES)[number];

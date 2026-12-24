@@ -65,6 +65,8 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         "outside-partly": "The text was changed outside this field. Some of its formatting was lost.",
         "outside-replaced": "The text was changed outside this field. Its formatting could not be kept.",
         "not-stored": "The formatting is not saved yet. The text is not affected.",
+        "not-stored-any-more":
+            "The formatting is no longer saved until the form is loaded again. The text is not affected.",
     },
     notTold: {
         account: (names) => `Not notified: ${names}. This works only for other people whose account is active and readable here.`,

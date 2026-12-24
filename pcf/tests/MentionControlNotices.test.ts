@@ -23,6 +23,7 @@ const OTHER_VERSION = resourceValue("Editor_OtherVersionNotice");
 const OUTSIDE_PARTLY = resourceValue("Editor_OutsidePartlyNotice");
 const OUTSIDE_REPLACED = resourceValue("Editor_OutsideReplacedNotice");
 const NOT_STORED = resourceValue("Editor_NotStoredNotice");
+const NOT_STORED_ANY_MORE = resourceValue("Editor_NotStoredAnyMoreNotice");
 const OFFLINE = resourceValue("Editor_OfflineNotice");
 const UNAVAILABLE = resourceValue("Editor_UnavailableNotice");
 
@@ -148,6 +149,28 @@ describe("formatting that is not stored", () => {
         await pass(5000);
 
         expect(fieldNotices()).toEqual([NOT_STORED]);
+    });
+
+    it.each(["HOST_NOT_WRITABLE", "HOST_CREATE_DENIED"])("does not promise anything where nothing is stored until the form is loaded again: %s", async (code) => {
+        stored(STORED_MARKDOWN, STORED_TEXT);
+        stage.on.api.answer("draft.save", { outcome: "rejected", code });
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type("!");
+        await pass(400);
+        expect(fieldNotices()).toEqual([NOT_STORED_ANY_MORE]);
+
+        form.type("?");
+        await pass(400);
+        expect(fieldNotices()).toEqual([NOT_STORED_ANY_MORE]);
+        expect(form.values.get("description")).toBe(`${STORED_TEXT}!?`);
+        expect(stage.on.api.sent("draft.save")).toHaveLength(1);
+        await form.close();
+
+        const again = await Form.open({ recordId: RECORD_A });
+        expect(fieldNotices()).toEqual([]);
+        again.type("!");
+        await pass(400);
+        expect(stage.on.api.sent("draft.save")).toHaveLength(2);
     });
 
     it("stands below the notice that there is no connection, and nothing is locked", async () => {

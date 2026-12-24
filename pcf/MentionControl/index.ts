@@ -636,6 +636,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 "outside-partly": text("Editor_OutsidePartlyNotice"),
                 "outside-replaced": text("Editor_OutsideReplacedNotice"),
                 "not-stored": text("Editor_NotStoredNotice"),
+                "not-stored-any-more": text("Editor_NotStoredAnyMoreNotice"),
             },
             notTold: {
                 account: named(text("Editor_NotToldAccount")),

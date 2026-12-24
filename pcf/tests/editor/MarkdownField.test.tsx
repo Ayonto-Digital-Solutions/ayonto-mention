@@ -331,6 +331,7 @@ describe("what the caller has to say", () => {
             "outside-partly": "Fünf.",
             "outside-replaced": "Sechs.",
             "not-stored": "Sieben.",
+            "not-stored-any-more": "Acht.",
         };
 
         render({
