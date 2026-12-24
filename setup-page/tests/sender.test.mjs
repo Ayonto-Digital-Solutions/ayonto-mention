@@ -444,6 +444,21 @@ test.describe("taking over a file", () => {
     expect(dataverse.stored("account", "description").settings.mentions.email.senderQueueId).toBe(QUEUE.sales);
   });
 
+  test("the queues cannot be read any more after the file was: the field is empty, not filled with a sign of the page", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await choose(page, ["account", "description", mails(QUEUE.nowhere)]);
+    dataverse.denied.push("queues");
+    await page.locator("#tab-overview").click();
+    await page.locator("#overview-again").click();
+    await settled(page);
+    await page.locator("#tab-columns").click();
+    await expect(row(page)).toContainText("Sieh nach, ob diese hier stimmt");
+    await expect(page.locator(FILE_SENDER)).toHaveValue("");
+    await expect(box(page)).not.toBeChecked();
+    await page.locator(FILE_SENDER).fill(QUEUE.sales);
+    await expect(box(page)).toBeChecked();
+  });
+
   for (const [name, first] of [["what was chosen for the first file", QUEUE.sales], ["the first file, where nothing was chosen", null]]) test(`a second file has nothing to do with ${name}`, async ({ open, dataverse }) => {
     const page = await open("columns");
     await choose(page, ["account", "description", mails(QUEUE.nowhere)]);

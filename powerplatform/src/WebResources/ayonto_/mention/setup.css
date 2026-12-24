@@ -171,6 +171,12 @@ tr.is-muted { color: var(--text-subtle); }
 .opener:hover { text-decoration: underline; }
 .opener .sub { padding-left: 16px; }
 
+/* What to do before the solution is uninstalled. */
+.steps { max-width: 860px; margin-bottom: 0; padding-left: 22px; }
+.steps > li + li { margin-top: 16px; }
+.steps > li > * { margin: 6px 0 0; }
+.steps > li > .light { margin: 0; }
+
 /* A light never says anything alone: its word stands beside it, for whoever does not see the colour. */
 .light { display: inline-flex; align-items: baseline; gap: 10px; }
 .light::before { content: ""; flex: none; align-self: center; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--border-strong); }

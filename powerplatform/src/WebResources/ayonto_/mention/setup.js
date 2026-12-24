@@ -1,7 +1,7 @@
 /*
  * The setup page of Ayonto Mention: shows whether the installation is complete, switches columns on
- * and off and sets what they do, checks the settings of the control on the forms and hands out the two
- * roles.
+ * and off and sets what they do, checks the settings of the control on the forms, hands out the two
+ * roles and clears up before the solution is uninstalled.
  *
  * It is a page of its own in a tab of its own, so there is no `Xrm` here. It talks to the Web API of
  * the environment it was opened from and to nothing else.
@@ -26,9 +26,13 @@
     entitySet: "ayonto_texts",
     key: "ayonto_text_ak_key",
     schemaVersion: 1,
-    rowKinds: { settings: 141440001, request: 141440006 },
-    requestKinds: { "settings.read": 141440001, "settings.save": 141440010 },
+    rowKinds: { settings: 141440001, mention: 141440004, request: 141440006 },
+    requestKinds: { "settings.read": 141440001, "settings.save": 141440010, "cleanup.run": 141440011, "shares.revoke": 141440013 },
     requestStatus: { pending: 141440001, done: 141440002, rejected: 141440003 },
+    /** A request nobody may send a second time by itself, whatever became of the first. */
+    neverRetried: ["cleanup.run"],
+    /** Where a mention says how far its delivery is, and the values that mean that something is still to come. */
+    mentionStatus: { columns: ["ayonto_inappstatus", "ayonto_emailstatus", "ayonto_teamsstatus", "ayonto_sharestatus"], pending: 141440002, sending: 141440006, granted: 141440004 },
     /** The steps the solution packages, by the name after `Ayonto Mention: `. Mode 0 is synchronous, 1 asynchronous. */
     steps: {
       guard: { stage: 10, mode: 0 },
@@ -113,6 +117,11 @@
     },
     /** How long a formatted version stays that no longer belongs to its text. */
     staleVersionDays: 7,
+    /** What the clean-up and the delivery take their time for. */
+    cleanupIntervalMinutes: 60,
+    cleanupCallGapSeconds: 10,
+    pendingDeliveryHours: 24,
+    emailConfirmationHours: 72,
   };
 
   const SOLUTION = "AyontoMention";
@@ -148,6 +157,16 @@
   const API = "/api/data/v9.2/";
   /** Publishing a table takes longer than any other call, and an answer that is not awaited is no answer. */
   const PUBLISH_TIMEOUT_SECONDS = 300;
+  /**
+   * The same goes for the two requests that work through many rows. Dataverse ends a plug-in after two
+   * minutes (https://learn.microsoft.com/power-apps/developer/data-platform/analyze-performance).
+   */
+  const WORK_TIMEOUT_SECONDS = 150;
+  /**
+   * Calls in a row until the page stops by itself. The plug-in says when it is finished; this is for
+   * the case that it never does. Whoever has more to do starts again.
+   */
+  const MOST_CALLS = { "cleanup.run": 60, "shares.revoke": 200 };
 
   const FILE_FORMAT = "ayonto-mention-settings";
   const FILE_FORMAT_VERSION = 1;
@@ -219,6 +238,14 @@
     "environment.unknown": "Art der Umgebung unbekannt",
 
     "button.again": "Noch einmal versuchen",
+    "button.cleanUp": "Aufräumen …",
+    "button.cleanUpNow": "Aufräumen",
+    "button.mentionsOff": "Ausschalten …",
+    "button.mentionsOffNow": "Ausschalten",
+    "button.revoke": "Zurücknehmen …",
+    "button.revokeNow": "Zurücknehmen",
+    "button.stop": "Anhalten",
+    "button.stopping": "Wird angehalten …",
     "button.ask": "Stand lesen",
     "button.cancel": "Abbrechen",
     "button.checkAgain": "Neu prüfen",
@@ -276,6 +303,7 @@
     "busy.publishing": "Das Formular wird geändert und veröffentlicht. Das kann einige Minuten dauern …",
     "busy.reading": "Wird gelesen …",
     "busy.saving": "Wird gespeichert …",
+    "busy.working": "Das Plug-in arbeitet …",
 
     "light.unknown": "nicht prüfbar",
     "light.warning": "Hinweis",
@@ -626,14 +654,66 @@
     "help.stages.4": "Weise die Rollen zu. Auch sie wandern nicht mit der Lösung.",
     "help.stages.why": "Andersherum bricht der Import ab, weil das Formular ein Control nennt, das es dort noch nicht gibt.",
     "help.uninstall": "Vor dem Deinstallieren",
-    "help.uninstall.1": "Lade die Einstellungen herunter, falls du sie noch einmal brauchst.",
-    "help.uninstall.2": "Waren Erwähnungen eingeschaltet, schalte sie in allen Spalten aus, warte laufende Zustellungen ab und nimm vergebene Lesezugriffe zurück. Nach dem Löschen weiß niemand mehr, welche es waren. Bis auch die letzte E-Mail abgeschlossen ist, vergehen bis zu gut 73 Stunden. Den Ablauf beschreibt die Anleitung.",
-    "help.uninstall.3": "Nimm das Control von allen Formularen und veröffentliche sie. Vorher lässt sich die Lösung nicht löschen.",
-    "help.uninstall.4": "Entferne eigene Ansichten, Flows oder Berichte auf der Tabelle ayonto_text.",
-    "help.uninstall.5": "Lösche die Lösung. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
+    "help.uninstall.intro": "Die Seite liest den Stand jedes Mal neu. Du kannst sie schließen und später weitermachen. Waren E-Mails eingeschaltet, vergehen bis zu gut {hours} Stunden, bis die letzte abgeschlossen ist.",
+    "help.uninstall.download": "Lade zuerst unter „Spalten“ die Einstellungen herunter, falls du sie noch einmal brauchst. Schritt 1 ändert sie, und am Ende sind sie gelöscht.",
     "help.uninstall.found": "Das Control sitzt noch auf Formularen: {count}",
     "help.uninstall.nothing": "Das Control wurde auf keinem Formular gefunden.",
     "help.uninstall.partly": "Durchsucht wurden nur Tabellen, deren Einstellungen hier zu sehen sind. Prüfe die anderen im Formulardesigner.",
+    "uninstall.unread": "Noch nicht gelesen.",
+    "uninstall.unseen": "Nicht prüfbar. Erwähnungen sieht nur, wer alle Zeilen der Tabelle ayonto_text lesen darf, etwa ein Systemadministrator.",
+    "uninstall.notReadable": "Nicht prüfbar. {reason}",
+    "uninstall.locked": "Erst, wenn „{step}“ erledigt ist.",
+    "uninstall.unsure": "Ob „{step}“ erledigt ist, war nicht zu prüfen. Sieh vorher nach.",
+    "uninstall.already": "Hier ist nichts mehr zu tun: {step}",
+    "uninstall.brokenOff": "Abgebrochen. {reason}",
+    "uninstall.stopped": "Angehalten. Du kannst jederzeit weitermachen.",
+    "uninstall.tooMany": "Nach {calls} Aufrufen angehalten, das Plug-in ist noch nicht fertig. Starte noch einmal, es geht dort weiter.",
+    "uninstall.mentions": "Erwähnungen in allen Spalten ausschalten",
+    "uninstall.mentions.open": "Eingeschaltet: {column}",
+    "uninstall.mentions.done": "In keiner Spalte sind Erwähnungen eingeschaltet.",
+    "uninstall.mentions.unknown": "Nicht prüfbar. Du siehst nicht alle Einstellungen.",
+    "uninstall.mentions.title": "Erwähnungen ausschalten?",
+    "uninstall.mentions.note": "Danach lässt sich niemand mehr erwähnen. Die Formatierung und alle anderen Einstellungen bleiben.",
+    "uninstall.mentions.off": "Erwähnungen ausgeschaltet: {column}",
+    "uninstall.mentions.unsuitable": "{column}: Die Spalte ist nicht mehr geeignet. Schalte sie unter „Spalten“ ganz aus.",
+    "uninstall.mentions.finished": "Erwähnungen ausgeschaltet.",
+    "uninstall.mentions.partly": "Nicht in jeder Spalte ausgeschaltet.",
+    "uninstall.deliveries": "Offene Zustellungen abwarten",
+    "uninstall.deliveries.open": "Offene Zustellungen: {count}. Meist dauert das nur einen Moment. Was nach {hours} Stunden noch offen ist, schließt das Aufräumen ab.",
+    "uninstall.deliveries.done": "Keine Zustellung ist mehr offen.",
+    "uninstall.shares": "Vergebene Lesezugriffe zurücknehmen",
+    "uninstall.shares.open": "Von Erwähnungen vergeben: {count}. Ist die Lösung gelöscht, weiß niemand mehr, welche das waren.",
+    "uninstall.shares.done": "Keine Erwähnung hält noch einen Lesezugriff.",
+    "uninstall.shares.title": "Lesezugriffe zurücknehmen?",
+    "uninstall.shares.line": "Zurückgenommen wird jeder Lesezugriff, den eine Erwähnung vergeben hat.",
+    "uninstall.shares.kept": "Hat ihn seitdem jemand von Hand erweitert, bleibt er.",
+    "uninstall.shares.note": "Wer einen Datensatz nur dadurch lesen konnte, sieht ihn danach nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "uninstall.shares.sum": "Zurückgenommen: {revoked}. Behalten, weil jemand sie erweitert hat: {kept}.",
+    "uninstall.shares.finished": "Lesezugriffe zurückgenommen.",
+    "uninstall.shares.stuck": "Das Plug-in meldet weitere Lesezugriffe, nimmt aber keinen mehr zurück. Die Seite hat deshalb aufgehört.",
+    "uninstall.shares.doubt": "Ob der letzte Aufruf noch gewirkt hat, ist nicht bekannt. Dann waren es mehr als hier gezählt.",
+    "uninstall.shares.internal": "Bricht es jedes Mal so ab, verhindert vermutlich ein anderes Plug-in das Zurücknehmen (Nachricht RevokeAccess). Welches, zeigt das Plug-in-Ablaufprotokoll.",
+    "uninstall.mails": "E-Mails abschließen",
+    "uninstall.mails.open": "E-Mails, die auf ihre Bestätigung warten: {count}. Das Aufräumen fragt nach. Es kann mehrere Läufe brauchen, höchstens gut {hours} Stunden lang.",
+    "uninstall.mails.done": "Keine E-Mail wartet mehr auf ihre Bestätigung.",
+    "uninstall.cleanup.title": "Aufräumen anstoßen?",
+    "uninstall.cleanup.line": "Das Plug-in fragt offene Zustellungen und E-Mails noch einmal an und löscht abgelaufene Zeilen der Tabelle ayonto_text.",
+    "uninstall.cleanup.versions": "Es leert auch formatierte Fassungen, die seit mehr als {days} Tagen nicht mehr zu ihrem Text gehören, und alle von Spalten, die nicht mehr geeignet sind.",
+    "uninstall.cleanup.early": "Zustellungen, die noch keine {hours} Stunden offen sind, stößt es nicht an. Danach beginnt {minutes} Minuten lang kein neuer Lauf, auch nicht für die E-Mails.",
+    "uninstall.cleanup.time": "Das kann mehrere Aufrufe brauchen. Dazwischen liegen {seconds} Sekunden.",
+    "uninstall.cleanup.calls": "Das Aufräumen läuft. Aufrufe bisher: {calls}",
+    "uninstall.cleanup.finished": "Der Lauf ist durch. Die Zustellung arbeitet jetzt im Hintergrund weiter. Sieh in ein paar Minuten mit „Neu prüfen“ nach.",
+    "uninstall.cleanup.skipped": "Es begann kein neuer Lauf.",
+    "uninstall.cleanup.elsewhere": "Zur selben Zeit hat jemand anderes aufgeräumt und den Lauf übernommen. Sieh in ein paar Minuten mit „Neu prüfen“ nach.",
+    "uninstall.cleanup.other": "Gerade räumt schon jemand anderes auf. Versuche es in einer Minute noch einmal.",
+    "uninstall.cleanup.next": "Ein neuer Lauf beginnt frühestens {time}.",
+    "uninstall.delivery.off": "Der Schritt delivery ist nicht aktiv. Ohne ihn wird das nie fertig. Schalte ihn wieder ein.",
+    "uninstall.forms": "Control von allen Formularen nehmen",
+    "uninstall.forms.text": "Entferne es im Formulardesigner und veröffentliche die Formulare. Vorher lässt sich die Lösung nicht löschen.",
+    "uninstall.own": "Eigenes auf der Tabelle ayonto_text entfernen",
+    "uninstall.own.text": "Eigene Ansichten, Flows oder Berichte halten die Deinstallation sonst auf.",
+    "uninstall.solution": "Lösung löschen",
+    "uninstall.solution.text": "Erst, wenn alles darüber erledigt ist. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
     "help.codes": "Was die Fehlercodes bedeuten",
 
     "reason.code": "{text} ({code})",
@@ -709,6 +789,14 @@
     "environment.unknown": "Unknown kind of environment",
 
     "button.again": "Try again",
+    "button.cleanUp": "Clean up …",
+    "button.cleanUpNow": "Clean up",
+    "button.mentionsOff": "Switch off …",
+    "button.mentionsOffNow": "Switch off",
+    "button.revoke": "Take back …",
+    "button.revokeNow": "Take back",
+    "button.stop": "Stop",
+    "button.stopping": "Stopping …",
     "button.ask": "Read state",
     "button.cancel": "Cancel",
     "button.checkAgain": "Check again",
@@ -766,6 +854,7 @@
     "busy.publishing": "Changing and publishing the form. This can take a few minutes …",
     "busy.reading": "Reading …",
     "busy.saving": "Saving …",
+    "busy.working": "The plug-in is working …",
 
     "light.unknown": "not checkable",
     "light.warning": "Note",
@@ -1115,14 +1204,66 @@
     "help.stages.4": "Assign the roles. They do not travel with the solution either.",
     "help.stages.why": "The other way round the import fails, because the form names a control that does not exist there yet.",
     "help.uninstall": "Before uninstalling",
-    "help.uninstall.1": "Download the settings if you may need them again.",
-    "help.uninstall.2": "If mentions were switched on, switch them off in every column, wait for deliveries under way and take back the read access they granted. Once the solution is deleted, nobody knows any more which ones these were. Until the last e-mail is settled too, a little over 73 hours can pass. The guide describes how.",
-    "help.uninstall.3": "Take the control off every form and publish them. The solution cannot be deleted before that.",
-    "help.uninstall.4": "Remove your own views, flows or reports on the table ayonto_text.",
-    "help.uninstall.5": "Delete the solution. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
+    "help.uninstall.intro": "The page reads the state anew every time. You can close it and go on later. If e-mails were switched on, a good {hours} hours can pass until the last one is closed.",
+    "help.uninstall.download": "First download the settings under “Columns” if you may need them again. Step 1 changes them, and in the end they are deleted.",
     "help.uninstall.found": "The control is still on forms: {count}",
     "help.uninstall.nothing": "The control was found on no form.",
     "help.uninstall.partly": "Only tables whose settings are visible here were searched. Check the others in the form designer.",
+    "uninstall.unread": "Not read yet.",
+    "uninstall.unseen": "Not checkable. Only somebody who may read every row of the table ayonto_text sees mentions, say a system administrator.",
+    "uninstall.notReadable": "Not checkable. {reason}",
+    "uninstall.locked": "Only once “{step}” is done.",
+    "uninstall.unsure": "Whether “{step}” is done could not be checked. Take a look first.",
+    "uninstall.already": "There is nothing left to do here: {step}",
+    "uninstall.brokenOff": "Broken off. {reason}",
+    "uninstall.stopped": "Stopped. You can go on at any time.",
+    "uninstall.tooMany": "Stopped after {calls} calls, and the plug-in is not finished. Start again, it goes on from there.",
+    "uninstall.mentions": "Switch mentions off in every column",
+    "uninstall.mentions.open": "Switched on: {column}",
+    "uninstall.mentions.done": "Mentions are switched on in no column.",
+    "uninstall.mentions.unknown": "Not checkable. You do not see all settings.",
+    "uninstall.mentions.title": "Switch mentions off?",
+    "uninstall.mentions.note": "Nobody can be mentioned after that. The formatting and all other settings stay.",
+    "uninstall.mentions.off": "Mentions switched off: {column}",
+    "uninstall.mentions.unsuitable": "{column}: The column is no longer suitable. Switch it off altogether under “Columns”.",
+    "uninstall.mentions.finished": "Mentions switched off.",
+    "uninstall.mentions.partly": "Not switched off in every column.",
+    "uninstall.deliveries": "Wait for open deliveries",
+    "uninstall.deliveries.open": "Open deliveries: {count}. This usually takes a moment. The clean-up closes what is still open after {hours} hours.",
+    "uninstall.deliveries.done": "No delivery is open any more.",
+    "uninstall.shares": "Take back the read access that was granted",
+    "uninstall.shares.open": "Granted by mentions: {count}. Once the solution is deleted, nobody knows any more which ones these were.",
+    "uninstall.shares.done": "No mention holds read access any more.",
+    "uninstall.shares.title": "Take back read access?",
+    "uninstall.shares.line": "Every read access that a mention granted is taken back.",
+    "uninstall.shares.kept": "Where somebody has extended it by hand since, it stays.",
+    "uninstall.shares.note": "Whoever could read a record only because of it does not see it any more after that. This cannot be undone.",
+    "uninstall.shares.sum": "Taken back: {revoked}. Kept, because somebody extended them: {kept}.",
+    "uninstall.shares.finished": "Read access taken back.",
+    "uninstall.shares.stuck": "The plug-in reports more read access but takes none back any more. That is why the page has stopped.",
+    "uninstall.shares.doubt": "Whether the last call still worked is not known. If so, there were more than counted here.",
+    "uninstall.shares.internal": "If it breaks off like this every time, another plug-in probably prevents it (message RevokeAccess). The plug-in trace log shows which one.",
+    "uninstall.mails": "Close the e-mails",
+    "uninstall.mails.open": "E-mails waiting for their confirmation: {count}. The clean-up asks for it. It can take several runs, for a good {hours} hours at most.",
+    "uninstall.mails.done": "No e-mail is waiting for its confirmation any more.",
+    "uninstall.cleanup.title": "Start the clean-up?",
+    "uninstall.cleanup.line": "The plug-in asks once more for open deliveries and e-mails and deletes expired rows of the table ayonto_text.",
+    "uninstall.cleanup.versions": "It also empties formatted versions that have not belonged to their text for more than {days} days, and all those of columns that are no longer suitable.",
+    "uninstall.cleanup.early": "It does not ask for deliveries that have been open for less than {hours} hours. After it no new run starts for {minutes} minutes, not for the e-mails either.",
+    "uninstall.cleanup.time": "This can take several calls, with {seconds} seconds in between.",
+    "uninstall.cleanup.calls": "The clean-up is running. Calls so far: {calls}",
+    "uninstall.cleanup.finished": "The run is through. The delivery now goes on in the background. Look again in a few minutes with “Check again”.",
+    "uninstall.cleanup.skipped": "No new run has started.",
+    "uninstall.cleanup.elsewhere": "Somebody else was cleaning up at the same time and took over the run. Look again in a few minutes with “Check again”.",
+    "uninstall.cleanup.other": "Somebody else is cleaning up right now. Try again in a minute.",
+    "uninstall.cleanup.next": "A new run starts {time} at the earliest.",
+    "uninstall.delivery.off": "The step delivery is not active. Without it this never finishes. Switch it on again.",
+    "uninstall.forms": "Take the control off every form",
+    "uninstall.forms.text": "Remove it in the form designer and publish the forms. The solution cannot be deleted before that.",
+    "uninstall.own": "Remove your own things on the table ayonto_text",
+    "uninstall.own.text": "Your own views, flows or reports hold up the uninstallation otherwise.",
+    "uninstall.solution": "Delete the solution",
+    "uninstall.solution.text": "Only once everything above is done. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
     "help.codes": "What the error codes mean",
 
     "reason.code": "{text} ({code})",
@@ -1313,7 +1454,7 @@
   /** What the plug-in accepts and the person may still not want, or nothing. @param {string} path @param {unknown} value @returns {Message | null} */
   function doubtOf(path, value) {
     if (path === APP) {
-      return value === "" || GUID.test(String(value)) ? null : { key: "warning.app" };
+      return value === "" || GUID.test(String(value).toLowerCase()) ? null : { key: "warning.app" };
     }
     const unknown = Object.hasOwn(CONTRACT.defaultTexts.de, path) ? unknownPlaceholders(String(value)) : [];
     return unknown.length > 0 ? { key: "warning.placeholder", values: { names: unknown.join(", ") } } : null;
@@ -1727,20 +1868,24 @@
   /** The row that is there right now. @type {string | null} */
   let openRequest = null;
 
+  /** @typedef {keyof typeof CONTRACT.requestKinds} RequestKind */
+
   /**
-   * @param {"settings.read" | "settings.save"} kind
-   * @param {Record<string, unknown>} inputs
+   * @param {RequestKind} kind
+   * @param {Record<string, unknown>} [inputs]
    * @returns {Promise<any>} the result of the plug-in
    */
-  function request(kind, inputs) {
+  function request(kind, inputs = {}) {
     const run = lastRequest.then(() => sendRequest(kind, inputs));
     lastRequest = run.catch(() => undefined);
     return run;
   }
 
-  /** @param {"settings.read" | "settings.save"} kind @param {Record<string, unknown>} inputs */
+  /** @param {RequestKind} kind @param {Record<string, unknown>} inputs */
   async function sendRequest(kind, inputs) {
     const id = crypto.randomUUID();
+    const once = CONTRACT.neverRetried.includes(kind);
+    const seconds = Object.hasOwn(MOST_CALLS, kind) ? WORK_TIMEOUT_SECONDS : CONTRACT.callTimeoutSeconds;
     const row = {
       ayonto_textid: id,
       ayonto_key: `r|${id}`,
@@ -1752,7 +1897,7 @@
     };
     openRequest = id;
     try {
-      return resultOf((await createRequest(id, row)) ?? (await readRequest(id)));
+      return resultOf((await createRequest(id, row, once, seconds)) ?? (await readRequest(id)));
     } catch (error) {
       if (error instanceof CallError && (error.code === "KEY_INDEX_INACTIVE" || error.code === "NO_ANSWER_OF_PLUGIN")) {
         state.stopped = error.code === "KEY_INDEX_INACTIVE" ? "lock.key" : "lock.plugin";
@@ -1770,13 +1915,15 @@
    * fails, for whatever reason, it may have met the row of the first one, so it is looked for again.
    * @param {string} id
    * @param {Record<string, unknown>} row
+   * @param {boolean} once whether the first try is the only one
+   * @param {number} seconds how long the answer may take
    * @returns {Promise<any | null>} the row, if it was read on the way
    */
-  async function createRequest(id, row) {
+  async function createRequest(id, row, once, seconds) {
     let doubt = false;
-    for (let last = false; ; last = true) {
+    for (let last = once; ; last = true) {
       try {
-        await call("POST", CONTRACT.entitySet, { body: row });
+        await call("POST", CONTRACT.entitySet, { body: row, seconds });
         return null;
       } catch (error) {
         if (!(error instanceof CallError) || (!last && !error.open && error.code !== "INTERNAL" && error.code !== "CONCURRENT_UPDATE")) {
@@ -1865,7 +2012,7 @@
    * @property {Record<string, unknown> | null} settings complete, templates included; null for whoever may not see them
    */
 
-  /** @param {string} table @param {string} field @returns {Promise<ColumnState & {admin: boolean}>} */
+  /** @param {string} table @param {string} field @returns {Promise<ColumnState & {admin: boolean, cleanup: any}>} */
   async function readSettings(table, field) {
     const result = await request("settings.read", { ayonto_recordtable: table, ayonto_sourcefield: field });
     const { version, enabled, admin, templates, cleanup } = result;
@@ -1879,7 +2026,7 @@
     state.columns.set(keyOf(table, field), column);
     settleChange(column);
     noteCleanup(column, result.cleanup, result.admin);
-    return { ...column, admin: result.admin };
+    return { ...column, admin: result.admin, cleanup };
   }
 
   /**
@@ -1961,7 +2108,7 @@
 
   /** @typedef {keyof typeof GERMAN} TextKey */
   /** A sentence that is put together when it is shown, so that it follows the language. */
-  /** @typedef {{key: TextKey, values?: Record<string, string | number | Message | Date>}} Message */
+  /** A date is said as „vor 9 Tagen“, `{at}` as the time of the clock. @typedef {{key: TextKey, values?: Record<string, string | number | Message | Date | {at: Date}>}} Message */
   /** @typedef {"yes" | "no" | "unknown"} Right */
   /** @typedef {"loading" | "good" | "warning" | "bad" | "neutral" | "unknown"} Light */
   /** @typedef {{light: Light, text: Message | Message[], todo?: Message | Message[], link?: Area}} Check */
@@ -1983,6 +2130,22 @@
   /** @typedef {{table: string, field: string, values: Map<string, unknown>, seen: ColumnState | null}} Change */
   /** What a save does to one column. @typedef {{table: string, before: Record<string, unknown>, after: Record<string, unknown>, isNew: boolean}} Effect */
 
+  /** How many there are, or why that is not known. @typedef {{count: number, problem: Message | null}} Count */
+  /**
+   * What stands in the way of uninstalling. Always read from the environment and never remembered.
+   * @typedef {object} Stand
+   * @property {ColumnState[]} mentioning the columns mentions are switched on in
+   * @property {boolean} complete whether these are all of them
+   * @property {Count} deliveries
+   * @property {Count} shares
+   * @property {Count} mails
+   * @property {boolean | null} delivers whether the step runs that delivers; null: not known
+   * @property {Date | null} nextRun when a new clean-up can begin; null: at once, or not known
+   * @property {boolean} due whether the next call works at once, unless somebody else is at it
+   */
+  /** @typedef {"mentions" | "deliveries" | "shares" | "mails"} StepName */
+  /** @typedef {{name: StepName, light: Light, texts: Message[]}} Step */
+  /** Something the plug-in does in several calls. `wake` ends the wait between two of them. @typedef {{name: StepName, stopped: boolean, wake: () => void, said: Message | null}} Run */
   /** @template T @typedef {{status: "idle" | "loading" | "ready", value: T | null, problem: Message | null, running: Promise<void>}} Loaded */
 
   /** @template T @returns {Loaded<T>} */
@@ -2016,6 +2179,8 @@
 
     /** Whether `columns` holds every column that has settings here. */
     columnsComplete: false,
+    /** The id of SYSTEM, which owns every row of the plug-in, or null while it is not known. @type {string | null} */
+    system: null,
     /** Why the list could not be read, where that has another reason than a right that is missing. @type {Message | null} */
     columnsProblem: null,
     /** Whether the list was asked for, whatever came of it. */
@@ -2061,8 +2226,12 @@
     accessSearch: "",
     accessFilter: /** @type {"withRole" | "teams"} */ ("withRole"),
 
-    /** @type {Loaded<{forms: {name: string, table: string}[], everywhere: boolean}>} */
-    uninstall: nothing(),
+    /** The forms the control sits on. @type {Loaded<{forms: {name: string, table: string}[], everywhere: boolean}>} */
+    carriers: nothing(),
+    /** What is left to do before the solution is uninstalled, or null while nobody has asked. @type {Stand | null} */
+    stand: null,
+    /** What the plug-in is working through right now. @type {Run | null} */
+    run: null,
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -2377,6 +2546,7 @@
         list("organizations", { $select: "systemuserid" }),
       ]);
       const system = organizations[0]?.systemuserid;
+      state.system = typeof system === "string" ? system : null;
       // Anybody with the user role can plant a row that calls itself settings. The plug-in ignores it
       // because SYSTEM neither owns nor created it, and so does the page.
       const own = rows.filter((row) => system && row._ownerid_value === system && row._createdby_value === system);
@@ -3583,7 +3753,7 @@
   /** The forms the control has to be taken from before the solution can be deleted. */
   function findFormsWithControl() {
     return fill(
-      state.uninstall,
+      state.carriers,
       async () => {
         /** @param {any[]} rows */
         const named = (rows) => rows.map((row) => ({ name: String(row.name ?? ""), table: String(row.objecttypecode ?? "") }));
@@ -3592,12 +3762,308 @@
         } catch {
           // Not every environment searches in the XML of a form. Then the tables are asked that have settings.
           const tables = [...new Set([...state.columns.values()].map(({ table }) => table))];
-          const slots = await forEach(tables, (table) => loadForms(table));
+          const slots = await forEach(tables, (table) => loadForms(table, true));
           return { forms: slots.flatMap(({ value }, index) => (value ?? []).map(({ name }) => ({ name, table: tables[index] }))), everywhere: false };
         }
       },
       true,
     );
+  }
+
+  /** How many mentions match. They belong to SYSTEM, so none at all is an answer only for somebody who would see them. @param {string[]} columns @param {number} status @returns {Promise<Count>} */
+  async function countMentions(columns, status) {
+    // The plug-in works on the rows of SYSTEM only. A planted one would stay open for good.
+    const genuine = state.system ? ` and _ownerid_value eq ${state.system} and _createdby_value eq ${state.system}` : "";
+    const filter = `ayonto_kind eq ${CONTRACT.rowKinds.mention}${genuine} and (${columns.map((column) => `${column} eq ${status}`).join(" or ")})`;
+    try {
+      // The number is of all of them, and one row is enough to get it.
+      const answer = await call("GET", query(CONTRACT.entitySet, { $select: "ayonto_textid", $filter: filter, $count: "true" }), { headers: { Prefer: "odata.maxpagesize=1" } });
+      const count = answer?.["@odata.count"];
+      if (!Number.isInteger(count) || count < 0) {
+        throw new CallError("");
+      }
+      return { count, problem: count === 0 && state.rights.list !== "yes" ? { key: "uninstall.unseen" } : null };
+    } catch (error) {
+      return { count: 0, problem: { key: "uninstall.notReadable", values: { reason: reasonOf(error) } } };
+    }
+  }
+
+  /** Whether the step runs that delivers mentions and confirms e-mails. @returns {Promise<boolean | null>} */
+  async function isDelivering() {
+    try {
+      const steps = await list("sdkmessageprocessingsteps", { $select: "statecode", $filter: `name eq ${quoted(STEP_PREFIX + DELIVERY_STEP)}` });
+      return steps.length === 0 ? null : steps.some(({ statecode }) => statecode === 0);
+    } catch {
+      return null;
+    }
+  }
+
+  /** What the environment says right now. Whatever cannot be read says so for itself. @returns {Promise<Stand>} */
+  async function readStand() {
+    const { columns, pending, sending, granted } = CONTRACT.mentionStatus;
+    const [delivers] = await Promise.all([isDelivering(), loadColumns()]);
+    // In this order. A delivery that finishes in between turns into a share or an e-mail, and counted the
+    // other way round it would be missing in both.
+    const deliveries = await countMentions(columns, pending);
+    const [shares, mails] = await Promise.all([countMentions(["ayonto_sharestatus"], granted), countMentions(["ayonto_emailstatus"], sending)]);
+    const known = [...state.columns.values()];
+    let [nextRun, isDue] = [/** @type {Date | null} */ (null), false];
+    if (known.length > 0 && [deliveries, mails].some(({ count, problem }) => count > 0 || problem) && !state.stopped) {
+      try {
+        const { due, lastRunOn } = (await readSettings(known[0].table, known[0].field)).cleanup;
+        const last = typeof lastRunOn === "string" ? Date.parse(lastRunOn) : NaN;
+        const next = new Date(last + CONTRACT.cleanupIntervalMinutes * 60000);
+        // The plug-in names a run as due that is open or a day old. Then the next call works at once.
+        nextRun = due === false && next.getTime() > Date.now() ? next : null;
+        isDue = due === true;
+      } catch {
+        // Then the page does not name a time, and the plug-in says by itself whether a run begins.
+      }
+    }
+    return { mentioning: known.filter(({ settings }) => settings && mentions(settings)), complete: state.columnsComplete, deliveries, shares, mails, delivers, nextRun, due: isDue };
+  }
+
+  /** The four steps the page can do something about, each with how far it is. @param {Stand} stand @returns {Step[]} */
+  function stepsOf({ mentioning, complete, deliveries, shares, mails, delivers, nextRun }) {
+    /** @param {StepName} name @param {Count} found @param {Message[]} [more] @returns {Step} */
+    const counted = (name, { count, problem }, more = []) => ({
+      name,
+      light: problem ? "unknown" : count > 0 ? "warning" : "good",
+      texts: problem
+        ? [problem]
+        : count > 0
+          ? [{ key: /** @type {TextKey} */ (`uninstall.${name}.open`), values: { count: count < COUNT_LIMIT ? count : `${COUNT_LIMIT}+`, hours: name === "mails" ? longestHours() : CONTRACT.pendingDeliveryHours } }, ...more]
+          : [{ key: /** @type {TextKey} */ (`uninstall.${name}.done`) }],
+    });
+    /** @type {Message[]} */
+    const cleaning = [...(delivers === false ? [/** @type {Message} */ ({ key: "uninstall.delivery.off" })] : []), ...(nextRun ? [/** @type {Message} */ ({ key: "uninstall.cleanup.next", values: { time: { at: nextRun } } })] : [])];
+    return [
+      mentioning.length > 0
+        ? { name: "mentions", light: "warning", texts: mentioning.map(({ table, field }) => ({ key: "uninstall.mentions.open", values: { column: nameOf(table, field) } })) }
+        : { name: "mentions", light: complete ? "good" : "unknown", texts: [{ key: complete ? "uninstall.mentions.done" : "uninstall.mentions.unknown" }] },
+      counted("deliveries", deliveries, cleaning),
+      counted("shares", shares),
+      counted("mails", mails, cleaning),
+    ];
+  }
+
+  /** How long the last e-mail can take: the next clean-up after the time an e-mail has. */
+  function longestHours() {
+    return CONTRACT.emailConfirmationHours + CONTRACT.cleanupIntervalMinutes / 60;
+  }
+
+  /** @param {StepName} name @returns {Message} */
+  function titleOf(name) {
+    return { key: /** @type {const} */ (`uninstall.${name}`) };
+  }
+
+  /** Why a step cannot begin: it is done, or one before it is open for certain. @param {Step[]} steps @param {StepName} name @returns {Message | null} */
+  function obstacleTo(steps, name) {
+    const index = steps.findIndex((step) => step.name === name);
+    const open = steps.slice(0, index).find(({ light }) => light === "warning");
+    return open ? { key: "uninstall.locked", values: { step: titleOf(open.name) } } : steps[index].light === "good" ? { key: "uninstall.already", values: { step: titleOf(name) } } : null;
+  }
+
+  /** The steps before this one nobody could check. They lock nothing, but they are named. @param {Step[]} steps @param {StepName} name @returns {Message[]} */
+  function doubtsBefore(steps, name) {
+    return steps
+      .slice(0, steps.findIndex((step) => step.name === name))
+      .filter(({ light }) => light === "unknown")
+      .map((step) => ({ key: "uninstall.unsure", values: { step: titleOf(step.name) } }));
+  }
+
+  function loadStand() {
+    return busyWith("help", { key: "busy.reading" }, async () => {
+      // The list of forms belongs to the state, too, once somebody has asked for it.
+      const [stand] = await Promise.all([readStand(), state.carriers.value && findFormsWithControl()]);
+      state.stand = stand;
+    });
+  }
+
+  /** What each step asks before it begins, and what it does then. */
+  const STEPS = {
+    mentions: {
+      /** @param {Stand} stand */
+      question: ({ mentioning }) => ({
+        title: /** @type {Message} */ ({ key: "uninstall.mentions.title" }),
+        lines: mentioning.map(({ table, field }) => ({ text: { key: /** @type {const} */ ("columns.save.change"), values: { column: nameOf(table, field) } }, lines: [lineOf({ path: "mentions.enabled", before: true, after: false })] })),
+        notes: [/** @type {Message} */ ({ key: "uninstall.mentions.note" })],
+        confirm: /** @type {Message} */ ({ key: "button.mentionsOffNow" }),
+      }),
+      work: switchMentionsOff,
+    },
+    deliveries: { question: () => askToCleanUp({ key: "uninstall.cleanup.early", values: { hours: CONTRACT.pendingDeliveryHours, minutes: CONTRACT.cleanupIntervalMinutes } }), work: cleanUp },
+    shares: {
+      question: () => ({
+        title: /** @type {Message} */ ({ key: "uninstall.shares.title" }),
+        lines: [/** @type {Message} */ ({ key: "uninstall.shares.line" }), /** @type {Message} */ ({ key: "uninstall.shares.kept" })],
+        notes: [/** @type {Message} */ ({ key: "uninstall.shares.note" })],
+        confirm: /** @type {Message} */ ({ key: "button.revokeNow" }),
+      }),
+      work: revokeShares,
+    },
+    mails: { question: () => askToCleanUp(), work: cleanUp },
+  };
+
+  /** @param {...Message} notes */
+  function askToCleanUp(...notes) {
+    return {
+      title: /** @type {Message} */ ({ key: "uninstall.cleanup.title" }),
+      lines: [/** @type {Message} */ ({ key: "uninstall.cleanup.line" }), /** @type {Message} */ ({ key: "uninstall.cleanup.versions", values: { days: CONTRACT.staleVersionDays } }), /** @type {Message} */ ({ key: "uninstall.cleanup.time", values: { seconds: CONTRACT.cleanupCallGapSeconds } })],
+      notes,
+      confirm: /** @type {Message} */ ({ key: "button.cleanUpNow" }),
+    };
+  }
+
+  /**
+   * Reads the state once more, asks, works, and reads what has become of it. The state on the page may
+   * be hours old, and a step that was done then may be open again.
+   * @param {StepName} name
+   */
+  async function doStep(name) {
+    const stand = await busyWith("help", { key: "busy.reading" }, async () => {
+      const found = await readStand();
+      state.stand = found;
+      const obstacle = obstacleTo(stepsOf(found), name);
+      if (obstacle || (name === "mentions" && found.mentioning.length === 0)) {
+        tell("help", { kind: "info", text: obstacle ?? { key: "uninstall.mentions.unknown" } });
+        return null;
+      }
+      return found;
+    });
+    if (!stand) {
+      return;
+    }
+    const { question, work } = STEPS[name];
+    const { notes, ...rest } = question(stand);
+    if (!(await ask({ ...rest, notes: [...notes, ...doubtsBefore(stepsOf(stand), name)] }))) {
+      return;
+    }
+    /** @type {Run} */
+    const run = { name, stopped: false, wake: () => undefined, said: null };
+    await busyWith("help", { key: "busy.working" }, async () => {
+      state.run = run;
+      draw();
+      /** @type {{broken?: boolean, lines: Message[]}} */
+      let end;
+      try {
+        end = { lines: await work(run, stand) };
+      } catch (error) {
+        end = { broken: true, lines: [{ key: "uninstall.brokenOff", values: { reason: reasonOf(error) } }, ...(run.said ? [run.said] : [])] };
+        if (name === "shares" && error instanceof CallError) {
+          end.lines.push(...(error.doubt ? [/** @type {Message} */ ({ key: "uninstall.shares.doubt" })] : []), ...(error.code === "INTERNAL" ? [/** @type {Message} */ ({ key: "uninstall.shares.internal" })] : []));
+        }
+      }
+      state.run = null;
+      state.stand = await readStand();
+      const left = /** @type {Step} */ (stepsOf(state.stand).find((step) => step.name === name));
+      const [text, ...lines] = end.lines;
+      if (text.key === "uninstall.cleanup.skipped" && state.stand.due) {
+        // A run could go on, so what stopped this call is another one a moment ago.
+        lines.push({ key: "uninstall.cleanup.other" });
+      }
+      tell("help", { kind: end.broken ? "bad" : left.light === "good" ? "good" : left.light === "unknown" ? "info" : "warning", text, lines: [...lines, ...(left.light === "good" ? [] : left.texts)] });
+    });
+    await recheck();
+  }
+
+  /** Lets the call that is under way finish, and begins no other. */
+  function stopRun() {
+    if (state.run) {
+      state.run.stopped = true;
+      state.run.wake();
+      draw();
+    }
+  }
+
+  /** Says how far it is. @param {Run} run @param {Message} said */
+  function progress(run, said) {
+    run.said = said;
+    announce(said, true);
+    draw();
+  }
+
+  /** Waits between two calls, or until somebody stops. @param {Run} run @param {number} seconds @returns {Promise<void>} */
+  function pause(run, seconds) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, seconds * 1000);
+      run.wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  /** One column after the other, each as if somebody had changed this one setting. @param {Run} run @param {Stand} stand @returns {Promise<Message[]>} */
+  async function switchMentionsOff(run, { mentioning }) {
+    const reports = [];
+    for (const column of mentioning) {
+      const name = nameOf(column.table, column.field);
+      if (run.stopped || state.stopped) {
+        reports.push(notTried(name));
+        continue;
+      }
+      try {
+        reports.push(reportOf(name, "uninstall.mentions.off", await saveSettings(column.table, column.field, column, (now) => withValues(now, new Map([["mentions.enabled", false]])))));
+      } catch (error) {
+        const unsuitable = error instanceof CallError && error.code === "COLUMN_NOT_SUPPORTED";
+        reports.push({ good: false, lines: [/** @type {Message} */ (unsuitable ? { key: "uninstall.mentions.unsuitable", values: { column: name } } : { key: "saved.failed", values: { column: name, reason: reasonOf(error) } })] });
+      }
+    }
+    const done = reports.every(({ good }) => good);
+    return [{ key: done ? "uninstall.mentions.finished" : run.stopped ? "uninstall.stopped" : "uninstall.mentions.partly" }, ...reports.flatMap(({ lines }) => lines)];
+  }
+
+  /** @param {Run} run @returns {Promise<Message[]>} */
+  async function revokeShares(run) {
+    const sum = { revoked: 0, kept: 0 };
+    for (let calls = 1; ; calls += 1) {
+      const { state: reached, revoked, kept } = await request("shares.revoke");
+      if (!["running", "done"].includes(reached) || ![revoked, kept].every((number) => Number.isInteger(number) && number >= 0)) {
+        throw incomplete();
+      }
+      sum.revoked += revoked;
+      sum.kept += kept;
+      /** @type {Message} */
+      const said = { key: "uninstall.shares.sum", values: { ...sum } };
+      progress(run, said);
+      if (reached === "done") {
+        return [{ key: "uninstall.shares.finished" }, said];
+      }
+      if (revoked + kept === 0) {
+        return [{ key: "uninstall.shares.stuck" }, said];
+      }
+      if (run.stopped || calls === MOST_CALLS["shares.revoke"]) {
+        return [run.stopped ? { key: "uninstall.stopped" } : { key: "uninstall.tooMany", values: { calls } }, said];
+      }
+    }
+  }
+
+  /** @param {Run} run @returns {Promise<Message[]>} */
+  async function cleanUp(run) {
+    let skipped = false;
+    for (let calls = 1; ; calls += 1) {
+      const { state: reached } = await request("cleanup.run");
+      if (!["running", "finished", "skipped"].includes(reached)) {
+        throw incomplete();
+      }
+      /** @type {Message} */
+      const said = { key: "uninstall.cleanup.calls", values: { calls } };
+      progress(run, said);
+      // Somebody else called within the last seconds. The run this page began may still be open, so it
+      // asks once more. A second refusal in a row means that the run is through.
+      const isOver = reached === "finished" || (reached === "skipped" && (calls === 1 || skipped));
+      skipped = reached === "skipped";
+      if (isOver) {
+        return [{ key: reached === "finished" ? "uninstall.cleanup.finished" : calls === 1 ? "uninstall.cleanup.skipped" : "uninstall.cleanup.elsewhere" }];
+      }
+      if (!run.stopped && calls < MOST_CALLS["cleanup.run"]) {
+        await pause(run, CONTRACT.cleanupCallGapSeconds);
+      }
+      if (run.stopped || calls === MOST_CALLS["cleanup.run"]) {
+        return [run.stopped ? { key: "uninstall.stopped" } : { key: "uninstall.tooMany", values: { calls } }, said];
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -3613,8 +4079,18 @@
   function say({ key, values = {} }) {
     return textOf(key).replace(/\{(\w+)\}/g, (_all, name) => {
       const value = values[name];
-      return value instanceof Date ? agoOf(value) : isObject(value) ? say(/** @type {Message} */ (value)) : String(value);
+      if (value instanceof Date) {
+        return agoOf(value);
+      }
+      return typeof value !== "object" ? String(value) : "at" in value ? timeOf(value.at) : say(value);
     });
+  }
+
+  /** „am 25. Dez., 00:10“ @param {Date} date */
+  function timeOf(date) {
+    const day = date.toDateString() === new Date().toDateString() ? {} : /** @type {const} */ ({ day: "numeric", month: "short" });
+    const words = new Intl.DateTimeFormat(state.language, { ...day, hour: "2-digit", minute: "2-digit" }).format(date);
+    return state.language === "de" ? `${"day" in day ? "am" : "um"} ${words}` : `${"day" in day ? "on" : "at"} ${words}`;
   }
 
   /** „vor 9 Tagen“ @param {Date} date */
@@ -4197,7 +4673,8 @@
     const { table, field } = state.open ?? {};
     state.open = null;
     draw();
-    document.getElementById(`column-${table}-${field}-open`)?.focus();
+    // The search can have hidden the row that opened them.
+    (document.getElementById(`column-${table}-${field}-open`) ?? byId("columns-search")).focus();
   }
 
   /** Leads to one setting, wherever it is. @param {string} path */
@@ -4407,12 +4884,13 @@
       if (valueIn(input) !== value) {
         input.value = String(value);
       }
+      const problem = problemOf(path, value, after);
       if (input instanceof HTMLSelectElement) {
         input.disabled = locked || state.senders.value === null;
       } else {
-        input.readOnly = locked;
+        // A wrong value stays open: nothing of the column can be saved before it is put right.
+        input.readOnly = locked && problem === null;
       }
-      const problem = problemOf(path, value, after);
       const doubt = problem ?? doubtOf(path, value);
       input.setAttribute("aria-invalid", String(problem !== null));
       const shown = inside(`${input.id}-note`);
@@ -4519,8 +4997,8 @@
   /** @param {ImportRow} row @param {string} id */
   function drawImportSender(row, id) {
     const { table, field, picked } = row;
-    const current = picked ?? NOT_CHOSEN;
     const byHand = !canChooseSender();
+    const current = picked ?? (byHand ? "" : NOT_CHOSEN);
     const options = byHand
       ? null
       : [
@@ -4779,25 +5257,13 @@
   function drawHelp() {
     /** @param {TextKey[]} keys */
     const steps = (keys) => el("ol", {}, ...keys.map((key) => el("li", {}, { key })));
-    const { value, status, problem } = state.uninstall;
     return [
       el("h2", {}, { key: "help.flow" }),
       steps(["help.flow.1", "help.flow.2", "help.flow.3", "help.flow.4", "help.flow.5"]),
       el("h2", {}, { key: "help.stages" }),
       steps(["help.stages.1", "help.stages.2", "help.stages.3", "help.stages.4"]),
       el("p", {}, { key: "help.stages.why" }),
-      el("h2", {}, { key: "help.uninstall" }),
-      steps(["help.uninstall.1", "help.uninstall.2", "help.uninstall.3", "help.uninstall.4", "help.uninstall.5"]),
-      el("div", { class: "bar" }, button("uninstall-find", { key: "button.findForms" }, findFormsWithControl, { disabled: status === "loading" })),
-      problem ? note("bad", el("p", {}, { key: "load.failed", values: { reason: problem } })) : null,
-      value
-        ? note(
-            value.forms.length > 0 ? "warning" : "info",
-            el("p", {}, { key: value.forms.length > 0 ? "help.uninstall.found" : "help.uninstall.nothing", values: { count: value.forms.length } }),
-            value.forms.length > 0 && el("ul", { id: "uninstall-forms" }, ...value.forms.map(({ name, table }) => el("li", {}, name, " ", el("code", {}, table)))),
-            !value.everywhere && el("p", {}, { key: "help.uninstall.partly" }),
-          )
-        : null,
+      ...drawUninstall(),
       el("h2", {}, { key: "help.codes" }),
       table(
         ["head.code", "head.meaning"],
@@ -4807,6 +5273,75 @@
         "list.empty",
       ),
     ];
+  }
+
+  /** What to do before the solution is uninstalled: four steps with a button, and three by hand. */
+  function drawUninstall() {
+    const steps = state.stand ? stepsOf(state.stand) : null;
+    const busy = state.busy !== null || state.checking;
+    /** @type {[StepName, TextKey][]} */
+    const actions = [
+      ["mentions", "button.mentionsOff"],
+      ["deliveries", "button.cleanUp"],
+      ["shares", "button.revoke"],
+      ["mails", "button.cleanUp"],
+    ];
+    /** @param {string} name @param {Message} title @param {Light} light @param {...(Node | null)} parts */
+    const item = (name, title, light, ...parts) => el("li", { id: `uninstall-${name}-step` }, lightOf(light, el("strong", {}, title)), ...parts);
+    /** @param {Message} text */
+    const line = (text) => el("p", {}, text);
+    return [
+      el("h2", {}, { key: "help.uninstall" }),
+      el("p", {}, { key: "help.uninstall.intro", values: { hours: longestHours() } }),
+      el("p", {}, { key: "help.uninstall.download" }),
+      ...notesOf("help"),
+      el("div", { class: "bar" }, button("uninstall-check", { key: steps ? "button.checkAgain" : "button.ask" }, loadStand, { disabled: busy })),
+      el(
+        "ol",
+        { class: "steps" },
+        ...actions.map(([name, label]) => {
+          const step = steps?.find((candidate) => candidate.name === name);
+          if (!steps || !step) {
+            return item(name, titleOf(name), "neutral", line({ key: "uninstall.unread" }));
+          }
+          const obstacle = step.light === "good" ? null : obstacleTo(steps, name);
+          const runs = state.run?.name === name ? state.run : null;
+          return item(
+            name,
+            titleOf(name),
+            step.light,
+            ...step.texts.map(line),
+            ...(obstacle ? [obstacle] : step.light === "good" ? [] : doubtsBefore(steps, name)).map(line),
+            runs?.said ? line(runs.said) : null,
+            // One button for both: whoever starts it with the keyboard has the way to stop it in hand.
+            runs
+              ? el("div", { class: "bar" }, button(`uninstall-${name}`, { key: runs.stopped ? "button.stopping" : "button.stop" }, stopRun, { disabled: runs.stopped }))
+              : step.light === "good"
+                ? null
+                : el("div", { class: "bar" }, button(`uninstall-${name}`, { key: label }, () => doStep(name), { disabled: busy || obstacle !== null || !mayWrite(state.rights.settings) || (name === "mentions" && step.light !== "warning") })),
+          );
+        }),
+        drawCarriers(item),
+        item("own", { key: "uninstall.own" }, "neutral", line({ key: "uninstall.own.text" })),
+        item("solution", { key: "uninstall.solution" }, "neutral", line({ key: "uninstall.solution.text" })),
+      ),
+    ];
+  }
+
+  /** The forms the control is still on. @param {(name: string, title: Message, light: Light, ...parts: (Node | null)[]) => HTMLElement} item */
+  function drawCarriers(item) {
+    const { value, status, problem } = state.carriers;
+    return item(
+      "forms",
+      { key: "uninstall.forms" },
+      !value ? "neutral" : value.forms.length > 0 ? "warning" : value.everywhere ? "good" : "unknown",
+      el("p", {}, { key: "uninstall.forms.text" }),
+      problem ? note("bad", el("p", {}, { key: "load.failed", values: { reason: problem } })) : null,
+      value ? el("p", {}, { key: value.forms.length > 0 ? "help.uninstall.found" : "help.uninstall.nothing", values: { count: value.forms.length } }) : null,
+      value && value.forms.length > 0 ? el("ul", { id: "uninstall-forms" }, ...value.forms.map(({ name, table }) => el("li", {}, name, " ", el("code", {}, table)))) : null,
+      value && !value.everywhere ? el("p", {}, { key: "help.uninstall.partly" }) : null,
+      el("div", { class: "bar" }, button("uninstall-find", { key: "button.findForms" }, findFormsWithControl, { disabled: status === "loading" })),
+    );
   }
 
   // -- The question before something is changed ----------------------------------------------------
@@ -4874,6 +5409,16 @@
       }
     } else if (state.area === "access") {
       loadAccess();
+    } else if (state.area === "help" && state.stand && !state.busy) {
+      // Read once, and perhaps changed in another area since. What the last run came to stays readable:
+      // somebody who went elsewhere while it worked has not seen it yet.
+      const said = state.notices.help;
+      loadStand().then(() => {
+        if (state.notices.help.length === 0) {
+          state.notices.help = said;
+          draw();
+        }
+      });
     }
   }
 
@@ -4964,7 +5509,7 @@
   if (typeof document === "undefined") {
     // Read by the tests, which hold the statements above against the contract and try the functions
     // that need no page.
-    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, verdictOn, MAILBOX, SENDER_LIGHTS, passesOn, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
+    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, verdictOn, MAILBOX, SENDER_LIGHTS, passesOn, MOST_CALLS, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
   } else {
     start();
   }

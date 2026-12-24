@@ -293,6 +293,30 @@ test.describe("what a field takes", () => {
     expect(saves(dataverse)).toEqual([]);
   });
 
+  test("a wrong value and then the column switched off: the value can still be put right", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", OWN);
+    const page = await openSettings(open);
+    await unfold(page);
+    await field(page, "mentions.cooldownMinutes").fill("abc");
+    await part(page, "switch").click();
+    await expect(field(page, "mentions.graceSeconds"), "what is right is locked").not.toBeEditable();
+    await page.locator("#columns-save").click();
+    await expect(notice(page)).toContainText("Sperrfrist (Minuten)");
+    await expect(field(page, "mentions.cooldownMinutes")).toBeFocused();
+    await expect(field(page, "mentions.cooldownMinutes")).toBeEditable();
+    await field(page, "mentions.cooldownMinutes").fill("90");
+    await save(page);
+    expect(dataverse.stored("account", "description").settings).toMatchObject({ enabled: false, mentions: { cooldownMinutes: 90 } });
+  });
+
+  test("the row is hidden by the search: closing its settings leads to the search", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", OWN);
+    const page = await openSettings(open);
+    await page.locator("#columns-search").fill("gibt es nicht");
+    await page.locator("#settings-close").click();
+    await expect(page.locator("#columns-search")).toBeFocused();
+  });
+
   test("an empty text means the default text: it stands there in grey, and that is what is saved", async ({ open, dataverse }) => {
     dataverse.store("account", "description", OWN);
     const page = await openSettings(open);
@@ -566,6 +590,14 @@ test.describe("using it", () => {
     await expect(app).toHaveValue(`AB${id(11, 1).slice(2)}`);
     await save(page);
     expect(dataverse.stored("account", "description").settings.mentions.appId).toBe(`ab${id(11, 1).slice(2)}`);
+  });
+
+  test("an id that was stored in capitals is one, too", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", { enabled: true, mentions: { appId: `AB${id(11, 1).slice(2)}` } });
+    const page = await openSettings(open);
+    await unfold(page);
+    await expect(field(page, "mentions.appId")).toHaveValue(`AB${id(11, 1).slice(2)}`);
+    await expect(noteOf(page, "mentions.appId")).toHaveText("");
   });
 
   test("discarding gives the stored values back, and another table closes the settings", async ({ open, dataverse }) => {

@@ -45,6 +45,14 @@ test("the row kinds, request kinds and states the page uses have the values of t
   expect(values(contract.choices.ayonto_requeststatus)).toEqual(page.CONTRACT.requestStatus);
 });
 
+test("what a mention is waiting for has the columns and values of the contract", () => {
+  const { columns, pending, sending, granted } = page.CONTRACT.mentionStatus;
+  const [channel, share] = [values(contract.choices.ayonto_channelstatus), values(contract.choices.ayonto_sharestatus)];
+  expect([pending, sending, granted]).toEqual([channel.pending, channel.sending, share.granted]);
+  expect(share.pending, "one filter asks for both").toBe(channel.pending);
+  expect([...columns].sort()).toEqual(contract.columns.filter(({ choice }) => ["ayonto_channelstatus", "ayonto_sharestatus"].includes(choice)).map(({ logicalName }) => logicalName).sort());
+});
+
 test("nothing was added to the contract that the page does not know of", () => {
   // Whoever changes one of these lists decides here whether the page has to follow.
   expect(names(contract.choices.ayonto_kind)).toEqual(["settings", "fieldstate", "draft", "mention", "image", "request", "maintenance", "usage"]);
@@ -118,6 +126,10 @@ test("the page waits and repeats as the contract says", () => {
   expect(page.CONTRACT.callTimeoutSeconds).toBe(limits.callTimeoutSeconds);
   expect(page.CONTRACT.retrieveAttempts).toBe(limits.retrieveAttempts);
   expect(limits.createAttempts, "the page creates a row at most twice").toBe(2);
+  expect(page.CONTRACT.neverRetried).toEqual(contract.client.neverRetried);
+  for (const name of ["cleanupIntervalMinutes", "cleanupCallGapSeconds", "pendingDeliveryHours", "emailConfirmationHours"]) {
+    expect(page.CONTRACT[name], name).toBe(limits[name]);
+  }
 });
 
 test("every error code of the plug-in is explained, and no other one", () => {
