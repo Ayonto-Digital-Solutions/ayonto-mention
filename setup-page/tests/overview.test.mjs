@@ -1,6 +1,6 @@
 /** The overview: a light for every part of the installation, and what to do about it. */
 import { contract } from "../mock/dataverse.mjs";
-import { environment, form, FORM, formXml, MANAGER, right, USER, wrong } from "../mock/example.mjs";
+import { environment, form, FORM, formXml, id, MANAGER, right, USER, wrong } from "../mock/example.mjs";
 import { expect, light, settled, test } from "./fixture.mjs";
 
 const said = async (page, name, color, state, todo) => {
@@ -169,6 +169,33 @@ test("what somebody may not read is not checkable, never red, and locks nothing"
   await expect(page.locator("#column-account-description-switch")).toBeChecked();
 });
 
+test("an empty answer where nothing at all is visible proves nothing, and locks nothing", async ({ open, dataverse }) => {
+  dataverse.steps = [];
+  dataverse.roles = [];
+  const page = await open();
+  for (const name of ["steps", "roles"]) {
+    await expect(light(page, name)).toHaveAttribute("data-light", "unknown");
+  }
+  await expect(page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.")).toHaveCount(0);
+});
+
+test("no step of the solution among those of others is a proof", async ({ open, dataverse }) => {
+  dataverse.steps = [{ sdkmessageprocessingstepid: id(6, 1), name: "Fremder Schritt", stage: 20, statecode: 0, foreign: true }];
+  dataverse.roles = dataverse.roles.slice(0, 2).map((role, index) => ({ ...role, roleid: id(6, index), _parentrootroleid_value: id(6, index), users: [], teams: [] }));
+  const page = await open();
+  await expect(light(page, "steps")).toHaveAttribute("data-light", "bad");
+  await expect(light(page, "roles"), "a role of the same name is not the one of the solution").toHaveAttribute("data-light", "bad");
+  await expectLocked(page, false);
+});
+
+test("a next page at a foreign address is not asked for", async ({ open, dataverse }) => {
+  dataverse.pageSize = 2;
+  dataverse.nextHost = "contoso.example.net";
+  const page = await open();
+  await expect(light(page, "steps")).toHaveAttribute("data-light", "unknown");
+  await expect(light(page, "steps")).toContainText("(OTHER_HOST)");
+});
+
 test("a long answer comes in pages, and the page reads all of them", async ({ open, dataverse }) => {
   dataverse.pageSize = 2;
   dataverse.store("account", "description", { enabled: true });
@@ -181,11 +208,12 @@ test("a long answer comes in pages, and the page reads all of them", async ({ op
 });
 
 /** Nothing on the page that would write can be pressed. */
-async function expectLocked(page) {
+async function expectLocked(page, roles = true) {
   const locked = page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.");
   await expect(locked).toBeVisible();
   await page.locator("#tab-columns").click();
   await page.locator("#columns-table").fill("Firma · account");
+  await settled(page);
   await expect(locked.last()).toBeVisible();
   await expect(page.locator("#column-account-description-switch")).toBeDisabled();
   await expect(page.locator("#settings-open")).toBeDisabled();
@@ -195,6 +223,9 @@ async function expectLocked(page) {
     await expect(button).toBeDisabled();
   }
   await page.locator("#tab-access").click();
-  await expect(page.locator("#panel-access [role=switch]").first()).toBeVisible();
+  await settled(page);
+  if (roles) {
+    await expect(page.locator("#panel-access [role=switch]").first()).toBeVisible();
+  }
   await expect(page.locator("#panel-access [role=switch]:enabled")).toHaveCount(0);
 }

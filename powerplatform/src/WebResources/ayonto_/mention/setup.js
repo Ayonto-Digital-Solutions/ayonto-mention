@@ -80,6 +80,8 @@
 
   /** Most teams and people shown at once. Whoever looks for one of a thousand searches. */
   const ACCESS_ROWS = 100;
+  /** The highest number Dataverse gives for `$count`. */
+  const COUNT_LIMIT = 5000;
 
   const NAME = /^[a-z][a-z0-9_]{0,127}$/;
   const PLUGIN_CODE = /AYONTO_TEXT\|([A-Z][A-Z0-9_]*)\|/;
@@ -232,6 +234,8 @@
     "columns.search": "Spalte suchen …",
     "columns.switch": "Ayonto Mention für {column}",
     "columns.who": "Spalten schaltet, wer die Rolle „Ayonto Text – Verwaltung“ hat oder Systemadministrator ist.",
+    "columns.listFailed": "Die Liste der eingeschalteten Spalten ließ sich nicht lesen, sie ist unvollständig oder veraltet. {reason}",
+    "columns.damagedRow": "Mindestens eine Einstellungszeile ist nicht lesbar.",
     "changes.one": "1 Änderung",
     "changes.many": "{count} Änderungen",
     "column.off": "aus",
@@ -257,11 +261,13 @@
     "saved.failed": "Nicht gespeichert: {column}. {reason}",
     "saved.conflict": "Nicht gespeichert: {column}. Jemand anderes hat die Einstellungen inzwischen geändert:",
     "saved.replaced": "Gespeichert, aber mit Vorsicht: {column}. Jemand anderes hat dieselbe Spalte im selben Moment zum ersten Mal eingerichtet. Diese Einstellungen hat deine Speicherung ersetzt.",
-    "saved.uncertain": "Unklar: {column}. Dataverse hat nicht geantwortet. Lies den Stand neu, bevor du es noch einmal versuchst.",
+    "saved.uncertain": "Unklar: {column}. Dataverse hat nicht geantwortet. Klicke auf „Neu prüfen“, bevor du es noch einmal versuchst.",
+    "saved.notTried": "Nicht versucht: {column}",
     "conflict.nowOn": "Die Spalte ist jetzt eingeschaltet.",
     "conflict.nowOff": "Die Spalte ist jetzt ausgeschaltet.",
     "conflict.sameContent": "Neu gespeichert, ohne etwas zu ändern.",
     "difference": "{path}: {before} → {after}",
+    "difference.entries": "{path}: {before} → {after}, Inhalt geändert: {names}",
     "value.empty": "leer",
     "value.entries": "{count} ({names})",
     "value.off": "aus",
@@ -272,6 +278,7 @@
     "download.done": "Heruntergeladen. Spalten in der Datei: {count}",
     "download.nothing": "Es gibt keine Einstellungen zum Herunterladen.",
     "download.noVersion": "Die Version der Lösung ist nicht lesbar. Ohne sie entsteht keine Datei.",
+    "download.notRead": "Nichts heruntergeladen, weil sich der aktuelle Stand nicht lesen ließ. {reason}",
     "file.damaged": "Die Datei ist beschädigt. Es wurde nichts übernommen.",
     "file.empty": "Die Datei enthält keine Spalten.",
     "file.newerFormat": "Die Datei stammt aus einer neueren Version dieser Seite.",
@@ -331,6 +338,7 @@
       "Ob das Formular hier schon angepasst ist, war nicht festzustellen. In Test und Produktion entsteht dabei eine nicht verwaltete Anpassung, die über der verwalteten Lösung liegt. Formulare gehören in der Entwicklungsumgebung korrigiert.",
     "forms.onlyManaged": "nur aus verwalteter Lösung",
     "forms.repair.nothingElse": "Alles andere am Formular bleibt, wie es ist.",
+    "forms.removedInDraft": "Im gespeicherten Entwurf ist das Control von einer Spalte dieses Formulars entfernt worden. Es wurde nichts geändert. Öffne das Formular im Formulardesigner, prüfe den Entwurf und veröffentliche ihn dort.",
     "formKind.card": "Karte",
     "formKind.main": "Hauptformular",
     "formKind.mobile": "Mobiles Formular",
@@ -599,6 +607,8 @@
     "columns.search": "Find a column …",
     "columns.switch": "Ayonto Mention for {column}",
     "columns.who": "Columns are switched by whoever has the role “Ayonto Text – Verwaltung” or is a system administrator.",
+    "columns.listFailed": "The list of columns that are switched on could not be read; it is incomplete or old. {reason}",
+    "columns.damagedRow": "At least one row with settings cannot be read.",
     "changes.one": "1 change",
     "changes.many": "{count} changes",
     "column.off": "off",
@@ -624,11 +634,13 @@
     "saved.failed": "Not saved: {column}. {reason}",
     "saved.conflict": "Not saved: {column}. Somebody else has changed the settings in the meantime:",
     "saved.replaced": "Saved, but take care: {column}. Somebody else set up the same column for the first time at the same moment. Your settings replaced theirs.",
-    "saved.uncertain": "Unclear: {column}. Dataverse did not answer. Read the state again before you try once more.",
+    "saved.uncertain": "Unclear: {column}. Dataverse did not answer. Click “Check again” before you try once more.",
+    "saved.notTried": "Not tried: {column}",
     "conflict.nowOn": "The column is switched on now.",
     "conflict.nowOff": "The column is switched off now.",
     "conflict.sameContent": "Saved again without a change.",
     "difference": "{path}: {before} → {after}",
+    "difference.entries": "{path}: {before} → {after}, content changed: {names}",
     "value.empty": "empty",
     "value.entries": "{count} ({names})",
     "value.off": "off",
@@ -639,6 +651,7 @@
     "download.done": "Downloaded. Columns in the file: {count}",
     "download.nothing": "There are no settings to download.",
     "download.noVersion": "The version of the solution cannot be read. Without it no file is written.",
+    "download.notRead": "Nothing was downloaded, because the current state could not be read. {reason}",
     "file.damaged": "The file is damaged. Nothing was taken over.",
     "file.empty": "The file has no columns.",
     "file.newerFormat": "The file comes from a newer version of this page.",
@@ -698,6 +711,7 @@
       "It could not be determined whether the form is already customized here. In test and production this creates an unmanaged customization above the managed solution. Forms should be corrected in the development environment.",
     "forms.onlyManaged": "only from a managed solution",
     "forms.repair.nothingElse": "Everything else on the form stays as it is.",
+    "forms.removedInDraft": "In the saved draft, the control was taken off a column of this form. Nothing was changed. Open the form in the form designer, check the draft and publish it there.",
     "formKind.card": "Card",
     "formKind.main": "Main form",
     "formKind.mobile": "Mobile form",
@@ -882,7 +896,7 @@
     const defaults = /** @type {Record<string, unknown>} */ (CONTRACT.settings);
     const [old, now] = [pathsOf(before), pathsOf(after)];
     /** @param {Map<string, unknown>} values @param {string} path */
-    const valueOf = (values, path) => (values.has(path) ? values.get(path) : defaults[path]);
+    const valueOf = (values, path) => (values.has(path) ? values.get(path) : Object.hasOwn(defaults, path) ? defaults[path] : undefined);
     return [...new Set([...old.keys(), ...now.keys()])]
       .map((path) => ({ path, before: valueOf(old, path), after: valueOf(now, path) }))
       .filter((difference) => JSON.stringify(difference.before) !== JSON.stringify(difference.after));
@@ -1159,6 +1173,8 @@
       this.status = status;
       /** The code of the plug-in, or a code of this page. Empty for an error of the platform. */
       this.code = code || (PLUGIN_CODE.exec(message)?.[1] ?? "");
+      /** Whether the request this error ended may have worked, although nobody saw its answer. */
+      this.doubt = false;
     }
 
     /** Whether the call may have done its work all the same. */
@@ -1241,10 +1257,14 @@
     return `'${value.replaceAll("'", "''")}'`;
   }
 
-  /** Every row of a query, page by page. @param {string} path @param {Record<string, string>} options @returns {Promise<any[]>} */
-  async function list(path, options) {
+  /** Every row of a query. @param {string} path @param {Record<string, string>} options @returns {Promise<any[]>} */
+  function list(path, options) {
+    return pages(query(path, options));
+  }
+
+  /** The rows of a page and of every page after it. @param {string} [next] @returns {Promise<any[]>} */
+  async function pages(next) {
     const rows = [];
-    let next = query(path, options);
     while (next) {
       const page = await call("GET", next);
       if (!Array.isArray(page?.value)) {
@@ -1310,11 +1330,7 @@
     };
     openRequest = id;
     try {
-      const answer = (await createRequest(id, row)) ?? (await readRequest(id));
-      if (!answer) {
-        throw new CallError("");
-      }
-      return resultOf(answer);
+      return resultOf((await createRequest(id, row)) ?? (await readRequest(id)));
     } catch (error) {
       if (error instanceof CallError && (error.code === "KEY_INDEX_INACTIVE" || error.code === "NO_ANSWER_OF_PLUGIN")) {
         state.stopped = error.code === "KEY_INDEX_INACTIVE" ? "lock.key" : "lock.plugin";
@@ -1328,44 +1344,47 @@
 
   /**
    * Creates the row. Where nobody knows whether that worked, the row is looked for before it is
-   * created once more with the same id: a second one could do the work twice.
+   * created once more with the same id: a second one could do the work twice. If the second creation
+   * fails, for whatever reason, it may have met the row of the first one, so it is looked for again.
    * @param {string} id
    * @param {Record<string, unknown>} row
    * @returns {Promise<any | null>} the row, if it was read on the way
    */
   async function createRequest(id, row) {
+    let doubt = false;
     for (let last = false; ; last = true) {
       try {
         await call("POST", CONTRACT.entitySet, { body: row });
         return null;
       } catch (error) {
-        const again = error instanceof CallError && (error.open || error.code === "INTERNAL" || error.code === "CONCURRENT_UPDATE");
-        // A second creation that is refused for any reason may have met the row of the first one.
-        if (!again && !(last && error instanceof CallError && !error.code)) {
+        if (!(error instanceof CallError) || (!last && !error.open && error.code !== "INTERNAL" && error.code !== "CONCURRENT_UPDATE")) {
           throw error;
         }
-        const found = error.code ? null : await readRequest(id);
+        doubt = doubt || error.open;
+        // One look. What it does not find for any reason counts as not there.
+        const found = error.open || last ? await readRequest(id, 1).catch(() => null) : null;
         if (found) {
           return found;
         }
         if (last) {
+          error.doubt = doubt;
           throw error;
         }
       }
     }
   }
 
-  /** @param {string} id @returns {Promise<any | null>} null where there is no such row */
-  async function readRequest(id) {
+  /** The row with its result. It exists, so a read that fails is repeated. @param {string} id @param {number} [attempts] @returns {Promise<any>} */
+  async function readRequest(id, attempts = CONTRACT.retrieveAttempts) {
     const path = query(`${CONTRACT.entitySet}(${id})`, { $select: "ayonto_requeststatus,ayonto_errorcode,ayonto_result" });
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await call("GET", path);
       } catch (error) {
-        if (error instanceof CallError && error.status === 404) {
-          return null;
-        }
-        if (!(error instanceof CallError) || !error.open || attempt === CONTRACT.retrieveAttempts) {
+        if (!(error instanceof CallError) || attempt >= attempts) {
+          if (error instanceof CallError) {
+            error.doubt = true;
+          }
           throw error;
         }
       }
@@ -1404,7 +1423,14 @@
     } catch {
       // Falls through: an answer that cannot be read is none.
     }
-    throw new CallError("", { status: 200, code: "INCOMPLETE" });
+    throw incomplete();
+  }
+
+  /** The plug-in did the work, and its answer lacks something. */
+  function incomplete() {
+    const error = new CallError("", { status: 200, code: "INCOMPLETE" });
+    error.doubt = true;
+    return error;
   }
 
   /**
@@ -1420,10 +1446,12 @@
   /** @param {string} table @param {string} field @returns {Promise<ColumnState & {admin: boolean}>} */
   async function readSettings(table, field) {
     const result = await request("settings.read", { ayonto_recordtable: table, ayonto_sourcefield: field });
-    if (!Number.isInteger(result.version) || typeof result.enabled !== "boolean" || typeof result.admin !== "boolean" || (result.admin && !isObject(result.settings))) {
-      throw new CallError("", { status: 200, code: "INCOMPLETE" });
+    const { version, enabled, admin, templates, cleanup } = result;
+    // Templates that are missing must not become „no templates“: the next save would delete them.
+    if (!Number.isInteger(version) || typeof enabled !== "boolean" || typeof admin !== "boolean" || !Array.isArray(templates) || !isObject(cleanup) || (admin && !isObject(result.settings))) {
+      throw incomplete();
     }
-    const settings = result.admin ? { ...result.settings, templates: Array.isArray(result.templates) ? result.templates : [] } : null;
+    const settings = admin ? { ...result.settings, templates } : null;
     const column = { table, field, version: result.version, enabled: settings ? settings.enabled === true : result.enabled, settings };
     state.rights.settings = result.admin ? "yes" : "no";
     state.columns.set(keyOf(table, field), column);
@@ -1462,10 +1490,13 @@
         // Dataverse refuses 0 as the version before the plug-in is asked, so a first version is not named.
         ...(now.version >= 1 ? { ayonto_version: now.version } : {}),
       });
+      if (!Number.isInteger(version)) {
+        throw incomplete();
+      }
       state.columns.set(keyOf(table, field), { table, field, version, enabled: settings.enabled === true, settings });
       return { outcome: version === now.version + 1 ? "saved" : "replaced" };
     } catch (error) {
-      if (!(error instanceof CallError) || (error.code && error.code !== "VERSION_CONFLICT" && error.code !== "INCOMPLETE")) {
+      if (!(error instanceof CallError) || (!error.doubt && error.code !== "VERSION_CONFLICT")) {
         throw error;
       }
       // Either somebody was faster, or nobody knows what became of the request. It is not sent again:
@@ -1538,6 +1569,8 @@
     }),
     /** Why nothing is written: what was proven, not what could not be found out. @type {TextKey | null} */
     stopped: null,
+    /** Whether the overview is being read right now. */
+    checking: false,
     /** What the page is busy with, or null. @type {Message | null} */
     busy: null,
     /** @type {Record<Area, Notice[]>} */
@@ -1545,6 +1578,8 @@
 
     /** Whether `columns` holds every column that has settings here. */
     columnsComplete: false,
+    /** Why the list could not be read, where that has another reason than a right that is missing. @type {Message | null} */
+    columnsProblem: null,
     /** Whether the list was asked for, whatever came of it. */
     columnsAsked: false,
     /** @type {Map<string, ColumnState>} */
@@ -1656,6 +1691,10 @@
 
   /** Everything the overview shows. Reads, and sends nothing but `settings.read`. */
   async function loadAll() {
+    if (state.checking) {
+      return;
+    }
+    state.checking = true;
     state.stopped = null;
     state.tableInfo.clear();
     state.forms.clear();
@@ -1664,16 +1703,20 @@
       state.checks[name] = { light: "loading", text: { key: "check.loading" } };
     }
     draw();
-    await Promise.all([
-      loadEnvironment(),
-      check("solution", checkSolution),
-      check("steps", checkSteps),
-      check("key", checkKey),
-      check("roles", checkRoles),
-      loadRights().then(loadColumns),
-    ]);
-    await check("cleanup", checkCleanup);
-    await check("forms", checkForms);
+    try {
+      await Promise.all([
+        loadEnvironment(),
+        check("solution", checkSolution),
+        check("steps", checkSteps),
+        check("key", checkKey),
+        check("roles", checkRoles),
+        loadRights().then(loadColumns),
+      ]);
+      await recheck();
+    } finally {
+      state.checking = false;
+      draw();
+    }
   }
 
   /**
@@ -1719,12 +1762,26 @@
       : { light: "warning", text: { key: "solution.unmanaged", values: { version: solution.version } }, todo: { key: "solution.unmanaged.todo" } };
   }
 
+  /**
+   * Where a query found nothing: does the person see any row of the table? If not, nothing is proven
+   * missing, and the check ends as „not checkable“.
+   * @param {string} entitySet @param {string} id
+   */
+  async function seesAny(entitySet, id) {
+    if ((await call("GET", query(entitySet, { $select: id, $top: "1" }))).value.length === 0) {
+      throw new KnownProblem({ key: "reason.noRight" });
+    }
+  }
+
   /** @returns {Promise<Check>} */
   async function checkSteps() {
     const steps = await list("sdkmessageprocessingsteps", { $select: "name,statecode", $filter: `startswith(name,${quoted(STEP_PREFIX)})` });
     const active = steps.filter(({ statecode }) => statecode === 0).map(({ name }) => name.slice(STEP_PREFIX.length));
     const inactive = steps.filter(({ statecode }) => statecode !== 0).map(({ name }) => name.slice(STEP_PREFIX.length));
     const missing = CONTRACT.steps.filter((name) => !active.includes(name) && !inactive.includes(name));
+    if (steps.length === 0) {
+      await seesAny("sdkmessageprocessingsteps", "sdkmessageprocessingstepid");
+    }
     if (inactive.length === 0 && missing.length === 0) {
       return { light: "good", text: { key: "steps.active", values: { active: active.length, all: active.length } } };
     }
@@ -1766,10 +1823,8 @@
       ...more,
     });
     return rows.flatMap((row) => {
-      const found = roleNames().find((role) => {
-        const { id, name } = CONTRACT.roles[role];
-        return row.roleid === id || row._parentrootroleid_value === id || row.name === name;
-      });
+      // By their ids: anybody may have a role of their own with the same name.
+      const found = roleNames().find((role) => [row.roleid, row._parentrootroleid_value].includes(CONTRACT.roles[role].id));
       return found ? [{ role: found, row }] : [];
     });
   }
@@ -1782,6 +1837,9 @@
   async function checkRoles() {
     const copies = await loadRoles();
     const missing = roleNames().filter((role) => !copies.some((copy) => copy.role === role));
+    if (copies.length === 0) {
+      await seesAny("roles", "roleid");
+    }
     if (missing.length > 0) {
       return { light: "bad", text: { key: "roles.missing", values: { names: missing.map((role) => CONTRACT.roles[role].name).join(", ") } }, todo: { key: "roles.missing.todo" } };
     }
@@ -1824,6 +1882,7 @@
   /** The columns that have settings, read from their rows. Only who may read every row sees them. */
   async function loadColumns() {
     state.columnsComplete = false;
+    state.columnsProblem = null;
     try {
       const [rows, organizations] = await Promise.all([
         list(CONTRACT.entitySet, {
@@ -1842,9 +1901,13 @@
       if (system && !found.includes(null) && (own.length > 0 || state.rights.list === "yes")) {
         state.columns = new Map(found.flatMap((column) => (column ? [[keyOf(column.table, column.field), column]] : [])));
         state.columnsComplete = true;
+      } else if (found.includes(null)) {
+        state.columnsProblem = { key: "columns.damagedRow" };
       }
-    } catch {
-      // The list stays incomplete, and the page says so.
+    } catch (error) {
+      if (!(error instanceof CallError) || error.status !== 403) {
+        state.columnsProblem = reasonOf(error);
+      }
     }
     state.columnsAsked = true;
     draw();
@@ -2090,6 +2153,9 @@
       /** @type {Map<string, PersonInfo>} */
       const people = new Map();
       for (const { role, row } of copies) {
+        for (const name of ["teamroles_association", "systemuserroles_association"]) {
+          row[name].push(...(await pages(row[`${name}@odata.nextLink`])));
+        }
         for (const { teamid } of row.teamroles_association) {
           rolesOfTeam.set(teamid, (rolesOfTeam.get(teamid) ?? new Set()).add(role));
         }
@@ -2239,11 +2305,29 @@
 
   /** @param {{path: string, before: unknown, after: unknown}} difference @returns {Message} */
   function lineOf({ path, before, after }) {
-    return { key: "difference", values: { path, before: shown(before), after: shown(after) } };
+    const from = typeof before === "string" && typeof after === "string" ? firstDifference(before, after) : 0;
+    const values = { path, before: shown(before, from), after: shown(after, from) };
+    const changed = Array.isArray(before) && Array.isArray(after) ? changedEntries(before, after) : [];
+    return changed.length > 0 ? { key: "difference.entries", values: { ...values, names: changed.join(", ") } } : { key: "difference", values };
   }
 
-  /** A setting as a person reads it. @param {unknown} value @returns {Message} */
-  function shown(value) {
+  /** @param {string} left @param {string} right */
+  function firstDifference(left, right) {
+    let at = 0;
+    while (at < left.length && left[at] === right[at]) {
+      at += 1;
+    }
+    return at;
+  }
+
+  /** The names of the entries, such as templates, that are in both lists and not the same. @param {unknown[]} before @param {unknown[]} after */
+  function changedEntries(before, after) {
+    const old = new Map(before.filter(isObject).map((entry) => [entry.id, JSON.stringify(entry)]));
+    return after.filter(isObject).filter((entry) => old.has(entry.id) && old.get(entry.id) !== JSON.stringify(entry)).map(({ name }) => String(name ?? "?"));
+  }
+
+  /** A setting as a person reads it. @param {unknown} value @param {number} [from] where a long text gets interesting @returns {Message} */
+  function shown(value, from = 0) {
     if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
       return { key: "value.empty" };
     }
@@ -2257,7 +2341,9 @@
       return { key: "value.number", values: { value } };
     }
     const text = typeof value === "string" ? value : JSON.stringify(value);
-    return { key: "value.text", values: { text: text.length > 80 ? `${text.slice(0, 80)}…` : text } };
+    const start = from > 60 ? from - 20 : 0;
+    const part = text.slice(start, start + 80);
+    return { key: "value.text", values: { text: `${start > 0 ? "…" : ""}${part}${start + 80 < text.length ? "…" : ""}` } };
   }
 
   /** What became of one column. @param {Message} column @param {boolean} enabled @param {Saved} saved @returns {{good: boolean, lines: Message[]}} */
@@ -2268,6 +2354,11 @@
     return saved.outcome === "saved"
       ? { good: true, lines: [{ key: enabled ? "saved.on" : "saved.off", values: { column } }] }
       : { good: false, lines: [{ key: saved.outcome === "replaced" ? "saved.replaced" : "saved.uncertain", values: { column } }] };
+  }
+
+  /** A column that was left alone because the one before it showed that nothing can be saved. @param {Message} column @returns {{good: boolean, lines: Message[]}} */
+  function notTried(column) {
+    return { good: false, lines: [{ key: "saved.notTried", values: { column } }] };
   }
 
   async function saveColumns() {
@@ -2285,6 +2376,10 @@
       const reports = [];
       for (const { table, field, enabled, seen } of changes) {
         const column = nameOf(table, field);
+        if (state.stopped) {
+          reports.push(notTried(column));
+          continue;
+        }
         try {
           const saved = await saveSettings(table, field, seen, (now) => ({ ...now, enabled }));
           reports.push(reportOf(column, enabled, saved));
@@ -2296,9 +2391,6 @@
           }
         } catch (error) {
           reports.push({ good: false, lines: [/** @type {Message} */ ({ key: "saved.failed", values: { column, reason: reasonOf(error) } })] });
-          if (state.stopped) {
-            break;
-          }
         }
       }
       tellReports("columns", reports);
@@ -2334,8 +2426,16 @@
 
   function downloadSettings() {
     return busyWith("columns", { key: "busy.reading" }, async () => {
+      // A file with an old state would carry it to the next environment, so everything is read again.
       if (state.columnsComplete) {
         await loadColumns();
+        if (!state.columnsComplete) {
+          throw new KnownProblem({ key: "download.notRead", values: { reason: state.columnsProblem ?? { key: "reason.noRight" } } });
+        }
+      } else {
+        for (const { table, field } of columnsForFile()) {
+          await readSettings(table, field);
+        }
       }
       const columns = columnsForFile().map(({ table, field, settings }) => ({ table, field, settings: /** @type {Record<string, unknown>} */ (settings) }));
       if (!state.solutionVersion || columns.length === 0) {
@@ -2416,6 +2516,10 @@
       const reports = [];
       for (const { table, field, settings, now, unknown } of rows) {
         const column = nameOf(table, field);
+        if (state.stopped) {
+          reports.push(notTried(column));
+          continue;
+        }
         try {
           reports.push(reportOf(column, settings.enabled === true, await saveSettings(table, field, now, () => settings)));
           state.changes.delete(keyOf(table, field));
@@ -2426,9 +2530,6 @@
               ? { key: "import.unknownRefused", values: { names: unknown.join(", "), version: state.solutionVersion } }
               : reasonOf(error);
           reports.push({ good: false, lines: [/** @type {Message} */ ({ key: "saved.failed", values: { column, reason } })] });
-          if (state.stopped) {
-            break;
-          }
         }
       }
       state.importing = null;
@@ -2467,6 +2568,9 @@
       const before = String(draft.formxml ?? "");
       const after = repairXml(before, info.primaryId, table);
       const places = placesOf(before, info.primaryId, table);
+      if (places && form.places?.some(({ column }) => !places.some((place) => place.column === column))) {
+        throw new KnownProblem({ key: "forms.removedInDraft" });
+      }
       if (after === null || !places || !isXml(after) || !placesOf(after, info.primaryId, table)?.every(({ right }) => right)) {
         throw new KnownProblem({ key: "forms.byHand" });
       }
@@ -2543,13 +2647,16 @@
 
   /** @param {TeamInfo} team @param {keyof typeof CONTRACT.roles} role @param {boolean} give */
   async function changeRole(team, role, give) {
-    const copy = state.access.value?.copies.get(`${role}|${team.unit}`);
+    const copies = state.access.value?.copies ?? new Map();
+    // A team gets the copy of its own business unit. It may hold others, and all of them are taken away.
+    const own = copies.get(`${role}|${team.unit}`);
+    const every = [...copies].flatMap(([key, id]) => (key.startsWith(`${role}|`) ? [id] : []));
     const values = { role: CONTRACT.roles[role].name, team: team.name };
     const confirmed = await ask({
       title: { key: give ? "access.give.title" : "access.take.title" },
       lines: [
         { key: give ? "access.give" : "access.take", values },
-        team.members === null || team.members < 0 ? { key: "access.members.unknown" } : { key: "access.members.count", values: { count: team.members } },
+        team.members === null || team.members < 0 ? { key: "access.members.unknown" } : { key: "access.members.count", values: { count: membersOf(team.members) } },
       ],
       notes: [
         ...(team.isDefault ? [/** @type {Message} */ ({ key: "access.defaultTeam", values: { unit: team.unitName } })] : []),
@@ -2558,23 +2665,28 @@
       check: give && role === "admin" ? { key: "access.give.adminCheck" } : undefined,
       confirm: { key: give ? "button.giveNow" : "button.takeNow" },
     });
-    if (!confirmed || !copy) {
+    if (!confirmed || (give && !own)) {
       draw();
       return;
     }
     await busyWith("access", { key: "busy.saving" }, async () => {
       const path = `teams(${team.id})/teamroles_association`;
+      const held = async () => (await list(path, { $select: "roleid" })).map(({ roleid }) => roleid).filter((id) => every.includes(id));
       /** @type {Message | null} */
       let problem = null;
+      const before = give ? [] : await held();
       try {
-        await (give
-          ? call("POST", `${path}/$ref`, { body: { "@odata.id": new URL(`${API}roles(${copy})`, location.origin).href } })
-          : call("DELETE", `${path}(${copy})/$ref`));
+        if (give) {
+          await call("POST", `${path}/$ref`, { body: { "@odata.id": new URL(`${API}roles(${own})`, location.origin).href } });
+        }
+        for (const id of before) {
+          await call("DELETE", `${path}(${id})/$ref`);
+        }
       } catch (error) {
         problem = reasonOf(error);
       }
       // What the team has now, whatever the call said.
-      const has = (await certain(() => list(path, { $select: "roleid" }))).some(({ roleid }) => roleid === copy);
+      const has = (await certain(held)).length > 0;
       team.roles = new Set([...team.roles].filter((name) => name !== role).concat(has ? [role] : []));
       if (has === give) {
         tell("access", { kind: "good", text: { key: give ? "access.given" : "access.taken", values } });
@@ -2908,7 +3020,7 @@
       ...notesOf("overview"),
       state.stopped ? readOnlyNote("yes", "readOnly") : null,
       table(["head.check", "head.state", "head.todo"], rows, "list.empty"),
-      el("div", { class: "bar" }, button("overview-again", { key: "button.checkAgain" }, loadAll, { disabled: state.busy !== null })),
+      el("div", { class: "bar" }, button("overview-again", { key: "button.checkAgain" }, loadAll, { disabled: state.busy !== null || state.checking })),
       note("info", el("p", {}, { key: "overview.note" })),
     ];
   }
@@ -2966,7 +3078,7 @@
         ),
       ),
       slot ? failureOf(slot) : null,
-      state.columnsAsked && !state.columnsComplete ? note("warning", el("p", {}, { key: "columns.listHidden" })) : null,
+      listNote(),
       table(["head.on", "head.column", "head.forms", "head.state"], shownColumns().map(drawColumn), empty),
       el(
         "div",
@@ -2974,9 +3086,18 @@
         button("settings-download", { key: "button.download" }, downloadSettings, { disabled: columnsForFile().length === 0 || state.busy !== null }),
         button("settings-open", { key: "button.openFile" }, () => byId("settings-file").click(), { disabled: !mayWrite(right) }),
         drawFileInput(),
+        againButton("columns"),
         el("span", { class: "muted" }, { key: "columns.fileNote" }),
       ),
     ];
+  }
+
+  /** Why not every column that is switched on is shown, or nothing. */
+  function listNote() {
+    if (!state.columnsAsked || state.columnsComplete) {
+      return null;
+    }
+    return note("warning", el("p", {}, state.columnsProblem ? { key: "columns.listFailed", values: { reason: state.columnsProblem } } : { key: "columns.listHidden" }));
   }
 
   function drawFileInput() {
@@ -3163,8 +3284,9 @@
         el("div", { class: "bar" }, tablePicker("forms"), el("span", { class: "muted" }, { key: "forms.pickNote" })),
       ),
       failed ? failureOf(failed) : null,
-      !state.table && state.columnsAsked && !state.columnsComplete ? note("warning", el("p", {}, { key: "columns.listHidden" })) : null,
+      state.table ? null : listNote(),
       table(["head.form", "head.column", "head.recordId", "head.recordTable", "head.state", null], rows, loading ? "list.loading" : tables.length === 0 ? "forms.noTable" : "forms.none"),
+      el("div", { class: "bar" }, againButton("forms")),
       ...columnsWithoutForm(tables).map(drawDesignerHelp),
     ];
   }
@@ -3321,6 +3443,7 @@
         status !== "ready" ? "list.loading" : all === 0 || search ? "list.empty" : "access.nobody",
       ),
       teams.length === ACCESS_ROWS || people.length > ACCESS_ROWS ? el("p", { class: "muted" }, { key: "access.more", values: { count: ACCESS_ROWS } }) : null,
+      el("div", { class: "bar" }, againButton("access")),
       note("info", el("p", {}, { key: "access.note" })),
     ];
   }
@@ -3332,6 +3455,11 @@
     countMembers();
   }
 
+  /** Dataverse counts to 5000 and not further. @param {number} count */
+  function membersOf(count) {
+    return count >= COUNT_LIMIT ? `${COUNT_LIMIT}+` : String(count);
+  }
+
   /** @param {TeamInfo} team */
   function drawTeam(team) {
     return el(
@@ -3339,15 +3467,15 @@
       { id: `team-${team.id}` },
       el("th", { scope: "row" }, team.name, team.isDefault && el("span", { class: "sub" }, { key: "access.isDefault" })),
       el("td", {}, team.unitName),
-      el("td", {}, team.members === null ? "…" : team.members < 0 ? { key: "check.unknown.short" } : String(team.members)),
+      el("td", {}, team.members === null ? "…" : team.members < 0 ? { key: "check.unknown.short" } : membersOf(team.members)),
       ...roleNames().map((role) => {
         const possible = state.access.value?.copies.has(`${role}|${team.unit}`);
         const name = say({ key: "access.switch", values: { role: CONTRACT.roles[role].name, team: team.name } });
         return el(
           "td",
           {},
-          toggle(`team-${team.id}-${role}`, name, team.roles.has(role), !possible || !mayWrite(state.rights.access), (give) => changeRole(team, role, give)),
-          !possible && el("span", { class: "sub" }, { key: "access.noCopy" }),
+          toggle(`team-${team.id}-${role}`, name, team.roles.has(role), (!possible && !team.roles.has(role)) || !mayWrite(state.rights.access), (give) => changeRole(team, role, give)),
+          !possible && !team.roles.has(role) && el("span", { class: "sub" }, { key: "access.noCopy" }),
         );
       }),
     );
@@ -3459,6 +3587,36 @@
     } else if (state.area === "access") {
       loadAccess();
     }
+  }
+
+  /** Reads again what an area shows. @param {"columns" | "forms" | "access"} area */
+  async function loadAgain(area) {
+    await busyWith(area, { key: "busy.reading" }, async () => {
+      if (area === "access") {
+        return loadAccess(true);
+      }
+      if (area === "forms") {
+        await forEach(tablesOfForms(), (table) => loadForms(table, true));
+        return;
+      }
+      if (state.table) {
+        state.tableInfo.delete(state.table);
+        loadTable(state.table);
+      }
+      const asked = [...state.columns.values()];
+      await loadColumns();
+      for (const { table, field } of state.columnsComplete || state.stopped ? [] : asked) {
+        await readSettings(table, field);
+      }
+    });
+    if (area !== "access") {
+      await recheck();
+    }
+  }
+
+  /** @param {"columns" | "forms" | "access"} area */
+  function againButton(area) {
+    return button(`${area}-again`, { key: "button.checkAgain" }, () => loadAgain(area), { disabled: state.busy !== null });
   }
 
   /** @param {Area} area */

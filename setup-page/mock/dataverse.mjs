@@ -63,6 +63,10 @@ export class Dataverse {
     /** What a test does to a call: `(call) => "refuse" | "lose" | {status, message, code} | undefined`. */
     this.hooks = [];
     this.pageSize = 5000;
+    /** How many rows an expanded list brings along; the rest is behind its own `@odata.nextLink`. */
+    this.expandSize = 5000;
+    /** What a test makes of the result of a request: `(kind, result) => result`. */
+    this.answer = (_kind, result) => result;
   }
 
   /**
@@ -139,6 +143,11 @@ export class Dataverse {
         const rows = match[2] === "teamroles_association" ? this.roles.filter((role) => role.teams.includes(team.teamid)) : Array.from({ length: team.members }, (_none, index) => ({ systemuserid: `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000` }));
         return this.page(rows, match[2] === "teamroles_association" ? "roles" : "systemusers", options, url, call.headers);
       }
+      if ((match = new RegExp(`^roles\\((${GUID})\\)/(teamroles_association|systemuserroles_association)$`).exec(path))) {
+        const role = this.found(this.roles, "roleid", match[1]);
+        const { related, key, list, set } = this.expansion(match[2]);
+        return this.page(related.filter((other) => role[list].includes(other[key])), set, options, url, call.headers);
+      }
       if (path === "systemforms/Microsoft.Dynamics.CRM.RetrieveUnpublishedMultiple()") {
         return this.page(this.formRows("draft"), "systemforms", options, url, call.headers);
       }
@@ -166,6 +175,12 @@ export class Dataverse {
       const form = this.found(this.forms, "formid", match[1]);
       if (Object.keys(body).join() !== "formxml" || typeof body.formxml !== "string") {
         throw badRequest("Only formxml may be changed.");
+      }
+      if (form.customizable === false) {
+        throw new Refusal(400, "The evaluation of the current component failed during managed property evaluation of condition: 'CustomizableCondition'", "0x8004f026");
+      }
+      if (!wellFormed(body.formxml)) {
+        throw badRequest("The form XML is not well-formed.");
       }
       form.draft = body.formxml;
       return done();
@@ -213,7 +228,7 @@ export class Dataverse {
       case "solutions":
         return this.solutions;
       case "sdkmessageprocessingsteps":
-        return this.steps.map((step) => ({ ...step, name: STEP_PREFIX + step.name }));
+        return this.steps.map((step) => ({ ...step, name: step.foreign ? step.name : STEP_PREFIX + step.name }));
       case "roles":
         return this.roles;
       case "businessunits":
@@ -251,7 +266,7 @@ export class Dataverse {
 
   page(rows, set, options, url, headers = {}) {
     for (const name of Object.keys(options)) {
-      if (!["$select", "$filter", "$orderby", "$expand", "$count", "$skiptoken"].includes(name)) {
+      if (!["$select", "$filter", "$orderby", "$expand", "$count", "$skiptoken", "$top"].includes(name)) {
         throw badRequest(`The query parameter ${name} is not supported.`);
       }
     }
@@ -263,30 +278,44 @@ export class Dataverse {
     }
     const size = Number(/odata\.maxpagesize=(\d+)/.exec(headers.prefer ?? "")?.[1] ?? this.pageSize);
     const from = Number(options.$skiptoken ?? 0);
-    const answer = { value: filtered.slice(from, from + size).map((row) => this.project(row, set, options)) };
+    if (options.$top) {
+      return ok({ value: filtered.slice(0, Number(options.$top)).map((row) => this.project(row, set, options)) });
+    }
+    const answer = { value: filtered.slice(from, from + size).map((row) => this.project(row, set, options, url)) };
     if (options.$count === "true") {
       answer["@odata.count"] = Math.min(filtered.length, 5000);
     }
     if (from + size < filtered.length) {
       const next = new URL(url);
       next.searchParams.set("$skiptoken", String(from + size));
+      next.host = this.nextHost ?? next.host;
       answer["@odata.nextLink"] = next.href;
     }
     return ok(answer);
   }
 
-  project(row, set, { $select, $expand }) {
+  expansion(name) {
+    return {
+      teamroles_association: { related: this.teams, key: "teamid", list: "teams", set: "teams" },
+      systemuserroles_association: { related: this.users, key: "systemuserid", list: "users", set: "systemusers" },
+    }[name];
+  }
+
+  project(row, set, { $select, $expand }, url) {
     const answer = { "@odata.etag": 'W/"1"' };
     for (const column of ($select ?? "").split(",")) {
       answer[column] = row[known(column, COLUMNS[set])] ?? null;
     }
     for (const [, name, select] of ($expand ?? "").matchAll(/(\w+)\(\$select=([\w,]+)\)/g)) {
-      const sources = { teamroles_association: [this.teams, "teamid", "teams"], systemuserroles_association: [this.users, "systemuserid", "users"] };
-      if (set !== "roles" || !sources[name]) {
+      const expansion = set === "roles" && this.expansion(name);
+      if (!expansion) {
         throw badRequest(`Could not find a property named '${name}'.`);
       }
-      const [related, key, list] = sources[name];
-      answer[name] = related.filter((other) => row[list].includes(other[key])).map((other) => this.project(other, name === "teamroles_association" ? "teams" : "systemusers", { $select: select }));
+      const all = expansion.related.filter((other) => row[expansion.list].includes(other[expansion.key]));
+      answer[name] = all.slice(0, this.expandSize).map((other) => this.project(other, expansion.set, { $select: select }));
+      if (all.length > this.expandSize) {
+        answer[`${name}@odata.nextLink`] = `${url.origin}/api/data/v9.2/roles(${row.roleid})/${name}?$select=${select}&$skiptoken=${this.expandSize}`;
+      }
     }
     return answer;
   }
@@ -383,12 +412,12 @@ export class Dataverse {
     if (this.keyStatus !== "Active") {
       throw guard("KEY_INDEX_INACTIVE");
     }
-    const kind = contract.requestKinds.find(({ value }) => value === row.ayonto_requestkind);
-    if (row.ayonto_kind !== KIND.request || !kind) {
-      throw guard(row.ayonto_kind === KIND.request ? "PROTOCOL_KIND" : "PROTOCOL_CALLER");
-    }
     if (row.ayonto_schemaversion !== contract.schemaVersion) {
       throw guard("PROTOCOL_VERSION");
+    }
+    const kind = contract.requestKinds.find(({ value }) => value === row.ayonto_requestkind);
+    if (row.ayonto_kind !== KIND.request || !kind) {
+      throw guard("PROTOCOL_KIND");
     }
     const inputs = kind.input.map(({ column }) => column);
     const given = Object.keys(row).filter((name) => name.startsWith("ayonto_"));
@@ -397,9 +426,11 @@ export class Dataverse {
     if (missing.length > 0 || !named || given.some((name) => ![...contract.requestRow.clientColumns, ...inputs].includes(name))) {
       throw guard("PROTOCOL_FIELDS");
     }
-    if (this.requestRows().length >= limit("openRequestsPerUser")) {
+    // Rows without an expiry were created without the plug-in, and are not counted.
+    if (this.requestRows().filter(({ expires }) => expires).length >= limit("openRequestsPerUser")) {
       throw guard("LIMIT_REQUESTS");
     }
+    row.expires = true;
   }
 
   requestRows() {
@@ -413,6 +444,8 @@ export class Dataverse {
       const code = this.saveSettings(row);
       if (code) {
         Object.assign(row, { ayonto_requeststatus: STATUS.rejected, ayonto_errorcode: code });
+      } else {
+        row.ayonto_result = JSON.stringify(this.answer(kind, JSON.parse(row.ayonto_result)));
       }
     }
   }
@@ -497,7 +530,8 @@ export class Dataverse {
         if (known) {
           const typed = known.type === "array" ? Array.isArray(value) : known.type === "integer" ? Number.isInteger(value) : typeof value === known.type;
           const size = typeof value === "number" ? value : (value?.length ?? 0);
-          return typed && (known.min === null || size >= known.min) && (known.max === null || size <= known.max);
+          const entries = { templates: isTemplate, "images.allowedHosts": isHost }[path] ?? (() => true);
+          return typed && (known.min === null || size >= known.min) && (known.max === null || size <= known.max) && (known.type !== "array" || value.every(entries));
         }
         const above = this.knownSettings.some((setting) => setting.path.startsWith(`${path}.`));
         return above && typeof value === "object" && value !== null && !Array.isArray(value) && walk(value, `${path}.`);
@@ -529,7 +563,7 @@ export class Dataverse {
     const answer = { ...row };
     const read = contract.requestKinds.find(({ name }) => name === "settings.read").value;
     if (row.ayonto_requestkind === read && row.ayonto_requeststatus === STATUS.done && this.active("result")) {
-      answer.ayonto_result = JSON.stringify(this.readSettings(row.ayonto_recordtable, row.ayonto_sourcefield));
+      answer.ayonto_result = JSON.stringify(this.answer("settings.read", this.readSettings(row.ayonto_recordtable, row.ayonto_sourcefield)));
     }
     return ok(this.project(answer, "ayonto_texts", options));
   }
@@ -569,7 +603,7 @@ export class Dataverse {
       throw badRequest("Invalid reference.");
     }
     const role = this.found(this.roles, "roleid", roleId);
-    if (role._businessunitid_value !== team._businessunitid_value) {
+    if (method === "POST" && role._businessunitid_value !== team._businessunitid_value) {
       throw new Refusal(400, "The team belongs to a different business unit than the role.", "0x80041d1b");
     }
     role.teams = role.teams.filter((id) => id !== teamId).concat(method === "POST" ? [teamId] : []);
@@ -583,6 +617,34 @@ const ok = (body) => ({ status: 200, body: { "@odata.context": "https://contoso-
 const done = () => ({ status: 204, body: undefined });
 const failure = ({ status, code, message }) => ({ status, body: { error: { code: String(code).slice(0, 10), message } } });
 const notFound = (entity, id) => new Refusal(404, `${entity} With Id = ${id} Does Not Exist`, "0x80040217");
+
+/** The rules of `ColumnSettings` for the entries of the two lists. */
+const isTemplate = (entry) =>
+  Object.keys(entry ?? {}).sort().join() === "id,markdown,name" &&
+  new RegExp(`^${GUID}$`).test(entry.id) &&
+  typeof entry.name === "string" &&
+  entry.name.length >= 1 &&
+  entry.name.length <= 100 &&
+  typeof entry.markdown === "string" &&
+  entry.markdown.length <= limit("markdownMaxLength");
+const isHost = (host) => typeof host === "string" && /^[a-z0-9.-]{1,253}$/.test(host);
+
+/** Whether every element is closed in the right order. Written apart from the reader of the page on purpose. */
+function wellFormed(xml) {
+  const open = [];
+  let fine = true;
+  const rest = xml
+    .replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, "")
+    .replace(/<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/g, (_tag, closing, name, _attributes, empty) => {
+      if (closing) {
+        fine = open.pop() === name && fine;
+      } else if (!empty) {
+        open.push(name);
+      }
+      return "";
+    });
+  return fine && open.length === 0 && !/[<>]/.test(rest);
+}
 
 function known(column, columns) {
   if (!columns.includes(column)) {

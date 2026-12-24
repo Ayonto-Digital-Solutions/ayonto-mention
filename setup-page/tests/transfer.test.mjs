@@ -1,14 +1,14 @@
 /** Taking the settings of one environment to the next: download, preview, take over. */
 import { readFileSync } from "node:fs";
 import { Dataverse } from "../mock/dataverse.mjs";
-import { environment, MANAGER } from "../mock/example.mjs";
+import { environment, MANAGER, TEMPLATE } from "../mock/example.mjs";
 import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
 
 const TEST = "https://contoso-test.example.com";
 const SETTINGS = {
   enabled: true,
   mentions: { graceSeconds: 12, inApp: { title: "Neu für dich" } },
-  templates: [{ id: "t1", name: "Protokoll", markdown: "# Protokoll" }],
+  templates: [{ id: TEMPLATE.minutes, name: "Protokoll", markdown: "# Protokoll" }],
 };
 
 /** Gives the page a file as a person would choose one. */
@@ -157,6 +157,38 @@ test("somebody saves between the preview and the confirmation: nothing is overwr
   await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
   await expect(notice(page)).toContainText("mentions.graceSeconds: 5 → 44");
   expect(dataverse.stored("account", "description")).toMatchObject({ version: 4, settings: { mentions: { graceSeconds: 44 } } });
+});
+
+test("names every object has are no settings, and break nothing", async ({ open, dataverse }) => {
+  const page = await open("columns");
+  await choose(page, `{"format":"ayonto-mention-settings","formatVersion":1,"solutionVersion":"2.0.1.0","columns":[{"table":"account","field":"description","settings":{"enabled":true,"constructor":1,"mentions":{"toString":2},"__proto__":{"x":3}}}]}`);
+  await expect(row(page)).toContainText("constructor: leer → 1");
+  await expect(row(page)).toContainText("mentions.toString: leer → 2");
+  await expect(row(page)).toContainText("kennt diese Einstellungen nicht");
+  await expect(box(page)).not.toBeChecked();
+  expect(saves(dataverse)).toEqual([]);
+});
+
+test("a plug-in that stops in the middle: the columns after it are named as not tried", async ({ open, dataverse }) => {
+  const page = await open("columns");
+  await choose(page, file([{ table: "account", field: "description", settings: SETTINGS }, { table: "contact", field: "description", settings: SETTINGS }]));
+  dataverse.steps.find(({ name }) => name === "processing").statecode = 1;
+  await takeOver(page);
+  await expect(notice(page).locator("li").first()).toContainText("Nicht gespeichert: Beschreibung (account · description)");
+  await expect(notice(page).locator("li").last()).toHaveText("Nicht versucht: Beschreibung (contact · description)");
+});
+
+test("no file with an old state: where the list cannot be read again, nothing is downloaded", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", SETTINGS);
+  const page = await open("columns");
+  let downloads = 0;
+  page.on("download", () => (downloads += 1));
+  dataverse.next(/^GET ayonto_texts$/, { status: 500, message: "SQL timeout" });
+  await page.locator("#settings-download").click();
+  await settled(page);
+  await expect(notice(page)).toContainText("Nichts heruntergeladen, weil sich der aktuelle Stand nicht lesen ließ.");
+  await expect(notice(page)).toContainText("SQL timeout");
+  expect(downloads).toBe(0);
 });
 
 test("files that are none are refused as a whole", async ({ open, dataverse }) => {

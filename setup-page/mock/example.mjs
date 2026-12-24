@@ -10,6 +10,7 @@ export const id = (kind, number) => `${String(kind).padStart(8, "0")}-0000-4000-
 export const CONTROL = "ayonto_Ayonto.AyontoMentionControl";
 export const FORM = { main: id(5, 1), compact: id(5, 2), sales: id(5, 3) };
 export const TEAM = { a: id(3, 1), b: id(3, 2), everybody: id(3, 3), access: id(3, 4) };
+export const TEMPLATE = { minutes: id(4, 1), note: id(4, 2) };
 export const UNIT = { root: id(2, 1), north: id(2, 2) };
 const AUDIT = ["createdby", "createdon", "modifiedby", "modifiedon"];
 

@@ -1,6 +1,6 @@
 /** Switching columns on and off: every setting is kept, nobody's change is lost, no request row stays. */
 import { contract, SYSTEM } from "../mock/dataverse.mjs";
-import { id, MANAGER, USER } from "../mock/example.mjs";
+import { id, MANAGER, TEMPLATE, USER } from "../mock/example.mjs";
 import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
 
 const DESCRIPTION = "Beschreibung (account · description)";
@@ -15,12 +15,18 @@ async function flip(page, column) {
   await settled(page);
 }
 
+/** What happened to the row of the last save, call by call. */
+function callsOfSave(dataverse) {
+  const row = saves(dataverse).at(-1).ayonto_textid;
+  return dataverse.calls.filter(({ path, body }) => path === `ayonto_texts(${row})` || body?.ayonto_textid === row).map(({ method }) => method);
+}
+
 /** Settings nobody has by accident, templates and a value for every kind of field included. */
 const OWN = {
   enabled: true,
   mentions: { enabled: true, graceSeconds: 12, inApp: { title: "Neu für dich" }, maxPerInitiatorPerHour: 77 },
   images: { allowedHosts: ["example.com"] },
-  templates: [{ id: "t1", name: "Protokoll", markdown: "# Protokoll\n\n- [ ] offen" }],
+  templates: [{ id: TEMPLATE.minutes, name: "Protokoll", markdown: "# Protokoll\n\n- [ ] offen" }],
 };
 
 test("the first switch-on sends complete settings and no version", async ({ open, dataverse }) => {
@@ -112,7 +118,7 @@ test.describe("somebody else was faster", () => {
   test("before the page looks again: nothing is saved, the change is shown, the next try works", async ({ open, dataverse }) => {
     dataverse.store("account", "description", OWN);
     const page = await open("columns");
-    dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 30 }, templates: [...OWN.templates, { id: "t2", name: "Notiz", markdown: "x" }] });
+    dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 30 }, templates: [...OWN.templates, { id: TEMPLATE.note, name: "Notiz", markdown: "x" }] });
     await flip(page);
     await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`);
     await expect(notice(page)).toContainText("mentions.graceSeconds: 12 → 30");
@@ -123,6 +129,16 @@ test.describe("somebody else was faster", () => {
     await page.locator("#dialog-confirm").click();
     await expect(notice(page)).toContainText(`Ausgeschaltet: ${DESCRIPTION}`);
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 3, settings: { enabled: false, mentions: { graceSeconds: 30 } } });
+  });
+
+  test("a template that only has another text is named, and so is the end of a long text", async ({ open, dataverse }) => {
+    const long = "a".repeat(120);
+    dataverse.store("account", "description", { ...OWN, mentions: { inApp: { title: `${long} alt` } } });
+    const page = await open("columns");
+    dataverse.store("account", "description", { ...OWN, mentions: { inApp: { title: `${long} neu` } }, templates: [{ ...OWN.templates[0], markdown: "# Anders" }] });
+    await flip(page);
+    await expect(notice(page)).toContainText("templates: 1 (Protokoll) → 1 (Protokoll), Inhalt geändert: Protokoll");
+    await expect(notice(page)).toContainText(/mentions\.inApp\.title: „…a+ alt“ → „…a+ neu“/);
   });
 
   test("between the look and the save: the plug-in refuses, and the change is shown", async ({ open, dataverse }) => {
@@ -186,6 +202,65 @@ test.describe("an answer that never comes", () => {
     expect(saves(dataverse)).toHaveLength(1);
   });
 
+  test("saved, and the second creation is refused with a code: the row of the first one counts", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", OWN);
+    const page = await open("columns");
+    dataverse.next(/^DELETE ayonto_texts/, () => {
+      dataverse.next(/^POST ayonto_texts$/, "lose");
+      dataverse.next(/^GET ayonto_texts\(/, "refuse");
+      dataverse.next(/^POST ayonto_texts$/, { status: 400, code: "0x80040265", message: "AYONTO_TEXT|LIMIT_REQUESTS|" });
+    });
+    await flip(page);
+    await expect(notice(page)).toContainText("Ausgeschaltet:");
+    await expect(notice(page)).not.toContainText("Nicht gespeichert");
+    expect(callsOfSave(dataverse), "one look after each creation").toEqual(["POST", "GET", "POST", "GET", "DELETE"]);
+    expect(dataverse.stored("account", "description").version).toBe(2);
+  });
+
+  test("saved, and nobody finds the row any more: the settings say what happened", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", OWN);
+    const page = await open("columns");
+    dataverse.next(/^DELETE ayonto_texts/, () => {
+      dataverse.next(/^POST ayonto_texts$/, "lose");
+      dataverse.next(/^GET ayonto_texts\(/, "refuse", 2);
+      dataverse.next(/^POST ayonto_texts$/, { status: 400, code: "0x80040265", message: "AYONTO_TEXT|LIMIT_REQUESTS|" });
+    });
+    await flip(page);
+    await expect(notice(page)).toContainText("Ausgeschaltet:");
+  });
+
+  for (const times of [1, 2]) {
+    test(`saved, and the step for the result fails ${times === 1 ? "once" : "twice"}`, async ({ open, dataverse }) => {
+      dataverse.store("account", "description", OWN);
+      const page = await open("columns");
+      dataverse.next(/^DELETE ayonto_texts/, () => dataverse.next(/^GET ayonto_texts\(/, { status: 400, code: "0x80040265", message: "AYONTO_TEXT|INTERNAL|" }, times));
+      await flip(page);
+      await expect(notice(page)).toContainText("Ausgeschaltet:");
+      expect(callsOfSave(dataverse), "read once more, and never again").toEqual(["POST", "GET", "GET", "DELETE"]);
+    });
+  }
+
+  test("the answer to a save lacks its version: the settings say what happened", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", OWN);
+    dataverse.answer = (kind, result) => (kind === "settings.save" ? {} : result);
+    const page = await open("columns");
+    await flip(page);
+    await expect(notice(page)).toContainText("Ausgeschaltet:");
+  });
+
+  for (const part of ["templates", "cleanup", "settings"]) {
+    test(`an answer without \`${part}\` is none: nothing is saved with it`, async ({ open, dataverse }) => {
+      dataverse.store("account", "description", OWN);
+      const page = await open("columns");
+      dataverse.answer = (_kind, { [part]: _left, ...result }) => result;
+      await flip(page);
+      await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}.`);
+      await expect(notice(page)).toContainText("(INCOMPLETE)");
+      expect(saves(dataverse)).toEqual([]);
+      expect(dataverse.stored("account", "description").settings.templates).toEqual(OWN.templates);
+    });
+  }
+
   test("nothing gets through any more: the page says that it does not know", async ({ open, dataverse, offences }) => {
     offences.leftovers = 1;
     dataverse.store("account", "description", OWN);
@@ -217,7 +292,7 @@ test.describe("the plug-in refuses", () => {
     await pick(page);
     for (let number = 1; number <= 50; number += 1) {
       const row = id(6, number);
-      dataverse.rows.set(row, { ayonto_textid: row, ayonto_key: `r|${row}`, ayonto_kind: 141440006, _ownerid_value: dataverse.me.id });
+      dataverse.rows.set(row, { ayonto_textid: row, ayonto_key: `r|${row}`, ayonto_kind: 141440006, _ownerid_value: dataverse.me.id, expires: true });
     }
     await flip(page);
     await expect(notice(page)).toContainText("Du hast gerade zu viele offene Anfragen. Warte zehn Minuten. (LIMIT_REQUESTS)");
@@ -231,6 +306,17 @@ test.describe("the plug-in refuses", () => {
     await expect(notice(page)).toContainText("Das Plug-in hat auf die Anfrage nicht geantwortet.");
     await expect(page.locator("#panel-columns")).toContainText("Alle Knöpfe zum Schreiben sind gesperrt.");
     await expect(toggle(page)).toBeDisabled();
+  });
+
+  test("what comes after the column that showed it is named as not tried", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await pick(page);
+    await toggle(page, "account-name").click();
+    dataverse.steps.find(({ name }) => name === "processing").statecode = 1;
+    await flip(page);
+    await expect(notice(page).locator("li")).toHaveCount(2);
+    await expect(notice(page).locator("li").last()).toContainText("Nicht versucht: ");
+    await expect(page.locator("#changes")).toHaveText("2 Änderungen");
   });
 
   test("a key that broke after the page was opened locks as well", async ({ open, dataverse }) => {
@@ -373,6 +459,30 @@ test.describe("rights", () => {
     await flip(page);
     expect(dataverse.stored("account", "description").version).toBe(2);
   });
+});
+
+test("reading again shows what somebody else has saved since", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", OWN);
+  const page = await open("columns");
+  dataverse.store("account", "description", { ...OWN, enabled: false });
+  dataverse.store("contact", "description", { enabled: true });
+  await page.locator("#columns-again").click();
+  await settled(page);
+  await expect(toggle(page)).not.toBeChecked();
+  await expect(toggle(page, "contact-description")).toBeChecked();
+  expect(saves(dataverse)).toEqual([]);
+});
+
+test("a list that cannot be read has its own reason, and is not called a matter of rights", async ({ open, dataverse }) => {
+  dataverse.store("account", "description", OWN);
+  dataverse.next(/^GET ayonto_texts$/, { status: 500, message: "SQL timeout" });
+  const page = await open("columns");
+  await expect(page.locator("#panel-columns")).toContainText("Die Liste der eingeschalteten Spalten ließ sich nicht lesen, sie ist unvollständig oder veraltet.");
+  await expect(page.locator("#panel-columns")).toContainText("SQL timeout");
+  await expect(page.locator("#panel-columns")).not.toContainText("sehen nur Systemadministratoren");
+  await page.locator("#columns-again").click();
+  await expect(toggle(page)).toBeChecked();
+  await expect(page.locator("#panel-columns")).not.toContainText("ließ sich nicht lesen");
 });
 
 test("rows that only pretend to be settings are not believed", async ({ open, dataverse }) => {

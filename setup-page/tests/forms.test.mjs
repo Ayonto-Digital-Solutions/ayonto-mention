@@ -110,6 +110,40 @@ test("a draft that is right already is only published", async ({ open, dataverse
   expect(written(dataverse)).toEqual(["POST PublishXml"]);
 });
 
+test("a draft from which somebody took the control is neither changed nor published", async ({ open, dataverse }) => {
+  dataverse.forms[1].draft = `<form><tabs /></form>`;
+  const page = await open("forms");
+  await repair(page).click();
+  await settled(page);
+  await expect(notice(page)).toContainText("Im gespeicherten Entwurf ist das Control von einer Spalte dieses Formulars entfernt worden. Es wurde nichts geändert.");
+  await expect(dialog(page)).toHaveCount(0);
+  expect(written(dataverse)).toEqual([]);
+  expect(dataverse.forms[1].published).toContain(CONTROL);
+});
+
+test("a draft from which one of two columns was taken is left alone as well", async ({ open, dataverse }) => {
+  const [, second] = /(<controlDescription [\s\S]*?<\/controlDescription>)/.exec(formXml({ column: "name", factors: { 0: wrong() } }));
+  const draft = dataverse.forms[1].draft;
+  dataverse.forms[1].published = draft.replace("<controlDescriptions>", `<controlDescriptions>${second}`);
+  const page = await open("forms");
+  await expect(row(page, FORM.compact, "name")).toBeVisible();
+  await repair(page).click();
+  await settled(page);
+  await expect(notice(page)).toContainText("von einer Spalte dieses Formulars entfernt worden");
+  expect(written(dataverse)).toEqual([]);
+});
+
+test("reading again shows a form that was put right in the designer", async ({ open, dataverse }) => {
+  const page = await open("forms");
+  await expect(row(page, FORM.compact)).toHaveAttribute("data-right", "false");
+  dataverse.forms[1].published = dataverse.forms[1].draft = formXml();
+  await page.locator("#forms-again").click();
+  await expect(row(page, FORM.compact)).toHaveAttribute("data-right", "true");
+  await page.locator("#tab-overview").click();
+  await expect(page.locator("#check-forms")).toContainText("1");
+  expect(written(dataverse)).toEqual([]);
+});
+
 test("somebody saves the form while the question is open: nothing is written", async ({ open, dataverse }) => {
   const page = await open("forms");
   await repair(page).click();

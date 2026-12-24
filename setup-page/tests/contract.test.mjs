@@ -1,23 +1,6 @@
 /** Holds what the page states about the plug-in against the data contract. No browser needed. */
-import { createRequire } from "node:module";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
 import { contract } from "../mock/dataverse.mjs";
-
-/** The script is a classic one, and Node takes a file called `.js` in this folder for a module. */
-function loadPage() {
-  const folder = mkdtempSync(join(tmpdir(), "setup-page-"));
-  try {
-    const copy = join(folder, "setup.cjs");
-    copyFileSync(fileURLToPath(new URL("../../powerplatform/src/WebResources/ayonto_/mention/setup.js", import.meta.url)), copy);
-    return createRequire(import.meta.url)(copy);
-  } finally {
-    rmSync(folder, { recursive: true });
-  }
-}
+import { expect, loadPage, test } from "./script.mjs";
 
 const page = loadPage();
 const names = (entries) => entries.map(({ name }) => name);

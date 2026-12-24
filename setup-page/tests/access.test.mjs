@@ -1,7 +1,7 @@
 /** The two roles: who has them, and giving them to teams. */
 import { contract } from "../mock/dataverse.mjs";
 import { id, TEAM, UNIT } from "../mock/example.mjs";
-import { dialog, expect, notice, test, written } from "./fixture.mjs";
+import { dialog, expect, HOST, notice, PAGE, test, written } from "./fixture.mjs";
 
 const [USER_ROLE, ADMIN_ROLE] = contract.roles.map(({ name }) => name);
 const team = (page, which) => page.locator(`#team-${which}`);
@@ -80,6 +80,23 @@ test("saying no puts the switch back", async ({ open, dataverse }) => {
   expect(written(dataverse)).toEqual([]);
 });
 
+test("the switch is drawn anew while the question is open: the focus still finds it", async ({ open: _open, page, offences: _offences }) => {
+  let release = () => {};
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(/teammembership_association/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto(`${HOST}${PAGE}#access`);
+  await toggle(page, TEAM.a, "admin").click();
+  await expect(dialog(page)).toBeVisible();
+  release();
+  await expect(team(page, TEAM.a)).toContainText("24");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(toggle(page, TEAM.a, "admin")).toBeFocused();
+});
+
 test("Dataverse refuses: the switch goes back, and the page says why", async ({ open, dataverse }) => {
   const page = await open("access");
   delete dataverse.me.privileges.prvAssignRole;
@@ -99,10 +116,21 @@ test("the answer gets lost: the page looks at what the team has", async ({ open,
 
 test("nothing answers any more: the page says that it does not know", async ({ open, dataverse }) => {
   const page = await open("access");
-  dataverse.next(/teamroles_association/, "refuse", 10);
+  dataverse.next(/^DELETE teams/, () => dataverse.next(/teamroles_association/, "refuse", 10));
   await toggle(page, TEAM.a, "user").click();
   await page.locator("#dialog-confirm").click();
   await expect(notice(page)).toContainText("Ob die Änderung ankam, ist nicht sicher.");
+});
+
+test("what a team has cannot be read: nothing is taken away, and nothing is said to be uncertain", async ({ open, dataverse }) => {
+  const page = await open("access");
+  dataverse.next(/teamroles_association/, "refuse", 10);
+  await toggle(page, TEAM.a, "user").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText("Dataverse hat nicht geantwortet.");
+  await expect(notice(page)).not.toContainText("nicht sicher");
+  await expect(toggle(page, TEAM.a, "user")).toBeChecked();
+  expect(written(dataverse)).toEqual([]);
 });
 
 test("without the right to assign roles everything is read only", async ({ open, dataverse }) => {
@@ -117,6 +145,44 @@ test("a unit without its copy of a role cannot be given it", async ({ open, data
   const page = await open("access");
   await expect(team(page, TEAM.b)).toContainText("Rolle fehlt in dieser Einheit");
   await expect(toggle(page, TEAM.b, "admin")).toBeDisabled();
+});
+
+test("a role held through the copy of another unit is shown, and is taken away as well", async ({ open, dataverse }) => {
+  const [root, , north] = dataverse.roles;
+  root.teams = [TEAM.a, TEAM.b];
+  north.teams = [TEAM.b];
+  const page = await open("access");
+  await toggle(page, TEAM.b, "user").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText(`Team B hat die Rolle „${USER_ROLE}“ nicht mehr.`);
+  expect(root.teams, "another team keeps it").toEqual([TEAM.a]);
+  expect(north.teams).toEqual([]);
+});
+
+test("a role of the same name that is not the one of the solution counts for nothing", async ({ open, dataverse }) => {
+  dataverse.roles.push({ ...dataverse.roles[0], roleid: id(6, 1), _parentrootroleid_value: id(6, 1), teams: [TEAM.everybody], users: [] });
+  const page = await open("access");
+  await expect(team(page, TEAM.a)).toBeVisible();
+  await expect(team(page, TEAM.everybody)).toHaveCount(0);
+});
+
+test("members beyond the first page behind a role are read, and a count that stops is said to", async ({ open, dataverse }) => {
+  dataverse.expandSize = 1;
+  dataverse.roles[0].teams = [TEAM.a, TEAM.everybody];
+  dataverse.teams.find(({ teamid }) => teamid === TEAM.everybody).members = 5200;
+  const page = await open("access");
+  await expect(toggle(page, TEAM.a, "user")).toBeChecked();
+  await expect(toggle(page, TEAM.everybody, "user")).toBeChecked();
+  await expect(team(page, TEAM.everybody)).toContainText("5000+");
+});
+
+test("reading again shows what was changed elsewhere", async ({ open, dataverse }) => {
+  const page = await open("access");
+  await expect(toggle(page, TEAM.a, "user")).toBeChecked();
+  dataverse.roles[0].teams = [];
+  await page.locator("#access-again").click();
+  await expect(team(page, TEAM.a)).toHaveCount(0);
+  expect(written(dataverse)).toEqual([]);
 });
 
 test("what cannot be read is said, and can be tried again", async ({ open, dataverse }) => {
