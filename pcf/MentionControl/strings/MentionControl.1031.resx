@@ -247,7 +247,7 @@
     <value>Eine andere Person mit diesem Namen ist hier schon erwähnt.</value>
   </data>
   <data name="Editor_MentionTooMany" xml:space="preserve">
-    <value>In diesem Feld sind schon so viele Personen erwähnt, wie möglich ist.</value>
+    <value>In diesem Feld sind schon so viele Personen erwähnt wie möglich.</value>
   </data>
   <data name="Editor_MentionUnusableName" xml:space="preserve">
     <value>Dieser Name lässt sich nicht als Erwähnung schreiben.</value>
