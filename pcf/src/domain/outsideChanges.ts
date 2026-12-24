@@ -393,14 +393,12 @@ function isFormatted({ markdown, projection }: State): boolean {
  *
  * The markup goes with that Markdown, and with it the formatting it stood for:
  * a bullet typed over is no list item any more, and a bold word typed over
- * together with the words around it is not bold. Removing markup and leaving
- * nothing is not counted — there is no text left there to point at, and whoever
- * deletes a bullet means to.
+ * together with the words around it is not bold. Where markup was removed and
+ * nothing left, the stretch is empty. That does not count by itself — there is
+ * no text to point at, and whoever deletes a bullet means to. What it says about
+ * the text next to it, `replacedBeside` finds out.
  */
 function lostTo(state: State, change: TextChange, replaced: Pick<Edit, "from" | "to">): PlainTextRange[] {
-    if (change.insert === "") {
-        return [];
-    }
     const { markdown, projection } = state;
     const { segments } = projection;
     let index = segmentIndexAt(projection, change.from);
@@ -847,23 +845,25 @@ function placeAll(state: State, changes: readonly TextChange[], expected: string
  * differs to the last. Brackets put around an address are a new text for all of
  * it then, and "nome@example.com, " in front of "name@example.com" is new text
  * behind its first letter. What stands around the link is what was changed.
+ *
+ * Returns the changes that each of the given ones became.
  */
 function aroundLinks(
     text: string,
     changes: readonly TextChange[],
     links: readonly MarkdownLink[],
     after: AddressReader,
-): TextChange[] {
+): TextChange[][] {
     const ordered = [...links].sort((a, b) => a.plainFrom - b.plainFrom || b.plainTo - a.plainTo);
-    const smaller: TextChange[] = [];
-    const add = (from: number, to: number, insert: string): void => {
-        const change = narrowChange(text.slice(from, to), insert, from);
-        if (change !== null) {
-            smaller.push(change);
-        }
-    };
     let grown = 0;
-    changes.forEach((change, index) => {
+    return changes.map((change, index) => {
+        const smaller: TextChange[] = [];
+        const add = (from: number, to: number, insert: string): void => {
+            const part = narrowChange(text.slice(from, to), insert, from);
+            if (part !== null) {
+                smaller.push(part);
+            }
+        };
         let { from, to } = change;
         // Where the new text stands in the changed one.
         let newFrom = from + grown;
@@ -894,8 +894,34 @@ function aroundLinks(
             }
         }
         add(from, to, after.text.slice(newFrom, newTo));
+        return smaller;
     });
-    return smaller;
+}
+
+/**
+ * The new text of a change that `aroundLinks` made several, where one of those
+ * only removed text and took markup with it.
+ *
+ * Two links that changed places are one that stays, new text on one side of it
+ * and nothing on the other, where the second link was. Its address is still
+ * there and opens nothing. Without the link in between, the new text would have
+ * taken the place of the markup, and it is named as if it had.
+ */
+function replacedBeside(parts: readonly (readonly TextChange[])[], lost: readonly PlainTextRange[]): PlainTextRange[] {
+    const emptied = new Set(lost.filter(({ from, to }) => from === to).map(({ from }) => from));
+    const named: PlainTextRange[] = [];
+    let grown = 0;
+    for (const changes of parts) {
+        const left = changes.map(({ from, to, insert }) => {
+            const start = from + grown;
+            grown += insert.length - (to - from);
+            return { from: start, to: start + insert.length };
+        });
+        if (left.some(({ from }) => emptied.has(from))) {
+            named.push(...left);
+        }
+    }
+    return named;
 }
 
 /**
@@ -1341,10 +1367,11 @@ export function applyOutsideChange(
     const compared = diffText(projection.text, target);
     const before = new AddressReader(projection.text);
     const after = new AddressReader(target);
-    const changes = aroundLinks(projection.text, compared, projection.links, after);
+    const parts = aroundLinks(projection.text, compared, projection.links, after);
+    const changes = parts.flat();
 
     const done = (step: Step): OutsideChangeResult => {
-        const unformatted = merged(step.unformatted);
+        const unformatted = merged([...step.unformatted, ...replacedBeside(parts, step.unformatted)]);
         if (unformatted[0]?.from === 0 && unformatted[0].to === target.length && !isFormatted(step.state)) {
             // Every block gave up its formatting, one after the other, or the
             // one line there is was typed over. A heading typed over stays one.

@@ -11,13 +11,17 @@ afterEach(() => {
 
 const ROOT = path.join(__dirname, "..", "..");
 
+/** The source files in a folder and in every folder below it. */
+function all(...folder: string[]): readonly string[] {
+    return fs
+        .readdirSync(path.join(ROOT, ...folder), { encoding: "utf8", recursive: true })
+        .filter((name) => /\.tsx?$/.test(name))
+        .sort()
+        .map((name) => path.join(ROOT, ...folder, name));
+}
+
 /** Every source file of the editor: its own modules, its components, and the control that shows them. */
 function editorSources(): readonly string[] {
-    const all = (...folder: string[]): string[] =>
-        fs
-            .readdirSync(path.join(ROOT, ...folder))
-            .filter((name) => /\.tsx?$/.test(name))
-            .map((name) => path.join(ROOT, ...folder, name));
     return [
         ...all("src", "editor"),
         path.join(ROOT, "src", "components", "MarkdownEditor.tsx"),
@@ -142,6 +146,20 @@ describe("the editor's own source", () => {
         // The HTML goes from the clipboard into that call and nowhere else.
         expect(pasting.match(/getData\("text\/html"\)/g)).toHaveLength(1);
         expect([...pasting.matchAll(/\breadPaste\(([^)]*)\)/g)].map((match) => match[1])).toEqual(["html"]);
+    });
+
+    it("leaves it to the same module where only the text of it is wanted", () => {
+        const using = sources.filter((file) => /\bpasteToText\(/.test(fs.readFileSync(file, "utf8")));
+        const calls = using.flatMap((file) => [...fs.readFileSync(file, "utf8").matchAll(/\bpasteToText\(([^)]*)\)/g)]);
+
+        expect(using.map((file) => path.basename(file))).toEqual(["paste.ts"]);
+        expect(calls.map((match) => match[1])).toEqual(["html"]);
+    });
+
+    it("is looked at in every folder, not only in the outermost one", () => {
+        const names = all("src", "domain").map((file) => path.relative(path.join(ROOT, "src", "domain"), file));
+
+        expect(names).toEqual(expect.arrayContaining(["plainText.ts", path.join("paste", "collect.ts")]));
     });
 
     it("is all there to be looked at", () => {

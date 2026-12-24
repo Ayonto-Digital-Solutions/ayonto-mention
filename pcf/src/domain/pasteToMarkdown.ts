@@ -38,8 +38,11 @@
  */
 import { renderBlocks } from "./paste/blocks";
 import { collectBlocks } from "./paste/collect";
+import type { Block } from "./paste/model";
 import { MAX_PASTE_HTML_LENGTH, TooManyNodes, countCharacters, readPasted } from "./paste/nodes";
+import type { PastedElement } from "./paste/nodes";
 import { growsTooFar } from "./paste/precheck";
+import { textOfBlocks } from "./paste/text";
 import type { UrlPolicy } from "./urlPolicy";
 
 export { MAX_PASTE_HTML_LENGTH } from "./paste/nodes";
@@ -77,6 +80,26 @@ export type PasteReading =
     | { readonly markdown: null; readonly failure: Exclude<PasteFailure, "unreadable"> }
     | { readonly markdown: null; readonly failure: "unreadable"; readonly cause?: unknown };
 
+/** What the HTML holds, and the document it was read from; or why it was not read. Can throw. */
+function blocksIn(
+    html: string,
+    policy: UrlPolicy
+): { readonly root: PastedElement; readonly blocks: readonly Block[] } | Exclude<PasteFailure, "too-many-nodes"> {
+    // A caller that is not checked by the compiler can hand over anything;
+    // a list holding one long text has a length of one.
+    if (typeof html !== "string") {
+        return "unreadable";
+    }
+    if (html.length > MAX_PASTE_HTML_LENGTH) {
+        return "too-long";
+    }
+    if (growsTooFar(html)) {
+        return "too-many-elements";
+    }
+    const root = readPasted(html);
+    return root === null ? "unreadable" : { root, blocks: collectBlocks(root, policy) };
+}
+
 /**
  * Converts the HTML part of the clipboard to Markdown, or says why not.
  *
@@ -92,22 +115,11 @@ export type PasteReading =
  */
 export function readPaste(html: string, policy: UrlPolicy = {}): PasteReading {
     try {
-        // A caller that is not checked by the compiler can hand over anything;
-        // a list holding one long text has a length of one.
-        if (typeof html !== "string") {
-            return { markdown: null, failure: "unreadable" };
-        }
-        if (html.length > MAX_PASTE_HTML_LENGTH) {
-            return { markdown: null, failure: "too-long" };
-        }
-        if (growsTooFar(html)) {
-            return { markdown: null, failure: "too-many-elements" };
-        }
-        const root = readPasted(html);
-        return root === null
-            ? { markdown: null, failure: "unreadable" }
+        const read = blocksIn(html, policy);
+        return typeof read === "string"
+            ? { markdown: null, failure: read }
             : {
-                  markdown: renderBlocks(collectBlocks(root, policy), (characters) => countCharacters(root, characters)),
+                  markdown: renderBlocks(read.blocks, (characters) => countCharacters(read.root, characters)),
                   failure: null,
               };
     } catch (error) {
@@ -152,4 +164,21 @@ function isTooManyNodes(thrown: unknown): boolean {
  */
 export function pasteToMarkdown(html: string, policy: UrlPolicy = {}): string {
     return readPaste(html, policy).markdown ?? "";
+}
+
+/**
+ * The text that the HTML part of the clipboard shows, for a field that takes
+ * nothing but text and a clipboard that has none of its own.
+ *
+ * It is read under the same limits as for Markdown, and never becomes Markdown
+ * on the way: an asterisk in it is an asterisk. Never throws. An empty string
+ * when there is nothing to see in the HTML, or when it was not read.
+ */
+export function pasteToText(html: string): string {
+    try {
+        const read = blocksIn(html, {});
+        return typeof read === "string" ? "" : textOfBlocks(read.blocks);
+    } catch {
+        return "";
+    }
 }
