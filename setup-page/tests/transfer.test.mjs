@@ -55,9 +55,9 @@ test("from one environment to the next, everything arrives", async ({ open, data
   await open("columns", TEST);
   await page.locator("#settings-file").setInputFiles(path);
   await expect(row(page)).toContainText("Neu in dieser Umgebung");
-  await expect(row(page)).toContainText("mentions.graceSeconds: 5 → 12");
-  await expect(row(page)).toContainText("enabled: aus → an");
-  await expect(row(page)).toContainText("templates: leer → 1 (Protokoll)");
+  await expect(row(page)).toContainText("Wartezeit vor der Benachrichtigung (Sekunden): 5 → 12");
+  await expect(row(page)).toContainText("Spalte: aus → an");
+  await expect(row(page)).toContainText("Vorlagen: leer → 1 (Protokoll)");
   expect(saves(target), "the preview saves nothing").toEqual([]);
 
   await page.locator("#import-save").click();
@@ -81,7 +81,7 @@ test("what is the same already is not taken over, what differs is shown line by 
   ]));
   await expect(row(page)).toContainText("Schon gleich");
   await expect(box(page)).toBeDisabled();
-  await expect(row(page, "contact-description")).toContainText("templates: 1 (Protokoll) → leer");
+  await expect(row(page, "contact-description")).toContainText("Vorlagen: 1 (Protokoll) → leer");
   await expect(row(page, "contact-description").locator("li")).toHaveCount(1);
   await takeOver(page);
   expect(saves(dataverse)).toHaveLength(1);
@@ -101,7 +101,7 @@ test("a value the file does not name is shown with the default it will get", asy
   dataverse.store("account", "description", { enabled: true, mentions: { cooldownMinutes: 5 } });
   const page = await open("columns");
   await choose(page, file([{ table: "account", field: "description", settings: { enabled: true } }]));
-  await expect(row(page)).toContainText("mentions.cooldownMinutes: 5 → 60");
+  await expect(row(page)).toContainText("Sperrfrist (Minuten): 5 → 60");
   await takeOver(page);
   expect(dataverse.stored("account", "description").settings).toEqual(dataverse.complete({ enabled: true }));
 });
@@ -116,88 +116,10 @@ test.describe("a file from 2.0", () => {
     await expect(page.locator("#panel-columns")).toContainText("Die Datei stammt aus Version 2.0.1.0 der Lösung. Hier läuft 2.1.0.0.");
     await expect(page.locator("#panel-columns")).not.toContainText("Die Datei stammt aus einer neueren Version.");
     await expect(row(page)).toContainText("Schon gleich");
-    await expect(row(page, "contact-description").locator("li")).toHaveText(["markdown.enabled: aus → an"]);
+    await expect(row(page, "contact-description").locator("li")).toHaveText(["Formatierung: aus → an"]);
     await takeOver(page);
     expect(saves(dataverse)).toHaveLength(1);
     expect(dataverse.stored("contact", "description").settings).toEqual(dataverse.complete(SETTINGS));
-  });
-});
-
-test.describe("the queue that sends the e-mails", () => {
-  const mails = (senderQueueId) => ({ enabled: true, mentions: { enabled: true, email: { enabled: true, ...(senderQueueId === undefined ? {} : { senderQueueId }) } } });
-  const WARNING = "Damit ändert sich der Absender der E-Mails.";
-  const MISSING = "E-Mails sind an, und die Datei nennt keinen Absender. So lehnt das Plug-in die Einstellungen ab.";
-
-  test("another one than here is pointed out, and not taken over by itself", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", mails(id(10, 1)));
-    dataverse.store("contact", "description", mails(id(10, 2)));
-    const page = await open("columns");
-    await choose(page, file(["account", "contact"].map((table) => ({ table, field: "description", settings: { ...mails(id(10, 2)), templates: SETTINGS.templates } }))));
-    await expect(row(page)).toContainText(`mentions.email.senderQueueId: „${id(10, 1)}“ → „${id(10, 2)}“`);
-    await expect(row(page)).toContainText(WARNING);
-    await expect(box(page)).not.toBeChecked();
-    await expect(row(page, "contact-description"), "the same queue is no change").not.toContainText("Absender");
-    await expect(box(page, "contact-description")).toBeChecked();
-    await box(page).check();
-    await takeOver(page);
-    expect(dataverse.stored("account", "description").settings.mentions.email.senderQueueId).toBe(id(10, 2));
-  });
-
-  test("a column that is new here is not taken over by itself either", async ({ open, dataverse }) => {
-    const page = await open("columns");
-    await choose(page, file([{ table: "account", field: "description", settings: mails(id(10, 2)) }]));
-    await expect(row(page)).toContainText(WARNING);
-    await expect(box(page)).not.toBeChecked();
-    expect(dataverse.stored("account", "description")).toBeNull();
-  });
-
-  test("where no e-mail goes out, a file without one says that the sender changes, and nothing is refused", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", mails(id(10, 1)));
-    const page = await open("columns");
-    await choose(page, file([{ table: "account", field: "description", settings: SETTINGS }]));
-    await expect(row(page)).toContainText(WARNING);
-    await expect(row(page)).not.toContainText(MISSING);
-    await box(page).check();
-    await takeOver(page);
-    expect(dataverse.stored("account", "description").settings.mentions.email.senderQueueId).toBe("");
-  });
-
-  test("a file without one: the preview says it, and so does the refusal", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", mails(id(10, 1)));
-    const page = await open("columns");
-    await choose(page, file([{ table: "account", field: "description", settings: mails() }], { solutionVersion: "2.0.1.0" }));
-    await expect(row(page)).toContainText(`mentions.email.senderQueueId: „${id(10, 1)}“ → leer`);
-    await expect(row(page)).toContainText(MISSING);
-    await expect(row(page)).not.toContainText(WARNING);
-    await expect(box(page)).not.toBeChecked();
-    await box(page).check();
-    await takeOver(page);
-    await expect(notice(page)).toContainText("E-Mails sind an und ihr Absender fehlt (mentions.email.senderQueueId).");
-    expect(dataverse.stored("account", "description")).toMatchObject({ version: 1, settings: { mentions: { email: { senderQueueId: id(10, 1) } } } });
-  });
-
-  test("a file without one for a column that has none either: said before saving, and not taken over by itself", async ({ open }) => {
-    const page = await open("columns");
-    await choose(page, file([{ table: "account", field: "description", settings: mails() }], { solutionVersion: "2.0.1.0" }));
-    await expect(row(page)).toContainText(MISSING);
-    await expect(box(page)).not.toBeChecked();
-  });
-
-  test("a file without one that changes nothing here: there is nothing to say", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", mails());
-    const page = await open("columns");
-    await choose(page, file([{ table: "account", field: "description", settings: mails() }], { solutionVersion: "2.0.1.0" }));
-    await expect(row(page)).toContainText("Schon gleich");
-    await expect(row(page)).not.toContainText("Absender");
-  });
-
-  test("one that is no id is refused, and nothing is stored", async ({ open, dataverse }) => {
-    const page = await open("columns");
-    await choose(page, file([{ table: "account", field: "description", settings: mails("Service") }]));
-    await box(page).check();
-    await takeOver(page);
-    await expect(notice(page)).toContainText("Das Plug-in lehnt die Einstellungen ab.");
-    expect(dataverse.stored("account", "description")).toBeNull();
   });
 });
 
@@ -251,7 +173,7 @@ test("somebody saves between the preview and the confirmation: nothing is overwr
   dataverse.store("account", "description", { enabled: true, mentions: { graceSeconds: 44 } });
   await takeOver(page);
   await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
-  await expect(notice(page)).toContainText("mentions.graceSeconds: 5 → 44");
+  await expect(notice(page)).toContainText("Wartezeit vor der Benachrichtigung (Sekunden): 5 → 44");
   expect(dataverse.stored("account", "description")).toMatchObject({ version: 4, settings: { mentions: { graceSeconds: 44 } } });
 });
 
@@ -322,7 +244,7 @@ test("a file with the fields of a template in another order: the same, and known
   dataverse.store("account", "description", { ...SETTINGS, templates: [...SETTINGS.templates, note] });
   const page = await open("columns");
   await choose(page, file([{ table: "account", field: "description", settings: { ...SETTINGS, templates: [...templates, { ...note, markdown: "neu" }] } }]));
-  await expect(row(page).locator("li"), "only the one that differs is named").toHaveText("templates: 2 (Protokoll, Notiz) → 2 (Protokoll, Notiz), Inhalt geändert: Notiz");
+  await expect(row(page).locator("li"), "only the one that differs is named").toHaveText("Vorlagen: 2 (Protokoll, Notiz) → 2 (Protokoll, Notiz), Inhalt geändert: Notiz");
   await page.locator("#import-cancel").click();
 
   dataverse.store("account", "description", SETTINGS);

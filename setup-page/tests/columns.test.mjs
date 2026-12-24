@@ -100,7 +100,7 @@ test.describe("settings that 2.0 has stored", () => {
     const page = await open("columns");
     dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 30 } });
     await flip(page);
-    await expect(notice(page).locator("li")).toHaveText([/Jemand anderes hat die Einstellungen inzwischen geändert:$/, "mentions.graceSeconds: 12 → 30"]);
+    await expect(notice(page).locator("li")).toHaveText([/Jemand anderes hat die Einstellungen inzwischen geändert:$/, "Wartezeit vor der Benachrichtigung (Sekunden): 12 → 30"]);
   });
 
   test("e-mail without a sender: switching off works, and switching on says what is missing", async ({ open, dataverse }) => {
@@ -108,10 +108,17 @@ test.describe("settings that 2.0 has stored", () => {
     const page = await open("columns");
     await flip(page);
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 5, settings: { enabled: false, mentions: { email: { enabled: true } } } });
-    await flip(page);
-    await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Das Plug-in lehnt die Einstellungen ab.`);
-    await expect(notice(page)).toContainText("E-Mails sind an und ihr Absender fehlt (mentions.email.senderQueueId).");
-    expect(dataverse.stored("account", "description")).toMatchObject({ version: 5, settings: { enabled: false } });
+    await toggle(page).click();
+    await page.locator("#columns-save").click();
+    await expect(dialog(page), "what the plug-in would refuse is not asked for").toHaveCount(0);
+    await expect(notice(page).locator("li")).toHaveText([`${DESCRIPTION}, Absender der E-Mail: E-Mail ist an, und der Absender fehlt.`]);
+    await expect(page.locator("#setting-mentions-email-senderQueueId")).toBeFocused();
+    expect(saves(dataverse)).toHaveLength(1);
+    await page.locator("#setting-mentions-email-senderQueueId").selectOption(id(10, 1));
+    await page.locator("#columns-save").click();
+    await page.locator("#dialog-confirm").click();
+    await settled(page);
+    expect(dataverse.stored("account", "description")).toMatchObject({ version: 6, settings: { enabled: true, mentions: { email: { enabled: true, senderQueueId: id(10, 1) } } } });
   });
 });
 
@@ -171,8 +178,8 @@ test.describe("somebody else was faster", () => {
     dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 30 }, templates: [...OWN.templates, { id: TEMPLATE.note, name: "Notiz", markdown: "x" }] });
     await flip(page);
     await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`);
-    await expect(notice(page)).toContainText("mentions.graceSeconds: 12 → 30");
-    await expect(notice(page)).toContainText("templates: 1 (Protokoll) → 2 (Protokoll, Notiz)");
+    await expect(notice(page)).toContainText("Wartezeit vor der Benachrichtigung (Sekunden): 12 → 30");
+    await expect(notice(page)).toContainText("Vorlagen: 1 (Protokoll) → 2 (Protokoll, Notiz)");
     expect(saves(dataverse)).toEqual([]);
     await expect(page.locator("#changes")).toHaveText("1 Änderung");
     await page.locator("#columns-save").click();
@@ -187,8 +194,8 @@ test.describe("somebody else was faster", () => {
     const page = await open("columns");
     dataverse.store("account", "description", { ...OWN, mentions: { inApp: { title: `${long} neu` } }, templates: [{ ...OWN.templates[0], markdown: "# Anders" }] });
     await flip(page);
-    await expect(notice(page)).toContainText("templates: 1 (Protokoll) → 1 (Protokoll), Inhalt geändert: Protokoll");
-    await expect(notice(page)).toContainText(/mentions\.inApp\.title: „…a+ alt“ → „…a+ neu“/);
+    await expect(notice(page)).toContainText("Vorlagen: 1 (Protokoll) → 1 (Protokoll), Inhalt geändert: Protokoll");
+    await expect(notice(page)).toContainText(/Titel in der App: „…a+ alt“ → „…a+ neu“/);
   });
 
   test("between the look and the save: the plug-in refuses, and the change is shown", async ({ open, dataverse }) => {
@@ -198,8 +205,8 @@ test.describe("somebody else was faster", () => {
     await flip(page);
     expect(saves(dataverse)).toHaveLength(1);
     await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
-    await expect(notice(page)).toContainText("images.enabled: aus → an");
-    await expect(notice(page)).toContainText("images.allowedHosts: 1 (example.com) → leer");
+    await expect(notice(page)).toContainText("Bilder: aus → an");
+    await expect(notice(page)).toContainText("Erlaubte Bildquellen: 1 (example.com) → leer");
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 2, settings: { enabled: true } });
   });
 
@@ -208,7 +215,7 @@ test.describe("somebody else was faster", () => {
     const page = await open("columns");
     dataverse.store("account", "description", { ...OWN, enabled: false });
     await flip(page);
-    await expect(notice(page)).toContainText("enabled: an → aus");
+    await expect(notice(page)).toContainText("Spalte: an → aus");
     await expect(page.locator("#changes")).toHaveText("0 Änderungen");
     await expect(toggle(page)).not.toBeChecked();
   });
@@ -244,7 +251,7 @@ test.describe("somebody else was faster", () => {
     });
     await flip(page);
     await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
-    await expect(notice(page)).toContainText("enabled: an → aus");
+    await expect(notice(page)).toContainText("Spalte: an → aus");
     await expect(page.locator("#changes")).toHaveText("0 Änderungen");
   });
 
@@ -678,7 +685,16 @@ test("names from the environment are text, whatever they look like", async ({ op
   await expect(page.locator("#column-account-description")).toContainText(hostile);
   dataverse.store("account", "description", { enabled: true });
   await flip(page);
-  await expect(notice(page)).toContainText(`„${hostile}“ → leer`);
+  await expect(notice(page)).toContainText(`„${hostile}“ → Standardtext`);
+  await page.locator("#columns-discard").click();
+  await page.locator("#column-account-description-open").click();
+  await page.locator("#setting-mentions-inApp-body").fill(hostile);
+  await expect(page.locator("#settings")).toContainText(hostile);
+  await page.locator("#settings-save").click();
+  await expect(dialog(page)).toContainText(`Standardtext → „${hostile}“`);
+  await expect(page.locator("img, b")).toHaveCount(0);
+  await page.locator("#dialog-cancel").click();
+  await page.locator("#columns-discard").click();
   await page.locator("#tab-forms").click();
   await expect(page.locator("#panel-forms tbody")).toContainText(hostile);
   await page.locator("#tab-access").click();

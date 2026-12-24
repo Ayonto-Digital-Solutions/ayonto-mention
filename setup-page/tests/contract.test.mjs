@@ -45,6 +45,14 @@ test("the row kinds, request kinds and states the page uses have the values of t
   expect(values(contract.choices.ayonto_requeststatus)).toEqual(page.CONTRACT.requestStatus);
 });
 
+test("what a mention is waiting for has the columns and values of the contract", () => {
+  const { columns, pending, sending, granted } = page.CONTRACT.mentionStatus;
+  const [channel, share] = [values(contract.choices.ayonto_channelstatus), values(contract.choices.ayonto_sharestatus)];
+  expect([pending, sending, granted]).toEqual([channel.pending, channel.sending, share.granted]);
+  expect(share.pending, "one filter asks for both").toBe(channel.pending);
+  expect([...columns].sort()).toEqual(contract.columns.filter(({ choice }) => ["ayonto_channelstatus", "ayonto_sharestatus"].includes(choice)).map(({ logicalName }) => logicalName).sort());
+});
+
 test("nothing was added to the contract that the page does not know of", () => {
   // Whoever changes one of these lists decides here whether the page has to follow.
   expect(names(contract.choices.ayonto_kind)).toEqual(["settings", "fieldstate", "draft", "mention", "image", "request", "maintenance", "usage"]);
@@ -82,11 +90,46 @@ test("the settings and their defaults are the ones of the contract", () => {
   expect(page.CONTRACT.settings).toEqual(Object.fromEntries(contract.settings.map((setting) => [setting.path, setting.default])));
 });
 
+/** What the page offers no field for: it does nothing yet, or it has more than one value. */
+const notOffered = (path) => path.startsWith("mentions.teams.") || path === "mentions.retentionDays" || path.startsWith("images.") || path === "templates";
+
+test("every setting can be changed that does something, and no other one", () => {
+  expect([...page.EDITABLE].sort()).toEqual(contract.settings.map(({ path }) => path).filter((path) => !notOffered(path)).sort());
+});
+
+test("the limits of the fields are the ones of the contract", () => {
+  const limited = contract.settings.filter(({ path, max }) => max !== null && !notOffered(path));
+  expect(page.CONTRACT.limits).toEqual(Object.fromEntries(limited.map(({ path, min, max }) => [path, [min ?? 0, max]])));
+  expect(page.CONTRACT.staleVersionDays).toBe(values(contract.limits).staleVersionDays);
+});
+
+test("placeholders, default texts and cuts are the ones of the delivery", () => {
+  const { placeholders, defaultTexts, cut } = contract.mentionDelivery;
+  expect(page.CONTRACT.placeholders).toEqual(placeholders);
+  for (const language of ["de", "en"]) {
+    expect(page.CONTRACT.defaultTexts[language]).toEqual(Object.fromEntries(defaultTexts.filter(({ path }) => !notOffered(path)).map((text) => [text.path, text[language]])));
+  }
+  const cuts = Object.entries(cut).map(([path, name]) => [`mentions.${path}`, values(contract.limits)[name]]);
+  expect(page.CONTRACT.cut).toEqual(Object.fromEntries(cuts.filter(([path]) => !notOffered(path))));
+});
+
+test("every setting has a name in both languages, and no two share one", () => {
+  for (const texts of [page.GERMAN, page.ENGLISH]) {
+    const called = contract.settings.map(({ path }) => texts[`setting.${path}`]);
+    expect(called).not.toContain(undefined);
+    expect(new Set(called).size).toBe(called.length);
+  }
+});
+
 test("the page waits and repeats as the contract says", () => {
   const limits = values(contract.limits);
   expect(page.CONTRACT.callTimeoutSeconds).toBe(limits.callTimeoutSeconds);
   expect(page.CONTRACT.retrieveAttempts).toBe(limits.retrieveAttempts);
   expect(limits.createAttempts, "the page creates a row at most twice").toBe(2);
+  expect(page.CONTRACT.neverRetried).toEqual(contract.client.neverRetried);
+  for (const name of ["cleanupIntervalMinutes", "cleanupCallGapSeconds", "pendingDeliveryHours", "emailConfirmationHours"]) {
+    expect(page.CONTRACT[name], name).toBe(limits[name]);
+  }
 });
 
 test("every error code of the plug-in is explained, and no other one", () => {

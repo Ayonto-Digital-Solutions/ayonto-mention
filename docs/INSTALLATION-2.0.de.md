@@ -161,9 +161,9 @@ einlesen …“. Eine Vorschau zeigt je Spalte, was sich ändert; gespeichert wi
 - **Die Datei muss vollständig sein.** Lade sie als Systemadministrator herunter. Die Seite zählt danach die
   Spalten in der Datei auf; auch ausgeschaltete gehören dazu, wenn sie Einstellungen haben. Mit der Rolle
   „Verwaltung“ allein sind es nur die, die du in dieser Sitzung geöffnet hast.
-- **Zwei Werte gelten nur in ihrer Umgebung:** die Warteschlange (`mentions.email.senderQueueId`) und die App
-  (`mentions.appId`). Setze in der Datei vor dem Einlesen die der Zielumgebung ein. Ändert sich die Warteschlange,
-  warnt die Vorschau, und du hakst die Spalte selbst an.
+- **Zwei Werte gelten nur in ihrer Umgebung:** der Absender der E-Mail und die App für den Link. Gibt es die
+  Warteschlange der Datei in der Zielumgebung nicht, wählst du ab 2.1 in der Vorschau je Spalte eine andere. Die ID der App
+  prüft die Seite nicht: Setze nach dem Einlesen die der Zielumgebung ein.
 
 ### Was eine Spalte kann
 
@@ -183,13 +183,12 @@ alten oder neuen Text jemand erwähnt ist, sonst frühestens nach sieben Tagen. 
 
 ### Einstellungen ändern
 
-Hat die Einrichtungsseite für eine Einstellung einen Schalter, nimm ihn. Jede andere änderst du
-über die Datei:
+Ab 2.1 auf der Seite unter **Spalten**: Formatierung und Erwähnungen haben je Spalte einen Schalter. Ein Klick
+auf den Namen der Spalte öffnet alles Weitere: Benachrichtigung, E-Mail, Lesezugriff, Grenzen. „Speichern …“ zeigt
+vorher jede Änderung. Ist die Spalte selbst aus, sind ihre Einstellungen gesperrt, bleiben aber erhalten.
 
-1. Unter **Spalten** „Einstellungen herunterladen“.
-2. Die Datei in einem Texteditor öffnen, bei der Spalte den Wert ändern, speichern.
-   Die übrigen Werte stehen lassen.
-3. „Aus Datei einlesen …“, die Vorschau prüfen, übernehmen. Ist eine Spalte nicht angehakt, steht der Grund daneben.
+Es geht auch über die Datei, etwa für viele Spalten auf einmal: „Einstellungen herunterladen“, in einem Texteditor
+ändern, „Aus Datei einlesen …“, Vorschau prüfen, übernehmen. Ist eine Spalte nicht angehakt, steht der Grund daneben.
 
 In der Datei steht je Spalte ein Block. Gekürzt:
 
@@ -206,7 +205,7 @@ In der Datei steht je Spalte ein Block. Gekürzt:
 ```
 
 Lehnt das Plug-in mit `SETTINGS_INVALID` ab, ist ein Name falsch geschrieben, ein Wert nicht
-erlaubt, oder die Warteschlange fehlt, obwohl E-Mail an ist. Ohne die Seite geht es von Hand:
+erlaubt, oder der Absender fehlt, obwohl E-Mail an ist. Ohne die Seite geht es von Hand:
 [`powerplatform/README.md`](../powerplatform/README.md#sending-a-request-by-hand), „Sending a request by hand“.
 
 ### Notweg ohne die Seite
@@ -326,8 +325,8 @@ bedeuten, steht auf der Einrichtungsseite unter **Hilfe**.
 Teams folgt mit einem eigenen Release; die Einstellungen `mentions.teams` bewirken bis dahin nichts, ebenso
 `mentions.retentionDays`.
 
-In den Einstellungen der Spalte `mentions.enabled` auf `true` setzen ([so geht es](#einstellungen-ändern)).
-Mehr ist für Benachrichtigungen in der App an der Spalte nicht nötig.
+Auf der Seite unter **Spalten** den Schalter „Erwähnungen“ umlegen und speichern. Ab da werden echte Personen
+benachrichtigt, sobald jemand sie erwähnt. Mehr ist für Benachrichtigungen in der App an der Spalte nicht nötig.
 
 ### In der App
 
@@ -346,21 +345,22 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
    auswählen, **E-Mail genehmigen** (englisch „Approve Email“), danach **Postfach testen und aktivieren**
    („Test & Enable Mailbox“). Zum Genehmigen genügt die Rolle Systemadministrator allein womöglich nicht; welche Rechte nötig
    sind, steht bei [Microsoft](https://learn.microsoft.com/power-platform/admin/connect-exchange-online).
-3. Die ID der Warteschlange notieren. Sie steht in der Adresszeile, wenn die Warteschlange geöffnet ist, hinter `id=`.
-4. In den Einstellungen der Spalte `mentions.email.enabled` auf `true` setzen und die ID bei
-   `mentions.email.senderQueueId` eintragen, in Kleinbuchstaben und ohne geschweifte Klammern. Fehlt sie, während Spalte,
-   Erwähnungen und E-Mail an sind, lehnt das Plug-in das Speichern ab.
-5. **Prüfen.** Ob es die Warteschlange gibt und ihr Postfach genehmigt ist, zeigt erst der Versand: eine
-   zweite Person erwähnen, die eine E-Mail-Adresse hat, und nachsehen, ob die Nachricht ankommt. Kommt
-   keine an, hilft das Skript unter „Nachsehen, was zugestellt wurde“. Es nennt sofort, ob Warteschlange oder Adresse
-   fehlt oder Dataverse den Versand gleich abgelehnt hat. Steht dort „gesendet, noch nicht bestätigt“ und kommt trotzdem
-   nichts an, das Postfach aus Schritt 2 prüfen: Dass Dataverse aufgegeben hat, erfährt das Werkzeug erst beim Aufräumen.
+3. Auf der Seite unter **Spalten** auf den Namen der Spalte klicken, „E-Mail“ einschalten und unter „Absender der E-Mail“ die
+   Warteschlange wählen. Ohne Absender lässt sich E-Mail nicht einschalten.
+4. **Neben dem Absender steht, was Dataverse über sein Postfach weiß.** Rot heißt: Sehr wahrscheinlich geht nichts hinaus, etwa
+   weil die Adresse nicht genehmigt ist. Speichern kannst du trotzdem und das Postfach danach in Ordnung bringen.
+   „Nicht prüfbar“ heißt meist, dass du das Postfach nicht lesen darfst; ein Systemadministrator sieht es.
+5. **Einmal ausprobieren.** Eine zweite Person erwähnen, die eine E-Mail-Adresse hat, und nachsehen, ob die Nachricht ankommt.
+   Kommt keine an, hilft das Skript unter „Nachsehen, was zugestellt wurde“. Steht dort „gesendet, noch nicht bestätigt“ und
+   kommt trotzdem nichts an, das Postfach prüfen: Dass Dataverse aufgegeben hat, erfährt das Werkzeug erst beim Aufräumen.
 
 ### Weitere Einstellungen
 
+Auf der Seite stehen sie mit ihrem deutschen Namen, in der Einstellungsdatei so:
+
 | Einstellung | Vorgabe | Bedeutung |
 |---|---|---|
-| `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort. Wer das Formular danach ohne Speichern schließt, hat sie trotzdem benachrichtigt. 0 bis 60 |
+| `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt („Wartezeit“), beim Speichern und beim Verlassen des Felds sofort. Wer das Formular danach ohne Speichern schließt, hat sie trotzdem benachrichtigt. 0 bis 60 |
 | `mentions.appId` | leer | ID der App, in der der Link den Datensatz öffnet. Sie steht hinter `appid=` in der Adresszeile der App |
 | `mentions.inApp.enabled` | `true` | Benachrichtigung in der App |
 | `mentions.inApp.title`, `.body` | leer | eigener Titel und Text, höchstens 200 und 1000 Zeichen. Verschickt werden vom Text höchstens 500, der Rest wird abgeschnitten |
@@ -371,25 +371,27 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
 | `mentions.maxRecipientsPerField` | 20 | so viele offene Erwähnungen hat ein Feld höchstens. 1 bis 200 |
 
 **Texte.** In eigenen Texten stehen `{{actor}}` (wer erwähnt hat), `{{record}}` (Name des Datensatzes),
-`{{table}}` und `{{field}}`. Ist ein Text leer, gilt der Standardtext, auf Deutsch oder Englisch, je nach
+`{{table}}` und `{{field}}`. Die Seite fügt sie auf Klick ein und warnt vor einem Platzhalter, den es nicht gibt. Ist ein Text leer, gilt der Standardtext, auf Deutsch oder Englisch, je nach
 Sprache der erwähnten Person, sonst auf Englisch. Aus dem Feld selbst enthält keine Nachricht etwas. Den Namen des
 Datensatzes nennt sie nur Personen, die ihn lesen dürfen; sonst steht dort der Name der Tabelle, ebenso, wenn das Feld
 selbst der Name ist oder die Spalte mit dem Namen geschützt ist.
 
 ### Freigaben: erst die Beziehungen ansehen
 
-Mit `mentions.share.enabled` bekommt eine erwähnte Person Lesezugriff auf den Datensatz, wenn sie ihn noch nicht
-lesen kann und wer erwähnt ihn teilen darf. **Die Vorgabe ist nein.**
+Mit „Lesezugriff auf den Datensatz geben“ (`mentions.share.enabled`) bekommt eine erwähnte Person Lesezugriff, wenn sie
+den Datensatz noch nicht lesen kann und wer erwähnt ihn teilen darf. **Die Vorgabe ist nein.**
 
 **Bevor du es einschaltest:** Dataverse kann eine Freigabe an untergeordnete Datensätze weitergeben, etwa von einer
-Firma an ihre Aktivitäten. Dann liest die Person mehr als den einen Datensatz. Das bestimmt bei jeder Beziehung der Tabelle
-die Einstellung für das Freigeben (`Share`), und eine zweite (`Unshare`), ob das Zurücknehmen dort ebenso ankommt
+Firma an ihre Aktivitäten. Dann liest die Person mehr als den einen Datensatz. Die Seite nennt die Tabellen, an die
+Dataverse weitergibt, soweit du die Beziehungen lesen darfst, und verlangt ein Häkchen, dass du das geprüft hast. Sie
+nennt nur die erste Stufe: Von einer genannten Tabelle kann es weitergehen. Ob auch das Zurücknehmen dort ankommt,
+bestimmt eine eigene Einstellung der Beziehung (`Unshare`), die die Seite nicht prüft
 ([Microsoft Learn](https://learn.microsoft.com/power-apps/developer/data-platform/configure-entity-relationship-cascading-behavior)).
-Das Werkzeug prüft beides nicht. Sieh dir die Beziehungen der Tabelle an und probiere es in der Entwicklungsumgebung aus.
+Probiere es zuerst in der Entwicklungsumgebung aus.
 
 - Datensätze von Tabellen, die der Organisation gehören, lassen sich nicht freigeben.
-- Eine vergebene Freigabe bleibt, auch wenn der Name später aus dem Text verschwindet. Zurück nimmt sie nur
-  `shares.revoke`, und zwar alle auf einmal ([Deinstallieren](#deinstallieren)).
+- Eine vergebene Freigabe bleibt, auch wenn der Name später aus dem Text verschwindet. Zurücknehmen lassen sich nur
+  alle auf einmal, auf der Seite unter „Hilfe“ ([Deinstallieren](#deinstallieren)).
 
 ### Wer die Benachrichtigungen lesen kann
 
@@ -496,7 +498,7 @@ Datei auf `false` und lies sie vor dem Import wieder ein. Soll sie welche haben,
 
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 
-1. **Vorher** alles tun, was auch vor einer Deinstallation nötig ist: [Schritte 1 bis 3](#deinstallieren). 2.0 kann weder
+1. **Vorher** alles tun, was auch vor einer Deinstallation nötig ist: [Schritte 1 bis 4](#deinstallieren). 2.0 kann weder
    Freigaben zurücknehmen noch E-Mails bestätigen.
 2. **Danach** sind alle Spalten ausgeschaltet, deren Einstellungen mit 2.1 gespeichert wurden, denn 2.0 kann sie
    nicht lesen. Der reine Text bleibt. Die Spalten müssen neu eingerichtet werden, auch ihre Vorlagen.
@@ -516,21 +518,44 @@ Datei auf `false` und lies sie vor dem Import wieder ein. Soll sie welche haben,
 
 ## Deinstallieren
 
-**Mit Erwähnungen beginnt das bis zu gut 73 Stunden vorher.** So lange kann es dauern, bis die letzte E-Mail bestätigt und
-gelöscht ist. Freigaben, die vorher niemand zurücknimmt, bleiben für immer: Nach der Deinstallation weiß niemand
-mehr, welche vom Werkzeug stammen. Waren Erwähnungen nie eingeschaltet, entfallen die Schritte 2 und 3.
+**Waren Erwähnungen mit E-Mail eingeschaltet, beginne gut 73 Stunden vorher.** So lange kann es dauern, bis die letzte
+E-Mail bestätigt und gelöscht ist. Freigaben, die vorher niemand zurücknimmt, bleiben für immer: Nach der Deinstallation weiß
+niemand mehr, welche vom Werkzeug stammen.
 
-1. Die Einstellungen als Systemadministrator herunterladen, falls sie noch einmal gebraucht werden (Einrichtungsseite,
-   „Spalten“). Jetzt, denn im nächsten Schritt ändern sie sich, und am Ende sind sie gelöscht.
-2. Erwähnungen in **allen** Spalten ausschalten: unter „Spalten“ jede Spalte ausschalten, oder nur `mentions.enabled` auf
-   `false` setzen, wenn die Formatierung bis zum Schluss bleiben soll.
-3. Das Skript unten ausführen, als Systemadministrator, bis es „Fertig“ sagt. Es nimmt die Freigaben zurück und räumt auf.
-   Zwischen zwei Durchgängen eine Stunde warten; vorher beginnt kein neuer Lauf. Der Schritt `delivery` muss dabei aktiv sein,
-   sonst bestätigt niemand die letzten E-Mails, und das Skript wird nie fertig.
-4. Das Steuerelement von allen Formularen nehmen und veröffentlichen. Welche das sind, zeigt die
-   Einrichtungsseite unter „Hilfe“ mit „Betroffene Formulare suchen“. Sie sucht nur in veröffentlichten Formularen.
-5. Eigene Ansichten, Flows oder Berichte auf `ayonto_text` entfernen.
-6. Die Lösung löschen. Ob vorher die Zuweisungen der beiden Rollen entfernt werden müssen, ist nicht erprobt.
+Ab 2.1 führt die Seite unter **Hilfe → Vor dem Deinstallieren** durch den Ablauf. Öffne sie als Systemadministrator; wer nicht alle
+Zeilen lesen darf, bekommt für die ersten vier Schritte meist nur „nicht prüfbar“.
+
+**Vorher die Einstellungen herunterladen** (unter „Spalten“), falls sie noch einmal gebraucht werden: Schritt 1 ändert sie, und am
+Ende sind sie gelöscht. Danach:
+
+![Die Einrichtungsseite einer erfundenen Umgebung, Bereich Hilfe: die ersten fünf Schritte vor dem Deinstallieren. Zwei sind erledigt, 37 Lesezugriffe sind noch zurückzunehmen, und das Abschließen der E-Mails ist bis dahin gesperrt](images/setup-uninstall.png)
+
+1. **Erwähnungen in allen Spalten ausschalten.** „Stand lesen“ zeigt, wo sie noch an sind; ein Knopf schaltet sie überall aus.
+   Die Formatierung bleibt.
+2. **Offene Zustellungen abwarten.** Meist dauert das nur einen Moment. Erst wenn etwas länger als einen Tag offen bleibt, „Aufräumen …“:
+   Vorher bewirkt es nichts, und danach beginnt eine Stunde lang kein neuer Lauf.
+3. **Vergebene Lesezugriffe zurücknehmen.** Die Seite wiederholt den Aufruf, bis alle zurückgenommen sind, und nennt, wie
+   viele es waren und wie viele bleiben, weil jemand sie von Hand erweitert hat.
+4. **E-Mails abschließen.** „Aufräumen …“ fragt nach, was aus ihnen geworden ist. Zwischen zwei Läufen liegt mindestens eine Stunde;
+   die Seite nennt den nächsten Zeitpunkt.
+5. **Das Steuerelement von allen Formularen nehmen** und veröffentlichen. „Betroffene Formulare suchen“ zeigt, welche es sind. Die
+   Seite sucht nur in veröffentlichten Formularen.
+6. **Eigene Ansichten, Flows oder Berichte** auf `ayonto_text` entfernen.
+7. **Die Lösung löschen.** Ob vorher die Zuweisungen der beiden Rollen entfernt werden müssen, ist nicht erprobt.
+
+Was etwas ändert, fragt vorher nach und lässt sich anhalten. Ein späterer Schritt ist gesperrt, solange ein früherer offen ist. Du kannst die
+Seite jederzeit schließen: Beim nächsten Mal liest sie den Stand neu, und es geht dort weiter. Sie löscht die Lösung nicht selbst.
+
+Bricht das Zurücknehmen jedes Mal mit `INTERNAL` ab, verhindert es meist ein fremdes Plug-in auf der Nachricht `RevokeAccess`.
+Welches, zeigt das Plug-in-Ablaufprotokoll, wenn es eingeschaltet ist. Den Schritt dieses Plug-ins ausschalten, noch einmal
+zurücknehmen und ihn wieder einschalten. Solange er aus ist, wirkt auch nicht, was er sonst schützt.
+
+### Notweg für die Schritte 2 bis 4
+
+Öffnet sich die Seite nicht, zuerst jede Spalte von Hand ausschalten
+([so geht es](../powerplatform/README.md#sending-a-request-by-hand)). Dann dieses Skript als Systemadministrator in der Konsole
+ausführen, bis es „Fertig“ sagt, mit einer Stunde Abstand. Bei `CONCURRENT_UPDATE` einfach wiederholen. Der Schritt `delivery` muss
+aktiv sein.
 
 ```js
 // Vor der Deinstallation
@@ -599,12 +624,7 @@ mehr, welche vom Werkzeug stammen. Waren Erwähnungen nie eingeschaltet, entfall
 })();
 ```
 
-**Bricht das Skript mit `CONCURRENT_UPDATE` ab,** hat gleichzeitig jemand anderes geschrieben: einfach noch einmal ausführen.
-
-**Bricht es jedes Mal mit `INTERNAL` ab,** verweigert die Umgebung meist, eine Freigabe zurückzunehmen. Ursache ist dann in der
-Regel ein fremdes Plug-in auf der Nachricht `RevokeAccess`. Welches, zeigt das Plug-in-Ablaufprotokoll, wenn es eingeschaltet ist.
-Den Schritt dieses Plug-ins ausschalten, das Skript wieder ausführen, bis es fertig ist, und den Schritt wieder einschalten.
-Solange er aus ist, wirkt auch nicht, was er sonst schützt.
+### Was danach bleibt
 
 Die Tabelle geht mit allen Zeilen, die Einrichtungsseite ebenso. Der reine Text in den Spalten
 des Kunden bleibt, ebenso zugestellte E-Mails in den Postfächern. Benachrichtigungen in der App verschwinden mit ihrem Ablauf.

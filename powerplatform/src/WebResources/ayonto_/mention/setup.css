@@ -161,7 +161,21 @@ tbody th { font-weight: 500; }
 tr.is-changed > * { background: var(--warn-surface); }
 tr.is-muted { color: var(--text-subtle); }
 .sub { display: block; color: var(--text-subtle); font-family: var(--font-mono); font-size: 12px; line-height: 18px; font-weight: 400; }
+.sub.is-text { font-family: inherit; }
 .nowrap { white-space: nowrap; }
+
+/* The name of a column opens its settings. The arrow says so without the colour. */
+.opener { padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
+.opener::before { content: "▸"; display: inline-block; width: 16px; }
+.opener[aria-expanded="true"]::before { content: "▾"; }
+.opener:hover { text-decoration: underline; }
+.opener .sub { padding-left: 16px; }
+
+/* What to do before the solution is uninstalled. */
+.steps { max-width: 860px; margin-bottom: 0; padding-left: 22px; }
+.steps > li + li { margin-top: 16px; }
+.steps > li > * { margin: 6px 0 0; }
+.steps > li > .light { margin: 0; }
 
 /* A light never says anything alone: its word stands beside it, for whoever does not see the colour. */
 .light { display: inline-flex; align-items: baseline; gap: 10px; }
@@ -183,6 +197,28 @@ tr.is-muted { color: var(--text-subtle); }
 .note.is-bad { background: var(--error-surface); color: var(--error-text); }
 .note ul, .note ol { margin: 4px 0 0; padding-left: 20px; }
 
+.settings { padding: 16px 18px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; background: var(--surface); }
+.settings > * + * { margin-top: 14px; }
+.settings > :empty { display: none; }
+.settings h2:focus { outline: none; }
+.setting-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px 24px; align-items: start; }
+.setting-group h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.setting + .setting { margin-top: 12px; }
+.setting-groups > .setting { margin-top: 0; }
+.setting label { display: block; margin-bottom: 4px; font-weight: 500; }
+.setting-more summary { margin-bottom: 12px; color: var(--accent); font-weight: 500; cursor: pointer; }
+.input { display: block; width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.input::placeholder { color: var(--text-subtle); opacity: 1; }
+input.input:read-only, textarea.input:read-only, select.input:disabled { background: var(--surface-alt); color: var(--text); opacity: 1; }
+select.input { cursor: pointer; }
+td .setting { margin: 12px 0 8px; }
+.input[aria-invalid="true"] { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
+.setting-note { margin: 4px 0 0; }
+.setting-note:empty { display: none; }
+.setting-note.is-bad { color: var(--error-text); }
+.setting-note.is-warning { color: var(--warn-text); }
+.hint { margin: 4px 0 0; color: var(--text-subtle); font-size: 12px; line-height: 17px; }
+
 .switch { position: relative; display: inline-flex; width: 38px; height: 20px; }
 .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch span { width: 100%; border-radius: 10px; background: #75848a; pointer-events: none; }
@@ -198,6 +234,7 @@ tr.is-muted { color: var(--text-subtle); }
 .dialog > * + * { margin-top: 14px; }
 .dialog h2 { margin: 0; }
 .dialog ul { margin: 0; padding-left: 20px; }
+.dialog li { overflow-wrap: anywhere; }
 .dialog .where { font-weight: 600; }
 .dialog .where.is-production { color: var(--production); }
 .dialog .where.is-unknown { color: var(--warn-text); }

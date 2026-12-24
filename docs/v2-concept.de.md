@@ -101,7 +101,7 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 | Plug-ins, Rollen, Ansichten, Verwaltungsseite | Lösung | weg |
 | E-Mail-Benachrichtigungen | E-Mail-Aktivität **ohne Bezug**, Absender ist eine Warteschlange | schon vorher weg: Ist der Versand bestätigt, löscht das Plug-in die Aktivität. Vor der Deinstallation das Aufräumen laufen lassen, bis nichts mehr offen ist. Kein Eintrag in der Zeitleiste der Host-Datensätze. |
 | In-App-Benachrichtigungen | `appnotification` mit Ablaufzeit | verschwinden von selbst nach Ablauf (Vorgabe 14 Tage) |
-| Lesezugriff für Erwähnte (falls eingeschaltet) | Freigabe auf dem Host-Datensatz | **Würde bleiben.** Deshalb wird jede Freigabe in der Erwähnungszeile protokolliert, und **„Freigaben zurücknehmen“** entzieht sie vor der Deinstallation: mit einem Skript aus der Anleitung, später auf der Verwaltungsseite. Die Anleitung nennt die Reihenfolge. |
+| Lesezugriff für Erwähnte (falls eingeschaltet) | Freigabe auf dem Host-Datensatz | **Würde bleiben.** Deshalb wird jede Freigabe in der Erwähnungszeile protokolliert, und **„Freigaben zurücknehmen“** entzieht sie vor der Deinstallation: auf der Verwaltungsseite, als Notweg mit einem Skript aus der Anleitung. Die Anleitung nennt die Reihenfolge. |
 | Klartext | Textspalte der Host-Tabelle | **bleibt**. Das ist der Inhalt selbst, nicht Rückstand. |
 | Control auf Formularen | Formulare der Host-Tabelle | Dataverse verlangt, es vor der Deinstallation zu entfernen. Die Spalte zeigt danach wieder das Standardfeld mit dem Klartext. |
 
@@ -180,7 +180,7 @@ Abgenommen am 22.12.2026.
 
 **M1, Stand 23.12.2026:** Editor, Klartext-Kern, Tooltabelle mit Rollen, Anfrage-Plug-in und Anbindung sind gebaut und lokal geprüft (Lösungsversion 2.0.0.0). In eine Umgebung importiert ist noch nichts; was nur dort zu sehen ist, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md). Abweichung von §4: Aufgeräumt wird ohne wiederkehrenden Löschjob, das Plug-in löscht Abgelaufenes selbst (Plan, §5).
 
-**Einrichtungsseite, Stand 24.12.2026:** Die Verwaltungsseite kommt früher als geplant, in einer ersten Stufe mit der Lösungsversion 2.0.1.0: Stand der Installation, Spalten samt Übertragung der Einstellungen, Formulare, Zugriff und Hilfe. Geprüft ist sie gegen eine nachgebaute Web-API. Noch nicht enthalten sind „Aufräumen“ und „Freigaben zurücknehmen“. Schalter für Erwähnungen, Bilder und Vorlagen gibt es erst, wenn sie etwas bewirken.
+**Einrichtungsseite, Stand 24.12.2026:** Die Verwaltungsseite kommt früher als geplant, in einer ersten Stufe mit der Lösungsversion 2.0.1.0: Stand der Installation, Spalten samt Übertragung der Einstellungen, Formulare, Zugriff und Hilfe. Geprüft ist sie gegen eine nachgebaute Web-API. Mit 2.1 kommen alle Einstellungen der Erwähnungen dazu, der Absender mit dem Zustand seines Postfachs, „Aufräumen“ und „Freigaben zurücknehmen“. Schalter für Bilder und Vorlagen gibt es erst, wenn sie etwas bewirken.
 
 **M2, Stand 24.12.2026:** Erwähnungen, Zustellung und der Schalter für die Formatierung sind für 2.1 gebaut; Pakete und Entscheidungen stehen im [M2-Plan](v2-m2-plan.de.md). Entschieden hat der Auftraggeber:
 - Die E-Mail wird nach dem Versand gelöscht. Sie hat keinen Bezug, auch nicht auf die Erwähnungszeile. In Dataverse lässt sie sich danach nicht mehr öffnen.

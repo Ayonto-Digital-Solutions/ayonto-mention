@@ -1,6 +1,7 @@
 /*
  * The setup page of Ayonto Mention: shows whether the installation is complete, switches columns on
- * and off, checks the settings of the control on the forms and hands out the two roles.
+ * and off and sets what they do, checks the settings of the control on the forms, hands out the two
+ * roles and clears up before the solution is uninstalled.
  *
  * It is a page of its own in a tab of its own, so there is no `Xrm` here. It talks to the Web API of
  * the environment it was opened from and to nothing else.
@@ -25,9 +26,13 @@
     entitySet: "ayonto_texts",
     key: "ayonto_text_ak_key",
     schemaVersion: 1,
-    rowKinds: { settings: 141440001, request: 141440006 },
-    requestKinds: { "settings.read": 141440001, "settings.save": 141440010 },
+    rowKinds: { settings: 141440001, mention: 141440004, request: 141440006 },
+    requestKinds: { "settings.read": 141440001, "settings.save": 141440010, "cleanup.run": 141440011, "shares.revoke": 141440013 },
     requestStatus: { pending: 141440001, done: 141440002, rejected: 141440003 },
+    /** A request nobody may send a second time by itself, whatever became of the first. */
+    neverRetried: ["cleanup.run"],
+    /** Where a mention says how far its delivery is, and the values that mean that something is still to come. */
+    mentionStatus: { columns: ["ayonto_inappstatus", "ayonto_emailstatus", "ayonto_teamsstatus", "ayonto_sharestatus"], pending: 141440002, sending: 141440006, granted: 141440004 },
     /** The steps the solution packages, by the name after `Ayonto Mention: `. Mode 0 is synchronous, 1 asynchronous. */
     steps: {
       guard: { stage: 10, mode: 0 },
@@ -74,6 +79,49 @@
       "images.allowedHosts": [],
       templates: [],
     },
+    /** From and to of the settings the page offers: numbers by value, texts by their UTF-16 length. */
+    limits: {
+      "mentions.graceSeconds": [0, 60],
+      "mentions.appId": [0, 36],
+      "mentions.inApp.title": [0, 200],
+      "mentions.inApp.body": [0, 1000],
+      "mentions.inApp.expiryDays": [1, 90],
+      "mentions.email.senderQueueId": [0, 36],
+      "mentions.email.subject": [0, 200],
+      "mentions.email.body": [0, 4000],
+      "mentions.email.linkText": [0, 200],
+      "mentions.maxPerInitiatorPerHour": [1, 500],
+      "mentions.cooldownMinutes": [0, 10080],
+      "mentions.maxRecipientsPerField": [1, 200],
+    },
+    /** What the texts of a message may name, each written as `{{name}}`. Anything else stays as it is. */
+    placeholders: ["actor", "record", "table", "field"],
+    /** The longest a text is once its placeholders are replaced. The delivery cuts what is longer. */
+    cut: { "mentions.inApp.title": 256, "mentions.inApp.body": 500, "mentions.email.subject": 200 },
+    /** What a message says where the setting is empty. The language is the one of the person it goes to. */
+    defaultTexts: {
+      de: {
+        "mentions.inApp.title": "{{actor}} hat Sie erwähnt",
+        "mentions.inApp.body": "{{table}}: {{record}}, Feld „{{field}}“",
+        "mentions.email.subject": "{{actor}} hat Sie erwähnt: {{record}}",
+        "mentions.email.body": "{{actor}} hat Sie im Feld „{{field}}“ erwähnt.\n{{table}}: {{record}}",
+        "mentions.email.linkText": "Datensatz öffnen",
+      },
+      en: {
+        "mentions.inApp.title": "{{actor}} mentioned you",
+        "mentions.inApp.body": "{{table}}: {{record}}, field “{{field}}”",
+        "mentions.email.subject": "{{actor}} mentioned you: {{record}}",
+        "mentions.email.body": "{{actor}} mentioned you in the field “{{field}}”.\n{{table}}: {{record}}",
+        "mentions.email.linkText": "Open record",
+      },
+    },
+    /** How long a formatted version stays that no longer belongs to its text. */
+    staleVersionDays: 7,
+    /** What the clean-up and the delivery take their time for. */
+    cleanupIntervalMinutes: 60,
+    cleanupCallGapSeconds: 10,
+    pendingDeliveryHours: 24,
+    emailConfirmationHours: 72,
   };
 
   const SOLUTION = "AyontoMention";
@@ -82,10 +130,43 @@
   const DELIVERY_STEP = "delivery";
   /** The queue e-mails come from. Unlike every other setting its value belongs to one environment. */
   const SENDER = "mentions.email.senderQueueId";
+  const APP = "mentions.appId";
+  const SHARE = "mentions.share.enabled";
+  /** What tells a person that somebody mentioned them. Teams follows with a release of its own. */
+  const CHANNELS = ["mentions.inApp.enabled", "mentions.email.enabled"];
+  /** The switches in the list of columns, the main switch first. */
+  const SWITCHES = /** @type {const} */ (["enabled", "markdown.enabled", "mentions.enabled"]);
+  /**
+   * The settings of a column, in the sections the page shows them in. What is missing here on purpose:
+   * Teams and the retention, which do nothing yet, and images and templates.
+   */
+  const SECTIONS = /** @type {const} */ ([
+    { toggle: "mentions.inApp.enabled", fields: ["mentions.inApp.title", "mentions.inApp.body", "mentions.inApp.expiryDays"] },
+    { toggle: "mentions.email.enabled", fields: [SENDER, "mentions.email.subject", "mentions.email.body", "mentions.email.linkText"] },
+    { toggle: SHARE, fields: [] },
+    {
+      toggle: null,
+      fields: ["mentions.graceSeconds", "mentions.cooldownMinutes", "mentions.maxPerInitiatorPerHour", "mentions.maxRecipientsPerField", APP],
+    },
+  ]);
+  /** The texts that need more than one line. */
+  const LONG_TEXTS = ["mentions.inApp.body", "mentions.email.body"];
+  /** Everything a person can change here. No other setting is ever touched. */
+  const EDITABLE = [...SWITCHES, ...SECTIONS.flatMap(({ toggle, fields }) => [...(toggle ? [toggle] : []), ...fields])];
   const CONTROL = "ayonto_Ayonto.AyontoMentionControl";
   const API = "/api/data/v9.2/";
   /** Publishing a table takes longer than any other call, and an answer that is not awaited is no answer. */
   const PUBLISH_TIMEOUT_SECONDS = 300;
+  /**
+   * The same goes for the two requests that work through many rows. Dataverse ends a plug-in after two
+   * minutes (https://learn.microsoft.com/power-apps/developer/data-platform/analyze-performance).
+   */
+  const WORK_TIMEOUT_SECONDS = 150;
+  /**
+   * Calls in a row until the page stops by itself. The plug-in says when it is finished; this is for
+   * the case that it never does. Whoever has more to do starts again.
+   */
+  const MOST_CALLS = { "cleanup.run": 60, "shares.revoke": 200 };
 
   const FILE_FORMAT = "ayonto-mention-settings";
   const FILE_FORMAT_VERSION = 1;
@@ -97,7 +178,43 @@
   const COUNT_LIMIT = 5000;
 
   const NAME = /^[a-z][a-z0-9_]{0,127}$/;
+  const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const PLUGIN_CODE = /AYONTO_TEXT\|([A-Z][A-Z0-9_]*)\|/;
+
+  /**
+   * What Dataverse says about a mailbox, as numbers and as yes or no.
+   * https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/mailbox
+   */
+  const MAILBOX = {
+    statecode: { active: 0, inactive: 1 },
+    emailrouteraccessapproval: { empty: 0, approved: 1, pending: 2, rejected: 3 },
+    outgoingemaildeliverymethod: { none: 0, outlook: 1, serverSide: 2 },
+    outgoingemailstatus: { notRun: 0, success: 1, failure: 2 },
+    enabledforoutgoingemail: { no: false, yes: true },
+  };
+  /**
+   * What a relationship does with a share: pass it on to all child records, to the active ones or to
+   * those of the same owner, or keep it. By name or by number, the documentation shows no answer.
+   * https://learn.microsoft.com/power-apps/developer/data-platform/webapi/reference/cascadetype
+   */
+  const PASSES_ON = /** @type {unknown[]} */ (["Cascade", "Active", "UserOwned", 1, 2, 3]);
+  const KEEPS = /** @type {unknown[]} */ (["NoCascade", 0]);
+  /** Stands in the choice of a sender for: nobody has chosen yet. */
+  const NOT_CHOSEN = "-";
+  /** How a queue can stand as the sender of e-mails. What is not known is never bad. */
+  const SENDER_LIGHTS = /** @type {const} */ ({
+    good: "good",
+    notTested: "warning",
+    unreadable: "warning",
+    notApproved: "bad",
+    noDelivery: "bad",
+    testFailed: "bad",
+    sendingOff: "bad",
+    mailboxOff: "bad",
+    queueOff: "bad",
+    noAddress: "bad",
+    gone: "bad",
+  });
 
   /** `OrganizationType` of the environment, which the Web API may give by name or by number. */
   const ORGANIZATION_TYPES = {
@@ -123,9 +240,18 @@
     "environment.unknown": "Art der Umgebung unbekannt",
 
     "button.again": "Noch einmal versuchen",
+    "button.cleanUp": "Aufräumen …",
+    "button.cleanUpNow": "Aufräumen",
+    "button.mentionsOff": "Ausschalten …",
+    "button.mentionsOffNow": "Ausschalten",
+    "button.revoke": "Zurücknehmen …",
+    "button.revokeNow": "Zurücknehmen",
+    "button.stop": "Anhalten",
+    "button.stopping": "Wird angehalten …",
     "button.ask": "Stand lesen",
     "button.cancel": "Abbrechen",
     "button.checkAgain": "Neu prüfen",
+    "button.close": "Schließen",
     "button.copy": "Kopieren",
     "button.discard": "Verwerfen",
     "button.download": "Einstellungen herunterladen",
@@ -174,10 +300,12 @@
     "line.column": "{column}",
     "readOnly": "Nur lesen.",
 
+    "busy.checking": "Wird geprüft …",
     "busy.comparing": "Die Datei wird mit dieser Umgebung verglichen …",
     "busy.publishing": "Das Formular wird geändert und veröffentlicht. Das kann einige Minuten dauern …",
     "busy.reading": "Wird gelesen …",
     "busy.saving": "Wird gespeichert …",
+    "busy.working": "Das Plug-in arbeitet …",
 
     "light.unknown": "nicht prüfbar",
     "light.warning": "Hinweis",
@@ -247,9 +375,14 @@
     "columns.save.title": "Änderungen speichern?",
     "columns.save.on": "Einschalten: {column}",
     "columns.save.off": "Ausschalten: {column}",
+    "columns.save.change": "Ändern: {column}",
     "columns.save.offNote": "Beim Ausschalten bleiben Einstellungen, Vorlagen und Texte erhalten.",
+    "columns.save.formattingOff":
+      "Formatierung auszuschalten löscht zunächst nichts: Ein Text, den niemand ändert, hat seine Formatierung nach dem Wiedereinschalten zurück. Wird er in der Zwischenzeit geändert, kann sie für den ganzen Text verloren gehen: sofort, wenn im alten oder neuen Text jemand erwähnt ist, sonst frühestens nach {days} Tagen.",
+    "columns.save.notifies": "Ab dem Speichern werden echte Personen benachrichtigt, sobald jemand sie erwähnt.",
     "columns.search": "Spalte suchen …",
     "columns.switch": "Ayonto Mention für {column}",
+    "columns.switchSetting": "{setting} für {column}",
     "columns.who": "Spalten schaltet, wer die Rolle „Ayonto Text – Verwaltung“ hat oder Systemadministrator ist.",
     "columns.listFailed": "Die Liste der eingeschalteten Spalten ließ sich nicht lesen, sie ist unvollständig oder veraltet. {reason}",
     "columns.damagedRow": "Mindestens eine Einstellungszeile ist nicht lesbar.",
@@ -259,6 +392,8 @@
     "column.offKept": "aus, Einstellungen sind noch da",
     "column.on": "eingeschaltet",
     "column.onButUnsuitable": "eingeschaltet, wirkt nicht",
+    "column.plain": "einfaches Textfeld",
+    "column.nobodyTold": "niemand wird benachrichtigt",
     "column.unknown": "unbekannt",
     "column.willBeOff": "wird ausgeschaltet",
     "column.willBeOn": "wird eingeschaltet",
@@ -271,10 +406,107 @@
     "unsuitable.table": "Diese Art Tabelle wird nicht unterstützt",
     "unsuitable.virtual": "virtuelle Tabelle",
 
+    "setting.enabled": "Spalte",
+    "setting.markdown.enabled": "Formatierung",
+    "setting.mentions.enabled": "Erwähnungen",
+    "setting.mentions.graceSeconds": "Wartezeit vor der Benachrichtigung (Sekunden)",
+    "setting.mentions.appId": "App für den Link",
+    "setting.mentions.inApp.enabled": "In-App-Benachrichtigung",
+    "setting.mentions.inApp.title": "Titel in der App",
+    "setting.mentions.inApp.body": "Text in der App",
+    "setting.mentions.inApp.expiryDays": "Verschwindet nach so vielen Tagen",
+    "setting.mentions.email.enabled": "E-Mail",
+    "setting.mentions.email.senderQueueId": "Absender der E-Mail",
+    "setting.mentions.email.subject": "Betreff der E-Mail",
+    "setting.mentions.email.body": "Text der E-Mail",
+    "setting.mentions.email.linkText": "Text des Links in der E-Mail",
+    "setting.mentions.teams.enabled": "Teams-Nachricht",
+    "setting.mentions.teams.title": "Titel in Teams",
+    "setting.mentions.teams.body": "Text in Teams",
+    "setting.mentions.teams.linkText": "Text des Links in Teams",
+    "setting.mentions.share.enabled": "Lesezugriff auf den Datensatz geben",
+    "setting.mentions.maxPerInitiatorPerHour": "Erwähnungen je Person und Stunde",
+    "setting.mentions.cooldownMinutes": "Sperrfrist (Minuten)",
+    "setting.mentions.maxRecipientsPerField": "Offene Erwähnungen je Feld",
+    "setting.mentions.retentionDays": "Aufbewahrung (Tage)",
+    "setting.images.enabled": "Bilder",
+    "setting.images.maxBytes": "Größte Bilddatei (Bytes)",
+    "setting.images.maxPerField": "Bilder je Feld",
+    "setting.images.allowedHosts": "Erlaubte Bildquellen",
+    "setting.templates": "Vorlagen",
+
+    "settings.title": "Einstellungen: {column}",
+    "settings.columnOff": "Die Spalte ist aus. Schalte sie ein, um diese Einstellungen zu ändern. Gespeichert bleiben sie auch so.",
+    "settings.mentionsOff": "Erwähnungen sind für diese Spalte aus. Was hier steht, wirkt erst, wenn sie an sind.",
+    "settings.nobodyTold": "Erwähnungen sind an, In-App-Benachrichtigung und E-Mail aber aus: Niemand wird benachrichtigt.",
+    "settings.defaults": "Ein leeres Feld heißt: Es gilt der Standardtext, der grau darin steht, in der Sprache der erwähnten Person.",
+    "settings.more": "Weitere Einstellungen",
+    "settings.placeholders": "Platzhalter für „{setting}“:",
+    "settings.insert": "{name} einfügen in „{setting}“: {meaning}",
+    "placeholder.actor": "wer erwähnt",
+    "placeholder.record": "Name des Datensatzes",
+    "placeholder.table": "Tabelle",
+    "placeholder.field": "Spalte",
+    "hint.length": "Höchstens {max} Zeichen.",
+    "hint.cut": "Mit eingesetzten Platzhaltern kürzt die Zustellung auf {max}.",
+    "hint.plain": "Nur reiner Text, HTML kommt als Text an.",
+    "hint.range": "{min} bis {max}, Vorgabe {default}.",
+    "hint.graceSeconds": "So viele Sekunden nach der Auswahl geht die Nachricht hinaus, beim Speichern und beim Verlassen des Felds sofort.",
+    "hint.cooldownMinutes": "So lange wird dieselbe Person am selben Datensatz nicht noch einmal benachrichtigt.",
+    "hint.maxPerInitiatorPerHour": "So viele Personen kann jemand je voller Stunde erwähnen, über alle Spalten gezählt.",
+    "hint.maxRecipientsPerField": "So viele offene Erwähnungen hat ein Feld höchstens.",
+    "hint.appId": "Id der App, in der der Link den Datensatz öffnet. Sie steht hinter appid= in der Adresszeile der App. Leer: keine bestimmte App.",
+    "hint.senderQueueId": "Id einer Warteschlange dieser Umgebung. Sie steht hinter id= in der Adresszeile, wenn die Warteschlange geöffnet ist.",
+    "hint.sender": "Eine aktive Warteschlange mit E-Mail-Adresse.",
+    "hint.senderFirst": "Zuerst braucht es einen Absender. Ohne ihn lässt sich E-Mail nicht einschalten.",
+    "problem.length": "Zu lang: {count} Zeichen, erlaubt sind höchstens {max}.",
+    "problem.number": "Trage eine ganze Zahl von {min} bis {max} ein.",
+    "problem.queue": "Das ist keine Id. Sie sieht so aus: 00000000-0000-0000-0000-000000000000.",
+    "problem.senderMissing": "E-Mail ist an, und der Absender fehlt.",
+    "warning.placeholder": "Kein Platzhalter und bleibt so in der Nachricht stehen: {names}",
+    "warning.app": "Das sieht nicht wie die Id einer App aus. Der Link in der Nachricht führt dann womöglich nirgendwohin.",
+    "sender.none": "Kein Absender",
+    "sender.choose": "Bitte wählen",
+    "sender.noneHere": "Hier gibt es keine aktive Warteschlange mit E-Mail-Adresse.",
+    "sender.good": "Das Postfach kann senden: Adresse genehmigt, Versand eingerichtet, letzter Test erfolgreich.",
+    "sender.notTested": "Das Postfach ist eingerichtet, aber noch nicht getestet. Teste und aktiviere es im Power Platform Admin Center.",
+    "sender.unreadable": "Das Postfach ist für dich nicht lesbar. Ob es senden kann, sieht ein Systemadministrator.",
+    "sender.notApproved": "Die Adresse des Postfachs ist nicht genehmigt.",
+    "sender.noDelivery": "Für ausgehende E-Mails ist am Postfach keine serverseitige Synchronisierung eingestellt.",
+    "sender.testFailed": "Der letzte Test des Postfachs ist gescheitert.",
+    "sender.sendingOff": "Das Postfach ist für ausgehende E-Mails nicht eingeschaltet.",
+    "sender.mailboxOff": "Das Postfach ist deaktiviert.",
+    "sender.queueOff": "Die Warteschlange ist deaktiviert.",
+    "sender.noAddress": "Die Warteschlange hat keine E-Mail-Adresse.",
+    "sender.gone": "Diese Warteschlange gibt es in dieser Umgebung nicht.",
+    "sender.tested": "{text} Getestet {date}.",
+    "sender.uncheckable": "Nicht prüfbar. {reason}",
+    "sender.warning": "Absender {sender}: {problem} Solange das so ist, geht wohl keine E-Mail hinaus.",
+    "sender.short.good": "kann senden",
+    "sender.short.notTested": "nicht getestet",
+    "sender.short.unreadable": "nicht prüfbar",
+    "sender.short.notApproved": "nicht genehmigt",
+    "sender.short.noDelivery": "kein Versand eingestellt",
+    "sender.short.testFailed": "Test gescheitert",
+    "sender.short.sendingOff": "Versand ausgeschaltet",
+    "sender.short.mailboxOff": "Postfach deaktiviert",
+    "sender.short.queueOff": "deaktiviert",
+    "sender.short.noAddress": "ohne Adresse",
+    "sender.short.gone": "gibt es hier nicht",
+    "share.what": "Wer erwähnt wird, bekommt Lesezugriff auf den Datensatz, sofern er bisher fehlt und die Person, die erwähnt, den Datensatz teilen darf.",
+    "share.children": "Dataverse kann den Zugriff an untergeordnete Datensätze weitergeben, etwa von einer Firma an ihre Aktivitäten. Sieh dir vorher die Beziehungen der Tabelle an.",
+    "share.listed": "Dataverse gibt den Zugriff auf einen Datensatz der Tabelle {table} an seine untergeordneten Datensätze in diesen Tabellen weiter: {names}. Von dort kann er weitergehen.",
+    "share.none": "Dataverse gibt den Zugriff auf einen Datensatz der Tabelle {table} an keine andere Tabelle weiter.",
+    "share.both": "{what} {children}",
+    "share.check": "Ich habe das geprüft.",
+
     "saved.all": "Gespeichert.",
     "saved.some": "Nicht alles wurde gespeichert wie gewünscht.",
     "saved.on": "Eingeschaltet: {column}",
     "saved.off": "Ausgeschaltet: {column}",
+    "saved.changed": "Geändert: {column}",
+    "saved.invalid": "Noch nichts gespeichert. Berichtige zuerst:",
+    "saved.invalid.line": "{column}, {setting}: {problem}",
     "saved.failed": "Nicht gespeichert: {column}. {reason}",
     "saved.conflict": "Nicht gespeichert: {column}. Jemand anderes hat die Einstellungen inzwischen geändert:",
     "saved.replaced": "Gespeichert, aber mit Vorsicht: {column}. Jemand anderes hat dieselbe Spalte im selben Moment zum ersten Mal eingerichtet. Diese Einstellungen hat deine Speicherung ersetzt.",
@@ -283,9 +515,10 @@
     "conflict.nowOn": "Die Spalte ist jetzt eingeschaltet.",
     "conflict.nowOff": "Die Spalte ist jetzt ausgeschaltet.",
     "conflict.sameContent": "Neu gespeichert, ohne etwas zu ändern.",
-    "difference": "{path}: {before} → {after}",
-    "difference.entries": "{path}: {before} → {after}, Inhalt geändert: {names}",
+    "difference": "{setting}: {before} → {after}",
+    "difference.entries": "{setting}: {before} → {after}, Inhalt geändert: {names}",
     "value.empty": "leer",
+    "value.default": "Standardtext",
     "value.entries": "{count} ({names})",
     "value.off": "aus",
     "value.on": "an",
@@ -312,8 +545,9 @@
     "import.noTable": "Diese Tabelle gibt es hier nicht.",
     "import.unknown": "Version {version} kennt diese Einstellungen nicht und wird sie wohl ablehnen: {names}",
     "import.unknownRefused": "Das Plug-in lehnt die Einstellungen ab, weil Version {version} diese noch nicht kennt: {names}",
-    "import.sender": "Damit ändert sich der Absender der E-Mails. Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Nennt die Datei eine, die es hier nicht gibt, geht keine E-Mail hinaus.",
-    "import.senderMissing": "E-Mails sind an, und die Datei nennt keinen Absender. So lehnt das Plug-in die Einstellungen ab. Trage in der Datei unter mentions.email.senderQueueId die Id einer Warteschlange dieser Umgebung ein.",
+    "import.senderPick": "Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Wähle den Absender, der hier gilt. Vorher lässt sich diese Spalte nicht übernehmen.",
+    "import.senderOnly": "Bis auf den Absender schon gleich",
+    "import.senderType": "Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Sieh nach, ob diese hier stimmt, oder trage die Id einer anderen ein.",
     "import.save.title": "Einstellungen übernehmen?",
     "import.save.on": "Übernehmen, eingeschaltet: {column}",
     "import.save.off": "Übernehmen, ausgeschaltet: {column}",
@@ -424,14 +658,66 @@
     "help.stages.4": "Weise die Rollen zu. Auch sie wandern nicht mit der Lösung.",
     "help.stages.why": "Andersherum bricht der Import ab, weil das Formular ein Control nennt, das es dort noch nicht gibt.",
     "help.uninstall": "Vor dem Deinstallieren",
-    "help.uninstall.1": "Lade die Einstellungen herunter, falls du sie noch einmal brauchst.",
-    "help.uninstall.2": "Waren Erwähnungen eingeschaltet, schalte sie in allen Spalten aus, warte laufende Zustellungen ab und nimm vergebene Lesezugriffe zurück. Nach dem Löschen weiß niemand mehr, welche es waren. Bis auch die letzte E-Mail abgeschlossen ist, vergehen bis zu gut 73 Stunden. Den Ablauf beschreibt die Anleitung.",
-    "help.uninstall.3": "Nimm das Control von allen Formularen und veröffentliche sie. Vorher lässt sich die Lösung nicht löschen.",
-    "help.uninstall.4": "Entferne eigene Ansichten, Flows oder Berichte auf der Tabelle ayonto_text.",
-    "help.uninstall.5": "Lösche die Lösung. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
+    "help.uninstall.intro": "Die Seite liest den Stand jedes Mal neu. Du kannst sie schließen und später weitermachen. Waren E-Mails eingeschaltet, vergehen bis zu gut {hours} Stunden, bis die letzte abgeschlossen ist.",
+    "help.uninstall.download": "Lade zuerst unter „Spalten“ die Einstellungen herunter, falls du sie noch einmal brauchst. Schritt 1 ändert sie, und am Ende sind sie gelöscht.",
     "help.uninstall.found": "Das Control sitzt noch auf Formularen: {count}",
     "help.uninstall.nothing": "Das Control wurde auf keinem Formular gefunden.",
     "help.uninstall.partly": "Durchsucht wurden nur Tabellen, deren Einstellungen hier zu sehen sind. Prüfe die anderen im Formulardesigner.",
+    "uninstall.unread": "Noch nicht gelesen.",
+    "uninstall.unseen": "Nicht prüfbar. Erwähnungen sieht nur, wer alle Zeilen der Tabelle ayonto_text lesen darf, etwa ein Systemadministrator.",
+    "uninstall.notReadable": "Nicht prüfbar. {reason}",
+    "uninstall.locked": "Erst, wenn „{step}“ erledigt ist.",
+    "uninstall.unsure": "Ob „{step}“ erledigt ist, war nicht zu prüfen. Sieh vorher nach.",
+    "uninstall.already": "Hier ist nichts mehr zu tun: {step}",
+    "uninstall.brokenOff": "Abgebrochen. {reason}",
+    "uninstall.stopped": "Angehalten. Du kannst jederzeit weitermachen.",
+    "uninstall.tooMany": "Nach {calls} Aufrufen angehalten, das Plug-in ist noch nicht fertig. Starte noch einmal, es geht dort weiter.",
+    "uninstall.mentions": "Erwähnungen in allen Spalten ausschalten",
+    "uninstall.mentions.open": "Eingeschaltet: {column}",
+    "uninstall.mentions.done": "In keiner Spalte sind Erwähnungen eingeschaltet.",
+    "uninstall.mentions.unknown": "Nicht prüfbar. Du siehst nicht alle Einstellungen.",
+    "uninstall.mentions.title": "Erwähnungen ausschalten?",
+    "uninstall.mentions.note": "Danach lässt sich niemand mehr erwähnen. Die Formatierung und alle anderen Einstellungen bleiben.",
+    "uninstall.mentions.off": "Erwähnungen ausgeschaltet: {column}",
+    "uninstall.mentions.unsuitable": "{column}: Die Spalte ist nicht mehr geeignet. Schalte sie unter „Spalten“ ganz aus.",
+    "uninstall.mentions.finished": "Erwähnungen ausgeschaltet.",
+    "uninstall.mentions.partly": "Nicht in jeder Spalte ausgeschaltet.",
+    "uninstall.deliveries": "Offene Zustellungen abwarten",
+    "uninstall.deliveries.open": "Offene Zustellungen: {count}. Meist dauert das nur einen Moment. Was nach {hours} Stunden noch offen ist, schließt das Aufräumen ab.",
+    "uninstall.deliveries.done": "Keine Zustellung ist mehr offen.",
+    "uninstall.shares": "Vergebene Lesezugriffe zurücknehmen",
+    "uninstall.shares.open": "Von Erwähnungen vergeben: {count}. Ist die Lösung gelöscht, weiß niemand mehr, welche das waren.",
+    "uninstall.shares.done": "Keine Erwähnung hält noch einen Lesezugriff.",
+    "uninstall.shares.title": "Lesezugriffe zurücknehmen?",
+    "uninstall.shares.line": "Zurückgenommen wird jeder Lesezugriff, den eine Erwähnung vergeben hat.",
+    "uninstall.shares.kept": "Hat ihn seitdem jemand von Hand erweitert, bleibt er.",
+    "uninstall.shares.note": "Wer einen Datensatz nur dadurch lesen konnte, sieht ihn danach nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "uninstall.shares.sum": "Zurückgenommen: {revoked}. Behalten, weil jemand sie erweitert hat: {kept}.",
+    "uninstall.shares.finished": "Lesezugriffe zurückgenommen.",
+    "uninstall.shares.stuck": "Das Plug-in meldet weitere Lesezugriffe, nimmt aber keinen mehr zurück. Die Seite hat deshalb aufgehört.",
+    "uninstall.shares.doubt": "Ob der letzte Aufruf noch gewirkt hat, ist nicht bekannt. Dann waren es mehr als hier gezählt.",
+    "uninstall.shares.internal": "Bricht es jedes Mal so ab, verhindert vermutlich ein anderes Plug-in das Zurücknehmen (Nachricht RevokeAccess). Welches, zeigt das Plug-in-Ablaufprotokoll.",
+    "uninstall.mails": "E-Mails abschließen",
+    "uninstall.mails.open": "E-Mails, die auf ihre Bestätigung warten: {count}. Das Aufräumen fragt nach. Es kann mehrere Läufe brauchen, höchstens gut {hours} Stunden lang.",
+    "uninstall.mails.done": "Keine E-Mail wartet mehr auf ihre Bestätigung.",
+    "uninstall.cleanup.title": "Aufräumen anstoßen?",
+    "uninstall.cleanup.line": "Das Plug-in fragt offene Zustellungen und E-Mails noch einmal an und löscht abgelaufene Zeilen der Tabelle ayonto_text.",
+    "uninstall.cleanup.versions": "Es leert auch formatierte Fassungen, die seit mehr als {days} Tagen nicht mehr zu ihrem Text gehören, und alle von Spalten, die nicht mehr geeignet sind.",
+    "uninstall.cleanup.early": "Zustellungen, die noch keine {hours} Stunden offen sind, stößt es nicht an. Danach beginnt {minutes} Minuten lang kein neuer Lauf, auch nicht für die E-Mails.",
+    "uninstall.cleanup.time": "Das kann mehrere Aufrufe brauchen. Dazwischen liegen {seconds} Sekunden.",
+    "uninstall.cleanup.calls": "Das Aufräumen läuft. Aufrufe bisher: {calls}",
+    "uninstall.cleanup.finished": "Der Lauf ist durch. Die Zustellung arbeitet jetzt im Hintergrund weiter. Sieh in ein paar Minuten mit „Neu prüfen“ nach.",
+    "uninstall.cleanup.skipped": "Es begann kein neuer Lauf.",
+    "uninstall.cleanup.elsewhere": "Zur selben Zeit hat jemand anderes aufgeräumt und den Lauf übernommen. Sieh in ein paar Minuten mit „Neu prüfen“ nach.",
+    "uninstall.cleanup.other": "Gerade räumt schon jemand anderes auf. Versuche es in einer Minute noch einmal.",
+    "uninstall.cleanup.next": "Ein neuer Lauf beginnt frühestens {time}.",
+    "uninstall.delivery.off": "Der Schritt delivery ist nicht aktiv. Ohne ihn wird das nie fertig. Schalte ihn wieder ein.",
+    "uninstall.forms": "Control von allen Formularen nehmen",
+    "uninstall.forms.text": "Entferne es im Formulardesigner und veröffentliche die Formulare. Vorher lässt sich die Lösung nicht löschen.",
+    "uninstall.own": "Eigenes auf der Tabelle ayonto_text entfernen",
+    "uninstall.own.text": "Eigene Ansichten, Flows oder Berichte halten die Deinstallation sonst auf.",
+    "uninstall.solution": "Lösung löschen",
+    "uninstall.solution.text": "Erst, wenn alles darüber erledigt ist. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
     "help.codes": "Was die Fehlercodes bedeuten",
 
     "reason.code": "{text} ({code})",
@@ -507,9 +793,18 @@
     "environment.unknown": "Unknown kind of environment",
 
     "button.again": "Try again",
+    "button.cleanUp": "Clean up …",
+    "button.cleanUpNow": "Clean up",
+    "button.mentionsOff": "Switch off …",
+    "button.mentionsOffNow": "Switch off",
+    "button.revoke": "Take back …",
+    "button.revokeNow": "Take back",
+    "button.stop": "Stop",
+    "button.stopping": "Stopping …",
     "button.ask": "Read state",
     "button.cancel": "Cancel",
     "button.checkAgain": "Check again",
+    "button.close": "Close",
     "button.copy": "Copy",
     "button.discard": "Discard",
     "button.download": "Download settings",
@@ -558,10 +853,12 @@
     "line.column": "{column}",
     "readOnly": "Read only.",
 
+    "busy.checking": "Checking …",
     "busy.comparing": "Comparing the file with this environment …",
     "busy.publishing": "Changing and publishing the form. This can take a few minutes …",
     "busy.reading": "Reading …",
     "busy.saving": "Saving …",
+    "busy.working": "The plug-in is working …",
 
     "light.unknown": "not checkable",
     "light.warning": "Note",
@@ -630,9 +927,14 @@
     "columns.save.title": "Save changes?",
     "columns.save.on": "Switch on: {column}",
     "columns.save.off": "Switch off: {column}",
+    "columns.save.change": "Change: {column}",
     "columns.save.offNote": "Settings, templates and texts are kept when a column is switched off.",
+    "columns.save.formattingOff":
+      "Switching formatting off deletes nothing at first: a text nobody changes has its formatting back once it is switched on again. If a text is changed in the meantime, the formatting of the whole text can be lost: at once if the old or the new text mentions somebody, otherwise after {days} days at the earliest.",
+    "columns.save.notifies": "From the moment you save, real people are notified as soon as somebody mentions them.",
     "columns.search": "Find a column …",
     "columns.switch": "Ayonto Mention for {column}",
+    "columns.switchSetting": "{setting} for {column}",
     "columns.who": "Columns are switched by whoever has the role “Ayonto Text – Verwaltung” or is a system administrator.",
     "columns.listFailed": "The list of columns that are switched on could not be read; it is incomplete or old. {reason}",
     "columns.damagedRow": "At least one row with settings cannot be read.",
@@ -642,6 +944,8 @@
     "column.offKept": "off, settings are still there",
     "column.on": "switched on",
     "column.onButUnsuitable": "switched on, no effect",
+    "column.plain": "simple text field",
+    "column.nobodyTold": "nobody is notified",
     "column.unknown": "unknown",
     "column.willBeOff": "will be switched off",
     "column.willBeOn": "will be switched on",
@@ -654,10 +958,107 @@
     "unsuitable.table": "this kind of table is not supported",
     "unsuitable.virtual": "virtual table",
 
+    "setting.enabled": "Column",
+    "setting.markdown.enabled": "Formatting",
+    "setting.mentions.enabled": "Mentions",
+    "setting.mentions.graceSeconds": "Wait before notifying (seconds)",
+    "setting.mentions.appId": "App for the link",
+    "setting.mentions.inApp.enabled": "In-app notification",
+    "setting.mentions.inApp.title": "Title in the app",
+    "setting.mentions.inApp.body": "Text in the app",
+    "setting.mentions.inApp.expiryDays": "Disappears after this many days",
+    "setting.mentions.email.enabled": "E-mail",
+    "setting.mentions.email.senderQueueId": "Sender of the e-mail",
+    "setting.mentions.email.subject": "Subject of the e-mail",
+    "setting.mentions.email.body": "Text of the e-mail",
+    "setting.mentions.email.linkText": "Text of the link in the e-mail",
+    "setting.mentions.teams.enabled": "Teams message",
+    "setting.mentions.teams.title": "Title in Teams",
+    "setting.mentions.teams.body": "Text in Teams",
+    "setting.mentions.teams.linkText": "Text of the link in Teams",
+    "setting.mentions.share.enabled": "Give read access to the record",
+    "setting.mentions.maxPerInitiatorPerHour": "Mentions per person and hour",
+    "setting.mentions.cooldownMinutes": "Cooldown (minutes)",
+    "setting.mentions.maxRecipientsPerField": "Open mentions per field",
+    "setting.mentions.retentionDays": "Retention (days)",
+    "setting.images.enabled": "Images",
+    "setting.images.maxBytes": "Largest image file (bytes)",
+    "setting.images.maxPerField": "Images per field",
+    "setting.images.allowedHosts": "Allowed image sources",
+    "setting.templates": "Templates",
+
+    "settings.title": "Settings: {column}",
+    "settings.columnOff": "The column is off. Switch it on to change these settings. They stay stored either way.",
+    "settings.mentionsOff": "Mentions are off for this column. What you see here takes effect once they are on.",
+    "settings.nobodyTold": "Mentions are on, but the in-app notification and the e-mail are off: nobody is notified.",
+    "settings.defaults": "An empty field means: the default text shown in grey counts, in the language of the person who is mentioned.",
+    "settings.more": "More settings",
+    "settings.placeholders": "Placeholders for “{setting}”:",
+    "settings.insert": "Insert {name} into “{setting}”: {meaning}",
+    "placeholder.actor": "who mentions",
+    "placeholder.record": "name of the record",
+    "placeholder.table": "table",
+    "placeholder.field": "column",
+    "hint.length": "At most {max} characters.",
+    "hint.cut": "With its placeholders replaced, the delivery cuts it to {max}.",
+    "hint.plain": "Plain text only, HTML arrives as text.",
+    "hint.range": "{min} to {max}, default {default}.",
+    "hint.graceSeconds": "This many seconds after the person is picked, the message goes out. Saving and leaving the field send it at once.",
+    "hint.cooldownMinutes": "For this long, the same person is not notified again on the same record.",
+    "hint.maxPerInitiatorPerHour": "The most people somebody can mention per full hour, counted over all columns.",
+    "hint.maxRecipientsPerField": "The most open mentions one field has.",
+    "hint.appId": "Id of the app in which the link opens the record. It is after appid= in the address bar of the app. Empty: no particular app.",
+    "hint.senderQueueId": "Id of a queue of this environment. It is after id= in the address bar while the queue is open.",
+    "hint.sender": "An active queue with an e-mail address.",
+    "hint.senderFirst": "It takes a sender first. Without one, e-mail cannot be switched on.",
+    "problem.length": "Too long: {count} characters, at most {max} are allowed.",
+    "problem.number": "Enter a whole number from {min} to {max}.",
+    "problem.queue": "This is not an id. It looks like this: 00000000-0000-0000-0000-000000000000.",
+    "problem.senderMissing": "E-mail is on, and its sender is missing.",
+    "warning.placeholder": "No placeholder, stays in the message as it is: {names}",
+    "warning.app": "This does not look like the id of an app. The link in the message may then lead nowhere.",
+    "sender.none": "No sender",
+    "sender.choose": "Please choose",
+    "sender.noneHere": "There is no active queue with an e-mail address here.",
+    "sender.good": "The mailbox can send: address approved, sending set up, last test successful.",
+    "sender.notTested": "The mailbox is set up but not tested yet. Test and enable it in the Power Platform admin center.",
+    "sender.unreadable": "You cannot read the mailbox. A system administrator sees whether it can send.",
+    "sender.notApproved": "The address of the mailbox is not approved.",
+    "sender.noDelivery": "The mailbox does not use server-side synchronization for outgoing e-mail.",
+    "sender.testFailed": "The last test of the mailbox failed.",
+    "sender.sendingOff": "The mailbox is not enabled for outgoing e-mail.",
+    "sender.mailboxOff": "The mailbox is deactivated.",
+    "sender.queueOff": "The queue is deactivated.",
+    "sender.noAddress": "The queue has no e-mail address.",
+    "sender.gone": "This queue does not exist in this environment.",
+    "sender.tested": "{text} Tested {date}.",
+    "sender.uncheckable": "Not checkable. {reason}",
+    "sender.warning": "Sender {sender}: {problem} As long as this is so, no e-mail is likely to go out.",
+    "sender.short.good": "can send",
+    "sender.short.notTested": "not tested",
+    "sender.short.unreadable": "not checkable",
+    "sender.short.notApproved": "not approved",
+    "sender.short.noDelivery": "sending not set up",
+    "sender.short.testFailed": "test failed",
+    "sender.short.sendingOff": "sending switched off",
+    "sender.short.mailboxOff": "mailbox deactivated",
+    "sender.short.queueOff": "deactivated",
+    "sender.short.noAddress": "no address",
+    "sender.short.gone": "does not exist here",
+    "share.what": "Whoever is mentioned gets read access to the record, if they lack it so far and the person who mentions them may share the record.",
+    "share.children": "Dataverse can pass the access on to child records, say from an account to its activities. Look at the relationships of the table first.",
+    "share.listed": "Dataverse passes the access to a record of the table {table} on to its child records in these tables: {names}. From there it can go further.",
+    "share.none": "Dataverse passes the access to a record of the table {table} on to no other table.",
+    "share.both": "{what} {children}",
+    "share.check": "I have checked this.",
+
     "saved.all": "Saved.",
     "saved.some": "Not everything was saved as you wanted.",
     "saved.on": "Switched on: {column}",
     "saved.off": "Switched off: {column}",
+    "saved.changed": "Changed: {column}",
+    "saved.invalid": "Nothing saved yet. Correct this first:",
+    "saved.invalid.line": "{column}, {setting}: {problem}",
     "saved.failed": "Not saved: {column}. {reason}",
     "saved.conflict": "Not saved: {column}. Somebody else has changed the settings in the meantime:",
     "saved.replaced": "Saved, but take care: {column}. Somebody else set up the same column for the first time at the same moment. Your settings replaced theirs.",
@@ -666,9 +1067,10 @@
     "conflict.nowOn": "The column is switched on now.",
     "conflict.nowOff": "The column is switched off now.",
     "conflict.sameContent": "Saved again without a change.",
-    "difference": "{path}: {before} → {after}",
-    "difference.entries": "{path}: {before} → {after}, content changed: {names}",
+    "difference": "{setting}: {before} → {after}",
+    "difference.entries": "{setting}: {before} → {after}, content changed: {names}",
     "value.empty": "empty",
+    "value.default": "default text",
     "value.entries": "{count} ({names})",
     "value.off": "off",
     "value.on": "on",
@@ -695,8 +1097,9 @@
     "import.noTable": "This table does not exist here.",
     "import.unknown": "Version {version} does not know these settings and will probably refuse them: {names}",
     "import.unknownRefused": "The plug-in refuses the settings because version {version} does not know these yet: {names}",
-    "import.sender": "This changes the sender of the e-mails. A queue only counts in its own environment. If the file names one that does not exist here, no e-mail goes out.",
-    "import.senderMissing": "E-mails are on, and the file names no sender. The plug-in refuses the settings like that. Enter the id of a queue of this environment in the file under mentions.email.senderQueueId.",
+    "import.senderPick": "A queue only counts in its own environment. Choose the sender that counts here. Until then this column cannot be taken over.",
+    "import.senderOnly": "The same already, except for the sender",
+    "import.senderType": "A queue only counts in its own environment. See whether this one is right here, or enter the id of another one.",
     "import.save.title": "Take over settings?",
     "import.save.on": "Take over, switched on: {column}",
     "import.save.off": "Take over, switched off: {column}",
@@ -807,14 +1210,66 @@
     "help.stages.4": "Assign the roles. They do not travel with the solution either.",
     "help.stages.why": "The other way round the import fails, because the form names a control that does not exist there yet.",
     "help.uninstall": "Before uninstalling",
-    "help.uninstall.1": "Download the settings if you may need them again.",
-    "help.uninstall.2": "If mentions were switched on, switch them off in every column, wait for deliveries under way and take back the read access they granted. Once the solution is deleted, nobody knows any more which ones these were. Until the last e-mail is settled too, a little over 73 hours can pass. The guide describes how.",
-    "help.uninstall.3": "Take the control off every form and publish them. The solution cannot be deleted before that.",
-    "help.uninstall.4": "Remove your own views, flows or reports on the table ayonto_text.",
-    "help.uninstall.5": "Delete the solution. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
+    "help.uninstall.intro": "The page reads the state anew every time. You can close it and go on later. If e-mails were switched on, a good {hours} hours can pass until the last one is closed.",
+    "help.uninstall.download": "First download the settings under “Columns” if you may need them again. Step 1 changes them, and in the end they are deleted.",
     "help.uninstall.found": "The control is still on forms: {count}",
     "help.uninstall.nothing": "The control was found on no form.",
     "help.uninstall.partly": "Only tables whose settings are visible here were searched. Check the others in the form designer.",
+    "uninstall.unread": "Not read yet.",
+    "uninstall.unseen": "Not checkable. Only somebody who may read every row of the table ayonto_text sees mentions, say a system administrator.",
+    "uninstall.notReadable": "Not checkable. {reason}",
+    "uninstall.locked": "Only once “{step}” is done.",
+    "uninstall.unsure": "Whether “{step}” is done could not be checked. Take a look first.",
+    "uninstall.already": "There is nothing left to do here: {step}",
+    "uninstall.brokenOff": "Broken off. {reason}",
+    "uninstall.stopped": "Stopped. You can go on at any time.",
+    "uninstall.tooMany": "Stopped after {calls} calls, and the plug-in is not finished. Start again, it goes on from there.",
+    "uninstall.mentions": "Switch mentions off in every column",
+    "uninstall.mentions.open": "Switched on: {column}",
+    "uninstall.mentions.done": "Mentions are switched on in no column.",
+    "uninstall.mentions.unknown": "Not checkable. You do not see all settings.",
+    "uninstall.mentions.title": "Switch mentions off?",
+    "uninstall.mentions.note": "Nobody can be mentioned after that. The formatting and all other settings stay.",
+    "uninstall.mentions.off": "Mentions switched off: {column}",
+    "uninstall.mentions.unsuitable": "{column}: The column is no longer suitable. Switch it off altogether under “Columns”.",
+    "uninstall.mentions.finished": "Mentions switched off.",
+    "uninstall.mentions.partly": "Not switched off in every column.",
+    "uninstall.deliveries": "Wait for open deliveries",
+    "uninstall.deliveries.open": "Open deliveries: {count}. This usually takes a moment. The clean-up closes what is still open after {hours} hours.",
+    "uninstall.deliveries.done": "No delivery is open any more.",
+    "uninstall.shares": "Take back the read access that was granted",
+    "uninstall.shares.open": "Granted by mentions: {count}. Once the solution is deleted, nobody knows any more which ones these were.",
+    "uninstall.shares.done": "No mention holds read access any more.",
+    "uninstall.shares.title": "Take back read access?",
+    "uninstall.shares.line": "Every read access that a mention granted is taken back.",
+    "uninstall.shares.kept": "Where somebody has extended it by hand since, it stays.",
+    "uninstall.shares.note": "Whoever could read a record only because of it does not see it any more after that. This cannot be undone.",
+    "uninstall.shares.sum": "Taken back: {revoked}. Kept, because somebody extended them: {kept}.",
+    "uninstall.shares.finished": "Read access taken back.",
+    "uninstall.shares.stuck": "The plug-in reports more read access but takes none back any more. That is why the page has stopped.",
+    "uninstall.shares.doubt": "Whether the last call still worked is not known. If so, there were more than counted here.",
+    "uninstall.shares.internal": "If it breaks off like this every time, another plug-in probably prevents it (message RevokeAccess). The plug-in trace log shows which one.",
+    "uninstall.mails": "Close the e-mails",
+    "uninstall.mails.open": "E-mails waiting for their confirmation: {count}. The clean-up asks for it. It can take several runs, for a good {hours} hours at most.",
+    "uninstall.mails.done": "No e-mail is waiting for its confirmation any more.",
+    "uninstall.cleanup.title": "Start the clean-up?",
+    "uninstall.cleanup.line": "The plug-in asks once more for open deliveries and e-mails and deletes expired rows of the table ayonto_text.",
+    "uninstall.cleanup.versions": "It also empties formatted versions that have not belonged to their text for more than {days} days, and all those of columns that are no longer suitable.",
+    "uninstall.cleanup.early": "It does not ask for deliveries that have been open for less than {hours} hours. After it no new run starts for {minutes} minutes, not for the e-mails either.",
+    "uninstall.cleanup.time": "This can take several calls, with {seconds} seconds in between.",
+    "uninstall.cleanup.calls": "The clean-up is running. Calls so far: {calls}",
+    "uninstall.cleanup.finished": "The run is through. The delivery now goes on in the background. Look again in a few minutes with “Check again”.",
+    "uninstall.cleanup.skipped": "No new run has started.",
+    "uninstall.cleanup.elsewhere": "Somebody else was cleaning up at the same time and took over the run. Look again in a few minutes with “Check again”.",
+    "uninstall.cleanup.other": "Somebody else is cleaning up right now. Try again in a minute.",
+    "uninstall.cleanup.next": "A new run starts {time} at the earliest.",
+    "uninstall.delivery.off": "The step delivery is not active. Without it this never finishes. Switch it on again.",
+    "uninstall.forms": "Take the control off every form",
+    "uninstall.forms.text": "Remove it in the form designer and publish the forms. The solution cannot be deleted before that.",
+    "uninstall.own": "Remove your own things on the table ayonto_text",
+    "uninstall.own.text": "Your own views, flows or reports hold up the uninstallation otherwise.",
+    "uninstall.solution": "Delete the solution",
+    "uninstall.solution.text": "Only once everything above is done. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
     "help.codes": "What the error codes mean",
 
     "reason.code": "{text} ({code})",
@@ -949,6 +1404,71 @@
     return [...new Set([...old.keys(), ...now.keys()])]
       .map((path) => ({ path, before: valueOf(old, path), after: valueOf(now, path) }))
       .filter((difference) => !isSame(difference.before, difference.after));
+  }
+
+  /** What counts for a setting: the value that is stored, or else its default. @param {Record<string, unknown>} settings @param {string} path @returns {unknown} */
+  function valueAt(settings, path) {
+    let value = /** @type {unknown} */ (settings);
+    for (const name of path.split(".")) {
+      value = isObject(value) && Object.hasOwn(value, name) ? value[name] : undefined;
+    }
+    return value === undefined ? /** @type {Record<string, unknown>} */ (CONTRACT.settings)[path] : value;
+  }
+
+  /** The same settings with other values in some places. Everything else stays, whatever it is. @param {Record<string, unknown>} settings @param {Map<string, unknown>} values */
+  function withValues(settings, values) {
+    const changed = structuredClone(settings);
+    for (const [path, value] of values) {
+      const names = path.split(".");
+      const last = /** @type {string} */ (names.pop());
+      let parent = changed;
+      for (const name of names) {
+        const inner = isObject(parent[name]) ? parent[name] : {};
+        parent[name] = inner;
+        parent = /** @type {Record<string, unknown>} */ (inner);
+      }
+      parent[last] = value;
+    }
+    return changed;
+  }
+
+  /** What is in a text and looks like a placeholder, and is none. @param {string} text @returns {string[]} */
+  function unknownPlaceholders(text) {
+    const known = CONTRACT.placeholders.map((name) => `{{${name}}}`);
+    return [...new Set(text.match(/\{\{[^{}]*\}\}/g) ?? [])].filter((found) => !known.includes(found));
+  }
+
+  /**
+   * Why the plug-in would refuse a value, or nothing.
+   * @param {string} path @param {unknown} value @param {Record<string, unknown>} settings all of them, for what hangs together
+   * @returns {Message | null}
+   */
+  function problemOf(path, value, settings) {
+    if (path === SENDER && value === "" && ["enabled", "mentions.enabled", "mentions.email.enabled"].every((needed) => valueAt(settings, needed) === true)) {
+      return { key: "problem.senderMissing" };
+    }
+    if (path === SENDER && value !== "" && !GUID.test(String(value))) {
+      return { key: "problem.queue" };
+    }
+    const [min, max] = limitsOf(path);
+    if (typeof (/** @type {Record<string, unknown>} */ (CONTRACT.settings)[path]) === "number") {
+      return typeof value === "number" && value >= min && value <= max ? null : { key: "problem.number", values: { min, max } };
+    }
+    return typeof value === "string" && value.length > max ? { key: "problem.length", values: { count: value.length, max } } : null;
+  }
+
+  /** What the plug-in accepts and the person may still not want, or nothing. @param {string} path @param {unknown} value @returns {Message | null} */
+  function doubtOf(path, value) {
+    if (path === APP) {
+      return value === "" || GUID.test(String(value).toLowerCase()) ? null : { key: "warning.app" };
+    }
+    const unknown = Object.hasOwn(CONTRACT.defaultTexts.de, path) ? unknownPlaceholders(String(value)) : [];
+    return unknown.length > 0 ? { key: "warning.placeholder", values: { names: unknown.join(", ") } } : null;
+  }
+
+  /** @param {string} path @returns {number[]} */
+  function limitsOf(path) {
+    return /** @type {Record<string, number[]>} */ (CONTRACT.limits)[path] ?? [0, Infinity];
   }
 
   /** @param {string} left @param {string} right @returns {number} below 0 if `left` is the older version */
@@ -1354,20 +1874,24 @@
   /** The row that is there right now. @type {string | null} */
   let openRequest = null;
 
+  /** @typedef {keyof typeof CONTRACT.requestKinds} RequestKind */
+
   /**
-   * @param {"settings.read" | "settings.save"} kind
-   * @param {Record<string, unknown>} inputs
+   * @param {RequestKind} kind
+   * @param {Record<string, unknown>} [inputs]
    * @returns {Promise<any>} the result of the plug-in
    */
-  function request(kind, inputs) {
+  function request(kind, inputs = {}) {
     const run = lastRequest.then(() => sendRequest(kind, inputs));
     lastRequest = run.catch(() => undefined);
     return run;
   }
 
-  /** @param {"settings.read" | "settings.save"} kind @param {Record<string, unknown>} inputs */
+  /** @param {RequestKind} kind @param {Record<string, unknown>} inputs */
   async function sendRequest(kind, inputs) {
     const id = crypto.randomUUID();
+    const once = CONTRACT.neverRetried.includes(kind);
+    const seconds = Object.hasOwn(MOST_CALLS, kind) ? WORK_TIMEOUT_SECONDS : CONTRACT.callTimeoutSeconds;
     const row = {
       ayonto_textid: id,
       ayonto_key: `r|${id}`,
@@ -1379,7 +1903,7 @@
     };
     openRequest = id;
     try {
-      return resultOf((await createRequest(id, row)) ?? (await readRequest(id)));
+      return resultOf((await createRequest(id, row, once, seconds)) ?? (await readRequest(id)));
     } catch (error) {
       if (error instanceof CallError && (error.code === "KEY_INDEX_INACTIVE" || error.code === "NO_ANSWER_OF_PLUGIN")) {
         state.stopped = error.code === "KEY_INDEX_INACTIVE" ? "lock.key" : "lock.plugin";
@@ -1397,13 +1921,15 @@
    * fails, for whatever reason, it may have met the row of the first one, so it is looked for again.
    * @param {string} id
    * @param {Record<string, unknown>} row
+   * @param {boolean} once whether the first try is the only one
+   * @param {number} seconds how long the answer may take
    * @returns {Promise<any | null>} the row, if it was read on the way
    */
-  async function createRequest(id, row) {
+  async function createRequest(id, row, once, seconds) {
     let doubt = false;
-    for (let last = false; ; last = true) {
+    for (let last = once; ; last = true) {
       try {
-        await call("POST", CONTRACT.entitySet, { body: row });
+        await call("POST", CONTRACT.entitySet, { body: row, seconds });
         return null;
       } catch (error) {
         if (!(error instanceof CallError) || (!last && !error.open && error.code !== "INTERNAL" && error.code !== "CONCURRENT_UPDATE")) {
@@ -1492,7 +2018,7 @@
    * @property {Record<string, unknown> | null} settings complete, templates included; null for whoever may not see them
    */
 
-  /** @param {string} table @param {string} field @returns {Promise<ColumnState & {admin: boolean}>} */
+  /** @param {string} table @param {string} field @returns {Promise<ColumnState & {admin: boolean, cleanup: any}>} */
   async function readSettings(table, field) {
     const result = await request("settings.read", { ayonto_recordtable: table, ayonto_sourcefield: field });
     const { version, enabled, admin, templates, cleanup } = result;
@@ -1506,7 +2032,7 @@
     state.columns.set(keyOf(table, field), column);
     settleChange(column);
     noteCleanup(column, result.cleanup, result.admin);
-    return { ...column, admin: result.admin };
+    return { ...column, admin: result.admin, cleanup };
   }
 
   /**
@@ -1588,7 +2114,7 @@
 
   /** @typedef {keyof typeof GERMAN} TextKey */
   /** A sentence that is put together when it is shown, so that it follows the language. */
-  /** @typedef {{key: TextKey, values?: Record<string, string | number | Message | Date>}} Message */
+  /** A date is said as „vor 9 Tagen“, `{at}` as the time of the clock. @typedef {{key: TextKey, values?: Record<string, string | number | Message | Date | {at: Date}>}} Message */
   /** @typedef {"yes" | "no" | "unknown"} Right */
   /** @typedef {"loading" | "good" | "warning" | "bad" | "neutral" | "unknown"} Light */
   /** @typedef {{light: Light, text: Message | Message[], todo?: Message | Message[], link?: Area}} Check */
@@ -1599,8 +2125,33 @@
   /** @typedef {{id: string, name: string, type: number, xml: string, places: Place[] | null, customizable: boolean, layer: "open" | "managed" | "unknown"}} FormInfo */
   /** @typedef {{id: string, name: string, unit: string, unitName: string, isDefault: boolean, members: number | null, roles: Map<string, string[]>}} TeamInfo `roles` has the copies a team holds, by role */
   /** @typedef {{id: string, name: string, unitName: string, disabled: boolean, roles: Set<string>}} PersonInfo */
-  /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], sender: TextKey | null, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
+  /**
+   * One column of a file. `asksSender`: the sender has to be chosen for this environment; `picked` is
+   * the one that was, or null while none was.
+   * @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], asksSender: boolean, picked: string | null, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow
+   */
+  /** A queue that can send e-mails. @typedef {{id: string, name: string, address: string, active: boolean, mailbox: Record<string, unknown> | "none" | "unreadable"}} Sender */
+  /** @typedef {keyof typeof SENDER_LIGHTS} Verdict */
 
+  /** @typedef {{table: string, field: string, values: Map<string, unknown>, seen: ColumnState | null}} Change */
+  /** What a save does to one column. @typedef {{table: string, before: Record<string, unknown>, after: Record<string, unknown>, isNew: boolean}} Effect */
+
+  /** How many there are, or why that is not known. @typedef {{count: number, problem: Message | null}} Count */
+  /**
+   * What stands in the way of uninstalling. Always read from the environment and never remembered.
+   * @typedef {object} Stand
+   * @property {ColumnState[]} mentioning the columns mentions are switched on in
+   * @property {boolean} complete whether these are all of them
+   * @property {Count} deliveries
+   * @property {Count} shares
+   * @property {Count} mails
+   * @property {boolean | null} delivers whether the step runs that delivers; null: not known
+   * @property {Date | null} nextRun when a new clean-up can begin; null: at once, or not known
+   * @property {boolean} due whether the next call works at once, unless somebody else is at it
+   */
+  /** @typedef {"mentions" | "deliveries" | "shares" | "mails"} StepName */
+  /** @typedef {{name: StepName, light: Light, texts: Message[]}} Step */
+  /** Something the plug-in does in several calls. `wake` ends the wait between two of them. @typedef {{name: StepName, stopped: boolean, wake: () => void, said: Message | null}} Run */
   /** @template T @typedef {{status: "idle" | "loading" | "ready", value: T | null, problem: Message | null, running: Promise<void>}} Loaded */
 
   /** @template T @returns {Loaded<T>} */
@@ -1634,6 +2185,8 @@
 
     /** Whether `columns` holds every column that has settings here. */
     columnsComplete: false,
+    /** The id of SYSTEM, which owns every row of the plug-in, or null while it is not known. @type {string | null} */
+    system: null,
     /** Why the list could not be read, where that has another reason than a right that is missing. @type {Message | null} */
     columnsProblem: null,
     /** Whether the list was asked for, whatever came of it. */
@@ -1641,11 +2194,21 @@
     /** @type {Map<string, ColumnState>} */
     columns: new Map(),
     /**
-     * What the person wants to be different, by column. `seen` is the state the wish starts from, or
-     * null while nobody knows what became of the last try to save it.
-     * @type {Map<string, {table: string, field: string, enabled: boolean, seen: ColumnState | null}>}
+     * What the person wants to be different, by column and there by the path of the setting. `seen` is
+     * the state the wish starts from, or null while nobody knows what became of the last try to save it.
+     * @type {Map<string, Change>}
      */
     changes: new Map(),
+    /** The column whose settings are open. @type {{table: string, field: string} | null} */
+    open: null,
+    /** The active queues with an address. Read when somebody opens the settings of a column. @type {Loaded<Sender[]>} */
+    senders: nothing(),
+    /** Queues that are stored as a sender and are not among those; the value is null where there is none. @type {Map<string, Loaded<Sender>>} */
+    otherSenders: new Map(),
+    /** The tables a share of a record goes on to, by the table of the record. Read together with the senders. @type {Map<string, Loaded<string[]>>} */
+    children: new Map(),
+    /** The text a placeholder goes into: the one that had the focus last. @type {string} */
+    textField: "mentions.inApp.title",
     /** @type {Loaded<{logical: string, label: string}[]>} */
     tables: nothing(),
     /** What the metadata say about a table; the value is null where there is none. @type {Map<string, Loaded<TableInfo>>} */
@@ -1661,14 +2224,20 @@
     columnFilter: /** @type {"all" | "enabled"} */ ("all"),
     /** @type {{solutionVersion: string, rows: ImportRow[]} | null} */
     importing: null,
+    /** How many files were opened. */
+    imports: 0,
 
     /** @type {Loaded<{teams: TeamInfo[], people: PersonInfo[], copies: Map<string, string>}>} */
     access: nothing(),
     accessSearch: "",
     accessFilter: /** @type {"withRole" | "teams"} */ ("withRole"),
 
-    /** @type {Loaded<{forms: {name: string, table: string}[], everywhere: boolean}>} */
-    uninstall: nothing(),
+    /** The forms the control sits on. @type {Loaded<{forms: {name: string, table: string}[], everywhere: boolean}>} */
+    carriers: nothing(),
+    /** What is left to do before the solution is uninstalled, or null while nobody has asked. @type {Stand | null} */
+    stand: null,
+    /** What the plug-in is working through right now. @type {Run | null} */
+    run: null,
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -1759,6 +2328,7 @@
     state.tableInfo.clear();
     state.forms.clear();
     state.access = nothing();
+    forgetForSettings();
     for (const name of CHECKS) {
       state.checks[name] = { light: "loading", text: { key: "check.loading" } };
     }
@@ -1982,6 +2552,7 @@
         list("organizations", { $select: "systemuserid" }),
       ]);
       const system = organizations[0]?.systemuserid;
+      state.system = typeof system === "string" ? system : null;
       // Anybody with the user role can plant a row that calls itself settings. The plug-in ignores it
       // because SYSTEM neither owns nor created it, and so does the page.
       const own = rows.filter((row) => system && row._ownerid_value === system && row._createdby_value === system);
@@ -2308,6 +2879,188 @@
       .slice(0, ACCESS_ROWS);
   }
 
+  // -- Senders of e-mails ---------------------------------------------------------------------------
+
+  /**
+   * Asks for queues with their mailboxes. Dataverse refuses all of it to whoever may not read
+   * mailboxes. The queues come without them then.
+   * @template T @param {(options: Record<string, string>) => Promise<T>} ask @returns {Promise<T>}
+   */
+  async function withMailboxes(ask) {
+    const $select = "queueid,name,emailaddress,statecode,_defaultmailbox_value";
+    try {
+      return await ask({ $select, $expand: `defaultmailbox($select=${Object.keys(MAILBOX).join()},testmailboxaccesscompletedon)` });
+    } catch (error) {
+      if (error instanceof CallError && error.status >= 400 && error.status !== 404) {
+        return ask({ $select });
+      }
+      throw error;
+    }
+  }
+
+  /** @param {any} row @returns {Sender} */
+  function senderOfRow(row) {
+    return {
+      id: String(row.queueid).toLowerCase(),
+      name: row.name ?? "",
+      address: row.emailaddress ?? "",
+      active: row.statecode === 0,
+      mailbox: row.defaultmailbox ?? (row._defaultmailbox_value ? "unreadable" : "none"),
+    };
+  }
+
+  /** @param {boolean} [again] */
+  function loadSenders(again = false) {
+    return fill(
+      state.senders,
+      async () => (await withMailboxes((options) => list("queues", { ...options, $filter: "statecode eq 0 and emailaddress ne null", $orderby: "name asc" }))).map(senderOfRow),
+      again,
+    );
+  }
+
+  /** What is known about these senders afterwards: where they are not in the list, each is looked up. @param {unknown[]} ids @param {boolean} [again] */
+  async function lookUpSenders(ids, again = false) {
+    if (again) {
+      state.otherSenders.clear();
+    }
+    await loadSenders(again);
+    const others = [...new Set(ids.map(String))].filter((id) => GUID.test(id) && state.senders.value?.every((sender) => sender.id !== id));
+    await forEach(others, (id) =>
+      fill(slotOf(state.otherSenders, id), async () => {
+        try {
+          return senderOfRow(await withMailboxes((options) => call("GET", query(`queues(${id})`, options))));
+        } catch (error) {
+          if (error instanceof CallError && error.status === 404) {
+            return null;
+          }
+          throw error;
+        }
+      }),
+    );
+  }
+
+  /** Whoever opens settings the next time gets what counts then. */
+  function forgetForSettings() {
+    state.senders = nothing();
+    state.otherSenders.clear();
+    state.children.clear();
+  }
+
+  /** What only the settings of a column need. Nothing of it is read before somebody opens them. @param {string} table @param {string} field @param {boolean} [again] */
+  async function loadForSettings(table, field, again = false) {
+    const { before, after } = effectOf(table, field);
+    await Promise.all([lookUpSenders([valueAt(before, SENDER), valueAt(after, SENDER)], again), loadChildren(table, again)]);
+  }
+
+  // -- Where a share goes on to ---------------------------------------------------------------------
+
+  /** @param {unknown} cascade what a relationship does @returns {boolean} */
+  function passesOn(cascade) {
+    if (!PASSES_ON.includes(cascade) && !KEEPS.includes(cascade)) {
+      // Better no list than one that looks complete.
+      throw incomplete();
+    }
+    return PASSES_ON.includes(cascade);
+  }
+
+  /**
+   * The tables whose records are shared along with a record of this table. `Share` counts for the
+   * child records there are, `Reparent` for those that come to the record later.
+   * @param {string} table @param {boolean} [again]
+   */
+  function loadChildren(table, again = false) {
+    return fill(
+      slotOf(state.children, table),
+      async () => {
+        const rows = await list(`EntityDefinitions(LogicalName=${quoted(table)})/OneToManyRelationships`, { $select: "ReferencingEntity,CascadeConfiguration" });
+        const passing = rows.filter(({ CascadeConfiguration: cascade }) => [passesOn(cascade?.Share), passesOn(cascade?.Reparent)].includes(true));
+        return [...new Set(passing.map(({ ReferencingEntity }) => String(ReferencingEntity)))].sort();
+      },
+      again,
+    );
+  }
+
+  /** What read access to a record of a table brings along, or the general warning where nobody can tell. @param {string} table @returns {Message} */
+  function childrenOf(table) {
+    const children = state.children.get(table)?.value;
+    /** @param {string} name */
+    const labelOfTable = (name) => state.tables.value?.find(({ logical }) => logical === name)?.label ?? name;
+    if (!children) {
+      return { key: "share.children" };
+    }
+    return children.length === 0
+      ? { key: "share.none", values: { table: labelOfTable(table) } }
+      : { key: "share.listed", values: { table: labelOfTable(table), names: children.map(labelOfTable).sort((left, right) => left.localeCompare(right, state.language)).join(", ") } };
+  }
+
+  /** Whether a queue can send, as far as its mailbox says. @param {Sender} sender @returns {Verdict} */
+  function verdictOn({ active, address, mailbox }) {
+    if (!active) {
+      return "queueOff";
+    }
+    if (address === "") {
+      return "noAddress";
+    }
+    if (typeof mailbox === "string") {
+      return mailbox === "none" ? "noDelivery" : "unreadable";
+    }
+    const { statecode, emailrouteraccessapproval: approval, outgoingemaildeliverymethod: delivery, outgoingemailstatus: test, enabledforoutgoingemail: sending } = MAILBOX;
+    /** @param {Record<string, number>} values @param {unknown} value */
+    const isOneOf = (values, value) => Object.values(values).some((known) => known === value);
+    if (mailbox.statecode === statecode.inactive) {
+      return "mailboxOff";
+    }
+    if (isOneOf(approval, mailbox.emailrouteraccessapproval) && mailbox.emailrouteraccessapproval !== approval.approved) {
+      return "notApproved";
+    }
+    if (isOneOf(delivery, mailbox.outgoingemaildeliverymethod) && mailbox.outgoingemaildeliverymethod !== delivery.serverSide) {
+      return "noDelivery";
+    }
+    if (mailbox.outgoingemailstatus === test.failure) {
+      return "testFailed";
+    }
+    if (mailbox.enabledforoutgoingemail === sending.no) {
+      return "sendingOff";
+    }
+    // Something else than expected, or nothing: that is no proof of anything.
+    if (mailbox.emailrouteraccessapproval !== approval.approved || mailbox.outgoingemaildeliverymethod !== delivery.serverSide) {
+      return "unreadable";
+    }
+    return mailbox.outgoingemailstatus === test.success ? "good" : "notTested";
+  }
+
+  /** @param {string} id @returns {Sender | null} */
+  function senderOf(id) {
+    return state.senders.value?.find((sender) => sender.id === id) ?? state.otherSenders.get(id)?.value ?? null;
+  }
+
+  /** How the sender of a column stands, or nothing where it has none. @param {string} id @returns {{light: Light, text: Message, verdict: Verdict | null} | null} */
+  function stateOfSender(id) {
+    if (!GUID.test(id)) {
+      return null;
+    }
+    const sender = senderOf(id);
+    if (sender) {
+      const verdict = verdictOn(sender);
+      const tested = new Date(isObject(sender.mailbox) ? String(sender.mailbox.testmailboxaccesscompletedon ?? "") : "");
+      const text = /** @type {Message} */ ({ key: `sender.${verdict}` });
+      const hasDate = (verdict === "good" || verdict === "testFailed") && !Number.isNaN(tested.getTime());
+      return { light: SENDER_LIGHTS[verdict], text: hasDate ? { key: "sender.tested", values: { text, date: tested } } : text, verdict };
+    }
+    const slot = state.senders.problem ? state.senders : state.otherSenders.get(id);
+    if (slot?.problem) {
+      return { light: "unknown", text: { key: "sender.uncheckable", values: { reason: slot.problem } }, verdict: null };
+    }
+    return slot?.status === "ready" ? { light: SENDER_LIGHTS.gone, text: { key: "sender.gone" }, verdict: "gone" } : { light: "loading", text: { key: "check.loading" }, verdict: null };
+  }
+
+  /** What a sender is called where it is only mentioned: never by its address. @param {string} id @returns {string} */
+  function nameOfSender(id) {
+    const name = senderOf(id)?.name;
+    const same = (state.senders.value ?? []).filter((sender) => sender.name === name);
+    return !name ? id : same.length > 1 ? `${name}, ${id}` : name;
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Changing something. Every one of these starts with a click and asks once more.
   // ---------------------------------------------------------------------------------------------
@@ -2346,6 +3099,10 @@
         announce(null);
       }
       draw();
+      // Where the button that started it is locked or gone now, the result is the next thing to read.
+      if (document.activeElement === document.body) {
+        document.getElementById(`notice-${area}`)?.focus();
+      }
     }
   }
 
@@ -2364,27 +3121,136 @@
 
   // -- Columns ------------------------------------------------------------------------------------
 
-  /** @param {string} table @param {string} field @param {boolean} enabled */
-  function changeColumn(table, field, enabled) {
+  /** An app id is the same one in capitals. The plug-in takes it like that, so it can be stored that way. @param {string} path @param {unknown} left @param {unknown} right */
+  function isSameValue(path, left, right) {
+    return isSame(left, right) || (path === APP && String(left).toLowerCase() === String(right).toLowerCase());
+  }
+
+  /** Notes that a setting should have another value, or that it should stay as it is after all. @param {string} table @param {string} field @param {string} path @param {unknown} value */
+  function wish(table, field, path, value) {
     const key = keyOf(table, field);
-    const seen = stateOfColumn(table, field);
-    if (!seen || seen.enabled === enabled) {
-      state.changes.delete(key);
+    const known = stateOfColumn(table, field);
+    const change = state.changes.get(key);
+    const values = new Map(change?.values);
+    if (known && isSameValue(path, valueAt(settingsOf(known) ?? {}, path), value)) {
+      values.delete(path);
     } else {
-      state.changes.set(key, { table, field, enabled, seen });
+      values.set(path, value);
+    }
+    if (known && values.size > 0) {
+      state.changes.set(key, { table, field, values, seen: change ? change.seen : known });
+    } else {
+      state.changes.delete(key);
     }
     draw();
   }
 
-  /** Holds a wish against what was just read: it is fulfilled, or it starts from there. @param {ColumnState} now */
+  /** Holds the wishes for a column against what was just read: they are fulfilled, or they start from there. @param {ColumnState} now */
   function settleChange(now) {
     const key = keyOf(now.table, now.field);
     const change = state.changes.get(key);
-    if (change?.enabled === now.enabled) {
-      state.changes.delete(key);
-    } else if (change) {
-      state.changes.set(key, { ...change, seen: now });
+    const settings = settingsOf(now);
+    if (!change || !settings) {
+      return;
     }
+    const values = new Map([...change.values].filter(([path, value]) => !isSame(valueAt(settings, path), value)));
+    if (values.size > 0) {
+      state.changes.set(key, { ...change, values, seen: now });
+    } else {
+      state.changes.delete(key);
+    }
+  }
+
+  /** The settings of a column; the defaults where it has none yet, and null for whoever may not see them. @param {ColumnState} column @returns {Record<string, unknown> | null} */
+  function settingsOf({ version, settings }) {
+    return settings ?? (version === 0 ? {} : null);
+  }
+
+  /** The settings of a column as they are and as they should become. @param {string} table @param {string} field @returns {Effect} */
+  function effectOf(table, field) {
+    const known = stateOfColumn(table, field);
+    const before = (known && settingsOf(known)) ?? {};
+    return { table, before, after: withValues(before, state.changes.get(keyOf(table, field))?.values ?? new Map()), isNew: known?.version === 0 };
+  }
+
+  /** What has to be corrected before a column can be saved. @param {string} table @param {string} field @returns {{path: string, problem: Message}[]} */
+  function problemsOf(table, field) {
+    const { after } = effectOf(table, field);
+    return EDITABLE.flatMap((path) => {
+      const problem = problemOf(path, valueAt(after, path), after);
+      return problem ? [{ path, problem }] : [];
+    });
+  }
+
+  /** @param {Record<string, unknown>} settings whether a column with them registers mentions */
+  function mentions(settings) {
+    return valueAt(settings, "enabled") === true && valueAt(settings, "mentions.enabled") === true;
+  }
+
+  /** @param {Record<string, unknown>} settings whether anybody hears of a mention with them */
+  function notifies(settings) {
+    return mentions(settings) && CHANNELS.some((path) => valueAt(settings, path) === true);
+  }
+
+  /** @param {Record<string, unknown>} settings whether a mention sends an e-mail with them */
+  function mails(settings) {
+    return mentions(settings) && valueAt(settings, CHANNELS[1]) === true;
+  }
+
+  /** @param {Record<string, unknown>} settings whether a mention gives read access with them */
+  function shares(settings) {
+    return mentions(settings) && valueAt(settings, SHARE) === true;
+  }
+
+  /** What a save does to texts and to people. It stands in the question before it. @param {Effect[]} effects @returns {Message[]} */
+  function consequencesOf(effects) {
+    /** @param {(effect: Effect) => boolean} test @param {Message} text @returns {Message[]} */
+    const when = (test, text) => (effects.some(test) ? [text] : []);
+    /** @param {string} path @returns {(effect: Effect) => boolean} */
+    const switchedOff = (path) => ({ before, after }) => valueAt(before, path) === true && valueAt(after, path) !== true;
+    const texts = Object.keys(CONTRACT.defaultTexts.de);
+    const unknown = effects.flatMap(({ before, after }) =>
+      texts.filter((path) => !isSame(valueAt(before, path), valueAt(after, path))).flatMap((path) => unknownPlaceholders(String(valueAt(after, path)))),
+    );
+    return [
+      ...when(switchedOff("enabled"), { key: "columns.save.offNote" }),
+      ...when((effect) => !effect.isNew && switchedOff("markdown.enabled")(effect), { key: "columns.save.formattingOff", values: { days: CONTRACT.staleVersionDays } }),
+      ...when(({ before, after }) => !notifies(before) && notifies(after), { key: "columns.save.notifies" }),
+      ...when(({ before, after }) => mentions(after) && !notifies(after) && (!mentions(before) || notifies(before)), { key: "settings.nobodyTold" }),
+      ...[...new Set(effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER))))].flatMap(senderWarningOf),
+      ...(unknown.length > 0 ? [/** @type {Message} */ ({ key: "warning.placeholder", values: { names: [...new Set(unknown)].join(", ") } })] : []),
+      // Last, because the box to tick stands right below it.
+      ...when(gives, [...new Set(effects.filter(gives).map(({ table }) => table))].reduce(
+        (what, table) => ({ key: "share.both", values: { what, children: childrenOf(table) } }),
+        /** @type {Message} */ ({ key: "share.what" }),
+      )),
+    ];
+  }
+
+  /** What to say about a sender that is known to be unable to send. It hinders nothing: that can be old, or be put right later. @param {string} id @returns {Message[]} */
+  function senderWarningOf(id) {
+    const found = stateOfSender(id);
+    return found?.light === "bad" ? [{ key: "sender.warning", values: { sender: nameOfSender(id), problem: found.text } }] : [];
+  }
+
+  /** Looks at what the question before a save warns about, where nobody has opened the settings of the column yet. @param {Effect[]} effects */
+  async function lookBeforeSaving(effects) {
+    const ids = effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER)));
+    const tables = [...new Set(effects.filter(gives).map(({ table }) => table))];
+    const [sendersOpen, childrenOpen] = [ids.some((id) => stateOfSender(id)?.light === "loading"), tables.some((table) => state.children.get(table)?.status !== "ready")];
+    if (sendersOpen || childrenOpen) {
+      await busyWith("columns", { key: "busy.checking" }, () => Promise.all([sendersOpen && lookUpSenders(ids), ...tables.map((table) => loadChildren(table))]));
+    }
+  }
+
+  /** Whether read access is given from now on that was not given before. @param {Effect} effect */
+  function gives({ before, after }) {
+    return !shares(before) && shares(after);
+  }
+
+  /** What has to be ticked before a save, or nothing. @param {Effect[]} effects @returns {Message | undefined} */
+  function checkOf(effects) {
+    return effects.some(gives) ? { key: "share.check" } : undefined;
   }
 
   /** What is known about a column. With the complete list, a column that is not in it has no settings. @returns {ColumnState | null} @param {string} table @param {string} field */
@@ -2410,9 +3276,14 @@
   /** @param {{path: string, before: unknown, after: unknown}} difference @returns {Message} */
   function lineOf({ path, before, after }) {
     const from = typeof before === "string" && typeof after === "string" ? firstDifference(before, after) : 0;
-    const values = { path, before: shown(before, from), after: shown(after, from) };
+    const values = { setting: settingName(path), before: shown(before, from, path), after: shown(after, from, path) };
     const changed = Array.isArray(before) && Array.isArray(after) ? changedEntries(before, after) : [];
     return changed.length > 0 ? { key: "difference.entries", values: { ...values, names: changed.join(", ") } } : { key: "difference", values };
+  }
+
+  /** What a setting is called here. One this version does not know has nothing but its path. @param {string} path @returns {Message | string} */
+  function settingName(path) {
+    return Object.hasOwn(CONTRACT.settings, path) ? { key: /** @type {TextKey} */ (`setting.${path}`) } : path;
   }
 
   /** @param {string} left @param {string} right */
@@ -2430,10 +3301,16 @@
     return after.filter(isObject).filter((entry) => old.has(entry.id) && !isSame(old.get(entry.id), entry)).map(({ name }) => String(name ?? "?"));
   }
 
-  /** A setting as a person reads it. @param {unknown} value @param {number} [from] where a long text gets interesting @returns {Message} */
-  function shown(value, from = 0) {
+  /** A setting as a person reads it. @param {unknown} value @param {number} [from] where a long text gets interesting @param {string} [path] @returns {Message} */
+  function shown(value, from = 0, path = "") {
+    if (value === "" && Object.hasOwn(CONTRACT.defaultTexts.de, path)) {
+      return { key: "value.default" };
+    }
     if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
       return { key: "value.empty" };
+    }
+    if (path === SENDER) {
+      return { key: "value.text", values: { text: nameOfSender(String(value)) } };
     }
     if (typeof value === "boolean") {
       return { key: value ? "value.on" : "value.off" };
@@ -2450,13 +3327,13 @@
     return { key: "value.text", values: { text: `${start > 0 ? "…" : ""}${part}${start + 80 < text.length ? "…" : ""}` } };
   }
 
-  /** What became of one column. @param {Message} column @param {boolean} enabled @param {Saved} saved @returns {{good: boolean, lines: Message[]}} */
-  function reportOf(column, enabled, saved) {
+  /** What became of one column. @param {Message} column @param {TextKey} done what to say where it worked @param {Saved} saved @returns {{good: boolean, lines: Message[]}} */
+  function reportOf(column, done, saved) {
     if (saved.outcome === "conflict") {
       return { good: false, lines: [{ key: "saved.conflict", values: { column } }, ...changesOf(saved.was, saved.now)] };
     }
     return saved.outcome === "saved"
-      ? { good: true, lines: [{ key: enabled ? "saved.on" : "saved.off", values: { column } }] }
+      ? { good: true, lines: [{ key: done, values: { column } }] }
       : { good: false, lines: [{ key: saved.outcome === "replaced" ? "saved.replaced" : "saved.uncertain", values: { column } }] };
   }
 
@@ -2465,12 +3342,42 @@
     return { good: false, lines: [{ key: "saved.notTried", values: { column } }] };
   }
 
+  /** Leads to the first value that has to be corrected, and names all of them. Answers whether there are any. @param {Change[]} changes */
+  function showProblems(changes) {
+    const problems = changes.flatMap(({ table, field }) => problemsOf(table, field).map((problem) => ({ table, field, ...problem })));
+    if (problems.length === 0) {
+      return false;
+    }
+    const [{ table, field, path }] = problems;
+    state.open = { table, field };
+    loadForSettings(table, field);
+    tell("columns", {
+      kind: "bad",
+      text: { key: "saved.invalid" },
+      lines: problems.map(({ table, field, path, problem }) => ({ key: "saved.invalid.line", values: { column: nameOf(table, field), setting: settingName(path), problem } })),
+    });
+    focusSetting(path);
+    return true;
+  }
+
   async function saveColumns() {
     const changes = [...state.changes.values()];
+    if (showProblems(changes)) {
+      return;
+    }
+    const effects = changes.map(({ table, field }) => effectOf(table, field));
+    const known = changes.map(({ table, field }) => stateOfColumn(table, field));
+    await lookBeforeSaving(effects);
     const confirmed = await ask({
       title: { key: "columns.save.title" },
-      lines: changes.map(({ table, field, enabled }) => ({ key: enabled ? "columns.save.on" : "columns.save.off", values: { column: nameOf(table, field) } })),
-      notes: changes.some(({ enabled }) => !enabled) ? [{ key: "columns.save.offNote" }] : [],
+      lines: changes.map(({ table, field, values }, index) => ({
+        text: { key: values.has("enabled") ? (values.get("enabled") ? "columns.save.on" : "columns.save.off") : "columns.save.change", values: { column: nameOf(table, field) } },
+        lines: differencesOf(effects[index].before, effects[index].after)
+          .filter(({ path }) => path !== "enabled")
+          .map(lineOf),
+      })),
+      notes: consequencesOf(effects),
+      check: checkOf(effects),
       confirm: { key: "button.saveNow" },
     });
     if (!confirmed) {
@@ -2478,7 +3385,7 @@
     }
     await busyWith("columns", { key: "busy.saving" }, async () => {
       const reports = [];
-      for (const { table, field, enabled, seen } of changes) {
+      for (const [index, { table, field, values, seen }] of changes.entries()) {
         const key = keyOf(table, field);
         const column = nameOf(table, field);
         if (state.stopped) {
@@ -2488,11 +3395,18 @@
         try {
           // After a try that nobody knows the end of, the wish may be fulfilled already.
           const start = seen ?? (await readSettings(table, field));
+          // The question was put together from what the page knew. If something else came of it by now,
+          // such as read access somebody has switched on, nobody has agreed to that.
+          const isAsAsked = start.settings === null || differencesOf(withValues(start.settings, values), effects[index].after).length === 0;
           /** @type {Saved} */
-          const saved = start.enabled === enabled ? { outcome: "saved" } : await saveSettings(table, field, start, (now) => ({ ...now, enabled }));
-          reports.push(reportOf(column, enabled, saved));
+          const saved = isFulfilled(start, values)
+            ? { outcome: "saved" }
+            : isAsAsked
+              ? await saveSettings(table, field, start, (now) => withValues(now, values))
+              : { outcome: "conflict", was: known[index], now: start };
+          reports.push(reportOf(column, values.has("enabled") ? (values.get("enabled") ? "saved.on" : "saved.off") : "saved.changed", saved));
           if (saved.outcome === "uncertain") {
-            state.changes.set(key, { table, field, enabled, seen: null });
+            state.changes.set(key, { table, field, values, seen: null });
           } else if (saved.outcome !== "conflict") {
             state.changes.delete(key);
           }
@@ -2503,6 +3417,12 @@
       tellReports("columns", reports);
     });
     await recheck();
+  }
+
+  /** @param {ColumnState} column @param {Map<string, unknown>} values */
+  function isFulfilled(column, values) {
+    const settings = settingsOf(column);
+    return settings !== null && [...values].every(([path, value]) => isSame(valueAt(settings, path), value));
   }
 
   /** @param {Area} area @param {{good: boolean, lines: Message[]}[]} reports */
@@ -2575,24 +3495,30 @@
       /** @type {ImportRow[]} */
       const rows = [];
       for (const { table, field, settings } of read.columns) {
-        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), sender: null, differences: [], chosen: false };
+        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), asksSender: false, picked: null, differences: [], chosen: false };
         rows.push(await compareWithHere(row));
       }
       state.importing = { solutionVersion: read.solutionVersion, rows };
+      state.imports += 1;
     });
   }
 
-  /**
-   * What somebody should know about the sender of the e-mails before they take over a column.
-   * @param {Record<string, unknown>} settings @param {ReturnType<typeof differencesOf>} differences @returns {TextKey | null}
-   */
-  function senderNoteOf(settings, differences) {
-    const values = pathsOf(settings);
-    const sends = ["enabled", "mentions.enabled", "mentions.email.enabled"].every((path) => values.get(path) === true);
-    if (sends && !values.get(SENDER)) {
-      return "import.senderMissing";
-    }
-    return differences.some(({ path }) => path === SENDER) ? "import.sender" : null;
+  /** The settings of a row as they are saved: those of the file, with the sender that was chosen. @param {ImportRow} row */
+  function settingsToTake({ settings, picked }) {
+    return picked === null ? settings : withValues(settings, new Map([[SENDER, picked]]));
+  }
+
+  /** Whether the queues can be chosen from. Where they cannot be read, an id is typed. */
+  function canChooseSender() {
+    return state.senders.problem === null;
+  }
+
+  /** @param {ImportRow} row @param {string} sender */
+  function pickSender(row, sender) {
+    row.picked = sender;
+    row.differences = differencesOf(row.now?.settings ?? {}, settingsToTake(row));
+    row.chosen = canBeTaken(row) && row.unknown.length === 0;
+    draw();
   }
 
   /** @param {ImportRow} row @returns {Promise<ImportRow>} */
@@ -2613,24 +3539,36 @@
       }
       const differences = differencesOf(now.settings, settings);
       const isNews = differences.length > 0 || now.version === 0;
-      const sender = isNews ? senderNoteOf(settings, differences) : null;
-      return { ...row, now, differences, sender, chosen: isNews && row.unknown.length === 0 && !sender };
+      const inFile = String(valueAt(settings, SENDER));
+      const asksSender = isNews && (differences.some(({ path }) => path === SENDER) || (mails(settings) && inFile === ""));
+      if (!asksSender) {
+        return { ...row, now, differences, chosen: isNews && row.unknown.length === 0 };
+      }
+      await loadSenders();
+      const isHere = state.senders.value?.some(({ id }) => id === inFile);
+      return { ...row, now, differences, asksSender, picked: isHere || !canChooseSender() ? inFile : null, chosen: Boolean(isHere) && row.unknown.length === 0 };
     } catch (error) {
       return { ...row, problem: reasonOf(error) };
     }
   }
 
   /** @param {ImportRow} row */
-  function canBeTaken({ now, problem, differences }) {
-    return problem === null && now !== null && (differences.length > 0 || now.version === 0);
+  function canBeTaken(row) {
+    const { now, problem, differences, asksSender, picked } = row;
+    const settings = settingsToTake(row);
+    const senderIsFine = !asksSender || (picked !== null && problemOf(SENDER, picked, settings) === null);
+    return problem === null && now !== null && senderIsFine && (differences.length > 0 || now.version === 0);
   }
 
   async function takeSettingsOver() {
     const rows = (state.importing?.rows ?? []).filter((row) => row.chosen && canBeTaken(row));
+    const effects = rows.map((row) => ({ table: row.table, before: (row.now && settingsOf(row.now)) ?? {}, after: settingsToTake(row), isNew: row.now?.version === 0 }));
+    await lookBeforeSaving(effects);
     const confirmed = await ask({
       title: { key: "import.save.title" },
       lines: rows.map(({ table, field, settings }) => ({ key: settings.enabled === true ? "import.save.on" : "import.save.off", values: { column: nameOf(table, field) } })),
-      notes: [{ key: "import.save.note" }],
+      notes: [{ key: "import.save.note" }, ...consequencesOf(effects)],
+      check: checkOf(effects),
       confirm: { key: "button.takeOverNow" },
     });
     if (!confirmed) {
@@ -2638,14 +3576,16 @@
     }
     await busyWith("columns", { key: "busy.saving" }, async () => {
       const reports = [];
-      for (const { table, field, settings, now, unknown } of rows) {
+      for (const row of rows) {
+        const { table, field, now, unknown } = row;
+        const settings = settingsToTake(row);
         const column = nameOf(table, field);
         if (state.stopped) {
           reports.push(notTried(column));
           continue;
         }
         try {
-          reports.push(reportOf(column, settings.enabled === true, await saveSettings(table, field, now, () => settings)));
+          reports.push(reportOf(column, settings.enabled === true ? "saved.on" : "saved.off", await saveSettings(table, field, now, () => settings)));
           state.changes.delete(keyOf(table, field));
         } catch (error) {
           /** @type {Message} */
@@ -2835,7 +3775,7 @@
   /** The forms the control has to be taken from before the solution can be deleted. */
   function findFormsWithControl() {
     return fill(
-      state.uninstall,
+      state.carriers,
       async () => {
         /** @param {any[]} rows */
         const named = (rows) => rows.map((row) => ({ name: String(row.name ?? ""), table: String(row.objecttypecode ?? "") }));
@@ -2844,12 +3784,308 @@
         } catch {
           // Not every environment searches in the XML of a form. Then the tables are asked that have settings.
           const tables = [...new Set([...state.columns.values()].map(({ table }) => table))];
-          const slots = await forEach(tables, (table) => loadForms(table));
+          const slots = await forEach(tables, (table) => loadForms(table, true));
           return { forms: slots.flatMap(({ value }, index) => (value ?? []).map(({ name }) => ({ name, table: tables[index] }))), everywhere: false };
         }
       },
       true,
     );
+  }
+
+  /** How many mentions match. They belong to SYSTEM, so none at all is an answer only for somebody who would see them. @param {string[]} columns @param {number} status @returns {Promise<Count>} */
+  async function countMentions(columns, status) {
+    // The plug-in works on the rows of SYSTEM only. A planted one would stay open for good.
+    const genuine = state.system ? ` and _ownerid_value eq ${state.system} and _createdby_value eq ${state.system}` : "";
+    const filter = `ayonto_kind eq ${CONTRACT.rowKinds.mention}${genuine} and (${columns.map((column) => `${column} eq ${status}`).join(" or ")})`;
+    try {
+      // The number is of all of them, and one row is enough to get it.
+      const answer = await call("GET", query(CONTRACT.entitySet, { $select: "ayonto_textid", $filter: filter, $count: "true" }), { headers: { Prefer: "odata.maxpagesize=1" } });
+      const count = answer?.["@odata.count"];
+      if (!Number.isInteger(count) || count < 0) {
+        throw new CallError("");
+      }
+      return { count, problem: count === 0 && state.rights.list !== "yes" ? { key: "uninstall.unseen" } : null };
+    } catch (error) {
+      return { count: 0, problem: { key: "uninstall.notReadable", values: { reason: reasonOf(error) } } };
+    }
+  }
+
+  /** Whether the step runs that delivers mentions and confirms e-mails. @returns {Promise<boolean | null>} */
+  async function isDelivering() {
+    try {
+      const steps = await list("sdkmessageprocessingsteps", { $select: "statecode", $filter: `name eq ${quoted(STEP_PREFIX + DELIVERY_STEP)}` });
+      return steps.length === 0 ? null : steps.some(({ statecode }) => statecode === 0);
+    } catch {
+      return null;
+    }
+  }
+
+  /** What the environment says right now. Whatever cannot be read says so for itself. @returns {Promise<Stand>} */
+  async function readStand() {
+    const { columns, pending, sending, granted } = CONTRACT.mentionStatus;
+    const [delivers] = await Promise.all([isDelivering(), loadColumns()]);
+    // In this order. A delivery that finishes in between turns into a share or an e-mail, and counted the
+    // other way round it would be missing in both.
+    const deliveries = await countMentions(columns, pending);
+    const [shares, mails] = await Promise.all([countMentions(["ayonto_sharestatus"], granted), countMentions(["ayonto_emailstatus"], sending)]);
+    const known = [...state.columns.values()];
+    let [nextRun, isDue] = [/** @type {Date | null} */ (null), false];
+    if (known.length > 0 && [deliveries, mails].some(({ count, problem }) => count > 0 || problem) && !state.stopped) {
+      try {
+        const { due, lastRunOn } = (await readSettings(known[0].table, known[0].field)).cleanup;
+        const last = typeof lastRunOn === "string" ? Date.parse(lastRunOn) : NaN;
+        const next = new Date(last + CONTRACT.cleanupIntervalMinutes * 60000);
+        // The plug-in names a run as due that is open or a day old. Then the next call works at once.
+        nextRun = due === false && next.getTime() > Date.now() ? next : null;
+        isDue = due === true;
+      } catch {
+        // Then the page does not name a time, and the plug-in says by itself whether a run begins.
+      }
+    }
+    return { mentioning: known.filter(({ settings }) => settings && mentions(settings)), complete: state.columnsComplete, deliveries, shares, mails, delivers, nextRun, due: isDue };
+  }
+
+  /** The four steps the page can do something about, each with how far it is. @param {Stand} stand @returns {Step[]} */
+  function stepsOf({ mentioning, complete, deliveries, shares, mails, delivers, nextRun }) {
+    /** @param {StepName} name @param {Count} found @param {Message[]} [more] @returns {Step} */
+    const counted = (name, { count, problem }, more = []) => ({
+      name,
+      light: problem ? "unknown" : count > 0 ? "warning" : "good",
+      texts: problem
+        ? [problem]
+        : count > 0
+          ? [{ key: /** @type {TextKey} */ (`uninstall.${name}.open`), values: { count: count < COUNT_LIMIT ? count : `${COUNT_LIMIT}+`, hours: name === "mails" ? longestHours() : CONTRACT.pendingDeliveryHours } }, ...more]
+          : [{ key: /** @type {TextKey} */ (`uninstall.${name}.done`) }],
+    });
+    /** @type {Message[]} */
+    const cleaning = [...(delivers === false ? [/** @type {Message} */ ({ key: "uninstall.delivery.off" })] : []), ...(nextRun ? [/** @type {Message} */ ({ key: "uninstall.cleanup.next", values: { time: { at: nextRun } } })] : [])];
+    return [
+      mentioning.length > 0
+        ? { name: "mentions", light: "warning", texts: mentioning.map(({ table, field }) => ({ key: "uninstall.mentions.open", values: { column: nameOf(table, field) } })) }
+        : { name: "mentions", light: complete ? "good" : "unknown", texts: [{ key: complete ? "uninstall.mentions.done" : "uninstall.mentions.unknown" }] },
+      counted("deliveries", deliveries, cleaning),
+      counted("shares", shares),
+      counted("mails", mails, cleaning),
+    ];
+  }
+
+  /** How long the last e-mail can take: the next clean-up after the time an e-mail has. */
+  function longestHours() {
+    return CONTRACT.emailConfirmationHours + CONTRACT.cleanupIntervalMinutes / 60;
+  }
+
+  /** @param {StepName} name @returns {Message} */
+  function titleOf(name) {
+    return { key: /** @type {const} */ (`uninstall.${name}`) };
+  }
+
+  /** Why a step cannot begin: it is done, or one before it is open for certain. @param {Step[]} steps @param {StepName} name @returns {Message | null} */
+  function obstacleTo(steps, name) {
+    const index = steps.findIndex((step) => step.name === name);
+    const open = steps.slice(0, index).find(({ light }) => light === "warning");
+    return open ? { key: "uninstall.locked", values: { step: titleOf(open.name) } } : steps[index].light === "good" ? { key: "uninstall.already", values: { step: titleOf(name) } } : null;
+  }
+
+  /** The steps before this one nobody could check. They lock nothing, but they are named. @param {Step[]} steps @param {StepName} name @returns {Message[]} */
+  function doubtsBefore(steps, name) {
+    return steps
+      .slice(0, steps.findIndex((step) => step.name === name))
+      .filter(({ light }) => light === "unknown")
+      .map((step) => ({ key: "uninstall.unsure", values: { step: titleOf(step.name) } }));
+  }
+
+  function loadStand() {
+    return busyWith("help", { key: "busy.reading" }, async () => {
+      // The list of forms belongs to the state, too, once somebody has asked for it.
+      const [stand] = await Promise.all([readStand(), state.carriers.value && findFormsWithControl()]);
+      state.stand = stand;
+    });
+  }
+
+  /** What each step asks before it begins, and what it does then. */
+  const STEPS = {
+    mentions: {
+      /** @param {Stand} stand */
+      question: ({ mentioning }) => ({
+        title: /** @type {Message} */ ({ key: "uninstall.mentions.title" }),
+        lines: mentioning.map(({ table, field }) => ({ text: { key: /** @type {const} */ ("columns.save.change"), values: { column: nameOf(table, field) } }, lines: [lineOf({ path: "mentions.enabled", before: true, after: false })] })),
+        notes: [/** @type {Message} */ ({ key: "uninstall.mentions.note" })],
+        confirm: /** @type {Message} */ ({ key: "button.mentionsOffNow" }),
+      }),
+      work: switchMentionsOff,
+    },
+    deliveries: { question: () => askToCleanUp({ key: "uninstall.cleanup.early", values: { hours: CONTRACT.pendingDeliveryHours, minutes: CONTRACT.cleanupIntervalMinutes } }), work: cleanUp },
+    shares: {
+      question: () => ({
+        title: /** @type {Message} */ ({ key: "uninstall.shares.title" }),
+        lines: [/** @type {Message} */ ({ key: "uninstall.shares.line" }), /** @type {Message} */ ({ key: "uninstall.shares.kept" })],
+        notes: [/** @type {Message} */ ({ key: "uninstall.shares.note" })],
+        confirm: /** @type {Message} */ ({ key: "button.revokeNow" }),
+      }),
+      work: revokeShares,
+    },
+    mails: { question: () => askToCleanUp(), work: cleanUp },
+  };
+
+  /** @param {...Message} notes */
+  function askToCleanUp(...notes) {
+    return {
+      title: /** @type {Message} */ ({ key: "uninstall.cleanup.title" }),
+      lines: [/** @type {Message} */ ({ key: "uninstall.cleanup.line" }), /** @type {Message} */ ({ key: "uninstall.cleanup.versions", values: { days: CONTRACT.staleVersionDays } }), /** @type {Message} */ ({ key: "uninstall.cleanup.time", values: { seconds: CONTRACT.cleanupCallGapSeconds } })],
+      notes,
+      confirm: /** @type {Message} */ ({ key: "button.cleanUpNow" }),
+    };
+  }
+
+  /**
+   * Reads the state once more, asks, works, and reads what has become of it. The state on the page may
+   * be hours old, and a step that was done then may be open again.
+   * @param {StepName} name
+   */
+  async function doStep(name) {
+    const stand = await busyWith("help", { key: "busy.reading" }, async () => {
+      const found = await readStand();
+      state.stand = found;
+      const obstacle = obstacleTo(stepsOf(found), name);
+      if (obstacle || (name === "mentions" && found.mentioning.length === 0)) {
+        tell("help", { kind: "info", text: obstacle ?? { key: "uninstall.mentions.unknown" } });
+        return null;
+      }
+      return found;
+    });
+    if (!stand) {
+      return;
+    }
+    const { question, work } = STEPS[name];
+    const { notes, ...rest } = question(stand);
+    if (!(await ask({ ...rest, notes: [...notes, ...doubtsBefore(stepsOf(stand), name)] }))) {
+      return;
+    }
+    /** @type {Run} */
+    const run = { name, stopped: false, wake: () => undefined, said: null };
+    await busyWith("help", { key: "busy.working" }, async () => {
+      state.run = run;
+      draw();
+      /** @type {{broken?: boolean, lines: Message[]}} */
+      let end;
+      try {
+        end = { lines: await work(run, stand) };
+      } catch (error) {
+        end = { broken: true, lines: [{ key: "uninstall.brokenOff", values: { reason: reasonOf(error) } }, ...(run.said ? [run.said] : [])] };
+        if (name === "shares" && error instanceof CallError) {
+          end.lines.push(...(error.doubt ? [/** @type {Message} */ ({ key: "uninstall.shares.doubt" })] : []), ...(error.code === "INTERNAL" ? [/** @type {Message} */ ({ key: "uninstall.shares.internal" })] : []));
+        }
+      }
+      state.run = null;
+      state.stand = await readStand();
+      const left = /** @type {Step} */ (stepsOf(state.stand).find((step) => step.name === name));
+      const [text, ...lines] = end.lines;
+      if (text.key === "uninstall.cleanup.skipped" && state.stand.due) {
+        // A run could go on, so what stopped this call is another one a moment ago.
+        lines.push({ key: "uninstall.cleanup.other" });
+      }
+      tell("help", { kind: end.broken ? "bad" : left.light === "good" ? "good" : left.light === "unknown" ? "info" : "warning", text, lines: [...lines, ...(left.light === "good" ? [] : left.texts)] });
+    });
+    await recheck();
+  }
+
+  /** Lets the call that is under way finish, and begins no other. */
+  function stopRun() {
+    if (state.run) {
+      state.run.stopped = true;
+      state.run.wake();
+      draw();
+    }
+  }
+
+  /** Says how far it is. @param {Run} run @param {Message} said */
+  function progress(run, said) {
+    run.said = said;
+    announce(said, true);
+    draw();
+  }
+
+  /** Waits between two calls, or until somebody stops. @param {Run} run @param {number} seconds @returns {Promise<void>} */
+  function pause(run, seconds) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, seconds * 1000);
+      run.wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  /** One column after the other, each as if somebody had changed this one setting. @param {Run} run @param {Stand} stand @returns {Promise<Message[]>} */
+  async function switchMentionsOff(run, { mentioning }) {
+    const reports = [];
+    for (const column of mentioning) {
+      const name = nameOf(column.table, column.field);
+      if (run.stopped || state.stopped) {
+        reports.push(notTried(name));
+        continue;
+      }
+      try {
+        reports.push(reportOf(name, "uninstall.mentions.off", await saveSettings(column.table, column.field, column, (now) => withValues(now, new Map([["mentions.enabled", false]])))));
+      } catch (error) {
+        const unsuitable = error instanceof CallError && error.code === "COLUMN_NOT_SUPPORTED";
+        reports.push({ good: false, lines: [/** @type {Message} */ (unsuitable ? { key: "uninstall.mentions.unsuitable", values: { column: name } } : { key: "saved.failed", values: { column: name, reason: reasonOf(error) } })] });
+      }
+    }
+    const done = reports.every(({ good }) => good);
+    return [{ key: done ? "uninstall.mentions.finished" : run.stopped ? "uninstall.stopped" : "uninstall.mentions.partly" }, ...reports.flatMap(({ lines }) => lines)];
+  }
+
+  /** @param {Run} run @returns {Promise<Message[]>} */
+  async function revokeShares(run) {
+    const sum = { revoked: 0, kept: 0 };
+    for (let calls = 1; ; calls += 1) {
+      const { state: reached, revoked, kept } = await request("shares.revoke");
+      if (!["running", "done"].includes(reached) || ![revoked, kept].every((number) => Number.isInteger(number) && number >= 0)) {
+        throw incomplete();
+      }
+      sum.revoked += revoked;
+      sum.kept += kept;
+      /** @type {Message} */
+      const said = { key: "uninstall.shares.sum", values: { ...sum } };
+      progress(run, said);
+      if (reached === "done") {
+        return [{ key: "uninstall.shares.finished" }, said];
+      }
+      if (revoked + kept === 0) {
+        return [{ key: "uninstall.shares.stuck" }, said];
+      }
+      if (run.stopped || calls === MOST_CALLS["shares.revoke"]) {
+        return [run.stopped ? { key: "uninstall.stopped" } : { key: "uninstall.tooMany", values: { calls } }, said];
+      }
+    }
+  }
+
+  /** @param {Run} run @returns {Promise<Message[]>} */
+  async function cleanUp(run) {
+    let skipped = false;
+    for (let calls = 1; ; calls += 1) {
+      const { state: reached } = await request("cleanup.run");
+      if (!["running", "finished", "skipped"].includes(reached)) {
+        throw incomplete();
+      }
+      /** @type {Message} */
+      const said = { key: "uninstall.cleanup.calls", values: { calls } };
+      progress(run, said);
+      // Somebody else called within the last seconds. The run this page began may still be open, so it
+      // asks once more. A second refusal in a row means that the run is through.
+      const isOver = reached === "finished" || (reached === "skipped" && (calls === 1 || skipped));
+      skipped = reached === "skipped";
+      if (isOver) {
+        return [{ key: reached === "finished" ? "uninstall.cleanup.finished" : calls === 1 ? "uninstall.cleanup.skipped" : "uninstall.cleanup.elsewhere" }];
+      }
+      if (!run.stopped && calls < MOST_CALLS["cleanup.run"]) {
+        await pause(run, CONTRACT.cleanupCallGapSeconds);
+      }
+      if (run.stopped || calls === MOST_CALLS["cleanup.run"]) {
+        return [run.stopped ? { key: "uninstall.stopped" } : { key: "uninstall.tooMany", values: { calls } }, said];
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -2865,8 +4101,18 @@
   function say({ key, values = {} }) {
     return textOf(key).replace(/\{(\w+)\}/g, (_all, name) => {
       const value = values[name];
-      return value instanceof Date ? agoOf(value) : isObject(value) ? say(/** @type {Message} */ (value)) : String(value);
+      if (value instanceof Date) {
+        return agoOf(value);
+      }
+      return typeof value !== "object" ? String(value) : "at" in value ? timeOf(value.at) : say(value);
     });
+  }
+
+  /** „am 25. Dez., 00:10“ @param {Date} date */
+  function timeOf(date) {
+    const day = date.toDateString() === new Date().toDateString() ? {} : /** @type {const} */ ({ day: "numeric", month: "short" });
+    const words = new Intl.DateTimeFormat(state.language, { ...day, hour: "2-digit", minute: "2-digit" }).format(date);
+    return state.language === "de" ? `${"day" in day ? "am" : "um"} ${words}` : `${"day" in day ? "on" : "at"} ${words}`;
   }
 
   /** „vor 9 Tagen“ @param {Date} date */
@@ -2940,16 +4186,22 @@
     return node;
   }
 
-  /** Puts the parts into an element and leaves alone the ones that are there already. @param {HTMLElement} parent @param {(Node | null)[]} parts */
+  /**
+   * Puts the parts into an element. One that is there already is not touched: a field that is moved
+   * loses the focus, and with it the letter that is being put together from two keys.
+   * @param {HTMLElement} parent @param {(Node | null)[]} parts
+   */
   function place(parent, parts) {
     const nodes = parts.filter((part) => part !== null);
+    for (const child of [...parent.childNodes]) {
+      if (!nodes.includes(child)) {
+        child.remove();
+      }
+    }
     for (const [index, node] of nodes.entries()) {
       if (parent.childNodes[index] !== node) {
         parent.insertBefore(node, parent.childNodes[index] ?? null);
       }
-    }
-    while (parent.childNodes.length > nodes.length) {
-      parent.lastChild?.remove();
     }
   }
 
@@ -3021,9 +4273,17 @@
 
   // -- Pieces -------------------------------------------------------------------------------------
 
-  /** @param {string} id @param {Message} label @param {() => void} action @param {{primary?: boolean, small?: boolean, disabled?: boolean, name?: string}} [options] */
-  function button(id, label, action, { primary = false, small = false, disabled = false, name } = {}) {
-    return el("button", { type: "button", id, class: `button${primary ? " is-primary" : ""}${small ? " is-small" : ""}`, disabled, "aria-label": name, onclick: action }, label);
+  /**
+   * @param {string} id @param {Message | string} label @param {() => void} action
+   * @param {{primary?: boolean, small?: boolean, disabled?: boolean, name?: string, after?: Message}} [options] `after`: what the label means, in the button too
+   */
+  function button(id, label, action, { primary = false, small = false, disabled = false, name, after } = {}) {
+    return el(
+      "button",
+      { type: "button", id, class: `button${primary ? " is-primary" : ""}${small ? " is-small" : ""}`, disabled, "aria-label": name, onclick: action },
+      typeof label === "string" ? el("code", {}, label) : label,
+      after,
+    );
   }
 
   /** @param {string} id @param {Message} label @param {boolean} on @param {() => void} action */
@@ -3045,9 +4305,12 @@
 
   /** @param {Area} area */
   function notesOf(area) {
-    return state.notices[area].map(({ kind, text, lines = [] }) =>
-      note(kind, el("p", {}, text), lines.length > 0 && el("ul", {}, ...lines.map((line) => el("li", {}, line)))),
-    );
+    return state.notices[area].map(({ kind, text, lines = [] }) => {
+      const shown = note(kind, el("p", {}, text), lines.length > 0 && el("ul", {}, ...lines.map((line) => el("li", {}, line))));
+      shown.id = `notice-${area}`;
+      shown.tabIndex = -1;
+      return shown;
+    });
   }
 
   /** Why nothing can be changed in an area, or nothing. @param {Right} right @param {TextKey} who @returns {HTMLElement | null} */
@@ -3127,6 +4390,7 @@
     if (state.table !== table) {
       state.table = table;
       state.columnSearch = "";
+      state.open = null;
       draw();
       loadArea();
     }
@@ -3189,7 +4453,7 @@
     });
     const picker = keep("columns-picker", [state.table, state.tables.status], () => tablePicker("columns"));
     const slot = state.table ? slotOf(state.tableInfo, state.table) : null;
-    const changes = state.changes.size;
+    const changes = [...state.changes.values()].reduce((sum, { values }) => sum + values.size, 0);
     /** @type {TextKey} */
     let empty = "columns.none";
     if (!state.table) {
@@ -3219,7 +4483,8 @@
       ),
       slot ? failureOf(slot) : null,
       listNote(),
-      table(["head.on", "head.column", "head.forms", "head.state"], shownColumns().map(drawColumn), empty),
+      table(["head.on", "head.column", "setting.markdown.enabled", "setting.mentions.enabled", "head.forms", "head.state"], shownColumns().map(drawColumn), empty),
+      drawSettings(),
       el(
         "div",
         { class: "bar" },
@@ -3295,11 +4560,26 @@
     const id = `column-${table}-${column.logical}`;
     const now = stateOfColumn(table, column.logical);
     const change = state.changes.get(key);
-    const on = change ? change.enabled : (now?.enabled ?? false);
+    const settings = now && settingsOf(now);
+    const { after } = effectOf(table, column.logical);
+    const on = settings ? valueAt(after, "enabled") === true : (now?.enabled ?? false);
     // Switching off always works. Switching on takes a column the plug-in would accept.
     const possible = now !== null && (now.enabled || change !== undefined || column.reason === null);
     const forms = state.forms.get(table);
     const count = countForms(table, column.logical);
+    const isOpen = state.open?.table === table && state.open.field === column.logical;
+    const label = [column.label, el("span", { class: "sub" }, `${table} · ${column.logical}`)];
+    /** What the column does while it is on. Off, it shows what is stored. @param {"markdown.enabled" | "mentions.enabled"} path */
+    const part = (path) =>
+      settings && (column.reason === null || now.version > 0)
+        ? toggle(
+            `${id}-${path.split(".")[0]}`,
+            say({ key: "columns.switchSetting", values: { setting: settingName(path), column: nameOf(table, column.logical) } }),
+            valueAt(after, path) === true,
+            !on || column.reason !== null || !mayWrite(state.rights.settings),
+            (value) => wish(table, column.logical, path, value),
+          )
+        : "–";
     return el(
       "tr",
       { id, class: change ? "is-changed" : column.reason && !now?.enabled ? "is-muted" : null },
@@ -3307,10 +4587,32 @@
         "td",
         {},
         toggle(`${id}-switch`, say({ key: "columns.switch", values: { column: nameOf(table, column.logical) } }), on, !possible || !mayWrite(state.rights.settings), (enabled) =>
-          changeColumn(table, column.logical, enabled),
+          wish(table, column.logical, "enabled", enabled),
         ),
       ),
-      el("th", { scope: "row" }, column.label, el("span", { class: "sub" }, `${table} · ${column.logical}`)),
+      el(
+        "th",
+        { scope: "row" },
+        ...(settings && (column.reason === null || now.version > 0)
+          ? [
+              el(
+                "button",
+                {
+                  type: "button",
+                  id: `${id}-open`,
+                  class: "opener",
+                  "aria-expanded": String(isOpen),
+                  "aria-controls": isOpen ? "settings" : null,
+                  "aria-label": say({ key: "settings.title", values: { column: nameOf(table, column.logical) } }),
+                  onclick: () => (isOpen ? closeSettings() : openSettings(table, column.logical)),
+                },
+                ...label,
+              ),
+            ]
+          : label),
+      ),
+      el("td", {}, part("markdown.enabled")),
+      el("td", {}, part("mentions.enabled")),
       el(
         "td",
         {},
@@ -3331,14 +4633,18 @@
   }
 
   /**
-   * @param {string} table @param {ColumnInfo} column @param {ColumnState | null} now @param {{enabled: boolean} | undefined} change
+   * @param {string} table @param {ColumnInfo} column @param {ColumnState | null} now @param {Change | undefined} change
    * @returns {Node[]}
    */
   function drawColumnState(table, column, now, change) {
     /** @param {string} kind @param {Message} text */
     const badge = (kind, text) => el("span", { class: `badge is-${kind}` }, text);
     if (change) {
-      return [badge("warning", { key: change.enabled ? "column.willBeOn" : "column.willBeOff" })];
+      const others = change.values.size - (change.values.has("enabled") ? 1 : 0);
+      return [
+        ...(change.values.has("enabled") ? [badge("warning", { key: change.values.get("enabled") ? "column.willBeOn" : "column.willBeOff" }), document.createTextNode(" ")] : []),
+        ...(others > 0 ? [badge("warning", others === 1 ? { key: "changes.one" } : { key: "changes.many", values: { count: others } })] : []),
+      ];
     }
     if (column.reason) {
       const text = el("span", {}, { key: "unsuitable", values: { reason: { key: column.reason } } });
@@ -3355,7 +4661,304 @@
         }),
       ];
     }
-    return [now.enabled ? badge("good", { key: "column.on" }) : now.version > 0 ? el("span", {}, { key: "column.offKept" }) : el("span", { class: "muted" }, { key: "column.off" })];
+    if (!now.enabled) {
+      return [now.version > 0 ? el("span", {}, { key: "column.offKept" }) : el("span", { class: "muted" }, { key: "column.off" })];
+    }
+    const settings = settingsOf(now);
+    /** @type {Message | null} */
+    let more = null;
+    if (settings && !mentions(settings) && valueAt(settings, "markdown.enabled") !== true) {
+      more = { key: "column.plain" };
+    } else if (settings && mentions(settings) && !notifies(settings)) {
+      more = { key: "column.nobodyTold" };
+    }
+    return [badge("good", { key: "column.on" }), ...(more ? [el("span", { class: "sub is-text" }, more)] : [])];
+  }
+
+  // -- The settings of one column -------------------------------------------------------------------
+
+  /** @param {string} path */
+  function settingId(path) {
+    return `setting-${path.replaceAll(".", "-")}`;
+  }
+
+  /** @param {string} table @param {string} field */
+  function openSettings(table, field) {
+    state.open = { table, field };
+    state.textField = SECTIONS[0].fields[0];
+    draw();
+    byId("settings-title").focus();
+    loadForSettings(table, field);
+  }
+
+  function closeSettings() {
+    const { table, field } = state.open ?? {};
+    state.open = null;
+    draw();
+    // The search can have hidden the row that opened them.
+    (document.getElementById(`column-${table}-${field}-open`) ?? byId("columns-search")).focus();
+  }
+
+  /** Leads to one setting, wherever it is. @param {string} path */
+  function focusSetting(path) {
+    const input = byId(settingId(path));
+    const more = input.closest("details");
+    if (more) {
+      more.open = true;
+    }
+    input.focus();
+    if (document.activeElement !== input) {
+      // Locked while something is read. The next draw that finds it open hands it the focus.
+      /** @type {HTMLElement | null} */ (document.activeElement)?.blur();
+      focusWanted = input.id;
+    }
+  }
+
+  /**
+   * The settings of the column that is open. The fields are built once and then only brought up to
+   * date: one that is typed into must not be replaced.
+   */
+  function drawSettings() {
+    const { table, field } = state.open ?? { table: "", field: "" };
+    const known = state.open && stateOfColumn(table, field);
+    if (!known || !settingsOf(known)) {
+      return null;
+    }
+    // Somebody else may have stored another sender by now: whichever is shown is looked up.
+    const sender = String(valueAt(effectOf(table, field).after, SENDER));
+    if (GUID.test(sender) && state.senders.value && !senderOf(sender) && !state.otherSenders.has(sender)) {
+      lookUpSenders([sender]);
+    }
+    const panel = keep("settings", [table, field, say(nameOf(table, field))], () => buildSettings(table, field));
+    refreshSettings(panel, table, field);
+    return panel;
+  }
+
+  /** @param {string} table @param {string} field */
+  function buildSettings(table, field) {
+    /** @param {string} path */
+    const nameOfSetting = (path) => /** @type {Message} */ (settingName(path));
+    /** @param {string} path */
+    const input = (path) => {
+      const id = settingId(path);
+      const texts = /** @type {Record<string, string>} */ (CONTRACT.defaultTexts[state.language]);
+      const control = el(LONG_TEXTS.includes(path) ? "textarea" : "input", {
+        id,
+        class: "input",
+        "data-path": path,
+        autocomplete: "off",
+        inputmode: isNumber(path) ? "numeric" : null,
+        rows: LONG_TEXTS.includes(path) ? 3 : null,
+        placeholder: texts[path] ?? null,
+        "aria-describedby": `${id}-note ${id}-hint`,
+        oninput: () => wish(table, field, path, valueIn(control)),
+        onfocus: () => {
+          if (Object.hasOwn(texts, path) && state.textField !== path) {
+            state.textField = path;
+            draw();
+          }
+        },
+      });
+      return el(
+        "div",
+        { class: "setting" },
+        el("label", { for: id }, nameOfSetting(path)),
+        control,
+        el("p", { id: `${id}-note`, class: "setting-note" }),
+        el("p", { id: `${id}-hint`, class: "hint" }, ...hintsOf(path).flatMap((hint) => [hint, " "])),
+      );
+    };
+    /** @param {string} path */
+    const head = (path) => {
+      const control = toggle(settingId(path), say(nameOfSetting(path)), false, false, (on) => wish(table, field, path, on));
+      control.firstElementChild?.setAttribute("data-path", path);
+      return el("h3", {}, control, el("span", {}, nameOfSetting(path)));
+    };
+    /** @param {typeof SECTIONS[number]} section */
+    const group = ({ toggle: path, fields }) => {
+      if (path === null) {
+        return el("details", { class: "setting-more" }, el("summary", { id: "settings-more" }, { key: "settings.more" }), el("div", { class: "setting-groups" }, ...fields.map(input)));
+      }
+      return el(
+        "div",
+        { class: "setting-group", role: "group", "aria-label": say(nameOfSetting(path)) },
+        head(path),
+        path === CHANNELS[1] && el("p", { id: "settings-sender-first", class: "hint" }, { key: "hint.senderFirst" }),
+        path === SHARE && note("warning", el("p", {}, { key: "share.what" }), el("p", { id: "settings-children" })),
+        ...fields.map((path) => (path === SENDER ? el("div", { id: "settings-sender", class: "setting" }) : input(path))),
+      );
+    };
+    const [inApp, email, share, more] = SECTIONS;
+    return el(
+      "div",
+      { id: "settings", class: "settings", role: "region", "aria-labelledby": "settings-title" },
+      el("h2", { id: "settings-title", tabindex: "-1" }, { key: "settings.title", values: { column: nameOf(table, field) } }),
+      el("div", { id: "settings-state" }),
+      el("div", { id: "settings-placeholders" }),
+      el("p", { class: "hint" }, { key: "settings.defaults" }),
+      el("div", { class: "setting-groups" }, group(inApp), group(email)),
+      group(share),
+      group(more),
+      el("div", { id: "settings-buttons" }),
+    );
+  }
+
+  /** The queues to choose from, and `current` even if it is none of them. @param {string} current @returns {{value: string, text: string}[]} */
+  function senderOptions(current) {
+    const listed = state.senders.value ?? [];
+    /** @param {(string | Message)[]} parts */
+    const line = (...parts) => parts.map((part) => (typeof part === "string" ? part : say(part))).filter(Boolean).join(" · ");
+    /** @param {Sender} sender @returns {string} */
+    const textOfSender = (sender) => line(sender.name || sender.id, sender.address, /** @type {Message} */ ({ key: `sender.short.${verdictOn(sender)}` }));
+    const options = listed.map((sender) => ({ value: sender.id, text: textOfSender(sender) }));
+    if (GUID.test(current) && listed.every(({ id }) => id !== current)) {
+      const other = senderOf(current);
+      options.unshift({ value: current, text: other ? textOfSender(other) : stateOfSender(current)?.verdict === "gone" ? line(current, { key: "sender.short.gone" }) : current });
+    }
+    return options;
+  }
+
+  /**
+   * The choice of a sender, or a field for its id where the queues cannot be read.
+   * @param {string} id @param {{value: string, text: string}[] | null} options null: to be typed @param {Record<string, unknown>} attributes
+   */
+  function senderInput(id, options, attributes) {
+    return options === null
+      ? el("input", { id, class: "input", autocomplete: "off", ...attributes })
+      : el("select", { id, class: "input", ...attributes }, ...options.map(({ value, text }) => el("option", { value }, text)));
+  }
+
+  /** The sender in the settings of a column. @param {string} table @param {string} field @param {string} current */
+  function drawSender(table, field, current) {
+    const id = settingId(SENDER);
+    const options = canChooseSender() ? [{ value: "", text: textOf("sender.none") }, ...senderOptions(current)] : null;
+    const found = stateOfSender(current);
+    const noneHere = state.senders.value?.length === 0;
+    return [
+      keep("settings-sender-label", [table, field], () => el("label", { for: id }, { key: `setting.${SENDER}` })),
+      keep("settings-sender-input", [table, field, options], () => {
+        const input = /** @type {HTMLSelectElement | HTMLInputElement} */ (
+          senderInput(id, options, { "data-path": SENDER, "aria-describedby": `${id}-state ${id}-note ${id}-hint`, oninput: () => wish(table, field, SENDER, valueIn(input)) })
+        );
+        return input;
+      }),
+      keep("settings-sender-state", [table, field, found, state.busy !== null], () =>
+        el(
+          "p",
+          { id: `${id}-state`, class: "setting-note bar" },
+          found && lightOf(found.light, found.text),
+          found && button("sender-again", { key: "button.checkAgain" }, () => loadForSettings(table, field, true), { small: true, disabled: found.light === "loading" || state.busy !== null }),
+        ),
+      ),
+      keep("settings-sender-note", [table, field], () => el("p", { id: `${id}-note`, class: "setting-note" })),
+      keep("settings-sender-hint", [table, field, options === null, noneHere], () => el("p", { id: `${id}-hint`, class: "hint" }, { key: options === null ? "hint.senderQueueId" : noneHere ? "sender.noneHere" : "hint.sender" })),
+    ];
+  }
+
+  /** @param {string} path */
+  function isNumber(path) {
+    return typeof (/** @type {Record<string, unknown>} */ (CONTRACT.settings)[path]) === "number";
+  }
+
+  /** What stands below a field: what it is for and what it takes. @param {string} path @returns {Message[]} */
+  function hintsOf(path) {
+    const own = `hint.${path.split(".").at(-1)}`;
+    const [min, max] = limitsOf(path);
+    const cut = /** @type {Record<string, number>} */ (CONTRACT.cut)[path];
+    return [
+      ...(Object.hasOwn(GERMAN, own) ? [{ key: /** @type {TextKey} */ (own) }] : []),
+      ...(isNumber(path) ? [{ key: /** @type {const} */ ("hint.range"), values: { min, max, default: /** @type {Record<string, any>} */ (CONTRACT.settings)[path] } }] : []),
+      ...(Object.hasOwn(CONTRACT.defaultTexts.de, path) ? [{ key: /** @type {const} */ ("hint.length"), values: { max } }] : []),
+      ...(cut ? [{ key: /** @type {const} */ ("hint.cut"), values: { max: cut } }] : []),
+      ...(path === "mentions.email.body" ? [{ key: /** @type {const} */ ("hint.plain") }] : []),
+    ];
+  }
+
+  /** What is typed in a field, as the setting takes it. What is no number stays as it was typed, and is named as wrong. @param {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} input @returns {string | number} */
+  function valueIn(input) {
+    const path = String(input.dataset.path);
+    if (isNumber(path)) {
+      return /^\s*\d{1,9}\s*$/.test(input.value) ? Number(input.value) : input.value;
+    }
+    // An id as an address bar has it, too: in capitals, in braces.
+    return path === SENDER || path === APP ? input.value.trim().replace(/^\{|\}$/g, "").toLowerCase() : input.value;
+  }
+
+  /** @param {HTMLElement} panel @param {string} table @param {string} field */
+  function refreshSettings(panel, table, field) {
+    const { after } = effectOf(table, field);
+    const isOn = valueAt(after, "enabled") === true;
+    const locked = !isOn || infoOf(table, field).reason !== null || !mayWrite(state.rights.settings);
+    const noSender = valueAt(after, SENDER) === "" && valueAt(after, CHANNELS[1]) !== true;
+    /** @param {string} id */
+    const inside = (id) => /** @type {HTMLElement} */ (panel.querySelector(`#${id}`));
+
+    place(inside("settings-sender"), drawSender(table, field, String(valueAt(after, SENDER))));
+    for (const input of /** @type {NodeListOf<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>} */ (panel.querySelectorAll("[data-path]"))) {
+      const path = String(input.dataset.path);
+      const value = valueAt(after, path);
+      if (input.type === "checkbox") {
+        /** @type {HTMLInputElement} */ (input).checked = value === true;
+        input.disabled = locked || (path === CHANNELS[1] && noSender);
+        continue;
+      }
+      // Only where something else than the typing changed it, or the cursor would jump.
+      if (!isSameValue(path, valueIn(input), value)) {
+        input.value = String(value);
+      }
+      const problem = problemOf(path, value, after);
+      if (input instanceof HTMLSelectElement) {
+        input.disabled = locked || state.senders.value === null;
+      } else {
+        // A wrong value stays open: nothing of the column can be saved before it is put right.
+        input.readOnly = locked && problem === null;
+      }
+      const doubt = problem ?? doubtOf(path, value);
+      input.setAttribute("aria-invalid", String(problem !== null));
+      const shown = inside(`${input.id}-note`);
+      shown.className = `setting-note is-${problem ? "bad" : "warning"}`;
+      shown.textContent = doubt ? say(doubt) : "";
+    }
+    inside("settings-sender-first").hidden = !noSender;
+    inside("settings-children").textContent = say(state.children.get(table)?.status === "loading" ? { key: "check.loading" } : childrenOf(table));
+
+    /** @type {TextKey | null} */
+    const why = !isOn ? "settings.columnOff" : !mentions(after) ? "settings.mentionsOff" : !notifies(after) ? "settings.nobodyTold" : null;
+    place(inside("settings-state"), [keep("settings-state", [why], () => (why ? note(why === "settings.nobodyTold" ? "warning" : "info", el("p", {}, { key: why })) : el("span")))]);
+
+    const setting = /** @type {Message} */ (settingName(state.textField));
+    place(inside("settings-placeholders"), [
+      keep("settings-placeholders", [state.textField, locked], () =>
+        el(
+          "div",
+          { class: "bar" },
+          el("span", { class: "muted" }, { key: "settings.placeholders", values: { setting } }),
+          ...CONTRACT.placeholders.map((name) => {
+            const meaning = /** @type {Message} */ ({ key: `placeholder.${name}` });
+            return button(`insert-${name}`, `{{${name}}}`, () => insertPlaceholder(name), { small: true, disabled: locked, name: say({ key: "settings.insert", values: { name: `{{${name}}}`, setting, meaning } }), after: meaning });
+          }),
+        ),
+      ),
+    ]);
+    const mayBeSaved = state.changes.size > 0 && mayWrite(state.rights.settings);
+    place(inside("settings-buttons"), [
+      keep("settings-buttons", [mayBeSaved], () =>
+        el(
+          "div",
+          { class: "bar" },
+          button("settings-save", { key: "button.save" }, saveColumns, { primary: true, disabled: !mayBeSaved }),
+          button("settings-close", { key: "button.close" }, closeSettings),
+        ),
+      ),
+    ]);
+  }
+
+  /** Writes a placeholder where the cursor is, in the text that had the focus last. @param {string} name */
+  function insertPlaceholder(name) {
+    const input = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (byId(settingId(state.textField)));
+    input.setRangeText(`{{${name}}}`, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, "end");
+    input.focus();
+    input.dispatchEvent(new Event("input"));
   }
 
   /** @param {{solutionVersion: string, rows: ImportRow[]}} importing */
@@ -3382,7 +4985,9 @@
 
   /** @param {ImportRow} row */
   function drawImportRow(row) {
-    const { table, field, problem, unknown, sender, differences, now } = row;
+    const { table, field, problem, unknown, asksSender, picked, differences: all, now } = row;
+    // As long as nobody chose, the one of the file is no answer.
+    const differences = all.filter(({ path }) => path !== SENDER || !asksSender || picked !== null);
     const id = `import-${table}-${field}`;
     const input = el("input", {
       type: "checkbox",
@@ -3403,12 +5008,47 @@
       el(
         "td",
         {},
-        problem ?? { key: now?.version === 0 ? "import.new" : differences.length === 0 ? "import.same" : "import.changed" },
+        problem ?? { key: now?.version === 0 ? "import.new" : differences.length > 0 ? "import.changed" : all.length > 0 ? "import.senderOnly" : "import.same" },
         differences.length > 0 && !problem && el("ul", {}, ...differences.map((difference) => el("li", {}, lineOf(difference)))),
         unknown.length > 0 && note("warning", el("p", {}, { key: "import.unknown", values: { names: unknown.join(", "), version: state.solutionVersion || "?" } })),
-        sender && note("warning", el("p", {}, { key: sender })),
+        ...(asksSender ? drawImportSender(row, `${id}-sender`) : []),
       ),
     );
+  }
+
+  /** @param {ImportRow} row @param {string} id */
+  function drawImportSender(row, id) {
+    const { table, field, picked } = row;
+    const byHand = !canChooseSender();
+    const current = picked ?? (byHand ? "" : NOT_CHOSEN);
+    const options = byHand
+      ? null
+      : [
+          ...(picked === null ? [{ value: NOT_CHOSEN, text: textOf("sender.choose") }] : []),
+          ...(mails(row.settings) ? [] : [{ value: "", text: textOf("sender.none") }]),
+          ...senderOptions(current),
+        ];
+    const input = /** @type {HTMLSelectElement | HTMLInputElement} */ (
+      // The number of the import, because the input holds on to its row.
+      keep(id, [options, state.imports], () => {
+        const input = /** @type {HTMLSelectElement | HTMLInputElement} */ (
+          senderInput(id, options, { "data-path": SENDER, "aria-label": say({ key: "columns.switchSetting", values: { setting: { key: `setting.${SENDER}` }, column: nameOf(table, field) } }), oninput: () => pickSender(row, String(valueIn(input))) })
+        );
+        return input;
+      })
+    );
+    if (valueIn(input) !== current) {
+      input.value = current;
+    }
+    input.disabled = state.busy !== null;
+    const found = stateOfSender(current);
+    const problem = picked === null ? null : problemOf(SENDER, picked, settingsToTake(row));
+    return [
+      el("div", { class: "setting" }, el("label", { for: id }, { key: `setting.${SENDER}` }), input),
+      problem && el("p", { class: "setting-note is-bad" }, problem),
+      found && el("p", { class: "setting-note" }, lightOf(found.light, found.text)),
+      (picked === null || byHand) && note("warning", el("p", {}, { key: byHand ? "import.senderType" : "import.senderPick" })),
+    ];
   }
 
   // -- Forms --------------------------------------------------------------------------------------
@@ -3639,25 +5279,13 @@
   function drawHelp() {
     /** @param {TextKey[]} keys */
     const steps = (keys) => el("ol", {}, ...keys.map((key) => el("li", {}, { key })));
-    const { value, status, problem } = state.uninstall;
     return [
       el("h2", {}, { key: "help.flow" }),
       steps(["help.flow.1", "help.flow.2", "help.flow.3", "help.flow.4", "help.flow.5"]),
       el("h2", {}, { key: "help.stages" }),
       steps(["help.stages.1", "help.stages.2", "help.stages.3", "help.stages.4"]),
       el("p", {}, { key: "help.stages.why" }),
-      el("h2", {}, { key: "help.uninstall" }),
-      steps(["help.uninstall.1", "help.uninstall.2", "help.uninstall.3", "help.uninstall.4", "help.uninstall.5"]),
-      el("div", { class: "bar" }, button("uninstall-find", { key: "button.findForms" }, findFormsWithControl, { disabled: status === "loading" })),
-      problem ? note("bad", el("p", {}, { key: "load.failed", values: { reason: problem } })) : null,
-      value
-        ? note(
-            value.forms.length > 0 ? "warning" : "info",
-            el("p", {}, { key: value.forms.length > 0 ? "help.uninstall.found" : "help.uninstall.nothing", values: { count: value.forms.length } }),
-            value.forms.length > 0 && el("ul", { id: "uninstall-forms" }, ...value.forms.map(({ name, table }) => el("li", {}, name, " ", el("code", {}, table)))),
-            !value.everywhere && el("p", {}, { key: "help.uninstall.partly" }),
-          )
-        : null,
+      ...drawUninstall(),
       el("h2", {}, { key: "help.codes" }),
       table(
         ["head.code", "head.meaning"],
@@ -3669,11 +5297,80 @@
     ];
   }
 
+  /** What to do before the solution is uninstalled: four steps with a button, and three by hand. */
+  function drawUninstall() {
+    const steps = state.stand ? stepsOf(state.stand) : null;
+    const busy = state.busy !== null || state.checking;
+    /** @type {[StepName, TextKey][]} */
+    const actions = [
+      ["mentions", "button.mentionsOff"],
+      ["deliveries", "button.cleanUp"],
+      ["shares", "button.revoke"],
+      ["mails", "button.cleanUp"],
+    ];
+    /** @param {string} name @param {Message} title @param {Light} light @param {...(Node | null)} parts */
+    const item = (name, title, light, ...parts) => el("li", { id: `uninstall-${name}-step` }, lightOf(light, el("strong", {}, title)), ...parts);
+    /** @param {Message} text */
+    const line = (text) => el("p", {}, text);
+    return [
+      el("h2", {}, { key: "help.uninstall" }),
+      el("p", {}, { key: "help.uninstall.intro", values: { hours: longestHours() } }),
+      el("p", {}, { key: "help.uninstall.download" }),
+      ...notesOf("help"),
+      el("div", { class: "bar" }, button("uninstall-check", { key: steps ? "button.checkAgain" : "button.ask" }, loadStand, { disabled: busy })),
+      el(
+        "ol",
+        { class: "steps" },
+        ...actions.map(([name, label]) => {
+          const step = steps?.find((candidate) => candidate.name === name);
+          if (!steps || !step) {
+            return item(name, titleOf(name), "neutral", line({ key: "uninstall.unread" }));
+          }
+          const obstacle = step.light === "good" ? null : obstacleTo(steps, name);
+          const runs = state.run?.name === name ? state.run : null;
+          return item(
+            name,
+            titleOf(name),
+            step.light,
+            ...step.texts.map(line),
+            ...(obstacle ? [obstacle] : step.light === "good" ? [] : doubtsBefore(steps, name)).map(line),
+            runs?.said ? line(runs.said) : null,
+            // One button for both: whoever starts it with the keyboard has the way to stop it in hand.
+            runs
+              ? el("div", { class: "bar" }, button(`uninstall-${name}`, { key: runs.stopped ? "button.stopping" : "button.stop" }, stopRun, { disabled: runs.stopped }))
+              : step.light === "good"
+                ? null
+                : el("div", { class: "bar" }, button(`uninstall-${name}`, { key: label }, () => doStep(name), { disabled: busy || obstacle !== null || !mayWrite(state.rights.settings) || (name === "mentions" && step.light !== "warning") })),
+          );
+        }),
+        drawCarriers(item),
+        item("own", { key: "uninstall.own" }, "neutral", line({ key: "uninstall.own.text" })),
+        item("solution", { key: "uninstall.solution" }, "neutral", line({ key: "uninstall.solution.text" })),
+      ),
+    ];
+  }
+
+  /** The forms the control is still on. @param {(name: string, title: Message, light: Light, ...parts: (Node | null)[]) => HTMLElement} item */
+  function drawCarriers(item) {
+    const { value, status, problem } = state.carriers;
+    return item(
+      "forms",
+      { key: "uninstall.forms" },
+      !value ? "neutral" : value.forms.length > 0 ? "warning" : value.everywhere ? "good" : "unknown",
+      el("p", {}, { key: "uninstall.forms.text" }),
+      problem ? note("bad", el("p", {}, { key: "load.failed", values: { reason: problem } })) : null,
+      value ? el("p", {}, { key: value.forms.length > 0 ? "help.uninstall.found" : "help.uninstall.nothing", values: { count: value.forms.length } }) : null,
+      value && value.forms.length > 0 ? el("ul", { id: "uninstall-forms" }, ...value.forms.map(({ name, table }) => el("li", {}, name, " ", el("code", {}, table)))) : null,
+      value && !value.everywhere ? el("p", {}, { key: "help.uninstall.partly" }) : null,
+      el("div", { class: "bar" }, button("uninstall-find", { key: "button.findForms" }, findFormsWithControl, { disabled: status === "loading" })),
+    );
+  }
+
   // -- The question before something is changed ----------------------------------------------------
 
   /**
    * Asks, and answers whether the person said yes. The environment stands in every question.
-   * @param {{title: Message, lines: Message[], notes?: Message[], check?: Message, confirm: Message}} question
+   * @param {{title: Message, lines: (Message | {text: Message, lines: Message[]})[], notes?: Message[], check?: Message, confirm: Message}} question
    * @returns {Promise<boolean>}
    */
   function ask({ title, lines, notes = [], check, confirm }) {
@@ -3695,13 +5392,14 @@
       dialog.replaceChildren(
         el("h2", { id: "dialog-title" }, title),
         el("p", { class: `where is-${type}` }, { key: `dialog.where.${type === "loading" ? "unknown" : type}`, values: { name: name || location.host } }),
-        el("ul", {}, ...lines.map((line) => el("li", {}, line))),
+        el("ul", {}, ...lines.map((line) => ("text" in line ? el("li", {}, line.text, line.lines.length > 0 && el("ul", {}, ...line.lines.map((inner) => el("li", {}, inner)))) : el("li", {}, line)))),
         ...notes.map((text) => note("warning", el("p", {}, text))),
         ...(check ? [el("label", { class: "check" }, agreed, el("span", {}, check))] : []),
         el("div", { class: "dialog-buttons" }, button("dialog-cancel", { key: "button.cancel" }, () => finish(false)), yes),
       );
-      // Escape closes the dialog too, and that is a no.
-      dialog.onclose = () => finish(false);
+      // Escape closes the dialog too, and that is a no. The browser reports a close a moment later, and
+      // by then the next question may be open: that one is not meant.
+      dialog.onclose = () => dialog.open || finish(false);
       dialog.showModal();
       byId("dialog-cancel").focus();
     });
@@ -3722,11 +5420,27 @@
       for (const { table } of state.columns.values()) {
         loadTable(table);
       }
+      if (state.area === "columns" && state.open) {
+        loadForSettings(state.open.table, state.open.field);
+      }
+      if (state.importing?.rows.some(({ asksSender }) => asksSender)) {
+        loadSenders();
+      }
       if (state.area === "forms" && !state.table) {
         tablesOfForms().forEach((table) => loadForms(table));
       }
     } else if (state.area === "access") {
       loadAccess();
+    } else if (state.area === "help" && state.stand && !state.busy) {
+      // Read once, and perhaps changed in another area since. What the last run came to stays readable:
+      // somebody who went elsewhere while it worked has not seen it yet.
+      const said = state.notices.help;
+      loadStand().then(() => {
+        if (state.notices.help.length === 0) {
+          state.notices.help = said;
+          draw();
+        }
+      });
     }
   }
 
@@ -3746,6 +5460,11 @@
       }
       const asked = [...state.columns.values()];
       await loadColumns();
+      if (state.open) {
+        await loadForSettings(state.open.table, state.open.field, true);
+      } else {
+        forgetForSettings();
+      }
       for (const { table, field } of state.columnsComplete || state.stopped ? [] : asked) {
         await readSettings(table, field);
       }
@@ -3812,7 +5531,7 @@
   if (typeof document === "undefined") {
     // Read by the tests, which hold the statements above against the contract and try the functions
     // that need no page.
-    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, differencesOf, unknownPaths, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
+    module.exports = { CONTRACT, GERMAN, ENGLISH, LOCAL_CODES, EDITABLE, SECTIONS, differencesOf, unknownPaths, valueAt, withValues, problemOf, doubtOf, verdictOn, MAILBOX, SENDER_LIGHTS, passesOn, MOST_CALLS, compareVersions, readSettingsFile, writeSettingsFile, placesOf, repairXml };
   } else {
     start();
   }

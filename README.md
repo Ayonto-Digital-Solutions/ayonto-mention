@@ -35,7 +35,8 @@ test users only, until point 9.3 of the
    **Overview** every plug-in step and the key have to be active before you go on.
 3. **Assign the roles** under **Access**: "Ayonto Text – Benutzer" to everyone who
    uses the field, "Ayonto Text – Verwaltung" to whoever sets columns up.
-4. **Switch the column on** under **Columns**.
+4. **Switch the column on** under **Columns**. The switch for mentions is next to it, and
+   the name of the column opens everything else that can be set.
 5. **Put the control on the form** in the form designer, and publish. **Forms** on
    the setup page then says whether the control is set up right.
 
@@ -43,7 +44,9 @@ test users only, until point 9.3 of the
 
 The guide has every step in full, with what to do when something looks different, in
 German: **[`docs/INSTALLATION-2.0.de.md`](docs/INSTALLATION-2.0.de.md)**. It also
-covers updates, going back and removing the solution.
+covers updates, going back and removing the solution. **Before you remove it,** go
+through the steps under **Help** on the setup page: they take back the read access that
+mentions gave, which nobody can tell apart afterwards.
 
 What the control needs on the form:
 
@@ -85,7 +88,11 @@ or an opening bracket. The list shows people with an active account that the aut
 read. You cannot mention yourself. In the text stands `@` and the name and nothing
 else, also in the column.
 
-How the switches are set, and all other settings of a column, is described in the
+All of it is set on the setup page, under **Columns**:
+
+![The setup page of an invented development environment, area Columns: the switches of one column, and below them its texts for the app and for the e-mail, with the queue that sends it and the state of its mailbox](docs/images/setup-column.png)
+
+What each setting does is described in the
 [guide](docs/INSTALLATION-2.0.de.md#6-erwähnungen-einschalten) and, for doing it by
 hand, in [`powerplatform/README.md`](powerplatform/README.md#sending-a-request-by-hand).
 
@@ -110,7 +117,8 @@ Opening a record tells nobody.
   never quotes from the text.
 - On request, a mentioned person gets read access to the record, if the author may
   share it. This is off at first. **Look at the relationships of the table before you
-  switch it on:** Dataverse can pass a share on to child records.
+  switch it on:** Dataverse can pass a share on to child records. The setup page names
+  the tables that are reached directly, and asks you to confirm that you have looked.
 - An e-mail is sent at most once. In rare cases a message in the app can come twice.
   A delivery that failed is not tried again.
 
@@ -152,7 +160,8 @@ Opening a record tells nobody.
   host DOM, no `innerHTML`, no browser storage. It neither shows nor logs errors of
   Dataverse, because they can carry addresses and schema names.
 - The setup page calls the Web API of its own environment as the person who is signed
-  in, and changes nothing without asking first.
+  in, and changes nothing without asking first. The addresses of the queues are shown on
+  the page only, never in a settings file.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

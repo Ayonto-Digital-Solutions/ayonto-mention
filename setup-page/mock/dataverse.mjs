@@ -4,7 +4,8 @@
  * answer, values are checked against the limits of the data contract, and errors have the shape and
  * the codes of Dataverse.
  *
- * It holds the plug-in too, as far as `settings.read` and `settings.save` go (data contract, section 6).
+ * It holds the plug-in too, as far as the page asks it: `settings.read`, `settings.save`, `cleanup.run`
+ * and `shares.revoke` (data contract, sections 6 and 8.1).
  */
 import { contract, MODE } from "./contract.mjs";
 
@@ -13,7 +14,10 @@ export const STEP_PREFIX = "Ayonto Mention: ";
 
 const limit = (name) => contract.limits.find((entry) => entry.name === name).value;
 const choice = (column, name) => contract.choices[column].find((entry) => entry.name === name).value;
-const KIND = { settings: choice("ayonto_kind", "settings"), request: choice("ayonto_kind", "request") };
+const KIND = { settings: choice("ayonto_kind", "settings"), request: choice("ayonto_kind", "request"), mention: choice("ayonto_kind", "mention") };
+const CHANNEL = Object.fromEntries(contract.choices.ayonto_channelstatus.map(({ name, value }) => [name, value]));
+const SHARE = Object.fromEntries(contract.choices.ayonto_sharestatus.map(({ name, value }) => [name, value]));
+const HOUR = 3600000;
 const STATUS = { done: choice("ayonto_requeststatus", "done"), rejected: choice("ayonto_requeststatus", "rejected") };
 const GUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
@@ -28,6 +32,8 @@ const COLUMNS = {
   organizations: ["organizationid", "systemuserid"],
   systemforms: ["formid", "name", "type", "objecttypecode", "formxml", "iscustomizable"],
   msdyn_componentlayers: ["msdyn_componentid", "msdyn_solutioncomponentname", "msdyn_solutionname"],
+  queues: ["queueid", "name", "emailaddress", "statecode", "_defaultmailbox_value"],
+  mailboxes: ["mailboxid", "statecode", "emailrouteraccessapproval", "outgoingemaildeliverymethod", "outgoingemailstatus", "enabledforoutgoingemail", "testmailboxaccesscompletedon"],
   ayonto_texts: [...contract.columns.map(({ logicalName }) => logicalName), "createdon", "_ownerid_value", "_createdby_value"],
 };
 
@@ -36,6 +42,7 @@ const METADATA = {
   attribute: ["LogicalName", "DisplayName", "AttributeOf", "IsValidForRead", "IsSecured"],
   text: ["LogicalName", "DisplayName", "AttributeOf", "IsValidForRead", "IsSecured", "Format", "FormatName"],
   key: ["LogicalName", "EntityKeyIndexStatus"],
+  relationship: ["SchemaName", "ReferencedEntity", "ReferencingEntity", "CascadeConfiguration"],
 };
 
 class Refusal extends Error {
@@ -63,6 +70,10 @@ export class Dataverse {
     this.pageSize = 5000;
     /** How many rows an expanded list brings along; the rest is behind its own `@odata.nextLink`. */
     this.expandSize = 5000;
+    /** The clean-up: whether a run is open, how many calls it still takes, and when the last call worked. */
+    this.cleaning = { open: false, calls: 1, left: 0, lastCallOn: null };
+    /** Mentions whose e-mail the platform has sent, so the next look at it confirms it. */
+    this.sentMails = new Set();
     /** What a test makes of the result of a request: `(kind, result) => result`. */
     this.answer = (_kind, result) => result;
   }
@@ -150,6 +161,9 @@ export class Dataverse {
         const role = this.found(this.roles, "roleid", match[1]);
         const { related, key, list, set } = this.expansion(match[2]);
         return this.page(related.filter((other) => role[list].includes(other[key])), set, options, url, call.headers);
+      }
+      if ((match = new RegExp(`^queues\\((${GUID})\\)$`).exec(path))) {
+        return ok(this.project(this.found(this.rowsOf("queues"), "queueid", match[1]), "queues", options, url));
       }
       if (path === "systemforms/Microsoft.Dynamics.CRM.RetrieveUnpublishedMultiple()") {
         return this.page(this.formRows("draft"), "systemforms", options, url, call.headers);
@@ -242,6 +256,10 @@ export class Dataverse {
         return [{ organizationid: this.organizationId, systemuserid: SYSTEM }];
       case "systemforms":
         return this.formRows("published");
+      case "queues":
+        return this.queues;
+      case "mailboxes":
+        return this.mailboxes;
       case "msdyn_componentlayers":
         return this.forms.flatMap(({ formid, layers }) =>
           layers.map((name) => ({ msdyn_componentid: formid, msdyn_solutioncomponentname: "SystemForm", msdyn_solutionname: name })),
@@ -310,6 +328,12 @@ export class Dataverse {
       answer[column] = row[known(column, COLUMNS[set])] ?? null;
     }
     for (const [, name, select] of ($expand ?? "").matchAll(/(\w+)\(\$select=([\w,]+)\)/g)) {
+      if (set === "queues" && name === "defaultmailbox") {
+        // A whole query is refused for lack of the right to read mailboxes. A single one is just missing.
+        const mailbox = this.rowsOf("mailboxes").find(({ mailboxid, hidden }) => mailboxid === row._defaultmailbox_value && !hidden);
+        answer[name] = mailbox ? this.project(mailbox, "mailboxes", { $select: select }) : null;
+        continue;
+      }
       const expansion = set === "roles" && this.expansion(name);
       if (!expansion) {
         throw badRequest(`Could not find a property named '${name}'.`);
@@ -367,6 +391,8 @@ export class Dataverse {
         return ok({ value: table.LogicalName === contract.table.logicalName && this.keyStatus ? [pick({ LogicalName: contract.keys[0].logicalName, EntityKeyIndexStatus: this.keyStatus }, METADATA.key)] : [] });
       case "/Attributes":
         return ok({ value: [...table.columns, ...table.others.map((other) => ({ LogicalName: other }))].map((column) => pick(attribute(column), METADATA.attribute)) });
+      case "/OneToManyRelationships":
+        return ok({ value: (table.relationships ?? []).map((relationship) => pick({ ReferencedEntity: name, ...relationship }, METADATA.relationship)) });
       case "/Attributes/Microsoft.Dynamics.CRM.StringAttributeMetadata":
         return ok({ value: table.columns.filter(({ kind }) => kind === "String").map((column) => pick(attribute(column), METADATA.text)) });
       case "/Attributes/Microsoft.Dynamics.CRM.MemoAttributeMetadata":
@@ -455,6 +481,93 @@ export class Dataverse {
         Object.assign(row, { ayonto_requeststatus: STATUS.rejected, ayonto_errorcode: code });
       } else {
         row.ayonto_result = JSON.stringify(this.answer(kind, JSON.parse(row.ayonto_result)));
+      }
+    }
+    if (kind === "shares.revoke") {
+      if (!this.me.privileges.prvWriteayonto_Text) {
+        Object.assign(row, { ayonto_requeststatus: STATUS.rejected, ayonto_errorcode: "ADMIN_REQUIRED" });
+      } else {
+        row.ayonto_result = JSON.stringify(this.answer(kind, this.revokeShares()));
+      }
+    }
+    if (kind === "cleanup.run") {
+      row.ayonto_result = JSON.stringify(this.answer(kind, this.cleanUp()));
+    }
+  }
+
+  /** A mention as the plug-in stores it: a row of SYSTEM. `hours`: how long ago its delivery was asked for. */
+  mention(number, { inApp = "delivered", email = "notrequested", teams = "notrequested", share = "none", hours = 0, extended = false, owner = SYSTEM } = {}) {
+    const id = `00000020-0000-4000-8000-${String(number).padStart(12, "0")}`;
+    const key = `m|account|${id}`;
+    this.rows.set(id, {
+      ayonto_textid: id,
+      ayonto_key: key,
+      ayonto_name: key,
+      ayonto_kind: KIND.mention,
+      ayonto_schemaversion: 1,
+      ayonto_recordtable: "account",
+      ayonto_sourcefield: "description",
+      ayonto_inappstatus: CHANNEL[inApp],
+      ayonto_emailstatus: CHANNEL[email],
+      ayonto_teamsstatus: CHANNEL[teams],
+      ayonto_sharestatus: SHARE[share],
+      ayonto_deliveryrequestedon: new Date(Date.parse(this.now) - hours * HOUR).toISOString(),
+      createdon: this.now,
+      _ownerid_value: owner,
+      _createdby_value: owner,
+      extended,
+    });
+    return id;
+  }
+
+  mentions() {
+    return [...this.rows.values()].filter(({ ayonto_kind, _ownerid_value }) => ayonto_kind === KIND.mention && _ownerid_value === SYSTEM);
+  }
+
+  /** Data contract, section 6.8.12: at most 50 in one call, and what somebody has extended stays. */
+  revokeShares() {
+    const found = this.mentions().filter(({ ayonto_sharestatus }) => ayonto_sharestatus === SHARE.granted).slice(0, limit("sharesPerCall"));
+    for (const row of found) {
+      row.ayonto_sharestatus = row.extended ? SHARE.existing : SHARE.revoked;
+    }
+    const kept = found.filter(({ extended }) => extended).length;
+    return { state: found.length < limit("sharesPerCall") ? "done" : "running", revoked: found.length - kept, kept };
+  }
+
+  /** Data contract, section 8.1. The part a mention goes through, and the times between runs and calls. */
+  cleanUp() {
+    const now = Date.parse(this.now);
+    const near = (time, distance) => time !== null && Math.abs(now - Date.parse(time)) < distance;
+    const skipped = (!this.cleaning.open && near(this.cleanup.lastRunOn, limit("cleanupIntervalMinutes") * 60000)) || near(this.cleaning.lastCallOn, limit("cleanupCallGapSeconds") * 1000);
+    if (skipped) {
+      return { state: "skipped", deleted: 0, emptied: 0 };
+    }
+    if (!this.cleaning.open) {
+      Object.assign(this.cleaning, { open: true, left: this.cleaning.calls });
+      this.cleanup.lastRunOn = this.now;
+    }
+    this.cleaning.lastCallOn = this.now;
+    this.cleaning.left -= 1;
+    this.cleaning.open = this.cleaning.left > 0;
+    this.cleanup.due = this.cleaning.open;
+    if (!this.cleaning.open && this.active("delivery")) {
+      this.deliver(now);
+    }
+    return { state: this.cleaning.open ? "running" : "finished", deleted: 0, emptied: 0 };
+  }
+
+  /** What the step `delivery` makes of the mentions a clean-up asks for again (data contract, section 10.2). */
+  deliver(now) {
+    for (const row of this.mentions()) {
+      const age = (now - Date.parse(row.ayonto_deliveryrequestedon)) / HOUR;
+      if (row.ayonto_emailstatus === CHANNEL.sending && (this.sentMails.has(row.ayonto_textid) || age > limit("emailConfirmationHours"))) {
+        row.ayonto_emailstatus = this.sentMails.has(row.ayonto_textid) ? CHANNEL.delivered : CHANNEL.failed;
+      }
+      if (age > limit("pendingDeliveryHours")) {
+        for (const column of ["ayonto_inappstatus", "ayonto_emailstatus", "ayonto_teamsstatus"]) {
+          row[column] = row[column] === CHANNEL.pending ? CHANNEL.failed : row[column];
+        }
+        row.ayonto_sharestatus = row.ayonto_sharestatus === SHARE.pending ? SHARE.failed : row.ayonto_sharestatus;
       }
     }
   }
@@ -684,6 +797,10 @@ function filterOf(filter, columns) {
     return () => true;
   }
   const tests = filter.split(" and ").map((part) => {
+    if (part.startsWith("(") && part.endsWith(")")) {
+      const choices = part.slice(1, -1).split(" or ").map((choice) => filterOf(choice, columns));
+      return (row) => choices.some((test) => test(row));
+    }
     const call = /^(startswith|contains)\((\w+),'((?:[^']|'')*)'\)$/.exec(part);
     if (call) {
       const [, name, column, raw] = call;
@@ -691,14 +808,14 @@ function filterOf(filter, columns) {
       known(column, columns);
       return (row) => (name === "contains" ? String(row[column]).includes(value) : String(row[column]).startsWith(value));
     }
-    const comparison = new RegExp(`^(\\w+) (eq|ne) (?:'((?:[^']|'')*)'|(-?\\d+|${GUID}))$`).exec(part);
+    const comparison = new RegExp(`^(\\w+) (eq|ne) (?:'((?:[^']|'')*)'|(-?\\d+|null|${GUID}))$`).exec(part);
     if (!comparison) {
       throw badRequest(`Syntax error in '${part}'.`);
     }
     const [, column, operator, text, bare] = comparison;
     known(column, columns);
-    const value = text === undefined ? (/^-?\d+$/.test(bare) ? Number(bare) : bare) : text.replaceAll("''", "'");
-    return (row) => (row[column] === value) === (operator === "eq");
+    const value = text === undefined ? (/^-?\d+$/.test(bare) ? Number(bare) : bare === "null" ? null : bare) : text.replaceAll("''", "'");
+    return (row) => ((row[column] ?? null) === value) === (operator === "eq");
   });
   return (row) => tests.every((test) => test(row));
 }
