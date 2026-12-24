@@ -40,6 +40,12 @@ export interface FieldView {
     readonly content: EditorContent;
     /** Counts the times `content` was replaced by anybody but the user. */
     readonly revision: number;
+    /**
+     * Whether the field has formatting. False for one that is plain text on
+     * purpose, null as long as nobody knows. An editor is built for one or the
+     * other, so a field that turns out to be the other gets a new one.
+     */
+    readonly formatting: boolean | null;
     /** True when the field must not change, whatever the form says. */
     readonly readOnly: boolean;
     readonly notices: readonly FieldNotice[];

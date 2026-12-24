@@ -39,7 +39,11 @@ const NOT_AVAILABLE: PlainShowing = { reason: "unformatted", notices: ["unavaila
 const OFF: ReadonlySet<TextFieldState> = new Set(["notEnabled", "unavailable", "pluginInactive"]);
 
 /** Why a field has no formatting, as far as it is known, and what is to be said about it. */
-function plainShowing({ state, hints }: TextFieldSnapshot): PlainShowing {
+function plainShowing({ state, hints, features }: TextFieldSnapshot): PlainShowing {
+    if (features?.formatting === false) {
+        // Set up that way. Nothing is missing, whatever else becomes of the field.
+        return NOTHING_TO_SAY;
+    }
     if (hints.some((hint) => hint.kind === "unavailable" || hint.kind === "error")) {
         return NOT_AVAILABLE;
     }
@@ -90,6 +94,7 @@ export class FieldConnection implements FieldSource {
     private shown: FieldView = {
         content: plainContent("", "loading"),
         revision: 0,
+        formatting: null,
         readOnly: false,
         notices: [],
     };
@@ -103,6 +108,10 @@ export class FieldConnection implements FieldSource {
     private markdown: string | null = null;
     /** The revision of the last snapshot whose Markdown was taken over. */
     private taken = 0;
+    /** The revision of the last snapshot that was followed, with Markdown or without. */
+    private followed = 0;
+    /** Whether the field has formatting; null until the controller knows. */
+    private formatting: boolean | null = null;
     private readonly listeners = new Set<() => void>();
     /** True while nobody is told of a change (`quietly`). */
     private isQuiet = false;
@@ -152,6 +161,7 @@ export class FieldConnection implements FieldSource {
      */
     load(input: TextFieldInput): void {
         this.markdown = null;
+        this.formatting = null;
         this.showText(input.columnText ?? "", { reason: "loading", notices: [] });
         this.ask((controller) => controller.load(input));
     }
@@ -185,6 +195,7 @@ export class FieldConnection implements FieldSource {
     /** The form does not say what the field belongs to. It is edited as plain text, and nothing is asked. */
     openWithoutTarget(columnText: string): void {
         this.end();
+        this.formatting = null;
         this.showText(columnText, { reason: "unformatted", notices: ["incomplete"] });
     }
 
@@ -247,6 +258,7 @@ export class FieldConnection implements FieldSource {
             const { api, ...options } = this.options;
             if (this.controller === null && api !== undefined && api !== null) {
                 this.taken = 0;
+                this.followed = 0;
                 this.controller = new TextFieldController({ ...options, api, onChange: this.follow });
             }
             if (this.controller === null) {
@@ -277,7 +289,7 @@ export class FieldConnection implements FieldSource {
      */
     private giveUp(): void {
         this.end();
-        this.showText(this.text, NOT_AVAILABLE);
+        this.showText(this.text, this.formatting === false ? NOTHING_TO_SAY : NOT_AVAILABLE);
     }
 
     private end(): void {
@@ -293,17 +305,22 @@ export class FieldConnection implements FieldSource {
 
     /** What the controller says becomes what the field shows. */
     private readonly follow = (snapshot: TextFieldSnapshot): void => {
-        const { state, markdown, plainText, revision } = snapshot;
+        const { state, features, markdown, plainText, revision } = snapshot;
         if (state === "loading") {
             // What it shows until then was settled when it was asked for.
             return;
         }
+        this.formatting = features?.formatting ?? this.formatting;
+        const isNews = revision !== this.followed;
+        this.followed = revision;
         const readOnly = state === "readOnly";
         if (markdown === null || state === "tooLong") {
             if (state !== "tooLong") {
                 this.markdown = null;
             }
-            this.showText(plainText, plainShowing(snapshot), readOnly);
+            // In a field without formatting the text is the user's, unless it was replaced.
+            const text = this.formatting === false && !isNews ? this.text : plainText;
+            this.showText(text, plainShowing(snapshot), { readOnly, isNews });
             return;
         }
         if (revision === this.taken) {
@@ -333,13 +350,14 @@ export class FieldConnection implements FieldSource {
         }
     }
 
-    private showText(text: string, { reason, notices }: PlainShowing, readOnly = false): void {
+    /** `isNews` has it counted as replaced where the text is the same: who is mentioned in it can be somebody else. */
+    private showText(text: string, { reason, notices }: PlainShowing, { readOnly = false, isNews = false } = {}): void {
         const { content } = this.shown;
         const next = plainContent(text, reason);
         const isSame =
             content.kind === "plain" && next.kind === "plain" && content.text === next.text && content.reason === reason;
         this.text = next.kind === "plain" ? next.text : text;
-        this.show(isSame ? content : next, { readOnly, notices });
+        this.show(isSame && !isNews ? content : next, { readOnly, notices });
     }
 
     private show(content: EditorContent, { readOnly, notices }: Pick<FieldView, "readOnly" | "notices">): void {
@@ -347,6 +365,7 @@ export class FieldConnection implements FieldSource {
         this.shown = {
             content,
             revision: content === this.shown.content ? revision : revision + 1,
+            formatting: this.formatting,
             readOnly,
             notices,
         };
