@@ -54,6 +54,7 @@
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionEventLedgerTests.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionIngestPluginTests.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\MentionIngestTests.cs" />
+    <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\TextRequests\Delivery\Platform\**\*.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakeOrganizationService.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakePluginExecutionContext.cs" />
     <SdkBound Include="..\Ayonto.Mention.Ingest.Tests\Fakes\FakeServiceProvider.cs" />
@@ -86,6 +87,10 @@
                       LogicalName="TextData.ayonto_text.contract.json" />
     <EmbeddedResource Include="..\..\testvectors\text-protocol.json"
                       LogicalName="TextData.text-protocol.json" />
+    <EmbeddedResource Include="..\..\testvectors\text-protocol-m2.json"
+                      LogicalName="TextData.text-protocol-m2.json" />
+    <EmbeddedResource Include="..\..\testvectors\mention-delivery.json"
+                      LogicalName="TextData.mention-delivery.json" />
     <EmbeddedResource Include="..\..\testvectors\plain-text-hash.json"
                       LogicalName="TextData.plain-text-hash.json" />
   </ItemGroup>

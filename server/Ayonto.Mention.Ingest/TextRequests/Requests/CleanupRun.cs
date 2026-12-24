@@ -192,6 +192,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         private const string Usage = "usage";
         private const string StalePhase = "stale";
         private const string Draft = "draft";
+        private const string MentionPhase = "mention";
         private const string RequestPhase = "request";
 
         public static RequestOutcome Run(RequestContext request)
@@ -388,6 +389,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             private RowQuery Query(string beginning, string after, int most)
             {
                 bool stale = string.Equals(_phase.Name, StalePhase, StringComparison.Ordinal);
+                bool mention = string.Equals(_phase.Name, MentionPhase, StringComparison.Ordinal);
                 var columns = new List<string> { TextColumns.Key, TextColumns.ExpiresOn };
                 if (stale)
                 {
@@ -395,6 +397,15 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     columns.Add(TextColumns.RecordTable);
                     columns.Add(TextColumns.RecordId);
                     columns.Add(TextColumns.SourceField);
+                }
+
+                if (mention)
+                {
+                    columns.Add(TextColumns.DeliveryRequestedOn);
+                    foreach (KeyValuePair<string, string> status in DeliverySpecs.StatusColumns)
+                    {
+                        columns.Add(status.Value);
+                    }
                 }
 
                 return new RowQuery
@@ -407,6 +418,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
                     // A field state that was emptied does not come up again.
                     WithMarkdownOrNotOwnedBy = stale ? (Guid?)_request.Rows.SystemUserId : null,
+
+                    // Nor does a mention that is settled.
+                    ToSettle = mention ? new MentionsToSettle(_request.Rows.SystemUserId, RequestedBefore) : null,
                 };
             }
 
@@ -427,6 +441,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
                     case StalePhase:
                         return HandleFieldState(row);
+
+                    case MentionPhase:
+                        return HandleMention(row);
 
                     default:
                         return true;
@@ -479,6 +496,88 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
                 HostRecord record = _request.Services.Hosts.Find(column, recordId, null);
                 return Empty(row, record);
+            }
+
+            /// <summary>A delivery that was asked for before this moment and still waits has failed.</summary>
+            private DateTime RequestedBefore
+            {
+                get { return _request.Now.AddHours(-TextLimits.PendingDeliveryHours); }
+            }
+
+            /// <summary>
+            /// Settles a mention: what hangs has failed, and an e-mail that was handed over is
+            /// confirmed. Both can hold at once; the row is written once. An e-mail that is
+            /// still on its way leaves its row as it is and uses up no share of changes. A
+            /// mention itself is never deleted, only a planted row.
+            /// </summary>
+            private bool HandleMention(TextRow row)
+            {
+                if (!row.IsGenuine(_request.Rows.SystemUserId))
+                {
+                    return Delete(row);
+                }
+
+                var changes = new RowValues();
+                DateTime? requested = row.Values.Time(TextColumns.DeliveryRequestedOn);
+                if (requested.HasValue && requested.Value < RequestedBefore)
+                {
+                    foreach (KeyValuePair<string, string> status in DeliverySpecs.StatusColumns)
+                    {
+                        bool share = string.Equals(status.Key, DeliverySpecs.Share, StringComparison.Ordinal);
+                        if (row.Values.Number(status.Value) == (share ? ShareStatuses.Pending : ChannelStatuses.Pending))
+                        {
+                            changes[status.Value] = share ? ShareStatuses.Failed : ChannelStatuses.Failed;
+                        }
+                    }
+                }
+
+                bool sending = row.Values.Number(TextColumns.EmailStatus) == ChannelStatuses.Sending;
+                if (changes.Count == 0 && !sending)
+                {
+                    return true;
+                }
+
+                if (changes.Count > 0 && _change <= 0)
+                {
+                    // Nothing may be changed any more: nothing is read again for it either.
+                    return false;
+                }
+
+                // As with the versions: what has changed since the search is left alone.
+                TextRow own = _request.Rows.Genuine(_request.Rows.Find(row.Key, TextColumns.Data));
+                if (own == null || !string.Equals(own.VersionForWrite(), row.VersionForWrite(), StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                MentionData data = MentionData.Read(own.Values.Text(TextColumns.Data));
+                SentMail mail = sending ? SentMails.Find(_request, data) : SentMail.Waiting;
+                if (changes.Count == 0 && mail == SentMail.Waiting)
+                {
+                    return true;
+                }
+
+                if (_change <= 0)
+                {
+                    return false;
+                }
+
+                _change--;
+                foreach (KeyValuePair<string, string> status in DeliverySpecs.StatusColumns)
+                {
+                    if (changes.Contains(status.Value))
+                    {
+                        data.End(status.Key, _request.Now, DeliverySpecs.TimedOut);
+                    }
+                }
+
+                if (mail != SentMail.Waiting)
+                {
+                    SentMails.Settle(_request, mail, data, changes);
+                }
+
+                _request.Services.Rows.Update(own.Id, changes.Set(TextColumns.Data, data.Write()), own.VersionForWrite());
+                return true;
             }
 
             private bool Delete(TextRow row)

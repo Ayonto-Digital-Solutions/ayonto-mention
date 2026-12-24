@@ -104,6 +104,21 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 either.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.WithMarkdownOrNotOwnedBy.Value);
             }
 
+            if (query.ToSettle != null)
+            {
+                FilterExpression any = where.AddFilter(LogicalOperator.Or);
+                any.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.ToSettle.NotOwnedBy);
+                any.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.ToSettle.NotOwnedBy);
+                any.AddCondition(TextColumns.EmailStatus, ConditionOperator.Equal, ChannelStatuses.Sending);
+                FilterExpression hangs = any.AddFilter(LogicalOperator.And);
+                hangs.AddCondition(TextColumns.DeliveryRequestedOn, ConditionOperator.LessThan, query.ToSettle.RequestedBefore);
+                FilterExpression pending = hangs.AddFilter(LogicalOperator.Or);
+                pending.AddCondition(TextColumns.ShareStatus, ConditionOperator.Equal, ShareStatuses.Pending);
+                pending.AddCondition(TextColumns.InAppStatus, ConditionOperator.Equal, ChannelStatuses.Pending);
+                pending.AddCondition(TextColumns.EmailStatus, ConditionOperator.Equal, ChannelStatuses.Pending);
+                pending.AddCondition(TextColumns.TeamsStatus, ConditionOperator.Equal, ChannelStatuses.Pending);
+            }
+
             if (query.Order == RowOrder.KeyAscending)
             {
                 expression.AddOrder(TextColumns.Key, OrderType.Ascending);
