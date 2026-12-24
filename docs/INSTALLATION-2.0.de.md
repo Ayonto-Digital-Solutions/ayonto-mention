@@ -3,8 +3,9 @@
 Für Systemadministratoren einer Dataverse-Umgebung mit modellgesteuerten Apps.
 Zuerst in eine Entwicklungsumgebung, dann Test, dann Produktion.
 
-> Dieses Paket wurde noch in keiner Umgebung importiert. Lokal ist geprüft, was sich
-> ohne Umgebung prüfen lässt. Was nur ein Import zeigt, steht in der
+> Version 2.0.0.0 ist bisher in einer Entwicklungsumgebung importiert, als Update einer
+> Vorversion. Schritte und Schlüssel waren danach aktiv, und ein Feld speicherte Fettschrift,
+> Liste und Link. Was sonst nur eine Umgebung zeigt, steht in der
 > [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md); die wichtigsten Punkte daraus stehen unten.
 
 ## Was die Lösung mitbringt
@@ -24,7 +25,9 @@ wie er auch im PDF erscheint.
 
 Danach prüfen:
 
-- Der Import endet ohne Fehler und ohne Warnung.
+- Der Import endet ohne Fehler. Im Importprotokoll steht je Rolle ein Hinweis (`0x80048017`),
+  dass `IsInherited` übergangen wird. Danach muss in beiden Rollen die Mitgliedsvererbung
+  „Direkter Benutzerzugriff (Basis) und Teamprivilegien“ heißen.
 - In der Lösung stehen fünf Plug-in-Schritte auf `ayonto_text`, **alle aktiv**:
   Create (Stufe 10 und 20), Update (10), Delete (10), Retrieve (40).
 - Der Schlüssel `ayonto_text_ak_key` der Tabelle hat den Status „Aktiv“. Seinen Index baut
@@ -90,7 +93,7 @@ einfügen und Tabelle und Spalte anpassen (logische Namen, klein geschrieben):
       console.log("Schon eingerichtet, nichts geändert. Eingeschaltet: " + (stand.enabled ? "ja" : "nein"));
       return;
     }
-    await anfrage(141440010, { ayonto_version: 0, ayonto_data: JSON.stringify({ enabled: true }) });
+    await anfrage(141440010, { ayonto_data: JSON.stringify({ enabled: true }) });
     console.log("Eingeschaltet");
   } catch (fehler) {
     console.log("Nicht eingeschaltet: " + fehler.message);
