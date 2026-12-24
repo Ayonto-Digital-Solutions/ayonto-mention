@@ -1,0 +1,265 @@
+/**
+ * Whom a field mentions, and whom the user picked and has to be told of it.
+ *
+ * Two things are kept apart here. Everyone whose name stands in the text is
+ * part of what is stored, whoever mentioned them and whenever. Told is only
+ * who was picked in this session (contract, section 10.5): nobody is because a
+ * field was opened, read again or changed from outside.
+ *
+ * Nothing in here sends anything or knows the state of the field; the
+ * controller asks and does.
+ */
+import { canonicalPlainText } from "../domain/plainText";
+import { isSameUser, peopleIn, readMentions } from "../domain/mentionDirectory";
+import type { MentionDirectory, MentionNotTold, MentionPerson } from "../domain/mentionTypes";
+import { isDataverseId, normalizeDataverseId } from "../domain/recordContext";
+
+/** The longest name an entry of the directory may have (contract, section 5.3). */
+const NAME_MAX_LENGTH = 200;
+
+/** Everyone a plain text mentions, of the people known: the directory that belongs to it. */
+export function directoryOf(plainText: string, known: MentionDirectory): MentionDirectory {
+    return peopleIn(readMentions(plainText, known));
+}
+
+/** Whether two directories name the same people by the same names, in the same order. */
+export function isSameDirectory(one: MentionDirectory, other: MentionDirectory): boolean {
+    return (
+        one.length === other.length &&
+        one.every((person, index) => {
+            const counterpart = other[index];
+            return counterpart?.name === person.name && isSameUser(counterpart.userId, person.userId);
+        })
+    );
+}
+
+/**
+ * Everyone known from two sides. A name stands for one person: where both know
+ * somebody else by it, the first one counts. Large and small letters do not
+ * make two names of one (contract, section 5.3).
+ */
+export function knownFrom(first: MentionDirectory, second: MentionDirectory): MentionDirectory {
+    const known: MentionPerson[] = [];
+    const owners = new Map<string, string>();
+    for (const person of [...first, ...second]) {
+        const key = person.name.toLowerCase();
+        const owner = owners.get(key) ?? person.userId;
+        owners.set(key, owner);
+        if (isSameUser(owner, person.userId) && !known.some(({ name }) => name === person.name)) {
+            known.push(person);
+        }
+    }
+    return known;
+}
+
+/**
+ * People as the picker reports them, in the form they are stored in. The
+ * plug-in refuses a draft with an entry it cannot take, and with that the
+ * whole page would be off: such an entry is left out.
+ */
+export function usablePeople(people: MentionDirectory): MentionDirectory {
+    return people
+        .map(({ name, userId }) => ({ name: canonicalPlainText(name), userId: normalizeDataverseId(userId) }))
+        .filter(({ name, userId }) => name !== "" && name.length <= NAME_MAX_LENGTH && isDataverseId(userId));
+}
+
+/** Whether somebody is among these people. */
+export function isIn(people: MentionDirectory, person: MentionPerson): boolean {
+    return people.some((entry) => isSameUser(entry.userId, person.userId));
+}
+
+/**
+ * When somebody is registered (contract, `client.mentions.when`): the time of
+ * grace is over, or the form was saved or the field left, which ends it.
+ */
+export type Occasion = "graceOver" | "now";
+
+/** Somebody the user picked and who is still to be registered. */
+export interface Pick {
+    readonly person: MentionPerson;
+    /** The scheduler's time at which the time of grace is over; null once it was, or was not waited for. */
+    dueAt: number | null;
+    /**
+     * True from an occasion on until it was made use of. The form can be saved
+     * and the field left at the same moment: that is one registration, also
+     * where it has no answer.
+     */
+    isDue: boolean;
+    /** True while the registration is under way. */
+    isSending: boolean;
+}
+
+/**
+ * Who was picked in this loading of the form, until they are registered or it
+ * is known that they will not be. The session of a field that is read again
+ * takes it over from the one before.
+ */
+export class PickedPeople {
+    private picks: readonly Pick[] = [];
+    private left: readonly MentionNotTold[] = [];
+    /** "Later": the scheduler's time before which nobody is registered. */
+    private notBefore: number | null = null;
+    private isOff: boolean;
+
+    /** @param off Whether the plug-in said already that nobody can be mentioned here. */
+    constructor(off = false) {
+        this.isOff = off;
+    }
+
+    /** True once nobody can be mentioned here any more. It holds until the form is loaded again. */
+    get off(): boolean {
+        return this.isOff;
+    }
+
+    /** Those who will not be told, with the reason. */
+    get notTold(): readonly MentionNotTold[] {
+        return this.left;
+    }
+
+    /** True while a registration is under way. */
+    get isSending(): boolean {
+        return this.picks.some((pick) => pick.isSending);
+    }
+
+    /**
+     * The user picked somebody. Whoever is picked again before their turn came
+     * is one pick, and its time of grace begins anew. A registration that is
+     * under way is not taken back, and this one follows it: the person can
+     * have been taken out of the text and put in again.
+     */
+    add(person: MentionPerson, dueAt: number): void {
+        if (isIn(this.left.map((entry) => entry.person), person)) {
+            this.left = this.left.filter((entry) => !isSameUser(entry.person.userId, person.userId));
+        }
+        if (this.isOff) {
+            return;
+        }
+        this.picks = [
+            ...this.picks.filter((pick) => pick.isSending || !isSameUser(pick.person.userId, person.userId)),
+            { person, dueAt, isDue: false, isSending: false },
+        ];
+    }
+
+    /** The next moment a time of grace is over; null when nobody waits for one. */
+    get nextDue(): number | null {
+        const times = this.picks.flatMap((pick) => (pick.isSending || pick.dueAt === null ? [] : [pick.dueAt]));
+        return times.length === 0 ? null : Math.min(...times);
+    }
+
+    /**
+     * Whose turn it is. Their time of grace is over with that: who is not
+     * registered now, because the name does not stand in the text or because
+     * there is no record yet, waits for the form to be saved or the field to
+     * be left.
+     */
+    turn(occasion: Occasion, now: number): readonly Pick[] {
+        const due = this.picks.filter(
+            (pick) => !pick.isSending && (occasion === "now" || (pick.dueAt !== null && pick.dueAt <= now))
+        );
+        const isPutOff = this.isPutOff(now);
+        for (const pick of due) {
+            pick.dueAt = null;
+            pick.isDue ||= !isPutOff;
+        }
+        return isPutOff ? [] : due;
+    }
+
+    /**
+     * Those of these people who are still to be registered when the field is
+     * left for good. There is no occasion after that one. A registration that
+     * is under way is among them, because it can still turn out to have failed.
+     */
+    lastTurn(inText: MentionDirectory): readonly Pick[] {
+        const due = this.picks.filter((pick) => isIn(inText, pick.person));
+        for (const pick of due) {
+            pick.isDue = true;
+        }
+        return due;
+    }
+
+    /** Whether the plug-in asked to wait, and the time is not up. */
+    isPutOff(now: number): boolean {
+        return this.notBefore !== null && now < this.notBefore;
+    }
+
+    /** Whether it is still the turn of a pick: it can have been registered, picked anew or be over meanwhile. */
+    isDue(pick: Pick): boolean {
+        return pick.isDue && !pick.isSending && this.picks.includes(pick);
+    }
+
+    /** Whether somebody of these people is still to be registered. */
+    isPending(people: MentionDirectory): boolean {
+        return this.picks.some((pick) => pick.isSending || isIn(people, pick.person));
+    }
+
+    /** It is not registered now after all: the next occasion asks again. */
+    skip(pick: Pick): void {
+        pick.isDue = false;
+    }
+
+    /** The registration goes out. */
+    send(pick: Pick): void {
+        pick.isDue = false;
+        pick.isSending = true;
+    }
+
+    /** The registration is through, and nothing follows it. */
+    done(pick: Pick): void {
+        this.picks = this.picks.filter((entry) => entry !== pick);
+    }
+
+    /**
+     * It did not go through. The next occasion tries again.
+     *
+     * @param notBefore The scheduler's time before which nobody is registered; null when nobody has to wait.
+     */
+    again(pick: Pick, notBefore: number | null): void {
+        pick.isSending = false;
+        this.notBefore = notBefore ?? this.notBefore;
+        // Picked anew while it was under way: then that pick is the one that waits.
+        if (this.picks.some((entry) => entry !== pick && isSameUser(entry.person.userId, pick.person.userId))) {
+            this.done(pick);
+        }
+    }
+
+    /**
+     * They will not hear of it, and the user is told why, as long as the name
+     * stands in the text.
+     *
+     * @param code The code the plug-in gave; null when it gave none, and there is nothing to say about the person.
+     */
+    refuse(pick: Pick, code: string | null, inText: MentionDirectory): void {
+        this.done(pick);
+        if (code !== null && isIn(inText, pick.person)) {
+            this.leaveOut(pick.person, code);
+        }
+    }
+
+    /**
+     * Nobody is registered for this field any more. Everybody who still waits
+     * and stands in the text will not hear of it either. A registration that is
+     * under way can have taken effect: nothing is said about that one.
+     */
+    turnOff(code: string | null, inText: MentionDirectory): void {
+        this.isOff = true;
+        for (const pick of this.picks) {
+            if (pick.isSending) {
+                this.done(pick);
+            } else {
+                this.refuse(pick, code, inText);
+            }
+        }
+    }
+
+    /** Whoever does not stand in the text any more needs no hint. Returns true when that changed something. */
+    keepOnly(inText: MentionDirectory): boolean {
+        const kept = this.left.filter((entry) => isIn(inText, entry.person));
+        const changed = kept.length !== this.left.length;
+        this.left = changed ? kept : this.left;
+        return changed;
+    }
+
+    private leaveOut(person: MentionPerson, code: string): void {
+        this.left = [...this.left.filter((entry) => !isSameUser(entry.person.userId, person.userId)), { person, code }];
+    }
+}

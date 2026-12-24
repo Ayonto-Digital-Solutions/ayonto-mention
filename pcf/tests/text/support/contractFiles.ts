@@ -150,6 +150,60 @@ export interface Contract {
 
 export const contract = readJson("powerplatform", "contract", "ayonto_text.contract.json") as Contract;
 
+/** One entry of `additions`: what a later milestone adds to a list or an object of the file (contract, section 15). */
+interface Addition {
+    readonly from: string;
+    /** The way to a list or an object; an entry of a list by its name or its position. */
+    readonly path: string;
+    /** The position in a list. */
+    readonly at?: number;
+    /** The name in an object. */
+    readonly name?: string;
+    readonly entry: unknown;
+}
+
+/** What an entry of a list can be named by, in this order. */
+const IDENTITIES = ["name", "path", "request"];
+
+function step(node: unknown, part: string): unknown {
+    if (!Array.isArray(node)) {
+        return (node as Readonly<Record<string, unknown>> | undefined)?.[part];
+    }
+    const named = (node as readonly Readonly<Record<string, unknown>>[]).find((entry) => {
+        const identity = typeof entry === "object" ? IDENTITIES.find((key) => key in entry) : undefined;
+        return identity !== undefined && entry[identity] === part;
+    });
+    return named ?? (node as readonly unknown[])[Number(part)];
+}
+
+/** The contract with what a milestone adds to it. Whether every addition has a place is `contract.test.ts`'s to check. */
+function withAdditionsOf(milestone: string): Contract {
+    const whole = JSON.parse(JSON.stringify(contract)) as Contract & { readonly additions: readonly Addition[] };
+    for (const { from, path: way, at, name, entry } of whole.additions.filter((addition) => addition.from === milestone)) {
+        const target = way.split("/").reduce(step, whole as unknown);
+        if (Array.isArray(target) && at !== undefined) {
+            target.splice(at, 0, entry);
+        } else if (typeof target === "object" && target !== null && name !== undefined) {
+            (target as Record<string, unknown>)[name] = entry;
+        } else {
+            throw new Error(`the contract has no place for what ${from} adds to ${way}`);
+        }
+    }
+    return whole;
+}
+
+/** The contract as the second milestone has it. */
+export const contractM2 = withAdditionsOf("M2");
+
+/** What the contract of the second milestone says about a request kind. Fails when it knows none of that name. */
+export function contractKindM2(name: string): ContractRequestKind {
+    const found = contractM2.requestKinds.find((candidate) => candidate.name === name);
+    if (found === undefined) {
+        throw new Error(`the contract has no request kind named ${name}`);
+    }
+    return found;
+}
+
 /** The value of a limit of the contract, by its name. Fails when there is none. */
 export function limit(name: string): number {
     const found = contract.limits.find((candidate) => candidate.name === name);
@@ -195,6 +249,8 @@ export interface ScenarioSession {
 export interface ScenarioRow {
     readonly kind: string;
     readonly key: string;
+    /** False for a row somebody else put into the table. */
+    readonly genuine?: boolean;
     readonly columns: Readonly<Record<string, unknown>> | null;
 }
 
@@ -210,7 +266,7 @@ export interface Scenario {
     readonly follows?: string;
     /** With it the request is the reading after a commit or a bind that was not done. */
     readonly session?: ScenarioSession;
-    readonly caller: { readonly userId: string };
+    readonly caller: { readonly userId: string; readonly hostWrite: boolean };
     /** What there is before the request, and what of it is another afterwards. */
     readonly before: {
         readonly hostRecord: {
@@ -246,16 +302,32 @@ interface ScenarioFile {
     readonly scenarios: readonly Scenario[];
 }
 
-export const scenarioFile = readJson(...contract.fakes.scenarios.split("/")) as ScenarioFile;
+/** The file of the second milestone also says which scenarios of the first one end differently since then. */
+interface ScenarioFileM2 extends ScenarioFile {
+    readonly replaces: readonly { readonly id: string; readonly reason: string }[];
+}
 
-/** Every shared scenario, as the file has them. */
+export const scenarioFile = readJson(...contract.fakes.scenarios.split("/")) as ScenarioFile;
+export const scenarioFileM2 = readJson(
+    ...(contractM2.fakes as Contract["fakes"] & { readonly scenariosOfM2: string }).scenariosOfM2.split("/")
+) as ScenarioFileM2;
+
+/** Every shared scenario of the first milestone, as the file has them: what a plug-in of 2.0 answers. */
 export const scenarios: readonly Scenario[] = scenarioFile.scenarios;
+
+/** Every shared scenario that came with the second milestone, or ends differently since then. */
+export const scenariosM2: readonly Scenario[] = scenarioFileM2.scenarios;
 
 /** The name under which a scenario says that the fake of the Web API runs it. */
 export const RUNS_WEB_API = "webApi";
 
 /** The scenarios the fake of the Web API runs. */
 export const webApiScenarios: readonly Scenario[] = scenarios.filter((scenario) =>
+    scenario.runs.includes(RUNS_WEB_API)
+);
+
+/** The same for the second milestone. */
+export const webApiScenariosM2: readonly Scenario[] = scenariosM2.filter((scenario) =>
     scenario.runs.includes(RUNS_WEB_API)
 );
 
@@ -280,11 +352,15 @@ export function requestColumns(scenario: Scenario): Record<string, unknown> {
     return columns;
 }
 
-/** The scenario with this id. Fails when the file has none. */
-export function scenarioById(id: string): Scenario {
-    const found = scenarios.find((scenario) => scenario.id === id);
+/**
+ * The scenario another one follows. One of the second milestone may follow one
+ * of the first; its own file goes first.
+ */
+export function scenarioBefore(scenario: Scenario): Scenario {
+    const files = scenariosM2.includes(scenario) ? [scenariosM2, scenarios] : [scenarios];
+    const found = files.flat().find((candidate) => candidate.id === scenario.follows);
     if (found === undefined) {
-        throw new Error(`the file has no scenario with the id ${id}`);
+        throw new Error(`there is no scenario with the id ${String(scenario.follows)}`);
     }
     return found;
 }
@@ -316,10 +392,11 @@ export function answerOf(scenario: Scenario): FakeAnswer {
  * The first scenario of a kind that fits, for tests that need an answer the
  * plug-in really gives. Chosen by what it says, never by its name, and a test
  * that finds none fails instead of passing on nothing. Only a scenario that
- * stands alone is taken: one request, sent as it is and answered.
+ * stands alone is taken: one request, sent as it is and answered. Where both
+ * milestones have one, it is the one of the first: a plug-in of 2.0.
  */
 export function scenarioWhere(kind: string, fits: (scenario: Scenario) => boolean): Scenario {
-    const found = webApiScenarios.find(
+    const found = [...webApiScenarios, ...webApiScenariosM2].find(
         (scenario) =>
             scenario.request.kind === kind &&
             scenario.transport === undefined &&

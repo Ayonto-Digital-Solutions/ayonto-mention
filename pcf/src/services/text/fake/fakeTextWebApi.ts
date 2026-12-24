@@ -14,7 +14,15 @@
  * It has no model of rights, no searches and no clean-up. It is not part of
  * the shipped bundle: nothing outside this folder and the tests imports it.
  */
-import { COLUMN, REQUEST_KINDS, REQUEST_STATUS, ROW_KIND_REQUEST, SENT_REQUEST_KINDS, TEXT_TABLE } from "../contract";
+import {
+    COLUMN,
+    REQUEST_KINDS_M2,
+    REQUEST_STATUS,
+    ROW_KIND_REQUEST,
+    SENT_REQUEST_KINDS_M2,
+    TEXT_TABLE,
+} from "../contract";
+import type { RequestKindM2 } from "../contract";
 import { requestKey } from "../transport";
 import type { JsonObject } from "../transport";
 import type { TextRow, TextWebApi } from "../webApi";
@@ -112,10 +120,12 @@ export interface FakeRow {
     readonly request: FakeRequest | null;
 }
 
-const KIND_BY_VALUE = new Map<unknown, string>(SENT_REQUEST_KINDS.map((kind) => [REQUEST_KINDS[kind].value, kind]));
+const KIND_BY_VALUE = new Map<unknown, string>(
+    SENT_REQUEST_KINDS_M2.map((kind) => [REQUEST_KINDS_M2[kind].value, kind])
+);
 
 function isComputed(kind: string): boolean {
-    return (SENT_REQUEST_KINDS as readonly string[]).includes(kind) && REQUEST_KINDS[kind as keyof typeof REQUEST_KINDS].computed;
+    return (SENT_REQUEST_KINDS_M2 as readonly string[]).includes(kind) && REQUEST_KINDS_M2[kind as RequestKindM2].computed;
 }
 
 /** An error as the platform hands one over: a plain object, not an `Error`. */

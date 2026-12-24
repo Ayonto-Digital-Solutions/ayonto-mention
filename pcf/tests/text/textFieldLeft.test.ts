@@ -1424,12 +1424,13 @@ describe("what goes out when a field is left while it is read again", () => {
         void field.controller.opened(input());
         await on.clock.settle();
 
-        field.controller.change({ markdown: EDITED });
+        const markdown = `${EDITED} @Some One`;
+        field.controller.change({ markdown });
         field.controller.dispose();
         await on.clock.advance(HOUR);
 
         expect(on.api.sent("draft.save")).toMatchObject([
-            { [COLUMN.markdown]: EDITED, [COLUMN.data]: JSON.stringify({ directory }) },
+            { [COLUMN.markdown]: markdown, [COLUMN.data]: JSON.stringify({ directory }) },
         ]);
     });
 });

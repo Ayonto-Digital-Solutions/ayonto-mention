@@ -1,8 +1,8 @@
-import { LIMITS, SENT_REQUEST_KINDS } from "../../src/services/text/contract";
-import type { RequestKind } from "../../src/services/text/contract";
+import { LIMITS, SENT_REQUEST_KINDS_M2 } from "../../src/services/text/contract";
+import type { RequestKindM2 } from "../../src/services/text/contract";
 import type { FakeAnswer } from "../../src/services/text/fake/fakeTextWebApi";
-import { reactionTo, reactionToCode, reactionToFailure } from "../../src/services/text/reactions";
-import { contract, doneAnswer } from "./support/contractFiles";
+import { isPutOff, reactionTo, reactionToCode, reactionToFailure } from "../../src/services/text/reactions";
+import { contractM2 as contract, doneAnswer } from "./support/contractFiles";
 import { UNANSWERED, exception, rejected, useBench } from "./support/harness";
 import type { Bench } from "./support/harness";
 import { LONGEST_REQUEST, expectReaction, hasProbe, stage } from "./support/stage";
@@ -59,7 +59,7 @@ function detailOf(code: string | null) {
 }
 
 /** An answer the plug-in gives when a request of the kind was done. */
-function doneFor(kind: RequestKind): FakeAnswer {
+function doneFor(kind: RequestKindM2): FakeAnswer {
     return doneAnswer(kind, (result) => kind !== "settings.read" || result.enabled === true);
 }
 
@@ -67,7 +67,7 @@ function createsOf(on: Bench, kind: string, mark: number) {
     return on.api.calls.slice(mark).filter((call) => call.call === "createRecord" && call.kind === kind);
 }
 
-const kinds: readonly RequestKind[] = SENT_REQUEST_KINDS;
+const kinds: readonly RequestKindM2[] = SENT_REQUEST_KINDS_M2;
 
 describe("the codes the tests stand on", () => {
     it("are what they are taken for", () => {
@@ -98,6 +98,12 @@ describe("the codes the tests stand on", () => {
         ["cleanup.run", "LIMIT_REQUESTS", "nothing"],
         ["draft.save", "NAME_CONFLICT", "keepAndHint"],
         ["draft.commit", UNKNOWN_CODE, "keepAndHint"],
+        ["mention.register", "RECIPIENT_INVALID", "notNotified"],
+        ["mention.register", "LIMIT_COOLDOWN", "notNotified"],
+        ["mention.register", "MENTIONS_DISABLED", "mentionsOff"],
+        ["mention.register", "LIMIT_REQUESTS", "registerAgain"],
+        ["mention.register", "HOST_NOT_WRITABLE", "noDraft"],
+        ["mention.register", UNKNOWN_CODE, "keepAndHint"],
     ] as const)("after %s the code %s means %s", (kind, code, reaction) => {
         expect(reactionToCode(kind, code)).toBe(reaction);
     });
@@ -177,6 +183,20 @@ describe("the class retryOnce", () => {
     );
 });
 
+describe("a registration the plug-in puts off", () => {
+    it("is told by the class of the code, because its reaction is the one of a request that failed", () => {
+        const putOff = reactions.classes.find((entry) => entry.name === "later")?.codes ?? [];
+
+        for (const code of knownCodes) {
+            expect({ code, isPutOff: isPutOff({ kind: "rejected", code, result: {}, from: "row" }) }).toEqual({
+                code,
+                isPutOff: putOff.includes(code),
+            });
+        }
+        expect(isPutOff({ kind: "failed", cause: "transport" })).toBe(false);
+    });
+});
+
 describe("the default for a code no class names", () => {
     const bench = useBench();
     const codes = [
@@ -219,7 +239,7 @@ describe("the request kinds that answer some classes differently", () => {
 
                 expect({ name, codes: codes.length > 0 }).toEqual({ name, codes: true });
                 for (const code of codes) {
-                    expect({ code, reaction: reactionToCode(kind as RequestKind, code) }).toEqual({ code, reaction });
+                    expect({ code, reaction: reactionToCode(kind as RequestKindM2, code) }).toEqual({ code, reaction });
                 }
             }
         }
@@ -229,7 +249,7 @@ describe("the request kinds that answer some classes differently", () => {
         for (const row of reactions.overrides) {
             for (const entry of reactions.classes.filter((candidate) => !row.classes.includes(candidate.name))) {
                 for (const code of entry.codes) {
-                    expect({ kind: row.request, code, reaction: reactionToCode(row.request as RequestKind, code) }).toEqual({
+                    expect({ kind: row.request, code, reaction: reactionToCode(row.request as RequestKindM2, code) }).toEqual({
                         kind: row.request,
                         code,
                         reaction: entry.name,

@@ -1,14 +1,19 @@
 import { COLUMN, LIMITS } from "../../../src/services/text/contract";
-import type { RequestKind } from "../../../src/services/text/contract";
+import type { RequestKindM2 } from "../../../src/services/text/contract";
 import type { TextRow } from "../../../src/services/text/webApi";
 import type { TextFieldHint } from "../../../src/textfield/types";
+import { contractM2 } from "./contractFiles";
 import {
+    DANA,
+    GRACE_SECONDS,
     RECORD,
     SETTINGS_CLEANUP_DUE,
     answerAsUsual,
     input,
     loadedField,
     makeField,
+    pick,
+    settingsWith,
 } from "./harness";
 import type { Bench, FieldUnderTest } from "./harness";
 
@@ -21,6 +26,8 @@ export const LONGEST_REQUEST = LIMITS.callTimeoutSeconds * 1000 * (LIMITS.create
 /** What the user makes of the stored version in these tests, and the plain text of it. */
 export const EDITED = "**Hallo** neue Welt";
 export const EDITED_TEXT = "Hallo neue Welt";
+/** The same with somebody the user picked. */
+export const MENTIONING = "**Hallo** neue Welt @Dana Winter";
 
 /**
  * A control that has just sent one request of a kind, on a page with a second
@@ -28,13 +35,15 @@ export const EDITED_TEXT = "Hallo neue Welt";
  */
 export interface Staged {
     readonly on: Bench;
-    readonly kind: RequestKind;
+    readonly kind: RequestKindM2;
     /** The field whose request it is. */
     readonly field: FieldUnderTest;
     /** Another field of the same record on the same page. */
     readonly other: FieldUnderTest;
     /** How many calls the fake had seen before the request went out. */
     readonly mark: number;
+    /** The Markdown the user has made by then. */
+    readonly markdown: string;
 }
 
 /**
@@ -74,8 +83,11 @@ export function draftRequests(on: Bench, mark: number): readonly (readonly unkno
  * @param arrange Tells the fake how this one request ends; called right before it goes out.
  * @param wait    How long the clock runs afterwards. Only a request nobody answers needs time.
  */
-export async function stage(on: Bench, kind: RequestKind, arrange: (on: Bench) => void, wait = 0): Promise<Staged> {
+export async function stage(on: Bench, kind: RequestKindM2, arrange: (on: Bench) => void, wait = 0): Promise<Staged> {
     answerAsUsual(on);
+    if (kind === "mention.register") {
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+    }
     const other = await loadedField(on, { sourceField: "name" });
     const field = makeField(on);
     const saved = { recordId: RECORD, columnText: EDITED_TEXT };
@@ -117,10 +129,17 @@ export async function stage(on: Bench, kind: RequestKind, arrange: (on: Bench) =
             begin();
             void field.controller.saved(saved);
             break;
+        case "mention.register":
+            await field.controller.load(input());
+            pick(field, { markdown: MENTIONING }, DANA);
+            await on.clock.advance(300);
+            begin();
+            field.controller.leave();
+            break;
     }
     await on.clock.advance(wait);
     await on.clock.settle();
-    return { on, kind, field, other, mark };
+    return { on, kind, field, other, mark, markdown: kind === "mention.register" ? MENTIONING : EDITED };
 }
 
 /** Changes the Markdown of a field, waits for the draft delay, and says what was sent. */
@@ -145,14 +164,28 @@ function hintsOf(field: FieldUnderTest): readonly TextFieldHint[] {
     return field.controller.snapshot.hints;
 }
 
-const DRAFT_KINDS: readonly RequestKind[] = ["draft.save", "draft.commit", "draft.bind"];
+const DRAFT_KINDS: readonly RequestKindM2[] = ["draft.save", "draft.commit", "draft.bind"];
 
 function last<T>(items: readonly T[]): T | undefined {
     return items[items.length - 1];
 }
 
+const REGISTRATION_PROBES: readonly (string | null)[] = [
+    null,
+    "pageOff",
+    "fieldOff",
+    "noDraft",
+    "registerAgain",
+    "notNotified",
+    "mentionsOff",
+    "keepAndHint",
+];
+
 /** Whether `expectReaction` can check this reaction after a request of this kind. */
-export function hasProbe(kind: RequestKind, reaction: string | null): boolean {
+export function hasProbe(kind: RequestKindM2, reaction: string | null): boolean {
+    if (kind === "mention.register") {
+        return REGISTRATION_PROBES.includes(reaction);
+    }
     switch (reaction) {
         case null:
         case "pageOff":
@@ -177,6 +210,91 @@ export function hasProbe(kind: RequestKind, reaction: string | null): boolean {
     }
 }
 
+const LATER_CODES = contractM2.client.reactions.classes.find((entry) => entry.name === "later")?.codes ?? [];
+
+/**
+ * What the control does for the person it asked to have registered. Whatever
+ * the answer: the name stays in the text and in the directory.
+ */
+async function expectAboutPeople(staged: Staged, reaction: string | null, detail: ReactionDetail): Promise<void> {
+    const { on, field, other, mark } = staged;
+    const { controller } = field;
+    const leave = async (): Promise<readonly string[]> => {
+        const before = on.api.calls.length;
+        controller.leave();
+        await on.clock.settle();
+        return kindsSince(on, before);
+    };
+    // The one request, and nothing by itself after it.
+    expect(kindsSince(on, mark)).toEqual(["mention.register"]);
+    expect(controller.snapshot.directory).toEqual([DANA]);
+    const isTold = reaction === null || reaction === "registerAgain" || detail.code === null;
+    expect(controller.snapshot.notTold).toEqual(isTold ? [] : [{ person: DANA, code: detail.code }]);
+
+    switch (reaction) {
+        case null:
+            expect(hintsOf(field)).toEqual([]);
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            expect(await leave()).toEqual([]);
+            return;
+        case "registerAgain": {
+            expect(hintsOf(field)).toEqual([]);
+            expect(controller.snapshot.commitPending).toBe(true);
+            on.api.stopFaulting("mention.register");
+            if (detail.code !== null && LATER_CODES.includes(detail.code)) {
+                // An occasion before the time is up is none.
+                expect(await leave()).toEqual([]);
+                await on.clock.advance(LIMITS.retryLaterSeconds * 1000);
+            }
+            const before = on.api.calls.length;
+            await on.clock.advance(GRACE_SECONDS * 1000);
+            expect(kindsSince(on, before)).toEqual([]);
+            // The next occasion, and once that went through no further one.
+            expect(await leave()).toEqual(["mention.register"]);
+            expect(await leave()).toEqual([]);
+            return;
+        }
+        case "notNotified":
+        case "keepAndHint": {
+            expect(hintsOf(field)).toEqual([]);
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            expect(await leave()).toEqual([]);
+            // Picked anew, they get another turn, and the hint goes with that.
+            const before = on.api.calls.length;
+            pick(field, { markdown: `${MENTIONING}!` }, DANA);
+            expect(controller.snapshot.notTold).toEqual([]);
+            await on.clock.advance(GRACE_SECONDS * 1000);
+            expect(kindsSince(on, before)).toEqual(["draft.save", "mention.register"]);
+            return;
+        }
+        case "mentionsOff": {
+            expect(on.page.off).toBeNull();
+            expect(hintsOf(field)).toEqual([]);
+            expect(controller.snapshot).toMatchObject({
+                state: "formatted",
+                features: { formatting: true, mentions: false },
+            });
+            expect(other.controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            // Nobody is registered until the form is loaded again. Whom the text mentions is stored all the same.
+            const before = on.api.calls.length;
+            pick(field, { markdown: `${MENTIONING}!` }, DANA);
+            await on.clock.advance(GRACE_SECONDS * 1000);
+            controller.leave();
+            await on.clock.settle();
+            expect(kindsSince(on, before)).toEqual(["draft.save"]);
+            expect(last(on.api.sent("draft.save"))?.[COLUMN.data]).toBe(JSON.stringify({ directory: [DANA] }));
+            await controller.opened(input({ columnText: "Hallo neue Welt @Dana Winter!" }));
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: false });
+            await controller.load(input());
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            return;
+        }
+        default:
+            // Nothing is registered any more, for this field or for the page.
+            expect(await leave()).toEqual([]);
+    }
+}
+
 /**
  * Checks that the control did what a reaction of the contract says, by what
  * it shows and by what it sends from here on. It knows the reactions by their
@@ -187,6 +305,14 @@ export async function expectReaction(staged: Staged, reaction: string | null, de
     const snapshot = field.controller.snapshot;
     if (!hasProbe(kind, reaction)) {
         throw new Error(`there is no check for the reaction ${String(reaction)} to a request of the kind ${kind}`);
+    }
+
+    if (kind === "mention.register") {
+        await expectAboutPeople(staged, reaction, detail);
+        if (reaction === null || !["pageOff", "fieldOff", "noDraft"].includes(reaction)) {
+            return;
+        }
+        // These say something about the field or the page as well, as they do after any request.
     }
 
     switch (reaction) {
@@ -260,7 +386,7 @@ export async function expectReaction(staged: Staged, reaction: string | null, de
         }
         case "noDraft": {
             expect(on.page.off).toBeNull();
-            expect(snapshot).toMatchObject({ state: "formatted", markdown: EDITED });
+            expect(snapshot).toMatchObject({ state: "formatted", markdown: staged.markdown });
             expect(hintsOf(field)).toContainEqual({ kind: "notStored", reaction, code: detail.code });
             // The field stays usable, but no further draft is sent for it.
             expect(await changeAndWait(on, field, "**Hallo** ganz neue Welt")).toEqual([]);
