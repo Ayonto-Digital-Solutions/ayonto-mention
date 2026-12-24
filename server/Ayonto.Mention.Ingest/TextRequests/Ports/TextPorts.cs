@@ -58,6 +58,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// </summary>
         public Guid? WithMarkdownOrNotOwnedBy { get; set; }
 
+        /// <summary>The status of the share of the mention (<see cref="ShareStatuses"/>).</summary>
+        public int? ShareStatus { get; set; }
+
         /// <summary>Mentions the clean-up has something to do with.</summary>
         public MentionsToSettle ToSettle { get; set; }
 

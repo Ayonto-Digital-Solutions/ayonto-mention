@@ -558,6 +558,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             {
                 var context = new OperationContext { IsRunning = true };
                 call.MarkOwnWrites = () => context.MarksOwnWrites = true;
+                call.ElapsedMilliseconds = Watch();
                 transaction.Contexts.Add(context);
                 try
                 {
@@ -645,6 +646,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 InitiatingUserId = userId,
                 Ancestors = new AncestorStep[0],
             };
+        }
+
+        /// <summary>The time a step takes is the time a test lets pass while it runs (<see cref="Advance"/>).</summary>
+        private Func<long> Watch()
+        {
+            DateTime begun = Now;
+            return () => (long)(Now - begun).TotalMilliseconds;
         }
 
         private TextServices Services()
@@ -1090,6 +1098,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 InitiatingUserId = initiatingUserId,
                 Ancestors = ancestors,
                 MarkOwnWrites = () => context.MarksOwnWrites = true,
+                ElapsedMilliseconds = Watch(),
             };
             fill(call);
 

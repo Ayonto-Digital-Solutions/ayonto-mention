@@ -135,6 +135,46 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void the_row_adapter_passes_on_every_part_of_a_query()
+        {
+            // The adapter is compiled only with the SDK. A filter it forgets would deliver
+            // too many rows there and none too many here.
+            string rows = TestData.IngestSources()["PlatformTextRows.cs"];
+            var parts = typeof(RowQuery).GetProperties();
+            Assert.True(parts.Length >= 10, "only " + parts.Length + " parts");
+            foreach (System.Reflection.PropertyInfo part in parts)
+            {
+                Assert.True(rows.Contains("query." + part.Name), "the adapter does not look at " + part.Name);
+            }
+        }
+
+        [Fact]
+        public void a_query_for_the_status_of_a_share_delivers_the_mentions_with_that_status()
+        {
+            var world = new TextWorld();
+            foreach (int status in new[] { ShareStatuses.None, ShareStatuses.Pending, ShareStatuses.Granted, ShareStatuses.Denied })
+            {
+                world.Platform.AddRow(
+                    RowKinds.Mention,
+                    "m|share|" + status,
+                    FakePlatform.SystemUserId,
+                    new RowValues().Set(TextColumns.ShareStatus, status));
+            }
+
+            // One without a status has none that could be asked for.
+            world.Platform.AddRow(RowKinds.Mention, "m|share|none", FakePlatform.SystemUserId, new RowValues());
+            IReadOnlyList<TextRow> found = world.Platform.AsPlugin(TextWorld.Caller, services => services.Rows.Query(new RowQuery
+            {
+                KeyPattern = TextKeys.BeginsWithPattern("m|"),
+                GenuineFor = FakePlatform.SystemUserId,
+                ShareStatus = ShareStatuses.Granted,
+                Most = SearchSpecs.GrantedShares.Most,
+                Columns = new[] { TextColumns.Key },
+            }));
+            Assert.Equal("m|share|" + ShareStatuses.Granted, Assert.Single(found).Key);
+        }
+
+        [Fact]
         public void the_model_refuses_a_checked_write_that_names_no_version()
         {
             var world = new TextWorld();
