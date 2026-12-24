@@ -15,7 +15,7 @@ import type { EditorContent } from "../../src/editor/content";
 import { LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
 import { mentionPicker } from "../../src/editor/mentions/mentionPicker";
 import { press } from "../editor/support";
-import { DANA, ERIKA, ManualSearch, STRINGS, flush, personOf } from "./support";
+import { DANA, DANA_WINTER, ERIKA, ManualSearch, OTHER_DANA_WINTER, STRINGS, flush, personOf } from "./support";
 
 const markdown = (text: string): EditorContent => ({ kind: "markdown", markdown: text });
 
@@ -145,6 +145,43 @@ it("knows who belongs to the text when a revision brings the same one, and keeps
     expect(box()).not.toBeNull();
     await answer([ERIKA]);
     expect(container.querySelectorAll("[role=option]")).toHaveLength(1);
+});
+
+it("leaves the people of a text alone while another one waits for the focus to go", async () => {
+    directory = [personOf(DANA_WINTER)];
+    render({ content: markdown("Hallo @Dana Winter ") });
+    await act(async () => {
+        editor().focus();
+        editor().dispatch({});
+        await flush();
+    });
+
+    // The controller answers for the new text already, and every drawing builds a state to compare.
+    directory = [personOf(OTHER_DANA_WINTER)];
+    render({ content: markdown("Neu: @Dana Winter "), revision: 2 });
+    render();
+    expect(editor().state.doc.toString()).toBe("Hallo @Dana Winter ");
+    await type("@Er");
+    await answer([ERIKA]);
+    act(() => {
+        press(editor(), "Enter");
+    });
+    expect(changes).toEqual([
+        { directory: [personOf(DANA_WINTER), personOf(ERIKA)], picked: personOf(ERIKA) },
+    ]);
+    expect(search.asked).toEqual(["Er"]);
+});
+
+it("hears of a lock and of other people in one step, and looks nobody up after it", async () => {
+    render({ content: markdown("Hallo @Dana ") });
+    await type("@Er");
+    directory = [personOf(DANA)];
+    render({ content: markdown("Hallo @Dana @Er"), revision: 2, readOnly: true });
+    expect(shown()).toEqual(["@Dana"]);
+    expect(box()).toBeNull();
+    await answer([ERIKA]);
+    expect(box()).toBeNull();
+    expect(editor().state.doc.toString()).toBe("Hallo @Dana @Er");
 });
 
 it.each([
