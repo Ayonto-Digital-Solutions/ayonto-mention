@@ -536,7 +536,7 @@
         "value": 141440003,
         "name": "existing",
         "label": "Existing",
-        "description": "The recipient could read the record already, or somebody has extended the share since. There is nothing the tool takes back."
+        "description": "The recipient could read the record already or had a share of their own, or somebody has extended the share since. There is nothing the tool takes back."
       },
       {
         "value": 141440004,
@@ -560,7 +560,7 @@
         "value": 141440007,
         "name": "failed",
         "label": "Failed",
-        "description": "Granting read access failed, or had no effect and was taken back. Nothing is shared."
+        "description": "Granting read access failed, or had no effect and was taken back. There is no share by the tool."
       }
     ]
   },
@@ -3890,7 +3890,9 @@
       "attempts": "atMostOnce",
       "channelFails": "othersGoOn",
       "skippedShare": "none",
+      "sharesIf": ["cannotRead", "actorMayShare", "noOwnShare"],
       "failedShare": "onlyIfNothingIsShared",
+      "takesBack": "readAccessAlone",
       "commonCheckFails": "everythingPending"
     },
     "order": [
@@ -4090,7 +4092,7 @@
         "channels": [
           "share"
         ],
-        "description": "Granting read access failed, or it could not be written down beforehand."
+        "description": "Granting read access failed, it could not be written down beforehand, or nobody could tell whether the recipient has a share already."
       },
       {
         "code": "SHARE_INEFFECTIVE",

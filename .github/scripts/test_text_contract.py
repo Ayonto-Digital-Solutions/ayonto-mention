@@ -506,7 +506,11 @@ DELIVERY_RUN = {
     "attempts": "atMostOnce",
     "channelFails": "othersGoOn",
     "skippedShare": "none",
+    # A share that was there before is never taken back. So nothing is added to one, whatever it allows.
+    "sharesIf": ["cannotRead", "actorMayShare", "noOwnShare"],
     "failedShare": "onlyIfNothingIsShared",
+    # What somebody else has shared is not the step's to take, as with `shares.revoke`.
+    "takesBack": "readAccessAlone",
     "commonCheckFails": "everythingPending",
 }
 #: Whose language a message has. A table may have a name in the language of the environment alone.

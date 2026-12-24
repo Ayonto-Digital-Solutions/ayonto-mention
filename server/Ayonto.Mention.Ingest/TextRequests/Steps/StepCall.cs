@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace Ayonto.Mention.Ingest.TextRequests
 {
@@ -132,15 +133,87 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
     }
 
+    /// <summary>
+    /// What became of one channel of a delivery, in the words the trace may carry
+    /// (contract §10.2). A channel or a code the contract does not know shows as `unknown`:
+    /// whatever ended up here by mistake does not reach the trace.
+    /// </summary>
+    public sealed class ChannelReport
+    {
+        private const string Unknown = "unknown";
+
+        public ChannelReport(string channel, string code, long milliseconds)
+            : this(channel, code, null, milliseconds)
+        {
+        }
+
+        /// <summary>For `INTERNAL`: the exception, of which the trace names the type and nothing else.</summary>
+        public ChannelReport(string channel, string code, Exception cause, long milliseconds)
+        {
+            Channel = KnownChannel(channel);
+            Code = code == null ? null : KnownCode(code);
+            ExceptionType = cause == null ? null : cause.GetType().Name;
+            Milliseconds = milliseconds;
+        }
+
+        public string Channel { get; }
+
+        /// <summary>Why the channel failed or was skipped, or null.</summary>
+        public string Code { get; }
+
+        public string ExceptionType { get; }
+
+        public long Milliseconds { get; }
+
+        private static string KnownChannel(string channel)
+        {
+            foreach (string known in DeliverySpecs.Order)
+            {
+                if (string.Equals(known, channel, StringComparison.Ordinal))
+                {
+                    return known;
+                }
+            }
+
+            return Unknown;
+        }
+
+        private static string KnownCode(string code)
+        {
+            foreach (DeliveryCodeSpec known in DeliverySpecs.Codes)
+            {
+                if (string.Equals(known.Code, code, StringComparison.Ordinal))
+                {
+                    return known.Code;
+                }
+            }
+
+            return Unknown;
+        }
+    }
+
     /// <summary>What a step did, in the words the trace may carry: never content.</summary>
     public sealed class StepReport
     {
+        private static readonly IReadOnlyList<ChannelReport> NoChannels = new ChannelReport[0];
+
         public StepReport(string step, string requestKind, Guid? requestId, string code)
+            : this(step, requestKind, requestId, code, NoChannels)
+        {
+        }
+
+        private StepReport(
+            string step,
+            string requestKind,
+            Guid? requestId,
+            string code,
+            IReadOnlyList<ChannelReport> channels)
         {
             Step = step;
             RequestKind = requestKind;
             RequestId = requestId;
             Code = code;
+            Channels = channels;
         }
 
         public string Step { get; }
@@ -152,10 +225,35 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The code of a rejection, or null.</summary>
         public string Code { get; }
 
-        /// <summary>One line for the trace: step, request kind, request id, code and duration.</summary>
+        /// <summary>The step `delivery`: what became of each channel it worked on, in that order.</summary>
+        public IReadOnlyList<ChannelReport> Channels { get; }
+
+        /// <summary>The same report with what became of the channels.</summary>
+        public StepReport WithChannels(IReadOnlyList<ChannelReport> channels)
+        {
+            return new StepReport(Step, RequestKind, RequestId, Code, channels ?? NoChannels);
+        }
+
+        /// <summary>
+        /// One line for the trace: step, request kind, request id, code and duration. A
+        /// delivery names its channels in it, each with its code and its own duration:
+        /// `inApp=ok/12 email=SENDER_MISSING/3`.
+        /// </summary>
         public string TraceLine(long milliseconds)
         {
-            return Line(Step, RequestKind, RequestId, Code, null, milliseconds);
+            var step = new StringBuilder(Step);
+            foreach (ChannelReport channel in Channels)
+            {
+                step.Append(' ').Append(channel.Channel).Append('=').Append(channel.Code ?? "ok");
+                if (channel.ExceptionType != null)
+                {
+                    step.Append(':').Append(channel.ExceptionType);
+                }
+
+                step.Append('/').Append(channel.Milliseconds.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return Line(step.Length == 0 ? null : step.ToString(), RequestKind, RequestId, Code, null, milliseconds);
         }
 
         internal static string Line(

@@ -125,6 +125,7 @@ namespace Ayonto.Mention.Ingest
                 new PlatformHostRecords(factory, system),
                 new PlatformRights(system),
                 new HostMetadata(new PlatformMetadata(system), cache),
+                new PlatformDelivery(factory, system),
                 systemUserId);
 
             var call = new StepCall

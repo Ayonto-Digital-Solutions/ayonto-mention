@@ -53,7 +53,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         && (!query.WithMarkdownOrNotOwnedBy.HasValue
                             || values.Has(TextColumns.Markdown)
                             || row.OwnerId != query.WithMarkdownOrNotOwnedBy.Value
-                            || row.CreatedBy != query.WithMarkdownOrNotOwnedBy.Value);
+                            || row.CreatedBy != query.WithMarkdownOrNotOwnedBy.Value)
+                        && (query.ToSettle == null || IsToSettle(row, query.ToSettle));
                     if (matches)
                     {
                         hits.Add(row);
@@ -149,6 +150,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
 
                 transaction.ServiceWrites.Add(new ServiceWrite { RowId = stored.Id, Kind = kind, Key = key });
+                _platform.Written(transaction);
                 return stored.Id;
             }
 
@@ -200,6 +202,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     });
                 _platform.Change(transaction, row, target);
                 transaction.ServiceWrites.Add(new ServiceWrite { RowId = id, Kind = kind, Key = key });
+                _platform.Written(transaction);
             }
 
             public void Delete(Guid id, string ifVersion)
@@ -235,6 +238,24 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     });
                 transaction.Writes[id] = null;
                 transaction.ServiceWrites.Add(new ServiceWrite { RowId = id, Kind = kind, Key = key });
+                _platform.Written(transaction);
+            }
+
+            private static bool IsToSettle(FakeRow row, MentionsToSettle wanted)
+            {
+                if (row.OwnerId != wanted.NotOwnedBy
+                    || row.CreatedBy != wanted.NotOwnedBy
+                    || row.Values.Number(TextColumns.EmailStatus) == ChannelStatuses.Sending)
+                {
+                    return true;
+                }
+
+                DateTime? requested = row.Values.Time(TextColumns.DeliveryRequestedOn);
+                bool pending = row.Values.Number(TextColumns.ShareStatus) == ShareStatuses.Pending
+                    || row.Values.Number(TextColumns.InAppStatus) == ChannelStatuses.Pending
+                    || row.Values.Number(TextColumns.EmailStatus) == ChannelStatuses.Pending
+                    || row.Values.Number(TextColumns.TeamsStatus) == ChannelStatuses.Pending;
+                return pending && requested.HasValue && requested.Value < wanted.RequestedBefore;
             }
 
             private static string Describe(RowQuery query)
@@ -293,6 +314,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 if (query.WithMarkdownOrNotOwnedBy.HasValue)
                 {
                     text.Append(" markdownOrPlanted");
+                }
+
+                if (query.ToSettle != null)
+                {
+                    text.Append(" toSettle");
                 }
 
                 if (query.Order != RowOrder.None)

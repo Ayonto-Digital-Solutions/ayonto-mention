@@ -1243,7 +1243,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -1419,7 +1421,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -1541,7 +1545,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -1661,7 +1667,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -1768,7 +1776,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -1862,7 +1872,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -1956,7 +1968,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2049,7 +2063,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2143,7 +2159,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2237,7 +2255,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2361,7 +2381,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2485,7 +2507,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2611,7 +2635,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2733,7 +2759,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -2976,7 +3004,9 @@
         "active": false,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -3332,7 +3362,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -3442,7 +3474,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -3569,7 +3603,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -3732,7 +3768,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -3893,7 +3931,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4053,7 +4093,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4176,7 +4218,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4302,7 +4346,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4428,7 +4474,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4555,7 +4603,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4690,7 +4740,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4829,7 +4881,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "never"
+        "reads": "never",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -4969,7 +5023,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "never"
+        "reads": "never",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -5110,7 +5166,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -5127,6 +5185,1089 @@
       "fails": [
         "askEffect"
       ],
+      "expected": {
+        "does": [
+          {
+            "do": "write",
+            "statuses": {
+              "share": "granted"
+            }
+          },
+          {
+            "do": "grantRead"
+          },
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "granted",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "takes back a share that came to be with an error",
+      "note": "The call ran into a time limit, for one, after the share was there. Failed says that nothing is shared, so that has to be true.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [
+        "grantReadButShared"
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "write",
+            "statuses": {
+              "share": "granted"
+            }
+          },
+          {
+            "do": "grantRead"
+          },
+          {
+            "do": "revokeRead"
+          },
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "failed",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "code": "SHARE_FAILED"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "keeps the status of a share that came to be with an error and stays",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [
+        "grantReadButShared",
+        "revokeRead"
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "write",
+            "statuses": {
+              "share": "granted"
+            }
+          },
+          {
+            "do": "grantRead"
+          },
+          {
+            "do": "revokeRead"
+          },
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "granted",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "keeps the status when nobody can tell what is shared",
+      "note": "There may be no share at all. A status that promises one too many does no harm: shares.revoke finds none and says revoked.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [
+        "grantRead",
+        "askShare"
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "write",
+            "statuses": {
+              "share": "granted"
+            }
+          },
+          {
+            "do": "grantRead"
+          },
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "granted",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "leaves a share to read alone that has no effect",
+      "note": "Somebody gave it by hand, and the roles of the recipient give it no effect. Sharing once more and taking that back would delete it.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "never",
+        "ownShare": "read",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [],
+      "expected": {
+        "does": [
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "existing",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "adds nothing to a share that does not allow reading",
+      "note": "Nobody could take the read access back later without the rest.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "whenShared",
+        "ownShare": "write",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [],
+      "expected": {
+        "does": [
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "existing",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shares nothing when it cannot tell whether there is a share",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [
+        "askOwnShare"
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "failed",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "code": "SHARE_FAILED"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "names the right to share before the share there is",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": false
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "never",
+        "ownShare": "read",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [],
+      "expected": {
+        "does": [
+          {
+            "do": "notify",
+            "title": "Erika Muster mentioned you",
+            "body": "Account: Account, field \u201cDescription\u201d",
+            "link": "?pagetype=entityrecord&etn=account&id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "actionText": "Open record",
+            "ttlSeconds": 1209600
+          },
+          {
+            "do": "write",
+            "statuses": {
+              "share": "denied",
+              "inApp": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Account, field \u201cDescription\u201d"
+                }
+              },
+              "delivery": {
+                "share": {
+                  "on": "2026-12-22T19:30:05Z"
+                },
+                "inApp": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "leaves what somebody else has shared meanwhile",
+      "note": "The share has no effect, and it allows more than reading: it is not the step's alone. shares.revoke leaves it as well and says existing.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "statuses": {
+          "share": "pending",
+          "inApp": "pending",
+          "email": "notrequested",
+          "teams": "notrequested"
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "never",
+        "ownShare": "none",
+        "sharedMeanwhile": true
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777",
+        "activityId": "99999999-9999-4999-8999-999999999999"
+      },
+      "fails": [],
       "expected": {
         "does": [
           {
@@ -5247,7 +6388,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -5377,7 +6520,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -5515,7 +6660,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -5655,7 +6802,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -5833,7 +6982,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -5958,7 +7109,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6067,7 +7220,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6174,7 +7329,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": false,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6283,7 +7440,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": false,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6390,7 +7549,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6513,7 +7674,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6643,7 +7806,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6773,7 +7938,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -6903,7 +8070,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7029,7 +8198,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7138,7 +8309,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7267,7 +8440,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7379,7 +8554,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7513,7 +8690,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7639,7 +8818,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "whenShared"
+        "reads": "whenShared",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7818,7 +8999,9 @@
         "active": true,
         "languageId": 1031,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -7940,7 +9123,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",
@@ -8081,7 +9266,9 @@
         "active": true,
         "languageId": 1033,
         "hasAddress": true,
-        "reads": "already"
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
       },
       "environment": {
         "webApplication": "https://org.example.com",

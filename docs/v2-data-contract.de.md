@@ -180,11 +180,11 @@ Gilt für `ayonto_inappstatus`, `ayonto_emailstatus` und `ayonto_teamsstatus`.
 |---|---|---|
 | 141440001 | `none` | Die Freigabe ist für die Spalte ausgeschaltet, oder die Erwähnung endete vor ihrer Zustellung. Nichts vergeben. |
 | 141440002 | `pending` | Wird bei der Zustellung entschieden. |
-| 141440003 | `existing` | Die Person konnte den Datensatz schon lesen, oder jemand hat die Freigabe seitdem erweitert. Es gibt nichts, was das Tool zurücknimmt. |
+| 141440003 | `existing` | Die Person konnte den Datensatz schon lesen oder hatte schon eine eigene Freigabe, oder jemand hat die Freigabe seitdem erweitert. Es gibt nichts, was das Tool zurücknimmt. |
 | 141440004 | `granted` | Lesezugriff wurde durch diese Erwähnung vergeben und besteht noch, oder er wird gerade vergeben. Der Status steht vor der Freigabe da (§10.2), damit `shares.revoke` jede findet. |
 | 141440005 | `revoked` | Der vergebene Lesezugriff wurde zurückgenommen. |
 | 141440006 | `denied` | Der Auslöser darf den Datensatz nicht teilen. Nichts vergeben. |
-| 141440007 | `failed` | Die Vergabe ist gescheitert, oder sie wirkte nicht und wurde zurückgenommen. Es besteht keine Freigabe. |
+| 141440007 | `failed` | Die Vergabe ist gescheitert, oder sie wirkte nicht und wurde zurückgenommen. Durch das Tool besteht keine Freigabe. |
 
 ## 5. Zeilenarten
 
@@ -2439,7 +2439,9 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 | `run.attempts` | `atMostOnce` | Jeder Kanal wird höchstens einmal versucht. |
 | `run.channelFails` | `othersGoOn` | Scheitert ein Kanal, laufen die anderen weiter. |
 | `run.skippedShare` | `none` | Die Freigabe kennt keinen Status `skipped`; bei einem Code mit diesem Status wird sie `none`. |
-| `run.failedShare` | `onlyIfNothingIsShared` | `failed` wird die Freigabe nur, wenn sicher keine besteht. Sonst bleibt es bei `granted`. |
+| `run.sharesIf` | `cannotRead`, `actorMayShare`, `noOwnShare` | Vergeben wird nur, wenn alle drei gelten, geprüft in dieser Reihenfolge: Die Person kann den Datensatz nicht lesen, der Auslöser darf ihn teilen, und die Person hat an ihm noch keine eigene Freigabe. |
+| `run.failedShare` | `onlyIfNothingIsShared` | `failed` wird die Freigabe nur, wenn durch das Tool sicher keine besteht. Sonst bleibt es bei `granted`. |
+| `run.takesBack` | `readAccessAlone` | Zurück nimmt der Schritt nur Lesezugriff, der für sich steht, wie `shares.revoke` (§6.8.12). Hat die Person über die Freigabe mehr, stammt sie auch von jemand anderem und bleibt. |
 | `run.commonCheckFails` | `everythingPending` | Scheitert eine Prüfung, die für alle Kanäle gilt, unerwartet, wird alles, was auf `pending` steht, `failed` (`INTERNAL`). |
 | `order` | `share`, `inApp`, `email`, `teams` | In dieser Reihenfolge. Die Freigabe kommt zuerst, damit der Link in der Nachricht schon funktioniert. |
 | `statusColumns.share` | `ayonto_sharestatus` | Status der Freigabe (§4.5). |
@@ -2475,14 +2477,19 @@ Vor jedem eigenen Schreibzugriff auf die Zeile setzt er die Markierung (§6.4). 
 
 **Die Kanäle:**
 
-- **Freigabe.** Kann die Person den Datensatz schon lesen, wird der Status `existing`. Sonst prüft der Schritt, ob der Auslöser den Datensatz noch teilen darf; wenn nicht, wird der Status `denied`. Darf er, geht es so weiter:
+- **Freigabe.** Zuerst drei Fragen, in dieser Reihenfolge:
+  - Kann die Person den Datensatz schon lesen? Dann wird der Status `existing`.
+  - Darf der Auslöser den Datensatz noch teilen? Wenn nicht, wird der Status `denied`.
+  - Hat die Person an dem Datensatz schon eine eigene Freigabe, gleich mit welchen Rechten? Dann wird der Status `existing`, ohne Code, und der Schritt vergibt nichts. Diese Freigabe stammt nicht von dieser Erwähnung, meist hat sie ein Mensch gegeben. Käme Lesezugriff dazu, ließe sich später nicht mehr trennen, was vom Tool stammt. Gefragt wird wie bei `shares.revoke` nach der Freigabe an die Person selbst, nicht nach dem, was sie über ein Team bekommt. Scheitert die Frage, vergibt der Schritt nichts, und der Status wird `failed` (`SHARE_FAILED`).
+
+  Dann vergibt er:
   1. Der Schritt schreibt `ayonto_sharestatus` = `granted`, nur diese Spalte. Scheitert das, vergibt er nichts, und der Status wird `failed` (`SHARE_FAILED`).
-  2. Er vergibt Lesezugriff, nichts sonst. Scheitert das, wird der Status `failed` (`SHARE_FAILED`).
-  3. Er fragt, ob die Person jetzt lesen kann. Kann sie es nicht, geben ihre Rollen kein Leserecht an der Tabelle: Er nimmt die Freigabe sofort zurück, und der Status wird `failed` (`SHARE_INEFFECTIVE`).
-  4. Lässt sie sich nicht zurücknehmen oder scheitert die Frage, bleibt es bei `granted`, ohne Code: Die Freigabe besteht, also muss `shares.revoke` sie finden.
+  2. Er vergibt Lesezugriff, nichts sonst. Meldet das einen Fehler, kann die Freigabe trotzdem entstanden sein, etwa bei einer Zeitüberschreitung. Er nimmt sie nach Schritt 4 zurück, mit dem Code `SHARE_FAILED`.
+  3. Er fragt, ob die Person jetzt lesen kann. Kann sie es nicht, geben ihre Rollen kein Leserecht an der Tabelle: Er nimmt die Freigabe nach Schritt 4 zurück, mit dem Code `SHARE_INEFFECTIVE`. Scheitert die Frage, bleibt es bei `granted`, ohne Code.
+  4. **Zurücknehmen.** Er fragt, was die Person über die Freigabe darf. Ist es genau Lesezugriff, nimmt er ihn zurück. Gibt es keine Freigabe, ist nichts zu tun. In beiden Fällen besteht danach durch das Tool sicher keine, und der Status wird `failed` mit dem Code. Darf sie mehr, hat inzwischen auch jemand anderes geteilt, und die Freigabe bleibt. Dann, und wenn die Frage oder das Zurücknehmen scheitert, bleibt es bei `granted`, ohne Code: `shares.revoke` muss die Zeile finden.
   5. Der Schreibzugriff am Ende nennt den Status immer, auch wenn er `granted` bleibt. Lief `shares.revoke` zwischen den Schritten 1 und 2, steht sonst `revoked` da, obwohl es die Freigabe gibt.
 
-  Ein `granted` ohne bestehende Freigabe schadet nicht: Das nächste `shares.revoke` findet keine und setzt nur `revoked`. Eine Freigabe ohne `granted` darf dagegen nach keinem Abbruch bleiben, denn niemand fände sie wieder. Deshalb steht der Status zuerst da. Der eine Rest: Läuft `shares.revoke` genau zwischen den Schritten 1 und 2 und bricht die Zustellung danach vor ihrem letzten Schreibzugriff ab, bleibt eine Freigabe mit `revoked` zurück. Wer vor der Deinstallation zurücknimmt, schaltet deshalb zuerst die Erwähnungen aus (§8.3).
+  Ein `granted` ohne bestehende Freigabe schadet nicht: Das nächste `shares.revoke` findet keine und setzt nur `revoked`. Eine Freigabe ohne `granted` darf dagegen nach keinem Abbruch bleiben, denn niemand fände sie wieder. Deshalb steht der Status zuerst da. Der eine Rest: Läuft `shares.revoke` genau zwischen den Schritten 1 und 2 und bricht die Zustellung danach vor ihrem letzten Schreibzugriff ab, bleibt eine Freigabe mit `revoked` zurück. Wer vor der Deinstallation zurücknimmt, schaltet deshalb zuerst die Erwähnungen aus (§8.3). Gibt jemand zwischen der dritten Frage und der Vergabe von Hand Lesezugriff, ist das vom Tool nicht zu unterscheiden, wie in §6.8.12.
 - **In-App.** Der Schritt sendet `SendAppNotification` als SYSTEM, mit Titel, Text, Lebensdauer in Sekunden (`mentions.inApp.expiryDays` mal 86400) und einer Aktion, die den Datensatz öffnet. Status `delivered`, `notificationId` in `delivery`.
 - **E-Mail.** Der Schritt legt eine E-Mail-Aktivität an und lässt sie senden. Sie hat **keinen Bezug** zu einem Datensatz und gehört SYSTEM. Absender ist die Warteschlange aus `mentions.email.senderQueueId`, Empfänger die Person. Zuerst prüft er, ob es die Warteschlange gibt (`SENDER_MISSING`), dann, ob die Person eine Adresse hat (`ADDRESS_MISSING`). Der Status wird `sending`, `activityId` steht in `delivery`. Ob sie versendet wurde, bestätigt das Aufräumen und löscht sie dann. Scheitert der Versand gleich, löscht der Schritt die Aktivität selbst, und der Status wird `failed` (`SEND_FAILED`). Lässt sie sich nicht löschen, bleibt es bei `sending`, und das Aufräumen räumt sie weg.
 - **Teams.** Gibt es die Tabelle der optionalen Teams-Solution, legt der Schritt eine Zeile darin an (§10.4). Status `delivered` heißt hier: übergeben. Gibt es sie nicht, wird er `skipped` (`TEAMS_NOT_INSTALLED`).
@@ -2516,7 +2523,7 @@ Vor jedem eigenen Schreibzugriff auf die Zeile setzt er die Markierung (§6.4). 
 | `CHANNEL_DISABLED` | `skipped` | `share`, `inApp`, `email`, `teams` | Der Kanal wurde seit dem Anmelden ausgeschaltet. |
 | `RECORD_GONE` | `skipped` | `share`, `inApp`, `email`, `teams` | Den Host-Datensatz gibt es nicht mehr. |
 | `RECIPIENT_INVALID` | `skipped` | `share`, `inApp`, `email`, `teams` | Die Person gibt es nicht mehr, oder sie ist deaktiviert. |
-| `SHARE_FAILED` | `failed` | `share` | Die Vergabe des Lesezugriffs ist gescheitert, oder sie ließ sich nicht vorher festhalten. |
+| `SHARE_FAILED` | `failed` | `share` | Die Vergabe des Lesezugriffs ist gescheitert, sie ließ sich nicht vorher festhalten, oder es war nicht festzustellen, ob die Person schon eine Freigabe hat. Durch das Tool besteht keine. |
 | `SHARE_INEFFECTIVE` | `failed` | `share` | Die Rollen der Person geben kein Leserecht an der Tabelle. Die Freigabe wurde sofort zurückgenommen. |
 | `NOTIFICATION_FAILED` | `failed` | `inApp` | Die Plattform hat die Benachrichtigung abgelehnt. |
 | `SENDER_MISSING` | `failed` | `email` | Die Einstellungen nennen keine Warteschlange, oder es gibt sie nicht. |
@@ -2806,7 +2813,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F70 | Widerspruch | **Die E-Mail-Aktivität hat keinen Bezug zu einem Datensatz und wird nach dem Versand gelöscht (§8.1, §10.2).** Das Konzept hängt sie an die Erwähnungszeile. | Festlegung des Auftraggebers. Ein Bezug verlangte, dass `ayonto_text` Aktivitäten zulässt, und das lässt sich nie zurücknehmen. Ohne Löschen bliebe je Erwähnung eine Aktivität zurück. |
 | F71 | Ergänzung | **Eine übergebene E-Mail hat den eigenen Status `sending`, bis das Aufräumen ihren Versand bestätigt (§4.4, §8.1).** | Ohne ihn fände das Aufräumen die Zeilen nicht, deren Aktivität es prüfen und löschen muss, und `delivered` stünde da, bevor es stimmt. |
 | F72 | Ergänzung | **Der Name des Datensatzes steht nur in der Nachricht, wenn die Person ihn lesen darf; sonst steht dort der Name der Tabelle (§10.3).** | Schon der Name kann vertraulich sein. |
-| F73 | Ergänzung | **Eine Freigabe entsteht erst bei der Zustellung, nur wenn der Auslöser dann noch teilen darf, und wird sofort zurückgenommen, wenn sie nicht wirkt. Der Status `granted` steht in der Zeile, bevor die Freigabe entsteht (§10.2).** | Zwischen Anmelden und Zustellen kann er das Recht verlieren. Eine Freigabe ohne Wirkung wirkte später, sobald die Person eine Rolle erhält. Bräche der Schritt nach der Vergabe ab, ohne dass sie in der Zeile steht, fände `shares.revoke` sie nie. |
+| F73 | Ergänzung | **Eine Freigabe entsteht erst bei der Zustellung, nur wenn der Auslöser dann noch teilen darf und die Person noch keine eigene hat, und wird sofort zurückgenommen, wenn sie nicht wirkt. Der Status `granted` steht in der Zeile, bevor die Freigabe entsteht (§10.2).** | Zwischen Anmelden und Zustellen kann er das Recht verlieren. Eine Freigabe ohne Wirkung wirkte später, sobald die Person eine Rolle erhält. Hatte die Person schon eine, nähme das Tool beim Zurücknehmen die eines Menschen mit. Bräche der Schritt nach der Vergabe ab, ohne dass sie in der Zeile steht, fände `shares.revoke` sie nie. |
 | F74 | Ergänzung | **Freigaben nimmt `shares.revoke` zurück, ab M2 von Hand. Eine erweiterte Freigabe bleibt (§6.8.12).** | Nach der Deinstallation weiß niemand mehr, welche Freigaben vom Tool stammen. Eine erweiterte ist die Entscheidung eines Menschen. |
 | F75 | Ergänzung | **Teams erhält jede Erwähnung als Zeile in `ayonto_teamsmessage`, wenn es die Tabelle gibt (§10.4). Die Teams-Solution kommt nach 2.1.** | Die Kernlösung bleibt ohne Abhängigkeit, und der Übergabepunkt steht fest, bevor jemand die andere Seite baut. |
 | F76 | Ergänzung | **`contract.json` führt die Listen von M1 unverändert, was dazukommt steht unter `additions` (§15).** | Control und Plug-in von 2.0 sind gegen diese Listen gebaut, und ihre gemeinsamen Szenarien laufen weiter gegen sie. |

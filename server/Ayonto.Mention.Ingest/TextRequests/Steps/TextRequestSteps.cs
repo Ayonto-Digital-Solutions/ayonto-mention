@@ -22,7 +22,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
     }
 
     /// <summary>
-    /// The six steps of the request plug-in (contract §6.2), found by message, stage and
+    /// The steps of the plug-in (contract §6.2, §10.2), found by message, stage, mode and
     /// table. This is all of the plug-in that decides anything; the class the platform
     /// loads only fills a <see cref="StepCall"/> and carries the outcome back.
     ///
@@ -85,6 +85,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     case StepSpecs.RestoreBlock:
                         Guard.CheckRestore();
                         return report;
+
+                    case StepSpecs.Delivery:
+                        return DeliveryStep.Run(call, services, now, report);
 
                     default:
                         return Answer(call, services, now, report);
@@ -204,6 +207,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     return SettingsSave.Run(request);
                 case RequestKinds.CleanupRun:
                     return CleanupRun.Run(request);
+                case RequestKinds.SharesRevoke:
+                    return SharesRevoke.Run(request);
                 default:
                     return RequestOutcome.Rejected(TextErrors.NotAvailable);
             }

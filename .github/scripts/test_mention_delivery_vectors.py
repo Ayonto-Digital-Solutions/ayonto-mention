@@ -34,12 +34,15 @@ FIELDS = {
     "runs": ["now", "settings", "mention", "table", "field", "record", "actor", "recipient", "environment", "creates", "fails"],
 }
 MENTION = ["genuine", "table", "recordId", "field", "actorUserId", "recipientUserId", "episode", "eventId", "statuses"]
-RECIPIENT = ["active", "languageId", "hasAddress", "reads"]
+RECIPIENT = ["active", "languageId", "hasAddress", "reads", "ownShare", "sharedMeanwhile"]
+OWN_SHARES = ["none", "read", "write"]
 READS = ["already", "whenShared", "never"]
 ENVIRONMENT = ["webApplication", "baseLanguageId", "queues", "teamsInstalled"]
 #: What can fail. The first group only asks, and nobody expects it to fail; the second does something.
-ASKS = ["askRecord", "askRead", "askEffect", "askQueue", "askAddress", "askTeamsTable"]
+ASKS = ["askRecord", "askRead", "askOwnShare", "askEffect", "askShare", "askQueue", "askAddress", "askTeamsTable"]
 DOES = ["writeGranted", "grantRead", "revokeRead", "notify", "createEmail", "sendEmail", "deleteEmail", "createTeamsMessage", "writeEnd"]
+#: The call reports an error, and the share is there all the same.
+SHARED_ALL_THE_SAME = "grantReadButShared"
 
 
 # --------------------------------------------------------------------------- #
@@ -192,24 +195,44 @@ class Run:
     def share(self) -> None:
         reads = self.case["recipient"]["reads"]
         self.ask("askRead")
-        if reads == "already":
-            return self.close("share", "existing")
-        if not self.case["actor"]["mayShare"]:
-            return self.close("share", "denied")
+        for asked in self.delivery["run"]["sharesIf"]:
+            if asked == "noOwnShare" and "askOwnShare" in self.case["fails"]:
+                return self.close("share", code="SHARE_FAILED")
+            holds, otherwise = {
+                "cannotRead": (reads != "already", "existing"),
+                "actorMayShare": (self.case["actor"]["mayShare"], "denied"),
+                "noOwnShare": (self.case["recipient"]["ownShare"] == "none", "existing"),
+            }[asked]
+            if not holds:
+                return self.close("share", otherwise)
         try:
             self.do("write", "writeGranted", statuses={"share": "granted"})
-            self.do("grantRead")
         except Failed:
             return self.close("share", code="SHARE_FAILED")
         try:
+            self.do("grantRead")
+            self.ask(SHARED_ALL_THE_SAME)
+        except Failed as failed:
+            return self.take_back("SHARE_FAILED", there=str(failed) == SHARED_ALL_THE_SAME)
+        try:
             self.ask("askEffect")
-            self.readable = reads == "whenShared"
-            if not self.readable:
-                self.do("revokeRead")
-                return self.close("share", code="SHARE_INEFFECTIVE")
         except Failed:
-            pass
-        return self.close("share", "granted")
+            return self.close("share", "granted")
+        self.readable = reads == "whenShared"
+        return self.close("share", "granted") if self.readable else self.take_back("SHARE_INEFFECTIVE", there=True)
+
+    def take_back(self, code: str, there: bool) -> None:
+        """Nothing is shared afterwards, and the code says why. Or the row says `granted` still."""
+        assert self.delivery["run"]["takesBack"] == "readAccessAlone"
+        try:
+            self.ask("askShare")
+            if self.case["recipient"]["sharedMeanwhile"]:
+                return self.close("share", "granted")
+            if there:
+                self.do("revokeRead")
+        except Failed:
+            return self.close("share", "granted")
+        return self.close("share", code=code)
 
     def inApp(self) -> None:
         texts, language = self.texts("inApp"), language_of(self.delivery, self.case["recipient"]["languageId"])
@@ -336,13 +359,13 @@ def run_form_problems(contract: dict, case: dict) -> list[str]:
         name = rule["nameFormat"].format(**{part: mention[part] for part in ("table", "recordId", "field", "recipientUserId", "episode")})
         if mention["eventId"] != str(uuid.uuid5(uuid.UUID(rule["namespace"]), name)):
             problems.append("the event id is not the one of the mention")
-    if recipient is not None and (list(recipient) != RECIPIENT or recipient["reads"] not in READS):
-        problems.append(f"a recipient has {RECIPIENT} and reads one of {READS}")
+    if recipient is not None and (list(recipient) != RECIPIENT or recipient["reads"] not in READS or recipient["ownShare"] not in OWN_SHARES):
+        problems.append(f"a recipient has {RECIPIENT}, reads one of {READS} and has a share of {OWN_SHARES}")
     if list(case["environment"]) != ENVIRONMENT:
         problems.append(f"an environment has {ENVIRONMENT}")
-    if not set(case["fails"]) <= {*ASKS, *DOES}:
-        problems.append(f"what fails is one of {[*ASKS, *DOES]}")
-    elif any(name in DOES and name not in done_by(case) for name in case["fails"]):
+    if not set(case["fails"]) <= {*ASKS, *DOES, SHARED_ALL_THE_SAME}:
+        problems.append(f"what fails is one of {[*ASKS, *DOES, SHARED_ALL_THE_SAME]}")
+    elif any(name not in ASKS and name not in done_by(case) for name in case["fails"]):
         problems.append("something fails that is never tried")
     return problems
 
@@ -350,7 +373,8 @@ def run_form_problems(contract: dict, case: dict) -> list[str]:
 def done_by(case: dict) -> set:
     """What a case expects to be tried, by the words `fails` has."""
     does = case["expected"].get("does") or []
-    return {("writeEnd" if "data" in step else "writeGranted") if step["do"] == "write" else step["do"] for step in does}
+    done = {("writeEnd" if "data" in step else "writeGranted") if step["do"] == "write" else step["do"] for step in does}
+    return done | {SHARED_ALL_THE_SAME} if "grantRead" in done else done
 
 
 def coverage_problems(contract: dict, cases: list[dict]) -> list[str]:
@@ -367,7 +391,7 @@ def coverage_problems(contract: dict, cases: list[dict]) -> list[str]:
         **{f"ends {channel} with {entry['code']}": (channel, entry["code"]) in codes
            for entry in delivery["codes"] if entry["code"] not in by_clean_up for channel in entry["channels"]},
         **{f"shares and ends with {status}": ("share", status) in statuses for status in ("none", "existing", "granted", "denied", "failed")},
-        **{f"shows what happens when {name} fails": any(name in case["fails"] for case in runs) for name in [*ASKS, *DOES]},
+        **{f"shows what happens when {name} fails": any(name in case["fails"] for case in runs) for name in [*ASKS, *DOES, SHARED_ALL_THE_SAME]},
         **{f"writes the default of {channel} in {language}": any(
             case["channel"] == channel and not any(case["settings"].values()) and language_of(delivery, case["languageId"]) == language for case in texts)
            for channel in delivery["data"]["texts"] for language in PRIMARY},
@@ -378,6 +402,11 @@ def coverage_problems(contract: dict, cases: list[dict]) -> list[str]:
            for name in delivery["placeholders"]},
         **{f"finds a name by {source}": any(
             expected_with(contract, case, source) for case in texts) for source in delivery["language"]["names"]},
+        "leaves what somebody else has shared meanwhile": any(
+            case["recipient"] and case["recipient"]["sharedMeanwhile"] and "grantRead" in done_by(case) for case in runs),
+        **{f"shares nothing beside a share to {own}": any(
+            case["recipient"] and case["recipient"]["ownShare"] == own and case["recipient"]["reads"] != "already" and case["actor"]["mayShare"]
+            and case["mention"]["statuses"]["share"] == "pending" for case in runs) for own in OWN_SHARES if own != "none"},
         "does nothing at all": any(not case["expected"]["does"] for case in runs),
         "links with an app": any(case["appId"] for case in cases if case["rule"] == "links"),
         "masks every sign": all(any(sign in case["body"] for case in cases if case["rule"] == "html") for sign in MASKS),
@@ -426,9 +455,17 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             steps = [step["do"] for step in case["expected"].get("does", [])]
             with self.subTest(case["name"]):
                 # No share anybody could lose sight of, and one write at the end.
+                recipient = case.get("recipient")
+                if recipient and recipient["ownShare"] != "none":
+                    self.assertFalse({"grantRead", "revokeRead"} & {*steps}, "the share of a human being is none of the step's business")
                 if "grantRead" in steps:
                     self.assertEqual({"do": "write", "statuses": {"share": "granted"}}, case["expected"]["does"][steps.index("grantRead") - 1])
                 self.assertTrue(not steps or "data" in case["expected"]["does"][-1])
+                # `failed` says that nothing is shared. Whatever came to be was taken back, and that worked.
+                fails = case.get("fails", [])
+                shared = "grantRead" in steps and "grantRead" not in fails
+                if steps and case["expected"]["does"][-1]["statuses"].get("share") == "failed" and shared:
+                    self.assertTrue("revokeRead" in steps and "revokeRead" not in fails)
 
     def spoil(self, name: str, change) -> list[str]:
         document = copy.deepcopy(self.document)
@@ -449,6 +486,7 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             ("skipped is no status of share", everything, lambda c: c["mention"]["statuses"].update(share="skipped")),
             ("the event id is not the one", everything, lambda c: c["mention"].update(episode=2)),
             ("a recipient has", everything, lambda c: c["recipient"].update(reads="perhaps")),
+            ("a recipient has", everything, lambda c: c["recipient"].update(ownShare="delete")),
             ("an environment has", everything, lambda c: c["environment"].pop("queues")),
             ("what fails is one of", everything, lambda c: c.update(fails=["power"])),
             ("something fails that is never tried", everything, lambda c: c.update(fails=["deleteEmail"])),
@@ -471,8 +509,12 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             ("ends share with SHARE_INEFFECTIVE", "takes a share back that has no effect"),
             ("ends teams with TEAMS_NOT_INSTALLED", "skips Teams without the solution for it"),
             ("ends email with ADDRESS_MISSING", "sends no e-mail to somebody without an address"),
-            ("shares and ends with denied", "shares nothing when the author may not share any more"),
-            ("shows what happens when revokeRead fails", "keeps the status of a share it cannot take back"),
+            ("shares and ends with denied", "shares nothing when the author may not share any more", "names the right to share before the share there is"),
+            ("shows what happens when revokeRead fails", "keeps the status of a share it cannot take back", "keeps the status of a share that came to be with an error and stays"),
+            ("leaves what somebody else has shared meanwhile", "leaves what somebody else has shared meanwhile"),
+            ("shares nothing beside a share to read", "leaves a share to read alone that has no effect"),
+            ("shares nothing beside a share to write", "adds nothing to a share that does not allow reading"),
+            ("shows what happens when askOwnShare fails", "shares nothing when it cannot tell whether there is a share"),
             ("shows what happens when writeGranted fails", "shares nothing it could not write down"),
             ("writes the default of teams in de", "writes the default texts for Teams in German"),
             ("cuts email.subject", "cuts a subject and no other text of an e-mail"),
@@ -500,6 +542,8 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             "the HTML": lambda d: d.update(emailHtml="<div>{body}</div><a href=\"{link}\">{linkText}</a>"),
             "the status of a skipped share": lambda d: d["run"].update(skippedShare="denied"),
             "the status of a code": lambda d: next(code for code in d["codes"] if code["code"] == "TEAMS_NOT_INSTALLED").update(status="failed"),
+            "when it shares": lambda d: d["run"].update(sharesIf=["cannotRead", "noOwnShare", "actorMayShare"]),
+            "that it leaves a share alone": lambda d: d["run"].update(sharesIf=["cannotRead", "actorMayShare"]),
             "the status that waits": lambda d: d["emailConfirmation"].update(status="delivered"),
             "a column for Teams": lambda d: d["teamsTable"]["columns"].pop(),
         }.items():
