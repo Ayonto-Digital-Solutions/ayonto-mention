@@ -423,8 +423,10 @@ does not learn of a change of the formatting alone until it is read again.
 The page keeps who was picked in a field until the field is left or a new record
 is saved. A control takes somebody from there only with a text it did not write
 itself and that names them: the form gives it that text with `opened`, or it is
-loaded with it. So a name that is typed in another new record means nobody. Where
-the two mean somebody else by the same name, the last one picked counts.
+loaded with it. So a name that is typed in another new record means nobody. A
+name in such a text means whoever was picked for it last. Where only the person
+behind a name changed and the text did not, the form has nothing to tell: the
+other control learns of it when the form is loaded again.
 
 Whoever was picked is registered by the control they were picked in, where the
 newest text it knows names them: its own, or the one the form named since. Where

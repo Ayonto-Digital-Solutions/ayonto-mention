@@ -693,6 +693,11 @@ describe("two controls that show one field", () => {
 
         expect(registeredBy(on)).toEqual(told);
         expect(fields.directoryOf(FIELD).map((person) => person.userId)).toEqual(told);
+
+        // What the first one holds is older than what was saved, also when it goes.
+        one.controller.dispose();
+        await on.clock.advance(HOUR);
+        expect(registeredBy(on)).toEqual(told);
     });
 
     it("of a new record know in the one that was loaded later whom the other one mentions, also after the first save", async () => {
@@ -835,28 +840,53 @@ describe("two controls that show one field", () => {
         expect(fields.directoryOf(FIELD)).toEqual([]);
     });
 
-    it("both mean whoever was picked last, where the name stayed the same", async () => {
+    it("both mean whoever was picked last, where another one has the same name", async () => {
         const on = bench();
-        const fields = tableWithDana(on);
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+        const fields = new FakeTextFields(on.api, on.clock);
         const other = { name: DANA.name, userId: KIM.userId };
-        const one = await loadedField(on, { columnText: TEXT });
-        const two = await loadedField(on, { columnText: TEXT });
+        const one = await loadedField(on, { recordId: null });
+        const two = await loadedField(on, { recordId: null });
+        const text = `Neu: ${TEXT}`;
 
-        // The text of the column stays the same: the form has nothing to tell the second one.
-        pick(one, { markdown: MARKDOWN }, other);
+        pick(one, { markdown: TEXT }, DANA);
+        await two.controller.opened(input({ recordId: null, columnText: TEXT }));
+        pick(one, { markdown: text }, other);
         one.controller.leave();
-        await on.clock.advance(1000);
-        edit(two, `${MARKDOWN}!`, [DANA]);
+        await two.controller.opened(input({ recordId: null, columnText: text }));
+        two.controller.change({ markdown: `${text}!` });
+        void one.controller.opened(input({ recordId: null, columnText: `${text}!` }));
         await on.clock.advance(300);
-        fields.save(RECORD, `${TEXT}!`);
+        fields.save(RECORD, `${text}!`);
         for (const { controller } of [one, two]) {
-            void controller.saved({ recordId: RECORD, columnText: `${TEXT}!` });
+            void controller.saved({ recordId: RECORD, columnText: `${text}!` });
         }
         await on.clock.advance(HOUR);
 
-        expect(two.controller.snapshot.directory).toEqual([other]);
         expect(fields.directoryOf(FIELD)).toEqual([other]);
         expect(registeredBy(on)).toEqual([other.userId]);
+    });
+
+    it("know whoever is picked in one of them between the first save and the draft being bound", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+        const fields = new FakeTextFields(on.api, on.clock);
+        const one = await loadedField(on, { recordId: null });
+        const two = await loadedField(on, { recordId: null });
+        one.controller.change({ markdown: `${STORED_TEXT}!` });
+        fields.save(RECORD, `${STORED_TEXT}!`);
+        // The first one has its draft to store before it is the record's. The second one is that at once.
+        on.api.fault("createRecord", LATE, 1, "draft.save");
+        for (const { controller } of [one, two]) {
+            void controller.saved({ recordId: RECORD, columnText: `${STORED_TEXT}!` });
+        }
+        await on.clock.advance(100);
+
+        pick(one, { markdown: TEXT }, DANA);
+        void two.controller.opened(input({ columnText: TEXT }));
+        await on.clock.advance(HOUR);
+
+        expect(two.controller.snapshot.directory).toEqual([DANA]);
     });
 
     it("are of one record: a second new record that is open at the same time knows nobody of the first", async () => {
@@ -1113,6 +1143,26 @@ describe("the directory of a field", () => {
         expect(directories(on)).toEqual([[other]]);
         expect(fields.directoryOf(FIELD)).toEqual([other]);
         expect(registeredBy(on)).toEqual([KIM.userId]);
+    });
+
+    it("means whom the version names again when picking somebody of the same name was undone", async () => {
+        const on = bench();
+        const fields = tableWithDana(on);
+        const field = await loadedField(on, { columnText: TEXT });
+
+        pick(field, { markdown: MARKDOWN }, { name: DANA.name, userId: KIM.userId });
+        await on.clock.advance(300);
+        edit(field, MARKDOWN, [DANA]);
+        await on.clock.advance(300);
+        // Something else changes the column: it still means the same person.
+        const text = `Neu: ${TEXT}`;
+        fields.save(RECORD, text);
+        await field.controller.opened(input({ columnText: text }));
+        await on.clock.advance(HOUR);
+
+        expect(field.controller.snapshot.directory).toEqual([DANA]);
+        expect(directories(on).at(-1)).toEqual([DANA]);
+        expect(registeredBy(on)).toEqual([]);
     });
 
     it("goes out once more before the commit when a draft with the same text means somebody else", async () => {
