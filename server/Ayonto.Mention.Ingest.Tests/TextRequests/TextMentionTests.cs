@@ -640,19 +640,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public void a_version_closes_who_was_removed_and_who_never_came_into_the_text(
             bool inReplaced, bool inNew, int secondsAgo, bool closes)
         {
+            // It makes no difference who registered the person, not even to an adoption of their own.
             Assert.Equal(24, TextLimits.UnlistedMentionHours);
-            TextWorld world = World();
-            world.Mention(TextWorld.Other, requestedOn: world.Now.AddSeconds(-secondsAgo));
-            world.FieldState("alt", "Alt", 1).Values[TextColumns.Data] =
-                inReplaced ? TextWorld.Directory(TextWorld.Stranger, TextWorld.Other) : TextWorld.Directory(TextWorld.Stranger);
-            world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 1).Values[TextColumns.Data] =
-                inNew ? TextWorld.Directory(TextWorld.Other) : TextWorld.Directory();
-            string version = world.MentionRow(TextWorld.Other).Version;
+            foreach (Guid registeredBy in new[] { TextWorld.Admin, TextWorld.Caller })
+            {
+                TextWorld world = World();
+                world.Mention(TextWorld.Other, requestedOn: world.Now.AddSeconds(-secondsAgo), actor: registeredBy);
+                world.FieldState("alt", "Alt", 1).Values[TextColumns.Data] =
+                    inReplaced ? TextWorld.Directory(TextWorld.Stranger, TextWorld.Other) : TextWorld.Directory(TextWorld.Stranger);
+                world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain, baseVersion: 1).Values[TextColumns.Data] =
+                    inNew ? TextWorld.Directory(TextWorld.Other) : TextWorld.Directory();
+                string version = world.MentionRow(TextWorld.Other).Version;
 
-            world.Send(TextWorld.Caller, world.Commit(1)).AssertDone();
-            Assert.Equal(!closes, IsOpen(world.MentionRow(TextWorld.Other)));
-            Assert.Equal(!closes, version == world.MentionRow(TextWorld.Other).Version);
-            Assert.Empty(world.Platform.DeliveriesRequested);
+                world.Send(TextWorld.Caller, world.Commit(1)).AssertDone();
+                Assert.Equal(!closes, IsOpen(world.MentionRow(TextWorld.Other)));
+                Assert.Equal(!closes, version == world.MentionRow(TextWorld.Other).Version);
+                Assert.Empty(world.Platform.DeliveriesRequested);
+            }
         }
 
         [Fact]
@@ -819,6 +823,318 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             AssertOutcome(Register(world), "created", 2);
             Assert.Equal(2, Mentions(world).Count);
+        }
+
+        // ---- an open episode that is over -----------------------------------------------------------
+
+        /// <summary>The caller stores a draft that names these people and has it adopted.</summary>
+        private static void SaveVersion(TextWorld world, Guid by, int? baseVersion, params Guid[] named)
+        {
+            world.Send(by, world.SaveDraft(TextWorld.Markdown, TextWorld.Plain, 1, baseVersion)
+                .Set(TextColumns.Data, TextWorld.Directory(named))).AssertDone();
+            world.Send(by, world.Commit(baseVersion)).AssertDone();
+        }
+
+        /// <summary>
+        /// The version that belongs to the field: who wrote it, how long after the
+        /// registration, and whom it names.
+        /// </summary>
+        private static void Version(TextWorld world, FakeRow mention, Guid by, int secondsAfter, params Guid[] named)
+        {
+            world.FieldState(TextWorld.Markdown, TextWorld.Plain, 4, by).Values
+                .Set(TextColumns.SavedOn, mention.Values.Time(TextColumns.DeliveryRequestedOn).Value.AddSeconds(secondsAfter))
+                .Set(TextColumns.Data, TextWorld.Directory(named));
+        }
+
+        [Fact]
+        public void who_was_taken_out_before_the_text_was_saved_is_told_when_somebody_mentions_them_again()
+        {
+            // Chosen and registered, deleted again, and only then the form is saved: no version
+            // ever named the person. Hours later somebody else mentions them.
+            TextWorld world = World();
+            world.GrantHost(TextWorld.Admin, true, true, false);
+            AssertOutcome(Register(world), "created", 1);
+            world.Platform.Now = world.Now.AddSeconds(20);
+            SaveVersion(world, TextWorld.Caller, null);
+
+            world.Platform.Now = world.Now.AddHours(3);
+            AssertOutcome(world.Send(TextWorld.Admin, world.Register(TextWorld.Other)), "created", 2);
+            Assert.False(IsOpen(world.MentionRow(TextWorld.Other, 1)));
+            Assert.True(IsOpen(world.MentionRow(TextWorld.Other, 2)));
+            Assert.Equal(
+                new[] { world.MentionRow(TextWorld.Other, 1).Id, world.MentionRow(TextWorld.Other, 2).Id },
+                world.Platform.DeliveriesRequested);
+        }
+
+        [Fact]
+        public void who_is_registered_while_an_older_text_is_being_stored_keeps_the_notification_and_the_episode()
+        {
+            // The form saved a text without the person. The author chose them right after it and
+            // left the field, so the registration was there before the draft of that text was.
+            TextWorld world = World(",\"cooldownMinutes\":0,\"email\":{\"enabled\":true},\"share\":{\"enabled\":true}");
+            world.Record.Sharers.Add(TextWorld.Caller);
+            AssertOutcome(Register(world), "created", 1);
+            string registered = world.Platform.Fingerprint(row => row.Kind == RowKinds.Mention);
+            world.Platform.Now = world.Now.AddSeconds(2);
+            SaveVersion(world, TextWorld.Caller, null);
+
+            // Nothing was sent yet, and all of it still is.
+            Assert.Equal(registered, world.Platform.Fingerprint(row => row.Kind == RowKinds.Mention));
+            Assert.Equal(ChannelStatuses.Pending, world.MentionRow(TextWorld.Other).Values.Number(TextColumns.InAppStatus));
+
+            // The next version has the person in it: mentioned again, they are not told twice.
+            world.Platform.Now = world.Now.AddMinutes(5);
+            SaveVersion(world, TextWorld.Caller, 1, TextWorld.Other);
+            AssertOutcome(Register(world), "duplicate", 1);
+        }
+
+        [Theory]
+        [InlineData(60)]
+        [InlineData(0)]
+        public void who_is_registered_again_before_the_next_version_is_told_twice_at_worst(int cooldownMinutes)
+        {
+            // What is left of it (contract §10.1): the person stands in the form and in no version
+            // yet. A registration whose answer was lost is repeated, for example.
+            TextWorld world = World(",\"cooldownMinutes\":" + cooldownMinutes);
+            AssertOutcome(Register(world), "created", 1);
+            world.Platform.Now = world.Now.AddSeconds(2);
+            SaveVersion(world, TextWorld.Caller, null);
+
+            TextAnswer again = Register(world);
+            if (cooldownMinutes == 0)
+            {
+                AssertOutcome(again, "created", 2);
+            }
+            else
+            {
+                again.AssertRejected(TextErrors.LimitCooldown);
+            }
+
+            Assert.Equal(cooldownMinutes == 0 ? 2 : 1, world.Platform.DeliveriesRequested.Count);
+        }
+
+        /// <summary>
+        /// The version was written by who registered the person or by somebody else, this many
+        /// seconds after the registration, names the person or not, and the registration lies
+        /// this many seconds back.
+        /// </summary>
+        [Theory]
+        [InlineData(true, 1, false, 7200, true)]
+        [InlineData(true, 0, false, 7200, false)]
+        [InlineData(true, -1, false, 7200, false)]
+        [InlineData(true, 1, true, 7200, false)]
+        [InlineData(false, 1, false, 7200, false)]
+        [InlineData(false, 1, false, 86400, false)]
+        [InlineData(false, 1, false, 86401, true)]
+        [InlineData(false, -1, false, 86401, true)]
+        [InlineData(true, -1, false, 86401, true)]
+        [InlineData(true, 1, true, 86401, false)]
+        [InlineData(false, -1, true, 86401, false)]
+        public void a_registration_finds_out_from_the_version_whether_the_open_episode_is_over(
+            bool byWhoRegistered, int secondsAfter, bool named, int secondsAgo, bool over)
+        {
+            TextWorld world = World();
+            FakeRow mention = world.Mention(TextWorld.Other, 3, requestedOn: world.Now.AddSeconds(-secondsAgo), actor: TextWorld.Admin);
+            Version(
+                world,
+                mention,
+                byWhoRegistered ? TextWorld.Admin : TextWorld.Stranger,
+                secondsAfter,
+                named ? new[] { TextWorld.Stranger, TextWorld.Other } : new[] { TextWorld.Stranger });
+            string before = world.ServiceRows();
+
+            AssertOutcome(Register(world), over ? "created" : "duplicate", over ? 4 : 3);
+            Assert.Equal(!over, IsOpen(world.MentionRow(TextWorld.Other, 3)));
+            Assert.Equal(!over, before == world.ServiceRows());
+        }
+
+        /// <summary>
+        /// A field that never had a version names nobody, and nobody can have written one after
+        /// the registration: only its age tells. A version somebody else put there is none.
+        /// </summary>
+        [Theory]
+        [InlineData(false, 7200, false)]
+        [InlineData(false, 86400, false)]
+        [InlineData(false, 86401, true)]
+        [InlineData(true, 7200, false)]
+        [InlineData(true, 86400, false)]
+        [InlineData(true, 86401, true)]
+        public void without_a_version_the_open_episode_is_over_after_a_day(bool planted, int secondsAgo, bool over)
+        {
+            TextWorld world = World();
+            world.Mention(TextWorld.Other, requestedOn: world.Now.AddSeconds(-secondsAgo), actor: TextWorld.Admin);
+            if (planted)
+            {
+                world.FieldState(TextWorld.Markdown, TextWorld.Plain, 4, TextWorld.Admin, owner: TextWorld.Stranger).Values
+                    .Set(TextColumns.SavedOn, world.Now)
+                    .Set(TextColumns.Data, TextWorld.Directory(over ? new[] { TextWorld.Other } : new Guid[0]));
+            }
+
+            AssertOutcome(Register(world), over ? "created" : "duplicate", over ? 2 : 1);
+            Assert.Equal(!over, IsOpen(world.MentionRow(TextWorld.Other, 1)));
+        }
+
+        [Fact]
+        public void what_is_still_on_its_way_for_the_episode_that_is_over_stays_on_its_way()
+        {
+            TextWorld world = World();
+            FakeRow mention = world.Mention(TextWorld.Other, requestedOn: world.Now.AddHours(-2), actor: TextWorld.Admin);
+            mention.Values
+                .Set(TextColumns.InAppStatus, ChannelStatuses.Pending)
+                .Set(TextColumns.EmailStatus, ChannelStatuses.Sending)
+                .Set(TextColumns.TeamsStatus, ChannelStatuses.Pending)
+                .Set(TextColumns.ShareStatus, ShareStatuses.Pending);
+            Version(world, mention, TextWorld.Admin, 1);
+            RowValues before = mention.Values.Copy();
+
+            AssertOutcome(Register(world), "created", 2);
+            RowValues after = world.MentionRow(TextWorld.Other).Values;
+            Assert.Equal(false, after.Flag(TextColumns.EpisodeOpen));
+            foreach (string column in before.Names)
+            {
+                Assert.True(column == TextColumns.EpisodeOpen || Equals(before[column], after[column]), column + " changed");
+            }
+        }
+
+        [Theory]
+        [InlineData(",\"cooldownMinutes\":180", 0, TextErrors.LimitCooldown)]
+        [InlineData(",\"maxRecipientsPerField\":3", 3, TextErrors.LimitRecipientsField)]
+        [InlineData(",\"maxPerInitiatorPerHour\":1", 0, TextErrors.LimitInitiatorHour)]
+        public void after_an_episode_that_is_over_every_limit_holds_and_a_refusal_leaves_it_open(string settings, int others, string code)
+        {
+            TextWorld world = World(settings);
+            FakeRow mention = world.Mention(TextWorld.Other, requestedOn: world.Now.AddHours(-2), actor: TextWorld.Admin);
+            Version(world, mention, TextWorld.Admin, 1);
+            world.OpenMentions(others);
+            world.Usage(TextWorld.Caller, 7).Values[TextColumns.Data] = Counted(19, 1);
+
+            Register(world).AssertRejected(code);
+            Assert.True(IsOpen(world.MentionRow(TextWorld.Other)));
+            Assert.Null(world.MentionRow(TextWorld.Other, 2));
+            Assert.Equal(Counted(19, 1), world.UsageRow(TextWorld.Caller).Values.Text(TextColumns.Data));
+        }
+
+        [Fact]
+        public void the_episode_that_is_over_takes_no_place_in_the_field()
+        {
+            TextWorld world = World(",\"maxRecipientsPerField\":3");
+            FakeRow mention = world.Mention(TextWorld.Other, requestedOn: world.Now.AddHours(-2), actor: TextWorld.Admin);
+            Version(world, mention, TextWorld.Admin, 1);
+            world.OpenMentions(2);
+            AssertOutcome(Register(world), "created", 2);
+        }
+
+        [Fact]
+        public void the_tenth_episode_is_written_in_the_order_of_the_keys_too()
+        {
+            // By key it comes before the ninth. The platform of the tests insists on the order.
+            TextWorld world = World();
+            FakeRow mention = world.Mention(TextWorld.Other, 9, requestedOn: world.Now.AddHours(-2), actor: TextWorld.Admin);
+            Version(world, mention, TextWorld.Admin, 1);
+            AssertOutcome(Register(world), "created", 10);
+            Assert.False(IsOpen(world.MentionRow(TextWorld.Other, 9)));
+            Assert.True(IsOpen(world.MentionRow(TextWorld.Other, 10)));
+        }
+
+        [Fact]
+        public void a_mention_that_changes_while_a_registration_ends_it_is_the_expected_conflict()
+        {
+            // Its delivery is late and writes between the search and the write.
+            TextWorld world = World();
+            FakeRow mention = world.Mention(
+                TextWorld.Other, requestedOn: world.Now.AddHours(-2), inApp: ChannelStatuses.Pending, actor: TextWorld.Admin);
+            Version(world, mention, TextWorld.Admin, 1);
+            Func<bool> ran = Meanwhile(world, "rows.update mention", () =>
+                world.Platform.AsPlugin(TextWorld.Stranger, services =>
+                {
+                    services.Rows.UpdateLocking(mention.Id, new RowValues().Set(TextColumns.InAppStatus, ChannelStatuses.Delivered));
+                    return true;
+                }));
+            FakeRequestError error = world.Refused(TextWorld.Caller, world.Register(TextWorld.Other));
+            world.Platform.BeforeCall = null;
+
+            Assert.True(ran());
+            Assert.Equal(TextErrors.ConcurrentUpdate, error.PluginCode);
+            Assert.True(IsOpen(Assert.Single(Mentions(world))));
+
+            AssertOutcome(Register(world), "created", 2);
+            Assert.False(IsOpen(world.MentionRow(TextWorld.Other)));
+            Assert.Equal(ChannelStatuses.Delivered, world.MentionRow(TextWorld.Other).Values.Number(TextColumns.InAppStatus));
+        }
+
+        /// <summary>
+        /// The second is through before the first one writes to the episode that is over. Once
+        /// it has, every other registration of the person waits for it.
+        /// </summary>
+        [Theory]
+        [InlineData("rows.query by key f|", 1)]
+        [InlineData("rows.create usage", 1)]
+        [InlineData("rows.update mention", 1)]
+        [InlineData("rows.query by key f|", 9)]
+        [InlineData("rows.create usage", 9)]
+        public void two_registrations_after_an_episode_that_is_over_leave_one_open_row(string at, int episode)
+        {
+            TextWorld world = World(",\"cooldownMinutes\":0");
+            world.GrantHost(TextWorld.Stranger, true, true, false);
+            FakeRow mention = world.Mention(TextWorld.Other, episode, requestedOn: world.Now.AddHours(-2), actor: TextWorld.Admin);
+            Version(world, mention, TextWorld.Admin, 1);
+            TextAnswer second = null;
+            Func<bool> ran = Meanwhile(world, at, () =>
+                second = world.Send(TextWorld.Stranger, world.Register(TextWorld.Other)));
+
+            FakeRequestError error = world.Refused(TextWorld.Caller, world.Register(TextWorld.Other));
+            world.Platform.BeforeCall = null;
+            Assert.True(ran());
+            Assert.Equal(TextErrors.ConcurrentUpdate, error.PluginCode);
+            Assert.Null(world.UsageRow(TextWorld.Caller));
+            AssertOutcome(second, "created", episode + 1);
+            AssertOutcome(Register(world), "duplicate", episode + 1);
+            Assert.Equal(2, Mentions(world).Count);
+            Assert.False(IsOpen(world.MentionRow(TextWorld.Other, episode)));
+        }
+
+        [Fact]
+        public void an_adoption_that_closes_the_episode_a_registration_ends_is_the_expected_conflict()
+        {
+            // The episode is over for both of them: it is older than a day.
+            TextWorld world = World();
+            world.GrantHost(TextWorld.Admin, true, true, false);
+            FakeRow mention = world.Mention(TextWorld.Other, requestedOn: world.Now.AddHours(-25), actor: TextWorld.Admin);
+            Version(world, mention, TextWorld.Admin, -1);
+            Func<bool> ran = Meanwhile(world, "rows.update mention", () => SaveVersion(world, TextWorld.Admin, 4));
+
+            FakeRequestError error = world.Refused(TextWorld.Caller, world.Register(TextWorld.Other));
+            world.Platform.BeforeCall = null;
+            Assert.True(ran());
+            Assert.Equal(TextErrors.ConcurrentUpdate, error.PluginCode);
+            Assert.False(IsOpen(Assert.Single(Mentions(world))));
+
+            AssertOutcome(Register(world), "created", 2);
+            Assert.True(IsOpen(world.MentionRow(TextWorld.Other, 2)));
+        }
+
+        [Fact]
+        public void a_registration_that_ends_the_episode_an_adoption_closes_is_the_expected_conflict()
+        {
+            TextWorld world = World();
+            world.GrantHost(TextWorld.Admin, true, true, false);
+            FakeRow mention = world.Mention(TextWorld.Other, requestedOn: world.Now.AddHours(-25), actor: TextWorld.Admin);
+            Version(world, mention, TextWorld.Admin, -1);
+            world.Send(TextWorld.Admin, world.SaveDraft(TextWorld.Markdown, TextWorld.Plain, 1, 4)).AssertDone();
+            TextAnswer registered = null;
+            Func<bool> ran = Meanwhile(world, "rows.update mention", () => registered = Register(world));
+
+            FakeRequestError error = world.Refused(TextWorld.Admin, world.Commit(4));
+            world.Platform.BeforeCall = null;
+            Assert.True(ran());
+            Assert.Equal(TextErrors.ConcurrentUpdate, error.PluginCode);
+            AssertOutcome(registered, "created", 2);
+
+            // The adoption that follows leaves the new episode alone: it is a moment old.
+            world.Send(TextWorld.Admin, world.Commit(4)).AssertDone();
+            Assert.False(IsOpen(world.MentionRow(TextWorld.Other, 1)));
+            Assert.True(IsOpen(world.MentionRow(TextWorld.Other, 2)));
+            Assert.Equal(ChannelStatuses.Pending, world.MentionRow(TextWorld.Other, 2).Values.Number(TextColumns.InAppStatus));
         }
     }
 }

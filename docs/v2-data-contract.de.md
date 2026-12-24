@@ -517,7 +517,7 @@ Ein PCF-Control kann über `context.webAPI` nur Zeilen anlegen, lesen, ändern u
 | `draft.bind` | `rereadOnce` | Nicht wiederholen: Die Anfrage kann gewirkt haben. Das Control liest einmal mit `field.read` neu; was dann gilt, steht unter „Nach dem erneuten Lesen“. |
 | `settings.save` | `rereadSettingsOnce` | Nicht wiederholen. Die Verwaltung liest einmal mit `settings.read` neu; `version` zeigt, ob gespeichert wurde. Das Control sendet `settings.save` in M1 nicht. |
 | `cleanup.run` | `nothing` | Nichts. `cleanup.run` wird nie wiederholt. |
-| `mention.register` | `registerAgain` | Das Control meldet die Person beim nächsten Anlass erneut an, wenn ihr Name dann noch im Text steht (§10.5). Hat die erste Anfrage doch gewirkt, antwortet das Plug-in `duplicate`, und niemand wird zweimal benachrichtigt. Ohne Hinweis. |
+| `mention.register` | `registerAgain` | Das Control meldet die Person beim nächsten Anlass erneut an, wenn ihr Name dann noch im Text steht (§10.5). Hat die erste Anfrage doch gewirkt, antwortet das Plug-in `duplicate`, und niemand wird zweimal benachrichtigt; die seltene Ausnahme steht in §10.1. Ohne Hinweis. |
 | `shares.revoke` | `sendAgainByHand` | Die Verwaltung sendet die Anfrage noch einmal. Zurückgenommene Freigaben kommen kein zweites Mal an die Reihe. |
 
 - **Wann ein gescheitertes `draft.save` erneut gesendet wird** (`markdownOfSession.sendAgainWith`). Die Reaktion heißt `keepAndSendWithNextChange`, sie wartet aber nicht nur auf eine Änderung. Das Control sendet seinen Stand beim nächsten dieser Anlässe: Der Benutzer ändert etwas, das Formular wird gespeichert, oder der Benutzer verlässt das Feld. Je Anlass sendet es höchstens einmal. Sonst ginge die letzte Formatierung verloren, wenn der Benutzer nach dem Scheitern nichts mehr tippt, sondern speichert und schließt. Es sendet nicht, wenn „Feld aus“, „Seite aus“ oder „Kein Entwurf“ gilt, solange die Wartezeit der Klasse `later` läuft und wenn das Feld nur lesbar ist.
@@ -881,7 +881,7 @@ Auch der Ergebnis-Schritt fragt `U` für diese Anfrageart ohne Zwischenspeicher:
 | `unboundDraftsOfCreator` | `field.read` | `keyPrefix` `dn\|{userId}\|{table}\|` | `genuine`, `field`, `plainHash`, `notExpired` | `none` | `2` | Entwürfe mit `draftId`, die der Anleger des Datensatzes für diese Tabelle gespeichert hat (§6.9 Nr. 4). `{userId}` ist hier `createdby` des Host-Datensatzes. Der zweite Treffer zeigt nur, dass es mehr als einen gibt. |
 | `unboundDraftsOfCaller` | `draft.save` | `keyPrefix` `dn\|{userId}\|` | `genuine`, `notExpired` | `none` | `unboundDraftsPerUser` | Entwürfe des Aufrufers für noch nicht gespeicherte Datensätze, für `draftsWithinLimit`. |
 | `openRequestsOfCaller` | `guard`, `processing` | `owner` | `kindRequest`, `notExpired` | `none` | `openRequestsPerUser` | Nicht abgelaufene Anfragezeilen des Aufrufers, für `LIMIT_REQUESTS` (§6.4). |
-| `lastEpisodeOfRecipient` | `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|{field}\|{recipientUserId}\|` | `genuine` | `episodeDescending` | `1` | Die letzte Episode der Person in diesem Feld: Ist sie offen, endet die Anfrage mit `duplicate`; sonst folgt auf sie die nächste Nummer (§10). |
+| `lastEpisodeOfRecipient` | `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|{field}\|{recipientUserId}\|` | `genuine` | `episodeDescending` | `1` | Die letzte Episode der Person in diesem Feld: Ist sie offen und nicht vorbei, endet die Anfrage mit `duplicate`; sonst folgt auf sie die nächste Nummer (§10.1). |
 | `recentMentionsOfRecipient` | `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|` | `genuine`, `recipient`, `withinCooldown` | `none` | `1` | Ob die Person an diesem Datensatz, gleich in welcher Spalte, innerhalb der Sperrfrist angemeldet wurde, für `cooldownOver`. |
 | `openMentionsOfField` | `field.read`, `draft.save`, `draft.commit`, `draft.bind`, `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|{field}\|` | `genuine`, `episodeOpen` | `keyAscending` | `openMentionsSeen` | Offene Episoden des Felds: beim Übernehmen, um sie zu schließen (§8.2), beim Anmelden für `recipientsWithinLimit`. |
 | `grantedShares` | `shares.revoke` | `keyPrefix` `m\|` | `genuine`, `shareGranted` | `keyAscending` | `sharesPerCall` | Erwähnungen, deren Freigabe noch besteht, über alle Tabellen und Spalten. |
@@ -1391,7 +1391,7 @@ Das Control meldet eine Person an, die der Benutzer in dieser Sitzung ausgewähl
 | Eingabe | `ayonto_recipientuserid` | ja | Erwähnte Person. |
 | Ergebnis | `eventId` | – | Id der Episode. |
 | Ergebnis | `episode` | – | Nummer der Episode. |
-| Ergebnis | `outcome` | – | `created`: Die Erwähnung wurde angelegt, und ihre Zustellung ist angefordert. Das gilt auch, wenn kein Kanal eingeschaltet ist. `duplicate`: Für die Person gibt es in diesem Feld schon eine offene Episode; es wird nichts erneut zugestellt. |
+| Ergebnis | `outcome` | – | `created`: Die Erwähnung wurde angelegt, und ihre Zustellung ist angefordert. Das gilt auch, wenn kein Kanal eingeschaltet ist. `duplicate`: Für die Person gibt es in diesem Feld schon eine offene Episode, die nicht vorbei ist (§10.1); es wird nichts erneut zugestellt. |
 
 **Prüfreihenfolge.** Der erste nicht erfüllte Schritt bestimmt den Code.
 
@@ -1414,10 +1414,10 @@ Ablehnungen: `NOT_AVAILABLE`, `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOS
 
 <!-- contract:on create mention.register -->
 **Beim Anlegen:**
-- **Zwischen Schritt 7 und 8 sucht es die letzte Episode der Person** in diesem Feld (Suche `lastEpisodeOfRecipient`). Ist sie offen, endet die Anfrage mit `done`, `outcome` = `duplicate` und deren `eventId` und Nummer. Es schreibt nichts und prüft keine Grenze: Wer schon angemeldet ist, verbraucht nichts.
+- **Zwischen Schritt 7 und 8 sucht es die letzte Episode der Person** in diesem Feld (Suche `lastEpisodeOfRecipient`). Ist sie offen, liest es den Feldzustand und prüft, ob sie trotzdem vorbei ist (§10.1). Ist sie es nicht, endet die Anfrage mit `done`, `outcome` = `duplicate` und deren `eventId` und Nummer. Es schreibt nichts und prüft keine Grenze: Wer schon angemeldet ist, verbraucht nichts.
 - **Was bei Schritt 7 offen bleibt, zählt gegen die Anmeldung.** Darf der Aufrufer Benutzer nicht lesen (Privileg `prvReadUser`), endet die Anfrage mit `RECIPIENT_INVALID`. Das Plug-in fragt danach, bevor es die Person sucht: Ohne das Privileg scheiterte die Suche und mit ihr die ganze Anfrage. Auch wenn sich `isdisabled` oder `accessmode` der Person nicht feststellen lässt, endet sie mit `RECIPIENT_INVALID`.
 - Schritt 10 ist der letzte, weil nur er schreibt: Er sperrt die Verbrauchszeile des Aufrufers (§9.3). Eine Anfrage, die vorher scheitert, fasst sie nicht an.
-- Danach schreibt es in dieser Reihenfolge: die Verbrauchszeile mit der neuen Zahl, dann die Erwähnungszeile mit einem Create und einem Update. Das Create trägt alles außer `ayonto_deliveryrequestedon`; das Update setzt nur diese Spalte, auf die Plug-in-Zeit. Es löst die Zustellung aus (§10.2). Ein Create löst sie nicht aus.
+- Danach schreibt es in dieser Reihenfolge: die Verbrauchszeile mit der neuen Zahl, dann die Erwähnungszeile mit einem Create und einem Update. Das Create trägt alles außer `ayonto_deliveryrequestedon`; das Update setzt nur diese Spalte, auf die Plug-in-Zeit. Es löst die Zustellung aus (§10.2). Ein Create löst sie nicht aus. War die letzte Episode offen, aber vorbei, beendet es auch deren Zeile, in der Ordnung der Schlüssel (§10.1).
 - **Eine echte Zeile unter dem Schlüssel der neuen Episode überschreibt es nie.** Eine andere Anfrage hat sie angelegt, seit diese hier die letzte Episode gesucht hat. Die Anfrage endet mit `CONCURRENT_UPDATE`, alles ist zurückgerollt, auch die Verbrauchszeile, und das Control wiederholt einmal.
 - `ayonto_deliveryrequestedon` ist immer gesetzt, auch ohne eingeschalteten Kanal: An der Spalte misst die Sperrfrist.
 - `ayonto_expireson` bleibt leer.
@@ -1681,7 +1681,7 @@ Ablehnungen: `NOT_AVAILABLE`, `ADMIN_REQUIRED`.
 - **Ausgenommen sind ab M2 auch zwei Schreibzugriffe auf Erwähnungen:** das erneute Anfordern einer Zustellung (§8.1) und was ein Lauf schreibt, der zustellt (§10.2).
 - **Reihenfolge der Schreibzugriffe.** Jede Anfrage schreibt Zeilen verschiedener Art in derselben Reihenfolge (`serviceRows.writeOrder`, §6.4): Sperrzeile, Verbrauch, Einstellung, Feldzustand, Entwurf, Bild, Erwähnung, zuletzt Anfragezeilen anderer – die fasst nur das Aufräumen an. Mehrere Zeilen einer Art schreibt sie erst nach Schlüsselbereich in der Reihenfolge von §5 (bei Entwürfen `d` vor `dn`), im selben Bereich aufsteigend nach `ayonto_key`, wie der Index des Alternativschlüssels ordnet.
   - Erst liest und entscheidet die Anfrage, dann schreibt sie. Nur bei den beiden sperrend geschriebenen Zeilen kommt der Schreibzugriff vor dem Lesen der Zeile selbst. Das Aufräumen liest nach seiner Sperre abschnittsweise weiter; weil es in derselben Reihenfolge schreibt, bleibt die Regel gewahrt.
-  - Ab M2 gibt es zwei weitere Ausnahmen. Eine Übernahme sucht die offenen Erwähnungen, die sie schließt, erst, wenn Feldzustand und Entwurf geschrieben sind. Und `mention.register` sucht den Schlüssel der neuen Erwähnung (Schritt 1 der Schreibroutine, §6.4) erst nach der Verbrauchszeile. Auch hier bleibt die Reihenfolge der Schreibzugriffe dieselbe.
+  - Ab M2 gibt es zwei weitere Ausnahmen. Eine Übernahme sucht die offenen Erwähnungen, die sie schließt, erst, wenn Feldzustand und Entwurf geschrieben sind. Und `mention.register` sucht den Schlüssel der neuen Erwähnung (Schritt 1 der Schreibroutine, §6.4) erst nach der Verbrauchszeile. Eine vorige Episode, die vorbei ist, beendet es davor oder danach, wie die Schlüssel es verlangen (§10.1). Auch hier bleibt die Reihenfolge der Schreibzugriffe dieselbe.
   - So warten zwei Anfragen nie über Kreuz aufeinander: `field.read` mit nachgeholter Übernahme, `draft.commit`, `draft.bind` und ein `draft.save`, das den ersetzten Entwurf übernimmt, schreiben alle erst den Feldzustand und dann den Entwurf.
   - `cleanup.run` hält dieselbe Reihenfolge ein: Seine Abschnitte stehen in ihr (§8.1).
   - Die eigene Anfragezeile zählt nicht dazu. Sie ist die Zeile, die die Plattform gerade anlegt.
@@ -2220,6 +2220,7 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 
 - **Warum nicht einfach jede, die fehlt:** Das Control meldet eine Person oft an, bevor das Formular gespeichert ist. Übernimmt in dieser Zeit jemand anderes eine Fassung, nennt sie die Person nicht. Ihre Episode bliebe sonst geschlossen, obwohl die nächste Fassung sie nennt, und eine zweite Anmeldung benachrichtigte sie doppelt.
 - **Der Rest von Nr. 2:** Bleibt ein Formular länger als 24 h offen und wird darin weiter geschrieben, lebt sein Entwurf noch. Übernimmt inzwischen jemand anderes eine Fassung, schließt sie die Episode, obwohl der Entwurf die Person nennt. Benachrichtigt wird sie nur dann noch einmal, wenn sie danach jemand neu auswählt. Das wird hingenommen.
+- **Auch wer die Person selbst angemeldet hat, schließt ihre Episode nicht früher.** Seine Fassung beweist nicht, dass er den Namen gelöscht hat: Das Formular speichert einen Text ohne sie, gleich danach wählt er sie aus und verlässt das Feld, und erst dann wird der Entwurf des gespeicherten Texts abgelegt und übernommen. Sie steht im Formular, und das Schließen verwürfe ihre Nachricht. Ob eine solche Episode vorbei ist, entscheidet erst die nächste Anmeldung der Person (§10.1).
 - **Was das Schließen schreibt:** `ayonto_episodeopen` wird Nein, jeder Kanal mit `pending` wird `skipped`, eine Freigabe mit `pending` wird `none`. Eine E-Mail auf `sending` bleibt so: Es gibt sie vielleicht schon, und der Schritt muss sie bestätigen und löschen (§10.2). An `ayonto_data` ändert es nichts, auch keinen Code. Eine vergebene Freigabe bleibt: Zurück nimmt sie nur `shares.revoke`.
 - Gab es keinen Feldzustand, war das ersetzte Verzeichnis leer.
 - Maßgeblich ist die `userId`, nicht der Name.
@@ -2295,7 +2296,7 @@ Die verwaltete Lösung entfernt, was sie mitgebracht hat. Alles andere bleibt, b
 | `allowedHostMaxLength` | 253 | Zeichen | Längster Eintrag von `images.allowedHosts` (§9.2). |
 | `retryLaterSeconds` | 60 | Sekunden | Wartezeit der Klasse `later`: So lange sendet das Control nach einer erreichten Grenze nicht erneut, und danach nur mit einer neuen Änderung (§6.1). |
 | `openMentionsSeen` | 200 | Zeilen | So viele offene Erwähnungen eines Felds sieht eine Anfrage höchstens an (§6.5, §8.2). |
-| `unlistedMentionHours` | 24 | Stunden | So lange bleibt eine Erwähnung offen, deren Empfänger in keiner Fassung steht (§8.2). |
+| `unlistedMentionHours` | 24 | Stunden | So lange bleibt eine Erwähnung offen, deren Empfänger in keiner Fassung steht (§8.2), und so lange gilt sie bei der nächsten Anmeldung nicht als vorbei (§10.1, Nr. 2). |
 | `pendingDeliveryHours` | 24 | Stunden | So lange darf eine Zustellung oder eine Freigabe auf `pending` stehen. Danach stellt der Schritt nichts mehr zu und setzt sie auf `failed` (§10.2). |
 | `emailConfirmationHours` | 72 | Stunden | So lange wartet eine übergebene E-Mail auf ihre Bestätigung, gemessen ab der Anforderung der Zustellung. Der erste Lauf danach beendet das Warten (§10.2). |
 | `sharesPerCall` | 50 | Zeilen | So viele Freigaben sieht ein `shares.revoke` höchstens an. |
@@ -2401,7 +2402,7 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 
 **Episode:**
 - Eine Episode ist die Zeit, in der eine Person in einem Feld eines Datensatzes erwähnt ist.
-- Sie beginnt mit `mention.register` und endet, wenn eine übernommene Fassung die Person nicht mehr im Verzeichnis führt. Die genaue Regel steht in §8.2.
+- Sie beginnt mit `mention.register` und endet, wenn eine übernommene Fassung die Person nicht mehr im Verzeichnis führt. Die genaue Regel steht in §8.2. Stand die Person nie in einer Fassung, bleibt die Zeile meist offen; dass die Episode vorbei ist, stellt dann die nächste Anmeldung fest (§10.1).
 - Je Person, Feld und Episode gibt es genau eine Erwähnungszeile und damit genau eine Benachrichtigung.
 - Die Nummer ist die höchste Episodennummer der Person für dieses Feld plus 1, sonst 1.
 
@@ -2412,7 +2413,7 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 - Tabellen- und Spaltenname sind klein geschrieben, Ids klein und ohne Klammern, die Episode dezimal ohne führende Nullen. Die `1` hinter `ayonto_text` ist die Fassung des Verfahrens.
 - Sie steht in der Spalte `ayonto_eventid`. Im Schlüssel der Erwähnungszeile stehen dieselben Angaben im Klartext (§5), damit das Plug-in die Episoden eines Felds über den Index findet.
 
-Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer dieselbe Id und denselben Schlüssel. Zwei offene Formulare oder eine wiederholte Anfrage können deshalb nicht doppelt benachrichtigen.
+Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer dieselbe Id und denselben Schlüssel. Zwei offene Formulare oder eine wiederholte Anfrage können deshalb nicht doppelt benachrichtigen, solange die Episode nicht vorbei ist (§10.1).
 
 **Prüfwerte:**
 
@@ -2426,11 +2427,25 @@ Weil die Id aus der Erwähnung selbst folgt, erzeugt dieselbe Erwähnung immer d
 ### 10.1 Ablauf von `mention.register`
 
 1. Rechte, Einstellungen und Empfänger prüfen (§6.8.6, Schritte 1 bis 7).
-2. Die letzte Episode der Person für das Feld suchen. Ist sie offen, endet die Anfrage mit `outcome` = `duplicate` und deren `eventId`. Schließt eine Übernahme die Episode im selben Moment, bleibt es bei dieser Antwort, und niemand wird benachrichtigt. Das wird hingenommen.
+2. Die letzte Episode der Person für das Feld suchen. Ist sie offen und nicht vorbei (siehe unten), endet die Anfrage mit `outcome` = `duplicate` und deren `eventId`. Schließt eine Übernahme die Episode im selben Moment, bleibt es bei dieser Antwort, und niemand wird benachrichtigt. Das wird hingenommen.
 3. Grenzen prüfen (§9.3), die je Auslöser und Stunde zuletzt.
-4. Die Erwähnungszeile anlegen. Die Episode ist offen. Welchen Status die Kanäle und die Freigabe erhalten, sagt `atRegistration` in §10.2.
+4. Die Erwähnungszeile anlegen, dazu eine vorige Episode beenden, die offen, aber vorbei ist. Die neue Episode ist offen. Welchen Status die Kanäle und die Freigabe erhalten, sagt `atRegistration` in §10.2.
 5. Mit einem zweiten Schreibzugriff `ayonto_deliveryrequestedon` setzen. Er löst die Zustellung aus.
-6. Legen zwei Anfragen dieselbe Erwähnung gleichzeitig an, scheitert die zweite am Schlüssel und wird zurückgerollt (`CONCURRENT_UPDATE`). Wiederholt das Control sie, erhält es `duplicate`.
+6. Legen zwei Anfragen dieselbe Erwähnung gleichzeitig an, scheitert die zweite am Schlüssel und wird zurückgerollt (`CONCURRENT_UPDATE`). Wiederholt das Control sie, erhält es `duplicate`. Hat sich nur die Zeile der vorigen Episode geändert, etwa durch ihre Zustellung, legt die Wiederholung die neue Erwähnung an.
+
+<!-- contract:says episode over -->
+**Wann eine offene Episode vorbei ist.** Das Verzeichnis des Feldzustands führt die Person nicht, oder es gibt keinen Feldzustand, und eines davon gilt:
+1. Die Fassung stammt von dem, der die Person angemeldet hat, und wurde nach der Anmeldung übernommen: `ayonto_savedon` des Feldzustands liegt nach `ayonto_deliveryrequestedon`, nicht in derselben Sekunde. Dann hat er den Namen meist vor dem Speichern wieder gelöscht.
+2. Die Anmeldung liegt mehr als 24 h zurück (`unlistedMentionHours`), gleich von wem die Fassung stammt. Dann wurde das Formular meist verworfen (§8.2). Ohne Feldzustand kommt nur diese Regel in Betracht.
+
+- **Die neue Auswahl ist eine neue Episode.** Sperrfrist und Grenzen gelten wie sonst. Bei `recipientsWithinLimit` zählt die Episode, die vorbei ist, nicht mit. Wird die Anmeldung abgelehnt, bleibt die alte Zeile, wie sie ist.
+- **An der alten Zeile ändert die Anfrage nur `ayonto_episodeopen`,** mit Versionsprüfung und in der Ordnung der Schlüssel (§6.10): Episode 10 steht dort vor Episode 9. Kanäle und Freigabe bleiben. Was noch auf `pending` steht, wird zugestellt.
+- **Warum das nicht schon die Übernahme entscheidet:** Sie kann einen gelöschten Namen nicht von einem unterscheiden, der gerade erst gewählt wurde (§8.2). Bis zur nächsten Anmeldung hat das Formular in aller Regel wieder gespeichert, und die Fassung nennt die Person oder nicht.
+- **Was bleibt:**
+  - **Zwei Nachrichten statt einer.** Steht die Person im Text, aber nicht in der gültigen Fassung, gilt ihre Episode nach Nr. 1 oder 2 als vorbei. So ist es, solange das Formular offen ist, wenn eine Übernahme nicht gelang, auch die erste des Felds, oder wenn das Aufräumen die Fassung geleert hat (§8.1). Wird sie nach Ablauf der Sperrfrist erneut angemeldet, erhält sie eine zweite Nachricht. Verloren geht nichts.
+  - **Ein falscher Hinweis.** Innerhalb der Sperrfrist lautet die Antwort im selben Fall `LIMIT_COOLDOWN` statt `duplicate`: Das Control zeigt „nicht benachrichtigt“, obwohl die Person ihre erste Nachricht hat. Das kann auch ohne neue Auswahl geschehen, wenn die Antwort auf die erste Anmeldung verloren ging und das Control sie wiederholt.
+  - **Keine neue Nachricht in den ersten 24 h.** Wurde das Formular verworfen, hat das Feld noch keine Fassung oder stammt die letzte nicht von dem, der angemeldet hat, sondern von jemand anderem oder vom Plug-in (§6.9), lautet die Antwort bis dahin `duplicate`. Die Person hat zu diesem Feld dann schon eine Nachricht, die keine 24 h alt ist.
+  - **Keine neue Nachricht, wenn die Fassung veraltet ist und die Person noch nennt.** Hat etwas anderes als das Control den Text ersetzt, steht sie vielleicht nicht mehr darin. Ihre Episode bleibt offen, bis eine Übernahme ohne sie folgt.
 
 **Voraussetzung:** Der Datensatz ist gespeichert. Erwähnungen in einem neuen Datensatz meldet das Control nach dem ersten Speichern an.
 
@@ -2727,8 +2742,8 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 - **Ebenso abgelehnt** wird eine Auswahl, die eine andere Erwähnung umdeuten würde. Wer vorher im Text genannt war, muss danach an derselben Stelle noch genannt sein. In `@Dana Winter und @Da` ist Dana erwähnt, „Winter“ ist von Hand getippt. Wird nun Dana Winter gewählt, hieße auch die erste Stelle Dana Winter, und Dana fiele still aus dem Verzeichnis.
 - **Leseregel.** `@Name` steht im Text, wenn davor der Textanfang oder ein Zeichen steht, nach dem `@` die Auswahl öffnet, und dahinter das Textende, Leerraum oder ein Satzzeichen. Gelesen wird der Klartext, von links nach rechts; hinter einem gefundenen Namen geht es weiter. Was im Klartext nicht zu sehen ist, zählt nicht: Ein Name, der in Code steht, ist gelesen wie jeder andere. Die Beispiele stehen in `testvectors/mention-text.json`.
 - **Überschrift erster Ebene.** Der Klartext schreibt sie in Großbuchstaben, aus `# Frage an @Dana Winter` wird `FRAGE AN @DANA WINTER`. Verglichen wird deshalb auch mit dem Namen, bei dem jedes Zeichen durch seinen Großbuchstaben ersetzt ist (`ß` wird `SS`), wie es der Klartext-Kern tut. Sonst wäre die Person beim Umwandeln in eine Überschrift still aus dem Verzeichnis gefallen und ihre Episode geschlossen.
-- Eine Anmeldung bleibt bestehen, auch wenn sich der Text danach nicht speichern lässt, etwa weil er zu lang ist. Die Person ist dann schon benachrichtigt, und eine erneute Auswahl endet mit `duplicate`, solange die Episode offen ist.
-- Wird jemand gelöscht und in derselben Sitzung neu ausgewählt, meldet das Control ihn wieder an. Ist die Episode noch offen, antwortet das Plug-in `duplicate`.
+- Eine Anmeldung bleibt bestehen, auch wenn sich der Text danach nicht speichern lässt, etwa weil er zu lang ist. Die Person ist dann schon benachrichtigt, und eine erneute Auswahl endet mit `duplicate`, solange die Episode offen und nicht vorbei ist (§10.1).
+- Wird jemand gelöscht und in derselben Sitzung neu ausgewählt, meldet das Control ihn wieder an. Ist die Episode noch offen, antwortet das Plug-in `duplicate`. Hat das Control dazwischen eine Fassung ohne ihn übernehmen lassen, ist sie vorbei (§10.1, Nr. 1): Dann gilt die Sperrfrist (`LIMIT_COOLDOWN`), und nach ihr wird er erneut benachrichtigt.
 - Je Person und Feld sendet das Control in einer Sitzung nach `done` kein zweites `mention.register`, außer sie wurde neu ausgewählt.
 - **Erwähnungen aus** (`mentions.enabled` = nein oder die Klasse `mentionsOff`, §6.1): keine Auswahl, keine Anmeldung. Das Verzeichnis führt es weiter wie oben.
 - Wie es sich ohne Formatierung verhält, steht in §6.14.
@@ -2912,6 +2927,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F85 | Festlegung | **Nur eine Ablehnung der Plattform heißt, dass nichts geschah. Bleibt die Antwort aus, behalten Freigabe und E-Mail den Status, mit dem jemand sie wiederfindet (§10.2).** | Ein Aufruf kann nach der Zeitüberschreitung noch wirken. Eine Freigabe auf `failed` nähme `shares.revoke` nie zurück. In-App und Teams werden trotzdem `failed`: Dort gibt es nichts, das jemand wiederfinden müsste. |
 | F86 | Festlegung | **Ein Lauf, der nichts zustellt, schreibt mit Versionsprüfung (§10.2).** Nach einem Konflikt schreibt er nichts. Nur wenn er die Aktivität einer E-Mail selbst gelöscht hat, schreibt er ihren Ausgang genau einmal neu. | Sonst überschriebe ein verspäteter Lauf ein frisches `granted`, und `shares.revoke` fände die Freigabe nicht. Und was aus einer gelöschten Aktivität wurde, weiß nur noch dieser Lauf. |
 | F87 | Festlegung | **Eine fehlende Aktivität und ein Entwurf zählen erst nach 24 h als gescheitert. Neben einer E-Mail mit Ausgang wird nichts mehr zugestellt (§10.2).** | Vorher kann der erste Lauf noch arbeiten. Und nach einem Abbruch weiß niemand, ob die Benachrichtigung schon hinausging. |
+| F88 | Festlegung | **Ob eine offene Episode vorbei ist, deren Person in keiner Fassung stand, entscheidet die nächste Anmeldung am Feldzustand und am Alter der Episode, nicht die Übernahme (§10.1).** | Sonst bliebe eine spätere Erwähnung ohne Nachricht und ohne Hinweis. Die Übernahme sieht nicht, ob der Name gelöscht oder eben erst gewählt wurde, und verwürfe im zweiten Fall eine Nachricht, die noch hinaus soll. |
 
 ## 14. Offene Punkte
 

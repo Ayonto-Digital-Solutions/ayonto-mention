@@ -252,7 +252,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             string field = Field,
             string recordId = RecordId,
             Guid? owner = null,
-            int inApp = ChannelStatuses.Delivered)
+            int inApp = ChannelStatuses.Delivered,
+            Guid? actor = null)
         {
             return Platform.AddRow(
                 RowKinds.Mention,
@@ -262,7 +263,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     .Set(TextColumns.RecordTable, Table)
                     .Set(TextColumns.RecordId, recordId)
                     .Set(TextColumns.SourceField, field)
-                    .Set(TextColumns.ActorUserId, Id(Admin))
+                    .Set(TextColumns.ActorUserId, Id(actor ?? Admin))
                     .Set(TextColumns.RecipientUserId, Id(recipient))
                     .Set(TextColumns.EventId, MentionEventId.Create(Table, recordId, field, Id(recipient), episode))
                     .Set(TextColumns.Episode, episode)

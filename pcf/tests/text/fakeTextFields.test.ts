@@ -114,6 +114,7 @@ function episodeIn(columns: Readonly<Record<string, unknown>>): FakeEpisode {
         eventId: textIn(columns, "ayonto_eventid"),
         episode: Number(columns.ayonto_episode),
         userId: textIn(columns, COLUMN.recipientUserId),
+        actorUserId: textIn(columns, "ayonto_actoruserid"),
         requestedOn: timeOf(columns.ayonto_deliveryrequestedon),
         isOpen: columns.ayonto_episodeopen === true,
     };
@@ -268,5 +269,57 @@ describe("the fake with versions", () => {
                 expect({ kind, column, value: found?.[column] }).toEqual({ kind, column, value: wanted[column] });
             }
         }
+    });
+
+    // Who wrote the last version, how long after the registration, whom it names, and how long ago the registration was.
+    const ANN = "11111111-1111-4111-8111-111111111111";
+    const BEN = "22222222-2222-4222-8222-222222222222";
+    const DANA = "33333333-3333-4333-8333-333333333333";
+    const KIM = "44444444-4444-4444-8444-444444444444";
+    const DAY = 86_400_000;
+    it.each([
+        ["who registered them left them out", BEN, 1_000, KIM, 7_200_000, "created"],
+        ["who registered them left them out within the same second", BEN, 499, KIM, 7_200_000, "duplicate"],
+        ["who registered them had saved before", BEN, -1_000, KIM, 7_200_000, "duplicate"],
+        ["who registered them left them in", BEN, 1_000, DANA, DAY + 1_000, "duplicate"],
+        ["somebody else left them out", ANN, 1_000, KIM, DAY, "duplicate"],
+        ["somebody else left them out, more than a day ago", ANN, 1_000, KIM, DAY + 1_000, "created"],
+        ["nobody saved", null, 0, KIM, DAY, "duplicate"],
+        ["nobody saved, for a day and a part of a second", null, 0, KIM, DAY + 500, "duplicate"],
+        ["nobody saved, for more than a day", null, 0, KIM, DAY + 1_000, "created"],
+    ] as const)("registers a person again or not: %s", async (_case, author, after, named, ago, outcome) => {
+        // The clock runs in milliseconds, the times in the table are whole seconds.
+        const clock = new FakeClock("2026-12-22T19:30:00.500Z");
+        const api = new FakeTextWebApi(clock, { caller: ANN });
+        const fields = new FakeTextFields(api, clock);
+        const field = { recordTable: "account", recordId: BEN, sourceField: "description" };
+        const requestedOn = clock.now() - ago;
+        const episode = { eventId: KIM, episode: 1, userId: DANA, actorUserId: BEN, requestedOn, isOpen: true };
+        fields.save(field.recordId, "Hallo").setEpisode(field, episode);
+        if (author !== null) {
+            fields.setVersion(field, {
+                version: 1,
+                markdown: "Hallo",
+                plainHash: "",
+                data: JSON.stringify({ directory: [{ userId: named, name: "Somebody" }] }),
+                rulesVersion: 1,
+                actorUserId: author,
+                savedOn: requestedOn + after,
+            });
+        }
+
+        const columns = {
+            [COLUMN.recordTable]: field.recordTable,
+            [COLUMN.recordId]: field.recordId,
+            [COLUMN.sourceField]: field.sourceField,
+            [COLUMN.recipientUserId]: DANA,
+        };
+        await api.createRecord("ayonto_text", requestRow("mention.register", REQUEST_ID, columns));
+        const answer = await api.retrieveRecord("ayonto_text", REQUEST_ID);
+
+        expect(JSON.parse(String(answer[COLUMN.result]))).toMatchObject({ outcome, episode: outcome === "created" ? 2 : 1 });
+        const [first, ...others] = fields.episodesOf(field, DANA);
+        expect(first).toEqual({ ...episode, isOpen: outcome === "duplicate" });
+        expect(others).toMatchObject(outcome === "duplicate" ? [] : [{ actorUserId: ANN, requestedOn: clock.now(), isOpen: true }]);
     });
 });

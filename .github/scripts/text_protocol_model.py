@@ -369,10 +369,24 @@ class Model:
         table, record, field = self.field()
         episodes = [held for _, held in self.of_kind(f"m|{table}|{record}|{field}|{person}|")]
         last = max(episodes, key=lambda held: held["ayonto_episode"], default=None)
+        # An open episode that is over makes room for the next one (section 10.1).
+        self.over = None
         if last is not None and last["ayonto_episodeopen"]:
-            raise Ended(result={"eventId": last["ayonto_eventid"], "episode": last["ayonto_episode"], "outcome": "duplicate"})
+            if self.is_over(last):
+                self.over = f"m|{table}|{record}|{field}|{person}|{last['ayonto_episode']}"
+            else:
+                raise Ended(result={"eventId": last["ayonto_eventid"], "episode": last["ayonto_episode"], "outcome": "duplicate"})
         self.episode = last["ayonto_episode"] + 1 if last else 1
         return True
+
+    def is_over(self, held: dict) -> bool:
+        """No version names the person, and either the valid one is theirs who registered them, from later on, or the registration is old."""
+        state = self.genuine(self.state_key())
+        if held["ayonto_recipientuserid"] in self.named_in(state or {}):
+            return False
+        asked = moment(held["ayonto_deliveryrequestedon"])
+        written_after = state is not None and state["ayonto_actoruserid"] == held["ayonto_actoruserid"] and moment(state["ayonto_savedon"]) > asked
+        return written_after or self.now - asked > timedelta(hours=self.limit["unlistedMentionHours"])
 
     def check_cooldownOver(self):
         table, record, _ = self.field()
@@ -381,7 +395,7 @@ class Model:
                     and moment(held["ayonto_deliveryrequestedon"]) > since]
 
     def check_recipientsWithinLimit(self):
-        return len(self.open_mentions()) < self.settings()["mentions.maxRecipientsPerField"]
+        return len([key for key, _ in self.open_mentions() if key != self.over]) < self.settings()["mentions.maxRecipientsPerField"]
 
     def check_initiatorWithinLimit(self):
         self.count = self.mentions_of_this_hour(self.lock_usage())
@@ -637,6 +651,8 @@ class Model:
                 columns[column] = self.status(column, at["shareOff"] if not on else at["shareOn"] if self.caller.get("hostShare") is True else at["shareNotAllowed"])
             else:
                 columns[column] = self.status(column, at["channelOn" if on else "channelOff"])
+        if self.over is not None:
+            self.write("mention", self.over, {"ayonto_episodeopen": False})
         self.write("mention", "|".join(["m", table, record, field, person, str(self.episode)]), {
             "ayonto_recordtable": table, "ayonto_recordid": record, "ayonto_sourcefield": field, "ayonto_actoruserid": self.caller["userId"],
             "ayonto_recipientuserid": person, "ayonto_eventid": event, "ayonto_episode": self.episode, "ayonto_episodeopen": True, **columns,

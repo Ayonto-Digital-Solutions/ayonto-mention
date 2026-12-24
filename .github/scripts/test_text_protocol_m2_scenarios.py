@@ -24,6 +24,7 @@ import json
 import re
 import unittest
 import uuid
+from datetime import timedelta
 
 import text_protocol_model as model
 from test_text_contract import SCENARIO_FORMAT, SCENARIOS_FILE_M2
@@ -320,7 +321,8 @@ def asked_for(contract: dict) -> dict:
         + [f"rank {entry['when']}" for entry in new("fieldStateRank")] + [f"result {name}" for name in new_kinds],
         "everyRejectionAddedInM2": [f"rejection {name} {step['rejection']}" for name in new_kinds for step in kinds[name]["order"]],
         "everyRegisterOutcome": ["registered created", "registered duplicate", "registered with every channel", "registered with no channel",
-                                 "registered with a share that is not allowed"],
+                                 "registered with a share that is not allowed", "registered after one that is over by its version",
+                                 "registered after one that is over by its age", "registered after one that is over without a version"],
         "everyInvalidRecipient": ["recipient self"] + [f"recipient {word}" for word in FORMAT["personIs"]],
         "bothClosingRules": ["closed because removed", "closed because never listed", "open because registered lately"],
         "changeOfHour": ["hour that is full", "hour that is another"],
@@ -367,7 +369,7 @@ def shown_by(contract: dict, scenario: dict) -> set:
             elif fits:
                 shows.add("rank unformattedWithoutPeople")
     if kind == "mention.register":
-        shows |= shown_by_register(status, scenario, settings, rows, after)
+        shows |= shown_by_register(contract, status, scenario, settings, rows, after)
     if kind in ("draft.save", "draft.commit", "draft.bind", "field.read"):
         shows |= shown_by_closing(rows, after)
     if kind == "shares.revoke" and result:
@@ -380,14 +382,22 @@ def shown_by(contract: dict, scenario: dict) -> set:
     return shows
 
 
-def shown_by_register(status: dict, scenario: dict, settings: dict, rows: dict, after: dict) -> set:
+def shown_by_register(contract: dict, status: dict, scenario: dict, settings: dict, rows: dict, after: dict) -> set:
     columns, before, expect = scenario["request"]["columns"], scenario["before"], scenario["expect"]
     shows, person = set(), columns.get("ayonto_recipientuserid")
     if expect["code"] == "RECIPIENT_INVALID":
         shows.add("recipient self" if person == scenario["caller"]["userId"] else f"recipient {before['people'][0]['is']}")
     if expect["outcome"] == "done":
         shows.add(f"registered {expect['result']['outcome']}")
-    made = next((held for key, held in after.items() if key.startswith("m|") and held), None)
+    # The one before it, which a registration may end, and the one it makes.
+    for key, held in after.items():
+        if key.startswith("m|") and held == {"ayonto_episodeopen": False}:
+            state = next((row["columns"] for row in rows.values() if row["kind"] == "fieldstate" and row["genuine"]), None)
+            longest = next(entry["value"] for entry in contract["limits"] if entry["name"] == "unlistedMentionHours")
+            asked = model.moment(rows[key]["columns"]["ayonto_deliveryrequestedon"])
+            is_old = model.moment(scenario["now"]) - asked > timedelta(hours=longest)
+            shows.add(f"registered after one that is over {'without a version' if state is None else 'by its age' if is_old else 'by its version'}")
+    made = next((held for key, held in after.items() if key.startswith("m|") and held and "ayonto_eventid" in held), None)
     if made is not None:
         channels = [made[f"ayonto_{channel}status"] for channel in ("inapp", "email", "teams")]
         if channels == [status["ayonto_channelstatus"]["pending"]] * 3:
@@ -698,7 +708,14 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             (without + "everySwitchCombination asks for a scenario of: switches off, off", None, self.drop("settings-read-plain-field")),
             (without + "everyResultCaseAddedInM2 asks for a scenario of: rank unformattedForWriter", None, self.drop("field-read-plain-changed-outside-writer")),
             (without + "everyRejectionAddedInM2 asks for a scenario of: rejection shares.revoke ADMIN_REQUIRED", None, self.drop("shares-revoke-admin-required")),
-            (without + "everyRegisterOutcome asks for a scenario of: registered duplicate", None, self.drop("mention-register-duplicate", "mention-register-duplicate-beside-planted")),
+            (without + "everyRegisterOutcome asks for a scenario of: registered duplicate", None,
+             self.drop("mention-register-duplicate", "mention-register-duplicate-beside-planted", "mention-register-duplicate-in-no-version")),
+            (without + "everyRegisterOutcome asks for a scenario of: registered after one that is over by its version", None,
+             self.drop("mention-register-episode-over")),
+            (without + "everyRegisterOutcome asks for a scenario of: registered after one that is over by its age", None,
+             self.drop("mention-register-episode-over-by-age")),
+            (without + "everyRegisterOutcome asks for a scenario of: registered after one that is over without a version", None,
+             self.drop("mention-register-episode-over-without-version")),
             (without + "everyInvalidRecipient asks for a scenario of: recipient supportUser", None, self.drop("mention-register-recipient-support")),
             (without + "bothClosingRules asks for a scenario of: closed because never listed", None,
              self.drop("draft-commit-closes-who-was-never-saved", "draft-commit-first-version-closes", "draft-commit-closes-200-at-most", "draft-bind-closes")),

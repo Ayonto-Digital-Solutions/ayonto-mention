@@ -17,6 +17,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
             TextColumns.TeamsStatus,
         };
 
+        /// <summary>What a registration asks the valid version for.</summary>
+        private static readonly string[] VersionColumns =
+        {
+            TextColumns.ActorUserId,
+            TextColumns.SavedOn,
+            TextColumns.Data,
+        };
+
         /// <summary>
         /// The open mentions of the field, by key: that is the order they are written in
         /// (§6.10), and it says which ones come if there are more than `openMentionsSeen`.
@@ -81,6 +89,58 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
                 request.Services.Rows.Update(mention.Id, changes, mention.VersionForWrite());
             }
+        }
+
+        /// <summary>
+        /// Whether an open episode is over although no adoption closed it (contract §10.1).
+        /// Asked when the person is registered again. They are not in the valid version, and
+        /// either it was written after the registration by the one who registered them, who
+        /// then took them out before saving, or the registration is older than any draft that
+        /// could still name them. A field without a version names nobody: there only the age
+        /// tells.
+        ///
+        /// An adoption cannot decide the first of the two. The control may register somebody
+        /// while the draft of the text before is still on its way: that version does not name
+        /// them either, but they stand in the form, and the next one does. To close here would
+        /// drop what is yet to be sent. Asked later, the version says what became of it.
+        /// </summary>
+        public static bool IsOver(RequestContext request, TextRow mention)
+        {
+            TextRow version = request.Rows.Genuine(request.Rows.Find(
+                TextKeys.FieldState(request.Table, request.RecordId, request.Field),
+                VersionColumns));
+            DateTime? requestedOn = mention.Values.Time(TextColumns.DeliveryRequestedOn);
+            if (version != null)
+            {
+                if (Directory.People(version.Values.Text(TextColumns.Data))
+                    .Contains(mention.Values.Text(TextColumns.RecipientUserId)))
+                {
+                    return false;
+                }
+
+                bool byWhoRegistered = string.Equals(
+                    version.Values.Text(TextColumns.ActorUserId),
+                    mention.Values.Text(TextColumns.ActorUserId),
+                    StringComparison.Ordinal);
+                if (byWhoRegistered && version.Values.Time(TextColumns.SavedOn) > requestedOn)
+                {
+                    return true;
+                }
+            }
+
+            return requestedOn < request.Now.AddHours(-TextLimits.UnlistedMentionHours);
+        }
+
+        /// <summary>
+        /// Ends an episode that is over, for the next one. Nothing but the mark: what is still
+        /// to be sent for it is sent.
+        /// </summary>
+        public static void End(RequestContext request, TextRow mention)
+        {
+            request.Services.Rows.Update(
+                mention.Id,
+                new RowValues().Set(TextColumns.EpisodeOpen, false),
+                mention.VersionForWrite());
         }
     }
 

@@ -8,10 +8,10 @@
  * other: a commit on top of an old version has to be refused, and a reading
  * catches up a commit that is still outstanding. A mention is registered once
  * for as long as the person stands in the versions of the field, and that time
- * ends with the version that does not name them any more. This keeps the host
- * columns, the versions, the drafts and the mentions, and answers as the
- * contract says, with its checks in its order (docs/v2-data-contract.de.md,
- * sections 6.6, 6.8, 6.9 and 8.2).
+ * ends with the version that does not name them any more. If none ever did, the
+ * next registration ends it. This keeps the host columns, the versions, the
+ * drafts and the mentions, and answers as the contract says, with its checks in
+ * its order (docs/v2-data-contract.de.md, sections 6.6, 6.8, 6.9, 8.2 and 10.1).
  *
  * It has no rights: everybody may read and write every record. Nothing expires,
  * no limit counts, nobody is sent anything, and every column uses the tool;
@@ -66,6 +66,8 @@ export interface FakeEpisode {
     readonly eventId: string;
     readonly episode: number;
     readonly userId: string;
+    /** Who registered them. */
+    readonly actorUserId: string;
     readonly requestedOn: number;
     readonly isOpen: boolean;
 }
@@ -96,6 +98,11 @@ function directoryOf(data: string): MentionDirectory {
 
 function names(data: string, userId: string): boolean {
     return directoryOf(data).some((entry) => entry.userId === userId);
+}
+
+/** The table keeps no part of a second. */
+function wholeSeconds(time: number): number {
+    return Math.floor(time / 1000);
 }
 
 /** A time as the plug-in writes it: UTC, in whole seconds. */
@@ -323,13 +330,23 @@ export class FakeTextFields {
         const mine = this.episodesOf(field, userId);
         const open = mine.find((episode) => episode.isOpen);
         if (open !== undefined) {
-            const { eventId, episode } = open;
-            return done({ eventId, episode, outcome: MENTION_OUTCOME.duplicate });
+            if (!this.isOver(field, open)) {
+                const { eventId, episode } = open;
+                return done({ eventId, episode, outcome: MENTION_OUTCOME.duplicate });
+            }
+            this.close(field, (episode) => episode === open);
         }
         this.registered += 1;
         const eventId = `eeeeeeee-eeee-4eee-8eee-${String(this.registered).padStart(12, "0")}`;
         const episode = Math.max(0, ...mine.map((entry) => entry.episode)) + 1;
-        this.setEpisode(field, { eventId, episode, userId, requestedOn: this.clock.now(), isOpen: true });
+        this.setEpisode(field, {
+            eventId,
+            episode,
+            userId,
+            actorUserId: this.api.caller,
+            requestedOn: this.clock.now(),
+            isOpen: true,
+        });
         return done({ eventId, episode, outcome: MENTION_OUTCOME.created });
     }
 
@@ -469,17 +486,41 @@ export class FakeTextFields {
      * registered so long ago that no draft can name them any more.
      */
     private closeEpisodes(field: FakeField, before: string, after: string): void {
-        const oldest = this.clock.now() - UNLISTED_MENTION_HOURS * 3_600_000;
-        const ends = ({ userId, requestedOn }: FakeEpisode): boolean =>
-            !names(after, userId) && (names(before, userId) || requestedOn < oldest);
+        const ends = (episode: FakeEpisode): boolean =>
+            !names(after, episode.userId) && (names(before, episode.userId) || this.isUnlistedForLong(episode));
         const seen = new Set(
             this.episodesOf(field)
                 .filter((episode) => episode.isOpen)
                 .slice(0, OPEN_MENTIONS_SEEN)
         );
+        this.close(field, (episode) => seen.has(episode) && ends(episode));
+    }
+
+    /**
+     * Whether an open episode is over although no version ended it (section 10.1):
+     * the last one does not name the person, and it was written after the
+     * registration by who registered them, or that was too long ago. A field
+     * without a version names nobody.
+     */
+    private isOver(field: FakeField, episode: FakeEpisode): boolean {
+        const version = this.versionOf(field);
+        if (version !== null && names(version.data, episode.userId)) {
+            return false;
+        }
+        const isTakenOut =
+            version?.actorUserId === episode.actorUserId &&
+            wholeSeconds(version.savedOn) > wholeSeconds(episode.requestedOn);
+        return isTakenOut || this.isUnlistedForLong(episode);
+    }
+
+    private isUnlistedForLong({ requestedOn }: FakeEpisode): boolean {
+        return wholeSeconds(this.clock.now()) - wholeSeconds(requestedOn) > UNLISTED_MENTION_HOURS * 3_600;
+    }
+
+    private close(field: FakeField, ends: (episode: FakeEpisode) => boolean): void {
         this.episodes.set(
             fieldKey(field),
-            this.episodesOf(field).map((episode) => (seen.has(episode) && ends(episode) ? { ...episode, isOpen: false } : episode))
+            this.episodesOf(field).map((episode) => (ends(episode) ? { ...episode, isOpen: false } : episode))
         );
     }
 }
