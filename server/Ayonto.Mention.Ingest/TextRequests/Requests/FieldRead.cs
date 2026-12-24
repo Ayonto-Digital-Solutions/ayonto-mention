@@ -17,6 +17,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const string Current = "current";
         public const string Stale = "stale";
 
+        /// <summary>A version without formatting that names people: its directory is the answer.</summary>
+        public const string Plain = "plain";
+
         public static TimeSpan StaleLifetime
         {
             get { return TimeSpan.FromDays(TextLimits.StaleVersionDays); }
@@ -103,28 +106,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 TextKeys.FieldState(request.Table, request.RecordId, request.Field),
                 Adoption.FieldStateColumns));
 
-            string state;
-            if (fieldState == null)
-            {
-                state = None;
-            }
-            else if (Fits(fieldState, record))
-            {
-                state = Current;
-            }
-            else if (!Adoption.HasMarkdown(fieldState))
-            {
-                state = None;
-            }
-            else if (StaleSince(fieldState).HasValue && request.Now - StaleSince(fieldState).Value > StaleLifetime)
-            {
-                state = None;
-            }
-            else
-            {
-                state = Stale;
-            }
-
+            string state = StateOf(request, checks, fieldState);
             int version = fieldState == null ? 0 : fieldState.Values.Number(TextColumns.Version) ?? 0;
             if (string.Equals(state, None, StringComparison.Ordinal))
             {
@@ -133,6 +115,22 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     .Member("state", state)
                     .Member("version", version)
                     .Member("storedHash", storedHash)
+                    .Member("draftSequence", DraftSequence(request))
+                    .EndObject()
+                    .ToString());
+            }
+
+            // No Markdown, and nobody is named as the author: what is delivered is no version.
+            if (string.Equals(state, Plain, StringComparison.Ordinal))
+            {
+                return RequestOutcome.Done(new JsonText()
+                    .BeginObject()
+                    .Member("state", state)
+                    .Member("version", version)
+                    .Member("rulesVersion", fieldState.Values.Number(TextColumns.RulesVersion) ?? TextRules.RulesVersion)
+                    .Member("storedHash", storedHash)
+                    .Member("modifiedOn", fieldState.Values.Time(TextColumns.SavedOn))
+                    .Name("directory").Raw(Directory.ListText(fieldState.Values.Text(TextColumns.Data)))
                     .Member("draftSequence", DraftSequence(request))
                     .EndObject()
                     .ToString());
@@ -169,6 +167,47 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>
+        /// The state of a field whose text is not too long: the first line of the table
+        /// "Welcher Zustand gilt" (contract §6.8, `field.read`) that applies.
+        ///
+        /// A version without formatting for a text that is not empty is never `current`. A
+        /// control of 2.0 would take the missing Markdown for an empty text and show an
+        /// empty field; `plain` it does not know, and shows the text as it is.
+        /// </summary>
+        private static string StateOf(RequestContext request, FieldChecks checks, TextRow fieldState)
+        {
+            if (fieldState == null)
+            {
+                return None;
+            }
+
+            bool fits = Fits(fieldState, checks.Record);
+            if (Adoption.HasMarkdown(fieldState))
+            {
+                if (fits)
+                {
+                    return Current;
+                }
+
+                DateTime? since = StaleSince(fieldState);
+                return since.HasValue && request.Now - since.Value > StaleLifetime ? None : Stale;
+            }
+
+            if (checks.Record.PlainText.Length == 0)
+            {
+                return fits ? Current : None;
+            }
+
+            if (!Adoption.NamesPeople(fieldState))
+            {
+                return None;
+            }
+
+            // Whom the text named before it was changed, only who may write gets to know.
+            return fits || checks.Writable() ? Plain : None;
+        }
+
+        /// <summary>
         /// The late adoption (contract §6.9). True if the field state was written and now
         /// belongs to the plain text.
         /// </summary>
@@ -181,9 +220,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             bool empty = record.PlainText.Length == 0;
-            if (empty && fieldState != null && Adoption.HasMarkdown(fieldState))
+            if (empty && fieldState != null && (Adoption.HasMarkdown(fieldState) || Adoption.NamesPeople(fieldState)))
             {
-                // What was deleted from the field does not stay behind as a copy.
+                // What was deleted from the field does not stay behind as a copy, nor who it named.
                 Adoption.WriteFieldState(
                     request,
                     found,
