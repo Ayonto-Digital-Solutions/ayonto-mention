@@ -2609,6 +2609,8 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 | `directory` | `everyoneWhoseNameStandsInText` | Ins Verzeichnis eines Entwurfs kommt jede Person, deren `@Name` im Text steht, gleich wer sie wann erwähnt hat, und sonst niemand. |
 | `nameWrittenAs` | `plainTextForm` | `name` ist der Name, wie er im Klartext steht. Ins Markdown schreibt ihn das Control maskiert. Für jemanden in einer Überschrift erster Ebene steht er im Verzeichnis nicht in Großbuchstaben, sondern wie überall sonst. |
 | `sameNameOtherPerson` | `refused` | Steht schon eine andere Person mit demselben Namen im Text, nimmt die Auswahl die zweite nicht an. |
+| `sameNameIf` | `sameHeadingCapitals` | Denselben Namen haben zwei Personen, deren Namen in Großbuchstaben gleich sind: `Weiß` und `Weiss`, `Dana Winter` und `dana winter`. In einer Überschrift erster Ebene wären sie nicht zu unterscheiden. |
+| `opensJudgedBy` | `plainText` | Ob `@` die Auswahl öffnet, entscheidet das Zeichen, das im Klartext davor steht, nicht das im Markdown. |
 | `opensAfter` | `textStart`, `whiteSpace`, `openingBracket` | Hier öffnet `@` die Auswahl: am Textanfang, nach Leerzeichen, Tabulator oder Zeilenumbruch und nach einer öffnenden Klammer. |
 | `openingBrackets` | `(`, `[`, `{`, `>`, `›` | Was als öffnende Klammer zählt. `>` gehört dazu, weil ein Zitat damit beginnt; der Klartext schreibt es als `›` (§11). |
 | `notIn` | `code`, `codeBlock`, `linkTarget` | Hier nicht: in Code, in Codeblöcken und in Linkzielen. Ohne Formatierung gibt es das alles nicht. |
@@ -2618,6 +2620,8 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 | `samePlace` | `longest`, `written`, `firstInDirectory` | Treffen an derselben Stelle mehrere Namen zu, zählt der längste Treffer, bei gleicher Länge die genaue Schreibweise, danach der Eintrag, der im Verzeichnis zuerst steht. |
 
 - **Nach einem Wortzeichen öffnet `@` nichts:** `email@Dana` und `x@Dana` sind keine Erwähnungen.
+- **Auszeichnung zählt nicht.** In `**@**` und `~~@~~` am Textanfang und in der Tabellenzelle `|@|` öffnet `@` die Auswahl: Im Klartext steht davor nichts, ein Leerzeichen, ein Tabulator oder ein Zeilenumbruch. In `x**@**` öffnet es nichts. Zeichen, die nichts auszeichnen, stehen im Klartext und zählen deshalb, etwa in `**@` ohne Gegenstück. So öffnet sich die Auswahl genau dort, wo die Leseregel den Namen danach findet.
+- **Nach der Auswahl muss die Leseregel den Namen finden.** Das Leerzeichen hinter dem Namen gehört deshalb hinter schließende Auszeichnung: `**@Dana** ` und nicht `**@Dana **`. Hier wäre nichts mehr fett, der Klartext zeigte die Sternchen, und Dana wäre nicht erwähnt.
 - **Leseregel.** `@Name` steht im Text, wenn davor der Textanfang oder ein Zeichen steht, nach dem `@` die Auswahl öffnet, und dahinter das Textende, Leerraum oder ein Satzzeichen. Gelesen wird der Klartext, von links nach rechts; hinter einem gefundenen Namen geht es weiter. Was im Klartext nicht zu sehen ist, zählt nicht: Ein Name, der in Code steht, ist gelesen wie jeder andere. Die Beispiele stehen in `testvectors/mention-text.json`.
 - **Überschrift erster Ebene.** Der Klartext schreibt sie in Großbuchstaben, aus `# Frage an @Dana Winter` wird `FRAGE AN @DANA WINTER`. Verglichen wird deshalb auch mit dem Namen, bei dem jedes Zeichen durch seinen Großbuchstaben ersetzt ist (`ß` wird `SS`), wie es der Klartext-Kern tut. Sonst wäre die Person beim Umwandeln in eine Überschrift still aus dem Verzeichnis gefallen und ihre Episode geschlossen.
 - Wird jemand gelöscht und in derselben Sitzung neu ausgewählt, meldet das Control ihn wieder an. Ist die Episode noch offen, antwortet das Plug-in `duplicate`.
@@ -2795,6 +2799,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F76 | Ergänzung | **`contract.json` führt die Listen von M1 unverändert, was dazukommt steht unter `additions` (§15).** | Control und Plug-in von 2.0 sind gegen diese Listen gebaut, und ihre gemeinsamen Szenarien laufen weiter gegen sie. |
 | F77 | Festlegung | **Der Auswahlwert 141440012 in `ayonto_requestkind` bleibt für immer unbesetzt (§4.2); `shares.revoke` hat 141440013.** | Die gemeinsamen Szenarien von 2.0 senden 141440012 als Anfrageart, die es nicht gibt. Bekäme der Wert eine Bedeutung, sagten sie etwas anderes, ohne dass sich an ihnen etwas ändert. |
 | F78 | Ergänzung | **Ein Name zählt auch in den Großbuchstaben einer Überschrift erster Ebene, und vor `@` steht `›` für `>` (§10.5).** | Gelesen wird der Klartext, und der schreibt beides anders als das Markdown. Ohne die Regel stünde jemand sichtbar im Text und wäre weder angemeldet noch im Verzeichnis. |
+| F79 | Festlegung | **Die Auswahl öffnet nach dem Zeichen im Klartext, und zwei Namen gelten als gleich, wenn ihre Großbuchstaben gleich sind (§10.5).** | Die Auswahl und die Leseregel müssen dasselbe sehen. Sonst ließe sich jemand auswählen, den danach niemand erwähnt findet, oder zwei Personen fielen in einer Überschrift zu einer zusammen. |
 
 ## 14. Offene Punkte
 

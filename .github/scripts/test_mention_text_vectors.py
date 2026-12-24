@@ -7,9 +7,10 @@ against it. What a case expects was written down by hand; this test works it out
 a second time from the characters and the rules in `client.mentions` of the
 contract, so that a case and the contract cannot say two things.
 
-Two things it takes from the case, because working them out needs a Markdown
-parser: `where` a place in a Markdown text is, and which `plainText` a `markdown`
-has. The tests of the control check both.
+Three things it takes from the case, because working them out needs a Markdown
+parser: `where` a place in a Markdown text is, what stands `before` it in the
+plain text, and which `plainText` a `markdown` has. The tests of the control
+check them.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ VECTORS_PATH = ROOT / "testvectors" / "mention-text.json"
 WHITE_SPACE = "\t\n\v\f\r \u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200B))) + "\u2028\u2029\u202f\u205f\u3000\ufeff"
 IDENTIFIER = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$")
 FIELDS = {
-    "opens": ["text", "at", "formatting", "where"],
+    "opens": ["text", "at", "formatting", "where", "before"],
     "reads": ["plainText", "directory"],
     "picks": ["text", "caret", "directory", "person"],
 }
@@ -56,17 +57,24 @@ def heading_capitals(text: str) -> str:
     return "".join(character.upper() for character in text)
 
 
-def opens(rules: dict, text: str, index: int) -> bool:
-    """Whether the "@" at this place stands where a mention may begin."""
-    if text[index : index + 1] != "@":
-        return False
-    before = text[index - 1] if index else None
+def opens_behind(rules: dict, before: str) -> bool:
+    """Whether a mention may begin behind this character of the plain text. At the start of the text it is empty."""
     allowed = {
-        "textStart": before is None,
-        "whiteSpace": before is not None and before in WHITE_SPACE,
+        "textStart": before == "",
+        "whiteSpace": before != "" and before in WHITE_SPACE,
         "openingBracket": before in rules["openingBrackets"],
     }
     return any(allowed[place] for place in rules["opensAfter"])
+
+
+def opens(rules: dict, text: str, index: int) -> bool:
+    """Whether the "@" at this place of a plain text stands where a mention may begin."""
+    return text[index : index + 1] == "@" and opens_behind(rules, text[index - 1] if index else "")
+
+
+def same_name(rules: dict, one: str, other: str) -> bool:
+    """Whether two people cannot be told apart by their names."""
+    return {"sameHeadingCapitals": heading_capitals(one) == heading_capitals(other), "sameCharacters": one == other}[rules["sameNameIf"]]
 
 
 def ends(rules: dict, text: str, index: int) -> bool:
@@ -114,13 +122,13 @@ def picked(rules: dict, case: dict) -> dict:
         return {"refused": "unusable-name"}
     names = {entry["userId"]: entry["name"] for entry in case["directory"]}
     for other in once_each(read(rules, text, case["directory"])):
-        if other != person["userId"] and names[other] == person["name"]:
+        if other != person["userId"] and same_name(rules, names[other], person["name"]):
             return {"refused": "same-name"}
     head = text[: text.rindex("@", 0, caret)] + "@" + person["name"] + " "
     tail = text[caret:]
     tail = tail[1:] if tail.startswith(" ") else tail
     # Whoever is known by this name and does not stand in the text is not meant by it.
-    known = [person] + [entry for entry in case["directory"] if entry["name"] != person["name"]]
+    known = [person] + [entry for entry in case["directory"] if not same_name(rules, entry["name"], person["name"])]
     return {"text": head + tail, "caret": units(head), "directory": once_each(read(rules, head + tail, known))}
 
 
@@ -166,7 +174,14 @@ def case_problems(rules: dict, case: dict) -> list[str]:
             return [f"it is nowhere: {case['where']!r}"]
         if not case["formatting"] and case["where"] != "text":
             return ["without formatting everything is text"]
-        expected = {"opens": case["where"] == "text" and opens(rules, case["text"], at_unit(case["text"], case["at"]))}
+        index = at_unit(case["text"], case["at"])
+        in_text = case["text"][index - 1] if index else ""
+        if not isinstance(case["before"], str) or len(case["before"]) > 1:
+            return ["what stands before it is one character, or nothing"]
+        if not case["formatting"] and case["before"] != in_text:
+            return ["without formatting the text is the plain text"]
+        before = {"plainText": case["before"], "markdown": in_text}[rules["opensJudgedBy"]]
+        expected = {"opens": case["where"] == "text" and opens_behind(rules, before)}
     elif rule == "reads":
         mentions = read(rules, case["plainText"], case["directory"])
         expected = {"mentions": mentions, "directory": once_each(mentions)}
@@ -196,7 +211,7 @@ def vector_problems(contract: dict, document: dict) -> list[str]:
 
     # What the file has to show. A rule nobody has a case for is one nobody tests.
     by_rule = {rule: [case for case in cases if case["rule"] == rule] for rule in FIELDS}
-    before = {case["text"][index - 1] if (index := at_unit(case["text"], case["at"])) else "" for case in by_rule["opens"] if case["expected"]["opens"]}
+    before = {case["before"] for case in by_rule["opens"] if case["expected"]["opens"]}
     behind = set()
     for case in by_rule["reads"]:
         for mention in case["expected"]["mentions"]:
@@ -229,6 +244,15 @@ def vector_problems(contract: dict, document: dict) -> list[str]:
         )
     wanted["shows that the order of the directory can decide"] = any(
         read(rules, case["plainText"], case["directory"][::-1]) != case["expected"]["mentions"] for case in by_rule["reads"]
+    )
+    # Judging by the Markdown has to be wrong in both directions somewhere, and so has comparing names as they are written.
+    markdown = {**rules, "opensJudgedBy": "markdown"}
+    for opened in (True, False):
+        wanted[f"shows that the plain text decides, where it says {opened}"] = any(
+            case_problems(markdown, case) and case["expected"]["opens"] is opened for case in by_rule["opens"]
+        )
+    wanted["shows two names that are the same in a heading alone"] = any(
+        case_problems({**rules, "sameNameIf": "sameCharacters"}, case) for case in by_rule["picks"]
     )
     return [f"no case {what}" for what, there in wanted.items() if not there]
 
@@ -263,6 +287,17 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             "a place without an @": lambda cases: first(cases, "opens", opens=True).update(at=99),
             "an unknown place": lambda cases: cases[0].update(where="footnote"),
             "code without formatting": lambda cases: cases[0].update(formatting=False, where="code"),
+            "something else before it without formatting": lambda cases: next(
+                case for case in cases if case["rule"] == "opens" and not case["formatting"]
+            ).update(before="x"),
+            "more than one character before it": lambda cases: cases[0].update(before="xy"),
+            "no case for marks of formatting": lambda cases: drop(
+                cases, lambda case: case["rule"] == "opens" and case["expected"]["opens"] and set("*~=|;") & set(case["text"])
+            ),
+            "no case for a bracket the plain text does not show": lambda cases: drop(cases, lambda case: "a[@" in case.get("text", "")),
+            "no case for the capitals of a name": lambda cases: drop(
+                cases, lambda case: case.get("person", {}).get("name") in ("Jo Gross", "Dana winter")
+            ),
             "opening where it must not": lambda cases: first(cases, "opens", opens=False)["expected"].update(opens=True),
             "a mention moved by one": lambda cases: next(
                 case for case in cases if case["rule"] == "reads" and case["expected"]["mentions"]
@@ -300,6 +335,8 @@ class TheCasesAgreeWithTheContract(unittest.TestCase):
             ("samePlace", ["written", "firstInDirectory", "longest"]),
             ("samePlace", ["longest", "firstInDirectory", "written"]),
             ("notIn", ["code", "codeBlock"]),
+            ("opensJudgedBy", "markdown"),
+            ("sameNameIf", "sameCharacters"),
         ):
             with self.subTest(part):
                 contract = copy.deepcopy(self.contract)

@@ -7,6 +7,7 @@
       "at": 0,
       "formatting": true,
       "where": "text",
+      "before": "",
       "expected": {
         "opens": true
       }
@@ -18,6 +19,7 @@
       "at": 6,
       "formatting": true,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
@@ -29,6 +31,7 @@
       "at": 6,
       "formatting": true,
       "where": "text",
+      "before": "\t",
       "expected": {
         "opens": true
       }
@@ -40,6 +43,7 @@
       "at": 6,
       "formatting": true,
       "where": "text",
+      "before": "\n",
       "expected": {
         "opens": true
       }
@@ -51,6 +55,7 @@
       "at": 6,
       "formatting": true,
       "where": "text",
+      "before": "\u00a0",
       "expected": {
         "opens": true
       }
@@ -62,6 +67,7 @@
       "at": 7,
       "formatting": true,
       "where": "text",
+      "before": "(",
       "expected": {
         "opens": true
       }
@@ -73,6 +79,7 @@
       "at": 7,
       "formatting": true,
       "where": "text",
+      "before": "[",
       "expected": {
         "opens": true
       }
@@ -84,18 +91,56 @@
       "at": 7,
       "formatting": true,
       "where": "text",
+      "before": "{",
       "expected": {
         "opens": true
       }
     },
     {
       "name": "opens behind the mark of a quote",
-      "note": "The mark a quote begins with needs no space behind it.",
+      "note": "The mark a quote begins with needs no space behind it: the plain text puts one there.",
       "rule": "opens",
       "text": ">@",
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens without formatting behind a greater-than sign",
+      "rule": "opens",
+      "text": ">@",
+      "at": 1,
+      "formatting": false,
+      "where": "text",
+      "before": ">",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind an escaped greater-than sign",
+      "rule": "opens",
+      "text": "a \\>@",
+      "at": 4,
+      "formatting": true,
+      "where": "text",
+      "before": "\u203a",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a space written as a character reference",
+      "rule": "opens",
+      "text": "a&nbsp;@",
+      "at": 7,
+      "formatting": true,
+      "where": "text",
+      "before": "\u00a0",
       "expected": {
         "opens": true
       }
@@ -108,6 +153,7 @@
       "at": 3,
       "formatting": false,
       "where": "text",
+      "before": "\u203a",
       "expected": {
         "opens": true
       }
@@ -119,6 +165,7 @@
       "at": 0,
       "formatting": true,
       "where": "text",
+      "before": "",
       "expected": {
         "opens": true
       }
@@ -130,6 +177,7 @@
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": "@",
       "expected": {
         "opens": false
       }
@@ -142,6 +190,7 @@
       "at": 5,
       "formatting": true,
       "where": "text",
+      "before": "l",
       "expected": {
         "opens": false
       }
@@ -154,6 +203,7 @@
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": "x",
       "expected": {
         "opens": false
       }
@@ -166,6 +216,7 @@
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": ".",
       "expected": {
         "opens": false
       }
@@ -177,6 +228,7 @@
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": "\u00fc",
       "expected": {
         "opens": false
       }
@@ -188,6 +240,7 @@
       "at": 2,
       "formatting": true,
       "where": "text",
+      "before": "4",
       "expected": {
         "opens": false
       }
@@ -199,6 +252,7 @@
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": "-",
       "expected": {
         "opens": false
       }
@@ -210,6 +264,7 @@
       "at": 2,
       "formatting": true,
       "where": "text",
+      "before": "_",
       "expected": {
         "opens": false
       }
@@ -221,6 +276,7 @@
       "at": 20,
       "formatting": true,
       "where": "text",
+      "before": "/",
       "expected": {
         "opens": false
       }
@@ -232,6 +288,7 @@
       "at": 3,
       "formatting": true,
       "where": "text",
+      "before": ")",
       "expected": {
         "opens": false
       }
@@ -243,6 +300,7 @@
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": "\"",
       "expected": {
         "opens": false
       }
@@ -255,6 +313,7 @@
       "at": 2,
       "formatting": true,
       "where": "text",
+      "before": "\ud83d\ude00",
       "expected": {
         "opens": false
       }
@@ -266,6 +325,7 @@
       "at": 3,
       "formatting": true,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
@@ -277,6 +337,7 @@
       "at": 16,
       "formatting": true,
       "where": "code",
+      "before": " ",
       "expected": {
         "opens": false
       }
@@ -289,6 +350,7 @@
       "at": 16,
       "formatting": false,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
@@ -300,6 +362,7 @@
       "at": 17,
       "formatting": true,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
@@ -311,6 +374,7 @@
       "at": 16,
       "formatting": true,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
@@ -322,17 +386,20 @@
       "at": 6,
       "formatting": true,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
     },
     {
       "name": "does not open in a fenced code block",
+      "note": "The plain text sets code apart by four spaces.",
       "rule": "opens",
       "text": "Davor\n\n```\n@Dana\n```\n\nDanach",
       "at": 11,
       "formatting": true,
       "where": "codeBlock",
+      "before": " ",
       "expected": {
         "opens": false
       }
@@ -345,6 +412,7 @@
       "at": 6,
       "formatting": true,
       "where": "codeBlock",
+      "before": " ",
       "expected": {
         "opens": false
       }
@@ -356,6 +424,7 @@
       "at": 4,
       "formatting": false,
       "where": "text",
+      "before": "\n",
       "expected": {
         "opens": true
       }
@@ -367,6 +436,7 @@
       "at": 11,
       "formatting": true,
       "where": "codeBlock",
+      "before": " ",
       "expected": {
         "opens": false
       }
@@ -378,6 +448,7 @@
       "at": 11,
       "formatting": true,
       "where": "text",
+      "before": "\n",
       "expected": {
         "opens": true
       }
@@ -390,6 +461,7 @@
       "at": 9,
       "formatting": true,
       "where": "linkTarget",
+      "before": "(",
       "expected": {
         "opens": false
       }
@@ -401,6 +473,7 @@
       "at": 32,
       "formatting": true,
       "where": "linkTarget",
+      "before": " ",
       "expected": {
         "opens": false
       }
@@ -412,6 +485,7 @@
       "at": 9,
       "formatting": false,
       "where": "text",
+      "before": "(",
       "expected": {
         "opens": true
       }
@@ -423,6 +497,7 @@
       "at": 1,
       "formatting": true,
       "where": "text",
+      "before": "",
       "expected": {
         "opens": true
       }
@@ -434,6 +509,7 @@
       "at": 30,
       "formatting": true,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
@@ -445,6 +521,7 @@
       "at": 2,
       "formatting": true,
       "where": "text",
+      "before": "",
       "expected": {
         "opens": true
       }
@@ -456,6 +533,7 @@
       "at": 2,
       "formatting": true,
       "where": "text",
+      "before": " ",
       "expected": {
         "opens": true
       }
@@ -467,8 +545,206 @@
       "at": 16,
       "formatting": true,
       "where": "text",
+      "before": "\n",
       "expected": {
         "opens": true
+      }
+    },
+    {
+      "name": "opens in a cell of a table that is written without spaces",
+      "rule": "opens",
+      "text": "| a | b |\n|---|---|\n|x|@|",
+      "at": 23,
+      "formatting": true,
+      "where": "text",
+      "before": "\t",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in the first cell of a table that is written without spaces",
+      "rule": "opens",
+      "text": "|@|\n|---|",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens at the start of a text in bold",
+      "note": "Marks of formatting do not count. The plain text begins with the sign.",
+      "rule": "opens",
+      "text": "**@**",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open without formatting behind the same marks",
+      "note": "Without formatting the marks are characters like any other.",
+      "rule": "opens",
+      "text": "**@**",
+      "at": 2,
+      "formatting": false,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens in bold behind a space",
+      "rule": "opens",
+      "text": "a **@**",
+      "at": 4,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in bold behind a bracket",
+      "rule": "opens",
+      "text": "a (**@**)",
+      "at": 5,
+      "formatting": true,
+      "where": "text",
+      "before": "(",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in italics",
+      "rule": "opens",
+      "text": "*@*",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in struck-out text",
+      "rule": "opens",
+      "text": "a ~~@~~",
+      "at": 4,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open without formatting where text would be struck out",
+      "rule": "opens",
+      "text": "a ~~@~~",
+      "at": 4,
+      "formatting": false,
+      "where": "text",
+      "before": "~",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens in highlighted text",
+      "rule": "opens",
+      "text": "==@==",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in the text of a link that is bold",
+      "rule": "opens",
+      "text": "[**@**](https://example.com)",
+      "at": 3,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open behind a word in bold",
+      "rule": "opens",
+      "text": "**a**@",
+      "at": 5,
+      "formatting": true,
+      "where": "text",
+      "before": "a",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open in the text of a link behind a letter",
+      "note": "The bracket belongs to the link and does not stand in the plain text.",
+      "rule": "opens",
+      "text": "a[@Dana](https://example.com)",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "a",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open in the middle of a word",
+      "note": "Between a letter and the sign these marks make nothing bold, so the plain text shows them.",
+      "rule": "opens",
+      "text": "x**@**",
+      "at": 3,
+      "formatting": true,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open without formatting in the middle of a word",
+      "rule": "opens",
+      "text": "x**@**",
+      "at": 3,
+      "formatting": false,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind marks that nothing closes",
+      "note": "The plain text shows the two marks. A name picked here would not be read as a mention.",
+      "rule": "opens",
+      "text": "**@",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
       }
     },
     {
@@ -1899,6 +2175,45 @@
         "directory": [
           "88888888-8888-4888-8888-888888888888"
         ]
+      }
+    },
+    {
+      "name": "refuses another person whose name has the same capitals",
+      "note": "In a level 1 heading both are @JO GROSS.",
+      "rule": "picks",
+      "text": "@Jo Gro\u00df und @Jo",
+      "caret": 16,
+      "directory": [
+        {
+          "name": "Jo Gro\u00df",
+          "userId": "55555555-5555-4555-8555-555555555555"
+        }
+      ],
+      "person": {
+        "name": "Jo Gross",
+        "userId": "88888888-8888-4888-8888-888888888888"
+      },
+      "expected": {
+        "refused": "same-name"
+      }
+    },
+    {
+      "name": "refuses another person whose name differs in case alone",
+      "rule": "picks",
+      "text": "@Dana Winter und @Da",
+      "caret": 20,
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "person": {
+        "name": "Dana winter",
+        "userId": "88888888-8888-4888-8888-888888888888"
+      },
+      "expected": {
+        "refused": "same-name"
       }
     },
     {
