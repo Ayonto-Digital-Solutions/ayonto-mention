@@ -498,7 +498,7 @@ and `link` holds.
 | `mention` | The row, or `null` when there is none. `statuses` has the names of the options, by channel |
 | `record` | The host record with its name, or `null` when it is gone |
 | `actor.mayShare` | Whether whoever mentioned somebody may share the record |
-| `recipient` | `null` when the person is gone. `reads` is `already`, `whenShared` or `never`: a share has no effect without a role that lets somebody read the table |
+| `recipient` | `null` when the person is gone. `reads` is `already`, `whenShared` or `never`: a share has no effect without a role that lets somebody read the table. `ownShare` is the share the person has at the record before the step runs: `none`, `read` or `write`. With `sharedMeanwhile` somebody else gives them write access between that question and the share of the step |
 | `environment` | Its address and language, the ids of the queues there are, and whether the solution for Teams is installed |
 | `creates` | The ids of the notification and of the e-mail activity, if they come to be |
 | `fails` | What throws an error in this run |
@@ -511,9 +511,12 @@ last one `data`, the whole of `ayonto_data`. Questions are not listed.
 
 In `fails` the two writes are `writeGranted` and `writeEnd`, and the other steps
 have the names above. The questions are `askRecord` (is the record still there),
-`askRead` (can the recipient read it), `askEffect` (the same after sharing),
-`askQueue`, `askAddress` (of the environment) and `askTeamsTable`. The step ends
-well in every case, whatever fails.
+`askRead` (can the recipient read it), `askOwnShare` (does the recipient have
+a share already), `askEffect` (can the recipient read it after sharing),
+`askShare` (what the share allows, before it is taken back), `askQueue`, `askAddress` (of the environment) and `askTeamsTable`. With
+`grantReadButShared` the call reports an error, and the share is there all the
+same; with `grantRead` it is not. The step ends well in every case, whatever
+fails.
 
 ## `text-protocol-m2.json`
 
