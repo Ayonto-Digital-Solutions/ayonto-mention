@@ -27,7 +27,7 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
     /// SendEmail: https://learn.microsoft.com/dotnet/api/microsoft.crm.sdk.messages.sendemailrequest
     /// RetrieveCurrentOrganization: https://learn.microsoft.com/dotnet/api/microsoft.crm.sdk.messages.retrievecurrentorganizationrequest
     /// </summary>
-    internal sealed class PlatformDelivery : IDeliveryPlatform
+    public sealed class PlatformDelivery : IDeliveryPlatform
     {
         private const string LogicalName = "LogicalName";
         private const string IsSecured = "IsSecured";
