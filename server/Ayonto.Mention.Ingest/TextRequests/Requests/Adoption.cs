@@ -225,5 +225,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             return !string.IsNullOrEmpty(fieldState.Values.Text(TextColumns.Markdown));
         }
+
+        /// <summary>The directory of the version is not empty.</summary>
+        public static bool NamesPeople(TextRow fieldState)
+        {
+            return Directory.People(fieldState.Values.Text(TextColumns.Data)).Count > 0;
+        }
     }
 }

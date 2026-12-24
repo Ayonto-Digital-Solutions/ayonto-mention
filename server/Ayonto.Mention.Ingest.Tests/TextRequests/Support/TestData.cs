@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using Ayonto.Mention.Ingest.TextRequests;
 
 namespace Ayonto.Mention.Ingest.Tests.Text
 {
@@ -16,6 +17,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private const string SourcePrefix = "IngestSource.";
 
         private static readonly Lazy<TestJson> ContractFile = new Lazy<TestJson>(() => Json("ayonto_text.contract.json"));
+        private static readonly Lazy<TestJson> InstalledFile =
+            new Lazy<TestJson>(() => Text.ContractFile.AsOf(RequestKindSpec.InstalledStage));
+
         private static readonly Lazy<TestJson> ScenarioFile = new Lazy<TestJson>(() => Json("text-protocol.json"));
         private static readonly Lazy<TestJson> ScenarioFileOfM2 = new Lazy<TestJson>(() => Json("text-protocol-m2.json"));
         private static readonly Lazy<TestJson> DeliveryFile = new Lazy<TestJson>(() => Json("mention-delivery.json"));
@@ -24,6 +28,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public static TestJson Contract
         {
             get { return ContractFile.Value; }
+        }
+
+        /// <summary>The contract as this version of the plug-in delivers it: with what every stage up to its own adds.</summary>
+        public static TestJson InstalledContract
+        {
+            get { return InstalledFile.Value; }
         }
 
         public static TestJson Scenarios

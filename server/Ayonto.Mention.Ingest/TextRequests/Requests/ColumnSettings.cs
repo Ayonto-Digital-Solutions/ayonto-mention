@@ -26,6 +26,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
     internal sealed class ColumnSettings
     {
         public const string EnabledPath = "enabled";
+        public const string MarkdownEnabledPath = "markdown.enabled";
+        public const string MentionsEnabledPath = "mentions.enabled";
+        public const string EmailEnabledPath = "mentions.email.enabled";
+        public const string SenderQueueIdPath = "mentions.email.senderQueueId";
         public const string AllowedHostsPath = "images.allowedHosts";
         public const string TemplatesPath = "templates";
 
@@ -45,6 +49,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public bool Enabled
         {
             get { return Flag(EnabledPath); }
+        }
+
+        /// <summary>The e-mail is on and has no sender: refused when saved, readable when a row of 2.0 holds it.</summary>
+        public bool EmailLacksSender
+        {
+            get { return Flag(EmailEnabledPath) && Text(SenderQueueIdPath).Length == 0; }
         }
 
         public IReadOnlyList<string> AllowedHosts
@@ -70,6 +80,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public int Number(string path)
         {
             return (int)_values[path];
+        }
+
+        public string Text(string path)
+        {
+            return (string)_values[path];
         }
 
         /// <summary>
@@ -211,7 +226,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
             else
             {
-                text.Value((string)_values[setting.Path]);
+                text.Value(Text(setting.Path));
             }
         }
 
@@ -291,6 +306,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
             string text;
             if (!value.TryReadString(out text) || (setting.Max.HasValue && text.Length > setting.Max.Value))
+            {
+                return false;
+            }
+
+            // The queue the e-mail comes from: none, or an id in the one form every id has.
+            if (string.Equals(setting.Path, SenderQueueIdPath, StringComparison.Ordinal)
+                && text.Length > 0
+                && !TextKeys.IsId(text))
             {
                 return false;
             }

@@ -352,7 +352,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             var world = new TextWorld();
             Assert.Equal(200, TextLimits.CleanupRowsPerCall);
-            Assert.Equal(4, CleanupSpecs.Phases.Count);
+            Assert.Equal(5, CleanupSpecs.Phases.Count);
             Assert.Equal("equalShare", TestData.Contract["cleanup"]["quota"].AsString());
 
             DeadUsageRows(world, 60);
@@ -364,10 +364,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             world.Draft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
 
-            // Four phases are open: each may change 50 rows.
+            // Five phases are open: each may change 40 rows.
             TestJson first = Run(world);
             Assert.Equal("running", first["state"].AsString());
-            Assert.Equal(50 + 1 + 3, first["deleted"].AsInt());
+            Assert.Equal(40 + 1 + 3, first["deleted"].AsInt());
             Assert.Equal(1, first["emptied"].AsInt());
             Assert.False(world.FieldStateRow().Values.Has(TextColumns.Markdown));
 
@@ -376,7 +376,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.True(state["runOpen"].AsBool());
             Assert.True(state["lastFinishedOn"].IsNull);
             Assert.Equal(new[] { "usage" }, Names(state["cursors"]));
-            Assert.Equal("u|" + NumberedId("c0000000", 49) + "|20261218", state["cursors"]["usage"].AsString());
+            Assert.Equal("u|" + NumberedId("c0000000", 39) + "|20261218", state["cursors"]["usage"].AsString());
             DateTime began = world.Now;
 
             // What dies meanwhile in a phase that is through waits for the next run.
@@ -386,7 +386,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // One phase is open now: it may change all 200.
             TestJson second = Run(world);
             Assert.Equal("finished", second["state"].AsString());
-            Assert.Equal(10, second["deleted"].AsInt());
+            Assert.Equal(20, second["deleted"].AsInt());
             Assert.NotNull(world.Platform.Row(later.Id));
             Assert.Contains("rows.query by key range u|% after cursor order=KeyAscending top=5000", world.Platform.AllCalls);
             foreach (string call in world.Platform.LastCalls)
@@ -420,7 +420,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             TestJson state = State(world);
             Assert.Equal(new[] { "draft" }, Names(state["cursors"]));
             Assert.Equal(
-                TextKeys.Draft(TextWorld.Table, NumberedId("c1000000", 1249), TextWorld.Field, TextWorld.Id(TextWorld.Other)),
+                TextKeys.Draft(TextWorld.Table, NumberedId("c1000000", 999), TextWorld.Field, TextWorld.Id(TextWorld.Other)),
                 state["cursors"]["draft"].AsString());
 
             world.Platform.Advance(TimeSpan.FromSeconds(10));
@@ -442,9 +442,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(
                 new[]
                 {
-                    "rows.query by key range d|% order=KeyAscending top=1250",
+                    "rows.query by key range d|% order=KeyAscending top=1000",
                     "rows.query by key range d|% after cursor order=KeyAscending top=5000",
-                    "rows.query by key range dn|% order=KeyAscending top=4950",
+                    "rows.query by key range dn|% order=KeyAscending top=4700",
                 },
                 asked);
         }
@@ -452,11 +452,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [Fact]
         public void a_full_page_in_the_last_key_range_of_a_phase_does_not_end_the_phase()
         {
-            // Exactly as many living usage rows as the phase may look at in a call with four
+            // Exactly as many living usage rows as the phase may look at in a call with five
             // phases open, and a dead one behind them. A page that is full says nothing
             // about what lies behind it, also where no further key range follows.
             var world = new TextWorld();
-            int share = TextLimits.CleanupScanRowsPerCall / 4;
+            int share = TextLimits.CleanupScanRowsPerCall / 5;
             for (int index = 0; index < share; index++)
             {
                 world.Platform.AddRow(
@@ -583,7 +583,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // More versions of a table that is gone than one phase of four may change in a
             // call. They cost no look at a host table, and still not one more is emptied.
             var world = new TextWorld();
-            int share = TextLimits.CleanupRowsPerCall / 4;
+            int share = TextLimits.CleanupRowsPerCall / 5;
             for (int index = 0; index < share + 10; index++)
             {
                 string record = NumberedId("c5000000", index);
@@ -692,7 +692,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             var world = new TextWorld();
             DateTime since = world.Now.AddDays(-8);
 
-            // Sixty versions that fit their record again; four phases are open, so fifty changes.
+            // Sixty versions that fit their record again; five phases are open, so forty changes.
             for (int index = 0; index < 60; index++)
             {
                 string record = NumberedId("c4000000", index);
@@ -715,10 +715,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 hostReads += call == "hosts.query account by primary key as system" ? 1 : 0;
             }
 
-            Assert.Equal(10, marked);
+            Assert.Equal(20, marked);
 
             // Once the share is used up no further host record is read.
-            Assert.Equal(50, hostReads);
+            Assert.Equal(40, hostReads);
             Assert.Equal(new[] { "stale" }, Names(State(world)["cursors"]));
 
             world.Platform.Advance(TimeSpan.FromSeconds(10));
@@ -765,10 +765,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 world.OldRequest(TextWorld.Other, world.Now.AddMinutes(-1));
             }
 
-            // The first call works: fifty of the usage rows, the requests, and a cursor.
+            // The first call works: forty of the usage rows, the requests, and a cursor.
             TestJson first = Run(world);
             Assert.Equal("running", first["state"].AsString());
-            Assert.Equal(54, first["deleted"].AsInt());
+            Assert.Equal(44, first["deleted"].AsInt());
             string cursor = State(world)["cursors"]["usage"].AsString();
             world.Platform.Advance(TimeSpan.FromSeconds(10));
             string before = world.Platform.Fingerprint();
@@ -791,7 +791,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             world.Platform.FailWhen = null;
             TestJson third = Run(world);
             Assert.Equal("finished", third["state"].AsString());
-            Assert.Equal(70, third["deleted"].AsInt());
+            Assert.Equal(80, third["deleted"].AsInt());
             Assert.Contains("rows.query by key range u|% after cursor order=KeyAscending top=5000", world.Platform.AllCalls);
 
             // A conflict at a row is the other code, with the same effect: none.
