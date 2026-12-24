@@ -1,5 +1,9 @@
 /** An invented environment, complete and correct. Tests break what they are about. */
-import { contract, SYSTEM } from "./dataverse.mjs";
+import { contract } from "./contract.mjs";
+import { SYSTEM } from "./dataverse.mjs";
+
+/** What Dataverse calls the two modes of a plug-in step. */
+export const MODE = { synchronous: 0, asynchronous: 1 };
 
 /** The day every test plays on. */
 export const TODAY = "2026-12-24T09:00:00Z";
@@ -101,10 +105,10 @@ export function environment(more = {}) {
     newerSettings: [],
     cleanup: { lastRunOn: "2026-12-24T03:00:00Z", due: false },
     solutions: [
-      { solutionid: id(8, 1), uniquename: "AyontoMention", version: "2.0.1.0", ismanaged: true },
+      { solutionid: id(8, 1), uniquename: "AyontoMention", version: "2.1.0.0", ismanaged: true },
       { solutionid: id(8, 2), uniquename: "Default", version: "1.0", ismanaged: false },
     ],
-    steps: contract.steps.filter(({ packaged }) => packaged !== false).map(({ name, stage }) => ({ name, stage, statecode: 0 })),
+    steps: contract.steps.filter(({ packaged }) => packaged !== false).map(({ name, stage, mode }) => ({ name, stage, mode: MODE[mode], statecode: 0 })),
     keyStatus: "Active",
     units: [
       { businessunitid: UNIT.root, name: "Contoso" },

@@ -6,9 +6,7 @@
  *
  * It holds the plug-in too, as far as `settings.read` and `settings.save` go (data contract, section 6).
  */
-import { readFileSync } from "node:fs";
-
-export const contract = JSON.parse(readFileSync(new URL("../../powerplatform/contract/ayonto_text.contract.json", import.meta.url), "utf8"));
+import { contract } from "./contract.mjs";
 
 export const SYSTEM = "00000000-0000-4000-8000-000000000001";
 export const STEP_PREFIX = "Ayonto Mention: ";
@@ -22,7 +20,7 @@ const GUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 /** What a query may name. Anything else is refused, as Dataverse does. */
 const COLUMNS = {
   solutions: ["solutionid", "uniquename", "version", "ismanaged"],
-  sdkmessageprocessingsteps: ["sdkmessageprocessingstepid", "name", "stage", "statecode"],
+  sdkmessageprocessingsteps: ["sdkmessageprocessingstepid", "name", "stage", "mode", "statecode"],
   roles: ["roleid", "name", "isinherited", "_parentrootroleid_value", "_businessunitid_value"],
   businessunits: ["businessunitid", "name"],
   teams: ["teamid", "name", "teamtype", "isdefault", "_businessunitid_value"],
@@ -459,8 +457,11 @@ export class Dataverse {
     return [...this.rows.values()].find((row) => row.ayonto_key === `s|${table}|${field}` && row._ownerid_value === SYSTEM && row._createdby_value === SYSTEM);
   }
 
-  /** What an administrator who is somebody else does, or an earlier day has done. */
-  store(table, field, settings, version = (this.settingsRow(table, field)?.ayonto_version ?? 0) + 1) {
+  /**
+   * What an administrator who is somebody else does, or an earlier day has done.
+   * `known`: the settings the plug-in knew that stored them, when it was an older one.
+   */
+  store(table, field, settings, version = (this.settingsRow(table, field)?.ayonto_version ?? 0) + 1, known = this.knownSettings) {
     const key = `s|${table}|${field}`;
     const old = this.settingsRow(table, field);
     const id = old?.ayonto_textid ?? crypto.randomUUID();
@@ -472,7 +473,7 @@ export class Dataverse {
       ayonto_schemaversion: 1,
       ayonto_recordtable: table,
       ayonto_sourcefield: field,
-      ayonto_data: JSON.stringify(this.complete(settings)),
+      ayonto_data: JSON.stringify(this.complete(settings, known)),
       ayonto_version: version,
       createdon: old?.createdon ?? this.now,
       _ownerid_value: SYSTEM,
@@ -491,9 +492,9 @@ export class Dataverse {
     return [...contract.settings, ...this.newerSettings];
   }
 
-  complete(settings) {
+  complete(settings, known = this.knownSettings) {
     const all = structuredClone(settings);
-    for (const { path, default: value } of this.knownSettings) {
+    for (const { path, default: value } of known) {
       const names = path.split(".");
       const last = names.pop();
       const parent = names.reduce((object, name) => (object[name] ??= {}), all);
@@ -518,7 +519,7 @@ export class Dataverse {
     if (settings?.enabled === true && !this.supported(table, field)) {
       return "COLUMN_NOT_SUPPORTED";
     }
-    if (!settings || row.ayonto_data.length > limit("settingsMaxLength") || !this.valid(settings)) {
+    if (!settings || row.ayonto_data.length > limit("settingsMaxLength") || !this.valid(settings) || lacksSender(this.complete(settings))) {
       return "SETTINGS_INVALID";
     }
     const old = this.settingsRow(table, field)?.ayonto_version ?? 0;
@@ -538,6 +539,9 @@ export class Dataverse {
           const typed = known.type === "array" ? Array.isArray(value) : known.type === "integer" ? Number.isInteger(value) : typeof value === known.type;
           const size = typeof value === "number" ? value : (value?.length ?? 0);
           const entries = { templates: isTemplate, "images.allowedHosts": isHost }[path] ?? (() => true);
+          if (path === "mentions.email.senderQueueId" && value !== "" && !new RegExp(`^${GUID}$`).test(value)) {
+            return false;
+          }
           return typed && (known.min === null || size >= known.min) && (known.max === null || size <= known.max) && (known.type !== "array" || value.every(entries));
         }
         const above = this.knownSettings.some((setting) => setting.path.startsWith(`${path}.`));
@@ -577,13 +581,15 @@ export class Dataverse {
 
   readSettings(table, field) {
     const stored = this.stored(table, field);
-    const { templates, ...settings } = stored?.settings ?? this.complete({});
+    // A row an older plug-in wrote lacks what came later. It counts with its default.
+    const { templates, ...settings } = this.complete(stored?.settings ?? {});
     const admin = Boolean(this.me.privileges.prvWriteayonto_Text);
     const since = this.cleanup.lastRunOn ?? this.settingsRow(table, field)?.createdon;
     const { enabled, graceSeconds, maxRecipientsPerField } = settings.mentions;
     return {
       enabled: settings.enabled && this.supported(table, field),
       version: stored?.version ?? 0,
+      markdown: { enabled: settings.markdown.enabled },
       mentions: { enabled, graceSeconds, maxRecipientsPerField },
       images: settings.images,
       templates,
@@ -634,6 +640,8 @@ const isTemplate = (entry) =>
   entry.name.length <= 100 &&
   typeof entry.markdown === "string" &&
   entry.markdown.length <= limit("markdownMaxLength");
+/** E-mails would go out, and no queue is named that sends them. */
+const lacksSender = ({ enabled, mentions }) => enabled && mentions.enabled && mentions.email.enabled && mentions.email.senderQueueId === "";
 const isHost = (host) => typeof host === "string" && /^[a-z0-9.-]{1,253}$/.test(host);
 
 /** Whether every element is closed in the right order. Written apart from the reader of the page on purpose. */

@@ -1,7 +1,8 @@
 /** Taking the settings of one environment to the next: download, preview, take over. */
 import { readFileSync } from "node:fs";
+import { contractOf20 } from "../mock/contract.mjs";
 import { Dataverse } from "../mock/dataverse.mjs";
-import { environment, MANAGER, TEMPLATE } from "../mock/example.mjs";
+import { environment, id, MANAGER, TEMPLATE } from "../mock/example.mjs";
 import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
 
 const TEST = "https://contoso-test.example.com";
@@ -18,7 +19,7 @@ async function choose(page, content) {
   await settled(page);
 }
 
-const file = (columns, more = {}) => ({ format: "ayonto-mention-settings", formatVersion: 1, solutionVersion: "2.0.1.0", columns, ...more });
+const file = (columns, more = {}) => ({ format: "ayonto-mention-settings", formatVersion: 1, solutionVersion: "2.1.0.0", columns, ...more });
 const row = (page, column = "account-description") => page.locator(`#import-${column}-row`);
 const box = (page, column = "account-description") => page.locator(`#import-${column}`);
 
@@ -105,21 +106,71 @@ test("a value the file does not name is shown with the default it will get", asy
   expect(dataverse.stored("account", "description").settings).toEqual(dataverse.complete({ enabled: true }));
 });
 
+test.describe("a file from 2.0", () => {
+  test("what 2.0 did not know gets its default, and is no difference where it has it already", async ({ open, dataverse }) => {
+    const old = dataverse.complete(SETTINGS, contractOf20.settings);
+    dataverse.store("account", "description", SETTINGS);
+    dataverse.store("contact", "description", { ...SETTINGS, markdown: { enabled: false } });
+    const page = await open("columns");
+    await choose(page, file([{ table: "account", field: "description", settings: old }, { table: "contact", field: "description", settings: old }], { solutionVersion: "2.0.1.0" }));
+    await expect(page.locator("#panel-columns")).toContainText("Die Datei stammt aus Version 2.0.1.0 der Lösung. Hier läuft 2.1.0.0.");
+    await expect(page.locator("#panel-columns")).not.toContainText("Die Datei stammt aus einer neueren Version.");
+    await expect(row(page)).toContainText("Schon gleich");
+    await expect(row(page, "contact-description").locator("li")).toHaveText(["markdown.enabled: aus → an"]);
+    await takeOver(page);
+    expect(saves(dataverse)).toHaveLength(1);
+    expect(dataverse.stored("contact", "description").settings).toEqual(dataverse.complete(SETTINGS));
+  });
+});
+
+test.describe("the queue that sends the e-mails", () => {
+  const mails = (senderQueueId) => ({ enabled: true, mentions: { enabled: true, email: { enabled: true, ...(senderQueueId === undefined ? {} : { senderQueueId }) } } });
+  const WARNING = "Damit ändert sich der Absender der E-Mails.";
+
+  test("another one than here is pointed out, and not taken over by itself", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", mails(id(10, 1)));
+    dataverse.store("contact", "description", mails(id(10, 2)));
+    const page = await open("columns");
+    await choose(page, file(["account", "contact"].map((table) => ({ table, field: "description", settings: { ...mails(id(10, 2)), templates: SETTINGS.templates } }))));
+    await expect(row(page)).toContainText(`mentions.email.senderQueueId: „${id(10, 1)}“ → „${id(10, 2)}“`);
+    await expect(row(page)).toContainText(WARNING);
+    await expect(box(page)).not.toBeChecked();
+    await expect(row(page, "contact-description"), "the same queue is no change").not.toContainText(WARNING);
+    await expect(box(page, "contact-description")).toBeChecked();
+    await box(page).check();
+    await takeOver(page);
+    expect(dataverse.stored("account", "description").settings.mentions.email.senderQueueId).toBe(id(10, 2));
+  });
+
+  test("a file without one: the loss is pointed out, and the refusal says what is missing", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", mails(id(10, 1)));
+    const page = await open("columns");
+    await choose(page, file([{ table: "account", field: "description", settings: mails() }], { solutionVersion: "2.0.1.0" }));
+    await expect(row(page)).toContainText(`mentions.email.senderQueueId: „${id(10, 1)}“ → leer`);
+    await expect(row(page)).toContainText(WARNING);
+    await expect(box(page)).not.toBeChecked();
+    await box(page).check();
+    await takeOver(page);
+    await expect(notice(page)).toContainText("E-Mails sind an und ihr Absender fehlt (mentions.email.senderQueueId).");
+    expect(dataverse.stored("account", "description")).toMatchObject({ version: 1, settings: { mentions: { email: { senderQueueId: id(10, 1) } } } });
+  });
+});
+
 test.describe("settings of a newer version", () => {
   const NEWER = { enabled: true, mentions: { digest: { hour: 19 } } };
 
   test("the preview says beforehand that this version will refuse them, and does not choose them", async ({ open, dataverse }) => {
     const page = await open("columns");
-    await choose(page, file([{ table: "account", field: "description", settings: NEWER }], { solutionVersion: "2.1.0.0" }));
-    await expect(page.locator("#panel-columns")).toContainText("Die Datei stammt aus Version 2.1.0.0 der Lösung. Hier läuft 2.0.1.0.");
+    await choose(page, file([{ table: "account", field: "description", settings: NEWER }], { solutionVersion: "2.2.0.0" }));
+    await expect(page.locator("#panel-columns")).toContainText("Die Datei stammt aus Version 2.2.0.0 der Lösung. Hier läuft 2.1.0.0.");
     await expect(page.locator("#panel-columns")).toContainText("Die Datei stammt aus einer neueren Version.");
-    await expect(row(page)).toContainText("Version 2.0.1.0 kennt diese Einstellungen nicht und wird sie wohl ablehnen: mentions.digest.hour");
+    await expect(row(page)).toContainText("Version 2.1.0.0 kennt diese Einstellungen nicht und wird sie wohl ablehnen: mentions.digest.hour");
     await expect(box(page)).not.toBeChecked();
     await expect(page.locator("#import-save")).toBeDisabled();
 
     await box(page).check();
     await takeOver(page);
-    await expect(notice(page)).toContainText("Das Plug-in lehnt die Einstellungen ab, weil Version 2.0.1.0 diese noch nicht kennt: mentions.digest.hour");
+    await expect(notice(page)).toContainText("Das Plug-in lehnt die Einstellungen ab, weil Version 2.1.0.0 diese noch nicht kennt: mentions.digest.hour");
     expect(dataverse.stored("account", "description")).toBeNull();
   });
 
@@ -161,7 +212,7 @@ test("somebody saves between the preview and the confirmation: nothing is overwr
 
 test("names every object has are no settings, and break nothing", async ({ open, dataverse }) => {
   const page = await open("columns");
-  await choose(page, `{"format":"ayonto-mention-settings","formatVersion":1,"solutionVersion":"2.0.1.0","columns":[{"table":"account","field":"description","settings":{"enabled":true,"constructor":1,"mentions":{"toString":2},"__proto__":{"x":3}}}]}`);
+  await choose(page, `{"format":"ayonto-mention-settings","formatVersion":1,"solutionVersion":"2.1.0.0","columns":[{"table":"account","field":"description","settings":{"enabled":true,"constructor":1,"mentions":{"toString":2},"__proto__":{"x":3}}}]}`);
   await expect(row(page)).toContainText("constructor: leer → 1");
   await expect(row(page)).toContainText("mentions.toString: leer → 2");
   await expect(row(page)).toContainText("kennt diese Einstellungen nicht");

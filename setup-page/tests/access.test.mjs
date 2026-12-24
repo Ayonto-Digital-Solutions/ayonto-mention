@@ -1,5 +1,5 @@
 /** The two roles: who has them, and giving them to teams. */
-import { contract } from "../mock/dataverse.mjs";
+import { contract } from "../mock/contract.mjs";
 import { id, TEAM, UNIT } from "../mock/example.mjs";
 import { dialog, expect, HOST, notice, PAGE, test, written } from "./fixture.mjs";
 
