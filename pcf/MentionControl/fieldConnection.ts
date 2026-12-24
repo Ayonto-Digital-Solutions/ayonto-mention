@@ -11,7 +11,7 @@
 import type { MentionChange, MentionDirectory } from "../src/domain/mentionTypes";
 import { contentAfter, contentFromStored, formattingFor, plainContent } from "../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../src/editor/content";
-import type { FieldNotice, FieldSource, FieldView } from "../src/editor/fieldView";
+import type { FieldNotice, FieldSource, FieldView, NotTold } from "../src/editor/fieldView";
 import { TextFieldController } from "../src/textfield";
 import type {
     TextFieldControllerOptions,
@@ -21,6 +21,7 @@ import type {
     TextFieldState,
     TextWebApi,
 } from "../src/textfield";
+import { groupNotTold } from "./notTold";
 
 /** What the controller runs on. The Web API can be missing: not every host has one. */
 export interface ConnectionOptions extends Omit<TextFieldControllerOptions, "api" | "onChange"> {
@@ -35,6 +36,7 @@ interface PlainShowing {
 
 const NOTHING_TO_SAY: PlainShowing = { reason: "unformatted", notices: [] };
 const NOT_AVAILABLE: PlainShowing = { reason: "unformatted", notices: ["unavailable"] };
+const NO_MENTIONS: PlainShowing = { reason: "unformatted", notices: ["mentions-unavailable"] };
 
 /** The states in which nothing is stored for a field, and nothing will be. */
 const OFF: ReadonlySet<TextFieldState> = new Set(["notEnabled", "unavailable", "pluginInactive"]);
@@ -94,6 +96,7 @@ export class FieldConnection implements FieldSource {
         formatting: null,
         readOnly: false,
         notices: [],
+        notTold: [],
     };
     /** The plain text the field stands for: the user's newest, or the column's. It can be ahead of what is shown. */
     private text = "";
@@ -113,6 +116,9 @@ export class FieldConnection implements FieldSource {
      * that way until it was read.
      */
     private formatting: boolean | null = null;
+    /** Whether people could be mentioned in it as long as the tool could be had. */
+    private couldMention = false;
+    private notTold: readonly NotTold[] = [];
     private readonly listeners = new Set<() => void>();
     /** True while nobody is told of a change (`quietly`). */
     private isQuiet = false;
@@ -176,6 +182,7 @@ export class FieldConnection implements FieldSource {
      */
     load(input: TextFieldInput): void {
         this.markdown = null;
+        this.notTold = [];
         this.showText(input.columnText ?? "", { reason: "loading", notices: [] });
         this.ask((controller) => controller.load(input));
     }
@@ -309,13 +316,14 @@ export class FieldConnection implements FieldSource {
      */
     private giveUp(): void {
         this.end();
-        this.showText(this.text, this.unlessPlain(NOT_AVAILABLE));
+        this.showText(this.text, this.asSetUp(NOT_AVAILABLE));
     }
 
     private end(): void {
         const { controller } = this;
         this.controller = null;
         this.markdown = null;
+        this.notTold = [];
         try {
             controller?.dispose();
         } catch {
@@ -331,6 +339,7 @@ export class FieldConnection implements FieldSource {
             return;
         }
         this.formatting = features?.formatting ?? this.formatting;
+        this.notTold = groupNotTold(snapshot.notTold);
         const isNews = revision !== this.followed;
         this.followed = revision;
         const readOnly = state === "readOnly";
@@ -340,7 +349,11 @@ export class FieldConnection implements FieldSource {
             }
             // In a field without formatting the text is the user's, unless it was replaced.
             const text = this.formatting === false && !isNews ? this.text : plainText;
-            this.showText(text, this.unlessPlain(plainShowing(snapshot)), { readOnly, isNews });
+            const showing = plainShowing(snapshot);
+            if (showing !== NOT_AVAILABLE) {
+                this.couldMention = features?.mentions === true;
+            }
+            this.showText(text, this.asSetUp(showing), { readOnly, isNews });
             return;
         }
         if (revision === this.taken) {
@@ -358,9 +371,12 @@ export class FieldConnection implements FieldSource {
 
     // --- the view ------------------------------------------------------------------
 
-    /** A field that was set up without formatting is not missing any, whatever else becomes of it. */
-    private unlessPlain(showing: PlainShowing): PlainShowing {
-        return this.formatting === false ? NOTHING_TO_SAY : showing;
+    /** A field that was set up without formatting is not missing any, whatever becomes of it. It can be missing the mentions. */
+    private asSetUp(showing: PlainShowing): PlainShowing {
+        if (this.formatting !== false) {
+            return showing;
+        }
+        return showing === NOT_AVAILABLE && this.couldMention ? NO_MENTIONS : NOTHING_TO_SAY;
     }
 
     /** The user's change took the formatting off the field, or brought it back: what is said about it goes and comes with it. */
@@ -393,6 +409,7 @@ export class FieldConnection implements FieldSource {
             formatting: this.formatting,
             readOnly,
             notices,
+            notTold: this.notTold,
         };
         if (!this.isQuiet) {
             this.listeners.forEach((listener) => {

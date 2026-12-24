@@ -7,7 +7,7 @@ import { EDITOR_MODES } from "../editor/content";
 import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../editor/content";
 import type { LinkOpener } from "../editor/fieldState";
 import { FIELD_NOTICES } from "../editor/fieldView";
-import type { FieldNotice } from "../editor/fieldView";
+import type { FieldNotice, NotTold } from "../editor/fieldView";
 import { effectiveMode } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
@@ -38,6 +38,8 @@ export interface MarkdownFieldProps {
     readonly masked?: boolean | undefined;
     /** Shown above the text: what there is to say about the field. Each kind once, in a fixed order. */
     readonly notices?: readonly FieldNotice[] | undefined;
+    /** Shown below the notices: who will not hear of being mentioned. Each reason once. */
+    readonly notTold?: readonly NotTold[] | undefined;
     /** The accessible name of the field. */
     readonly label: string;
     readonly minRows?: number | undefined;
@@ -82,6 +84,7 @@ const useStyles = makeStyles({
     notice: {
         color: tokens.colorNeutralForeground2,
         display: "block",
+        overflowWrap: "anywhere",
         paddingBottom: tokens.spacingVerticalXS,
     },
 });
@@ -176,6 +179,11 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                         {FIELD_NOTICES.filter((notice) => props.notices?.includes(notice)).map((notice) => (
                             <Text className={styles.notice} key={notice} size={200}>
                                 {strings.fieldNotices[notice]}
+                            </Text>
+                        ))}
+                        {props.notTold?.map(({ reason, names }) => (
+                            <Text className={styles.notice} key={`not-told-${reason}`} size={200}>
+                                {strings.notTold[reason](names.join(", "))}
                             </Text>
                         ))}
                     </div>

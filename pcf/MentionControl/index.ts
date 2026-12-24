@@ -587,6 +587,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const formatting = context.formatting;
         const text = (id: string): string => resources.getString(id);
         const limit = formatting.formatInteger(MAX_TEXT_LENGTH);
+        const named = (template: string) => (names: string) => interpolate(template, names);
         const strings: MarkdownFieldStrings = (this.strings ??= {
             placeholder: text("Editor_Placeholder"),
             maskedValue: text("Editor_MaskedValue"),
@@ -615,10 +616,20 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 offline: text("Editor_OfflineNotice"),
                 incomplete: text("Editor_IncompleteNotice"),
                 unavailable: text("Editor_UnavailableNotice"),
+                "mentions-unavailable": text("Editor_MentionsUnavailableNotice"),
                 "other-version": text("Editor_OtherVersionNotice"),
                 "outside-partly": text("Editor_OutsidePartlyNotice"),
                 "outside-replaced": text("Editor_OutsideReplacedNotice"),
                 "not-stored": text("Editor_NotStoredNotice"),
+            },
+            notTold: {
+                account: named(text("Editor_NotToldAccount")),
+                recently: named(text("Editor_NotToldRecently")),
+                "field-full": named(text("Editor_NotToldFieldFull")),
+                "hour-full": named(text("Editor_NotToldHourFull")),
+                "not-available": named(text("Editor_NotToldNotAvailable")),
+                "turned-off": named(text("Editor_NotToldTurnedOff")),
+                other: named(text("Editor_NotToldOther")),
             },
             notices: {
                 "paste-too-large": text("Editor_PasteTooLarge"),

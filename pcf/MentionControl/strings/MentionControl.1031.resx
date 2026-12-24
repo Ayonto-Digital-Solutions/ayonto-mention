@@ -255,6 +255,30 @@
   <data name="Editor_MentionReadOtherwise" xml:space="preserve">
     <value>Mit dem Text daneben wäre jemand anderes gemeint.</value>
   </data>
+  <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
+    <value>Erwähnungen sind gerade nicht verfügbar. Der Text wird normal gespeichert.</value>
+  </data>
+  <data name="Editor_NotToldAccount" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Das geht nur bei anderen Personen, deren Konto aktiv und hier lesbar ist.</value>
+  </data>
+  <data name="Editor_NotToldRecently" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Die letzte Erwähnung an diesem Datensatz liegt erst kurz zurück.</value>
+  </data>
+  <data name="Editor_NotToldFieldFull" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Für dieses Feld sind schon so viele Benachrichtigungen offen, wie erlaubt sind.</value>
+  </data>
+  <data name="Editor_NotToldHourFull" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Die erlaubte Zahl an Erwähnungen je Stunde ist erreicht.</value>
+  </data>
+  <data name="Editor_NotToldNotAvailable" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Benachrichtigungen sind in dieser Umgebung noch nicht verfügbar.</value>
+  </data>
+  <data name="Editor_NotToldTurnedOff" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Erwähnungen sind für dieses Feld ausgeschaltet.</value>
+  </data>
+  <data name="Editor_NotToldOther" xml:space="preserve">
+    <value>Nicht benachrichtigt: {0}. Die Benachrichtigung konnte nicht eingerichtet werden.</value>
+  </data>
   <data name="Editor_MoreResults" xml:space="preserve">
     <value>Weitere Treffer vorhanden. Weitertippen, um die Suche einzugrenzen.</value>
   </data>

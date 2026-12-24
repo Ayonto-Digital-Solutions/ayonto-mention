@@ -3,6 +3,7 @@ import type { Extension } from "@codemirror/state";
 
 import type { MentionSetup } from "../domain/mentionTypes";
 import type { EditorContent } from "../editor/content";
+import { noticesFor } from "../editor/fieldView";
 import type { FieldSource } from "../editor/fieldView";
 import { mentionPicker } from "../editor/mentions/mentionPicker";
 import { useEditorBuild } from "../hooks/useEditorBuild";
@@ -10,7 +11,7 @@ import { useFieldView } from "../hooks/useFieldView";
 import { MarkdownField } from "./MarkdownField";
 import type { MarkdownFieldProps } from "./MarkdownField";
 
-export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "additions" | "content" | "formatting" | "revision"> {
+export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "additions" | "content" | "formatting" | "notTold" | "revision"> {
     /** Where the field gets its content; null for a field whose value may not be read. */
     readonly source: FieldSource | null;
     /**
@@ -56,15 +57,17 @@ export const ConnectedField: React.FC<ConnectedFieldProps> = ({ source, readOnly
         lookAgain();
     }, [onBlur]);
 
+    const isLocked = readOnly === true || view?.readOnly === true;
     return (
         <FieldWithEditor
             {...rest}
             key={key}
             content={view?.content ?? NO_CONTENT}
             formatting={formatting}
-            notices={[...(notices ?? []), ...(view?.notices ?? [])]}
+            notices={noticesFor([...(notices ?? []), ...(view?.notices ?? [])], isLocked)}
+            notTold={view?.notTold}
             onBlur={handleBlur}
-            readOnly={readOnly === true || view?.readOnly === true}
+            readOnly={isLocked}
             revision={view?.revision ?? 0}
             seat={seat}
         />

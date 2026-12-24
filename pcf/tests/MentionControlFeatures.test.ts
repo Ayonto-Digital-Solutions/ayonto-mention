@@ -28,6 +28,7 @@ import {
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
 import { withoutKeyborgNoise } from "./editor/support";
+import { resourceValue } from "./support/resources";
 import { DANA, SETTINGS_ENABLED, SETTINGS_NOT_ENABLED, STORED_MARKDOWN, STORED_TEXT, expectRowsToFollowContract, settingsWith } from "./text/support/harness";
 
 /**
@@ -269,7 +270,7 @@ describe("a column that turns out to be plain text", () => {
         type("!");
         type("?");
 
-        expect(said()).toBe("");
+        expect(said()).toBe(resourceValue("Editor_MentionsUnavailableNotice"));
         expect(held()).toBe(`${STORED_TEXT}!?`);
         expect(control.getOutputs().field).toBe(`${STORED_TEXT}!?`);
     });
@@ -320,8 +321,7 @@ describe("a column that turns out to be plain text", () => {
         await pass(1000);
         type("!");
 
-        expect(fieldNotices()).toEqual([]);
-        expect(said()).toBe("");
+        expect(said()).toBe(resourceValue("Editor_MentionsUnavailableNotice"));
         expect(control.getOutputs().field).toBe(`${value}!!`);
     });
 });

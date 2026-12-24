@@ -258,7 +258,6 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         setUp(formatting);
         const control = await start(FORM);
         stage.on.api.answerAlways("mention.register", rejected("MENTIONS_DISABLED"));
-        stage.fieldsOf("description");
         await focusEditor();
         caret();
         write(" ");

@@ -15,6 +15,8 @@ import type { EditorContent } from "./content";
  * `incomplete`:      the form does not say which record, table or column the
  *                    field belongs to, so its formatting cannot be kept.
  * `unavailable`:     formatting cannot be had for this field at the moment.
+ * `mentions-unavailable`: the same of mentions, in a field that is there for
+ *                    them alone.
  * `other-version`:   a newer version was saved meanwhile, by somebody else or
  *                    in another window of the same user, and the formatting
  *                    shown is that one's. The text can be, too.
@@ -27,6 +29,7 @@ export const FIELD_NOTICES = [
     "offline",
     "incomplete",
     "unavailable",
+    "mentions-unavailable",
     "other-version",
     "outside-partly",
     "outside-replaced",
@@ -34,6 +37,35 @@ export const FIELD_NOTICES = [
 ] as const;
 
 export type FieldNotice = (typeof FIELD_NOTICES)[number];
+
+/**
+ * What there is to say about a field that is edited or locked, of all that is
+ * known. That nobody can be mentioned is nothing to somebody who cannot write,
+ * and goes without saying where there is no connection.
+ */
+export function noticesFor(notices: readonly FieldNotice[], isLocked: boolean): readonly FieldNotice[] {
+    const isIdle = isLocked || notices.includes("offline");
+    return isIdle ? notices.filter((notice) => notice !== "mentions-unavailable") : notices;
+}
+
+/**
+ * Why somebody who was picked will not hear of it, as far as there are words.
+ *
+ * `account`:       there is no such account, it is not active or not readable, or it is the user's own.
+ * `recently`:      they were mentioned on this record a short while ago.
+ * `field-full`:    the field has as many people to be told as it may.
+ * `hour-full`:     the user mentioned as many people in this hour as they may.
+ * `not-available`: the installed tool does not do it yet.
+ * `turned-off`:    mentions were turned off for the column.
+ * `other`:         anything else.
+ */
+export type NotToldReason = "account" | "recently" | "field-full" | "hour-full" | "not-available" | "turned-off" | "other";
+
+/** Everybody who will not hear of being mentioned, for one reason. */
+export interface NotTold {
+    readonly reason: NotToldReason;
+    readonly names: readonly string[];
+}
 
 /** What the field shows. A new object whenever anything in it changed. */
 export interface FieldView {
@@ -49,6 +81,8 @@ export interface FieldView {
     /** True when the field must not change, whatever the form says. */
     readonly readOnly: boolean;
     readonly notices: readonly FieldNotice[];
+    /** Whom the user picked and who will not hear of it. Each reason once. */
+    readonly notTold: readonly NotTold[];
 }
 
 /** Where a field gets what it shows. */

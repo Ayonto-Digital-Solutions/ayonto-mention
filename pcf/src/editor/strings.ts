@@ -6,7 +6,7 @@
 import type { EditorMode, ToldPlainReason } from "./content";
 import { DEFAULT_PREVIEW_STRINGS } from "./fieldState";
 import type { EditorNotice, PreviewStrings } from "./fieldState";
-import type { FieldNotice } from "./fieldView";
+import type { FieldNotice, NotToldReason } from "./fieldView";
 
 export interface MarkdownFieldStrings {
     readonly placeholder: string;
@@ -24,6 +24,8 @@ export interface MarkdownFieldStrings {
     readonly charactersLeft: (remaining: number) => string;
     /** Says what there is to say about the field as a whole. */
     readonly fieldNotices: Readonly<Record<FieldNotice, string>>;
+    /** Says who will not hear of being mentioned, and why. The names come as one text, and are never more than text. */
+    readonly notTold: Readonly<Record<NotToldReason, (names: string) => string>>;
     /** Says what the editor did instead of what was asked. */
     readonly notices: Readonly<Record<EditorNotice, string>>;
     /** Describes the keys that do what a click does. */
@@ -57,11 +59,21 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         offline: "No connection. You can keep editing the text.",
         incomplete: "This field is not set up completely. The text is saved as usual, without formatting.",
         unavailable: "Formatting is not available at the moment. The text is saved as usual.",
+        "mentions-unavailable": "Mentions are not available right now. The text is saved as usual.",
         "other-version":
             "A newer version has been saved in the meantime. The field shows its formatting; the formatting applied here was not kept.",
         "outside-partly": "The text was changed outside this field. Some of its formatting was lost.",
         "outside-replaced": "The text was changed outside this field. Its formatting could not be kept.",
         "not-stored": "The formatting is not saved yet. The text is not affected.",
+    },
+    notTold: {
+        account: (names) => `Not notified: ${names}. This works only for other people whose account is active and readable here.`,
+        recently: (names) => `Not notified: ${names}. The last mention on this record was only a short while ago.`,
+        "field-full": (names) => `Not notified: ${names}. This field already has as many open notifications as are allowed.`,
+        "hour-full": (names) => `Not notified: ${names}. The number of mentions allowed per hour has been reached.`,
+        "not-available": (names) => `Not notified: ${names}. Notifications are not available in this environment yet.`,
+        "turned-off": (names) => `Not notified: ${names}. Mentions are turned off for this field.`,
+        other: (names) => `Not notified: ${names}. The notification could not be set up.`,
     },
     notices: {
         "paste-too-large": "The copied content is too large or too complex to keep its formatting. It was pasted as plain text.",
