@@ -232,7 +232,7 @@
     "cleanup.noColumn": "Welche Spalten eingeschaltet sind, ist für dich nicht zu sehen.",
     "cleanup.noColumn.todo": "Lies unter „Spalten“ den Stand einer eingeschalteten Spalte.",
     "overview.note":
-      "Stimmt ein Schritt nicht oder ist der Schlüssel nicht bereit, sind alle Knöpfe zum Schreiben gesperrt. Nur der Schritt delivery sperrt nichts, denn er stellt allein die Erwähnungen zu. Wer etwas nicht lesen darf, sieht „nicht prüfbar“ statt Rot.",
+      "Stimmt ein Schritt nicht oder ist der Schlüssel nicht bereit, sind alle Knöpfe zum Schreiben gesperrt. Nur der Schritt delivery sperrt nichts, denn er stellt nur Erwähnungen zu. Wer etwas nicht lesen darf, sieht „nicht prüfbar“ statt Rot.",
 
     "columns.ask": "Stand lesen: {column}",
     "columns.fileNote": "Mit Vorschau. Einstellungen wandern nicht mit der Lösung in die nächste Umgebung.",
