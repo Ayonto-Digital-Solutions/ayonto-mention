@@ -39,6 +39,13 @@ describe("whom two sides know", () => {
         expect(knownFrom([DANA], [DANA, married])).toEqual([DANA, married]);
     });
 
+    it("keeps two people whose names differ in more than large and small letters: neither falls out of the text", () => {
+        const sharp = { ...DANA, name: "Dana Weiß" };
+        const double = { name: "Dana Weiss", userId: NOBODY };
+
+        expect(directoryOf("@Dana Weiss und @Dana Weiß", knownFrom([sharp], [double]))).toEqual([double, sharp]);
+    });
+
     it("never makes a directory with one name for two people", () => {
         const known = knownFrom([DANA], [{ name: "DANA WINTER", userId: NOBODY }]);
 
