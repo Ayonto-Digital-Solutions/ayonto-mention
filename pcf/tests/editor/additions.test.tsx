@@ -15,9 +15,9 @@ import { MarkdownEditor } from "../../src/components/MarkdownEditor";
 import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
 import { plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
-import { columnLimit, fieldReading } from "../../src/editor/fieldState";
+import { columnLimit, fieldReading, focused } from "../../src/editor/fieldState";
 import { contentTakenUp } from "../../src/editor/takeOver";
-import { press } from "./support";
+import { focus, press } from "./support";
 
 let container: HTMLDivElement;
 let changes: EditorChange[];
@@ -48,6 +48,7 @@ afterEach(() => {
         ReactDOM.unmountComponentAtNode(container);
     });
     container.remove();
+    jest.restoreAllMocks();
 });
 
 function render(next: Partial<MarkdownEditorProps> = {}): void {
@@ -190,13 +191,13 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
             render({ content: content("b"), label: "Other" });
             expect(held()).toBe("eins");
 
-            render({ content: content("a"), revision: 2 });
             asked = [];
+            render({ content: content("a"), revision: 2 });
             outside = "drei";
             render({ content: content("a") });
 
             expect(held()).toBe("zwei");
-            expect(asked).toEqual([]);
+            expect(asked).toEqual(["zwei"]);
         });
 
         it("hears of it while the field is edited, and while it is locked", () => {
@@ -210,8 +211,44 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
             expect(held()).toBe("zwei");
 
             outside = "drei";
-            render({ content: content("a"), revision: 3, readOnly: true });
+            jest.spyOn(editor(), "composing", "get").mockReturnValue(true);
+            render({ content: content("a"), revision: 3 });
             expect(held()).toBe("drei");
+
+            outside = "vier";
+            render({ content: content("a"), revision: 4, readOnly: true });
+            expect(held()).toBe("vier");
+        });
+
+        it("hears of it when the lock that comes with it is in place", () => {
+            const writing = EditorView.updateListener.of((update) => {
+                if (update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(contentTakenUp)))) {
+                    update.view.dispatch({ changes: { from: 0, insert: "x" } });
+                }
+            });
+            render({ ...kind, content: content("a"), additions: [writing] });
+
+            render({ content: content("a"), revision: 2, readOnly: true });
+            expect(text()).toBe("a");
+            expect(changes).toEqual([]);
+
+            render({ readOnly: false });
+            render({ content: content("a"), revision: 3 });
+            expect(text()).toBe("xa");
+        });
+
+        it("does not keep the field from noticing that it was left, when that and a lock come together", async () => {
+            render({ ...kind, content: content("a"), additions: [asking] });
+            await act(() => focus(editor()));
+            expect(editor().state.field(focused)).toBe(true);
+
+            await act(async () => {
+                editor().contentDOM.blur();
+                render({ content: content("a"), revision: 2, readOnly: true });
+                await Promise.resolve();
+            });
+
+            expect(editor().state.field(focused)).toBe(false);
         });
 
         it("hears of a text that waited for the caret to leave when that is taken up, and is what is there", () => {

@@ -283,8 +283,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             const before = editor.state;
             const next = build(current.setup);
             if (isSameContent(before, next)) {
-                shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
-                editor.dispatch({ effects: contentTakenUp.of(null) });
+                // With whatever else is new, in one step: a lock that comes with
+                // the content is in place when the additions hear of it.
+                const effects = shown.current === null ? [] : reconfigure(shown.current.setup, current.setup);
+                shown.current = { setup: current.setup, revision: current.props.revision };
+                editor.dispatch({ effects: [contentTakenUp.of(null), ...effects] });
                 return false;
             }
             const sameText = isSameText(before, next);
