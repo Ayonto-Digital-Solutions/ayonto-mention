@@ -5,6 +5,7 @@
 import { syntaxTree } from "@codemirror/language";
 import type { ChangeSet } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import type { SyntaxNode } from "@lezer/common";
 
 import { MAX_TEXT_LENGTH, readMarkdown } from "../../src/domain/plainText";
 import * as clipboard from "../../src/editor/clipboard";
@@ -364,11 +365,111 @@ describe("a copy of several paragraphs that goes into the text of an entry", () 
         ["with a wide mark", "-   alpha| beta\n    - unter", "-   alpha**eins**\n\n    zwei beta\n    - unter", "•   alphaeins\n\n    zwei beta\n    ◦ unter"],
         ["of a task", "- [ ] alpha| beta\n  - unter", "- [ ] alpha**eins**\n\n  zwei beta\n  - unter", "☐ alphaeins\n\n  zwei beta\n  ◦ unter"],
         ["in a quote", "> - alpha| beta\n>   - unter", "> - alpha**eins**\n>\n>   zwei beta\n>   - unter", "│ • alphaeins\n│\n│   zwei beta\n│   ◦ unter"],
+        [
+            "in a quote without a blank behind its mark",
+            ">- alpha| beta\n>   - unter",
+            ">- alpha**eins**\n>\n>   zwei beta\n>   - unter",
+            "│ • alphaeins\n│\n│   zwei beta\n│   ◦ unter",
+        ],
+        ["with a tab behind its mark", "-\talpha| beta\n\t- unter", "-\talpha**eins**\n\n    zwei beta\n\t- unter", "•\talphaeins\n\n    zwei beta\n\t◦ unter"],
+        ["with its text below its mark", "-\n  alpha| beta\n  - unter", "-\n  alpha**eins**\n\n  zwei beta\n  - unter", "•\n  alphaeins\n\n  zwei beta\n  ◦ unter"],
+        ["with blanks behind its mark, and its text below", "-   \n  alpha| beta\n  - unter", "-   \n  alpha**eins**\n\n  zwei beta\n  - unter", "•   \n  alphaeins\n\n  zwei beta\n  ◦ unter"],
+        [
+            "with a tab in a quote that began above",
+            "1. > - a\n   >\t- alpha| beta",
+            "1. > - a\n   >\t- alpha**eins**\n   >\n   >\t  zwei beta",
+            "1. │ ◦ a\n   │\t◦ alphaeins\n   │\n   │\t  zwei beta",
+        ],
+        [
+            "with code behind its mark, and text below that",
+            "-     code\n\n  alpha| beta\n  - unter",
+            "-     code\n\n  alpha**eins**\n\n  zwei beta\n  - unter",
+            "•     code\n\n  alphaeins\n\n  zwei beta\n  ◦ unter",
+        ],
+        [
+            "in a list in a list, with tabs",
+            "- a\n\t-\talpha| beta\n- z",
+            "- a\n\t-\talpha**eins**\n\n        zwei beta\n- z",
+            "• a\n\t◦\talphaeins\n\n        zwei beta\n• z",
+        ],
     ])("stays in it, and all that belongs to it does: %s", (_what, marked, doc, text) => {
         const { view, notices } = into(marked, COPY);
 
         expect({ doc: docOf(view), text: column(view), notices }).toEqual({ doc, text, notices: [] });
         expect(docOf(view).slice(0, view.state.selection.main.head)).toMatch(/zwei$/);
+    });
+
+    it(
+        "stays in it however the marks are written, and to the column",
+        () => {
+            const { parser } = markdownLanguage;
+            const random = seededRandom(73);
+            const any = (from: readonly string[]): string => from[Math.floor(random() * from.length)] ?? "";
+            /** Where the entry starts that holds a word. */
+            const holding = (doc: string, word: string): number | undefined => {
+                let node: SyntaxNode | null = parser.parse(doc).resolveInner(doc.indexOf(word) + 1);
+                while (node !== null && node.name !== "ListItem") {
+                    node = node.parent;
+                }
+                return node?.from;
+            };
+            // One blank less in front of it and code is text, one more and it starts with a blank.
+            const code = { "text/plain": "eins\n\n    zwei", [MARKDOWN_TYPE]: "**eins**\n\n    zwei" };
+            const wrong: string[] = [];
+            let taken = 0;
+            for (let round = 0; round < 600; round++) {
+                // Marks in a row, of quotes and of lists, with blanks and tabs between them, below a line that began some of them.
+                const gap = ["", " ", "  ", "    ", "     ", "\t"];
+                const above = any(["", "- oben\n", "> - oben\n", "1. oben\n   - innen\n", "1. > - oben\n   ", "- > oben\n  ", "> > oben\n> "]);
+                const marks = Array.from({ length: 1 + Math.floor(random() * 2) }, () => any(["-", "*", "1.", "10)", ">", ">"]) + any(gap)).join("");
+                const front = `${above}${any(["", "", " ", "  ", "\t"])}${marks}${any(["-", "+", "7."])}${any(gap.slice(1))}alpha`;
+                const entry = holding(front, "alpha");
+                if (entry === undefined || parser.parse(front).resolveInner(front.length - 1).name !== "Paragraph") {
+                    continue;
+                }
+                taken++;
+                const { view } = into(`${front}|`, code);
+                const doc = docOf(view);
+                const inner = parser.parse(doc).resolveInner(doc.indexOf("zwei") + 1);
+                if (!doc.includes("**eins**") || holding(doc, "zwei") !== entry || inner.name !== "CodeText" || doc.slice(inner.from, inner.to) !== "zwei") {
+                    wrong.push(doc);
+                }
+                unmountAll();
+            }
+            expect(wrong).toEqual([]);
+            expect(taken).toBeGreaterThan(200);
+        },
+        LOOP_TIMEOUT_MS,
+    );
+
+    it("keeps the tabs of code from ending up in other columns", () => {
+        const copy = "**s**\n\n\ta*b*c\n\t\td\n  \te";
+        const { view } = into("- alpha|\n- weiter", { "text/plain": "s\n\n    a*b*c\n    \td\n    e", [MARKDOWN_TYPE]: copy });
+
+        expect(docOf(view)).toBe("- alpha**s**\n\n      a*b*c\n      \td\n      e\n- weiter");
+        expect(column(view)).toContain("a*b*c");
+    });
+
+    it("keeps the blanks of code, and a line of nothing else that is seen", () => {
+        const copy = "**s**\n\n```\na\n    \nb\n```\n\n\u00a0";
+        const { view } = into("- alpha|\n- weiter", { "text/plain": "s", [MARKDOWN_TYPE]: copy });
+
+        expect(docOf(view)).toBe("- alpha**s**\n\n  ```\n  a\n      \n  b\n  ```\n\n  \u00a0\n- weiter");
+    });
+
+    it("stays in it with a line break of its own, too", () => {
+        const { view } = into("- alpha| beta\n  - unter", { "text/plain": "eins\nzwei", [MARKDOWN_TYPE]: "**eins**\\\nzwei" });
+
+        expect(docOf(view)).toBe("- alpha**eins**\\\n  zwei beta\n  - unter");
+        expect(column(view)).toBe("• alphaeins\n  zwei beta\n  ◦ unter");
+    });
+
+    it("keeps its formatting where there is room for the copy, and none for the indent", () => {
+        const front = `${"x".repeat(MAX_TEXT_LENGTH - 23)}\n\n10. alpha`;
+        const { view, notices } = into(`${front}|`, { "text/plain": "a\n\nb\n\nc", [MARKDOWN_TYPE]: "**a**\n\nb\n\nc" });
+
+        expect(notices).toEqual([]);
+        expect(docOf(view)).toBe(`${front}**a**\n\nb\n\nc`);
     });
 
     it("puts what is left of the line below it when the copy ends with a line break", () => {
