@@ -16705,6 +16705,745 @@
       }
     },
     {
+      "name": "gives way when it misses an e-mail that is there after all",
+      "note": "The first run began just in time and has sent the e-mail by now. This one has deleted nothing, so nothing is lost: the next clean-up finds the activity.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "mentionId": "99999999-9999-4999-8999-999999999999",
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "requestedOn": "2026-12-21T19:30:04Z",
+        "statuses": {
+          "share": "none",
+          "inApp": "notrequested",
+          "email": "sending",
+          "teams": "notrequested"
+        },
+        "data": {
+          "texts": {},
+          "delivery": {}
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "activity": null,
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777"
+      },
+      "fails": [],
+      "changed": [
+        {
+          "statuses": {
+            "share": "none",
+            "inApp": "notrequested",
+            "email": "sending",
+            "teams": "notrequested"
+          },
+          "data": {
+            "texts": {
+              "email": {
+                "subject": "Erika Muster mentioned you: Example Ltd",
+                "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                "linkText": "Open record"
+              }
+            },
+            "delivery": {
+              "email": {
+                "on": "2026-12-22T19:30:04Z"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "write",
+            "ifUnchanged": true,
+            "statuses": {
+              "email": "failed"
+            },
+            "data": {
+              "texts": {},
+              "delivery": {
+                "email": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "code": "ACTIVITY_GONE"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "gives way when it could not delete the e-mail after 72 hours and the row has changed",
+      "note": "The activity is still there and can be asked about once more.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "mentionId": "99999999-9999-4999-8999-999999999999",
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "requestedOn": "2026-12-19T19:30:04Z",
+        "statuses": {
+          "share": "none",
+          "inApp": "delivered",
+          "email": "sending",
+          "teams": "notrequested"
+        },
+        "data": {
+          "texts": {
+            "inApp": {
+              "title": "Erika Muster mentioned you",
+              "body": "Account: Example Ltd, field \u201cDescription\u201d"
+            },
+            "email": {
+              "subject": "Erika Muster mentioned you: Example Ltd",
+              "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+              "linkText": "Open record"
+            }
+          },
+          "delivery": {
+            "inApp": {
+              "on": "2026-12-22T18:00:02Z",
+              "notificationId": "77777777-7777-4777-8777-777777777777"
+            },
+            "email": {
+              "on": "2026-12-22T18:00:02Z"
+            }
+          }
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "activity": 3,
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777"
+      },
+      "fails": [
+        "deleteEmail"
+      ],
+      "changed": [
+        {
+          "statuses": {
+            "share": "none",
+            "inApp": "delivered",
+            "email": "sending",
+            "teams": "notrequested"
+          },
+          "data": {
+            "texts": {
+              "inApp": {
+                "title": "Erika Muster mentioned you",
+                "body": "Account: Example Ltd, field \u201cDescription\u201d"
+              },
+              "email": {
+                "subject": "Erika Muster mentioned you: Example Ltd",
+                "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                "linkText": "Open record"
+              }
+            },
+            "delivery": {
+              "inApp": {
+                "on": "2026-12-22T18:00:02Z",
+                "notificationId": "77777777-7777-4777-8777-777777777777"
+              },
+              "email": {
+                "on": "2026-12-22T18:00:02Z"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "deleteEmail",
+            "activityId": "99999999-9999-4999-8999-999999999999"
+          },
+          {
+            "do": "write",
+            "ifUnchanged": true,
+            "statuses": {
+              "email": "delivered"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Example Ltd, field \u201cDescription\u201d"
+                },
+                "email": {
+                  "subject": "Erika Muster mentioned you: Example Ltd",
+                  "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                  "linkText": "Open record"
+                }
+              },
+              "delivery": {
+                "inApp": {
+                  "on": "2026-12-22T18:00:02Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                },
+                "email": {
+                  "on": "2026-12-22T19:30:05Z"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "gives way when it knows nothing and could not delete the e-mail either",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "mentionId": "99999999-9999-4999-8999-999999999999",
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "requestedOn": "2026-12-19T19:30:04Z",
+        "statuses": {
+          "share": "none",
+          "inApp": "delivered",
+          "email": "sending",
+          "teams": "notrequested"
+        },
+        "data": {
+          "texts": {
+            "inApp": {
+              "title": "Erika Muster mentioned you",
+              "body": "Account: Example Ltd, field \u201cDescription\u201d"
+            },
+            "email": {
+              "subject": "Erika Muster mentioned you: Example Ltd",
+              "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+              "linkText": "Open record"
+            }
+          },
+          "delivery": {
+            "inApp": {
+              "on": "2026-12-22T18:00:02Z",
+              "notificationId": "77777777-7777-4777-8777-777777777777"
+            },
+            "email": {
+              "on": "2026-12-22T18:00:02Z"
+            }
+          }
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "activity": 3,
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777"
+      },
+      "fails": [
+        "askActivity",
+        "deleteEmail"
+      ],
+      "changed": [
+        {
+          "statuses": {
+            "share": "none",
+            "inApp": "delivered",
+            "email": "sending",
+            "teams": "notrequested"
+          },
+          "data": {
+            "texts": {
+              "inApp": {
+                "title": "Erika Muster mentioned you",
+                "body": "Account: Example Ltd, field \u201cDescription\u201d"
+              },
+              "email": {
+                "subject": "Erika Muster mentioned you: Example Ltd",
+                "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                "linkText": "Open record"
+              }
+            },
+            "delivery": {
+              "inApp": {
+                "on": "2026-12-22T18:00:02Z",
+                "notificationId": "77777777-7777-4777-8777-777777777777"
+              },
+              "email": {
+                "on": "2026-12-22T18:00:02Z"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "deleteEmail",
+            "activityId": "99999999-9999-4999-8999-999999999999"
+          },
+          {
+            "do": "write",
+            "ifUnchanged": true,
+            "statuses": {
+              "email": "failed"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Example Ltd, field \u201cDescription\u201d"
+                },
+                "email": {
+                  "subject": "Erika Muster mentioned you: Example Ltd",
+                  "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                  "linkText": "Open record"
+                }
+              },
+              "delivery": {
+                "inApp": {
+                  "on": "2026-12-22T18:00:02Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                },
+                "email": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "code": "INTERNAL"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "writes once more that it knows nothing when it has deleted the e-mail",
+      "note": "What counts is that this run has deleted the activity, not what it found out.",
+      "rule": "runs",
+      "now": "2026-12-22T19:30:05Z",
+      "settings": {
+        "enabled": true,
+        "mentions": {
+          "enabled": true,
+          "appId": "",
+          "inApp": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "expiryDays": 14
+          },
+          "email": {
+            "enabled": true,
+            "senderQueueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "subject": "",
+            "body": "",
+            "linkText": ""
+          },
+          "teams": {
+            "enabled": true,
+            "title": "",
+            "body": "",
+            "linkText": ""
+          },
+          "share": {
+            "enabled": true
+          }
+        }
+      },
+      "mention": {
+        "mentionId": "99999999-9999-4999-8999-999999999999",
+        "genuine": true,
+        "table": "account",
+        "recordId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "field": "description",
+        "actorUserId": "11111111-1111-4111-8111-111111111111",
+        "recipientUserId": "55555555-5555-4555-8555-555555555555",
+        "episode": 1,
+        "eventId": "f439fcb8-d937-5ea4-8c9e-6519ecb305a7",
+        "requestedOn": "2026-12-19T19:30:04Z",
+        "statuses": {
+          "share": "none",
+          "inApp": "delivered",
+          "email": "sending",
+          "teams": "notrequested"
+        },
+        "data": {
+          "texts": {
+            "inApp": {
+              "title": "Erika Muster mentioned you",
+              "body": "Account: Example Ltd, field \u201cDescription\u201d"
+            },
+            "email": {
+              "subject": "Erika Muster mentioned you: Example Ltd",
+              "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+              "linkText": "Open record"
+            }
+          },
+          "delivery": {
+            "inApp": {
+              "on": "2026-12-22T18:00:02Z",
+              "notificationId": "77777777-7777-4777-8777-777777777777"
+            },
+            "email": {
+              "on": "2026-12-22T18:00:02Z"
+            }
+          }
+        }
+      },
+      "table": {
+        "logicalName": "account",
+        "labels": {
+          "1031": "Firma",
+          "1033": "Account"
+        }
+      },
+      "field": {
+        "logicalName": "description",
+        "labels": {
+          "1031": "Beschreibung",
+          "1033": "Description"
+        }
+      },
+      "record": {
+        "name": "Example Ltd"
+      },
+      "actor": {
+        "name": "Erika Muster",
+        "mayShare": true
+      },
+      "recipient": {
+        "active": true,
+        "languageId": 1033,
+        "hasAddress": true,
+        "reads": "already",
+        "ownShare": "none",
+        "sharedMeanwhile": false
+      },
+      "environment": {
+        "webApplication": "https://org.example.com",
+        "baseLanguageId": 1033,
+        "queues": [
+          "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        ],
+        "teamsInstalled": true
+      },
+      "activity": 3,
+      "creates": {
+        "notificationId": "77777777-7777-4777-8777-777777777777"
+      },
+      "fails": [
+        "askActivity"
+      ],
+      "changed": [
+        {
+          "statuses": {
+            "share": "none",
+            "inApp": "delivered",
+            "email": "sending",
+            "teams": "notrequested"
+          },
+          "data": {
+            "texts": {
+              "inApp": {
+                "title": "Erika Muster mentioned you",
+                "body": "Account: Example Ltd, field \u201cDescription\u201d"
+              },
+              "email": {
+                "subject": "Erika Muster mentioned you: Example Ltd",
+                "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                "linkText": "Open record"
+              }
+            },
+            "delivery": {
+              "inApp": {
+                "on": "2026-12-22T18:00:02Z",
+                "notificationId": "77777777-7777-4777-8777-777777777777"
+              },
+              "email": {
+                "on": "2026-12-22T18:00:02Z"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "does": [
+          {
+            "do": "deleteEmail",
+            "activityId": "99999999-9999-4999-8999-999999999999"
+          },
+          {
+            "do": "write",
+            "ifUnchanged": true,
+            "statuses": {
+              "email": "failed"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Example Ltd, field \u201cDescription\u201d"
+                },
+                "email": {
+                  "subject": "Erika Muster mentioned you: Example Ltd",
+                  "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                  "linkText": "Open record"
+                }
+              },
+              "delivery": {
+                "inApp": {
+                  "on": "2026-12-22T18:00:02Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                },
+                "email": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "code": "INTERNAL"
+                }
+              }
+            }
+          },
+          {
+            "do": "write",
+            "ifUnchanged": true,
+            "statuses": {
+              "email": "failed"
+            },
+            "data": {
+              "texts": {
+                "inApp": {
+                  "title": "Erika Muster mentioned you",
+                  "body": "Account: Example Ltd, field \u201cDescription\u201d"
+                },
+                "email": {
+                  "subject": "Erika Muster mentioned you: Example Ltd",
+                  "body": "Erika Muster mentioned you in the field \u201cDescription\u201d.\nAccount: Example Ltd",
+                  "linkText": "Open record"
+                }
+              },
+              "delivery": {
+                "inApp": {
+                  "on": "2026-12-22T18:00:02Z",
+                  "notificationId": "77777777-7777-4777-8777-777777777777"
+                },
+                "email": {
+                  "on": "2026-12-22T19:30:05Z",
+                  "code": "INTERNAL"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "writes the e-mail alone the second time",
       "note": "What was pending may have changed. If it is still pending, the next clean-up asks for the step once more.",
       "rule": "runs",
