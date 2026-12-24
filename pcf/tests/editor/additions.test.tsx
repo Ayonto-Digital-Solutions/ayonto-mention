@@ -8,14 +8,14 @@ import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
 import { invertedEffects, undo, undoDepth } from "@codemirror/commands";
 import { EditorState, Prec, StateField } from "@codemirror/state";
-import type { Extension } from "@codemirror/state";
+import type { Extension, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 
 import { MarkdownEditor } from "../../src/components/MarkdownEditor";
 import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
 import { plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
-import { columnLimit, fieldReading, focused } from "../../src/editor/fieldState";
+import { columnLimit, fieldReading, focused, setFocused } from "../../src/editor/fieldState";
 import { contentTakenUp } from "../../src/editor/takeOver";
 import { focus, press } from "./support";
 
@@ -282,6 +282,109 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
             render({ content: content("a"), revision: 3 });
 
             expect(held()).toBe("zwei");
+        });
+    });
+
+    describe("that fails", () => {
+        /** An addition with a value of its own that cannot always be had. */
+        function failing(when: { readonly built?: boolean; readonly updated?: (transaction: Transaction) => boolean }): Extension {
+            return StateField.define<null>({
+                create: () => {
+                    if (when.built === true) {
+                        throw new Error("not to be had");
+                    }
+                    return null;
+                },
+                update: (value, transaction) => {
+                    if (when.updated?.(transaction) === true) {
+                        throw new Error("not to be had");
+                    }
+                    return value;
+                },
+            });
+        }
+
+        const atAnAt = failing({ updated: (transaction) => transaction.docChanged && transaction.newDoc.toString().includes("@") });
+
+        it("takes no character with it: it is gone, and the field goes on", () => {
+            render({ ...kind, content: content("a"), additions: [named("eins"), atAnAt] });
+            type("b");
+            expect(additionShown()).toBe("eins");
+
+            act(() => {
+                editor().dispatch({ changes: { from: 0, insert: "@" }, selection: { anchor: 1 }, userEvent: "input.type" });
+            });
+
+            expect(text()).toBe("@ab");
+            expect(editor().state.selection.main.head).toBe(1);
+            expect(changes.map(({ plainText }) => plainText)).toEqual(["ab", "@ab"]);
+            expect(additionShown()).toBeNull();
+
+            type("c");
+            expect(text()).toBe("@abc");
+            expect(changes[2]?.plainText).toBe("@abc");
+            while (undo(editor())) {
+                // Everything that was typed, before it and after it.
+            }
+            expect(text()).toBe("a");
+        });
+
+        it("does so with several changes at once", () => {
+            render({ ...kind, content: content("a"), additions: [atAnAt] });
+
+            act(() => {
+                const first = editor().state.update({ changes: { from: 1, insert: "b" } });
+                const second = first.state.update({ changes: { from: 2, insert: "@" } });
+                editor().dispatch([first, second]);
+            });
+
+            expect(text()).toBe("ab@");
+            expect(changes.map(({ plainText }) => plainText)).toEqual(["ab@"]);
+        });
+
+        it("stays away from what the editor is given later", () => {
+            render({ ...kind, content: content("a"), additions: [named("eins"), atAnAt] });
+            type("@");
+
+            render({ content: content("zwei"), revision: 2 });
+
+            expect(text()).toBe("zwei");
+            expect(additionShown()).toBeNull();
+        });
+
+        it("is left out where the editor cannot be built with it", () => {
+            render({ ...kind, content: content("a"), additions: [named("eins"), failing({ built: true })] });
+            expect(text()).toBe("a");
+            expect(additionShown()).toBeNull();
+
+            type("b");
+            expect(changes.map(({ plainText }) => plainText)).toEqual(["ab"]);
+        });
+
+        it("does not keep new content from being taken up", () => {
+            const isTold = (transaction: Transaction): boolean =>
+                transaction.effects.some((effect) => effect.is(contentTakenUp) || effect.is(setFocused));
+            render({ ...kind, content: content("a"), additions: [named("eins"), failing({ updated: isTold })] });
+
+            render({ content: content("a"), revision: 2 });
+            expect(text()).toBe("a");
+            expect(additionShown()).toBeNull();
+
+            render({ masked: true });
+            render({ masked: false });
+            expect(additionShown()).toBe("eins");
+            render({ content: content("zwei"), revision: 3 });
+            expect(text()).toBe("zwei");
+            expect(additionShown()).toBeNull();
+        });
+
+        it("does not open a field that is locked", () => {
+            render({ ...kind, content: content("a"), readOnly: true, additions: [atAnAt] });
+
+            type("@");
+
+            expect(text()).toBe("a");
+            expect(changes).toEqual([]);
         });
     });
 

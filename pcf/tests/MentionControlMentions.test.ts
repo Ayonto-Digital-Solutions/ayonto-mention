@@ -1,6 +1,7 @@
 import { act } from "react-dom/test-utils";
 import { redo, undo } from "@codemirror/commands";
 
+import { FieldConnection } from "../MentionControl/fieldConnection";
 import { readMarkdown } from "../src/domain/plainText";
 import { ANSWER_LIMIT, LOOKUP_DELAY } from "../src/editor/mentions/lookup";
 import * as pickerModule from "../src/editor/mentions/mentionPicker";
@@ -487,6 +488,22 @@ describe("the text of the user", () => {
 
         expect(await work()).toBe(WHOLE);
         expect(stage.on.api.sent("draft.save").length).toBeGreaterThan(0);
+    });
+
+    it.each([
+        ["whether anybody can be mentioned", "canMention"],
+        ["who belongs to the text", "directory"],
+    ] as const)("is whole where the picker cannot be told %s any more", async (_what, question) => {
+        setUp(true);
+        const asked = jest.spyOn(FieldConnection.prototype, question, "get").mockImplementation(() => {
+            throw new Error(STORED_TEXT);
+        });
+
+        expect(await work()).toBe(WHOLE);
+        expect(asked).toHaveBeenCalled();
+        expect(stage.on.api.sent("draft.save").length).toBeGreaterThan(0);
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([]);
     });
 
     it("lets the picker know as many people as the contract has room for", async () => {

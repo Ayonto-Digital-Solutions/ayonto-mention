@@ -11,7 +11,7 @@ import { columnRemaining, editorNotice, fieldReading, plainField, setFocused } f
 import type { EditorNotice, LinkOpener } from "../editor/fieldState";
 import { LENGTH_WARNING_SHARE } from "../editor/limits";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
-import { createEditorState, reconfigure } from "../editor/setup";
+import { createEditorState, reconfigure, withoutAdditions } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
@@ -86,6 +86,9 @@ export interface MarkdownEditorProps {
      *
      * A state can be built only to be compared with the one that is shown, so
      * building one must not do anything to what is outside of it.
+     *
+     * When one of them fails, all of them are gone until the next editor is
+     * built, and nothing is said about it. The text goes on without them.
      */
     readonly additions?: readonly Extension[] | undefined;
     /** True for a field that must not change. */
@@ -267,14 +270,36 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             }),
         ];
 
-        const { additions } = latest.current.props;
-        const build = (current: EditorSetup): EditorState => createEditorState({ ...current, additions }, listeners);
+        let { additions } = latest.current.props;
+        /** Does something that asks the additions, and once more without them should they fail. */
+        const orWithout = <Result,>(ask: () => Result, again: () => Result = ask): Result => {
+            try {
+                return ask();
+            } catch (error) {
+                if (additions === undefined) {
+                    throw error;
+                }
+                additions = undefined;
+                return again();
+            }
+        };
+        const build = (current: EditorSetup): EditorState =>
+            orWithout(() => createEditorState({ ...current, additions }, listeners));
 
         const editor = new EditorView({
             parent,
             state: build(latest.current.setup),
             dispatchTransactions(transactions, target) {
-                applyUnlessLocked(transactions, target);
+                const before = target.state;
+                try {
+                    applyUnlessLocked(transactions, target);
+                } catch (error) {
+                    if (additions === undefined || target.state !== before) {
+                        throw error;
+                    }
+                    additions = undefined;
+                    target.update(withoutAdditions(before, transactions));
+                }
             },
         });
         view.current = editor;
@@ -299,12 +324,17 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             if (leaveText && (!sameText || editor.composing)) {
                 return false;
             }
-            editor.setState(
-                next.update({
-                    ...(sameText ? { selection: selectionIn(next, before) } : {}),
+            const settled = (state: EditorState): EditorState =>
+                state.update({
+                    ...(sameText ? { selection: selectionIn(state, before) } : {}),
                     // The focus stays where it is, and the new state has to know of it.
                     effects: setFocused.of(editor.hasFocus),
-                }).state,
+                }).state;
+            editor.setState(
+                orWithout(
+                    () => settled(next),
+                    () => settled(build(current.setup)),
+                ),
             );
             shown.current = { setup: current.setup, revision: current.props.revision };
             setNotice(null);

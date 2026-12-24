@@ -8,7 +8,7 @@
  */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
-import type { Extension, StateEffect } from "@codemirror/state";
+import type { Extension, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 
 import { copying } from "./clipboard";
@@ -81,6 +81,7 @@ const modeSlot = new Compartment();
 const lockSlot = new Compartment();
 const columnSlot = new Compartment();
 const wordsSlot = new Compartment();
+const additionsSlot = new Compartment();
 
 /**
  * Takes the language and the preview away in the very step that makes a field
@@ -194,7 +195,7 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             wordsSlot.of(wordsExtension(setup)),
             setup.openLink === null ? [] : linkOpener.of(setup.openLink),
             // In front of the editor's own keys, so that an addition is asked first.
-            setup.additions ?? [],
+            additionsSlot.of(setup.additions ?? []),
             history(),
             EditorView.lineWrapping,
             copying,
@@ -204,6 +205,30 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             listeners,
         ],
     });
+}
+
+/**
+ * The same changes once more, without what somebody else added. An addition can
+ * fail, and what the person typed must not be lost with it. Everything else of
+ * the state stays, the history included. The changes were let through already,
+ * and are not asked about again.
+ */
+export function withoutAdditions(state: EditorState, transactions: readonly Transaction[]): readonly Transaction[] {
+    const without = state.update({ effects: additionsSlot.reconfigure([]), filter: false });
+    const all = [without];
+    let current = without.state;
+    for (const { changes, selection, effects, scrollIntoView } of transactions) {
+        const next = current.update({
+            changes,
+            ...(selection === undefined ? {} : { selection }),
+            effects,
+            scrollIntoView,
+            filter: false,
+        });
+        all.push(next);
+        current = next.state;
+    }
+    return all;
 }
 
 /**
