@@ -15,10 +15,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
     ///
     /// Values are compared, not their spelling: a yes/no the file writes as the text
     /// "false" and a number it writes as the text "0" are the same value.
+    ///
+    /// The constants hold the whole contract, with everything later stages add to it. What
+    /// the installed stage has of it is asked where the code tells the two apart.
     /// </summary>
     public sealed class TextContractTests
     {
-        private static readonly TestJson File = TestData.Contract;
+        private static readonly TestJson File = ContractFile.AsOf("M3");
 
         [Fact]
         public void table_key_and_plugin_are_named_as_in_the_contract()
@@ -44,6 +47,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         /// Which steps mark the plug-in's own writes is no constant of the code, it is what
         /// they do. So every step is run with a call it lets through, and the marks are
         /// counted. The restore block lets nothing through, and refuses before it could mark.
+        /// The asynchronous step is left out: it marks once it delivers, and what it does is
+        /// held against the shared vectors of the delivery.
         /// </summary>
         [Fact]
         public void the_steps_that_mark_the_own_writes_are_those_of_the_contract()
@@ -51,6 +56,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             var marking = new List<string>();
             foreach (StepSpec step in StepSpecs.All)
             {
+                if (step.Mode == StepSpec.Asynchronous)
+                {
+                    continue;
+                }
+
                 var world = new TextWorld();
                 FakeRow row = world.Settings("{\"enabled\":true}");
                 TextAnswer answer = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
@@ -97,7 +107,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
             }
 
-            Assert.Equal(File["ownWrites"]["markedIn"].Strings(), marking);
+            List<string> named = File["ownWrites"]["markedIn"].Strings();
+            Assert.True(named.Remove(StepSpecs.Delivery), "the step that delivers marks what it writes");
+            Assert.Equal(named, marking);
         }
 
         [Fact]
@@ -146,6 +158,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             AssertChoice("ayonto_kind", RowKinds.Choice, RowKinds.All, typeof(RowKinds));
             AssertChoice("ayonto_requestkind", RequestKinds.Choice, RequestKinds.All, typeof(RequestKinds));
             AssertChoice("ayonto_requeststatus", RequestStatuses.Choice, RequestStatuses.All, typeof(RequestStatuses));
+            AssertChoice("ayonto_channelstatus", ChannelStatuses.Choice, ChannelStatuses.All, typeof(ChannelStatuses));
+            AssertChoice("ayonto_sharestatus", ShareStatuses.Choice, ShareStatuses.All, typeof(ShareStatuses));
+            Assert.Equal(5, File["choices"].Members.Count);
+
+            // The value the shared scenarios send as an unknown request kind stays unknown for good.
+            Assert.Equal(new[] { "ayonto_requestkind" }, new List<KeyValuePair<string, TestJson>>(File["neverAssigned"].Members).ConvertAll(member => member.Key));
+            Assert.Equal(RequestKinds.NeverAssigned, Number(Assert.Single(File["neverAssigned"]["ayonto_requestkind"].Items)));
+            Assert.Null(Contract.RequestKind(RequestKinds.NeverAssigned));
 
             int prefix = Number(File["publisher"]["optionValuePrefix"]);
             foreach (KeyValuePair<string, int> kind in RowKinds.All)
@@ -225,7 +245,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Assert.Equal(kind["delivery"].AsString(), spec.Delivery);
                 Assert.Equal(Flag(kind["admin"]), spec.Admin);
                 Assert.Equal(kind["delivery"].AsString() == "computed", spec.IsComputed);
-                Assert.Equal(kind["availableFrom"].AsString() == "M1", spec.IsAvailable);
+                Assert.Equal(Stages.IsInstalled(kind["availableFrom"].AsString()), spec.IsAvailable);
 
                 Assert.Equal(kind["input"].Items.Count, spec.Inputs.Count);
                 for (int input = 0; input < spec.Inputs.Count; input++)
@@ -312,11 +332,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public void every_setting_has_the_type_default_and_range_of_the_contract()
         {
             IReadOnlyList<TestJson> settings = File["settings"].Items;
-            Assert.Equal(settings.Count, SettingSpecs.All.Count);
+            Assert.Equal(settings.Count, SettingSpecs.Defined.Count);
             for (int index = 0; index < settings.Count; index++)
             {
                 TestJson setting = settings[index];
-                SettingSpec spec = SettingSpecs.All[index];
+                SettingSpec spec = SettingSpecs.Defined[index];
                 string path = setting["path"].AsString();
                 Assert.Equal(path, spec.Path);
                 Assert.Equal(setting["type"].AsString(), spec.Type);
@@ -346,28 +366,84 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
         }
 
+        /// <summary>
+        /// The stage is raised in one place. What the behaviour walks through follows from
+        /// it: the settings it can read, the steps it answers and the phases of the clean-up.
+        /// </summary>
+        [Fact]
+        public void the_installed_stage_has_what_the_contract_delivers_up_to_it()
+        {
+            Assert.Equal(Stages.All, ContractFile.Stages);
+            Assert.Contains(RequestKindSpec.InstalledStage, Stages.All);
+            TestJson installed = ContractFile.AsOf(RequestKindSpec.InstalledStage);
+            Assert.Equal(Values(installed["settings"].Items, "path"), new List<SettingSpec>(SettingSpecs.All).ConvertAll(setting => setting.Path));
+            Assert.Equal(Names(installed["steps"].Items), new List<StepSpec>(StepSpecs.All).ConvertAll(step => step.Name));
+            Assert.Equal(Names(installed["cleanup"]["phases"].Items), new List<CleanupPhaseSpec>(CleanupSpecs.Phases).ConvertAll(phase => phase.Name));
+
+            // The setting itself has no stage in the file: it is one of the first stage, or it was added with a later one.
+            foreach (string stage in Stages.All)
+            {
+                var upTo = new List<string>();
+                foreach (SettingSpec setting in SettingSpecs.Defined)
+                {
+                    if (Stages.Contains(stage, setting.AvailableFrom))
+                    {
+                        upTo.Add(setting.Path);
+                    }
+                }
+
+                Assert.Equal(Values(ContractFile.AsOf(stage)["settings"].Items, "path"), upTo);
+            }
+        }
+
+        [Fact]
+        public void a_stage_has_itself_and_the_earlier_ones_and_nothing_else()
+        {
+            Assert.True(Stages.Contains("M1", "M1"));
+            Assert.True(Stages.Contains("M3", "M1"));
+            Assert.True(Stages.Contains("M2", "M2"));
+            Assert.False(Stages.Contains("M1", "M2"));
+            Assert.False(Stages.Contains("M2", "M3"));
+            Assert.False(Stages.Contains("M3", "M4"));
+            Assert.False(Stages.Contains("M3", "m1"));
+            Assert.False(Stages.Contains("M3", null));
+            Assert.False(Stages.Contains("M0", "M1"));
+        }
+
         [Fact]
         public void every_step_is_registered_as_the_contract_says()
         {
             IReadOnlyList<TestJson> steps = File["steps"].Items;
-            Assert.Equal(steps.Count, StepSpecs.All.Count);
+            Assert.Equal(steps.Count, StepSpecs.Defined.Count);
             for (int index = 0; index < steps.Count; index++)
             {
                 TestJson step = steps[index];
-                StepSpec spec = StepSpecs.All[index];
+                StepSpec spec = StepSpecs.Defined[index];
                 Assert.Equal(step["name"].AsString(), spec.Name);
                 Assert.Equal(step["message"].AsString(), spec.Message);
                 Assert.Equal(Number(step["stage"]), spec.Stage);
                 Assert.Equal(step["mode"].AsString(), spec.Mode);
-                Assert.Equal(StepSpec.Synchronous, spec.Mode);
                 Assert.Equal(step["table"].AsString(), spec.Table);
                 Assert.Equal(TextColumns.Table, spec.Table);
                 Assert.Equal(step["availableFrom"].AsString(), spec.AvailableFrom);
-                Assert.Same(spec, Contract.Step(spec.Message, spec.Stage, StepSpec.SynchronousMode, spec.Table));
+                Assert.Equal(step["filter"] == null ? new List<string>() : step["filter"].Strings(), spec.Filter);
+                Assert.Equal(step["asyncAutoDelete"] != null && Flag(step["asyncAutoDelete"]), spec.AsyncAutoDelete);
+
+                // A call is known by its mode too: the same message and stage in the other mode is no step of the contract.
+                bool asynchronous = spec.Mode == StepSpec.Asynchronous;
+                Assert.True(asynchronous || spec.Mode == StepSpec.Synchronous, spec.Name + " runs in no mode the code knows");
+                int mode = asynchronous ? StepSpec.AsynchronousMode : StepSpec.SynchronousMode;
+                Assert.Same(Stages.IsInstalled(spec.AvailableFrom) ? spec : null, Contract.Step(spec.Message, spec.Stage, mode, spec.Table));
+                Assert.Null(Contract.Step(spec.Message, spec.Stage, 1 - mode, spec.Table));
+                Assert.Null(Contract.Step(spec.Message, spec.Stage, 2, spec.Table));
             }
 
             Assert.Equal(
-                new[] { StepSpecs.Guard, StepSpecs.Processing, StepSpecs.WriteProtection, StepSpecs.DeleteProtection, StepSpecs.RestoreBlock, StepSpecs.Result },
+                new[]
+                {
+                    StepSpecs.Guard, StepSpecs.Processing, StepSpecs.WriteProtection, StepSpecs.DeleteProtection, StepSpecs.RestoreBlock, StepSpecs.Result,
+                    StepSpecs.Delivery,
+                },
                 Names(steps));
         }
 
@@ -400,11 +476,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(Names(cleanup["state"].Items), CleanupSpecs.StateFields);
             Assert.Equal(cleanup["reported"]["all"].Strings(), CleanupSpecs.ReportedToAll);
             Assert.Equal(cleanup["reported"]["admin"].Strings(), CleanupSpecs.ReportedToAdmin);
-            Assert.Equal(cleanup["phases"].Items.Count, CleanupSpecs.Phases.Count);
-            for (int index = 0; index < CleanupSpecs.Phases.Count; index++)
+            Assert.Equal(cleanup["phases"].Items.Count, CleanupSpecs.Defined.Count);
+            for (int index = 0; index < CleanupSpecs.Defined.Count; index++)
             {
                 TestJson phase = cleanup["phases"].Items[index];
-                CleanupPhaseSpec spec = CleanupSpecs.Phases[index];
+                CleanupPhaseSpec spec = CleanupSpecs.Defined[index];
                 Assert.Equal(phase["name"].AsString(), spec.Name);
                 Assert.Equal(phase["keyPrefixes"].Strings(), spec.KeyPrefixes);
                 Assert.Equal(phase["action"].AsString(), spec.Action);
@@ -453,6 +529,111 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Assert.Equal(kind["required"].Strings(), spec.Required);
                 Assert.Equal(kind["optional"].Strings(), spec.Optional);
                 Assert.Equal(kind["expiry"].AsString(), spec.Expiry);
+            }
+        }
+
+        [Fact]
+        public void the_words_of_the_delivery_are_those_of_the_contract()
+        {
+            TestJson delivery = File["mentionDelivery"];
+            Assert.Equal(StepSpecs.Delivery, delivery["step"].AsString());
+            Assert.Equal(delivery["order"].Strings(), DeliverySpecs.Order);
+            Assert.Equal(Pairs(delivery["statusColumns"]), DeliverySpecs.StatusColumns);
+
+            var starts = new List<KeyValuePair<string, string>>();
+            foreach (KeyValuePair<string, int> start in DeliverySpecs.AtRegistration)
+            {
+                IReadOnlyList<KeyValuePair<string, int>> statuses = start.Key.StartsWith("share", StringComparison.Ordinal) ? ShareStatuses.All : ChannelStatuses.All;
+                starts.Add(new KeyValuePair<string, string>(start.Key, NameOf(statuses, start.Value)));
+            }
+
+            Assert.Equal(Pairs(delivery["atRegistration"]), starts);
+
+            Assert.Equal(2, delivery["data"].Members.Count);
+            AssertFields(delivery["data"][DeliverySpecs.TextsPart], DeliverySpecs.TextFields);
+            AssertFields(delivery["data"][DeliverySpecs.DeliveryPart], DeliverySpecs.DeliveryFields);
+
+            IReadOnlyList<TestJson> codes = delivery["codes"].Items;
+            Assert.Equal(codes.Count, DeliverySpecs.Codes.Count);
+            for (int index = 0; index < codes.Count; index++)
+            {
+                DeliveryCodeSpec spec = DeliverySpecs.Codes[index];
+                Assert.Equal(codes[index]["code"].AsString(), spec.Code);
+                Assert.Equal(codes[index]["status"].AsString(), spec.Status);
+                Assert.Equal(codes[index]["channels"].Strings(), spec.Channels);
+                Assert.Equal(spec.Code, ConstantOf(typeof(DeliverySpecs), ConstantNameOf(spec.Code)));
+                NumberOf(ChannelStatuses.All, spec.Status);
+            }
+        }
+
+        [Fact]
+        public void the_texts_and_links_of_a_message_are_those_of_the_contract()
+        {
+            TestJson delivery = File["mentionDelivery"];
+            Assert.Equal(delivery["placeholders"].Strings(), DeliverySpecs.Placeholders);
+            IReadOnlyList<TestJson> texts = delivery["defaultTexts"].Items;
+            Assert.Equal(texts.Count, DeliverySpecs.DefaultTexts.Count);
+            for (int index = 0; index < texts.Count; index++)
+            {
+                Assert.Equal(texts[index]["path"].AsString(), DeliverySpecs.DefaultTexts[index].Path);
+                Assert.Equal(texts[index]["de"].AsString(), DeliverySpecs.DefaultTexts[index].German);
+                Assert.Equal(texts[index]["en"].AsString(), DeliverySpecs.DefaultTexts[index].English);
+            }
+
+            var cuts = new List<KeyValuePair<string, int>>();
+            foreach (KeyValuePair<string, string> cut in Pairs(delivery["cut"]))
+            {
+                cuts.Add(new KeyValuePair<string, int>(cut.Key, LimitNamed(cut.Value)));
+            }
+
+            Assert.Equal(cuts, DeliverySpecs.Cuts);
+            Assert.Equal(DeliverySpecs.InAppActionGerman, delivery["inAppAction"]["de"].AsString());
+            Assert.Equal(DeliverySpecs.InAppActionEnglish, delivery["inAppAction"]["en"].AsString());
+            Assert.Equal(
+                new[] { DeliverySpecs.InAppLink, DeliverySpecs.InAppLinkWithApp, DeliverySpecs.AbsoluteLink, DeliverySpecs.AbsoluteLinkWithApp },
+                Pairs(delivery["links"]).ConvertAll(link => link.Value));
+            Assert.Equal(new[] { "inApp", "inAppWithApp", "absolute", "absoluteWithApp" }, Pairs(delivery["links"]).ConvertAll(link => link.Key));
+            Assert.Equal(DeliverySpecs.EmailHtml, delivery["emailHtml"].AsString());
+
+            TestJson activity = delivery["emailConfirmation"]["activityStatus"];
+            Assert.Equal(new List<TestJson>(activity["sent"].Items).ConvertAll(Number), DeliverySpecs.ActivitySent);
+            Assert.Equal(new List<TestJson>(activity["failed"].Items).ConvertAll(Number), DeliverySpecs.ActivityFailed);
+
+            Assert.Equal(DeliverySpecs.TeamsTable, delivery["teamsTable"]["logicalName"].AsString());
+            Assert.Equal(
+                new List<TestJson>(delivery["teamsTable"]["columns"].Items).ConvertAll(
+                    column => new KeyValuePair<string, string>(column["logicalName"].AsString(), column["holds"].AsString())),
+                DeliverySpecs.TeamsColumns);
+        }
+
+        [Fact]
+        public void an_addition_goes_where_the_contract_says_and_nowhere_else()
+        {
+            const string text = "{\"list\":[{\"name\":\"a\",\"in\":[1]},{\"path\":\"b\"}],\"cases\":[[1],[2]],\"object\":{\"x\":1},\"additions\":[ADD]}";
+            Func<string, string, string> with = (stage, addition) =>
+            {
+                TestJson whole = ContractFile.AsOf(TestJson.Parse(text.Replace("ADD", addition)), stage);
+                return whole["list"].ToCompact() + whole["cases"].ToCompact() + whole["object"].ToCompact();
+            };
+
+            const string plain = "[{\"name\":\"a\",\"in\":[1]},{\"path\":\"b\"}][[1],[2]]{\"x\":1}";
+            const string first = "{\"from\":\"M2\",\"path\":\"list/a/in\",\"at\":0,\"entry\":\"new\"}";
+            Assert.Equal(plain, with("M1", first));
+            Assert.Equal(plain.Replace("\"in\":[1]", "\"in\":[\"new\",1]"), with("M2", first));
+            Assert.Equal(plain.Replace("\"in\":[1]", "\"in\":[\"new\",1]"), with("M3", first));
+            Assert.Equal(plain.Replace("[2]]", "[2,true]]"), with("M2", "{\"from\":\"M2\",\"path\":\"cases/1\",\"at\":1,\"entry\":true}"));
+            Assert.Equal(plain.Replace("{\"x\":1}", "{\"x\":1,\"y\":[]}"), with("M2", "{\"from\":\"M2\",\"path\":\"object\",\"name\":\"y\",\"entry\":[]}"));
+
+            foreach (string wrong in new[]
+            {
+                "{\"from\":\"M2\",\"path\":\"list\",\"at\":3,\"entry\":1}",
+                "{\"from\":\"M2\",\"path\":\"list/c\",\"at\":0,\"entry\":1}",
+                "{\"from\":\"M2\",\"path\":\"nothing\",\"at\":0,\"entry\":1}",
+                "{\"from\":\"M2\",\"path\":\"object\",\"name\":\"x\",\"entry\":1}",
+                "{\"from\":\"M9\",\"path\":\"list\",\"at\":0,\"entry\":1}",
+            })
+            {
+                Assert.Throws<InvalidOperationException>(() => with("M3", wrong));
             }
         }
 
@@ -552,14 +733,62 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Assert.Equal(expected.Items[index]["description"].AsString(), actual[index].Description);
                 Assert.Equal(actual[index].Description, TextProtocolException.Describe(code));
 
-                string constant = string.Empty;
-                foreach (string part in code.Split('_'))
-                {
-                    constant += part.Substring(0, 1) + part.Substring(1).ToLowerInvariant();
-                }
-
-                Assert.Equal(code, ConstantOf(typeof(TextErrors), constant));
+                Assert.Equal(code, ConstantOf(typeof(TextErrors), ConstantNameOf(code)));
             }
+        }
+
+        private static void AssertFields(TestJson expected, IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> actual)
+        {
+            Assert.Equal(expected.Members.Count, actual.Count);
+            for (int index = 0; index < actual.Count; index++)
+            {
+                Assert.Equal(expected.Members[index].Key, actual[index].Key);
+                Assert.Equal(expected.Members[index].Value.Strings(), actual[index].Value);
+            }
+        }
+
+        /// <summary>`NOT_AVAILABLE` as the code writes it: `NotAvailable`.</summary>
+        private static string ConstantNameOf(string code)
+        {
+            string constant = string.Empty;
+            foreach (string part in code.Split('_'))
+            {
+                constant += part.Substring(0, 1) + part.Substring(1).ToLowerInvariant();
+            }
+
+            return constant;
+        }
+
+        private static List<KeyValuePair<string, string>> Pairs(TestJson value)
+        {
+            return new List<KeyValuePair<string, TestJson>>(value.Members).ConvertAll(
+                member => new KeyValuePair<string, string>(member.Key, member.Value.AsString()));
+        }
+
+        private static string NameOf(IReadOnlyList<KeyValuePair<string, int>> values, int value)
+        {
+            foreach (KeyValuePair<string, int> named in values)
+            {
+                if (named.Value == value)
+                {
+                    return named.Key;
+                }
+            }
+
+            throw new InvalidOperationException("no name for " + value.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private static int NumberOf(IReadOnlyList<KeyValuePair<string, int>> values, string name)
+        {
+            foreach (KeyValuePair<string, int> named in values)
+            {
+                if (named.Key == name)
+                {
+                    return named.Value;
+                }
+            }
+
+            throw new InvalidOperationException("no value for " + name);
         }
 
         private static string ConstantOf(Type type, string name)
@@ -584,13 +813,18 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         private static List<string> Names(IReadOnlyList<TestJson> items)
         {
-            var names = new List<string>();
+            return Values(items, "name");
+        }
+
+        private static List<string> Values(IReadOnlyList<TestJson> items, string field)
+        {
+            var values = new List<string>();
             foreach (TestJson item in items)
             {
-                names.Add(item["name"].AsString());
+                values.Add(item[field].AsString());
             }
 
-            return names;
+            return values;
         }
 
         private static bool IsDigits(string text)
@@ -628,6 +862,128 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private static int? OptionalNumber(TestJson value)
         {
             return value == null || value.IsNull ? (int?)null : Number(value);
+        }
+    }
+
+    /// <summary>
+    /// The contract as a stage has it. The file keeps every list the way the first stage
+    /// delivered it and names what a later one adds under `additions`, each with its stage,
+    /// its place and the entry (contract §15). `.github/scripts/text_contract.py` does the
+    /// same for the Python tests.
+    /// </summary>
+    internal static class ContractFile
+    {
+        /// <summary>In the order they are delivered.</summary>
+        public static readonly IReadOnlyList<string> Stages = new[] { "M1", "M2", "M3" };
+
+        private static readonly string[] Identities = { "name", "path", "request" };
+
+        public static TestJson AsOf(string stage)
+        {
+            return AsOf(TestData.Contract, stage);
+        }
+
+        public static TestJson AsOf(TestJson contract, string stage)
+        {
+            int until = Position(stage);
+            TestJson whole = contract;
+            foreach (TestJson addition in contract["additions"].Items)
+            {
+                if (Position(addition["from"].AsString()) <= until)
+                {
+                    whole = TestJson.Parse(With(whole, addition["path"].AsString().Split('/'), 0, addition));
+                }
+            }
+
+            return whole;
+        }
+
+        private static int Position(string stage)
+        {
+            for (int index = 0; index < Stages.Count; index++)
+            {
+                if (Stages[index] == stage)
+                {
+                    return index;
+                }
+            }
+
+            throw new InvalidOperationException("no stage of the contract: " + stage);
+        }
+
+        /// <summary>The value as text, with the addition in its place somewhere below it.</summary>
+        private static string With(TestJson value, string[] path, int depth, TestJson addition)
+        {
+            bool here = depth == path.Length;
+            if (value.Kind == TestJsonKind.Array)
+            {
+                List<string> items = new List<TestJson>(value.Items).ConvertAll(item => item.ToCompact());
+                int at = here ? addition["at"].AsInt() : Find(value, path[depth]);
+                if (at < 0 || at > items.Count || (!here && at == items.Count))
+                {
+                    throw Misplaced(addition);
+                }
+
+                if (here)
+                {
+                    items.Insert(at, addition["entry"].ToCompact());
+                }
+                else
+                {
+                    items[at] = With(value.Items[at], path, depth + 1, addition);
+                }
+
+                return "[" + string.Join(",", items) + "]";
+            }
+
+            string name = here ? addition["name"] == null ? null : addition["name"].AsString() : path[depth];
+            if (value.Kind != TestJsonKind.Object || name == null || value.Has(name) == here)
+            {
+                throw Misplaced(addition);
+            }
+
+            var members = new List<string>();
+            foreach (KeyValuePair<string, TestJson> member in value.Members)
+            {
+                bool down = !here && member.Key == name;
+                members.Add("\"" + member.Key + "\":" + (down ? With(member.Value, path, depth + 1, addition) : member.Value.ToCompact()));
+            }
+
+            if (here)
+            {
+                members.Add("\"" + name + "\":" + addition["entry"].ToCompact());
+            }
+
+            return "{" + string.Join(",", members) + "}";
+        }
+
+        /// <summary>The entry with this name, or the one at this position where entries have none; -1 without one.</summary>
+        private static int Find(TestJson list, string part)
+        {
+            for (int index = 0; index < list.Items.Count; index++)
+            {
+                foreach (string identity in Identities)
+                {
+                    TestJson named = list.Items[index][identity];
+                    if (named != null)
+                    {
+                        if (named.Kind == TestJsonKind.String && named.AsString() == part)
+                        {
+                            return index;
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            int position;
+            return int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out position) ? position : -1;
+        }
+
+        private static InvalidOperationException Misplaced(TestJson addition)
+        {
+            return new InvalidOperationException("the contract has no place for this addition: " + addition.ToCompact());
         }
     }
 }

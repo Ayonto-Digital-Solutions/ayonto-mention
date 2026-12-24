@@ -426,6 +426,7 @@ TEXT_TABLE = PackagedTable(
             "ayonto_EmailStatus",
             "ayonto_TeamsStatus",
             "ayonto_ShareStatus",
+            "ayonto_DeliveryRequestedOn",
         }
     ),
     views=frozenset({"Active Text Rows"}),

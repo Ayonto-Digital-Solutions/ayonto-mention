@@ -31,6 +31,7 @@ export const COLUMN = {
     recordId: "ayonto_recordid",
     sourceField: "ayonto_sourcefield",
     draftId: "ayonto_draftid",
+    recipientUserId: "ayonto_recipientuserid",
     plainHash: "ayonto_plainhash",
     sequence: "ayonto_sequence",
     rulesVersion: "ayonto_rulesversion",
@@ -256,6 +257,8 @@ export const LIMITS = {
     markdownMaxLength: 10000,
     /** Longest `ayonto_data` of a `draft.save` request. */
     draftDataMaxLength: 65536,
+    /** Most people the directory of one field may name. */
+    directoryMaxEntries: 200,
 } as const;
 
 /** The states a `cleanup.run` reports. Only `running` asks for another call. */
@@ -472,3 +475,141 @@ export const REREAD_FAILED_REACTION: Reaction = "keepAndHint";
 
 /** The code whose rejection carries the stored sequence number in its result. */
 export const CODE_DRAFT_OUTDATED = "DRAFT_OUTDATED";
+
+// --- what the second milestone adds -------------------------------------------
+//
+// The tables above are what a control of the first milestone goes by, and the
+// scenarios of that milestone are run against them. Each table below is the
+// whole table as the second milestone has it, so whoever moves on to it uses
+// the one instead of the other and never both.
+
+/** The request kinds the control sends in the second milestone. */
+export type RequestKindM2 = RequestKind | "mention.register";
+
+/** What the contract says about registering a mention. */
+const MENTION_REGISTER: RequestKindContract = {
+    value: 141440006,
+    computed: false,
+    input: [
+        { column: COLUMN.recordTable, need: "required" },
+        { column: COLUMN.recordId, need: "required" },
+        { column: COLUMN.sourceField, need: "required" },
+        { column: COLUMN.recipientUserId, need: "required" },
+    ],
+    outputColumns: [],
+    cases: [{ when: {}, fields: ["eventId", "episode", "outcome"], outputColumns: [] }],
+};
+
+/**
+ * What `outcome` of `mention.register` says. `duplicate` is no failure: the
+ * person has been told about this field already, and nothing is sent again.
+ */
+export const MENTION_OUTCOME = { created: "created", duplicate: "duplicate" } as const;
+
+/**
+ * The state of `field.read` for a version without formatting that names
+ * people. It carries the directory and no Markdown.
+ */
+export const FIELD_STATE_PLAIN = "plain";
+
+const FIELD_READ_PLAIN: ResultCase = {
+    when: { state: FIELD_STATE_PLAIN },
+    fields: ["state", "version", "rulesVersion", "storedHash", "modifiedOn", "directory", "draftSequence"],
+    outputColumns: [],
+};
+
+/**
+ * The field of `settings.read` that says whether the column is formatted:
+ * `{ enabled }`. It is not among the fields the control insists on. A plug-in
+ * of 2.0 does not send it, and that is no incomplete result.
+ */
+export const SETTINGS_MARKDOWN_FIELD = "markdown";
+
+/**
+ * What holds when the result has no such field
+ * (`client.withoutFormatting.settingsWithoutMarkdown`): formatting as before,
+ * and no mentions whatever `mentions.enabled` says, because a plug-in that does
+ * not name the field does not answer `mention.register` either.
+ */
+export const SETTINGS_WITHOUT_MARKDOWN = { markdown: true, mentions: false } as const;
+
+const { "field.read": FIELD_READ, "cleanup.run": CLEANUP_RUN, ...OTHER_KINDS } = REQUEST_KINDS;
+
+/** What the contract says about each request kind the control sends, second milestone. */
+export const REQUEST_KINDS_M2: Readonly<Record<RequestKindM2, RequestKindContract>> = {
+    "settings.read": OTHER_KINDS["settings.read"],
+    "field.read": {
+        ...FIELD_READ,
+        cases: FIELD_READ.cases.flatMap((entry) =>
+            // The contract names it in front of the state an unknown one counts as.
+            entry.when.state === UNKNOWN_FIELD_STATE_COUNTS_AS ? [FIELD_READ_PLAIN, entry] : [entry]
+        ),
+    },
+    "draft.save": OTHER_KINDS["draft.save"],
+    "draft.commit": OTHER_KINDS["draft.commit"],
+    "draft.bind": OTHER_KINDS["draft.bind"],
+    "mention.register": MENTION_REGISTER,
+    "cleanup.run": CLEANUP_RUN,
+};
+
+/** The request kinds the control sends in the second milestone, in the contract's order. */
+export const SENT_REQUEST_KINDS_M2 = Object.keys(REQUEST_KINDS_M2) as readonly RequestKindM2[];
+
+/**
+ * What the control does after a request, second milestone.
+ *
+ * `notNotified`:   the name stays in the text and in the directory, a hint says
+ *                  that the person was not told, and they are registered again
+ *                  only when they are picked again.
+ * `mentionsOff`:   no picker and no registration until the form is loaded again.
+ *                  The directory is carried on.
+ * `registerAgain`: the person is registered at the next occasion, if their name
+ *                  still stands in the text then. No hint.
+ */
+export type ReactionM2 = Reaction | "notNotified" | "mentionsOff" | "registerAgain";
+
+const CLASS_NOT_NOTIFIED = "notNotified";
+const CLASS_MENTIONS_OFF = "mentionsOff";
+
+/** The classes of codes, second milestone, in the contract's order. */
+export const REACTION_CLASSES_M2: readonly { readonly name: ReactionM2; readonly codes: readonly string[] }[] = [
+    ...REACTION_CLASSES,
+    {
+        name: CLASS_NOT_NOTIFIED,
+        codes: ["RECIPIENT_INVALID", "LIMIT_COOLDOWN", "LIMIT_RECIPIENTS_FIELD", "LIMIT_INITIATOR_HOUR"],
+    },
+    { name: CLASS_MENTIONS_OFF, codes: ["NOT_AVAILABLE", "MENTIONS_DISABLED"] },
+];
+
+/** What follows a request that has no result, second milestone. */
+export const AFTER_FAILED_M2: Readonly<Record<RequestKindM2, ReactionM2>> = {
+    "settings.read": AFTER_FAILED["settings.read"],
+    "field.read": AFTER_FAILED["field.read"],
+    "draft.save": AFTER_FAILED["draft.save"],
+    "draft.commit": AFTER_FAILED["draft.commit"],
+    "draft.bind": AFTER_FAILED["draft.bind"],
+    "cleanup.run": AFTER_FAILED["cleanup.run"],
+    "mention.register": "registerAgain",
+};
+
+/**
+ * The reactions of their own, second milestone. A kind that answers every code
+ * alike (`settings.read`, `cleanup.run`) does so for the new classes too.
+ */
+export const REACTION_OVERRIDES_M2: readonly {
+    readonly request: RequestKindM2;
+    readonly classes: readonly string[];
+    readonly reaction: ReactionM2;
+}[] = [
+    ...REACTION_OVERRIDES.map((entry) =>
+        entry.request === "field.read"
+            ? entry
+            : {
+                  ...entry,
+                  classes: entry.classes.flatMap((name) =>
+                      name === DEFAULT_CLASS ? [CLASS_NOT_NOTIFIED, CLASS_MENTIONS_OFF, name] : [name]
+                  ),
+              }
+    ),
+    { request: "mention.register", classes: ["later"], reaction: "registerAgain" },
+];
