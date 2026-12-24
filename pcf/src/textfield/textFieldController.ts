@@ -3133,10 +3133,11 @@ export class TextFieldController {
      * The hint that the formatting is not stored; null while the user has not
      * changed the field. Then they asked for nothing, and `stored` of the hint
      * about the change from outside says what there is to say: this one is
-     * held back until their first change.
+     * held back until their first change. Where no draft goes out until the
+     * form is loaded again, that is what it says, whatever fails after it.
      */
     private notStoredHint(session: Session, reaction: Reaction | null, code: string | null): NotStoredHint | null {
-        const hint: NotStoredHint = { kind: "notStored", reaction, code };
+        const hint: NotStoredHint = session.draftsOff ?? { kind: "notStored", reaction, code };
         if (session.touched) {
             return hint;
         }

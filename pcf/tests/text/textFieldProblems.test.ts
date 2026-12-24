@@ -251,6 +251,23 @@ describe("what a field does when the tool does not do what was asked", () => {
             });
         });
 
+        it("does not promise the next change when a commit is refused after that", async () => {
+            const on = bench();
+            const field = await loadedField(on);
+            // Stored before the right to write was gone.
+            await changeAndWait(on, field, EDITED);
+            on.api.answer("draft.save", rejected("HOST_NOT_WRITABLE")).answer("draft.commit", rejected("COMMIT_DENIED"));
+            await changeAndWait(on, field, `${EDITED}!`);
+
+            await field.controller.saved({ recordId: RECORD, columnText: EDITED_TEXT });
+            expect(on.api.sent("draft.commit")).toHaveLength(1);
+
+            // Until the form is loaded again nothing goes out, whatever the user changes.
+            expect(field.controller.snapshot.hints).toEqual([
+                { kind: "notStored", reaction: "noDraft", code: "HOST_NOT_WRITABLE" },
+            ]);
+        });
+
         it("keeps it that way when the field is read again, and asks anew when the form is loaded", async () => {
             const on = bench();
             const field = await loadedField(on);
