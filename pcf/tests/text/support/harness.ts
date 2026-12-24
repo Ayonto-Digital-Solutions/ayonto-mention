@@ -1,4 +1,4 @@
-import { COLUMN, REQUEST_KINDS_M2, ROW_KIND_REQUEST, TEXT_SCHEMA_VERSION } from "../../../src/services/text/contract";
+import { COLUMN, REQUEST_KINDS, ROW_KIND_REQUEST, TEXT_SCHEMA_VERSION } from "../../../src/services/text/contract";
 import { FakeClock } from "../../../src/services/text/fake/fakeClock";
 import { FakeTextWebApi } from "../../../src/services/text/fake/fakeTextWebApi";
 import type { FakeAnswer, FakeAnswerSource, FakeFault } from "../../../src/services/text/fake/fakeTextWebApi";
@@ -235,7 +235,7 @@ export function expectRowsToFollowContract(api: FakeTextWebApi): void {
             [COLUMN.name]: requestKey(call.id),
             [COLUMN.kind]: ROW_KIND_REQUEST,
             [COLUMN.schemaVersion]: TEXT_SCHEMA_VERSION,
-            [COLUMN.requestKind]: REQUEST_KINDS_M2[kind as keyof typeof REQUEST_KINDS_M2].value,
+            [COLUMN.requestKind]: REQUEST_KINDS[kind as keyof typeof REQUEST_KINDS].value,
         });
     }
 }

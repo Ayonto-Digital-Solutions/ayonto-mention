@@ -5,7 +5,7 @@
  */
 import type { FieldFeatures, MentionDirectory, MentionNotTold } from "../domain/mentionTypes";
 import type { OutsideChangeReason, PlainTextRange } from "../domain/outsideChanges";
-import type { Reaction } from "../services/text/contract";
+import type { FieldReaction } from "../services/text/contract";
 
 /**
  * How the field is to be shown and edited.
@@ -91,7 +91,7 @@ export type TextFieldHint =
           readonly joined: readonly PlainTextRange[];
           readonly stored: boolean;
       }
-    | { readonly kind: "notStored"; readonly reaction: Reaction | null; readonly code: string | null }
+    | { readonly kind: "notStored"; readonly reaction: FieldReaction | null; readonly code: string | null }
     | { readonly kind: "unavailable"; readonly scope: "page" | "field"; readonly code: string | null }
     | { readonly kind: "otherVersion" }
     | { readonly kind: "error" };

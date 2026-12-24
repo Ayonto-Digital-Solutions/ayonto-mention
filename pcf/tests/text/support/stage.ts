@@ -1,5 +1,5 @@
 import { COLUMN, LIMITS } from "../../../src/services/text/contract";
-import type { RequestKindM2 } from "../../../src/services/text/contract";
+import type { RequestKind } from "../../../src/services/text/contract";
 import type { TextRow } from "../../../src/services/text/webApi";
 import type { TextFieldHint } from "../../../src/textfield/types";
 import { contractM2 } from "./contractFiles";
@@ -35,7 +35,7 @@ export const MENTIONING = "**Hallo** neue Welt @Dana Winter";
  */
 export interface Staged {
     readonly on: Bench;
-    readonly kind: RequestKindM2;
+    readonly kind: RequestKind;
     /** The field whose request it is. */
     readonly field: FieldUnderTest;
     /** Another field of the same record on the same page. */
@@ -83,7 +83,7 @@ export function draftRequests(on: Bench, mark: number): readonly (readonly unkno
  * @param arrange Tells the fake how this one request ends; called right before it goes out.
  * @param wait    How long the clock runs afterwards. Only a request nobody answers needs time.
  */
-export async function stage(on: Bench, kind: RequestKindM2, arrange: (on: Bench) => void, wait = 0): Promise<Staged> {
+export async function stage(on: Bench, kind: RequestKind, arrange: (on: Bench) => void, wait = 0): Promise<Staged> {
     answerAsUsual(on);
     if (kind === "mention.register") {
         on.api.answerAlways("settings.read", settingsWith(true, true));
@@ -164,7 +164,7 @@ function hintsOf(field: FieldUnderTest): readonly TextFieldHint[] {
     return field.controller.snapshot.hints;
 }
 
-const DRAFT_KINDS: readonly RequestKindM2[] = ["draft.save", "draft.commit", "draft.bind"];
+const DRAFT_KINDS: readonly RequestKind[] = ["draft.save", "draft.commit", "draft.bind"];
 
 function last<T>(items: readonly T[]): T | undefined {
     return items[items.length - 1];
@@ -182,7 +182,7 @@ const REGISTRATION_PROBES: readonly (string | null)[] = [
 ];
 
 /** Whether `expectReaction` can check this reaction after a request of this kind. */
-export function hasProbe(kind: RequestKindM2, reaction: string | null): boolean {
+export function hasProbe(kind: RequestKind, reaction: string | null): boolean {
     if (kind === "mention.register") {
         return REGISTRATION_PROBES.includes(reaction);
     }

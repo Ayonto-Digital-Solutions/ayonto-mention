@@ -1,6 +1,6 @@
 /**
- * The requests of this milestone in the control's own terms: what goes into
- * the row of each kind, and what its result means.
+ * The requests in the control's own terms: what goes into the row of each kind,
+ * and what its result means.
  *
  * The transport checks that a result carries every field of its case. Here a
  * result is read into the few values the control uses, and a field that is
@@ -76,7 +76,7 @@ export function settingsReadColumns(column: HostColumn): TextRow {
     };
 }
 
-/** What the control takes from the settings of a column in this milestone. */
+/** What the control takes from the settings of a column. */
 export interface ColumnSettings {
     /** Whether the column uses the tool. */
     readonly enabled: boolean;

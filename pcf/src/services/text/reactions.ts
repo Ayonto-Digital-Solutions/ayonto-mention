@@ -1,25 +1,25 @@
 /**
  * What the control does after a request, looked up in the contract.
  *
- * Nothing is decided here. The table is `client.reactions` of the contract as
- * the second milestone has it, copied into `contract.ts`: the classes of
- * codes, the request kinds that answer some classes differently, what follows
- * a request without a result, and the default for every code no class names —
- * one the control has never heard of included.
+ * Nothing is decided here. The table is `client.reactions` of the contract,
+ * copied into `contract.ts`: the classes of codes, the request kinds that
+ * answer some classes differently, what follows a request without a result, and
+ * the default for every code no class names — one the control has never heard of
+ * included.
  */
 import {
-    AFTER_FAILED_M2,
+    AFTER_FAILED,
     AFTER_REREAD,
     DEFAULT_CLASS,
     DEFAULT_REACTION,
     PLUGIN_INACTIVE_REACTION,
-    REACTION_CLASSES_M2,
-    REACTION_OVERRIDES_M2,
+    REACTION_CLASSES,
+    REACTION_OVERRIDES,
     REREAD_CLASSES,
     REREAD_FAILED_REACTION,
     REREAD_OTHER_STATE,
 } from "./contract";
-import type { Reaction, ReactionM2, RequestKindM2, RereadCondition, RereadKind, RereadRow } from "./contract";
+import type { FieldReaction, Reaction, RequestKind, RereadCondition, RereadKind, RereadRow } from "./contract";
 import type { PageOffCause } from "./pageMemory";
 import type { FieldReading } from "./requests";
 import type { RequestOutcome } from "./transport";
@@ -33,25 +33,25 @@ export function pageOffCauseOf(outcome: RequestOutcome): PageOffCause {
 }
 
 /** The reaction to a code the plug-in answered a request of this kind with. */
-export function reactionToCode(kind: RequestKindM2, code: string): ReactionM2 {
-    const named = REACTION_CLASSES_M2.find((candidate) => candidate.codes.includes(code));
+export function reactionToCode(kind: RequestKind, code: string): Reaction {
+    const named = REACTION_CLASSES.find((candidate) => candidate.codes.includes(code));
     const className = named?.name ?? DEFAULT_CLASS;
-    const override = REACTION_OVERRIDES_M2.find(
+    const override = REACTION_OVERRIDES.find(
         (candidate) => candidate.request === kind && candidate.classes.includes(className)
     );
     return override?.reaction ?? named?.name ?? DEFAULT_REACTION;
 }
 
 /** The reaction to a request of this kind that has no result. */
-export function reactionToFailure(kind: RequestKindM2): ReactionM2 {
-    return AFTER_FAILED_M2[kind];
+export function reactionToFailure(kind: RequestKind): Reaction {
+    return AFTER_FAILED[kind];
 }
 
 /**
  * The reaction to the outcome of a request, or null when there is nothing to
  * react to: the request was done, or nobody is waiting for it any more.
  */
-export function reactionTo(kind: RequestKindM2, outcome: RequestOutcome): ReactionM2 | null {
+export function reactionTo(kind: RequestKind, outcome: RequestOutcome): Reaction | null {
     switch (outcome.kind) {
         case "done":
         case "cancelled":
@@ -73,7 +73,7 @@ export function reactionTo(kind: RequestKindM2, outcome: RequestOutcome): Reacti
 export function isPutOff(outcome: RequestOutcome): boolean {
     return (
         outcome.kind === "rejected" &&
-        REACTION_CLASSES_M2.some((candidate) => candidate.name === "later" && candidate.codes.includes(outcome.code))
+        REACTION_CLASSES.some((candidate) => candidate.name === "later" && candidate.codes.includes(outcome.code))
     );
 }
 
@@ -90,7 +90,7 @@ export function hadNoAnswer(outcome: RequestOutcome): boolean {
     }
     return (
         outcome.kind === "rejected" &&
-        REACTION_CLASSES_M2.some((candidate) => candidate.name === "retryOnce" && candidate.codes.includes(outcome.code))
+        REACTION_CLASSES.some((candidate) => candidate.name === "retryOnce" && candidate.codes.includes(outcome.code))
     );
 }
 
@@ -100,7 +100,7 @@ export function hadNoAnswer(outcome: RequestOutcome): boolean {
  * "field off" and "page off" go on applying there; every other code, and a
  * request without a result, leaves the Markdown of the session as it is.
  */
-export function reactionAfterReread(outcome: RequestOutcome): Reaction | null {
+export function reactionAfterReread(outcome: RequestOutcome): FieldReaction | null {
     switch (outcome.kind) {
         case "done":
         case "cancelled":
@@ -110,7 +110,7 @@ export function reactionAfterReread(outcome: RequestOutcome): Reaction | null {
         case "failed":
             return REREAD_FAILED_REACTION;
         case "rejected": {
-            const named = REACTION_CLASSES_M2.find((candidate) => candidate.codes.includes(outcome.code))?.name;
+            const named = REACTION_CLASSES.find((candidate) => candidate.codes.includes(outcome.code))?.name;
             // The one retry was the transport's: a code of that class that still arrives has no result either.
             return (
                 REREAD_CLASSES.find((applies) => applies === named && applies !== "retryOnce") ?? REREAD_FAILED_REACTION

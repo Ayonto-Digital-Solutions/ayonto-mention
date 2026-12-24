@@ -1,7 +1,6 @@
 import { MAX_TEXT_LENGTH, PLAIN_TEXT_RULES_VERSION } from "../../src/domain/plainText";
 import {
     AFTER_FAILED,
-    AFTER_FAILED_M2,
     AFTER_REREAD,
     ANSWER_COLUMNS,
     CLEANUP_STATE_RUNNING,
@@ -17,13 +16,10 @@ import {
     NEVER_RETRIED,
     PLUGIN_INACTIVE_REACTION,
     REACTION_CLASSES,
-    REACTION_CLASSES_M2,
     REACTION_OVERRIDES,
-    REACTION_OVERRIDES_M2,
     REQUEST_KEY_FORMAT,
     REQUEST_KEY_PLACEHOLDER,
     REQUEST_KINDS,
-    REQUEST_KINDS_M2,
     REQUEST_STATUS,
     REREAD_CLASSES,
     REREAD_FAILED_REACTION,
@@ -31,14 +27,13 @@ import {
     RETRY_CODES,
     ROW_KIND_REQUEST,
     SENT_REQUEST_KINDS,
-    SENT_REQUEST_KINDS_M2,
     SETTINGS_MARKDOWN_FIELD,
     SETTINGS_WITHOUT_MARKDOWN,
     TEXT_SCHEMA_VERSION,
     TEXT_TABLE,
     UNKNOWN_FIELD_STATE_COUNTS_AS,
 } from "../../src/services/text/contract";
-import type { RequestKind, RereadKind } from "../../src/services/text/contract";
+import type { RereadKind } from "../../src/services/text/contract";
 import {
     CODE_LIMIT_REQUESTS,
     CODE_PROTOCOL_DELETE,
@@ -96,43 +91,6 @@ describe("the constants of the control against contract.json", () => {
         expect(REQUEST_STATUS.rejected).toBe(choiceValue("ayonto_requeststatus", "rejected"));
     });
 
-    describe.each(SENT_REQUEST_KINDS)("the request kind %s", (kind) => {
-        const mine = REQUEST_KINDS[kind];
-        const theirs = contractKind(kind);
-
-        it("has the contract's value, and the same in the choice", () => {
-            expect(mine.value).toBe(theirs.value);
-            expect(mine.value).toBe(choiceValue("ayonto_requestkind", kind));
-        });
-
-        it("has its result worked out when the contract says so", () => {
-            expect(mine.computed).toBe(theirs.delivery === "computed");
-        });
-
-        it("has the contract's input columns, with what each is needed for", () => {
-            expect(mine.input).toEqual(theirs.input.map(({ column, need }) => ({ column, need })));
-        });
-
-        it("has the contract's output columns", () => {
-            expect(mine.outputColumns).toEqual(theirs.outputColumns);
-        });
-
-        it("has the contract's cases, with every required field", () => {
-            const cases = theirs.resultCases ?? [
-                { when: {}, fields: theirs.result, outputColumns: theirs.outputColumns },
-            ];
-            expect(mine.cases).toEqual(cases);
-        });
-    });
-
-    it("the control sends every kind of the contract but those of later milestones", () => {
-        const notSent = contract.requestKinds
-            .map((kind) => kind.name)
-            .filter((name) => !(SENT_REQUEST_KINDS as readonly string[]).includes(name));
-
-        expect(notSent).toEqual(["mention.register", "mention.list", "image.upload", "image.read", "settings.save"]);
-    });
-
     it("the state of field.read an unknown one counts as is a state the contract has a case for", () => {
         const states = (contractKind("field.read").resultCases ?? []).map((entry) => entry.when.state);
         expect(states).toContain(UNKNOWN_FIELD_STATE_COUNTS_AS);
@@ -166,32 +124,9 @@ describe("the constants of the control against contract.json", () => {
         expect(contract.plainText.rulesVersion).toBe(PLAIN_TEXT_RULES_VERSION);
     });
 
-    it("the classes of codes, in order, and every code in them is one of the contract", () => {
-        expect(REACTION_CLASSES).toEqual(contract.client.reactions.classes);
-        for (const code of REACTION_CLASSES.flatMap((entry) => entry.codes)) {
-            expect(allCodes).toContain(code);
-        }
-    });
-
     it("the default for every code no class names", () => {
         expect(DEFAULT_REACTION).toBe(contract.client.reactions.default);
         expect(REACTION_CLASSES.map((entry) => entry.name)).not.toContain(DEFAULT_CLASS);
-    });
-
-    it("what follows a request without a result, for every kind the control sends", () => {
-        const rows = contract.client.reactions.afterFailed;
-        const mine = rows.filter((row) => (SENT_REQUEST_KINDS as readonly string[]).includes(row.request));
-
-        expect(Object.entries(AFTER_FAILED)).toEqual(mine.map((row) => [row.request, row.reaction]));
-        // The one row the control has no use for belongs to the administration page.
-        expect(rows.filter((row) => !mine.includes(row)).map((row) => row.request)).toEqual(
-            contract.client.reactions.notSentInM1
-        );
-    });
-
-    it("the request kinds the reactions are stated for are the ones the control sends", () => {
-        expect(contract.client.reactions.kinds).toEqual(SENT_REQUEST_KINDS);
-        expect(contract.client.reactions.notSentInM1).toEqual(["settings.save"]);
     });
 
     describe.each(Object.keys(AFTER_REREAD) as RereadKind[])("what holds after the field was read again, after %s", (kind) => {
@@ -244,14 +179,6 @@ describe("the constants of the control against contract.json", () => {
         expect(afterReread.base).toEqual({ ifNamed: "versionOfResult", otherwise: "unchanged" });
         expect(afterReread.sequence).toBe("goesOn");
         expect(afterReread.automaticMerge).toBe("notInM1");
-    });
-
-    it("the request kinds that answer some classes with a reaction of their own", () => {
-        expect(REACTION_OVERRIDES).toEqual(contract.client.reactions.overrides);
-        const names = [...REACTION_CLASSES.map((entry) => entry.name as string), DEFAULT_CLASS];
-        for (const name of REACTION_OVERRIDES.flatMap((entry) => entry.classes)) {
-            expect(names).toContain(name);
-        }
     });
 
     it("a row without a status turns the page off", () => {
@@ -416,7 +343,12 @@ type ContractM2 = Contract & {
     };
 };
 
-describe("the constants of the second milestone against contract.json", () => {
+/**
+ * Request kinds, reactions and what belongs to them are held against the file
+ * with what the second milestone adds. What a plug-in of 2.0 answers is in the
+ * scenarios of the first milestone, which `scenarios.test.ts` runs as well.
+ */
+describe("the tables of the control against contract.json with the additions of the second milestone", () => {
     const whole = asOf(contract, "M2") as ContractM2;
     const allCodes = [...whole.errors.guard, ...whole.errors.rejection].map((entry) => entry.code);
     const kindNamed = (name: string) => {
@@ -459,15 +391,15 @@ describe("the constants of the second milestone against contract.json", () => {
         const { reactions } = whole.client;
         const notSent = whole.requestKinds
             .map((kind) => kind.name)
-            .filter((name) => !(SENT_REQUEST_KINDS_M2 as readonly string[]).includes(name));
+            .filter((name) => !(SENT_REQUEST_KINDS as readonly string[]).includes(name));
 
-        expect(SENT_REQUEST_KINDS_M2).toEqual(reactions.kinds);
+        expect(SENT_REQUEST_KINDS).toEqual(reactions.kinds);
         expect(notSent).toEqual(["mention.list", "image.upload", "image.read", "settings.save", "shares.revoke"]);
         expect(reactions.notSentInM2).toEqual(["settings.save", "shares.revoke"]);
     });
 
-    describe.each(SENT_REQUEST_KINDS_M2)("the request kind %s", (kind) => {
-        const mine = REQUEST_KINDS_M2[kind];
+    describe.each(SENT_REQUEST_KINDS)("the request kind %s", (kind) => {
+        const mine = REQUEST_KINDS[kind];
         const theirs = kindNamed(kind);
 
         it("has the contract's value, delivery, input and output columns", () => {
@@ -496,10 +428,12 @@ describe("the constants of the second milestone against contract.json", () => {
     });
 
     it("the new state of field.read comes in front of the one an unknown state counts as", () => {
-        const states = REQUEST_KINDS_M2["field.read"].cases.map((entry) => entry.when.state);
+        const states = REQUEST_KINDS["field.read"].cases.map((entry) => entry.when.state);
         expect(states.indexOf(FIELD_STATE_PLAIN)).toBe(states.indexOf(UNKNOWN_FIELD_STATE_COUNTS_AS) - 1);
-        // That is how a control of 2.0 takes it: it has no case for it.
-        expect(REQUEST_KINDS["field.read"].cases.map((entry) => entry.when.state)).not.toContain(FIELD_STATE_PLAIN);
+        // That is how a control of 2.0 takes it: the file has no case for it without the additions.
+        const before = (contractKind("field.read").resultCases ?? []).map((entry) => entry.when.state);
+        expect(before).toContain(UNKNOWN_FIELD_STATE_COUNTS_AS);
+        expect(before).not.toContain(FIELD_STATE_PLAIN);
     });
 
     it("the two outcomes of a registration are different words", () => {
@@ -511,8 +445,8 @@ describe("the constants of the second milestone against contract.json", () => {
     });
 
     it("the classes of codes, and every code of mention.register has a class of its own or a reason to have none", () => {
-        expect(REACTION_CLASSES_M2).toEqual(whole.client.reactions.classes);
-        const classed = REACTION_CLASSES_M2.flatMap((entry) => entry.codes);
+        expect(REACTION_CLASSES).toEqual(whole.client.reactions.classes);
+        const classed = REACTION_CLASSES.flatMap((entry) => entry.codes);
         expect(new Set(classed).size).toBe(classed.length);
         for (const code of classed) {
             expect(allCodes).toContain(code);
@@ -522,16 +456,20 @@ describe("the constants of the second milestone against contract.json", () => {
 
     it("what follows a request without a result", () => {
         const rows = whole.client.reactions.afterFailed;
-        const mine = rows.filter((row) => (SENT_REQUEST_KINDS_M2 as readonly string[]).includes(row.request));
+        const mine = rows.filter((row) => (SENT_REQUEST_KINDS as readonly string[]).includes(row.request));
 
-        expect(Object.entries(AFTER_FAILED_M2)).toEqual(mine.map((row) => [row.request, row.reaction]));
+        expect(Object.entries(AFTER_FAILED)).toEqual(mine.map((row) => [row.request, row.reaction]));
         expect(rows.filter((row) => !mine.includes(row)).map((row) => row.request)).toEqual(
             whole.client.reactions.notSentInM2
         );
     });
 
     it("the request kinds that answer some classes with a reaction of their own", () => {
-        expect(REACTION_OVERRIDES_M2).toEqual(whole.client.reactions.overrides);
+        expect(REACTION_OVERRIDES).toEqual(whole.client.reactions.overrides);
+        const names = [...REACTION_CLASSES.map((entry) => entry.name as string), DEFAULT_CLASS];
+        for (const name of REACTION_OVERRIDES.flatMap((entry) => entry.classes)) {
+            expect(names).toContain(name);
+        }
     });
 
     it("the rules for mentions and for a column without formatting are the ones the control is built to", () => {
@@ -624,5 +562,3 @@ describe("the constants of the fake against contract.json", () => {
 export function frameworkWebApiFits(webApi: ComponentFramework.WebApi): import("../../src/services/text/webApi").TextWebApi {
     return webApi;
 }
-
-export type { RequestKind };
