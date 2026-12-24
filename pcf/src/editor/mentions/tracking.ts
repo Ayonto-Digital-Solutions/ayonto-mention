@@ -21,7 +21,8 @@ import type { MentionDirectory, MentionPerson, MentionPlace } from "../../domain
 import { sourceOffsetAt } from "../../domain/plainText";
 import type { FieldReading } from "../content";
 import { fieldReading } from "../fieldState";
-import { contentTakenUp, mentionConfig } from "./config";
+import { contentTakenUp } from "../takeOver";
+import { mentionConfig } from "./config";
 
 /** A mention at its place in the document, which in a field with formatting is Markdown. */
 export interface MentionSpan {

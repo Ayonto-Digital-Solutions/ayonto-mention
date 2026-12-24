@@ -135,6 +135,18 @@ it("knows who belongs to another text that is handed in, and forgets who was bei
     expect(container.querySelectorAll("[role=option]")).toHaveLength(1);
 });
 
+it("knows who belongs to the text when a revision brings the same one, and keeps the text and the question", async () => {
+    render({ content: markdown("Hallo @Dana ") });
+    await type("@Er");
+    directory = [personOf(DANA)];
+    render({ content: markdown("Hallo @Dana @Er"), revision: 2 });
+    expect(shown()).toEqual(["@Dana"]);
+    expect(changes).toEqual([{ directory: [personOf(DANA)], picked: null }]);
+    expect(box()).not.toBeNull();
+    await answer([ERIKA]);
+    expect(container.querySelectorAll("[role=option]")).toHaveLength(1);
+});
+
 it.each([
     ["locked", { readOnly: true }],
     ["masked", { masked: true }],

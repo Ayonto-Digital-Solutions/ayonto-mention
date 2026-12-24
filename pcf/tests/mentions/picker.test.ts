@@ -1,6 +1,7 @@
 /** Asking for people, being offered them, and picking one: with formatting and without. */
 import { redo, undo } from "@codemirror/commands";
-import { StateEffect } from "@codemirror/state";
+import { Prec, StateEffect } from "@codemirror/state";
+import { keymap } from "@codemirror/view";
 
 import * as mentionDirectory from "../../src/domain/mentionDirectory";
 import type { MentionRefusal } from "../../src/domain/mentionTypes";
@@ -627,6 +628,22 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
             press(field.view, "ArrowUp");
             expect(field.box).toBeNull();
             expect(press(field.view, "Tab")).toBe(false);
+        });
+
+        it("leaves Enter with a modifier to the editor, whether the list is there or not", async () => {
+            const field = new Field("", { formatting });
+            // Asked right behind the picker, and in front of the editor.
+            const heard = jest.fn(() => true);
+            field.view.dispatch({
+                effects: StateEffect.appendConfig.of(Prec.highest(keymap.of([{ key: "Ctrl-Enter", run: heard }]))),
+            });
+            press(field.view, "Enter", { ctrlKey: true });
+            expect(heard).toHaveBeenCalledTimes(1);
+            await field.ask("@Da", [DANA]);
+            press(field.view, "Enter", { ctrlKey: true });
+            expect(heard).toHaveBeenCalledTimes(2);
+            expect(field.doc).toBe("@Da");
+            expect(field.offered).toEqual(["Dana"]);
         });
 
         it("gives every field a list of its own", async () => {

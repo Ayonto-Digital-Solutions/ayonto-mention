@@ -12,10 +12,10 @@ import type { MentionChange, MentionPerson, MentionSetup, MentionStrings } from 
 import type { UserSearchProvider, UserSearchResult, UserSuggestion } from "../../src/domain/userSearch";
 import { plainContent } from "../../src/editor/content";
 import { fieldReading } from "../../src/editor/fieldState";
-import { contentTakenUp } from "../../src/editor/mentions/config";
 import { LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
 import { mentionPicker } from "../../src/editor/mentions/mentionPicker";
 import { mentions } from "../../src/editor/mentions/tracking";
+import { contentTakenUp } from "../../src/editor/takeOver";
 import { mount, settle } from "../editor/support";
 import type { SetupOverrides } from "../editor/support";
 
