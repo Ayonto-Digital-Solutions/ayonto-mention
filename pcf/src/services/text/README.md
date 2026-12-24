@@ -8,7 +8,7 @@ here. The editor tells the controller what happens to the field, and the
 controller answers with a snapshot.
 
 The rules are the contract's: `docs/v2-data-contract.de.md`, sections 6, 6.1,
-6.8, 6.13 and 8.1, and `powerplatform/contract/ayonto_text.contract.json`. The
+6.8, 6.13, 6.14, 8.1 and 10.5, and `powerplatform/contract/ayonto_text.contract.json`. The
 contract file is not part of the bundle. Every value the control takes from it
 stands in `contract.ts`, and `tests/text/contract.test.ts` holds each of them
 against the file.
@@ -22,8 +22,10 @@ against the file.
 | `transport.ts` | One request from the first call to its outcome: create, read, evaluate, delete, with the time limit and the one retry. |
 | `reactions.ts` | What follows an outcome, and which row a reading falls under, looked up in the contract's tables. Nothing is decided there. |
 | `requests.ts` | What goes into the row of each request kind, and what its result means. |
-| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, which change of the user something was sent for last, the start of the last clean-up sequence. |
+| `pageMemory.ts` | What the controls of one page share: "page off", one queue per field, which change of the user something was sent for last, who was picked in each field, the start of the last clean-up sequence. |
 | `cleanup.ts` | The sequence of `cleanup.run` calls of a page. |
+| `../../textfield/people.ts` | Whom a text mentions, and the turn of whoever was picked and is to be registered. |
+| `../../textfield/withoutFormatting.ts` | How the text of a column without formatting is read: as what it is. |
 | `fake/` | A fake of the Web API and a clock that is set, for tests. Not imported by anything that ships. |
 | `../../textfield/textFieldController.ts` | The controller of one field. |
 | `../../textfield/types.ts` | Snapshot, states, hints, and what the editor passes in. |
@@ -45,8 +47,11 @@ const controller = new TextFieldController({
 | `load(input)` | The form was loaded or shows another record. | Drops everything known about the field, asks for the settings, reads the field, brings the Markdown in line with the column. What the user changed and what the form saved is still sent for the field before, see "Leaving a field"; nothing else that was begun for it is carried out. |
 | `opened(input)` | The same form read its data again. | Reads the field again. The settings, "field off" and "no draft" stay as they are. A change that is waiting is stored first, and what `saved` began is carried out first. What the user made of the Markdown and is not the valid version yet stays, see "Reading a field again". |
 | `change({ markdown })` / `change({ plainText })` | The user changed the text. | Notes the text. With formatting, stores it as a draft 300 ms after the last change. An editor with formatting whose Markdown became too long reports the plain text with that change in it, not the Markdown as it is written: often a text within the limit, while the state is still `formatted`. It is the newest text of the user until the editor reports Markdown again. It does that once the text, brought into the last Markdown it knows, is short enough. |
-| `leave()` | The user left the field. | Stores a change that is waiting at once. |
-| `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. Without an id, or with that of another record, it does nothing. |
+| `mentioned({ directory, picked })` | Whom the text mentions changed, or the user picked somebody. In the same turn as the change of the text, before it or after it. | Takes in who is known, and has whoever was picked registered, see "Mentions". |
+| `leave()` | The user left the field. | Stores a change that is waiting at once, and registers whoever was picked. |
+| `saved({ recordId, columnText })` | The form saved the record. | Commits the draft. For a record that was new it binds the draft to the record instead, which makes it the valid version in the same step. After that it registers whoever was picked; for a record that was new, whoever of them stands in the text that was saved. Without an id, or with that of another record, it does nothing. |
+| `savedOtherwise(recordId, became)` | There is an id where there was none, and the text of the column does not prove that it is the same record. | Binds nothing, and sends nothing with content before the field is read, see "A new record that has an id now". |
+| `wasStored(columnText)` | The column holds another text than the user has now. | Says whether that is one they have typed on from: a draft of it was stored since the version the field is based on. Then the form saved it while they typed, and `saved` is to be called with it. |
 | `dispose()` | The control is destroyed. | Stops timers, discards answers that still arrive, calls the listener no more. What the user changed and what the form saved is still sent, see "Leaving a field". |
 | `snapshot` | Any time. | What the editor is to show right now. |
 | `whenIdle()` | Tests. | Fulfilled when nothing the controller began is waiting or under way. |
@@ -66,7 +71,7 @@ A change that is held back for a later time (reaction `later`) is not sent by
 `opened` either: the field is read without it.
 After the first save of a record that was new, `saved` has to be called with
 the id of the record before `opened` names that record: it is `saved` that
-binds the draft. An `opened` without an id that still waits when `saved` names
+binds the draft. The same goes for `savedOtherwise`, which stands in its place. An `opened` without an id that still waits when `saved` names
 the record reads that record.
 `saved` may come late. Its `columnText` says which text the form saved, and is
 never taken for the text of the field: what the user typed since stays. A text
@@ -91,12 +96,15 @@ whoever stored it (see "After the field was read again").
 | Field | Meaning |
 | --- | --- |
 | `state` | How the field is shown and edited, see below. |
+| `features` | What the column is set up for: `formatting` and `mentions`. `null` until the settings are known, and when they cannot be read. `mentions` turns to `false` when nobody can be mentioned any more. |
 | `markdown` | The Markdown of the field, or `null` without formatting. |
 | `plainText` | The plain text the controller holds for the column. |
 | `rewriteColumn` | The column holds the text in another form; the editor is to write it. |
-| `revision` | Counts up when the controller itself replaced the Markdown: after loading, after reading again, when somebody else's newer version took its place, and when a plain text that was too long became short enough. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
-| `commitPending` | Something is to follow the next save of the form: a draft of this session is stored or under way that is not the valid version yet, or formatting could not be stored and may be sent once more. |
+| `directory` | Who is mentioned in the text, each once, in the order of the text. With a new `revision` it belongs to the text shown then; after that it follows what the picker reports. |
+| `revision` | Counts up when the controller itself replaced the Markdown: after loading, after reading again, when somebody else's newer version took its place, when a plain text that was too long became short enough, and when a name in the text turns out to be somebody. The editor takes `markdown` over when it changes and leaves its own text alone otherwise. |
+| `commitPending` | Something is to follow the next save of the form: a draft of this session is stored or under way that is not the valid version yet, formatting could not be stored and may be sent once more, or somebody who was picked is still to be registered. |
 | `hints` | What the user should be told, as data. At most one hint of a kind. |
+| `notTold` | Whoever was picked and will not hear of it, with the plug-in's code. The name stays in the text. |
 
 PCF does not tell a control that the form was saved. While `commitPending` is
 `true` it is worth finding out, by reading the column, and calling `saved` once
@@ -119,10 +127,11 @@ overtaken. The controller itself never reads the host table.
 | --- | --- | --- |
 | `loading` | The field is being read. The first time nothing is known yet, and it shows its plain text. See "Changes while the field is read". | no |
 | `formatted` | The field has Markdown and is edited with formatting. | yes |
+| `unformatted` | The column is set up without formatting: plain text on purpose, in which `**` is two asterisks. See "A column without formatting". | where it names somebody |
 | `plainText` | Plain text until the field is loaded again; a hint says why. | no |
 | `tooLong` | The text is longer than the limit. Formatting returns once it is short enough. | no |
 | `readOnly` | The user may not change the field. The Markdown is shown when there is one. | no |
-| `notEnabled` | The column does not use the tool. | no |
+| `notEnabled` | The column does not use the tool, or neither formatting nor mentions of it. | no |
 | `unavailable` | The tool cannot be used for this field or this page; the hint says which. | no |
 | `pluginInactive` | The plug-in is not active. Nothing more is sent on this page. | no |
 
@@ -146,7 +155,10 @@ opened and saved.
 1. `settings.read` is the first request of a field. Until it is answered no
    content leaves the browser. If its result says that a clean-up is due, the
    clean-up sequence starts beside the field, whether or not the column is
-   enabled. A column that is not enabled ends in `notEnabled`.
+   enabled. A column that is not enabled ends in `notEnabled`, and so does one
+   for which formatting and mentions are both switched off. A plug-in of 2.0
+   does not name the switch for Markdown: the text is formatted, and nobody can
+   be mentioned.
 2. A record that is not saved has no version: its text is written down as the
    first Markdown, and no field is read.
 3. Otherwise `field.read`. `oversize` ends in `tooLong`, a withheld version in
@@ -320,6 +332,12 @@ When the form saves again before it was the turn of the save before, the column
 holds the later text. Only the later save is followed then, unless both name the
 same text and the change that belongs to it was waiting at the first one.
 
+While the form was saving the user can have typed on, and the draft of the
+newer text can have taken the place of the one that was saved. When `saved`
+names that earlier text, the last draft that was stored for it is stored once
+more and made the valid version, and the newest state follows it. A draft that
+was refused, or whose answer never came, is not taken for this.
+
 When the text the form saved is not known (`columnText: null`), it is taken to
 be the one the user had made when `saved` was called.
 
@@ -335,6 +353,105 @@ When the user types on while the draft for the saved text is under way, that
 draft is committed all the same, and the newer state is stored after it. A
 field that has become plain text commits nothing.
 
+### Mentions
+
+Two things are kept apart. **Stored** with the text is everybody whose name
+stands in it, whoever mentioned them: the directory of a draft is what
+`readMentions` finds in its plain text among the people known, and never
+anybody else. Known is whoever a version named, was picked or was reported by
+the picker since the form was loaded. A name is one person: where the session
+and a version mean somebody else by it, the session goes first.
+
+**Registered** (`mention.register`) is only who the user picked since the form
+was loaded, once for each time they were picked. Loading, reading again, a
+change from outside and a second control register nobody. The occasions are:
+
+- the time of grace is over (`graceSeconds` of the settings), counted from the
+  moment they were picked;
+- the form was saved, or the user left the field: that ends the time of grace.
+  Whoever was picked after the text that was saved keeps theirs;
+- the field is left for good (`load`, `dispose`).
+
+At every one of them the name has to stand in the text at that moment. Where it
+does not, nothing is sent, and the next occasion looks again: undoing can bring
+it back. A record that is new waits for its first save, and then only those have
+their turn who stand in the text it was saved with, where that is known. The
+others wait for the next occasion. A registration goes out
+after everything that was begun for the field before it, so the text is stored
+first, but it does not depend on what became of the draft or the commit. It goes
+out as well where no draft is sent any more ("no draft", plain text after a
+refusal of the draft).
+
+The form can be saved and the field left at the same moment. That is one
+registration. For a record that is new it is the one after the save, because
+before it there is nothing to register for.
+
+One that had no answer is sent again at the next occasion. Where the first one
+took effect, the plug-in answers `duplicate`, and nobody is told twice. The rare
+exception is in section 10.1 of the contract. After `later` no occasion counts
+for 60 s, not even that the field is left for good. A refusal about the person ends it: they stand in `notTold` until they are
+picked again, their name leaves the text, or the form is loaded again.
+
+### A column without formatting
+
+To the controller the plain text is a document like Markdown, whose source is
+its own projection. So drafts, commits, saves and fields that are left go the
+ways described here. What differs:
+
+- a draft goes out only where the text names somebody, or the version it takes
+  the place of does. Taking the last name out stores one more draft, without
+  anybody. A draft of this session that named somebody counts like a version,
+  until its commit is confirmed or a reading finds no draft: it can have become
+  the version without an answer. A text that names nobody is the column's alone;
+- a draft has no Markdown, and no hint speaks of formatting;
+- the text is always the column's. A change from outside takes its place whole,
+  without a hint and without being stored;
+- opening the form writes nothing: `rewriteColumn` waits for the first change,
+  and is over once the form saved the column in its canonical form;
+- after a commit that sends the field back to be read, the rows of "After the
+  field was read again" do not hold. The text stays, whoever the version names
+  is known as well, and the next change stores on top of it.
+
+A version with formatting stays where it is until a draft of the user takes its
+place: switching formatting off changes nothing by itself. Switched on again
+over a version without formatting, the field begins with the plain text as its
+first Markdown and keeps whom it names.
+
+### A new record that has an id now
+
+A form that saved a new record and a form that left it for another one look the
+same: there was no id, and now there is one. A draft or a registration would go
+to a record the user never meant. So the control reads the column, and
+`NewRecordTexts` compares it with the texts the field had while the record was
+new:
+
+| `judge` | When | What follows |
+| --- | --- | --- |
+| `saved` | The column holds one of these texts. | `saved`: it is the record. |
+| `common` | The column holds what the form shows, but any record can hold that: nothing, or what the form puts into every new record. | `savedOtherwise`. Nothing is sent before the field is read. |
+| `unproven` | The column holds another text than the form shows. Something changed it while it was saved, or the form is on its way to another record. | `savedOtherwise`. Nothing is sent before the field is read and the user goes on with the text. When the form shows another text before that, it is judged once more, by that text. |
+| `typedOn` | The same, but the user went on typing since there is an id. | `savedOtherwise`. Nothing is sent before the field is read. |
+| `similar` | The form shows another text, and that is mostly the user's: three quarters of what they added are left, and that is at least a third of the text, or 30 characters in one piece. | `savedOtherwise`. Nothing is sent before the field is read. Nobody who was picked is registered; they stand in `notTold`. |
+| `another` | The form shows any other text. | `load`: it is another record. |
+
+Where the field turns out to have a version or a draft already, it is another
+record after all and is loaded as one. Otherwise text and formatting go on, and
+are stored for this record. Whoever was picked before that waits until `saved`
+says that the column holds the text of the user, or until the field is left for
+good. Whoever is picked from there on has their turn as in any other record.
+
+Where the column cannot be read, the text the form shows counts in its place, if
+that is none of the user's. If it is, `saved` is called without the text: an id
+most often means a save, and the formatting would be lost.
+
+A record the user did not touch has nothing that could go astray. It is taken
+for saved, or loaded where the form shows another text.
+
+When the form goes on before the column was read, `saved` is called without the
+text, unless the form shows a text by then that is none of the user's. Then
+nothing is sent. Nothing is sent either where the field is left while something
+is still waited for.
+
 ### Two controls of the same field
 
 A form can show one field twice. Both controls send as the same user, share the
@@ -348,6 +465,26 @@ Two windows know nothing of each other; there the contract's numbers decide.
 The editor tells each control what happens to it, and `saved` to both. When the
 user changed the text in one of them, the other one gets it with `opened`. It
 does not learn of a change of the formatting alone until it is read again.
+
+The page keeps who was picked in a field until the field is left or a new record
+is saved. A control takes somebody from there only with a text it did not write
+itself and that names them: the form gives it that text with `opened`, or it is
+loaded with it. So a name that is typed in another new record means nobody. A
+name in such a text means whoever was picked for it last. Where only the person
+behind a name changed and the text did not, the form has nothing to tell: the
+other control learns of it when the form is loaded again.
+
+A control that goes before the form told it a text the other one wrote knows only
+its own. If somebody it picked was taken out there, and nothing was saved yet or
+the draft is not bound yet, they are registered all the same. So the form has to
+pass every new text to each control of the field at once.
+
+Whoever was picked is registered by the control they were picked in, where the
+newest text it knows names them: its own, or the one the form named since. Where
+the other control stored something newer, that waits for the save of the form,
+which says what the text is now. Without formatting, a name that came from the
+other control can be the version's by now: taking it out stores a draft without
+anybody, as if this control had read that version.
 
 A control that was overtaken gives no hint that its own state is not stored: the
 other one has the newer state, and says what there is to say.
@@ -371,13 +508,19 @@ all the same, under its own key, base version and sequence number:
   changed no commit is sent: the plug-in catches it up when the field is read
   the next time (contract, section 6.9). It would not do so for the formatting
   alone, because the version there is belongs to the text of the column. A draft
-  that is not what the user last made of the field is not committed either.
+  that is not what the user last made of the field is not committed either;
+- where that last commit is refused with `VERSION_CONFLICT`, also when it was
+  under way already or the reading after it was: one `field.read`.
+  When the version it finds is this session's own, because the server made an
+  earlier draft the version as the last one took its place, the newest state is
+  stored and committed once more on top of it. The version of somebody else
+  stays as it is.
 
 Nobody waits for the answers. They change neither the snapshot nor anything of
 the field that is loaded now, not even when they would turn the page off:
-nothing is read, nothing else that is sent here is sent a second time, and no
-hint is given. Whatever keeps a draft from being sent for the field keeps all of this from being sent
-too — page off, field off, "no draft", a later time, a field that may only be
+nothing else is read, nothing else that is sent here is sent a second time, and
+no hint is given. Whatever keeps a draft from being sent for the field keeps all
+of this from being sent too — page off, field off, "no draft", a later time, a field that may only be
 read — and so does an answer that says so meanwhile. A record that is not saved
 sends its last draft under the preliminary id.
 
@@ -422,12 +565,15 @@ controller:
 | --- | --- |
 | `pageOff` | Plain text in every field, nothing more is sent on this page, no clean-up either. Requests of other fields that are under way end where they stand. |
 | `fieldOff` | Plain text, nothing more is sent for this field until the form is loaded again. |
-| `noDraft` | The field stays as it is, no further `draft.save` for it. |
+| `noDraft` | The field stays as it is, no further `draft.save` for it. The hint goes when the draft from before became the version, and comes back with the next change. |
 | `later` | Not before 60 s, and then only with a new change. Reading the field again does not shorten that. |
 | `resendOnce` | The draft is sent once more with the reported sequence number + 1, and the commit after it if the commit was refused. No hint before that. A second rejection ends it, with `notStored`. Not for the draft that loading stored unasked: that one is never sent again. |
 | `rereadOnce` | The field is read once, and what it shows decides, see below. No hint before that. |
-| `plainText` | Plain text until the field is loaded again. |
+| `plainText` | Plain text until the field is loaded again. Whoever was picked before is still registered. |
 | `retryOnce` | The transport creates the request once more under the same id. |
+| `registerAgain` | `mention.register`: without a hint, again at the next occasion; after `later` not before 60 s. |
+| `notNotified` | `mention.register`: the person stands in `notTold`. The others are registered. |
+| `mentionsOff` | `mention.register`: nobody is registered for this field until the form is loaded again, `features.mentions` is `false`, and whoever waited stands in `notTold`. The text is stored as before. |
 | `keepAndHint`, `keepAndSendWithNextChange` | The state is kept, a hint is shown, the next change or the next occasion sends (see "Draft"). |
 | `plainTextUntilReload` | Plain text and a hint; read again with the next loading. |
 | `nothing` | Nothing. |
@@ -488,30 +634,36 @@ The worst that follows is plain text with the hint `error`.
 
 `fake/fakeTextWebApi.ts` stands in for the platform, not for the plug-in. What
 the plug-in answers a test tells it, from the shared scenarios in
-`testvectors/text-protocol.json` or in its own words. On its own it does what
+`testvectors/text-protocol.json` and `text-protocol-m2.json` or in its own words. On its own it does what
 the contract's matrix assigns to the fake of the Web API (section 6.13): a clock
 that is set, "plug-in not active", a result worked out at every retrieve and
 only for the creator of a living row, a second create of the same id that
 fails, the limit of open requests, the form of an error and the field that
 carries it, `$select`, and the guards against changing and deleting rows.
 
-`tests/text/scenarios.test.ts` runs every scenario of the shared file that
+`tests/text/scenarios.test.ts` runs every scenario of the two shared files that
 names the fake of the Web API through the controller, and every one that is a
 single request through the transport as well. It fails when one is left out,
-and knows none of them by name.
+and knows none of them by name. Those the second file replaces run in both
+forms: the old one is what a plug-in of 2.0 answers.
 
-`fake/fakeTextFields.ts` answers `field.read`, `draft.save`, `draft.commit` and
-`draft.bind` on top of it as the plug-in would: it holds the host records, every
-version, and the drafts of each user, and refuses what the contract refuses
-(`DRAFT_OUTDATED`, `VERSION_CONFLICT`, `HASH_MISMATCH` and others).
+`fake/fakeTextFields.ts` answers `field.read`, `draft.save`, `draft.commit`,
+`draft.bind` and `mention.register` on top of it as the plug-in would: it holds
+the host records, every version, the drafts of each user and who was mentioned
+from when to when, and refuses what the contract refuses (`DRAFT_OUTDATED`,
+`VERSION_CONFLICT`, `HASH_MISMATCH` and others). It does not know the limits of
+`mention.register` and who may be mentioned: a test says so itself.
 `tests/text/fakeTextFields.test.ts` holds it against the shared scenarios of
-these four requests.
+these five requests.
 
 `tests/text/textFieldCourses.test.ts` plays whole courses against it, drawn by
 chance from fixed numbers: typing, formatting, saving, late reports, reading
 again, leaving, a second control, answers that come late or not at all, and in
 some of them a text, or only its Markdown, that becomes too long and is
-shortened again. In the end the text of the user has to be there, their newest
+shortened again. The same courses are played with people who are picked and taken
+out, with formatting and without: then whoever was picked and stands in the text
+has to have been registered, no more often than they were picked, and nobody
+else. In the end the text of the user has to be there, their newest
 state has to be a draft or the version, or a hint has to say that it is not, no
 older state of theirs may have taken the place of a newer one, and nothing may
 hang. A course that fails is printed shortened, as data that can be played

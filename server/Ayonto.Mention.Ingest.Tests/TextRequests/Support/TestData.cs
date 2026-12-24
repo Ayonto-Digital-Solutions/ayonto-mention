@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using Ayonto.Mention.Ingest.TextRequests;
 
 namespace Ayonto.Mention.Ingest.Tests.Text
 {
@@ -16,7 +17,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private const string SourcePrefix = "IngestSource.";
 
         private static readonly Lazy<TestJson> ContractFile = new Lazy<TestJson>(() => Json("ayonto_text.contract.json"));
+        private static readonly Lazy<TestJson> InstalledFile =
+            new Lazy<TestJson>(() => Text.ContractFile.AsOf(RequestKindSpec.InstalledStage));
+
         private static readonly Lazy<TestJson> ScenarioFile = new Lazy<TestJson>(() => Json("text-protocol.json"));
+        private static readonly Lazy<TestJson> ScenarioFileOfM2 = new Lazy<TestJson>(() => Json("text-protocol-m2.json"));
+        private static readonly Lazy<TestJson> DeliveryFile = new Lazy<TestJson>(() => Json("mention-delivery.json"));
         private static readonly Lazy<TestJson> HashFile = new Lazy<TestJson>(() => Json("plain-text-hash.json"));
 
         public static TestJson Contract
@@ -24,9 +30,27 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             get { return ContractFile.Value; }
         }
 
+        /// <summary>The contract as this version of the plug-in delivers it: with what every stage up to its own adds.</summary>
+        public static TestJson InstalledContract
+        {
+            get { return InstalledFile.Value; }
+        }
+
         public static TestJson Scenarios
         {
             get { return ScenarioFile.Value; }
+        }
+
+        /// <summary>What milestone 2 adds to the scenarios, and which of them it replaces.</summary>
+        public static TestJson ScenariosOfM2
+        {
+            get { return ScenarioFileOfM2.Value; }
+        }
+
+        /// <summary>The cases of the delivery: texts, links, HTML and whole runs.</summary>
+        public static TestJson DeliveryCases
+        {
+            get { return DeliveryFile.Value; }
         }
 
         public static TestJson HashVectors

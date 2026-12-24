@@ -10,17 +10,27 @@
  * is never set back, and their formatting not without a word. What they made of
  * the formatting is stored, or a hint says that it is not. No older state of
  * theirs replaces a newer one. And nothing hangs.
+ *
+ * A course can also be played in a field where people are mentioned, with
+ * formatting or without (`Course.features`). Then the version names whoever
+ * stands in its text, whoever was picked is registered once for each time they
+ * were, and nobody else ever is.
  */
+import { isSameUser, peopleIn, readMentions } from "../../../src/domain/mentionDirectory";
+import type { FieldFeatures, MentionDirectory, MentionPerson } from "../../../src/domain/mentionTypes";
 import { applyOutsideChange } from "../../../src/domain/outsideChanges";
 import { canonicalMarkdown, canonicalPlainText, readMarkdown } from "../../../src/domain/plainText";
-import { LIMITS } from "../../../src/services/text/contract";
+import { COLUMN, LIMITS } from "../../../src/services/text/contract";
 import { FakeTextFields } from "../../../src/services/text/fake/fakeTextFields";
 import type { FakeField, FakeVersion } from "../../../src/services/text/fake/fakeTextFields";
 import type { FakeFault } from "../../../src/services/text/fake/fakeTextWebApi";
 import type { TextRow, TextWebApi } from "../../../src/services/text/webApi";
+import { isIn } from "../../../src/textfield/people";
 import type { TextFieldController } from "../../../src/textfield/textFieldController";
 import type { TextFieldInput, TextFieldSnapshot } from "../../../src/textfield/types";
 import {
+    DANA,
+    KIM,
     OTHER_RECORD,
     OTHER_USER,
     RECORD,
@@ -31,6 +41,7 @@ import {
     bench,
     expectRowsToFollowContract,
     makeField,
+    settingsWith,
 } from "./harness";
 import type { Bench } from "./harness";
 
@@ -55,6 +66,10 @@ export type Step =
     | { readonly do: "overflow"; readonly at: number }
     /** The user gives a word a formatting, or takes it. */
     | { readonly do: "format"; readonly at: number }
+    /** The user picks somebody, and their name is put into the text. `who` says whom, from 0 to 1. */
+    | { readonly do: "pick"; readonly at: number; readonly who: number }
+    /** The user takes the name of somebody who is mentioned out of the text. */
+    | { readonly do: "unpick"; readonly at: number }
     /** Time passes. */
     | { readonly do: "wait"; readonly milliseconds: number }
     /** The form stores the column. The control hears of it with `report`. */
@@ -83,6 +98,8 @@ export interface Course {
     readonly steps: readonly Step[];
     /** Whether the field is left at the end, or stays open. */
     readonly ends: "left" | "open";
+    /** What the column is set up for. Without it the plug-in is one of 2.0: formatting, and nobody is mentioned. */
+    readonly features?: FieldFeatures;
 }
 
 /** Numbers from 0 up to 1, the same ones for the same seed (mulberry32). */
@@ -114,6 +131,18 @@ const FAULTS: readonly NetFault[] = [
     { takesEffect: false, answer: "transportError" },
 ];
 
+/** Whoever can be picked. The names are one word here, like everything else in these texts. */
+const PEOPLE: readonly MentionPerson[] = [
+    { name: "Dana", userId: DANA.userId },
+    { name: "Kim", userId: KIM.userId },
+    { name: "Kim2", userId: "77777777-7777-4777-8777-777777777777" },
+];
+
+/** Whom a text mentions, of everybody there is. */
+function peopleOf(text: string): MentionDirectory {
+    return peopleIn(readMentions(text, PEOPLE));
+}
+
 const WAITS = [0, 1, 100, 299, 300, 301, 700, 1500, 6000, 31_000] as const;
 
 /** One word that is too long on its own. */
@@ -140,6 +169,22 @@ function textIn(markdown: string): string {
 
 /** What becomes too long on the way, and mostly short enough again: the text, or only its Markdown. */
 export type Growth = "nothing" | "text" | "markdown";
+
+/**
+ * The same course in a field where people are mentioned: somebody is picked, and
+ * sometimes taken out again, in between what happens anyway.
+ */
+export function withPeople(course: Course, seed: number, formatting: boolean): Course {
+    // Numbers of its own, so the course stays the one it is without them.
+    const next = randomNumbers(seed + 1_000_000);
+    const steps = [...course.steps];
+    const count = 1 + Math.floor(next() * 4);
+    for (let index = 0; index < count; index += 1) {
+        const at = Math.floor(next() * (steps.length + 1));
+        steps.splice(at, 0, next() < 0.7 ? { do: "pick", at: next(), who: next() } : { do: "unpick", at: next() });
+    }
+    return { ...course, steps, features: { formatting, mentions: true } };
+}
 
 /** Draws a course. One in which something grows is the course without it, with that in between. */
 export function drawCourse(seed: number, grows: Growth = "nothing"): Course {
@@ -261,6 +306,8 @@ class Control {
     /** The Markdown the editor had last, while it goes on without formatting because of an `overflow`. */
     last: string | null = null;
     revision = 0;
+    /** Whom its picker knows: who came with the text it was given, and who was picked in it since. */
+    known: MentionDirectory = [];
 
     constructor(on: Bench, net: Net, show: (control: Control, snapshot: TextFieldSnapshot) => void) {
         this.controller = makeField(on, { api: net, onChange: (snapshot) => show(this, snapshot) }).controller;
@@ -296,13 +343,25 @@ class Stage {
     private touchedFormatted = false;
     /** Whether the user wrote the text as it stands, and nothing else changed it since. */
     private isTyped = false;
+    /** What the column is set up for. */
+    private readonly formatting: boolean;
+    private readonly mentions: boolean;
+    /** How often each person was picked. */
+    private readonly picks = new Map<string, number>();
+    /** Whoever was picked last, stands in the text since, and is to be registered in the end. */
+    private toTell: MentionDirectory = [];
 
     constructor(course: Course) {
         const { isNew } = course;
+        this.formatting = course.features?.formatting ?? true;
+        this.mentions = course.features?.mentions ?? false;
         this.recordId = isNew ? null : RECORD;
         this.toldId = this.recordId;
         this.text = isNew ? "" : STORED_TEXT;
-        this.on.api.answerAlways("settings.read", SETTINGS_ENABLED);
+        this.on.api.answerAlways(
+            "settings.read",
+            course.features === undefined ? SETTINGS_ENABLED : settingsWith(this.formatting, this.mentions)
+        );
         this.fields.save(OTHER_RECORD, STORED_TEXT, OTHER_USER);
         if (!isNew) {
             this.fields.save(RECORD, STORED_TEXT, OTHER_USER).putVersion(FIELD, STORED_MARKDOWN, STORED_TEXT, OTHER_USER);
@@ -339,6 +398,9 @@ class Stage {
         if (snapshot.markdown === null) {
             // The editor goes on with the plain text it is given.
             control.markdown = null;
+            if (snapshot.hints.some((hint) => hint.kind === "notStored") && !this.formatting) {
+                this.complain("a field without formatting says that its formatting is not stored");
+            }
             if (snapshot.state === "tooLong") {
                 // Over the limit there is no formatting to keep.
                 this.touchedFormatted = false;
@@ -371,6 +433,9 @@ class Stage {
                 this.states.push(canonicalMarkdown(snapshot.markdown));
             }
         }
+        if (snapshot.revision !== control.revision) {
+            control.known = snapshot.directory;
+        }
         control.revision = snapshot.revision;
     }
 
@@ -389,6 +454,16 @@ class Stage {
                 return;
             case "shrink":
                 this.edit(step.do, 0);
+                return;
+            case "pick":
+                // There is no picker before the field was read, nor where nobody can be mentioned any more.
+                if (this.active.controller.snapshot.features?.mentions !== true) {
+                    return;
+                }
+                this.edit(step.do, step.at, PEOPLE[Math.floor(step.who * PEOPLE.length)]);
+                return;
+            case "unpick":
+                this.edit(step.do, step.at);
                 return;
             case "wait":
                 await this.on.clock.advance(step.milliseconds);
@@ -422,7 +497,7 @@ class Stage {
             case "other": {
                 const stored = this.fields.columnOf(RECORD);
                 if (stored !== null && stored !== "" && readText(stored) !== null) {
-                    this.fields.putVersion(FIELD, `*${stored}*`, stored, OTHER_USER);
+                    this.fields.putVersion(FIELD, `*${stored}*`, stored, OTHER_USER, peopleOf(stored));
                 }
                 return;
             }
@@ -460,7 +535,11 @@ class Stage {
         }
     }
 
-    private edit(how: "type" | "erase" | "format" | "grow" | "shrink" | "overflow", at: number): void {
+    private edit(
+        how: "type" | "erase" | "format" | "grow" | "shrink" | "overflow" | "pick" | "unpick",
+        at: number,
+        person: MentionPerson | null = null
+    ): void {
         const { controller } = this.active;
         if (how === "overflow" && this.active.markdown !== null && readText(this.active.markdown) !== null) {
             this.active.last = this.active.markdown;
@@ -472,10 +551,15 @@ class Stage {
         const word = words[index] ?? "";
         const isPlain = /^\w+$/.test(word);
         const long = words.findIndex((entry) => entry.includes(LONG_WORD));
-        if (how === "shrink" && long < 0) {
+        const named = words.flatMap((entry, position) => (entry.startsWith("@") ? [position] : []));
+        if ((how === "shrink" && long < 0) || (how === "unpick" && named.length === 0)) {
             return;
         }
-        if (how === "shrink") {
+        if (how === "pick" && person !== null) {
+            words.splice(index, 0, `@${person.name}`);
+        } else if (how === "unpick") {
+            words.splice(named[Math.floor(at * named.length)] ?? 0, 1);
+        } else if (how === "shrink") {
             words.splice(long, 1);
         } else if (how === "grow") {
             words.splice(index, 0, LONG_WORD);
@@ -515,11 +599,28 @@ class Stage {
                 controller.change({ markdown: made });
             }
         }
+        this.report(person);
         if (this.text !== before) {
             // The form hands the column to every control. For the other one it is a text it did not write.
             for (const other of this.controls.filter((control) => control !== this.active)) {
                 void other.controller.opened(this.input());
             }
+        }
+    }
+
+    /** The picker says whom the text mentions now, in the same turn as the editor reports the text. */
+    private report(picked: MentionPerson | null): void {
+        const people = peopleOf(this.text);
+        if (this.mentions) {
+            const { active } = this;
+            // Somebody picked in the other control is known here only if this one was told of them.
+            active.known = PEOPLE.filter((person) => person === picked || isIn(active.known, person));
+            active.controller.mentioned({ directory: peopleIn(readMentions(this.text, active.known)), picked });
+        }
+        this.toTell = this.toTell.filter((person) => people.includes(person));
+        if (picked !== null) {
+            this.picks.set(picked.userId, (this.picks.get(picked.userId) ?? 0) + 1);
+            this.toTell = [...this.toTell.filter((person) => person !== picked), picked];
         }
     }
 
@@ -535,6 +636,10 @@ class Stage {
         await this.expectIdle();
         this.expectStored(how === "left" ? "after the field was left" : "in the end");
         this.expectNoStepBack();
+        this.expectNobodyElseTold();
+        if (how === "left") {
+            this.expectTold("after the field was left");
+        }
         expectRowsToFollowContract(this.on.api);
         if (how === "open") {
             await this.expectSavedForGood();
@@ -580,6 +685,39 @@ class Stage {
         }
     }
 
+    /**
+     * Nobody is registered who was not picked, and nobody more often than that: a registration that had no answer is
+     * sent again, and the plug-in finds the first one. So it is the episodes that count, and not the requests.
+     */
+    private expectNobodyElseTold(): void {
+        const asked = this.on.api.sent("mention.register").map((row) => String(row[COLUMN.recipientUserId]));
+        for (const { name, userId } of PEOPLE) {
+            const picks = this.picks.get(userId) ?? 0;
+            const episodes = this.fields.episodesOf(FIELD, userId);
+            if (episodes.length > picks || episodes.filter((episode) => episode.isOpen).length > 1) {
+                this.complain(`${name} was picked ${String(picks)} times and told ${String(episodes.length)} times`);
+            }
+            if (picks === 0 && asked.some((id) => isSameUser(id, userId))) {
+                this.complain(`${name} was never picked, and is registered`);
+            }
+        }
+        if (!this.mentions && asked.length > 0) {
+            this.complain("somebody is registered where nobody can be mentioned");
+        }
+    }
+
+    /** Whoever was picked and stands in the text of the record since was registered. */
+    private expectTold(when: string): void {
+        if (!this.mentions || this.toldId === null) {
+            return;
+        }
+        for (const person of this.toTell) {
+            if (this.fields.episodesOf(FIELD, person.userId).length === 0) {
+                this.complain(`${when} ${person.name} was not told`);
+            }
+        }
+    }
+
     /** The versions of the user follow each other as they were made. */
     private expectNoStepBack(): void {
         let from = 0;
@@ -615,6 +753,11 @@ class Stage {
         if (readText(this.text) === null) {
             return;
         }
+        this.expectTold("after the save");
+        if (!this.formatting) {
+            this.expectNamed();
+            return;
+        }
         const { controller, markdown, last } = this.edited;
         const { snapshot } = controller;
         if (snapshot.hints.some((hint) => hint.kind === "notStored" && hint.reaction === "plainText")) {
@@ -640,6 +783,33 @@ class Stage {
         const isVersion = shown >= 0 && versions.slice(shown + 1).every((entry) => entry.actorUserId !== USER);
         if (!isVersion && !this.isOnlyBroughtInLine(this.fields.versionOf(FIELD))) {
             this.complain(`after the save the version is "${String(versions.at(-1)?.markdown)}" and not "${markdown}"`);
+        }
+        if (snapshot.commitPending) {
+            this.complain("something is still pending after the save");
+        }
+    }
+
+    /**
+     * Without formatting the version matters for whom it names alone. After the save of a text the user typed it is
+     * whoever stands in that text; where it was not stored, because it names nobody and never did, that is nobody.
+     */
+    private expectNamed(): void {
+        const { controller } = this.edited;
+        const { snapshot } = controller;
+        if (snapshot.state !== "unformatted") {
+            if (!snapshot.hints.some((hint) => hint.kind === "unavailable")) {
+                this.complain(`the field ends as ${snapshot.state}: ${JSON.stringify(snapshot.hints)}`);
+            }
+            return;
+        }
+        if (!this.touched || !this.isTyped) {
+            return;
+        }
+        const names = (people: MentionDirectory): string => people.map((person) => person.name).join();
+        const named = names(this.fields.directoryOf(FIELD));
+        const expected = names(peopleOf(this.text));
+        if (named !== expected) {
+            this.complain(`after the save the version names "${named}" and not "${expected}"`);
         }
         if (snapshot.commitPending) {
             this.complain("something is still pending after the save");

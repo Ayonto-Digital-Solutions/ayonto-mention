@@ -89,6 +89,118 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     .Set(TextColumns.SavedOn, lastCall ?? world.Now));
         }
 
+        // ---- mentions: the delivery is asked for once more -----------------------------------
+
+        [Theory]
+        [InlineData(TextColumns.InAppStatus, ChannelStatuses.Pending, 86400, false)]
+        [InlineData(TextColumns.InAppStatus, ChannelStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.TeamsStatus, ChannelStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.ShareStatus, ShareStatuses.Pending, 86401, true)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Sending, 1, true)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Sending, 900000, true)]
+        [InlineData(TextColumns.ShareStatus, ShareStatuses.Granted, 900000, false)]
+        [InlineData(TextColumns.EmailStatus, ChannelStatuses.Failed, 900000, false)]
+        public void a_delivery_that_hangs_or_waits_for_its_confirmation_is_asked_for_once_more(
+            string column, int status, int secondsAgo, bool again)
+        {
+            // Open or closed: the episode has nothing to do with it.
+            foreach (bool open in new[] { true, false })
+            {
+                var world = new TextWorld();
+                FakeRow mention = world.Mention(TextWorld.Other, open: open, requestedOn: world.Now.AddSeconds(-secondsAgo));
+                mention.Values[column] = status;
+                RowValues before = mention.Values.Copy();
+
+                TestJson result = Run(world);
+                Assert.Equal("finished", result["state"].AsString());
+                Assert.Equal(0, result["deleted"].AsInt());
+                Assert.Equal(0, result["emptied"].AsInt());
+                Assert.Equal(again ? new[] { mention.Id } : new Guid[0], world.Platform.DeliveriesRequested);
+                Assert.Equal(again, new List<string>(world.Platform.AllCalls).Contains("rows.update mention " + mention.Key + " without version"));
+
+                // Not one value is another: the cool-down and the deadlines hang on that time.
+                FakeRow after = world.MentionRow(TextWorld.Other);
+                Assert.Equal(new HashSet<string>(before.Names), new HashSet<string>(after.Values.Names));
+                foreach (string name in before.Names)
+                {
+                    Assert.True(Equals(before[name], after.Values[name]), name + " changed");
+                }
+            }
+        }
+
+        [Fact]
+        public void what_the_delivery_writes_while_it_is_asked_for_again_stays()
+        {
+            var world = new TextWorld();
+            FakeRow mention = world.Mention(TextWorld.Other, requestedOn: world.Now.AddDays(-2), inApp: ChannelStatuses.Pending);
+            bool ran = false;
+            world.Platform.BeforeCall = call =>
+            {
+                if (!ran && call.StartsWith("rows.update mention", StringComparison.Ordinal))
+                {
+                    ran = true;
+                    world.Platform.AsPlugin(TextWorld.Stranger, services =>
+                    {
+                        services.Rows.UpdateLocking(mention.Id, new RowValues().Set(TextColumns.InAppStatus, ChannelStatuses.Failed));
+                        return true;
+                    });
+                }
+            };
+
+            // No conflict that would take the whole call back, and nothing overwritten.
+            Assert.Equal("finished", Run(world)["state"].AsString());
+            Assert.True(ran);
+            Assert.Equal(ChannelStatuses.Failed, world.MentionRow(TextWorld.Other).Values.Number(TextColumns.InAppStatus));
+        }
+
+        [Fact]
+        public void a_planted_mention_is_deleted_and_nobody_is_asked_to_deliver_it()
+        {
+            var world = new TextWorld();
+            FakeRow planted = world.Mention(
+                TextWorld.Other,
+                requestedOn: world.Now.AddDays(-2),
+                owner: TextWorld.Caller,
+                inApp: ChannelStatuses.Pending);
+            Assert.Equal(1, Run(world)["deleted"].AsInt());
+            Assert.Null(world.Platform.Row(planted.Id));
+            Assert.Empty(world.Platform.DeliveriesRequested);
+        }
+
+        // ---- versions without any formatting ---------------------------------------------------
+
+        [Fact]
+        public void a_version_without_formatting_does_not_age_and_is_emptied_when_its_column_is_protected()
+        {
+            // It holds no text, only who the text names.
+            var world = new TextWorld();
+            FakeRow version = world.FieldState(null, "Hallo Person 0", 3);
+            version.Values[TextColumns.Data] = TextWorld.Directory(TextWorld.Other);
+            string before = version.Version;
+            world.Platform.Advance(TimeSpan.FromDays(400));
+            Assert.Equal(0, Run(world)["emptied"].AsInt());
+            Assert.Equal(before, world.FieldStateRow().Version);
+            foreach (string call in world.Platform.AllCalls)
+            {
+                Assert.DoesNotContain("hosts.query", call);
+            }
+
+            // The column is protected: the names must not stay readable beside it.
+            world.Account.Columns[TextWorld.Field].Secured = true;
+            world.Platform.Advance(TimeSpan.FromHours(2));
+            Assert.Equal(1, Run(world)["emptied"].AsInt());
+            RowValues emptied = world.FieldStateRow().Values;
+            Assert.Equal(TextWorld.Directory(), emptied.Text(TextColumns.Data));
+            Assert.Equal(PlainText.Hash(string.Empty), emptied.Text(TextColumns.PlainHash));
+            Assert.Equal(4, emptied.Number(TextColumns.Version));
+
+            // Once is enough: an emptied version does not come up again.
+            world.Platform.Advance(TimeSpan.FromHours(2));
+            Assert.Equal(0, Run(world)["emptied"].AsInt());
+            Assert.Equal(4, world.FieldStateRow().Values.Number(TextColumns.Version));
+        }
+
         // ---- the lock protocol -------------------------------------------------------------
 
         [Fact]
@@ -352,7 +464,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             var world = new TextWorld();
             Assert.Equal(200, TextLimits.CleanupRowsPerCall);
-            Assert.Equal(4, CleanupSpecs.Phases.Count);
+            Assert.Equal(5, CleanupSpecs.Phases.Count);
             Assert.Equal("equalShare", TestData.Contract["cleanup"]["quota"].AsString());
 
             DeadUsageRows(world, 60);
@@ -364,10 +476,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             world.Draft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
 
-            // Four phases are open: each may change 50 rows.
+            // Five phases are open: each may change 40 rows.
             TestJson first = Run(world);
             Assert.Equal("running", first["state"].AsString());
-            Assert.Equal(50 + 1 + 3, first["deleted"].AsInt());
+            Assert.Equal(40 + 1 + 3, first["deleted"].AsInt());
             Assert.Equal(1, first["emptied"].AsInt());
             Assert.False(world.FieldStateRow().Values.Has(TextColumns.Markdown));
 
@@ -376,7 +488,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.True(state["runOpen"].AsBool());
             Assert.True(state["lastFinishedOn"].IsNull);
             Assert.Equal(new[] { "usage" }, Names(state["cursors"]));
-            Assert.Equal("u|" + NumberedId("c0000000", 49) + "|20261218", state["cursors"]["usage"].AsString());
+            Assert.Equal("u|" + NumberedId("c0000000", 39) + "|20261218", state["cursors"]["usage"].AsString());
             DateTime began = world.Now;
 
             // What dies meanwhile in a phase that is through waits for the next run.
@@ -386,7 +498,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // One phase is open now: it may change all 200.
             TestJson second = Run(world);
             Assert.Equal("finished", second["state"].AsString());
-            Assert.Equal(10, second["deleted"].AsInt());
+            Assert.Equal(20, second["deleted"].AsInt());
             Assert.NotNull(world.Platform.Row(later.Id));
             Assert.Contains("rows.query by key range u|% after cursor order=KeyAscending top=5000", world.Platform.AllCalls);
             foreach (string call in world.Platform.LastCalls)
@@ -420,7 +532,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             TestJson state = State(world);
             Assert.Equal(new[] { "draft" }, Names(state["cursors"]));
             Assert.Equal(
-                TextKeys.Draft(TextWorld.Table, NumberedId("c1000000", 1249), TextWorld.Field, TextWorld.Id(TextWorld.Other)),
+                TextKeys.Draft(TextWorld.Table, NumberedId("c1000000", 999), TextWorld.Field, TextWorld.Id(TextWorld.Other)),
                 state["cursors"]["draft"].AsString());
 
             world.Platform.Advance(TimeSpan.FromSeconds(10));
@@ -442,9 +554,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Assert.Equal(
                 new[]
                 {
-                    "rows.query by key range d|% order=KeyAscending top=1250",
+                    "rows.query by key range d|% order=KeyAscending top=1000",
                     "rows.query by key range d|% after cursor order=KeyAscending top=5000",
-                    "rows.query by key range dn|% order=KeyAscending top=4950",
+                    "rows.query by key range dn|% order=KeyAscending top=4700",
                 },
                 asked);
         }
@@ -452,11 +564,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         [Fact]
         public void a_full_page_in_the_last_key_range_of_a_phase_does_not_end_the_phase()
         {
-            // Exactly as many living usage rows as the phase may look at in a call with four
+            // Exactly as many living usage rows as the phase may look at in a call with five
             // phases open, and a dead one behind them. A page that is full says nothing
             // about what lies behind it, also where no further key range follows.
             var world = new TextWorld();
-            int share = TextLimits.CleanupScanRowsPerCall / 4;
+            int share = TextLimits.CleanupScanRowsPerCall / 5;
             for (int index = 0; index < share; index++)
             {
                 world.Platform.AddRow(
@@ -583,7 +695,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             // More versions of a table that is gone than one phase of four may change in a
             // call. They cost no look at a host table, and still not one more is emptied.
             var world = new TextWorld();
-            int share = TextLimits.CleanupRowsPerCall / 4;
+            int share = TextLimits.CleanupRowsPerCall / 5;
             for (int index = 0; index < share + 10; index++)
             {
                 string record = NumberedId("c5000000", index);
@@ -692,7 +804,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             var world = new TextWorld();
             DateTime since = world.Now.AddDays(-8);
 
-            // Sixty versions that fit their record again; four phases are open, so fifty changes.
+            // Sixty versions that fit their record again; five phases are open, so forty changes.
             for (int index = 0; index < 60; index++)
             {
                 string record = NumberedId("c4000000", index);
@@ -715,10 +827,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 hostReads += call == "hosts.query account by primary key as system" ? 1 : 0;
             }
 
-            Assert.Equal(10, marked);
+            Assert.Equal(20, marked);
 
             // Once the share is used up no further host record is read.
-            Assert.Equal(50, hostReads);
+            Assert.Equal(40, hostReads);
             Assert.Equal(new[] { "stale" }, Names(State(world)["cursors"]));
 
             world.Platform.Advance(TimeSpan.FromSeconds(10));
@@ -765,10 +877,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 world.OldRequest(TextWorld.Other, world.Now.AddMinutes(-1));
             }
 
-            // The first call works: fifty of the usage rows, the requests, and a cursor.
+            // The first call works: forty of the usage rows, the requests, and a cursor.
             TestJson first = Run(world);
             Assert.Equal("running", first["state"].AsString());
-            Assert.Equal(54, first["deleted"].AsInt());
+            Assert.Equal(44, first["deleted"].AsInt());
             string cursor = State(world)["cursors"]["usage"].AsString();
             world.Platform.Advance(TimeSpan.FromSeconds(10));
             string before = world.Platform.Fingerprint();
@@ -791,7 +903,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             world.Platform.FailWhen = null;
             TestJson third = Run(world);
             Assert.Equal("finished", third["state"].AsString());
-            Assert.Equal(70, third["deleted"].AsInt());
+            Assert.Equal(80, third["deleted"].AsInt());
             Assert.Contains("rows.query by key range u|% after cursor order=KeyAscending top=5000", world.Platform.AllCalls);
 
             // A conflict at a row is the other code, with the same effect: none.
@@ -957,12 +1069,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             FakeRow fieldState = world.FieldState("x", TextWorld.Plain, 3, owner: TextWorld.Caller);
             FakeRow other = world.FieldState("y", "y", 1, owner: TextWorld.Other, recordId: OtherRecord);
             other.Values[TextColumns.Markdown] = null;
+            FakeRow mention = world.Mention(TextWorld.Other, owner: TextWorld.Caller);
 
             TestJson result = Run(world, TextWorld.Other);
             Assert.Equal("finished", result["state"].AsString());
-            Assert.Equal(5, result["deleted"].AsInt());
+            Assert.Equal(6, result["deleted"].AsInt());
             Assert.Equal(0, result["emptied"].AsInt());
-            foreach (FakeRow row in new[] { usage, draft, unbound, fieldState, other })
+            foreach (FakeRow row in new[] { usage, draft, unbound, fieldState, other, mention })
             {
                 Assert.Null(world.Platform.Row(row.Id));
             }
@@ -973,12 +1086,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Run(settings);
             Assert.NotNull(settings.Platform.Row(planted.Id));
             var ranges = new List<string>();
-            foreach (TestJson phase in TestData.Contract["cleanup"]["phases"].Items)
+            foreach (TestJson phase in TestData.InstalledContract["cleanup"]["phases"].Items)
             {
                 ranges.AddRange(phase["keyPrefixes"].Strings());
             }
 
-            Assert.Equal(new[] { "u", "f", "d", "dn", "r" }, ranges);
+            Assert.Equal(new[] { "u", "f", "d", "dn", "m", "r" }, ranges);
         }
 
         [Fact]
@@ -995,6 +1108,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     [TextKeys.FieldState(TextWorld.Table, TextWorld.RecordId, TextWorld.Field)] = RowKinds.Fieldstate,
                     [TextKeys.Draft(TextWorld.Table, TextWorld.RecordId, TextWorld.Field, TextWorld.Id(TextWorld.Caller))] = RowKinds.Draft,
                     [TextKeys.UnboundDraft(TextWorld.Id(TextWorld.Caller), TextWorld.Table, TextWorld.DraftId, TextWorld.Field)] = RowKinds.Draft,
+                    [TextKeys.Mention(TextWorld.Table, TextWorld.RecordId, TextWorld.Field, TextWorld.Id(TextWorld.Other), 1)] = RowKinds.Mention,
                     ["r|" + TextWorld.RecordId] = RowKinds.Request,
                 })
                 {
@@ -1021,24 +1135,24 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             };
 
             TextWorld planted = start(TextWorld.Caller, true);
-            Assert.Equal(5, left(planted));
+            Assert.Equal(6, left(planted));
             TestJson result = Run(planted, TextWorld.Other);
             Assert.Equal("finished", result["state"].AsString());
-            Assert.Equal(5, result["deleted"].AsInt());
+            Assert.Equal(6, result["deleted"].AsInt());
             Assert.Equal(0, result["emptied"].AsInt());
             Assert.Equal(0, left(planted));
 
             // Those of a service range go at once; the one that looks like a request, like
             // every request row, when it has expired.
             TextWorld alive = start(TextWorld.Caller, false);
-            Assert.Equal(4, Run(alive, TextWorld.Other)["deleted"].AsInt());
+            Assert.Equal(5, Run(alive, TextWorld.Other)["deleted"].AsInt());
             Assert.Equal(1, left(alive));
 
             // A row of SYSTEM under such a key is not one the plug-in has written. It is
             // none of the clean-up's business.
             TextWorld genuine = start(FakePlatform.SystemUserId, true);
             Assert.Equal(0, Run(genuine)["deleted"].AsInt());
-            Assert.Equal(5, left(genuine));
+            Assert.Equal(6, left(genuine));
         }
 
         [Fact]
@@ -1060,6 +1174,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             world.FieldState("alt", "ein alter Text", 2, staleSince: world.Now.AddDays(-8));
             world.Draft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
             world.UnboundDraft(TextWorld.Other, "a", "a", savedOn: world.Now.AddDays(-2), expiresOn: world.Now);
+            world.Mention(TextWorld.Other, requestedOn: world.Now.AddDays(-2), inApp: ChannelStatuses.Pending);
             world.OldRequest(TextWorld.Other, world.Now);
             Run(world);
 
@@ -1079,7 +1194,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             // The lock first; the write of the state at the end is a second write to the row this call holds.
-            Assert.Equal(new[] { "maintenance", "usage", "fieldstate", "draft", "request", "maintenance" }, kinds);
+            Assert.Equal(new[] { "maintenance", "usage", "fieldstate", "draft", "mention", "request", "maintenance" }, kinds);
             Assert.Equal(TestData.Contract["serviceRows"]["writeOrder"].Strings(), TextRules.WriteOrder);
         }
     }

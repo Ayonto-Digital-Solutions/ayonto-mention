@@ -16,24 +16,26 @@ Power Apps component framework host.
 
 The PCF adapter lives in `../MentionControl/index.ts` and is the only place
 allowed to touch the framework API. Next to it are `fieldConnection.ts`, which
-connects the editor with the controller of `textfield/`, and `saveWatch.ts`,
-which finds out that the form was saved. Neither imports the framework.
+connects the editor with the controller of `textfield/`, `saveWatch.ts`, which
+finds out that the form was saved, and `notTold.ts`, which sorts the people who
+will not hear of being mentioned by the reason. None imports the framework.
 
 ## What the control loads
 
-Version 2.0 shows a field as formatted text. The adapter renders
+A field is formatted text, plain text in which people can be mentioned, or
+both, as its column is set up. The adapter renders
 `components/ConnectedField.tsx`, and through it `components/MarkdownField.tsx`,
 the editor under `editor/`, the plain text rules, the paste conversion and the
 URL check under `domain/`. The Markdown comes from the controller under
-`textfield/`. The fake of the tool table (`services/text/fake/`) is for tests
-only, and the same test that holds the mentions out keeps it out.
+`textfield/`. People are picked with `editor/mentions/`, and found by
+`services/dataverseUserSearchService.ts`.
 
-The mention modules of 1.x — `domain/mention*.ts`, the user search,
-`components/MentionEditor.tsx`, `components/SuggestionList.tsx`,
-`hooks/useMentionSearch.ts` — stay in the repository and their tests keep
-running. The control does not load them in this version; mentions come back on
-top of the editor. A test follows the imports of the adapter and fails as soon
-as one of these modules is reachable from it.
+The field of 1.x is gone. Of it `domain/mentionMetadata.ts` is left, which says
+how the companion payload of 1.x is written: the server still reads that payload
+and names this file as its format. The control does not load it, and neither
+does it load the fake of the tool table (`services/text/fake/`), which is for
+tests only. A test follows the imports of the adapter and fails as soon as one
+of them is reachable from it.
 
 ## The editor
 
@@ -64,6 +66,7 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/limits.ts`      | The limits the editor itself sets.                                            |
 | `editor/strings.ts`     | The words the field shows, with English defaults.                             |
 | `editor/theme.ts`       | The look, from Fluent tokens only.                                            |
+| `editor/mentions/`      | The picker of people, as one addition to the editor (`mentionPicker.ts`).     |
 
 Rules that hold throughout, each with a test that fails when it is broken:
 
@@ -103,6 +106,80 @@ Rules that hold throughout, each with a test that fails when it is broken:
 - **Read-only is in the state.** A locked field is read-only in CodeMirror
   itself, not greyed out on top of it. A masked field has no editor at all.
 - **The editor holds `\n`.** Line ends are those of `canonicalMarkdown`.
+- **An addition costs no text.** The picker is handed to the editor as an
+  addition. When it fails, the editor goes on without it and with what was
+  typed, its history included.
+- **One editor for one kind of field.** An editor is built with formatting or
+  without. Only the first answer of the tool says which it is, so a field that
+  turns out to be the other one gets another editor (`hooks/useEditorBuild.ts`),
+  with the text, the caret and the focus where they were. That one starts with a
+  history of its own: what was typed before can no longer be undone.
+
+## Mentions
+
+`mentionPicker(setup)` in `editor/mentions/mentionPicker.ts` is one addition to
+the editor and works alike with formatting and without. `MentionSetup` in
+`domain/mentionTypes.ts` says what it is built from and who delivers which part.
+It knows neither Dataverse nor the controller.
+
+| File                          | What it holds                                                           |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| `domain/mentionText.ts`       | Where a mention may begin and end, and what an "@" in front of the caret asks for. |
+| `domain/mentionDirectory.ts`  | `readMentions`: who is mentioned in a plain text. Who can stand beside whom, and who is known after a pick. |
+| `editor/mentions/mentionPicker.ts` | Puts the parts together, and the keys of the list.                 |
+| `editor/mentions/config.ts`   | What one picker is built from, and whether somebody can be mentioned now. |
+| `editor/mentions/trigger.ts`  | Whether the caret is behind an "@" that asks for somebody.              |
+| `editor/mentions/pickerState.ts` | What is asked for, what came back, and who is the active one.        |
+| `editor/mentions/lookup.ts`   | Looks people up: the delay, one question at a time, what is read out.    |
+| `editor/mentions/list.ts`     | The list under the "@", and what the text field says about it.          |
+| `editor/mentions/pick.ts`     | Writes the person into the text, or says why not.                       |
+| `editor/mentions/tracking.ts` | Who stands in the text, after every change, and telling the control.    |
+| `editor/mentions/open.ts`     | Shows the names, and opens a person on the act that opens a link.       |
+| `editor/mentions/deletion.ts` | Deletes a name as a whole.                                              |
+| `editor/mentions/emphasis.ts` | The bold, italic, struck and marked text and code around a name.        |
+| `editor/mentions/theme.ts`    | The look, from Fluent tokens only.                                      |
+
+The rules, each with a test that fails when it is broken:
+
+- **One rule for who is mentioned.** A mention has no sign of its own in the
+  text. It is the "@name" of somebody the field knows, at a place where a
+  mention may begin and end. `readMentions` finds it in the plain text: for what
+  is shown, for what a key deletes, and for what is stored. Positions are never
+  moved along with a change, they are read anew. So a name stops being a mention
+  when a letter comes to stand in front of its "@", and is one again when that
+  is gone. `testvectors/mention-text.json` holds the cases.
+- **An "@" opens where a name would be found.** The start of the text, white
+  space or an opening bracket has to be in front of it in the plain text, not in
+  the Markdown. In a field with formatting it asks for nobody in code and in the
+  address of a link.
+- **Only typing asks for people.** A caret that comes by, a paste and a step back
+  in the history do not. Nothing is looked up before the first character, one
+  question is on its way at a time — one without an answer is given up after 15
+  seconds — and an answer counts for its own question alone. The error of a
+  search that failed is dropped: it can carry the address of the environment.
+- **A pick is written so that it is found again, or not at all.** The change is
+  built and looked at first. It is refused, with the reason in the list, when it
+  would not fit or would cost the field its formatting, when the field names as
+  many people as it can hold, and when the name could not be found again or would
+  mean somebody else. `MentionRefusal` has the reasons. The text then stays as it
+  was typed.
+- **A name is one thing.** A deletion with the caret that takes a part of it
+  takes all of it, with the space and the signs of formatting that would be left
+  over. A selection deletes just what was selected.
+- **A pick is told once.** `onChange` names the person who was picked, and
+  otherwise says only that the people in the text are others. Undoing and doing
+  again is no new pick.
+- **A name opens the person the way a link opens.** For reading it is a click,
+  while editing a click with Ctrl or Cmd, and Ctrl+Enter or Cmd+Enter with the
+  caret in the name. That key is said in the description of the field, with
+  formatting and without. In the source mode nothing opens. Where a link has a part of
+  the name, the click is the link's. The editor calls `open` of its setup; the
+  control checks the id and asks the framework for the record. A host that cannot
+  open a form has no `open`, and the name then does not offer it.
+- **Names are text.** The list is built from `span` and `textContent`, and the
+  title of a name is an attribute.
+- **Nobody is offered in a field that must not change,** without a connection, or
+  once mentions are turned off. What stands in the text stays a mention.
 
 ## The connection to the stored Markdown
 
@@ -118,9 +195,10 @@ table.
 | The first drawing, another record  | `load`                                                      |
 | Another text for the same record, or another lock | `opened`                                     |
 | The user types                     | writes the column, then `change`                            |
+| The user picks somebody, or the people in the text are others | `mentioned`                      |
 | The focus leaves the field         | takes over content that waited for that, then `leave`       |
 | The form was saved                 | `saved`, once for each save                                 |
-| A new record has an id             | `saved` with it, then `opened`                              |
+| A new record has an id             | `saved` with it, then `opened`. Another text of the form in between is told at once |
 | The control is taken off the form  | `dispose`                                                   |
 
 `FieldConnection` turns a snapshot of the controller into a `FieldView`, and the
@@ -134,13 +212,26 @@ is its plain text, with the switch of the modes in place but out of use.
 form drew the field the last time, and only while a save would bring something
 about, `SaveWatch` reads the bound column: one question at a time, one in two
 seconds, no loop. The form was saved when the column holds the text of the user
-and `@odata.etag` is another one than at the last save that was reported. A save
-that goes unnoticed is caught up when the field is read the next time.
+and `@odata.etag` is another one than at the last save that was reported. The
+text can be one the user has typed on from while the form was saving
+(`wasStored` of the controller). A save that goes unnoticed is caught up when
+the field is read the next time.
+
+**Mentions.** Whether people can be mentioned is up to the controller
+(`features` of its snapshot) and is asked anew each time, so the picker falls
+silent when mentions are turned off or the tool drops out. It is not built where
+the host cannot look anybody up, and it does nothing in a field that is locked.
+A masked field has no editor, and so no picker. The control hands on whom the
+picker names and registers nobody itself: the controller does, once for each
+pick.
 
 **Notices.** At most one of each kind, in the order of `FIELD_NOTICES`. Only
 what came anew is read out. Formatting that was carried over whole is no news,
 a field without formatting says why and nothing else about it, and no notice
-names a code of the plug-in.
+names a code of the plug-in. A field that cannot be changed has words of its own
+where the others speak of editing or of what will be stored (`noticesFor`).
+Below them stands who will not hear of being mentioned: everybody the same is
+true of in one sentence, with the reason in words.
 
 ## Properties of the manifest
 

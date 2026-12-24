@@ -50,12 +50,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
     public sealed class FakeUser
     {
+        /// <summary>The Read privilege on the table of users. Everybody has it unless a test takes it away.</summary>
+        public const string ReadPrivilege = "prvReadUser";
+
+        /// <summary>The values of `accessmode`: a person who reads and writes, and the two that are none.</summary>
+        public const int ReadWriteAccess = 0;
+        public const int SupportAccess = 3;
+        public const int NonInteractiveAccess = 4;
+
         private readonly HashSet<string> _privileges = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<Guid> _hiddenFrom = new HashSet<Guid>();
 
         public FakeUser(Guid id)
         {
             Id = id;
             Active = true;
+            AccessMode = ReadWriteAccess;
+            _privileges.Add(ReadPrivilege);
         }
 
         public Guid Id { get; }
@@ -65,6 +76,27 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public HashSet<string> Privileges
         {
             get { return _privileges; }
+        }
+
+        /// <summary>`isdisabled` as a query delivers it; null if it does not (<see cref="HidesDisabled"/>).</summary>
+        public bool? DisabledFact
+        {
+            get { return HidesDisabled ? null : (bool?)!Active; }
+        }
+
+        /// <summary>The query does not deliver `isdisabled`.</summary>
+        public bool HidesDisabled { get; set; }
+
+        /// <summary>An identity for code: `applicationid` is set.</summary>
+        public bool IsApplication { get; set; }
+
+        /// <summary>`accessmode`. Null: the query does not deliver it.</summary>
+        public int? AccessMode { get; set; }
+
+        /// <summary>Who may not read this user. For them it is as if there were none.</summary>
+        public HashSet<Guid> HiddenFrom
+        {
+            get { return _hiddenFrom; }
         }
     }
 
@@ -135,6 +167,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private readonly Dictionary<string, string> _text = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly HashSet<Guid> _readers = new HashSet<Guid>();
         private readonly HashSet<Guid> _writers = new HashSet<Guid>();
+        private readonly HashSet<Guid> _sharers = new HashSet<Guid>();
 
         public Guid Id { get; set; }
 
@@ -162,6 +195,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public HashSet<Guid> Writers
         {
             get { return _writers; }
+        }
+
+        /// <summary>Who may share this record.</summary>
+        public HashSet<Guid> Sharers
+        {
+            get { return _sharers; }
         }
     }
 

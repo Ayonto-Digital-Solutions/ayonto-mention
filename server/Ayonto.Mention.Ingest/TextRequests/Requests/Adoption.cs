@@ -160,17 +160,23 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>
         /// Adopts: replaces the field state by the draft's content with the next version
-        /// number, then deletes the draft. Always in this order. Returns the new version.
+        /// number, deletes the draft, and closes the episodes of who is no longer named.
+        /// Always in this order. Returns the new version.
         /// </summary>
         public static int Adopt(RequestContext request, TextRow fieldStateFound, TextRow draft)
         {
-            int version = WriteFieldState(request, fieldStateFound, draft);
+            AdoptedVersion adopted = WriteFieldState(request, fieldStateFound, draft);
             request.Rows.Delete(draft);
-            return version;
+            Episodes.Close(request, adopted);
+            return adopted.Number;
         }
 
-        /// <summary>Writes the content of a draft as the new version of the field state. What becomes of the draft is the caller's.</summary>
-        public static int WriteFieldState(RequestContext request, TextRow fieldStateFound, TextRow draft)
+        /// <summary>
+        /// Writes the content of a draft as the new version of the field state. What becomes
+        /// of the draft is the caller's, and so is closing the episodes after it
+        /// (<see cref="Episodes.Close"/>).
+        /// </summary>
+        public static AdoptedVersion WriteFieldState(RequestContext request, TextRow fieldStateFound, TextRow draft)
         {
             return WriteFieldState(
                 request,
@@ -183,7 +189,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         }
 
         /// <summary>Writes a new version of the field state. A planted row under the key counts as none.</summary>
-        public static int WriteFieldState(
+        public static AdoptedVersion WriteFieldState(
             RequestContext request,
             TextRow fieldStateFound,
             string markdown,
@@ -211,7 +217,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 RowKinds.Fieldstate,
                 TextKeys.FieldState(request.Table, request.RecordId, request.Field),
                 values);
-            return version;
+            return new AdoptedVersion(
+                version,
+                Directory.People(own == null ? null : own.Values.Text(TextColumns.Data)),
+                Directory.People(data));
         }
 
         /// <summary>The caller's own row of a kind, if it is there and not dead.</summary>
@@ -224,6 +233,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public static bool HasMarkdown(TextRow fieldState)
         {
             return !string.IsNullOrEmpty(fieldState.Values.Text(TextColumns.Markdown));
+        }
+
+        /// <summary>The directory of the version is not empty.</summary>
+        public static bool NamesPeople(TextRow fieldState)
+        {
+            return Directory.People(fieldState.Values.Text(TextColumns.Data)).Count > 0;
         }
     }
 }

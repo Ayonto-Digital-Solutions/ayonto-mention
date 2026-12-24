@@ -182,6 +182,33 @@ export function allowedAddressAt(tree: Tree, slice: Slice, position: number): st
     return decision.allowed ? decision.url : null;
 }
 
+/**
+ * Whether a link has a part of a stretch of the document, in its text or in its
+ * address, and whether or not it is one that is opened.
+ */
+export function isLinkWithin(tree: Tree, slice: Slice, from: number, to: number): boolean {
+    let definitions: ReadonlyMap<string, string> | null = null;
+    let found = false;
+    tree.iterate({
+        from,
+        to,
+        enter({ name, from: start, to: end, node }) {
+            // The tree is asked for what touches the stretch, too.
+            if (found || end <= from || start >= to) {
+                return false;
+            }
+            if (name === "Autolink" || name === "URL") {
+                found = true;
+            } else if (name === "Link" && !isHintMarker(node, slice)) {
+                definitions ??= collectDefinitions(tree, slice);
+                found = linkParts(node, slice, definitions) !== null;
+            }
+            return !found;
+        },
+    });
+    return found;
+}
+
 /** The kinds of hint block GitHub defines. Any other kind is a plain note. */
 export type HintKind = "note" | "tip" | "important" | "warning" | "caution";
 

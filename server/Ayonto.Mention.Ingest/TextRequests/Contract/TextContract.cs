@@ -54,6 +54,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const string EmailStatus = "ayonto_emailstatus";
         public const string TeamsStatus = "ayonto_teamsstatus";
         public const string ShareStatus = "ayonto_sharestatus";
+        public const string DeliveryRequestedOn = "ayonto_deliveryrequestedon";
 
         /// <summary>The system column that names the owner of a row.</summary>
         public const string Owner = "ownerid";
@@ -94,6 +95,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new ColumnSpec(EmailStatus, ColumnType.Choice, false, null, null, null, "ayonto_channelstatus"),
             new ColumnSpec(TeamsStatus, ColumnType.Choice, false, null, null, null, "ayonto_channelstatus"),
             new ColumnSpec(ShareStatus, ColumnType.Choice, false, null, null, null, "ayonto_sharestatus"),
+            new ColumnSpec(DeliveryRequestedOn, ColumnType.DateTime, false, null, null, null, null),
         };
     }
 
@@ -138,6 +140,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const int ImageRead = 141440009;
         public const int SettingsSave = 141440010;
         public const int CleanupRun = 141440011;
+        public const int SharesRevoke = 141440013;
+
+        /// <summary>The value no request kind will ever have. The shared scenarios send it as an unknown one.</summary>
+        public const int NeverAssigned = 141440012;
 
         public static readonly IReadOnlyList<KeyValuePair<string, int>> All = new[]
         {
@@ -152,6 +158,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new KeyValuePair<string, int>("image.read", ImageRead),
             new KeyValuePair<string, int>("settings.save", SettingsSave),
             new KeyValuePair<string, int>("cleanup.run", CleanupRun),
+            new KeyValuePair<string, int>("shares.revoke", SharesRevoke),
         };
     }
 
@@ -168,6 +175,52 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new KeyValuePair<string, int>("pending", Pending),
             new KeyValuePair<string, int>("done", Done),
             new KeyValuePair<string, int>("rejected", Rejected),
+        };
+    }
+
+    /// <summary>The values of the three channel status columns of a mention (contract §4.4).</summary>
+    public static class ChannelStatuses
+    {
+        public const string Choice = "ayonto_channelstatus";
+        public const int Notrequested = 141440001;
+        public const int Pending = 141440002;
+        public const int Delivered = 141440003;
+        public const int Failed = 141440004;
+        public const int Skipped = 141440005;
+        public const int Sending = 141440006;
+
+        public static readonly IReadOnlyList<KeyValuePair<string, int>> All = new[]
+        {
+            new KeyValuePair<string, int>("notrequested", Notrequested),
+            new KeyValuePair<string, int>("pending", Pending),
+            new KeyValuePair<string, int>("delivered", Delivered),
+            new KeyValuePair<string, int>("failed", Failed),
+            new KeyValuePair<string, int>("skipped", Skipped),
+            new KeyValuePair<string, int>("sending", Sending),
+        };
+    }
+
+    /// <summary>The values of ayonto_sharestatus: what became of the share of a mention (contract §4.5).</summary>
+    public static class ShareStatuses
+    {
+        public const string Choice = "ayonto_sharestatus";
+        public const int None = 141440001;
+        public const int Pending = 141440002;
+        public const int Existing = 141440003;
+        public const int Granted = 141440004;
+        public const int Revoked = 141440005;
+        public const int Denied = 141440006;
+        public const int Failed = 141440007;
+
+        public static readonly IReadOnlyList<KeyValuePair<string, int>> All = new[]
+        {
+            new KeyValuePair<string, int>("none", None),
+            new KeyValuePair<string, int>("pending", Pending),
+            new KeyValuePair<string, int>("existing", Existing),
+            new KeyValuePair<string, int>("granted", Granted),
+            new KeyValuePair<string, int>("revoked", Revoked),
+            new KeyValuePair<string, int>("denied", Denied),
+            new KeyValuePair<string, int>("failed", Failed),
         };
     }
 
@@ -208,6 +261,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const int AllowedHostsMaxEntries = 50;
         public const int AllowedHostMaxLength = 253;
         public const int RetryLaterSeconds = 60;
+        public const int OpenMentionsSeen = 200;
+        public const int UnlistedMentionHours = 24;
+        public const int PendingDeliveryHours = 24;
+        public const int EmailConfirmationHours = 72;
+        public const int SharesPerCall = 50;
+        public const int InAppTitleMaxLength = 256;
+        public const int InAppBodyMaxLength = 500;
+        public const int EmailSubjectMaxLength = 200;
+        public const int TeamsTitleMaxLength = 200;
+        public const int TeamsBodyMaxLength = 4000;
 
         public static readonly IReadOnlyList<KeyValuePair<string, int>> All = new[]
         {
@@ -245,6 +308,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new KeyValuePair<string, int>("allowedHostsMaxEntries", AllowedHostsMaxEntries),
             new KeyValuePair<string, int>("allowedHostMaxLength", AllowedHostMaxLength),
             new KeyValuePair<string, int>("retryLaterSeconds", RetryLaterSeconds),
+            new KeyValuePair<string, int>("openMentionsSeen", OpenMentionsSeen),
+            new KeyValuePair<string, int>("unlistedMentionHours", UnlistedMentionHours),
+            new KeyValuePair<string, int>("pendingDeliveryHours", PendingDeliveryHours),
+            new KeyValuePair<string, int>("emailConfirmationHours", EmailConfirmationHours),
+            new KeyValuePair<string, int>("sharesPerCall", SharesPerCall),
+            new KeyValuePair<string, int>("inAppTitleMaxLength", InAppTitleMaxLength),
+            new KeyValuePair<string, int>("inAppBodyMaxLength", InAppBodyMaxLength),
+            new KeyValuePair<string, int>("emailSubjectMaxLength", EmailSubjectMaxLength),
+            new KeyValuePair<string, int>("teamsTitleMaxLength", TeamsTitleMaxLength),
+            new KeyValuePair<string, int>("teamsBodyMaxLength", TeamsBodyMaxLength),
         };
     }
 
@@ -332,8 +405,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new ErrorSpec(VersionConflict, "Somebody else changed the formatting of the same text, or the settings, in the meantime."),
             new ErrorSpec(BindDenied, "The adoption rule does not let the caller attach a draft to this record."),
             new ErrorSpec(MentionsDisabled, "Mentions are switched off for the host column."),
-            new ErrorSpec(RecipientInvalid, "The recipient does not exist, is disabled, is not readable for the caller or is the caller."),
-            new ErrorSpec(LimitInitiatorHour, "The caller triggered too many mentions within one hour."),
+            new ErrorSpec(RecipientInvalid, "The recipient does not exist, is disabled, is not readable for the caller, is no person's account or is the caller."),
+            new ErrorSpec(LimitInitiatorHour, "The caller registered too many mentions in the current full hour (UTC)."),
             new ErrorSpec(LimitCooldown, "The recipient was mentioned on this record too recently."),
             new ErrorSpec(LimitRecipientsField, "The field has too many open mentions."),
             new ErrorSpec(ImagesDisabled, "Images are switched off for the host column."),
@@ -378,7 +451,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 },
                 new CheckStep[0],
                 new string[0],
-                new[] { "enabled", "version", "mentions", "images", "templates", "limits", "cleanup", "admin", "settings" },
+                new[] { "enabled", "version", "markdown", "mentions", "images", "templates", "limits", "cleanup", "admin", "settings" },
                 new string[0]),
             new RequestKindSpec(
                 "field.read",
@@ -512,17 +585,17 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     new CheckStep("always", "S", TextErrors.HostNotWritable),
                     new CheckStep("always", "mentionsEnabled", TextErrors.MentionsDisabled),
                     new CheckStep("always", "recipientValid", TextErrors.RecipientInvalid),
-                    new CheckStep("always", "initiatorWithinLimit", TextErrors.LimitInitiatorHour),
                     new CheckStep("always", "cooldownOver", TextErrors.LimitCooldown),
                     new CheckStep("always", "recipientsWithinLimit", TextErrors.LimitRecipientsField),
+                    new CheckStep("always", "initiatorWithinLimit", TextErrors.LimitInitiatorHour),
                 },
                 new string[0],
                 new[] { "eventId", "episode", "outcome" },
-                new[] { "NOT_AVAILABLE", "COLUMN_NOT_ENABLED", "COLUMN_NOT_SUPPORTED", "HOST_NOT_READABLE", "HOST_NOT_WRITABLE", "MENTIONS_DISABLED", "RECIPIENT_INVALID", "LIMIT_INITIATOR_HOUR", "LIMIT_COOLDOWN", "LIMIT_RECIPIENTS_FIELD" }),
+                new[] { "NOT_AVAILABLE", "COLUMN_NOT_ENABLED", "COLUMN_NOT_SUPPORTED", "HOST_NOT_READABLE", "HOST_NOT_WRITABLE", "MENTIONS_DISABLED", "RECIPIENT_INVALID", "LIMIT_COOLDOWN", "LIMIT_RECIPIENTS_FIELD", "LIMIT_INITIATOR_HOUR" }),
             new RequestKindSpec(
                 "mention.list",
                 RequestKinds.MentionList,
-                "M2",
+                "M3",
                 "computed",
                 false,
                 new[]
@@ -634,15 +707,32 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 new string[0],
                 new[] { "state", "deleted", "emptied" },
                 new string[0]),
+            new RequestKindSpec(
+                "shares.revoke",
+                RequestKinds.SharesRevoke,
+                "M2",
+                "stored",
+                true,
+                new InputSpec[0],
+                new[]
+                {
+                    new CheckStep("always", "available", TextErrors.NotAvailable),
+                    new CheckStep("always", "V", TextErrors.AdminRequired),
+                },
+                new string[0],
+                new[] { "state", "revoked", "kept" },
+                new[] { "NOT_AVAILABLE", "ADMIN_REQUIRED" }),
         };
     }
 
     /// <summary>The settings of a column with type, default and range (contract §9.2).</summary>
     public static class SettingSpecs
     {
-        public static readonly IReadOnlyList<SettingSpec> All = new[]
+        /// <summary>Every setting of the contract, whatever this version of the plug-in knows.</summary>
+        public static readonly IReadOnlyList<SettingSpec> Defined = new[]
         {
             new SettingSpec("enabled", "boolean", false, null, null),
+            new SettingSpec("markdown.enabled", "boolean", true, null, null, "M2"),
             new SettingSpec("mentions.enabled", "boolean", false, null, null),
             new SettingSpec("mentions.graceSeconds", "integer", 5, 0, 60),
             new SettingSpec("mentions.appId", "string", "", null, 36),
@@ -651,6 +741,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new SettingSpec("mentions.inApp.body", "string", "", null, 1000),
             new SettingSpec("mentions.inApp.expiryDays", "integer", 14, 1, 90),
             new SettingSpec("mentions.email.enabled", "boolean", false, null, null),
+            new SettingSpec("mentions.email.senderQueueId", "string", "", null, 36, "M2"),
             new SettingSpec("mentions.email.subject", "string", "", null, 200),
             new SettingSpec("mentions.email.body", "string", "", null, 4000),
             new SettingSpec("mentions.email.linkText", "string", "", null, 200),
@@ -669,6 +760,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new SettingSpec("images.allowedHosts", "array", null, null, 50),
             new SettingSpec("templates", "array", null, null, 50),
         };
+
+        /// <summary>
+        /// The settings of the installed stage. A row with any other cannot be read, and
+        /// then its column counts as switched off.
+        /// </summary>
+        public static readonly IReadOnlyList<SettingSpec> All = Stages.Installed(Defined, setting => setting.AvailableFrom);
     }
 
     /// <summary>The steps the plug-in type is registered for (contract §6.2).</summary>
@@ -680,8 +777,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const string DeleteProtection = "deleteProtection";
         public const string RestoreBlock = "restoreBlock";
         public const string Result = "result";
+        public const string Delivery = "delivery";
 
-        public static readonly IReadOnlyList<StepSpec> All = new[]
+        /// <summary>Every step of the contract, whatever this version of the plug-in answers.</summary>
+        public static readonly IReadOnlyList<StepSpec> Defined = new[]
         {
             new StepSpec(Guard, "Create", 10, "synchronous", "ayonto_text", "M1"),
             new StepSpec(Processing, "Create", 20, "synchronous", "ayonto_text", "M1"),
@@ -689,10 +788,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new StepSpec(DeleteProtection, "Delete", 10, "synchronous", "ayonto_text", "M1"),
             new StepSpec(RestoreBlock, "Restore", 10, "synchronous", "ayonto_text", "M1"),
             new StepSpec(Result, "Retrieve", 40, "synchronous", "ayonto_text", "M1"),
+            new StepSpec(Delivery, "Update", 40, "asynchronous", "ayonto_text", "M2", new[] { TextColumns.DeliveryRequestedOn }, true),
         };
+
+        /// <summary>The steps of the installed stage. A call from any other registration is refused.</summary>
+        public static readonly IReadOnlyList<StepSpec> All = Stages.Installed(Defined, step => step.AvailableFrom);
     }
 
-    /// <summary>The four searches that do not know the whole key (contract §6.5).</summary>
+    /// <summary>The searches that do not know the whole key (contract §6.5).</summary>
     public static class SearchSpecs
     {
         public static readonly SearchSpec DraftsOfField = new SearchSpec(
@@ -731,12 +834,54 @@ namespace Ayonto.Mention.Ingest.TextRequests
             "none",
             TextLimits.OpenRequestsPerUser);
 
+        /// <summary>The newest episode of a person in a field, open or not.</summary>
+        public static readonly SearchSpec LastEpisodeOfRecipient = new SearchSpec(
+            "lastEpisodeOfRecipient",
+            new[] { "mention.register" },
+            "keyPrefix",
+            "m|{table}|{recordId}|{field}|{recipientUserId}|",
+            new[] { "genuine" },
+            "episodeDescending",
+            1);
+
+        /// <summary>Whether a person was registered on a record within the cool-down, in whichever column.</summary>
+        public static readonly SearchSpec RecentMentionsOfRecipient = new SearchSpec(
+            "recentMentionsOfRecipient",
+            new[] { "mention.register" },
+            "keyPrefix",
+            "m|{table}|{recordId}|",
+            new[] { "genuine", "recipient", "withinCooldown" },
+            "none",
+            1);
+
+        public static readonly SearchSpec OpenMentionsOfField = new SearchSpec(
+            "openMentionsOfField",
+            new[] { "field.read", "draft.save", "draft.commit", "draft.bind", "mention.register" },
+            "keyPrefix",
+            "m|{table}|{recordId}|{field}|",
+            new[] { "genuine", "episodeOpen" },
+            "keyAscending",
+            TextLimits.OpenMentionsSeen);
+
+        public static readonly SearchSpec GrantedShares = new SearchSpec(
+            "grantedShares",
+            new[] { "shares.revoke" },
+            "keyPrefix",
+            "m|",
+            new[] { "genuine", "shareGranted" },
+            "keyAscending",
+            TextLimits.SharesPerCall);
+
         public static readonly IReadOnlyList<SearchSpec> All = new[]
         {
             DraftsOfField,
             UnboundDraftsOfCreator,
             UnboundDraftsOfCaller,
             OpenRequestsOfCaller,
+            LastEpisodeOfRecipient,
+            RecentMentionsOfRecipient,
+            OpenMentionsOfField,
+            GrantedShares,
         };
     }
 
@@ -754,12 +899,167 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public static readonly IReadOnlyList<string> ReportedToAdmin = new[] { "overdue" };
 
-        public static readonly IReadOnlyList<CleanupPhaseSpec> Phases = new[]
+        /// <summary>Every phase of the contract, whatever this version of the plug-in walks through.</summary>
+        public static readonly IReadOnlyList<CleanupPhaseSpec> Defined = new[]
         {
             new CleanupPhaseSpec("usage", new[] { "u" }, "delete", "M1", new[] { "expired", "planted" }),
             new CleanupPhaseSpec("stale", new[] { "f" }, "empty", "M1", new[] { "columnNotSupported", "staleTooLong", "planted" }),
             new CleanupPhaseSpec("draft", new[] { "d", "dn" }, "delete", "M1", new[] { "expired", "planted" }),
+            new CleanupPhaseSpec("mention", new[] { "m" }, "requestAgain", "M2", new[] { "pendingTooLong", "emailSending", "planted" }),
             new CleanupPhaseSpec("request", new[] { "r" }, "delete", "M1", new[] { "expired", "noExpiryAndOld" }),
+        };
+
+        /// <summary>The phases of the installed stage. The quota of a call is shared among them.</summary>
+        public static readonly IReadOnlyList<CleanupPhaseSpec> Phases = Stages.Installed(Defined, phase => phase.AvailableFrom);
+    }
+
+    /// <summary>
+    /// How a registered mention is delivered (contract §10.2 to §10.4): the words and values
+    /// the step `delivery` works with. What it does with them is in `Delivery/`.
+    /// </summary>
+    public static class DeliverySpecs
+    {
+        public const string Share = "share";
+        public const string InApp = "inApp";
+        public const string Email = "email";
+        public const string Teams = "teams";
+
+        public const string MentionsDisabled = "MENTIONS_DISABLED";
+        public const string ChannelDisabled = "CHANNEL_DISABLED";
+        public const string RecordGone = "RECORD_GONE";
+        public const string RecipientInvalid = "RECIPIENT_INVALID";
+        public const string ShareFailed = "SHARE_FAILED";
+        public const string ShareIneffective = "SHARE_INEFFECTIVE";
+        public const string NotificationFailed = "NOTIFICATION_FAILED";
+        public const string SenderMissing = "SENDER_MISSING";
+        public const string AddressMissing = "ADDRESS_MISSING";
+        public const string SendFailed = "SEND_FAILED";
+        public const string NotSent = "NOT_SENT";
+        public const string ActivityGone = "ACTIVITY_GONE";
+        public const string TeamsNotInstalled = "TEAMS_NOT_INSTALLED";
+        public const string HandoverFailed = "HANDOVER_FAILED";
+        public const string TimedOut = "TIMED_OUT";
+        public const string Internal = "INTERNAL";
+
+        /// <summary>The names of the two parts of `ayonto_data` of a mention.</summary>
+        public const string TextsPart = "texts";
+        public const string DeliveryPart = "delivery";
+
+        public const string InAppLink = "?pagetype=entityrecord&etn={table}&id={recordId}";
+        public const string InAppLinkWithApp = "?appid={appId}&pagetype=entityrecord&etn={table}&id={recordId}";
+        public const string AbsoluteLink = "{webApplication}/main.aspx?pagetype=entityrecord&etn={table}&id={recordId}";
+        public const string AbsoluteLinkWithApp = "{webApplication}/main.aspx?appid={appId}&pagetype=entityrecord&etn={table}&id={recordId}";
+        public const string EmailHtml = "<p>{body}</p><p><a href=\"{link}\">{linkText}</a></p>";
+
+        public const string InAppActionGerman = "Datensatz öffnen";
+        public const string InAppActionEnglish = "Open record";
+
+        /// <summary>The table the optional Teams solution brings. The core solution never depends on it.</summary>
+        public const string TeamsTable = "ayonto_teamsmessage";
+
+        /// <summary>The channels in the order they are worked on.</summary>
+        public static readonly IReadOnlyList<string> Order = new[] { Share, InApp, Email, Teams };
+
+        /// <summary>The column of the mention that keeps the status of each channel.</summary>
+        public static readonly IReadOnlyList<KeyValuePair<string, string>> StatusColumns = new[]
+        {
+            new KeyValuePair<string, string>(Share, TextColumns.ShareStatus),
+            new KeyValuePair<string, string>(InApp, TextColumns.InAppStatus),
+            new KeyValuePair<string, string>(Email, TextColumns.EmailStatus),
+            new KeyValuePair<string, string>(Teams, TextColumns.TeamsStatus),
+        };
+
+        /// <summary>What a mention starts with, per channel and for the share.</summary>
+        public static readonly IReadOnlyList<KeyValuePair<string, int>> AtRegistration = new[]
+        {
+            new KeyValuePair<string, int>("channelOn", ChannelStatuses.Pending),
+            new KeyValuePair<string, int>("channelOff", ChannelStatuses.Notrequested),
+            new KeyValuePair<string, int>("shareOn", ShareStatuses.Pending),
+            new KeyValuePair<string, int>("shareOff", ShareStatuses.None),
+            new KeyValuePair<string, int>("shareNotAllowed", ShareStatuses.Denied),
+        };
+
+        /// <summary>Why a channel failed or was skipped. No client ever sees these codes.</summary>
+        public static readonly IReadOnlyList<DeliveryCodeSpec> Codes = new[]
+        {
+            new DeliveryCodeSpec(MentionsDisabled, "skipped", Order),
+            new DeliveryCodeSpec(ChannelDisabled, "skipped", Order),
+            new DeliveryCodeSpec(RecordGone, "skipped", Order),
+            new DeliveryCodeSpec(RecipientInvalid, "skipped", Order),
+            new DeliveryCodeSpec(ShareFailed, "failed", new[] { Share }),
+            new DeliveryCodeSpec(ShareIneffective, "failed", new[] { Share }),
+            new DeliveryCodeSpec(NotificationFailed, "failed", new[] { InApp }),
+            new DeliveryCodeSpec(SenderMissing, "failed", new[] { Email }),
+            new DeliveryCodeSpec(AddressMissing, "failed", new[] { Email }),
+            new DeliveryCodeSpec(SendFailed, "failed", new[] { Email }),
+            new DeliveryCodeSpec(NotSent, "failed", new[] { Email }),
+            new DeliveryCodeSpec(ActivityGone, "failed", new[] { Email }),
+            new DeliveryCodeSpec(TeamsNotInstalled, "skipped", new[] { Teams }),
+            new DeliveryCodeSpec(HandoverFailed, "failed", new[] { Teams }),
+            new DeliveryCodeSpec(TimedOut, "failed", Order),
+            new DeliveryCodeSpec(Internal, "failed", Order),
+        };
+
+        /// <summary>What a mention keeps of the texts it sent, by channel.</summary>
+        public static readonly IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> TextFields = new[]
+        {
+            new KeyValuePair<string, IReadOnlyList<string>>(InApp, new[] { "title", "body" }),
+            new KeyValuePair<string, IReadOnlyList<string>>(Email, new[] { "subject", "body", "linkText" }),
+            new KeyValuePair<string, IReadOnlyList<string>>(Teams, new[] { "title", "body", "linkText" }),
+        };
+
+        /// <summary>What a mention keeps of each channel besides its status.</summary>
+        public static readonly IReadOnlyList<KeyValuePair<string, IReadOnlyList<string>>> DeliveryFields = new[]
+        {
+            new KeyValuePair<string, IReadOnlyList<string>>(Share, new[] { "on", "code" }),
+            new KeyValuePair<string, IReadOnlyList<string>>(InApp, new[] { "on", "code", "notificationId" }),
+            new KeyValuePair<string, IReadOnlyList<string>>(Email, new[] { "on", "code" }),
+            new KeyValuePair<string, IReadOnlyList<string>>(Teams, new[] { "on", "code" }),
+        };
+
+        public static readonly IReadOnlyList<string> Placeholders = new[] { "actor", "record", "table", "field" };
+
+        /// <summary>The texts that go out where the column has none of its own.</summary>
+        public static readonly IReadOnlyList<DefaultTextSpec> DefaultTexts = new[]
+        {
+            new DefaultTextSpec("mentions.inApp.title", "{{actor}} hat Sie erwähnt", "{{actor}} mentioned you"),
+            new DefaultTextSpec("mentions.inApp.body", "{{table}}: {{record}}, Feld „{{field}}“", "{{table}}: {{record}}, field “{{field}}”"),
+            new DefaultTextSpec("mentions.email.subject", "{{actor}} hat Sie erwähnt: {{record}}", "{{actor}} mentioned you: {{record}}"),
+            new DefaultTextSpec("mentions.email.body", "{{actor}} hat Sie im Feld „{{field}}“ erwähnt.\n{{table}}: {{record}}", "{{actor}} mentioned you in the field “{{field}}”.\n{{table}}: {{record}}"),
+            new DefaultTextSpec("mentions.email.linkText", "Datensatz öffnen", "Open record"),
+            new DefaultTextSpec("mentions.teams.title", "{{actor}} hat Sie erwähnt", "{{actor}} mentioned you"),
+            new DefaultTextSpec("mentions.teams.body", "{{table}}: {{record}}, Feld „{{field}}“", "{{table}}: {{record}}, field “{{field}}”"),
+            new DefaultTextSpec("mentions.teams.linkText", "Datensatz öffnen", "Open record"),
+        };
+
+        /// <summary>How long each text may be once its placeholders are replaced.</summary>
+        public static readonly IReadOnlyList<KeyValuePair<string, int>> Cuts = new[]
+        {
+            new KeyValuePair<string, int>("inApp.title", TextLimits.InAppTitleMaxLength),
+            new KeyValuePair<string, int>("inApp.body", TextLimits.InAppBodyMaxLength),
+            new KeyValuePair<string, int>("email.subject", TextLimits.EmailSubjectMaxLength),
+            new KeyValuePair<string, int>("teams.title", TextLimits.TeamsTitleMaxLength),
+            new KeyValuePair<string, int>("teams.body", TextLimits.TeamsBodyMaxLength),
+            new KeyValuePair<string, int>("teams.linkText", TextLimits.TeamsTitleMaxLength),
+        };
+
+        /// <summary>The values of `statuscode` with which an e-mail activity counts as sent.</summary>
+        public static readonly IReadOnlyList<int> ActivitySent = new[] { 2, 3 };
+
+        /// <summary>The values with which it counts as failed. Every other value means waiting.</summary>
+        public static readonly IReadOnlyList<int> ActivityFailed = new[] { 1, 5, 8 };
+
+        /// <summary>The columns of the row for the Teams solution and what each of them holds.</summary>
+        public static readonly IReadOnlyList<KeyValuePair<string, string>> TeamsColumns = new[]
+        {
+            new KeyValuePair<string, string>("ayonto_name", "eventId"),
+            new KeyValuePair<string, string>("ayonto_eventid", "eventId"),
+            new KeyValuePair<string, string>("ayonto_mentionid", "mentionId"),
+            new KeyValuePair<string, string>("ayonto_recipientuserid", "recipientUserId"),
+            new KeyValuePair<string, string>("ayonto_title", "title"),
+            new KeyValuePair<string, string>("ayonto_body", "body"),
+            new KeyValuePair<string, string>("ayonto_link", "link"),
+            new KeyValuePair<string, string>("ayonto_linktext", "linkText"),
         };
     }
 
@@ -776,7 +1076,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
         {
             new KeyValuePair<string, string>("plainTooLong", "oversize"),
             new KeyValuePair<string, string>("noFieldState", "none"),
+            new KeyValuePair<string, string>("unformattedFits", "plain"),
+            new KeyValuePair<string, string>("unformattedWithoutPeople", "none"),
             new KeyValuePair<string, string>("matches", "current"),
+            new KeyValuePair<string, string>("unformattedForWriter", "plain"),
             new KeyValuePair<string, string>("emptyFieldState", "none"),
             new KeyValuePair<string, string>("staleTooLong", "none"),
             new KeyValuePair<string, string>("otherwise", "stale"),
@@ -819,11 +1122,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
             new RowKindSpec("settings", "system", new[] { "s|{table}|{field}" }, new[] { "ayonto_recordtable", "ayonto_sourcefield", "ayonto_data", "ayonto_version", "ayonto_actoruserid", "ayonto_savedon" }, new string[0], "never"),
             new RowKindSpec("fieldstate", "system", new[] { "f|{table}|{recordId}|{field}" }, new[] { "ayonto_recordtable", "ayonto_recordid", "ayonto_sourcefield", "ayonto_plainhash", "ayonto_version", "ayonto_rulesversion", "ayonto_actoruserid", "ayonto_data", "ayonto_savedon" }, new[] { "ayonto_markdown", "ayonto_stalesince" }, "never"),
             new RowKindSpec("draft", "system", new[] { "d|{table}|{recordId}|{field}|{userId}", "dn|{userId}|{table}|{draftId}|{field}" }, new[] { "ayonto_recordtable", "ayonto_sourcefield", "ayonto_actoruserid", "ayonto_plainhash", "ayonto_sequence", "ayonto_rulesversion", "ayonto_data", "ayonto_size", "ayonto_savedon", "ayonto_expireson" }, new[] { "ayonto_recordid", "ayonto_draftid", "ayonto_markdown", "ayonto_version" }, "draftTtlHours"),
-            new RowKindSpec("mention", "system", new[] { "m|{eventId}" }, new[] { "ayonto_recordtable", "ayonto_recordid", "ayonto_sourcefield", "ayonto_actoruserid", "ayonto_recipientuserid", "ayonto_eventid", "ayonto_episode", "ayonto_episodeopen", "ayonto_inappstatus", "ayonto_emailstatus", "ayonto_teamsstatus", "ayonto_sharestatus", "ayonto_data" }, new[] { "ayonto_expireson" }, "retentionDays"),
+            new RowKindSpec("mention", "system", new[] { "m|{table}|{recordId}|{field}|{recipientUserId}|{episode}" }, new[] { "ayonto_recordtable", "ayonto_recordid", "ayonto_sourcefield", "ayonto_actoruserid", "ayonto_recipientuserid", "ayonto_eventid", "ayonto_episode", "ayonto_episodeopen", "ayonto_inappstatus", "ayonto_emailstatus", "ayonto_teamsstatus", "ayonto_sharestatus", "ayonto_data" }, new[] { "ayonto_deliveryrequestedon", "ayonto_expireson" }, "retentionDays"),
             new RowKindSpec("image", "system", new[] { "i|{table}|{recordId}|{field}|{sha256}", "in|{table}|{draftId}|{field}|{sha256}" }, new[] { "ayonto_recordtable", "ayonto_sourcefield", "ayonto_actoruserid", "ayonto_content", "ayonto_contenthash", "ayonto_size", "ayonto_data" }, new[] { "ayonto_recordid", "ayonto_draftid", "ayonto_expireson" }, "unboundImageTtlHours"),
             new RowKindSpec("request", "caller", new[] { "r|{requestId}" }, new[] { "ayonto_requestkind", "ayonto_requeststatus", "ayonto_expireson" }, new[] { "ayonto_recordtable", "ayonto_recordid", "ayonto_sourcefield", "ayonto_draftid", "ayonto_recipientuserid", "ayonto_markdown", "ayonto_plainhash", "ayonto_version", "ayonto_sequence", "ayonto_rulesversion", "ayonto_data", "ayonto_content", "ayonto_contenthash", "ayonto_errorcode", "ayonto_result" }, "requestTtlMinutes"),
             new RowKindSpec("maintenance", "system", new[] { "x|cleanup" }, new[] { "ayonto_data", "ayonto_savedon" }, new string[0], "never"),
-            new RowKindSpec("usage", "system", new[] { "u|{userId}|{day}" }, new[] { "ayonto_actoruserid", "ayonto_size", "ayonto_savedon", "ayonto_expireson" }, new string[0], "usageRowTtlHours"),
+            new RowKindSpec("usage", "system", new[] { "u|{userId}|{day}" }, new[] { "ayonto_actoruserid", "ayonto_size", "ayonto_savedon", "ayonto_expireson" }, new[] { "ayonto_data" }, "usageRowTtlHours"),
         };
     }
 }

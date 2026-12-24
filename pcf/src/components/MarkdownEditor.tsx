@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Text, makeStyles, tokens } from "@fluentui/react-components";
-import type { EditorState } from "@codemirror/state";
+import { Transaction } from "@codemirror/state";
+import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { DEFAULT_FIELD_ROWS } from "../domain/fieldRows";
@@ -10,11 +11,11 @@ import { columnRemaining, editorNotice, fieldReading, plainField, setFocused } f
 import type { EditorNotice, LinkOpener } from "../editor/fieldState";
 import { LENGTH_WARNING_SHARE } from "../editor/limits";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
-import { createEditorState, reconfigure } from "../editor/setup";
+import { createEditorState, hasAdditions, reconfigure, withoutAdditions } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
-import { isSameContent, isSameText, selectionIn } from "../editor/takeOver";
+import { contentTakenUp, isSameContent, isSameText, selectionIn } from "../editor/takeOver";
 
 /** What the editor says about its field, beyond the text. */
 export interface FieldStatus {
@@ -63,7 +64,37 @@ export interface MarkdownEditorProps {
      * it take `content` again.
      */
     readonly revision: number;
+    /** How a field with formatting is shown. A field without has one way, and this is not looked at. */
     readonly mode: EditorMode;
+    /**
+     * False for a field that is plain text on purpose: every character stays the
+     * one it is, there is nothing to switch, and nothing is said about formatting
+     * that is missing. Hand it the text of the column (`plainContent`); Markdown
+     * would show as it is written. True when left out.
+     *
+     * It is settled before there is an editor. A value that changes later is not
+     * taken up; whoever needs that gives the component another `key`.
+     */
+    readonly formatting?: boolean | undefined;
+    /**
+     * What is added to the editor by somebody else, in a field with formatting
+     * and in one without alike. Read when the editor is built and at no other
+     * time; content that is replaced later gets the same ones, in a new state.
+     * A new revision that changes nothing leaves the state alone, and they are
+     * told of it (see `contentTakenUp`). They are asked before the editor's own
+     * keys and handlers. The lock and the limit of the column stand above them.
+     *
+     * A state can be built only to be compared with the one that is shown, so
+     * building one must not do anything to what is outside of it.
+     *
+     * When one of them fails, all of them are gone until the next editor is
+     * built, and nothing is said about it. The text goes on without them.
+     */
+    readonly additions?: readonly Extension[] | undefined;
+    /** What the additions have on keys, read out with the editor's own hint, and in a field without formatting alone. */
+    readonly additionsHint?: string | null | undefined;
+    /** How the caller finds the editor again. It stays when the additions fail, and is read when they are. */
+    readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
     readonly readOnly: boolean;
     /** True for a field whose value the user may not read. Nothing of it reaches the page. */
@@ -164,14 +195,21 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     }
     const hintId = `${idRef.current}-keys`;
 
+    const [formatting] = React.useState(props.formatting !== false);
+    const mode = formatting ? props.mode : "edit";
+
+    // The editor's own keys open links and tick tasks, and there are none without formatting.
+    const keysHint = [formatting ? strings.keyboardHint : "", props.additionsHint ?? ""].filter((hint) => hint !== "").join(" ");
+
     const setup: EditorSetup = {
         content: props.content,
-        mode: props.mode,
+        formatting,
+        mode,
         readOnly: props.readOnly,
         columnLimit: props.columnLimit ?? null,
         label: props.label,
         placeholder: strings.placeholder,
-        describedBy: hintId,
+        describedBy: keysHint === "" ? null : hintId,
         strings: strings.preview,
         openLink: props.openLink ?? null,
     };
@@ -207,6 +245,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         };
 
         const listeners = [
+            latest.current.props.seat ?? [],
             // Called when the view is done with an update, so whoever is told
             // here may answer at once: with new content, with another mode.
             EditorView.updateListener.of((update) => {
@@ -238,11 +277,37 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             }),
         ];
 
+        let { additions } = latest.current.props;
+        /** Does something that asks the additions, and once more without them should they fail. */
+        const orWithout = <Result,>(ask: () => Result, again: () => Result = ask): Result => {
+            try {
+                return ask();
+            } catch (error) {
+                if (additions === undefined) {
+                    throw error;
+                }
+                additions = undefined;
+                return again();
+            }
+        };
+        const build = (current: EditorSetup): EditorState =>
+            orWithout(() => createEditorState({ ...current, additions }, listeners));
+
         const editor = new EditorView({
             parent,
-            state: createEditorState(latest.current.setup, listeners),
+            state: build(latest.current.setup),
             dispatchTransactions(transactions, target) {
-                applyUnlessLocked(transactions, target);
+                const before = target.state;
+                try {
+                    applyUnlessLocked(transactions, target);
+                } catch (error) {
+                    // What the editor has, which is not always what the next state would be built with.
+                    if (!hasAdditions(before) || target.state !== before) {
+                        throw error;
+                    }
+                    additions = undefined;
+                    target.update(withoutAdditions(before, transactions));
+                }
             },
         });
         view.current = editor;
@@ -250,21 +315,34 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         adopt.current = (leaveText) => {
             const current = latest.current;
             const before = editor.state;
-            const next = createEditorState(current.setup, listeners);
+            const next = build(current.setup);
             if (isSameContent(before, next)) {
-                shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
+                // With whatever else is new, in one step: a lock that comes with
+                // the content is in place when the additions hear of it.
+                const effects = shown.current === null ? [] : reconfigure(shown.current.setup, current.setup);
+                shown.current = { setup: current.setup, revision: current.props.revision };
+                editor.dispatch({
+                    effects: [contentTakenUp.of(null), ...effects],
+                    // Nobody did anything that could be undone.
+                    annotations: Transaction.addToHistory.of(false),
+                });
                 return false;
             }
             const sameText = isSameText(before, next);
             if (leaveText && (!sameText || editor.composing)) {
                 return false;
             }
-            editor.setState(
-                next.update({
-                    ...(sameText ? { selection: selectionIn(next, before) } : {}),
+            const settled = (state: EditorState): EditorState =>
+                state.update({
+                    ...(sameText ? { selection: selectionIn(state, before) } : {}),
                     // The focus stays where it is, and the new state has to know of it.
                     effects: setFocused.of(editor.hasFocus),
-                }).state,
+                }).state;
+            editor.setState(
+                orWithout(
+                    () => settled(next),
+                    () => settled(build(current.setup)),
+                ),
             );
             shown.current = { setup: current.setup, revision: current.props.revision };
             setNotice(null);
@@ -345,13 +423,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
 
     return (
         <div className={styles.root}>
-            <div className={styles.editor} data-ayonto-editor={props.mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
-            <span className={styles.srOnly} id={hintId}>
-                {strings.keyboardHint}
-            </span>
+            <div className={styles.editor} data-ayonto-editor={mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
+            {keysHint === "" ? null : (
+                <span className={styles.srOnly} id={hintId}>
+                    {keysHint}
+                </span>
+            )}
             <div className={styles.footer}>
                 <div aria-live="polite" className={styles.messages} role="status">
-                    {reason === null || !isTold(reason) ? null : (
+                    {!formatting || reason === null || !isTold(reason) ? null : (
                         <Text className={styles.message} size={200}>
                             {plainNotices[reason]}
                         </Text>

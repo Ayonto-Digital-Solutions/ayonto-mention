@@ -68,6 +68,10 @@
                       LogicalName="TextData.ayonto_text.contract.json" />
     <EmbeddedResource Include="..\..\testvectors\text-protocol.json"
                       LogicalName="TextData.text-protocol.json" />
+    <EmbeddedResource Include="..\..\testvectors\text-protocol-m2.json"
+                      LogicalName="TextData.text-protocol-m2.json" />
+    <EmbeddedResource Include="..\..\testvectors\mention-delivery.json"
+                      LogicalName="TextData.mention-delivery.json" />
     <EmbeddedResource Include="..\..\testvectors\plain-text-hash.json"
                       LogicalName="TextData.plain-text-hash.json" />
   </ItemGroup>

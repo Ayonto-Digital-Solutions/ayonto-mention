@@ -28,8 +28,15 @@
     rowKinds: { settings: 141440001, request: 141440006 },
     requestKinds: { "settings.read": 141440001, "settings.save": 141440010 },
     requestStatus: { pending: 141440001, done: 141440002, rejected: 141440003 },
-    /** The steps the solution packages, by the name after `Ayonto Mention: `. */
-    steps: ["guard", "processing", "writeProtection", "deleteProtection", "result"],
+    /** The steps the solution packages, by the name after `Ayonto Mention: `. Mode 0 is synchronous, 1 asynchronous. */
+    steps: {
+      guard: { stage: 10, mode: 0 },
+      processing: { stage: 20, mode: 0 },
+      writeProtection: { stage: 10, mode: 0 },
+      deleteProtection: { stage: 10, mode: 0 },
+      result: { stage: 40, mode: 0 },
+      delivery: { stage: 40, mode: 1 },
+    },
     roles: {
       user: { id: "bb22315f-fe5a-4ee5-90f6-d91aeea0f538", name: "Ayonto Text – Benutzer" },
       admin: { id: "64eda698-44d8-4824-a3c6-385537511d81", name: "Ayonto Text – Verwaltung" },
@@ -39,6 +46,7 @@
     /** Every setting this version knows, with the value that counts where none is stored. */
     settings: {
       enabled: false,
+      "markdown.enabled": true,
       "mentions.enabled": false,
       "mentions.graceSeconds": 5,
       "mentions.appId": "",
@@ -47,6 +55,7 @@
       "mentions.inApp.body": "",
       "mentions.inApp.expiryDays": 14,
       "mentions.email.enabled": false,
+      "mentions.email.senderQueueId": "",
       "mentions.email.subject": "",
       "mentions.email.body": "",
       "mentions.email.linkText": "",
@@ -69,6 +78,10 @@
 
   const SOLUTION = "AyontoMention";
   const STEP_PREFIX = "Ayonto Mention: ";
+  /** The one step formatting does without: it only delivers mentions. */
+  const DELIVERY_STEP = "delivery";
+  /** The queue e-mails come from. Unlike every other setting its value belongs to one environment. */
+  const SENDER = "mentions.email.senderQueueId";
   const CONTROL = "ayonto_Ayonto.AyontoMentionControl";
   const API = "/api/data/v9.2/";
   /** Publishing a table takes longer than any other call, and an answer that is not awaited is no answer. */
@@ -174,7 +187,7 @@
     "light.loading": "wird geprüft",
 
     "lock.note": "Alle Knöpfe zum Schreiben sind gesperrt. {reason}",
-    "lock.steps": "Mindestens ein Plug-in-Schritt fehlt oder ist inaktiv.",
+    "lock.steps": "Mindestens ein Plug-in-Schritt fehlt, ist inaktiv oder falsch eingestellt.",
     "lock.key": "Der Schlüssel der Tabelle ist nicht bereit.",
     "lock.plugin": "Das Plug-in hat auf eine Anfrage nicht geantwortet.",
 
@@ -193,10 +206,14 @@
     "solution.unmanaged.todo": "In Test und Produktion gehört die verwaltete Lösung.",
     "solution.missing": "Die Lösung ist für dich nicht zu sehen.",
     "steps.active": "{active} von {all} aktiv",
-    "steps.inactive": "{active} von {all} aktiv. Nicht aktiv: {names}",
+    "steps.counted": "{active} von {all} aktiv.",
+    "steps.inactive": "Nicht aktiv: {names}.",
     "steps.inactive.todo": "Aktiviere die Schritte im Plug-in Registration Tool.",
-    "steps.missing": "Es fehlt: {names}",
+    "steps.missing": "Es fehlt: {names}.",
     "steps.missing.todo": "Importiere die Lösung AyontoMention noch einmal.",
+    "steps.misplaced": "Falsche Stufe oder falscher Modus: {names}.",
+    "steps.misplaced.todo": "Stelle im Plug-in Registration Tool ein: {places}.",
+    "steps.noDelivery": "Erwähnungen werden nicht zugestellt. Die Formatierung arbeitet weiter.",
     "key.status": "{name}: {status}",
     "key.missing": "{name} fehlt.",
     "key.building.todo": "Dataverse baut den Schlüssel noch auf. Prüfe in einigen Minuten neu.",
@@ -215,7 +232,7 @@
     "cleanup.noColumn": "Welche Spalten eingeschaltet sind, ist für dich nicht zu sehen.",
     "cleanup.noColumn.todo": "Lies unter „Spalten“ den Stand einer eingeschalteten Spalte.",
     "overview.note":
-      "Ist ein Schritt inaktiv oder der Schlüssel nicht bereit, sind alle Knöpfe zum Schreiben gesperrt. Wer etwas nicht lesen darf, sieht „nicht prüfbar“ statt Rot.",
+      "Stimmt ein Schritt nicht oder ist der Schlüssel nicht bereit, sind alle Knöpfe zum Schreiben gesperrt. Nur der Schritt delivery sperrt nichts, denn er stellt nur Erwähnungen zu. Wer etwas nicht lesen darf, sieht „nicht prüfbar“ statt Rot.",
 
     "columns.ask": "Stand lesen: {column}",
     "columns.fileNote": "Mit Vorschau. Einstellungen wandern nicht mit der Lösung in die nächste Umgebung.",
@@ -295,6 +312,8 @@
     "import.noTable": "Diese Tabelle gibt es hier nicht.",
     "import.unknown": "Version {version} kennt diese Einstellungen nicht und wird sie wohl ablehnen: {names}",
     "import.unknownRefused": "Das Plug-in lehnt die Einstellungen ab, weil Version {version} diese noch nicht kennt: {names}",
+    "import.sender": "Damit ändert sich der Absender der E-Mails. Eine Warteschlange gilt nur in ihrer eigenen Umgebung. Nennt die Datei eine, die es hier nicht gibt, geht keine E-Mail hinaus.",
+    "import.senderMissing": "E-Mails sind an, und die Datei nennt keinen Absender. So lehnt das Plug-in die Einstellungen ab. Trage in der Datei unter mentions.email.senderQueueId die Id einer Warteschlange dieser Umgebung ein.",
     "import.save.title": "Einstellungen übernehmen?",
     "import.save.on": "Übernehmen, eingeschaltet: {column}",
     "import.save.off": "Übernehmen, ausgeschaltet: {column}",
@@ -395,7 +414,7 @@
     "help.flow": "In fünf Schritten eingerichtet",
     "help.flow.1": "Importiere die Lösung AyontoMention und warte, bis in der Übersicht nichts mehr rot ist.",
     "help.flow.2": "Weise unter „Zugriff“ den Teams die Rolle „Ayonto Text – Benutzer“ zu, die mit dem Feld arbeiten.",
-    "help.flow.3": "Schalte unter „Spalten“ die Textspalten ein, die Markdown bekommen sollen.",
+    "help.flow.3": "Schalte unter „Spalten“ die Textspalten ein, die Formatierung oder Erwähnungen bekommen sollen.",
     "help.flow.4": "Setze das Control im Formulardesigner auf die Spalte. Die Werte zum Kopieren stehen unter „Formulare“.",
     "help.flow.5": "Prüfe unter „Formulare“, ob beide Einstellungen richtig sind, und öffne danach einen Datensatz.",
     "help.stages": "Reihenfolge für Test und Produktion",
@@ -406,9 +425,10 @@
     "help.stages.why": "Andersherum bricht der Import ab, weil das Formular ein Control nennt, das es dort noch nicht gibt.",
     "help.uninstall": "Vor dem Deinstallieren",
     "help.uninstall.1": "Lade die Einstellungen herunter, falls du sie noch einmal brauchst.",
-    "help.uninstall.2": "Nimm das Control von allen Formularen und veröffentliche sie. Vorher lässt sich die Lösung nicht löschen.",
-    "help.uninstall.3": "Entferne eigene Ansichten, Flows oder Berichte auf der Tabelle ayonto_text.",
-    "help.uninstall.4": "Lösche die Lösung. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
+    "help.uninstall.2": "Waren Erwähnungen eingeschaltet, schalte sie in allen Spalten aus, warte laufende Zustellungen ab und nimm vergebene Lesezugriffe zurück. Nach dem Löschen weiß niemand mehr, welche es waren. Bis auch die letzte E-Mail abgeschlossen ist, vergehen bis zu gut 73 Stunden. Den Ablauf beschreibt die Anleitung.",
+    "help.uninstall.3": "Nimm das Control von allen Formularen und veröffentliche sie. Vorher lässt sich die Lösung nicht löschen.",
+    "help.uninstall.4": "Entferne eigene Ansichten, Flows oder Berichte auf der Tabelle ayonto_text.",
+    "help.uninstall.5": "Lösche die Lösung. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und dem gespeicherten Markdown. Der reine Text in deinen Spalten bleibt.",
     "help.uninstall.found": "Das Control sitzt noch auf Formularen: {count}",
     "help.uninstall.nothing": "Das Control wurde auf keinem Formular gefunden.",
     "help.uninstall.partly": "Durchsucht wurden nur Tabellen, deren Einstellungen hier zu sehen sind. Prüfe die anderen im Formulardesigner.",
@@ -469,7 +489,7 @@
     "code.LIMIT_DRAFT_IMAGES": "Im Entwurf sind zu viele Bilder.",
     "code.IMAGE_NOT_FOUND": "Das Bild gibt es nicht mehr.",
     "code.ADMIN_REQUIRED": "Dafür brauchst du die Rolle „Ayonto Text – Verwaltung“.",
-    "code.SETTINGS_INVALID": "Das Plug-in lehnt die Einstellungen ab. Ein Wert ist ungültig oder in dieser Version unbekannt.",
+    "code.SETTINGS_INVALID": "Das Plug-in lehnt die Einstellungen ab. Ein Wert ist ungültig oder in dieser Version unbekannt, oder E-Mails sind an und ihr Absender fehlt (mentions.email.senderQueueId).",
   };
 
   /** @type {Record<keyof typeof GERMAN, string>} */
@@ -551,7 +571,7 @@
     "light.loading": "checking",
 
     "lock.note": "Every button that writes is locked. {reason}",
-    "lock.steps": "At least one plug-in step is missing or inactive.",
+    "lock.steps": "At least one plug-in step is missing, inactive or set up wrongly.",
     "lock.key": "The key of the table is not ready.",
     "lock.plugin": "The plug-in did not answer a request.",
 
@@ -570,10 +590,14 @@
     "solution.unmanaged.todo": "Test and production should have the managed solution.",
     "solution.missing": "You cannot see the solution.",
     "steps.active": "{active} of {all} active",
-    "steps.inactive": "{active} of {all} active. Not active: {names}",
+    "steps.counted": "{active} of {all} active.",
+    "steps.inactive": "Not active: {names}.",
     "steps.inactive.todo": "Enable the steps in the Plug-in Registration Tool.",
-    "steps.missing": "Missing: {names}",
+    "steps.missing": "Missing: {names}.",
     "steps.missing.todo": "Import the solution AyontoMention once more.",
+    "steps.misplaced": "Wrong stage or wrong mode: {names}.",
+    "steps.misplaced.todo": "Set in the Plug-in Registration Tool: {places}.",
+    "steps.noDelivery": "Mentions are not delivered. Formatting goes on working.",
     "key.status": "{name}: {status}",
     "key.missing": "{name} is missing.",
     "key.building.todo": "Dataverse is still building the key. Check again in a few minutes.",
@@ -591,7 +615,7 @@
     "cleanup.notNeeded": "Not needed yet, no column is switched on.",
     "cleanup.noColumn": "You cannot see which columns are switched on.",
     "cleanup.noColumn.todo": "Read the state of a column that is switched on under “Columns”.",
-    "overview.note": "If a step is inactive or the key is not ready, every button that writes is locked. Whoever may not read something sees “not checkable” and not red.",
+    "overview.note": "If a step is not as it should be or the key is not ready, every button that writes is locked. Only the step delivery locks nothing, because all it does is deliver mentions. Whoever may not read something sees “not checkable” and not red.",
 
     "columns.ask": "Read state: {column}",
     "columns.fileNote": "With a preview. Settings do not travel to the next environment with the solution.",
@@ -671,6 +695,8 @@
     "import.noTable": "This table does not exist here.",
     "import.unknown": "Version {version} does not know these settings and will probably refuse them: {names}",
     "import.unknownRefused": "The plug-in refuses the settings because version {version} does not know these yet: {names}",
+    "import.sender": "This changes the sender of the e-mails. A queue only counts in its own environment. If the file names one that does not exist here, no e-mail goes out.",
+    "import.senderMissing": "E-mails are on, and the file names no sender. The plug-in refuses the settings like that. Enter the id of a queue of this environment in the file under mentions.email.senderQueueId.",
     "import.save.title": "Take over settings?",
     "import.save.on": "Take over, switched on: {column}",
     "import.save.off": "Take over, switched off: {column}",
@@ -771,7 +797,7 @@
     "help.flow": "Set up in five steps",
     "help.flow.1": "Import the solution AyontoMention and wait until nothing in the overview is red any more.",
     "help.flow.2": "Under “Access”, assign the role “Ayonto Text – Benutzer” to the teams that work with the field.",
-    "help.flow.3": "Under “Columns”, switch on the text columns that should get Markdown.",
+    "help.flow.3": "Under “Columns”, switch on the text columns that should get formatting or mentions.",
     "help.flow.4": "Put the control on the column in the form designer. The values to copy are under “Forms”.",
     "help.flow.5": "Check under “Forms” whether both settings are right, then open a record.",
     "help.stages": "Order for test and production",
@@ -782,9 +808,10 @@
     "help.stages.why": "The other way round the import fails, because the form names a control that does not exist there yet.",
     "help.uninstall": "Before uninstalling",
     "help.uninstall.1": "Download the settings if you may need them again.",
-    "help.uninstall.2": "Take the control off every form and publish them. The solution cannot be deleted before that.",
-    "help.uninstall.3": "Remove your own views, flows or reports on the table ayonto_text.",
-    "help.uninstall.4": "Delete the solution. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
+    "help.uninstall.2": "If mentions were switched on, switch them off in every column, wait for deliveries under way and take back the read access they granted. Once the solution is deleted, nobody knows any more which ones these were. Until the last e-mail is settled too, a little over 73 hours can pass. The guide describes how.",
+    "help.uninstall.3": "Take the control off every form and publish them. The solution cannot be deleted before that.",
+    "help.uninstall.4": "Remove your own views, flows or reports on the table ayonto_text.",
+    "help.uninstall.5": "Delete the solution. This also deletes the table ayonto_text with all settings, templates and the stored Markdown. The plain text in your columns stays.",
     "help.uninstall.found": "The control is still on forms: {count}",
     "help.uninstall.nothing": "The control was found on no form.",
     "help.uninstall.partly": "Only tables whose settings are visible here were searched. Check the others in the form designer.",
@@ -845,7 +872,7 @@
     "code.LIMIT_DRAFT_IMAGES": "There are too many images in the draft.",
     "code.IMAGE_NOT_FOUND": "The image no longer exists.",
     "code.ADMIN_REQUIRED": "You need the role “Ayonto Text – Verwaltung” for this.",
-    "code.SETTINGS_INVALID": "The plug-in refuses the settings. A value is invalid or unknown in this version.",
+    "code.SETTINGS_INVALID": "The plug-in refuses the settings. A value is invalid or unknown in this version, or e-mails are on and their sender is missing (mentions.email.senderQueueId).",
   };
 
   /** Codes of this page. The plug-in does not send them. */
@@ -1564,7 +1591,7 @@
   /** @typedef {{key: TextKey, values?: Record<string, string | number | Message | Date>}} Message */
   /** @typedef {"yes" | "no" | "unknown"} Right */
   /** @typedef {"loading" | "good" | "warning" | "bad" | "neutral" | "unknown"} Light */
-  /** @typedef {{light: Light, text: Message, todo?: Message, link?: Area}} Check */
+  /** @typedef {{light: Light, text: Message | Message[], todo?: Message | Message[], link?: Area}} Check */
   /** @typedef {"overview" | "columns" | "forms" | "access" | "help"} Area */
   /** @typedef {{kind: "good" | "warning" | "bad" | "info", text: Message, lines?: Message[]}} Notice */
   /** @typedef {{logical: string, label: string, reason: TextKey | null}} ColumnInfo */
@@ -1572,7 +1599,7 @@
   /** @typedef {{id: string, name: string, type: number, xml: string, places: Place[] | null, customizable: boolean, layer: "open" | "managed" | "unknown"}} FormInfo */
   /** @typedef {{id: string, name: string, unit: string, unitName: string, isDefault: boolean, members: number | null, roles: Map<string, string[]>}} TeamInfo `roles` has the copies a team holds, by role */
   /** @typedef {{id: string, name: string, unitName: string, disabled: boolean, roles: Set<string>}} PersonInfo */
-  /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
+  /** @typedef {{table: string, field: string, settings: Record<string, unknown>, now: ColumnState | null, problem: Message | null, unknown: string[], sender: TextKey | null, differences: ReturnType<typeof differencesOf>, chosen: boolean}} ImportRow */
 
   /** @template T @typedef {{status: "idle" | "loading" | "ready", value: T | null, problem: Message | null, running: Promise<void>}} Loaded */
 
@@ -1808,25 +1835,54 @@
 
   /** @returns {Promise<Check>} */
   async function checkSteps() {
-    const steps = await list("sdkmessageprocessingsteps", { $select: "name,statecode", $filter: `startswith(name,${quoted(STEP_PREFIX)})` });
-    const active = steps.filter(({ statecode }) => statecode === 0).map(({ name }) => name.slice(STEP_PREFIX.length));
-    const inactive = steps.filter(({ statecode }) => statecode !== 0).map(({ name }) => name.slice(STEP_PREFIX.length));
-    const missing = CONTRACT.steps.filter((name) => !active.includes(name) && !inactive.includes(name));
+    const expected = new Map(Object.entries(CONTRACT.steps));
+    const steps = (await list("sdkmessageprocessingsteps", { $select: "name,statecode,stage,mode", $filter: `startswith(name,${quoted(STEP_PREFIX)})` })).map((step) => ({
+      ...step,
+      name: String(step.name).slice(STEP_PREFIX.length),
+    }));
+    /** @param {(step: any) => boolean} test */
+    const namesOf = (test) => steps.filter(test).map(({ name }) => name);
+    const active = namesOf(({ statecode }) => statecode === 0);
+    const inactive = namesOf(({ statecode }) => statecode !== 0);
+    // The plug-in knows a step by its stage and mode. At another place it fails, or does the work of another step.
+    const misplaced = namesOf(({ name, stage, mode }) => {
+      const place = expected.get(name);
+      return place !== undefined && (stage !== place.stage || mode !== place.mode);
+    });
+    const missing = [...expected.keys()].filter((name) => !active.includes(name) && !inactive.includes(name));
     if (steps.length === 0) {
       await seesAny("sdkmessageprocessingsteps", "sdkmessageprocessingstepid");
     }
-    if (inactive.length === 0 && missing.length === 0) {
-      return { light: "good", text: { key: "steps.active", values: { active: active.length, all: active.length } } };
+    const wrong = [...missing, ...inactive, ...misplaced];
+    const count = { active: active.length, all: steps.length + missing.length };
+    if (wrong.length === 0) {
+      return { light: "good", text: { key: "steps.active", values: count } };
     }
-    state.stopped = "lock.steps";
+    const onlyDelivery = wrong.every((name) => name === DELIVERY_STEP);
+    if (!onlyDelivery) {
+      state.stopped = "lock.steps";
+    }
+    const places = misplaced.map((name) => `${name}: ${registrationOf(expected.get(name))}`).join("; ");
+    const problems = /** @type {const} */ ([
+      ["steps.missing", missing],
+      ["steps.inactive", inactive],
+      ["steps.misplaced", misplaced],
+    ]).filter(([, names]) => names.length > 0);
     return {
       light: "bad",
-      text:
-        inactive.length === 0
-          ? { key: "steps.missing", values: { names: missing.join(", ") } }
-          : { key: "steps.inactive", values: { active: active.length, all: steps.length + missing.length, names: [...inactive, ...missing].join(", ") } },
-      todo: { key: inactive.length === 0 ? "steps.missing.todo" : "steps.inactive.todo" },
+      text: [
+        { key: "steps.counted", values: count },
+        ...problems.map(([key, names]) => ({ key, values: { names: names.join(", ") } })),
+        ...(onlyDelivery ? [/** @type {Message} */ ({ key: "steps.noDelivery" })] : []),
+      ],
+      todo: problems.map(([key]) => ({ key: /** @type {const} */ (`${key}.todo`), values: { places } })),
     };
+  }
+
+  /** Stage and mode in the words of the Plug-in Registration Tool, which is English everywhere. @param {{stage: number, mode: number} | undefined} place */
+  function registrationOf(place) {
+    const stage = place?.stage === 10 ? "PreValidation" : place?.stage === 20 ? "PreOperation" : "PostOperation";
+    return `${stage}, ${place?.mode === 1 ? "Asynchronous" : "Synchronous"}`;
   }
 
   /** @returns {Promise<Check>} */
@@ -2519,11 +2575,24 @@
       /** @type {ImportRow[]} */
       const rows = [];
       for (const { table, field, settings } of read.columns) {
-        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), differences: [], chosen: false };
+        const row = { table, field, settings, now: null, problem: null, unknown: unknownPaths(settings), sender: null, differences: [], chosen: false };
         rows.push(await compareWithHere(row));
       }
       state.importing = { solutionVersion: read.solutionVersion, rows };
     });
+  }
+
+  /**
+   * What somebody should know about the sender of the e-mails before they take over a column.
+   * @param {Record<string, unknown>} settings @param {ReturnType<typeof differencesOf>} differences @returns {TextKey | null}
+   */
+  function senderNoteOf(settings, differences) {
+    const values = pathsOf(settings);
+    const sends = ["enabled", "mentions.enabled", "mentions.email.enabled"].every((path) => values.get(path) === true);
+    if (sends && !values.get(SENDER)) {
+      return "import.senderMissing";
+    }
+    return differences.some(({ path }) => path === SENDER) ? "import.sender" : null;
   }
 
   /** @param {ImportRow} row @returns {Promise<ImportRow>} */
@@ -2543,7 +2612,9 @@
         return { ...row, problem: { key: "code.ADMIN_REQUIRED" } };
       }
       const differences = differencesOf(now.settings, settings);
-      return { ...row, now, differences, chosen: (differences.length > 0 || now.version === 0) && row.unknown.length === 0 };
+      const isNews = differences.length > 0 || now.version === 0;
+      const sender = isNews ? senderNoteOf(settings, differences) : null;
+      return { ...row, now, differences, sender, chosen: isNews && row.unknown.length === 0 && !sender };
     } catch (error) {
       return { ...row, problem: reasonOf(error) };
     }
@@ -3068,15 +3139,21 @@
 
   // -- Overview -----------------------------------------------------------------------------------
 
+  /** One text after the other, each with a space before it. @param {Message | Message[]} texts */
+  function sentences(texts) {
+    return [texts].flat().flatMap((text) => [" ", text]);
+  }
+
   function drawOverview() {
     const rows = CHECKS.map((name) => {
       const { light, text, todo, link } = state.checks[name];
+      const next = todo ? sentences(todo) : ["–"];
       return el(
         "tr",
         { id: `check-${name}`, "data-light": light },
         el("th", { scope: "row", class: "nowrap" }, lightOf(light, { key: `check.${name}` })),
-        el("td", {}, el("span", { class: `badge is-${light}`, hidden: light === "good" || light === "neutral" || light === "loading" }, { key: `light.${light}` }), " ", text),
-        el("td", {}, link && todo ? el("a", { id: `check-${name}-link`, href: `#${link}`, onclick: (/** @type {Event} */ event) => (event.preventDefault(), show(link)) }, todo) : (todo ?? "–")),
+        el("td", {}, el("span", { class: `badge is-${light}`, hidden: light === "good" || light === "neutral" || light === "loading" }, { key: `light.${light}` }), ...sentences(text)),
+        el("td", {}, ...(link && todo ? [el("a", { id: `check-${name}-link`, href: `#${link}`, onclick: (/** @type {Event} */ event) => (event.preventDefault(), show(link)) }, ...next)] : next)),
       );
     });
     return [
@@ -3305,7 +3382,7 @@
 
   /** @param {ImportRow} row */
   function drawImportRow(row) {
-    const { table, field, problem, unknown, differences, now } = row;
+    const { table, field, problem, unknown, sender, differences, now } = row;
     const id = `import-${table}-${field}`;
     const input = el("input", {
       type: "checkbox",
@@ -3329,6 +3406,7 @@
         problem ?? { key: now?.version === 0 ? "import.new" : differences.length === 0 ? "import.same" : "import.changed" },
         differences.length > 0 && !problem && el("ul", {}, ...differences.map((difference) => el("li", {}, lineOf(difference)))),
         unknown.length > 0 && note("warning", el("p", {}, { key: "import.unknown", values: { names: unknown.join(", "), version: state.solutionVersion || "?" } })),
+        sender && note("warning", el("p", {}, { key: sender })),
       ),
     );
   }
@@ -3569,7 +3647,7 @@
       steps(["help.stages.1", "help.stages.2", "help.stages.3", "help.stages.4"]),
       el("p", {}, { key: "help.stages.why" }),
       el("h2", {}, { key: "help.uninstall" }),
-      steps(["help.uninstall.1", "help.uninstall.2", "help.uninstall.3", "help.uninstall.4"]),
+      steps(["help.uninstall.1", "help.uninstall.2", "help.uninstall.3", "help.uninstall.4", "help.uninstall.5"]),
       el("div", { class: "bar" }, button("uninstall-find", { key: "button.findForms" }, findFormsWithControl, { disabled: status === "loading" })),
       problem ? note("bad", el("p", {}, { key: "load.failed", values: { reason: problem } })) : null,
       value

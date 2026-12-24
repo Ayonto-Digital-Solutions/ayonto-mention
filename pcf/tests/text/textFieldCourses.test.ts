@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { drawCourse, play, shortened } from "./support/course";
+import { drawCourse, play, shortened, withPeople } from "./support/course";
 import type { Course, Growth } from "./support/course";
 
 /**
@@ -213,6 +213,21 @@ describe("courses drawn by chance", () => {
             const failed: string[] = [];
             for (let seed = first; seed < first + PART; seed += 1) {
                 const course = drawCourse(seed, grows);
+                if ((await play(course)).length > 0) {
+                    failed.push(`${String(seed)}: ${await described(course)}`);
+                }
+            }
+            expect(failed).toEqual([]);
+        },
+        NEVER_ENDS
+    );
+
+    it.each(PARTS.flatMap((first) => [[first, "with formatting", true] as const, [first, "without formatting", false] as const]))(
+        "keep the user's text and tell whoever was picked, once, from number %i on, %s",
+        async (first, _how, formatting) => {
+            const failed: string[] = [];
+            for (let seed = first; seed < first + PART; seed += 1) {
+                const course = withPeople(drawCourse(seed), seed, formatting);
                 if ((await play(course)).length > 0) {
                     failed.push(`${String(seed)}: ${await described(course)}`);
                 }

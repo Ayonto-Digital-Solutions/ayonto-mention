@@ -75,6 +75,7 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 from dotnet_assembly import NotAnAssembly, read_assembly
+from text_contract import as_of
 
 SOLUTION_UNIQUE_NAME = "AyontoMention"
 PUBLISHER_UNIQUE_NAME = "Ayonto"
@@ -428,6 +429,7 @@ TEXT_TABLE = PackagedTable(
             "ayonto_EmailStatus",
             "ayonto_TeamsStatus",
             "ayonto_ShareStatus",
+            "ayonto_DeliveryRequestedOn",
         }
     ),
     views=frozenset({"Active Text Rows"}),
@@ -499,13 +501,6 @@ EXPECTED_ROLES = (
 #: The data contract of `ayonto_text`. It names the plug-in that guards the table:
 #: the assembly and the type under `plugin`, the steps under `steps`.
 TEXT_CONTRACT = Path(__file__).resolve().parents[2] / "powerplatform" / "contract" / "ayonto_text.contract.json"
-
-#: The steps without which the plug-in guards nothing: those of the first
-#: milestone. Steps of a later milestone may be in a package and need not be.
-#: A step the contract holds back (`packaged` is false) must not be in it,
-#: whatever its milestone: an environment that does not offer the message for
-#: the table refuses the whole import, and nobody has shown yet that it does.
-FIRST_MILESTONE = "M1"
 
 #: How a step says when it runs, as the contract calls it.
 STEP_MODES = {"0": "synchronous", "1": "asynchronous"}
@@ -589,10 +584,18 @@ STEP_CHILDREN: dict[str, frozenset[str] | None] = {
 STEP_NEEDS = frozenset(
     {"SdkMessageId", "PluginTypeName", "PrimaryEntity", "Mode", "Stage", "SupportedDeployment", "InvocationSource"}
 )
-#: By stage, as every export that was looked at has it for these stages and for a
+#: By stage and mode, as every export that was looked at has it for these and for a
 #: step that answers a retrieve. The generator writes the same and the source
-#: checker expects the same; a test holds the three together.
-INVOCATION_SOURCES = {10: "0", 20: "1", 40: "0"}
+#: checker expects the same; a test holds the three together. The asynchronous
+#: step in stage 40 was looked at on 2026-12-24, in five exports of
+#: microsoft/Power-CAT-Tools, microsoft/powercat-automation-kit and
+#: microsoft/Nonprofits.
+INVOCATION_SOURCES = {
+    (10, "synchronous"): "0",
+    (20, "synchronous"): "1",
+    (40, "synchronous"): "0",
+    (40, "asynchronous"): "1",
+}
 
 #: The one step a package may lack on purpose, by its name in the contract.
 #:
@@ -1278,7 +1281,7 @@ class TextPlugin(NamedTuple):
     #: The root components the manifest then has to declare.
     components: frozenset[tuple[str, str]]
     #: What keeps the guard from being in the package, in words. Empty when the
-    #: assembly, its one type and every step of the first milestone are there.
+    #: assembly, its one type and every step the contract packages are there.
     missing: tuple[str, ...]
 
 
@@ -1306,6 +1309,33 @@ def handler_of(qualified: str) -> tuple[str, str]:
     return parts[0], parts[1] if len(parts) > 1 else ""
 
 
+def steps_of(contract: dict) -> list[dict]:
+    """Every step of the contract, with those a later milestone adds."""
+    return as_of(contract)["steps"]
+
+
+def started_by(step: dict) -> str:
+    """The columns that start a step, the way a package writes them. Empty stands for every column.
+
+    Only an asynchronous step may have some. A synchronous one is a guard, and
+    one word in the contract is not enough to make a guard look away.
+    """
+    filtered = step.get("filter", [])
+    if not isinstance(filtered, list) or not all(isinstance(column, str) for column in filtered):
+        raise ValueError(f"filter is {filtered!r}, expected a list of columns")
+    if filtered and step["mode"] != "asynchronous":
+        raise ValueError(f"the step {step['name']} is {step['mode']} and has a filter; a guard has none")
+    return ",".join(filtered)
+
+
+def leaves_no_job(step: dict) -> str:
+    """`AsyncAutoDelete` of a step, the way a package writes it."""
+    deleted = step.get("asyncAutoDelete", False)
+    if not isinstance(deleted, bool):
+        raise ValueError(f"asyncAutoDelete is {deleted!r}, expected true or false")
+    return "1" if deleted else "0"
+
+
 def is_packaged(step: dict) -> bool:
     """Whether the contract lets the package carry this step. It does unless it says `packaged: false`."""
     packaged = step.get("packaged", True)
@@ -1328,7 +1358,7 @@ def held_back_on_purpose(contract: dict | None = None) -> str | None:
     Asked after the package was read, so the contract has been found in order.
     """
     contract = read_text_contract() if contract is None else contract
-    steps = [step_words(step) for step in contract["steps"] if not is_packaged(step)]
+    steps = [step_words(step) for step in steps_of(contract) if not is_packaged(step)]
     if not steps:
         return None
     return (
@@ -1417,20 +1447,23 @@ def read_text_plugin(
         table = contract["table"]["logicalName"]
         wanted = {
             (step["message"], int(step["stage"]), step["mode"]): step
-            for step in contract["steps"]
+            for step in steps_of(contract)
             if step["table"] == table
         }
         held_back = {key for key, step in wanted.items() if not is_packaged(step)}
-        first = [key for key, step in wanted.items() if step["availableFrom"] == FIRST_MILESTONE and key not in held_back]
-        # Here and not where a message needs them: a step without its name is a
-        # mistake of the contract, and is said as one.
+        needed = [key for key in wanted if key not in held_back]
+        # Here and not where a message or a comparison needs them: a step without
+        # its name, or a guard with a filter, is a mistake of the contract, and
+        # is said as one.
         words = {key: step_words(step) for key, step in wanted.items()}
+        filters = {key: started_by(step) for key, step in wanted.items()}
+        jobs = {key: leaves_no_job(step) for key, step in wanted.items()}
     except (KeyError, TypeError, ValueError) as error:
         raise PackageError(
             f"the data contract does not say which plug-in guards the tool table: {error!r}"
         ) from error
-    if not first:
-        raise PackageError("the data contract lists no step of the first milestone; there would be no guard to look for")
+    if not needed:
+        raise PackageError("the data contract packages no step; there would be no guard to look for")
 
     customizations = parse_xml(customizations_xml, "customizations.xml")
     solution = parse_xml(solution_xml, "solution.xml")
@@ -1461,7 +1494,7 @@ def read_text_plugin(
             (
                 f"the plug-in assembly {assembly_name!r}",
                 f"its plug-in type {type_name!r}",
-                *(f"the step {words[key]}" for key in first),
+                *(f"the step {words[key]}" for key in needed),
             ),
         )
 
@@ -1577,19 +1610,32 @@ def read_text_plugin(
             )
         if key in found:
             raise wrong(f"the step {words[key]} is in the package twice")
-        source, expected = (step.findtext("InvocationSource") or "").strip(), INVOCATION_SOURCES.get(stage)
+        source, expected = (step.findtext("InvocationSource") or "").strip(), INVOCATION_SOURCES.get((stage, key[2]))
         if source != expected:
-            raise wrong(f"the step {called!r} has {source!r} as its InvocationSource, expected {expected!r} in stage {stage}")
+            raise wrong(
+                f"the step {called!r} has {source!r} as its InvocationSource, expected {expected!r} in stage {stage}, {key[2]}"
+            )
         filtered = (step.findtext("FilteringAttributes") or "").strip()
-        if filtered:
+        if filtered and not filters[key]:
             raise wrong(
                 f"the step {called!r} runs only when {filtered} change. A guard that looks away "
                 "for every other column is no guard"
             )
+        if filtered != filters[key]:
+            raise wrong(
+                f"the step {called!r} is started by {filtered or 'every column'}, expected {filters[key]}. Started by "
+                "more, it would run again for what it writes itself"
+            )
+        job = (step.findtext("AsyncAutoDelete") or "0").strip()
+        if job != jobs[key]:
+            raise wrong(
+                f"the step {called!r} has {job!r} as its AsyncAutoDelete, expected {jobs[key]!r}: "
+                "the system job of a run that went well is deleted with it, and stays without it"
+            )
         found.add(key)
         components.add((STEP_COMPONENT_TYPE, identifier))
 
-    lacking = [words[key] for key in first if key not in found]
+    lacking = [words[key] for key in needed if key not in found]
     if lacking:
         raise wrong(f"the step(s) {lacking} are missing")
     undeclared = sorted(components - declared)
@@ -2041,8 +2087,13 @@ def describe(contract: dict | None = None) -> str:
     try:
         guarded = contract["table"]["logicalName"]
         assembly = contract["plugin"]["assembly"]
-        steps = [step for step in contract["steps"] if step["table"] == guarded and step["availableFrom"] == FIRST_MILESTONE]
-        step_lines = [f"* {step['message']}, stage {step['stage']}, {step['mode']}" for step in steps if is_packaged(step)]
+        steps = [step for step in steps_of(contract) if step["table"] == guarded]
+        step_lines = [
+            f"* {step['message']}, stage {step['stage']}, {step['mode']}"
+            + (f", when `{started_by(step)}` is written: it delivers mentions and guards nothing" if started_by(step) else "")
+            for step in steps
+            if is_packaged(step)
+        ]
         held_back = [step["message"] for step in steps if not is_packaged(step)]
     except (KeyError, TypeError, ValueError) as error:
         raise PackageError(

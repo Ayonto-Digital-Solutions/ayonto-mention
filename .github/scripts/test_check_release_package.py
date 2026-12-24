@@ -44,6 +44,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_dotnet_assembly import KEY_PAIR, assembly_bytes, public_key
+from text_contract import as_of
 
 CHECKER = Path(__file__).resolve().parent / "check-release-package.py"
 #: How long a process started by a test may take, in seconds. Far more than it
@@ -716,13 +717,16 @@ class TheStatementsAgree(unittest.TestCase):
         self.assertEqual(set(), content & set(checker.TEXT_VIEW_COLUMNS))
 
     def test_the_invocation_sources_are_the_ones_of_the_exports(self):
-        self.assertEqual(INVOCATION_SOURCES, {str(stage): source for stage, source in checker.INVOCATION_SOURCES.items()})
-        self.assertEqual({step["stage"] for step in CONTRACT["steps"]}, set(checker.INVOCATION_SOURCES))
+        modes = {word: value for value, word in checker.STEP_MODES.items()}
+        self.assertEqual(
+            INVOCATION_SOURCES, {(str(stage), modes[mode]): source for (stage, mode), source in checker.INVOCATION_SOURCES.items()}
+        )
+        self.assertEqual({(step["stage"], step["mode"]) for step in as_of(CONTRACT)["steps"]}, set(checker.INVOCATION_SOURCES))
 
     def test_the_steps_the_checker_can_name_are_messages_of_the_contract(self):
         # Every one of them, and none besides: a message the contract adds is
         # refused in every package until its identifier has been read somewhere.
-        self.assertEqual({step["message"] for step in CONTRACT["steps"]}, set(checker.SDK_MESSAGE_IDS))
+        self.assertEqual({step["message"] for step in as_of(CONTRACT)["steps"]}, set(checker.SDK_MESSAGE_IDS))
         # Each identifier, digit for digit. A slip in the checker's table would
         # otherwise be carried into every test that takes the table from it.
         self.assertEqual(KNOWN_MESSAGE_IDS, checker.SDK_MESSAGE_IDS)
@@ -1119,17 +1123,20 @@ class PackagedRoles(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 
 #: Written out, not read from the contract or the checker: these are the names
-#: that were decided for the plug-in package, and the steps of the first
-#: milestone the package carries, as the data contract's document lists them.
+#: that were decided for the plug-in package, and the steps the package carries,
+#: as the data contract's document lists them.
 TEXT_ASSEMBLY = "Ayonto.Mention.Ingest"
 TEXT_TYPE = "Ayonto.Mention.Ingest.TextRequestPlugin"
 TEXT_STEPS = (
-    ("Create", 10),
-    ("Create", 20),
-    ("Update", 10),
-    ("Delete", 10),
-    ("Retrieve", 40),
+    ("Create", 10, "synchronous"),
+    ("Create", 20, "synchronous"),
+    ("Update", 10, "synchronous"),
+    ("Delete", 10, "synchronous"),
+    ("Retrieve", 40, "synchronous"),
+    ("Update", 40, "asynchronous"),
 )
+#: The column that starts the asynchronous step, and the only one.
+DELIVERY_COLUMN = "ayonto_deliveryrequestedon"
 #: The step the contract has and holds back from the package.
 HELD_BACK_STEP = ("Restore", 10)
 TEXT_TOKEN = "0e66244ba4f12435"
@@ -1142,7 +1149,8 @@ TEXT_ASSEMBLY_FILE = (
 )
 #: An assembly signed with the key of this product, with the type of the tool table.
 TEXT_ASSEMBLY_BYTES = assembly_bytes(key=public_key(KEY_PAIR.read_bytes()))
-INVOCATION_SOURCES = {"10": "0", "20": "1", "40": "0"}
+#: By stage and by mode, as a package writes them.
+INVOCATION_SOURCES = {("10", "0"): "0", ("20", "0"): "1", ("40", "0"): "0", ("40", "1"): "1"}
 #: The identifiers of the messages the checker can name, written out a second
 #: time on purpose and not taken from the checker. They are the platform's and
 #: the same in every environment. Where each comes from stands in the checker.
@@ -1179,13 +1187,14 @@ class GuardedPackage:
                 "id": f"5e9a0000-0000-4000-8000-{index:012d}",
                 "message": message,
                 "stage": str(stage),
-                "mode": "0",
+                "mode": {"synchronous": "0", "asynchronous": "1"}[mode],
                 "handler": TEXT_TYPE,
                 "assembly": TEXT_FULL_NAME,
                 "entity": "ayonto_text",
-                "filtering": "",
+                "filtering": DELIVERY_COLUMN if mode == "asynchronous" else "",
+                "deleted": "1" if mode == "asynchronous" else "0",
             }
-            for index, (message, stage) in enumerate(TEXT_STEPS, start=1)
+            for index, (message, stage, mode) in enumerate(TEXT_STEPS, start=1)
         ]
         #: The root components of the plug-in; None declares what is packaged.
         self.roots: list[str] | None = None
@@ -1209,13 +1218,13 @@ class GuardedPackage:
             "SdkMessageId": f'<SdkMessageId>{self.message_ids.get(step["message"], step["message"])}</SdkMessageId>',
             "PluginTypeName": f'<PluginTypeName>{step["handler"]}, {step["assembly"]}</PluginTypeName>',
             "PrimaryEntity": f'<PrimaryEntity>{step["entity"]}</PrimaryEntity>',
-            "AsyncAutoDelete": "<AsyncAutoDelete>0</AsyncAutoDelete>",
+            "AsyncAutoDelete": f'<AsyncAutoDelete>{step["deleted"]}</AsyncAutoDelete>',
             "FilteringAttributes": f'<FilteringAttributes>{step["filtering"]}</FilteringAttributes>',
             "Mode": f'<Mode>{step["mode"]}</Mode>',
             "Rank": "<Rank>1</Rank>",
             "Stage": f'<Stage>{step["stage"]}</Stage>',
             "InvocationSource": "<InvocationSource>{}</InvocationSource>".format(
-                step.get("invocation", INVOCATION_SOURCES.get(step["stage"], "0"))
+                step.get("invocation", INVOCATION_SOURCES.get((step["stage"], step["mode"]), "0"))
             ),
             "SupportedDeployment": step.get("deployment", "<SupportedDeployment>0</SupportedDeployment>"),
             "Images": step.get("images", "<SdkMessageProcessingStepImages />"),
@@ -1332,8 +1341,8 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         said = "; ".join(found.missing)
         self.assertIn(f"the plug-in assembly '{TEXT_ASSEMBLY}'", said)
         self.assertIn(f"its plug-in type '{TEXT_TYPE}'", said)
-        for message, stage in TEXT_STEPS:
-            self.assertIn(f"({message}, stage {stage}, synchronous)", said)
+        for message, stage, mode in TEXT_STEPS:
+            self.assertIn(f"({message}, stage {stage}, {mode})", said)
 
     def test_the_complete_plug_in_is_recognised_and_accounted_for(self):
         package = GuardedPackage()
@@ -1349,15 +1358,15 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         package = GuardedPackage()
         package.steps = []
         said = self.refused(package, "are missing")
-        for message, stage in TEXT_STEPS:
-            self.assertIn(f"({message}, stage {stage}, synchronous)", said)
+        for message, stage, mode in TEXT_STEPS:
+            self.assertIn(f"({message}, stage {stage}, {mode})", said)
 
-    def test_every_step_of_the_first_milestone_is_needed(self):
-        for message, stage in TEXT_STEPS:
+    def test_every_step_the_contract_packages_is_needed(self):
+        for message, stage, mode in TEXT_STEPS:
             with self.subTest(message=message, stage=stage):
                 package = GuardedPackage()
                 package.steps.remove(package.step(message, stage))
-                self.refused(package, "are missing", f"({message}, stage {stage}, synchronous)")
+                self.refused(package, "are missing", f"({message}, stage {stage}, {mode})")
 
     def test_an_assembly_with_another_type_is_refused(self):
         package = GuardedPackage()
@@ -1456,11 +1465,15 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
                 self.refused(package, what)
 
     def test_a_step_with_another_invocation_source_is_refused(self):
-        for message, stage, other in (("Create", 10, "1"), ("Create", 20, "0"), ("Retrieve", 40, "1"), ("Update", 10, "")):
+        for message, stage, other in (
+            ("Create", 10, "1"), ("Create", 20, "0"), ("Retrieve", 40, "1"), ("Update", 10, ""), ("Update", 40, "0"),
+        ):
             with self.subTest((message, stage)):
                 package = GuardedPackage()
-                package.step(message, stage)["invocation"] = other
-                self.refused(package, f"has {other!r} as its InvocationSource, expected '{INVOCATION_SOURCES[str(stage)]}'")
+                step = package.step(message, stage)
+                step["invocation"] = other
+                expected = INVOCATION_SOURCES[step["stage"], step["mode"]]
+                self.refused(package, f"has {other!r} as its InvocationSource, expected '{expected}'")
 
     def test_the_file_is_the_assembly_that_is_registered(self):
         key = public_key(KEY_PAIR.read_bytes())
@@ -1553,6 +1566,51 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         package = GuardedPackage()
         package.step("Update", 10)["filtering"] = "ayonto_markdown,ayonto_result"
         self.refused(package, "runs only when ayonto_markdown,ayonto_result change")
+
+    def test_a_delivery_that_is_started_by_anything_else_is_refused(self):
+        for filtering, said in (
+            ("", "is started by every column"),
+            ("ayonto_deliveryrequestedon,ayonto_inappstatus", "is started by ayonto_deliveryrequestedon,ayonto_inappstatus"),
+            ("ayonto_savedon", "is started by ayonto_savedon"),
+        ):
+            with self.subTest(filtering):
+                package = GuardedPackage()
+                package.step("Update", 40)["filtering"] = filtering
+                self.refused(package, said, f"expected {DELIVERY_COLUMN}")
+        package = GuardedPackage()
+        package.step("Update", 40)["without"] = "FilteringAttributes"
+        self.refused(package, "is started by every column")
+
+    def test_a_delivery_that_would_leave_its_jobs_behind_is_refused(self):
+        package = GuardedPackage()
+        package.step("Update", 40)["deleted"] = "0"
+        self.refused(package, "has '0' as its AsyncAutoDelete, expected '1'")
+        package = GuardedPackage()
+        package.step("Update", 40)["without"] = "AsyncAutoDelete"
+        self.refused(package, "has '0' as its AsyncAutoDelete, expected '1'")
+        # A guard has no job, and a step that asks for one to go is not the one described.
+        package = GuardedPackage()
+        package.step("Create", 10)["deleted"] = "1"
+        self.refused(package, "has '1' as its AsyncAutoDelete, expected '0'")
+
+    def test_a_delivery_the_control_would_wait_for_is_refused(self):
+        package = GuardedPackage()
+        package.step("Update", 40)["mode"] = "0"
+        self.refused(package, "(Update, stage 40, synchronous) is no step of the data contract")
+
+    def test_a_guard_the_contract_makes_look_away_is_a_mistake(self):
+        for changed, said in (
+            ({"filter": ["ayonto_markdown"]}, "the step guard is synchronous and has a filter; a guard has none"),
+            ({"filter": "ayonto_markdown"}, "expected a list of columns"),
+            ({"filter": [None]}, "expected a list of columns"),
+            ({"asyncAutoDelete": 1}, "asyncAutoDelete is 1, expected true or false"),
+        ):
+            contract = copy.deepcopy(CONTRACT)
+            contract["steps"][0].update(changed)
+            with self.subTest(changed), self.assertRaises(checker.PackageError) as refused:
+                GuardedPackage().read(contract)
+            self.assertIn("does not say which plug-in guards the tool table", str(refused.exception))
+            self.assertIn(said, str(refused.exception))
 
     def test_a_step_packaged_twice_is_refused(self):
         package = GuardedPackage()
@@ -1676,7 +1734,7 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         self.assertEqual((), package.read().missing)
 
     def test_a_step_on_a_message_nobody_can_name_is_refused(self):
-        for message, _ in TEXT_STEPS:
+        for message in ("Create", "Update", "Delete", "Retrieve"):
             with self.subTest(message):
                 package = GuardedPackage()
                 package.message_ids[message] = NO_MESSAGE_ID
@@ -1693,30 +1751,16 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
         package.message_ids["Delete"] = KNOWN_MESSAGE_IDS["Update"]
         self.refused(package, "is in the package twice")
 
-    def test_a_step_of_a_later_milestone_may_be_there_and_need_not_be(self):
+    def test_a_step_that_was_added_to_the_contract_is_needed_and_nobody_s_without_it(self):
         contract = copy.deepcopy(CONTRACT)
-        contract["steps"].append(
-            {
-                "name": "delivery",
-                "message": "Update",
-                "stage": 40,
-                "mode": "asynchronous",
-                "table": "ayonto_text",
-                "availableFrom": "M2",
-            }
-        )
-        without = GuardedPackage()
-        self.assertEqual((), without.read(contract).missing)
-
+        contract["additions"] = [entry for entry in contract["additions"] if entry["path"] != "steps"]
         with_it = GuardedPackage()
-        with_it.steps.append(
-            {**with_it.step("Update", 10), "id": "5e9a0000-0000-4000-8000-000000000077", "stage": "40", "mode": "1"}
-        )
-        found = with_it.read(contract)
-        self.assertEqual((), found.missing)
-        self.assertIn(("92", "5e9a0000-0000-4000-8000-000000000077"), found.components)
-        # Without the contract saying so, the same step is nobody's.
-        self.refused(with_it, "(Update, stage 40, asynchronous) is no step of the data contract")
+        self.refused(with_it, "(Update, stage 40, asynchronous) is no step of the data contract", contract=contract)
+
+        without = GuardedPackage()
+        without.steps.remove(without.step("Update", 40))
+        self.assertEqual((), without.read(contract).missing)
+        self.refused(without, "are missing", "the step(s) ['delivery (Update, stage 40, asynchronous)']")
 
     def test_a_step_the_contract_holds_back_is_refused_and_not_asked_for(self):
         said = "the step restoreBlock (Restore, stage 10, synchronous) is in the package, and the contract holds it back"
@@ -1791,10 +1835,10 @@ class TheGuardIsReadFromThePackage(unittest.TestCase):
                     GuardedPackage().read(contract)
                 self.assertIn("does not say which plug-in guards", str(refused.exception))
         contract = copy.deepcopy(CONTRACT)
-        contract["steps"] = [step for step in contract["steps"] if step["availableFrom"] != "M1"]
+        contract["steps"], contract["additions"] = [], []
         with self.assertRaises(checker.PackageError) as refused:
             GuardedPackage().read(contract)
-        self.assertIn("no step of the first milestone", str(refused.exception))
+        self.assertIn("the data contract packages no step", str(refused.exception))
 
     def test_the_plug_in_shares_the_ingest_s_assembly_and_passes_its_closed_gate(self):
         # One assembly for both, as decided: the name is the ingest's.
@@ -2188,9 +2232,13 @@ class TheCheckerAsAWorkflowRunsIt(unittest.TestCase):
         self.assertIn("**Ayonto Text – Benutzer**: Create, Delete, Read on `ayonto_text`", said)
         self.assertIn("**Ayonto Text – Verwaltung**: Create, Delete, Read, Write on `ayonto_text`", said)
         self.assertIn(f"The plug-in assembly `{TEXT_ASSEMBLY}` guards `ayonto_text`", said)
-        for message, stage in TEXT_STEPS:
-            self.assertIn(f"* {message}, stage {stage}, synchronous", said)
+        for message, stage, mode in TEXT_STEPS:
+            self.assertIn(f"* {message}, stage {stage}, {mode}", said)
         self.assertEqual(len(TEXT_STEPS), said.count(", stage "))
+        self.assertIn(
+            "* Update, stage 40, asynchronous, when `ayonto_deliveryrequestedon` is written: it delivers mentions and guards nothing\n",
+            said,
+        )
         self.assertIn("Not guarded yet: Restore.", said)
         self.assertIn("The same assembly holds the server-side ingest of mentions", said)
         self.assertIn("registers no plug-in type and no step for it", said)
@@ -2298,7 +2346,7 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
         root = self.folder / "tree"
         script = root / ".github" / "scripts" / CHECKER.name
         script.parent.mkdir(parents=True)
-        for one in (CHECKER, CHECKER.parent / "dotnet_assembly.py"):
+        for one in (CHECKER, CHECKER.parent / "dotnet_assembly.py", CHECKER.parent / "text_contract.py"):
             shutil.copy2(one, script.parent)
         if contract is not None:
             target = root / "powerplatform" / "contract" / "ayonto_text.contract.json"

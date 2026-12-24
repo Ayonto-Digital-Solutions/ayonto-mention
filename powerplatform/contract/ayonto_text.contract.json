@@ -152,7 +152,7 @@
       "type": "ntext",
       "required": false,
       "displayName": "Markdown",
-      "description": "Formatted text as Markdown.",
+      "description": "Formatted text as Markdown. Empty: the version has no formatting. Whether its text is empty says the hash.",
       "maxLength": 1048576
     },
     {
@@ -326,6 +326,14 @@
       "displayName": "Share Status",
       "description": "Whether the mention granted read access to the host record.",
       "choice": "ayonto_sharestatus"
+    },
+    {
+      "schemaName": "ayonto_DeliveryRequestedOn",
+      "logicalName": "ayonto_deliveryrequestedon",
+      "type": "datetime",
+      "required": false,
+      "displayName": "Delivery Requested On",
+      "description": "Plug-in time at which the delivery of a mention was requested. Setting it starts the delivery step."
     }
   ],
   "choices": {
@@ -376,7 +384,7 @@
         "value": 141440008,
         "name": "usage",
         "label": "Usage",
-        "description": "Bytes one user stored on one day. Counts against the daily limit."
+        "description": "What one user stored on one day, and the mentions of the current hour. Counts against the limits."
       }
     ],
     "ayonto_requestkind": [
@@ -445,6 +453,12 @@
         "name": "cleanup.run",
         "label": "Run Clean-up",
         "description": "Remove a portion of the rows that are dead under the contract."
+      },
+      {
+        "value": 141440013,
+        "name": "shares.revoke",
+        "label": "Revoke Shares",
+        "description": "Take back read access that mentions granted."
       }
     ],
     "ayonto_requeststatus": [
@@ -496,7 +510,13 @@
         "value": 141440005,
         "name": "skipped",
         "label": "Skipped",
-        "description": "Not delivered on purpose, for example because the mention was withdrawn."
+        "description": "Not delivered on purpose, for example because the mention was withdrawn or mentions were switched off."
+      },
+      {
+        "value": 141440006,
+        "name": "sending",
+        "label": "Sending",
+        "description": "Handed to the platform, not yet confirmed as sent. Only the e-mail channel uses it."
       }
     ],
     "ayonto_sharestatus": [
@@ -504,7 +524,7 @@
         "value": 141440001,
         "name": "none",
         "label": "None",
-        "description": "Sharing is switched off for this column."
+        "description": "Sharing is switched off for this column, or the mention ended before its delivery. Nothing was granted."
       },
       {
         "value": 141440002,
@@ -516,13 +536,13 @@
         "value": 141440003,
         "name": "existing",
         "label": "Existing",
-        "description": "The recipient could read the record already. Nothing was granted."
+        "description": "The recipient could read the record already or had a share of their own, or somebody has extended the share since. There is nothing the tool takes back."
       },
       {
         "value": 141440004,
         "name": "granted",
         "label": "Granted",
-        "description": "Read access was granted by this mention and is still in place."
+        "description": "Read access was granted by this mention, or is just being granted, and has not been taken back."
       },
       {
         "value": 141440005,
@@ -540,8 +560,13 @@
         "value": 141440007,
         "name": "failed",
         "label": "Failed",
-        "description": "Granting read access failed."
+        "description": "Granting read access failed, or had no effect and was taken back. There is no share by the tool."
       }
+    ]
+  },
+  "neverAssigned": {
+    "ayonto_requestkind": [
+      141440012
     ]
   },
   "keys": [
@@ -627,7 +652,7 @@
       "name": "mention",
       "owner": "system",
       "keyFormats": [
-        "m|{eventId}"
+        "m|{table}|{recordId}|{field}|{recipientUserId}|{episode}"
       ],
       "required": [
         "ayonto_recordtable",
@@ -645,6 +670,7 @@
         "ayonto_data"
       ],
       "optional": [
+        "ayonto_deliveryrequestedon",
         "ayonto_expireson"
       ],
       "expiry": "retentionDays"
@@ -727,7 +753,9 @@
         "ayonto_savedon",
         "ayonto_expireson"
       ],
-      "optional": [],
+      "optional": [
+        "ayonto_data"
+      ],
       "expiry": "usageRowTtlHours"
     }
   ],
@@ -972,7 +1000,7 @@
     },
     {
       "name": "settingsValid",
-      "description": "The settings follow the contract."
+      "description": "The settings follow the contract. With the column, its mentions and their e-mail switched on they name the queue that sends it."
     },
     {
       "name": "settingsVersionExpected",
@@ -984,15 +1012,15 @@
     },
     {
       "name": "recipientValid",
-      "description": "The recipient exists, is enabled, is readable for the caller and is not the caller."
+      "description": "The recipient exists, is enabled, is readable for the caller, is neither an application user nor a support or non-interactive account, and is not the caller."
     },
     {
       "name": "initiatorWithinLimit",
-      "description": "The caller triggered fewer mentions within one hour than allowed."
+      "description": "In the current full hour (UTC) the caller has registered fewer mentions than allowed, counted over all columns."
     },
     {
       "name": "cooldownOver",
-      "description": "The recipient was not mentioned on this record within the cool-down."
+      "description": "No mention of the recipient on this record, in whichever column, was registered within the cool-down."
     },
     {
       "name": "recipientsWithinLimit",
@@ -1140,6 +1168,94 @@
       "needsEnabledColumn": false
     },
     "overdue": "notEvaluatedBeforeM3",
+    "mentions": {
+      "availableFrom": "M2",
+      "registers": "chosenInThisSession",
+      "onLoad": "nothing",
+      "when": [
+        "graceOver",
+        "formSaved",
+        "fieldLeft"
+      ],
+      "onlyIf": "nameStandsInText",
+      "newRecord": "afterFirstSave",
+      "directory": "everyoneWhoseNameStandsInText",
+      "nameWrittenAs": "plainTextForm",
+      "sameNameOtherPerson": "refused",
+      "sameNameIf": "sameHeadingCapitals",
+      "opensJudgedBy": "plainText",
+      "opensAfter": [
+        "textStart",
+        "whiteSpace",
+        "openingBracket"
+      ],
+      "openingBrackets": [
+        "(",
+        "[",
+        "{",
+        ">",
+        "\u203a"
+      ],
+      "notIn": [
+        "code",
+        "codeBlock",
+        "linkTarget"
+      ],
+      "nameEndsBefore": [
+        "textEnd",
+        "whiteSpace",
+        "punctuation"
+      ],
+      "punctuation": [
+        ",",
+        ".",
+        ";",
+        ":",
+        "!",
+        "?",
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        "\""
+      ],
+      "nameReadAs": [
+        "written",
+        "headingCapitals"
+      ],
+      "samePlace": [
+        "longest",
+        "written",
+        "firstInDirectory"
+      ]
+    },
+    "withoutFormatting": {
+      "availableFrom": "M2",
+      "text": "canonicalPlainText",
+      "draftOnlyIf": [
+        "textChanged",
+        "oldOrNewDirectoryNotEmpty"
+      ],
+      "nothingToReadIf": "mentionsOff",
+      "notSavedHint": "notShown",
+      "afterReread": {
+        "lines": "none",
+        "text": "kept",
+        "directory": [
+          "session",
+          "read"
+        ],
+        "then": "saveWithNextChange",
+        "hint": "none",
+        "oversize": "asOnLoad"
+      },
+      "settingsWithoutMarkdown": {
+        "markdown": true,
+        "mentions": false
+      }
+    },
     "storeOnLoad": {
       "requests": [
         "draft.save",
@@ -1860,6 +1976,66 @@
       ],
       "order": "none",
       "most": "openRequestsPerUser"
+    },
+    {
+      "name": "lastEpisodeOfRecipient",
+      "usedBy": [
+        "mention.register"
+      ],
+      "path": "keyPrefix",
+      "prefix": "m|{table}|{recordId}|{field}|{recipientUserId}|",
+      "filters": [
+        "genuine"
+      ],
+      "order": "episodeDescending",
+      "most": 1
+    },
+    {
+      "name": "recentMentionsOfRecipient",
+      "usedBy": [
+        "mention.register"
+      ],
+      "path": "keyPrefix",
+      "prefix": "m|{table}|{recordId}|",
+      "filters": [
+        "genuine",
+        "recipient",
+        "withinCooldown"
+      ],
+      "order": "none",
+      "most": 1
+    },
+    {
+      "name": "openMentionsOfField",
+      "usedBy": [
+        "field.read",
+        "draft.save",
+        "draft.commit",
+        "draft.bind",
+        "mention.register"
+      ],
+      "path": "keyPrefix",
+      "prefix": "m|{table}|{recordId}|{field}|",
+      "filters": [
+        "genuine",
+        "episodeOpen"
+      ],
+      "order": "keyAscending",
+      "most": "openMentionsSeen"
+    },
+    {
+      "name": "grantedShares",
+      "usedBy": [
+        "shares.revoke"
+      ],
+      "path": "keyPrefix",
+      "prefix": "m|",
+      "filters": [
+        "genuine",
+        "shareGranted"
+      ],
+      "order": "keyAscending",
+      "most": "sharesPerCall"
     }
   ],
   "fieldStateRank": [
@@ -2566,11 +2742,6 @@
         },
         {
           "when": "always",
-          "test": "initiatorWithinLimit",
-          "rejection": "LIMIT_INITIATOR_HOUR"
-        },
-        {
-          "when": "always",
           "test": "cooldownOver",
           "rejection": "LIMIT_COOLDOWN"
         },
@@ -2578,6 +2749,11 @@
           "when": "always",
           "test": "recipientsWithinLimit",
           "rejection": "LIMIT_RECIPIENTS_FIELD"
+        },
+        {
+          "when": "always",
+          "test": "initiatorWithinLimit",
+          "rejection": "LIMIT_INITIATOR_HOUR"
         }
       ],
       "outputColumns": [],
@@ -2594,16 +2770,16 @@
         "HOST_NOT_WRITABLE",
         "MENTIONS_DISABLED",
         "RECIPIENT_INVALID",
-        "LIMIT_INITIATOR_HOUR",
         "LIMIT_COOLDOWN",
-        "LIMIT_RECIPIENTS_FIELD"
+        "LIMIT_RECIPIENTS_FIELD",
+        "LIMIT_INITIATOR_HOUR"
       ]
     },
     {
       "name": "mention.list",
       "value": 141440007,
       "admin": false,
-      "availableFrom": "M2",
+      "availableFrom": "M3",
       "delivery": "computed",
       "input": [
         {
@@ -3095,11 +3271,11 @@
       },
       {
         "code": "RECIPIENT_INVALID",
-        "description": "The recipient does not exist, is disabled, is not readable for the caller or is the caller."
+        "description": "The recipient does not exist, is disabled, is not readable for the caller, is no person's account or is the caller."
       },
       {
         "code": "LIMIT_INITIATOR_HOUR",
-        "description": "The caller triggered too many mentions within one hour."
+        "description": "The caller registered too many mentions in the current full hour (UTC)."
       },
       {
         "code": "LIMIT_COOLDOWN",
@@ -3395,6 +3571,66 @@
       "value": 60,
       "unit": "seconds",
       "description": "Earliest the control sends a request again after a limit was reached, and then only with a new change."
+    },
+    {
+      "name": "openMentionsSeen",
+      "value": 200,
+      "unit": "rows",
+      "description": "Open mentions of a field that one request looks at. Reached: the field has as many as allowed, and an adoption leaves the rest to the next one."
+    },
+    {
+      "name": "unlistedMentionHours",
+      "value": 24,
+      "unit": "hours",
+      "description": "How long an open mention stays open while no version names its recipient."
+    },
+    {
+      "name": "pendingDeliveryHours",
+      "value": 24,
+      "unit": "hours",
+      "description": "How long a delivery may be pending or a share undecided. After that the step delivers nothing any more and sets it to failed."
+    },
+    {
+      "name": "emailConfirmationHours",
+      "value": 72,
+      "unit": "hours",
+      "description": "How long an e-mail that was handed over waits for its confirmation, counted from when its delivery was requested."
+    },
+    {
+      "name": "sharesPerCall",
+      "value": 50,
+      "unit": "rows",
+      "description": "Shares one shares.revoke looks at."
+    },
+    {
+      "name": "inAppTitleMaxLength",
+      "value": 256,
+      "unit": "characters",
+      "description": "Longest title of an in-app notification once its placeholders are replaced."
+    },
+    {
+      "name": "inAppBodyMaxLength",
+      "value": 500,
+      "unit": "characters",
+      "description": "Longest text of an in-app notification once its placeholders are replaced."
+    },
+    {
+      "name": "emailSubjectMaxLength",
+      "value": 200,
+      "unit": "characters",
+      "description": "Longest subject of an e-mail once its placeholders are replaced."
+    },
+    {
+      "name": "teamsTitleMaxLength",
+      "value": 200,
+      "unit": "characters",
+      "description": "Longest title and longest link text of a Teams message once their placeholders are replaced."
+    },
+    {
+      "name": "teamsBodyMaxLength",
+      "value": 4000,
+      "unit": "characters",
+      "description": "Longest text of a Teams message once its placeholders are replaced."
     }
   ],
   "settings": [
@@ -3641,6 +3877,371 @@
       }
     ]
   },
+  "mentionDelivery": {
+    "availableFrom": "M2",
+    "step": "delivery",
+    "requestedBy": {
+      "request": "mention.register",
+      "column": "ayonto_deliveryrequestedon",
+      "writes": [
+        "create",
+        "update"
+      ],
+      "again": "cleanup.run"
+    },
+    "run": {
+      "worksOn": "pending",
+      "confirms": "sending",
+      "sendingBesidePending": "confirmsOnly",
+      "finishedEmailBesidePending": "deliversNothing",
+      "tooLate": "pendingDeliveryHours",
+      "writes": ["grantedBeforeSharing", "sendingBeforeCreating", "everythingAtTheEnd"],
+      "rowVersion": "checkedUnlessDelivering",
+      "afterConflict": "confirmsOnceMore",
+      "ends": "alwaysSuccessfully",
+      "attempts": "atMostOncePerRun",
+      "unanswered": "mayHaveHappened",
+      "channelFails": "othersGoOn",
+      "skippedShare": "none",
+      "sharesIf": ["cannotRead", "actorMayShare", "noOwnShare"],
+      "failedShare": "onlyIfNothingIsShared",
+      "takesBack": "readAccessAlone",
+      "commonCheckFails": "everythingPending"
+    },
+    "order": [
+      "share",
+      "inApp",
+      "email",
+      "teams"
+    ],
+    "statusColumns": {
+      "share": "ayonto_sharestatus",
+      "inApp": "ayonto_inappstatus",
+      "email": "ayonto_emailstatus",
+      "teams": "ayonto_teamsstatus"
+    },
+    "atRegistration": {
+      "channelOn": "pending",
+      "channelOff": "notrequested",
+      "shareOn": "pending",
+      "shareOff": "none",
+      "shareNotAllowed": "denied"
+    },
+    "data": {
+      "texts": {
+        "inApp": [
+          "title",
+          "body"
+        ],
+        "email": [
+          "subject",
+          "body",
+          "linkText"
+        ],
+        "teams": [
+          "title",
+          "body",
+          "linkText"
+        ]
+      },
+      "delivery": {
+        "share": [
+          "on",
+          "code"
+        ],
+        "inApp": [
+          "on",
+          "code",
+          "notificationId"
+        ],
+        "email": [
+          "on",
+          "code"
+        ],
+        "teams": [
+          "on",
+          "code"
+        ]
+      }
+    },
+    "placeholders": [
+      "actor",
+      "record",
+      "table",
+      "field"
+    ],
+    "cut": {
+      "inApp.title": "inAppTitleMaxLength",
+      "inApp.body": "inAppBodyMaxLength",
+      "email.subject": "emailSubjectMaxLength",
+      "teams.title": "teamsTitleMaxLength",
+      "teams.body": "teamsBodyMaxLength",
+      "teams.linkText": "teamsTitleMaxLength"
+    },
+    "language": {
+      "of": "recipient",
+      "otherwise": "en",
+      "names": ["textLanguage", "baseLanguage", "logicalName"]
+    },
+    "defaultTexts": [
+      {
+        "path": "mentions.inApp.title",
+        "de": "{{actor}} hat Sie erwähnt",
+        "en": "{{actor}} mentioned you"
+      },
+      {
+        "path": "mentions.inApp.body",
+        "de": "{{table}}: {{record}}, Feld „{{field}}“",
+        "en": "{{table}}: {{record}}, field “{{field}}”"
+      },
+      {
+        "path": "mentions.email.subject",
+        "de": "{{actor}} hat Sie erwähnt: {{record}}",
+        "en": "{{actor}} mentioned you: {{record}}"
+      },
+      {
+        "path": "mentions.email.body",
+        "de": "{{actor}} hat Sie im Feld „{{field}}“ erwähnt.\n{{table}}: {{record}}",
+        "en": "{{actor}} mentioned you in the field “{{field}}”.\n{{table}}: {{record}}"
+      },
+      {
+        "path": "mentions.email.linkText",
+        "de": "Datensatz öffnen",
+        "en": "Open record"
+      },
+      {
+        "path": "mentions.teams.title",
+        "de": "{{actor}} hat Sie erwähnt",
+        "en": "{{actor}} mentioned you"
+      },
+      {
+        "path": "mentions.teams.body",
+        "de": "{{table}}: {{record}}, Feld „{{field}}“",
+        "en": "{{table}}: {{record}}, field “{{field}}”"
+      },
+      {
+        "path": "mentions.teams.linkText",
+        "de": "Datensatz öffnen",
+        "en": "Open record"
+      }
+    ],
+    "inAppAction": {
+      "de": "Datensatz öffnen",
+      "en": "Open record"
+    },
+    "links": {
+      "inApp": "?pagetype=entityrecord&etn={table}&id={recordId}",
+      "inAppWithApp": "?appid={appId}&pagetype=entityrecord&etn={table}&id={recordId}",
+      "absolute": "{webApplication}/main.aspx?pagetype=entityrecord&etn={table}&id={recordId}",
+      "absoluteWithApp": "{webApplication}/main.aspx?appid={appId}&pagetype=entityrecord&etn={table}&id={recordId}"
+    },
+    "emailHtml": "<p>{body}</p><p><a href=\"{link}\">{linkText}</a></p>",
+    "emailConfirmation": {
+      "status": "sending",
+      "by": "delivery",
+      "activityId": "ayonto_textid",
+      "activityStatus": {
+        "sent": [
+          2,
+          3
+        ],
+        "failed": [
+          1,
+          5,
+          8
+        ]
+      },
+      "otherwise": "leave",
+      "missingOrDraftAfter": "pendingDeliveryHours",
+      "activityAfterwards": "deleted",
+      "endsAfter": "emailConfirmationHours"
+    },
+    "codes": [
+      {
+        "code": "MENTIONS_DISABLED",
+        "status": "skipped",
+        "channels": [
+          "share",
+          "inApp",
+          "email",
+          "teams"
+        ],
+        "description": "The column or its mentions were switched off since the mention was registered."
+      },
+      {
+        "code": "CHANNEL_DISABLED",
+        "status": "skipped",
+        "channels": [
+          "share",
+          "inApp",
+          "email",
+          "teams"
+        ],
+        "description": "The channel was switched off since the mention was registered."
+      },
+      {
+        "code": "RECORD_GONE",
+        "status": "skipped",
+        "channels": [
+          "share",
+          "inApp",
+          "email",
+          "teams"
+        ],
+        "description": "The host record does not exist any more."
+      },
+      {
+        "code": "RECIPIENT_INVALID",
+        "status": "skipped",
+        "channels": [
+          "share",
+          "inApp",
+          "email",
+          "teams"
+        ],
+        "description": "The recipient does not exist any more or is disabled."
+      },
+      {
+        "code": "SHARE_FAILED",
+        "status": "failed",
+        "channels": [
+          "share"
+        ],
+        "description": "Granting read access was refused, or got no answer and was taken back. Or it could not be written down beforehand, or nobody could tell whether the recipient has a share already."
+      },
+      {
+        "code": "SHARE_INEFFECTIVE",
+        "status": "failed",
+        "channels": [
+          "share"
+        ],
+        "description": "The roles of the recipient give no right to read the table. The share was taken back at once."
+      },
+      {
+        "code": "NOTIFICATION_FAILED",
+        "status": "failed",
+        "channels": [
+          "inApp"
+        ],
+        "description": "The platform refused the notification, or there was no answer."
+      },
+      {
+        "code": "SENDER_MISSING",
+        "status": "failed",
+        "channels": [
+          "email"
+        ],
+        "description": "The settings name no queue that sends, or the queue does not exist."
+      },
+      {
+        "code": "ADDRESS_MISSING",
+        "status": "failed",
+        "channels": [
+          "email"
+        ],
+        "description": "The recipient has no e-mail address."
+      },
+      {
+        "code": "SEND_FAILED",
+        "status": "failed",
+        "channels": [
+          "email"
+        ],
+        "description": "The platform refused to create the e-mail or to send it, or it could not be written down beforehand."
+      },
+      {
+        "code": "NOT_SENT",
+        "status": "failed",
+        "channels": [
+          "email"
+        ],
+        "description": "The platform gave up sending the e-mail, never got it, or did not confirm it in time."
+      },
+      {
+        "code": "ACTIVITY_GONE",
+        "status": "failed",
+        "channels": [
+          "email"
+        ],
+        "description": "After more than 24 hours there is no e-mail activity, or no longer. Nobody knows whether the e-mail was sent."
+      },
+      {
+        "code": "TEAMS_NOT_INSTALLED",
+        "status": "skipped",
+        "channels": [
+          "teams"
+        ],
+        "description": "The optional Teams solution is not installed."
+      },
+      {
+        "code": "HANDOVER_FAILED",
+        "status": "failed",
+        "channels": [
+          "teams"
+        ],
+        "description": "The row for the Teams solution could not be created, or there was no answer."
+      },
+      {
+        "code": "TIMED_OUT",
+        "status": "failed",
+        "channels": [
+          "share",
+          "inApp",
+          "email",
+          "teams"
+        ],
+        "description": "The delivery did not finish in time."
+      },
+      {
+        "code": "INTERNAL",
+        "status": "failed",
+        "channels": [
+          "share",
+          "inApp",
+          "email",
+          "teams"
+        ],
+        "description": "Unexpected error."
+      }
+    ],
+    "teamsTable": {
+      "logicalName": "ayonto_teamsmessage",
+      "columns": [
+        {
+          "logicalName": "ayonto_name",
+          "holds": "eventId"
+        },
+        {
+          "logicalName": "ayonto_eventid",
+          "holds": "eventId"
+        },
+        {
+          "logicalName": "ayonto_mentionid",
+          "holds": "mentionId"
+        },
+        {
+          "logicalName": "ayonto_recipientuserid",
+          "holds": "recipientUserId"
+        },
+        {
+          "logicalName": "ayonto_title",
+          "holds": "title"
+        },
+        {
+          "logicalName": "ayonto_body",
+          "holds": "body"
+        },
+        {
+          "logicalName": "ayonto_link",
+          "holds": "link"
+        },
+        {
+          "logicalName": "ayonto_linktext",
+          "holds": "linkText"
+        }
+      ]
+    }
+  },
   "plainText": {
     "rules": "testvectors/plain-text.md",
     "rulesVersion": 1,
@@ -3657,6 +4258,382 @@
     "pattern": "^ayonto-image:[0-9a-f]{64}$",
     "idColumn": "ayonto_contenthash"
   },
+  "additions": [
+    {
+      "from": "M2",
+      "path": "steps",
+      "at": 6,
+      "entry": {
+        "name": "delivery",
+        "message": "Update",
+        "stage": 40,
+        "mode": "asynchronous",
+        "table": "ayonto_text",
+        "availableFrom": "M2",
+        "filter": [
+          "ayonto_deliveryrequestedon"
+        ],
+        "asyncAutoDelete": true
+      }
+    },
+    {
+      "from": "M2",
+      "path": "ownWrites/markedIn",
+      "at": 2,
+      "entry": "delivery"
+    },
+    {
+      "from": "M2",
+      "path": "serviceRows",
+      "name": "usageAlsoWrittenWhen",
+      "entry": "newMention"
+    },
+    {
+      "from": "M2",
+      "path": "requestRow/rejectionWrites/exceptions",
+      "name": "LIMIT_INITIATOR_HOUR",
+      "entry": {
+        "row": "usage",
+        "columns": [
+          "ayonto_savedon"
+        ]
+      }
+    },
+    {
+      "from": "M2",
+      "path": "settings",
+      "at": 1,
+      "entry": {
+        "path": "markdown.enabled",
+        "type": "boolean",
+        "default": true,
+        "min": null,
+        "max": null,
+        "description": "Text is formatted with Markdown. Off: plain text, and mentions if they are on."
+      }
+    },
+    {
+      "from": "M2",
+      "path": "settings",
+      "at": 10,
+      "entry": {
+        "path": "mentions.email.senderQueueId",
+        "type": "string",
+        "default": "",
+        "min": null,
+        "max": 36,
+        "description": "Id of the queue that sends the e-mail. Its mailbox has to be approved."
+      }
+    },
+    {
+      "from": "M2",
+      "path": "requestKinds",
+      "at": 11,
+      "entry": {
+        "name": "shares.revoke",
+        "value": 141440013,
+        "admin": true,
+        "availableFrom": "M2",
+        "delivery": "stored",
+        "input": [],
+        "order": [
+          {
+            "when": "always",
+            "test": "available",
+            "rejection": "NOT_AVAILABLE"
+          },
+          {
+            "when": "always",
+            "test": "V",
+            "rejection": "ADMIN_REQUIRED"
+          }
+        ],
+        "outputColumns": [],
+        "result": [
+          "state",
+          "revoked",
+          "kept"
+        ],
+        "rejections": [
+          "NOT_AVAILABLE",
+          "ADMIN_REQUIRED"
+        ]
+      }
+    },
+    {
+      "from": "M2",
+      "path": "requestKinds/settings.read/result",
+      "at": 2,
+      "entry": "markdown"
+    },
+    {
+      "from": "M2",
+      "path": "requestKinds/settings.read/resultCases/0/fields",
+      "at": 2,
+      "entry": "markdown"
+    },
+    {
+      "from": "M2",
+      "path": "requestKinds/settings.read/resultCases/1/fields",
+      "at": 2,
+      "entry": "markdown"
+    },
+    {
+      "from": "M2",
+      "path": "requestKinds/settings.read/resultParts",
+      "name": "markdown",
+      "entry": [
+        "enabled"
+      ]
+    },
+    {
+      "from": "M2",
+      "path": "requestKinds/field.read/resultCases",
+      "at": 3,
+      "entry": {
+        "when": {
+          "state": "plain"
+        },
+        "fields": [
+          "state",
+          "version",
+          "rulesVersion",
+          "storedHash",
+          "modifiedOn",
+          "directory",
+          "draftSequence"
+        ],
+        "outputColumns": []
+      }
+    },
+    {
+      "from": "M2",
+      "path": "fieldStateRank",
+      "at": 2,
+      "entry": {
+        "when": "unformattedFits",
+        "state": "plain"
+      }
+    },
+    {
+      "from": "M2",
+      "path": "fieldStateRank",
+      "at": 3,
+      "entry": {
+        "when": "unformattedWithoutPeople",
+        "state": "none"
+      }
+    },
+    {
+      "from": "M2",
+      "path": "fieldStateRank",
+      "at": 5,
+      "entry": {
+        "when": "unformattedForWriter",
+        "state": "plain"
+      }
+    },
+    {
+      "from": "M2",
+      "path": "cleanup/phases",
+      "at": 3,
+      "entry": {
+        "name": "mention",
+        "keyPrefixes": [
+          "m"
+        ],
+        "action": "requestAgain",
+        "availableFrom": "M2",
+        "when": [
+          "pendingTooLong",
+          "emailSending",
+          "planted"
+        ]
+      }
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/kinds",
+      "at": 5,
+      "entry": "mention.register"
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions",
+      "name": "notSentInM2",
+      "entry": [
+        "settings.save",
+        "shares.revoke"
+      ]
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/afterFailed",
+      "at": 7,
+      "entry": {
+        "request": "mention.register",
+        "reaction": "registerAgain"
+      }
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/afterFailed",
+      "at": 8,
+      "entry": {
+        "request": "shares.revoke",
+        "reaction": "sendAgainByHand"
+      }
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/classes",
+      "at": 8,
+      "entry": {
+        "name": "notNotified",
+        "codes": [
+          "RECIPIENT_INVALID",
+          "LIMIT_COOLDOWN",
+          "LIMIT_RECIPIENTS_FIELD",
+          "LIMIT_INITIATOR_HOUR"
+        ]
+      }
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/classes",
+      "at": 9,
+      "entry": {
+        "name": "mentionsOff",
+        "codes": [
+          "NOT_AVAILABLE",
+          "MENTIONS_DISABLED"
+        ]
+      }
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/overrides/settings.read/classes",
+      "at": 5,
+      "entry": "notNotified"
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/overrides/settings.read/classes",
+      "at": 6,
+      "entry": "mentionsOff"
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/overrides/cleanup.run/classes",
+      "at": 7,
+      "entry": "notNotified"
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/overrides/cleanup.run/classes",
+      "at": 8,
+      "entry": "mentionsOff"
+    },
+    {
+      "from": "M2",
+      "path": "client/reactions/overrides",
+      "at": 3,
+      "entry": {
+        "request": "mention.register",
+        "classes": [
+          "later"
+        ],
+        "reaction": "registerAgain"
+      }
+    },
+    {
+      "from": "M2",
+      "path": "fakes",
+      "name": "scenariosOfM2",
+      "entry": "testvectors/text-protocol-m2.json"
+    },
+    {
+      "from": "M2",
+      "path": "fakes/scenarioFormat",
+      "name": "addedInM2",
+      "entry": {
+        "file": [
+          "contract",
+          "schemaVersion",
+          "description",
+          "replaces",
+          "leftOut",
+          "scenarios"
+        ],
+        "replaces": [
+          "id",
+          "reason"
+        ],
+        "callerOptional": [
+          "hostShare"
+        ],
+        "beforeOptional": [
+          "people",
+          "gone",
+          "shares"
+        ],
+        "person": [
+          "userId",
+          "is"
+        ],
+        "personIs": [
+          "gone",
+          "disabled",
+          "notReadable",
+          "applicationUser",
+          "supportUser",
+          "nonInteractive"
+        ],
+        "gone": [
+          "table",
+          "recordId"
+        ],
+        "share": [
+          "table",
+          "recordId",
+          "userId",
+          "rights"
+        ],
+        "rights": [
+          "read",
+          "write",
+          "append",
+          "appendTo",
+          "delete",
+          "assign",
+          "share"
+        ],
+        "scenarioOptional": [
+          "outside"
+        ],
+        "outside": [
+          "sharesRevoked",
+          "deliveriesRequested"
+        ],
+        "after": "everyChangedColumn",
+        "covers": [
+          "everyScenarioThatChanged",
+          "everySwitchCombination",
+          "everyResultCaseAddedInM2",
+          "everyRejectionAddedInM2",
+          "everyRegisterOutcome",
+          "everyInvalidRecipient",
+          "bothClosingRules",
+          "changeOfHour",
+          "everyConditionOfRequestingAgain",
+          "extendedShare",
+          "everyAfterFailedAddedInM2",
+          "everyClassAddedInM2",
+          "runLeftOpenByM1"
+        ]
+      }
+    }
+  ],
   "plainHash": {
     "algorithm": "sha256",
     "encoding": "utf-8",

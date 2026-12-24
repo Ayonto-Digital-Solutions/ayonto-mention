@@ -26,6 +26,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
     internal sealed class ColumnSettings
     {
         public const string EnabledPath = "enabled";
+        public const string MarkdownEnabledPath = "markdown.enabled";
+        public const string MentionsEnabledPath = "mentions.enabled";
+        public const string EmailEnabledPath = "mentions.email.enabled";
+        public const string MaxPerInitiatorPerHourPath = "mentions.maxPerInitiatorPerHour";
+        public const string CooldownMinutesPath = "mentions.cooldownMinutes";
+        public const string MaxRecipientsPerFieldPath = "mentions.maxRecipientsPerField";
+        public const string SenderQueueIdPath = "mentions.email.senderQueueId";
         public const string AllowedHostsPath = "images.allowedHosts";
         public const string TemplatesPath = "templates";
 
@@ -47,6 +54,22 @@ namespace Ayonto.Mention.Ingest.TextRequests
             get { return Flag(EnabledPath); }
         }
 
+        /// <summary>
+        /// E-mails would go out and have no sender: refused when saved, readable when a row of
+        /// 2.0 holds it. With one of the three switches off none goes out, so what is there can
+        /// always be switched off.
+        /// </summary>
+        public bool EmailLacksSender
+        {
+            get
+            {
+                return Enabled
+                    && Flag(MentionsEnabledPath)
+                    && Flag(EmailEnabledPath)
+                    && Text(SenderQueueIdPath).Length == 0;
+            }
+        }
+
         public IReadOnlyList<string> AllowedHosts
         {
             get { return (List<string>)_values[AllowedHostsPath]; }
@@ -55,6 +78,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public IReadOnlyList<TextTemplate> Templates
         {
             get { return (List<TextTemplate>)_values[TemplatesPath]; }
+        }
+
+        /// <summary>The switch of a channel or of the share, by its name in the contract (<see cref="DeliverySpecs.Order"/>).</summary>
+        public static string ChannelEnabledPath(string channel)
+        {
+            return "mentions." + channel + ".enabled";
         }
 
         public static ColumnSettings Defaults()
@@ -70,6 +99,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public int Number(string path)
         {
             return (int)_values[path];
+        }
+
+        public string Text(string path)
+        {
+            return (string)_values[path];
         }
 
         /// <summary>
@@ -211,7 +245,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
             else
             {
-                text.Value((string)_values[setting.Path]);
+                text.Value(Text(setting.Path));
             }
         }
 
@@ -291,6 +325,14 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
             string text;
             if (!value.TryReadString(out text) || (setting.Max.HasValue && text.Length > setting.Max.Value))
+            {
+                return false;
+            }
+
+            // The queue the e-mail comes from: none, or an id in the one form every id has.
+            if (string.Equals(setting.Path, SenderQueueIdPath, StringComparison.Ordinal)
+                && text.Length > 0
+                && !TextKeys.IsId(text))
             {
                 return false;
             }

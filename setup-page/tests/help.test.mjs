@@ -1,5 +1,5 @@
 /** The help: what the page can say without a guide beside it. */
-import { contract } from "../mock/dataverse.mjs";
+import { contract } from "../mock/contract.mjs";
 import { form, FORM, formXml, id } from "../mock/example.mjs";
 import { expect, settled, test } from "./fixture.mjs";
 
@@ -8,6 +8,8 @@ test("five steps, the order for the next environment, and every error code", asy
   const lists = page.locator("#panel-help ol");
   await expect(lists.nth(0).locator("li")).toHaveCount(5);
   await expect(lists.nth(1).locator("li").nth(0)).toHaveText("Importiere zuerst die verwaltete Lösung AyontoMention.");
+  await expect(lists.nth(2).locator("li").nth(1), "after the solution is gone, nobody can take them back").toContainText("nimm vergebene Lesezugriffe zurück");
+  await expect(lists.nth(2).locator("li").nth(1)).toContainText(`bis zu gut ${contract.limits.find(({ name }) => name === "emailConfirmationHours").value + 1} Stunden`);
   await expect(lists.nth(1).locator("li").nth(1)).toHaveText("Importiere danach die Lösung, deren Formular das Control trägt.");
   const codes = [...contract.errors.guard, ...contract.errors.rejection].map(({ code }) => code);
   await expect(page.locator("#panel-help tbody tr")).toHaveCount(new Set(codes).size);

@@ -1,13 +1,14 @@
 import { act } from "react-dom/test-utils";
+import { undo } from "@codemirror/commands";
 
 import type { AyontoMentionControl } from "../MentionControl/index";
-import { readMarkdown } from "../src/domain/plainText";
+import { PLAIN_TEXT_RULES_VERSION, readMarkdown } from "../src/domain/plainText";
 import { plainTextHash } from "../src/domain/plainTextHash";
 import { COLUMN, LIMITS } from "../src/services/text/contract";
 import type { FakeField, FakeVersion } from "../src/services/text/fake/fakeTextFields";
 import { TextFieldController } from "../src/textfield";
 import type { TextFieldSaved } from "../src/textfield";
-import { Form, RECORD_A, RECORD_B, draw, editor, fieldProps, host, pass, settle, stage, start, type, useControlStage } from "./editor/controlStage";
+import { Form, RECORD_A, RECORD_B, draw, editor, fieldNotices, fieldProps, host, pass, retype, settle, stage, start, type, useControlStage } from "./editor/controlStage";
 import { withoutKeyborgNoise } from "./editor/support";
 import { OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USER, expectRowsToFollowContract } from "./text/support/harness";
 
@@ -132,6 +133,108 @@ describe("a whole session", () => {
 
         expect(version()).toMatchObject({ version: 4, markdown: `${STORED_MARKDOWN} **eins** **zwei** **drei**` });
         expect(commits()).toBe(3);
+    });
+});
+
+describe("a save that takes its time while the user types on", () => {
+    it.each([
+        ["of a record that is there, not repeated", RECORD_A, "not"],
+        ["of a record that is there, repeated at once", RECORD_A, "at once"],
+        ["of a record that is there, repeated for a moment", RECORD_A, "for a moment"],
+        ["of a new record, not repeated", null, "not"],
+        ["of a new record, repeated at once", null, "at once"],
+        ["of a new record, repeated for a moment", null, "for a moment"],
+        ["of a new record, repeated for a moment before the column was read", null, "for a moment", "late"],
+    ] as const)("keeps what was typed: %s", async (_which, recordId, repeats, answers: "at once" | "late" = "at once") => {
+        if (recordId !== null) {
+            stored();
+        }
+        stage.hostTable.answers = answers;
+        const form = await Form.open({ recordId });
+        form.type("**eins**");
+        await pass(400);
+        const saveEnds = form.startSaving(RECORD_A);
+        form.type(" **zwei**");
+        await pass(400);
+        const typed = form.held();
+        const text = readMarkdown(typed).projection?.text;
+
+        await saveEnds(repeats);
+        await pass(5000);
+
+        expect(readMarkdown(form.held()).projection?.text).toBe(text);
+        expect(form.values.get("description")).toBe(text);
+        // A text the form holds for a moment is the form's: what comes after it is brought in line with it.
+        const kept = repeats === "for a moment" && answers === "at once" ? typed.replace("eins** **zwei", "eins zwei") : typed;
+        expect(form.held()).toBe(kept);
+        await form.save();
+        await pass(5000);
+        await form.close();
+        expect([typed, kept]).toContain((await Form.open({ recordId: RECORD_A })).held());
+        expect([typed, kept]).toContain(version()?.markdown);
+    });
+});
+
+describe("a text that was saved while the user typed on, and never the newer one", () => {
+    it.each([
+        ["of a record that is there", RECORD_A, STORED_MARKDOWN],
+        ["of a new record", null, ""],
+    ] as const)("has the formatting it was saved with: %s", async (_which, recordId, before) => {
+        if (recordId !== null) {
+            stored();
+        }
+        const form = await Form.open({ recordId });
+        form.type(" **eins**");
+        await pass(400);
+        const saveEnds = form.startSaving(RECORD_A);
+        form.type(" *zwei*");
+        await pass(400);
+        await saveEnds();
+        await pass(5000);
+        expect(form.held()).toBe(`${before} **eins** *zwei*`);
+        expect(fieldNotices()).toEqual([]);
+
+        await form.close();
+
+        expect(version()?.markdown).toBe(`${before} **eins**`);
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe(`${before} **eins**`);
+    });
+
+    it("has it, too, where its draft became the version unheard of, and the newer text is saved after that", async () => {
+        stored();
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type(" **eins**");
+        await pass(400);
+        await form.save();
+        // The plug-in makes the draft the version when the next one takes its place.
+        form.type(" *zwei*");
+        await pass(400);
+        expect(version()?.markdown).toBe(`${STORED_MARKDOWN} **eins**`);
+
+        await pass(5000);
+        expect(version()?.version).toBe(2);
+        expect(fieldNotices()).toEqual([]);
+        await form.save();
+        await pass(5000);
+
+        expect(version()).toMatchObject({ version: 3, markdown: `${STORED_MARKDOWN} **eins** *zwei*` });
+        expect(form.held()).toBe(`${STORED_MARKDOWN} **eins** *zwei*`);
+    });
+
+    it("is not looked for in a text nobody typed here, nor in the one the field was opened with", async () => {
+        stored();
+        const saved = watchSaved();
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type("!");
+        await pass(400);
+        for (const text of ["Von jemand anderem", STORED_TEXT]) {
+            stage.hostTable.save(RECORD_A, { description: text });
+            form.draw();
+            await pass(5000);
+        }
+        expect(stage.hostTable.reads).toHaveLength(2);
+
+        expect(saved()).toEqual([]);
     });
 });
 
@@ -289,6 +392,33 @@ describe("finding out that the form was saved", () => {
             await pass(5000);
 
             expect(saved().map(({ columnText }) => columnText)).toEqual([`${STORED_TEXT}!`, `${STORED_TEXT}!?`]);
+        });
+
+        it.each([
+            ["of a record that is there", RECORD_A],
+            ["that gives a new record its id", null],
+        ] as const)("reports what was typed while the column was read for a save %s", async (_which, recordId) => {
+            if (recordId !== null) {
+                stored();
+            }
+            stage.on.api.answerAlways("draft.bind", REFUSED);
+            const saved = watchSaved();
+            const form = await Form.open({ recordId });
+            form.type("eins");
+            await pass(400);
+            stage.hostTable.answers = "late";
+            const first = form.values.get("description");
+            await form.save(RECORD_A);
+            await pass(recordId === null ? 100 : 1100);
+            expect(stage.hostTable.reads).toHaveLength(1);
+            form.type("zwei");
+            await pass(3000);
+            expect(saved().map(({ columnText }) => columnText)).toEqual([first]);
+
+            await form.save();
+            await pass(5000);
+
+            expect(saved().map(({ columnText }) => columnText)).toEqual([first, `${first ?? ""}zwei`]);
         });
     });
 
@@ -637,6 +767,348 @@ describe("a record that is new", () => {
 
         expect(form.held()).toBe("Ein **fetter** Satz von einer Regel");
         expect(form.values.get("description")).toBe("Ein fetter Satz von einer Regel");
+    });
+
+    describe("where something else changed the text while it was saved", () => {
+        const TYPED = "Neu und **fett** heute";
+        const RULED = "Neu und fett heute (Vorgang 7)";
+
+        /** The record is there with another text than the form saved. The form goes on with what was typed. */
+        function savedOtherwise(form: Form, text: string): void {
+            stage.fields.save(RECORD_A, text);
+            stage.hostTable.save(RECORD_A, { description: text });
+            form.recordId = RECORD_A;
+        }
+
+        async function typed(): Promise<Form> {
+            const form = await Form.open({ recordId: null });
+            form.type(TYPED);
+            await pass(300);
+            return form;
+        }
+
+        it.each([
+            ["before the column was read", 0],
+            ["while the column is read", 100],
+            ["right after that", 600],
+        ])("loses nothing that is typed on %s", async (_when, wait) => {
+            const form = await typed();
+            stage.hostTable.answers = "late";
+            savedOtherwise(form, RULED);
+            form.draw();
+            await pass(wait);
+            form.type(" *weiter*");
+            await pass(5000);
+
+            expect(form.held()).toBe(`${TYPED} *weiter*`);
+            expect(form.values.get("description")).toBe("Neu und fett heute weiter");
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+
+            await form.save();
+            await pass(3000);
+            expect(version()?.markdown).toBe(`${TYPED} *weiter*`);
+            await form.close();
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe(`${TYPED} *weiter*`);
+        });
+
+        it("has the formatting there again after the form was only closed, with what was added", async () => {
+            const form = await typed();
+            savedOtherwise(form, RULED);
+            form.values.set("description", RULED);
+            form.draw();
+            await settle();
+            expect(form.held()).toBe(`${TYPED} (Vorgang 7)`);
+            await form.close();
+            await pass(5000);
+
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe(`${TYPED} (Vorgang 7)`);
+        });
+
+        it("shows what the form shows at once, and keeps the formatting however much is typed before the column was read", async () => {
+            const form = await typed();
+            await pass(1000);
+            stage.hostTable.answers = "late";
+            savedOtherwise(form, RULED);
+            form.values.set("description", RULED);
+            form.draw();
+            await settle();
+            form.type(", und noch einiges mehr, was nicht im Datensatz steht");
+            await pass(5000);
+
+            expect(form.held()).toBe(`${TYPED} (Vorgang 7), und noch einiges mehr, was nicht im Datensatz steht`);
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        });
+
+        it.each(["with an error", "never"] as const)("has the formatting there again where the column answers %s", async (answers) => {
+            const form = await typed();
+            stage.hostTable.answers = answers;
+            savedOtherwise(form, RULED);
+            form.values.set("description", RULED);
+            form.draw();
+            await pass(60_000);
+            expect(form.held()).toBe(`${TYPED} (Vorgang 7)`);
+            await form.close();
+            await pass(5000);
+
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe(`${TYPED} (Vorgang 7)`);
+        });
+
+        it("goes on with what the form shows where nothing of the text is left, and keeps what is typed after that", async () => {
+            const form = await typed();
+            savedOtherwise(form, "Von einer Regel gesetzt");
+            form.values.set("description", "Von einer Regel gesetzt");
+            form.draw();
+            await settle();
+            expect(form.held()).toBe("Von einer Regel gesetzt");
+
+            form.type(" und **mehr**");
+            await pass(400);
+            await form.save();
+            await pass(3000);
+
+            expect(version()?.markdown).toBe("Von einer Regel gesetzt und **mehr**");
+            expect(stage.fields.columnOf(RECORD_A)).toBe("Von einer Regel gesetzt und mehr");
+        });
+
+        it("keeps what was typed on the way after the text the form shows, where nothing of the user's is left", async () => {
+            const form = await typed();
+            stage.hostTable.answers = "late";
+            savedOtherwise(form, "Von einer Regel gesetzt");
+            form.values.set("description", "Von einer Regel gesetzt");
+            form.draw();
+            await pass(100);
+            form.type(" *weiter*");
+            await pass(5000);
+
+            expect(form.values.get("description")).toBe("Von einer Regel gesetzt weiter");
+            expect(readMarkdown(form.held()).projection?.text).toBe("Von einer Regel gesetzt weiter");
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        });
+    });
+
+    it.each([
+        ["empty", "", ""],
+        ["with what every new one begins with", "Anlass:", "Anlass:"],
+        ["with a text a rule made of it, which the form does not show", "", "Von einer Regel"],
+    ])("has its formatting where it was saved %s, and the form is closed with the next save", async (_what, begunWith, columnText) => {
+        stage.fields.save(RECORD_A, begunWith);
+        const form = await Form.open({ recordId: null });
+        form.values.set("description", begunWith);
+        form.draw();
+        await settle();
+        form.type("ei");
+        stage.fields.save(RECORD_A, columnText);
+        stage.hostTable.save(RECORD_A, { description: columnText });
+        form.recordId = RECORD_A;
+        form.draw();
+        await pass(3000);
+        form.type("n **langer** Text");
+        await pass(5000);
+        const typed = form.held();
+        expect(typed).toContain("**langer**");
+
+        await form.save();
+        await form.close();
+        await pass(5000);
+
+        expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe(typed);
+    });
+
+    it("has its formatting where the user typed on only until the column was read", async () => {
+        const form = await Form.open({ recordId: null });
+        stage.hostTable.answers = "late";
+        const store = form.startSaving(RECORD_A);
+        form.type("**fe");
+        await store("not");
+        form.type("tt**");
+        await pass(5000);
+
+        await form.save();
+        await form.close();
+        await pass(5000);
+
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe("**fett**");
+    });
+
+    it("keeps the formatting where it was saved empty, and a later save adds something", async () => {
+        const form = await Form.open({ recordId: null });
+        const store = form.startSaving(RECORD_A);
+        form.type("fe");
+        await store("not");
+        await pass(3000);
+        form.type("in, und ein **langer** Text");
+        await pass(1000);
+
+        const ruled = "fein, und ein langer Text (Vorgang 7)";
+        stage.fields.save(RECORD_A, ruled);
+        stage.hostTable.save(RECORD_A, { description: ruled });
+        form.values.set("description", ruled);
+        form.draw();
+        await pass(5000);
+
+        expect(form.held()).toBe("fein, und ein **langer** Text (Vorgang 7)");
+        await form.close();
+        await pass(5000);
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe("fein, und ein **langer** Text (Vorgang 7)");
+    });
+
+    it("has the formatting that was given to what every new one begins with", async () => {
+        const form = await Form.open({ recordId: null });
+        form.values.set("description", "Anlass:");
+        form.draw();
+        await settle();
+        retype("**Anlass:**");
+        await pass(300);
+
+        await form.save(RECORD_A);
+        await pass(3000);
+        await form.close();
+        await pass(5000);
+
+        expect((await Form.open({ recordId: RECORD_A })).held()).toBe("**Anlass:**");
+    });
+
+    it.each(["not", "at once"] as const)("has its formatting where it was saved empty while the user typed on, repeated %s", async (repeats) => {
+        const form = await Form.open({ recordId: null });
+        const store = form.startSaving(RECORD_A);
+        form.type("**fett**");
+        await pass(300);
+
+        await store(repeats);
+        await pass(3000);
+        expect(form.held()).toBe("**fett**");
+        await form.save();
+        await pass(3000);
+
+        expect(version()?.markdown).toBe("**fett**");
+    });
+
+    describe("that is given up for another one", () => {
+        const WITH_VERSION = "*Anderer* Vorgang";
+        const TEXT = "Anderer Vorgang";
+
+        it.each([
+            ["with formatting", TEXT, WITH_VERSION],
+            ["without any so far", TEXT, null],
+            ["with an empty field", "", null],
+        ])("shows a record %s as it is, and leaves it alone", async (_what, text, markdown) => {
+            if (markdown === null) {
+                stage.fields.save(RECORD_B, text);
+                stage.hostTable.save(RECORD_B, { description: text });
+            } else {
+                stored(markdown, text, B);
+            }
+            const form = await Form.open({ recordId: null });
+            form.type("Ein **fetter** Vorgang");
+            await pass(300);
+            const { reported } = form;
+
+            await form.goTo(RECORD_B);
+            await pass(5000);
+            act(() => {
+                undo(editor());
+            });
+
+            expect(form.held()).toBe(markdown ?? text);
+            expect(fieldNotices()).toEqual([]);
+            // Loaded as any other record is, from the settings on. A new one can have been saved empty as well.
+            const settings = text === "" ? ["settings.read"] : ["settings.read", "settings.read"];
+            expect(stage.on.api.sentKinds.filter((kind) => kind !== "draft.save")).toEqual([...settings, "field.read"]);
+            await form.close();
+            await pass(5000);
+            expect(form.reported).toBe(reported);
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect(stage.on.api.sent("draft.save").filter((row) => row[COLUMN.recordId] === RECORD_B)).toEqual([]);
+            expect(version(B)?.markdown ?? null).toBe(markdown);
+        });
+
+        it.each([
+            ["the text the new one began with", false],
+            ["a text a script put into the new one", true],
+        ])("does not take %s for one of the user's", async (_what, isLater) => {
+            const template = "Anlass:\nErgebnis:";
+            stage.fields.save(RECORD_B, template);
+            stage.hostTable.save(RECORD_B, { description: template });
+            const control = await start({ recordId: null, value: isLater ? "" : template });
+            await host(control, { recordId: null, value: template });
+            type(" **offen**");
+            await host(control, { recordId: null, value: `${template} offen` });
+            await pass(300);
+
+            draw(control, { recordId: RECORD_B, value: template });
+            await pass(5000);
+            control.destroy();
+            await pass(5000);
+
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect(version(B)).toBeNull();
+        });
+    });
+
+    describe("that is given up for one with the text every new one begins with", () => {
+        const TEMPLATE = "Anlass:";
+
+        /** The form begins with the template, and the user does something to it. The other record has it as well. */
+        async function begun(change: () => void, text = TEMPLATE): Promise<Form> {
+            stage.fields.save(RECORD_B, text);
+            stage.hostTable.save(RECORD_B, { description: text });
+            const form = await Form.open({ recordId: null });
+            form.values.set("description", text);
+            form.draw();
+            await settle();
+            change();
+            await pass(400);
+            return form;
+        }
+
+        it.each([
+            ["the user only gave it formatting", TEMPLATE, () => { retype(`**${TEMPLATE}**`); }],
+            ["the user took out again what they typed", "", () => { type("Text"); retype(""); }],
+        ])("leaves the draft alone that the user has there, where %s", async (_what, text, change) => {
+            stage.fields.setDraft(
+                { [COLUMN.recordTable]: B.recordTable, [COLUMN.recordId]: RECORD_B, [COLUMN.sourceField]: B.sourceField },
+                {
+                    markdown: "*Noch nicht* gespeichert",
+                    plainHash: plainTextHash("Noch nicht gespeichert"),
+                    data: JSON.stringify({ directory: [] }),
+                    rulesVersion: PLAIN_TEXT_RULES_VERSION,
+                    sequence: 4,
+                    version: null,
+                    user: stage.on.api.caller,
+                    savedOn: stage.on.clock.now(),
+                }
+            );
+            const before = stage.fields.draftOf(B);
+            const form = await begun(change, text);
+
+            await form.goTo(RECORD_B);
+            await pass(5000);
+            await form.close();
+            await pass(5000);
+
+            // The plug-in can still take the draft of the new one for a text that is the same (contract, section 6.9).
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect(stage.on.api.sent("draft.save").filter((row) => row[COLUMN.recordId] === RECORD_B)).toEqual([]);
+            expect(stage.fields.draftOf(B)).toEqual(before);
+        });
+
+        it("stores nothing there when that is saved for another field", async () => {
+            const form = await begun(() => { type(" **offen**"); });
+
+            await form.goTo(RECORD_B);
+            await pass(5000);
+            await form.save();
+            await pass(5000);
+            await form.close();
+            await pass(5000);
+
+            expect(stage.on.api.sentKinds).not.toContain("draft.bind");
+            expect(stage.on.api.sent("draft.save").filter((row) => row[COLUMN.recordId] === RECORD_B)).toEqual([]);
+            expect(version(B)).toBeNull();
+        });
     });
 
     it("asks nothing of a tool that is not in use", async () => {

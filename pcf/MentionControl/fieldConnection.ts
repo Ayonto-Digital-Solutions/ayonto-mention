@@ -8,10 +8,12 @@
  * doing so when everything in here has failed. The text of the user never
  * depends on the tool table.
  */
+import type { MentionChange, MentionDirectory } from "../src/domain/mentionTypes";
 import { contentAfter, contentFromStored, formattingFor, plainContent } from "../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../src/editor/content";
-import type { FieldNotice, FieldSource, FieldView } from "../src/editor/fieldView";
+import type { FieldNotice, FieldSource, FieldView, NotTold } from "../src/editor/fieldView";
 import { TextFieldController } from "../src/textfield";
+import type { UnclearSave } from "../src/textfield";
 import type {
     TextFieldControllerOptions,
     TextFieldInput,
@@ -20,6 +22,7 @@ import type {
     TextFieldState,
     TextWebApi,
 } from "../src/textfield";
+import { groupNotTold } from "./notTold";
 
 /** What the controller runs on. The Web API can be missing: not every host has one. */
 export interface ConnectionOptions extends Omit<TextFieldControllerOptions, "api" | "onChange"> {
@@ -34,6 +37,7 @@ interface PlainShowing {
 
 const NOTHING_TO_SAY: PlainShowing = { reason: "unformatted", notices: [] };
 const NOT_AVAILABLE: PlainShowing = { reason: "unformatted", notices: ["unavailable"] };
+const NO_MENTIONS: PlainShowing = { reason: "unformatted", notices: ["mentions-unavailable"] };
 
 /** The states in which nothing is stored for a field, and nothing will be. */
 const OFF: ReadonlySet<TextFieldState> = new Set(["notEnabled", "unavailable", "pluginInactive"]);
@@ -63,13 +67,15 @@ function plainShowing({ state, hints }: TextFieldSnapshot): PlainShowing {
 /**
  * What is to be said about the formatting a field shows. A text that is edited
  * without formatting says so itself, and nothing about formatting besides.
- * What the plug-in gave as a reason is nothing the user could use.
+ * What the plug-in gave as a reason is nothing the user could use. A field that
+ * was locked says of all this only that something of the user's is not stored.
  */
 function formattedNotices({ state, hints }: TextFieldSnapshot, { kind }: EditorContent): readonly FieldNotice[] {
-    if (state !== "formatted" || kind !== "markdown") {
+    if ((state !== "formatted" && state !== "readOnly") || kind !== "markdown") {
         return [];
     }
-    return hints.flatMap((hint): readonly FieldNotice[] => {
+    const said = state === "readOnly" ? hints.filter((hint) => hint.kind === "notStored") : hints;
+    return said.flatMap((hint): readonly FieldNotice[] => {
         switch (hint.kind) {
             case "otherVersion":
                 return ["other-version"];
@@ -77,7 +83,7 @@ function formattedNotices({ state, hints }: TextFieldSnapshot, { kind }: EditorC
                 // Formatting that was carried over whole is no news.
                 return hint.outcome === "carried" ? [] : [hint.outcome === "partly" ? "outside-partly" : "outside-replaced"];
             case "notStored":
-                return ["not-stored"];
+                return [hint.reaction === "noDraft" ? "not-stored-any-more" : "not-stored"];
             case "unavailable":
             case "error":
                 return ["unavailable"];
@@ -90,8 +96,10 @@ export class FieldConnection implements FieldSource {
     private shown: FieldView = {
         content: plainContent("", "loading"),
         revision: 0,
+        formatting: null,
         readOnly: false,
         notices: [],
+        notTold: [],
     };
     /** The plain text the field stands for: the user's newest, or the column's. It can be ahead of what is shown. */
     private text = "";
@@ -103,6 +111,17 @@ export class FieldConnection implements FieldSource {
     private markdown: string | null = null;
     /** The revision of the last snapshot whose Markdown was taken over. */
     private taken = 0;
+    /** The revision of the last snapshot that was followed, with Markdown or without. */
+    private followed = 0;
+    /**
+     * Whether the field has formatting, as it was known last; null until then.
+     * The next record is most likely set up as the one before was, and is shown
+     * that way until it was read.
+     */
+    private formatting: boolean | null = null;
+    /** Whether people could be mentioned in it as long as the tool could be had. */
+    private couldMention = false;
+    private notTold: readonly NotTold[] = [];
     private readonly listeners = new Set<() => void>();
     /** True while nobody is told of a change (`quietly`). */
     private isQuiet = false;
@@ -130,6 +149,20 @@ export class FieldConnection implements FieldSource {
         return this.controller?.snapshot.commitPending ?? false;
     }
 
+    /** Whether people can be mentioned in this field right now. */
+    get canMention(): boolean {
+        return this.controller?.snapshot.features?.mentions === true;
+    }
+
+    /**
+     * Who belongs to the text the field is to show. It is the controller's
+     * newest answer: after a new revision the one for that text, and after a
+     * change of the user the one for theirs. Asking brings nothing about.
+     */
+    get directory(): MentionDirectory {
+        return this.controller?.snapshot.directory ?? [];
+    }
+
     // --- what the form does ------------------------------------------------------
 
     /**
@@ -152,6 +185,7 @@ export class FieldConnection implements FieldSource {
      */
     load(input: TextFieldInput): void {
         this.markdown = null;
+        this.notTold = [];
         this.showText(input.columnText ?? "", { reason: "loading", notices: [] });
         this.ask((controller) => controller.load(input));
     }
@@ -180,6 +214,22 @@ export class FieldConnection implements FieldSource {
         this.tell((controller) => {
             void controller.saved(info);
         });
+    }
+
+    /** There is an id where there was none, and its column holds another text than the user had. */
+    savedOtherwise(recordId: string, became: UnclearSave): void {
+        this.tell((controller) => {
+            void controller.savedOtherwise(recordId, became);
+        });
+    }
+
+    /** Whether a text is an earlier one of the user, which the form can have saved while they typed on. */
+    wasStored(columnText: string): boolean {
+        let answer = false;
+        this.tell((controller) => {
+            answer = controller.wasStored(columnText);
+        });
+        return answer;
     }
 
     /** The form does not say what the field belongs to. It is edited as plain text, and nothing is asked. */
@@ -225,6 +275,13 @@ export class FieldConnection implements FieldSource {
         this.report(markdown);
     }
 
+    /** What the picker says about the people of the text, in the same turn as the change it belongs to. */
+    mentioned(change: MentionChange): void {
+        this.tell((controller) => {
+            controller.mentioned(change);
+        });
+    }
+
     /** The focus left the field. Content that waited for that is in place. */
     leave(): void {
         this.tell((controller) => {
@@ -247,6 +304,7 @@ export class FieldConnection implements FieldSource {
             const { api, ...options } = this.options;
             if (this.controller === null && api !== undefined && api !== null) {
                 this.taken = 0;
+                this.followed = 0;
                 this.controller = new TextFieldController({ ...options, api, onChange: this.follow });
             }
             if (this.controller === null) {
@@ -277,13 +335,14 @@ export class FieldConnection implements FieldSource {
      */
     private giveUp(): void {
         this.end();
-        this.showText(this.text, NOT_AVAILABLE);
+        this.showText(this.text, this.asSetUp(NOT_AVAILABLE));
     }
 
     private end(): void {
         const { controller } = this;
         this.controller = null;
         this.markdown = null;
+        this.notTold = [];
         try {
             controller?.dispose();
         } catch {
@@ -293,17 +352,27 @@ export class FieldConnection implements FieldSource {
 
     /** What the controller says becomes what the field shows. */
     private readonly follow = (snapshot: TextFieldSnapshot): void => {
-        const { state, markdown, plainText, revision } = snapshot;
+        const { state, features, markdown, plainText, revision } = snapshot;
         if (state === "loading") {
             // What it shows until then was settled when it was asked for.
             return;
         }
+        this.formatting = features?.formatting ?? this.formatting;
+        this.notTold = groupNotTold(snapshot.notTold);
+        const isNews = revision !== this.followed;
+        this.followed = revision;
         const readOnly = state === "readOnly";
         if (markdown === null || state === "tooLong") {
             if (state !== "tooLong") {
                 this.markdown = null;
             }
-            this.showText(plainText, plainShowing(snapshot), readOnly);
+            // In a field without formatting the text is the user's, unless it was replaced.
+            const text = this.formatting === false && !isNews ? this.text : plainText;
+            const showing = plainShowing(snapshot);
+            if (showing !== NOT_AVAILABLE) {
+                this.couldMention = features?.mentions === true;
+            }
+            this.showText(text, this.asSetUp(showing), { readOnly, isNews });
             return;
         }
         if (revision === this.taken) {
@@ -321,6 +390,14 @@ export class FieldConnection implements FieldSource {
 
     // --- the view ------------------------------------------------------------------
 
+    /** A field that was set up without formatting is not missing any, whatever becomes of it. It can be missing the mentions. */
+    private asSetUp(showing: PlainShowing): PlainShowing {
+        if (this.formatting !== false) {
+            return showing;
+        }
+        return showing === NOT_AVAILABLE && this.couldMention ? NO_MENTIONS : NOTHING_TO_SAY;
+    }
+
     /** The user's change took the formatting off the field, or brought it back: what is said about it goes and comes with it. */
     private reviseNotices(): void {
         const { content, readOnly, notices } = this.shown;
@@ -333,13 +410,14 @@ export class FieldConnection implements FieldSource {
         }
     }
 
-    private showText(text: string, { reason, notices }: PlainShowing, readOnly = false): void {
+    /** `isNews` has it counted as replaced where the text is the same: who is mentioned in it can be somebody else. */
+    private showText(text: string, { reason, notices }: PlainShowing, { readOnly = false, isNews = false } = {}): void {
         const { content } = this.shown;
         const next = plainContent(text, reason);
         const isSame =
             content.kind === "plain" && next.kind === "plain" && content.text === next.text && content.reason === reason;
         this.text = next.kind === "plain" ? next.text : text;
-        this.show(isSame ? content : next, { readOnly, notices });
+        this.show(isSame && !isNews ? content : next, { readOnly, notices });
     }
 
     private show(content: EditorContent, { readOnly, notices }: Pick<FieldView, "readOnly" | "notices">): void {
@@ -347,8 +425,10 @@ export class FieldConnection implements FieldSource {
         this.shown = {
             content,
             revision: content === this.shown.content ? revision : revision + 1,
+            formatting: this.formatting,
             readOnly,
             notices,
+            notTold: this.notTold,
         };
         if (!this.isQuiet) {
             this.listeners.forEach((listener) => {

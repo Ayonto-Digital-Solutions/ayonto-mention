@@ -3,7 +3,6 @@ import {
     serializeMentionMetadata,
 } from "../src/domain/mentionMetadata";
 import type { MentionNotificationEvent } from "../src/domain/mentionMetadata";
-import { createEventId } from "../src/services/eventId";
 
 const alex: MentionNotificationEvent = {
     eventId: "event-alex",
@@ -108,20 +107,6 @@ describe("serializeMentionMetadata", () => {
     it("writes the same string for the same events every time", () => {
         expect(serializeMentionMetadata("description", [alex, dana])).toBe(
             serializeMentionMetadata("description", [alex, dana])
-        );
-    });
-});
-
-describe("createEventId", () => {
-    it("produces a fresh identifier every time", () => {
-        const ids = new Set(Array.from({ length: 64 }, () => createEventId()));
-
-        expect(ids.size).toBe(64);
-    });
-
-    it("produces a version 4 UUID", () => {
-        expect(createEventId()).toMatch(
-            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
         );
     });
 });

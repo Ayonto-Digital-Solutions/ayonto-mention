@@ -1,0 +1,2456 @@
+{
+  "cases": [
+    {
+      "name": "opens at the start of the text",
+      "rule": "opens",
+      "text": "@",
+      "at": 0,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a space",
+      "rule": "opens",
+      "text": "Hallo @",
+      "at": 6,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a tab",
+      "rule": "opens",
+      "text": "Hallo\t@",
+      "at": 6,
+      "formatting": true,
+      "where": "text",
+      "before": "\t",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens at the start of a line",
+      "rule": "opens",
+      "text": "Hallo\n@",
+      "at": 6,
+      "formatting": true,
+      "where": "text",
+      "before": "\n",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a no-break space",
+      "rule": "opens",
+      "text": "Hallo\u00a0@",
+      "at": 6,
+      "formatting": true,
+      "where": "text",
+      "before": "\u00a0",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a round bracket",
+      "rule": "opens",
+      "text": "Hallo (@",
+      "at": 7,
+      "formatting": true,
+      "where": "text",
+      "before": "(",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a square bracket",
+      "rule": "opens",
+      "text": "Hallo [@",
+      "at": 7,
+      "formatting": true,
+      "where": "text",
+      "before": "[",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a curly bracket",
+      "rule": "opens",
+      "text": "Hallo {@",
+      "at": 7,
+      "formatting": true,
+      "where": "text",
+      "before": "{",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind the mark of a quote",
+      "note": "The mark a quote begins with needs no space behind it: the plain text puts one there.",
+      "rule": "opens",
+      "text": ">@",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens without formatting behind a greater-than sign",
+      "rule": "opens",
+      "text": ">@",
+      "at": 1,
+      "formatting": false,
+      "where": "text",
+      "before": ">",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind an escaped greater-than sign",
+      "rule": "opens",
+      "text": "a \\>@",
+      "at": 4,
+      "formatting": true,
+      "where": "text",
+      "before": "\u203a",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a space written as a character reference",
+      "rule": "opens",
+      "text": "a&nbsp;@",
+      "at": 7,
+      "formatting": true,
+      "where": "text",
+      "before": "\u00a0",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens without formatting behind the sign the plain text writes for a quote mark",
+      "note": "A column whose formatting was switched off holds the plain text of what was formatted.",
+      "rule": "opens",
+      "text": "a \u203a@",
+      "at": 3,
+      "formatting": false,
+      "where": "text",
+      "before": "\u203a",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens at the first of two signs",
+      "rule": "opens",
+      "text": "@@",
+      "at": 0,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open at the second of two signs",
+      "rule": "opens",
+      "text": "@@",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "@",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open in a mail address",
+      "note": "From pull request 54.",
+      "rule": "opens",
+      "text": "email@Dana",
+      "at": 5,
+      "formatting": true,
+      "where": "text",
+      "before": "l",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a letter",
+      "note": "From pull request 54.",
+      "rule": "opens",
+      "text": "x@Dana",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "x",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a full stop",
+      "note": "From pull request 54.",
+      "rule": "opens",
+      "text": ".@Dana",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": ".",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a letter with an umlaut",
+      "rule": "opens",
+      "text": "\u00fc@",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "\u00fc",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a digit",
+      "rule": "opens",
+      "text": "24@",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "4",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a hyphen",
+      "rule": "opens",
+      "text": "-@",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "-",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind an underscore",
+      "rule": "opens",
+      "text": "a_@",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "_",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a slash",
+      "rule": "opens",
+      "text": "https://example.com/@dana",
+      "at": 20,
+      "formatting": true,
+      "where": "text",
+      "before": "/",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a closing bracket",
+      "rule": "opens",
+      "text": "(a)@",
+      "at": 3,
+      "formatting": true,
+      "where": "text",
+      "before": ")",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a quotation mark",
+      "rule": "opens",
+      "text": "\"@",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "\"",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind a sign outside the basic plane",
+      "note": "The character before it is half of a surrogate pair.",
+      "rule": "opens",
+      "text": "\ud83d\ude00@",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "\ud83d\ude00",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens at a place counted in UTF-16 units",
+      "rule": "opens",
+      "text": "\ud83d\ude00 @",
+      "at": 3,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open in code",
+      "rule": "opens",
+      "text": "Aufruf von `npm @example/paket`",
+      "at": 16,
+      "formatting": true,
+      "where": "code",
+      "before": " ",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens without formatting where code would be",
+      "note": "Without formatting a backtick is a character like any other.",
+      "rule": "opens",
+      "text": "Aufruf von `npm @example/paket`",
+      "at": 16,
+      "formatting": false,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind code",
+      "rule": "opens",
+      "text": "Aufruf von `npm` @",
+      "at": 17,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a backtick that opens nothing",
+      "rule": "opens",
+      "text": "Aufruf von `npm @",
+      "at": 16,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens between escaped backticks",
+      "rule": "opens",
+      "text": "\\`npm @example\\`",
+      "at": 6,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open in a fenced code block",
+      "note": "The plain text sets code apart by four spaces.",
+      "rule": "opens",
+      "text": "Davor\n\n```\n@Dana\n```\n\nDanach",
+      "at": 11,
+      "formatting": true,
+      "where": "codeBlock",
+      "before": " ",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open in a fenced code block that is still open",
+      "note": "While it is being typed, a code block has no end yet.",
+      "rule": "opens",
+      "text": "```ts\n@",
+      "at": 6,
+      "formatting": true,
+      "where": "codeBlock",
+      "before": " ",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens without formatting where a fenced code block would be",
+      "rule": "opens",
+      "text": "```\n@Dana\n```",
+      "at": 4,
+      "formatting": false,
+      "where": "text",
+      "before": "\n",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open in an indented code block",
+      "rule": "opens",
+      "text": "Davor\n\n    @Dana",
+      "at": 11,
+      "formatting": true,
+      "where": "codeBlock",
+      "before": " ",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens behind a fenced code block",
+      "rule": "opens",
+      "text": "```\na\n```\n\n@",
+      "at": 11,
+      "formatting": true,
+      "where": "text",
+      "before": "\n",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open in the target of a link",
+      "note": "The bracket before it would open the picker anywhere else.",
+      "rule": "opens",
+      "text": "[Profil](@dana)",
+      "at": 9,
+      "formatting": true,
+      "where": "linkTarget",
+      "before": "(",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open in a target of a link that holds a space",
+      "rule": "opens",
+      "text": "[Profil](<https://example.com/a @dana>)",
+      "at": 32,
+      "formatting": true,
+      "where": "linkTarget",
+      "before": " ",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens without formatting where the target of a link would be",
+      "rule": "opens",
+      "text": "[Profil](@dana)",
+      "at": 9,
+      "formatting": false,
+      "where": "text",
+      "before": "(",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in the text of a link",
+      "rule": "opens",
+      "text": "[@Dana](https://example.com)",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens behind a link",
+      "rule": "opens",
+      "text": "[Profil](https://example.com) @",
+      "at": 30,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open in bold right behind a link",
+      "note": "The plain text writes the address of a link behind its text, in round brackets.",
+      "rule": "opens",
+      "text": "[x](https://example.com)**@**",
+      "at": 26,
+      "formatting": true,
+      "where": "text",
+      "before": ")",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens in a heading",
+      "rule": "opens",
+      "text": "# @",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in an item of a list",
+      "rule": "opens",
+      "text": "- @",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in a cell of a table",
+      "rule": "opens",
+      "text": "| Wer |\n|---|\n| @Dana |",
+      "at": 16,
+      "formatting": true,
+      "where": "text",
+      "before": "\n",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in a cell of a table that is written without spaces",
+      "rule": "opens",
+      "text": "| a | b |\n|---|---|\n|x|@|",
+      "at": 23,
+      "formatting": true,
+      "where": "text",
+      "before": "\t",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in the first cell of a table that is written without spaces",
+      "rule": "opens",
+      "text": "|@|\n|---|",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens at the start of a text in bold",
+      "note": "Marks of formatting do not count. The plain text begins with the sign.",
+      "rule": "opens",
+      "text": "**@**",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open without formatting behind the same marks",
+      "note": "Without formatting the marks are characters like any other.",
+      "rule": "opens",
+      "text": "**@**",
+      "at": 2,
+      "formatting": false,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens in bold behind a space",
+      "rule": "opens",
+      "text": "a **@**",
+      "at": 4,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in bold behind a bracket",
+      "rule": "opens",
+      "text": "a (**@**)",
+      "at": 5,
+      "formatting": true,
+      "where": "text",
+      "before": "(",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in italics",
+      "rule": "opens",
+      "text": "*@*",
+      "at": 1,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "opens in struck-out text",
+      "rule": "opens",
+      "text": "a ~~@~~",
+      "at": 4,
+      "formatting": true,
+      "where": "text",
+      "before": " ",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open without formatting where text would be struck out",
+      "rule": "opens",
+      "text": "a ~~@~~",
+      "at": 4,
+      "formatting": false,
+      "where": "text",
+      "before": "~",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens in highlighted text",
+      "rule": "opens",
+      "text": "==@==",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open without formatting where text would be highlighted",
+      "rule": "opens",
+      "text": "==@==",
+      "at": 2,
+      "formatting": false,
+      "where": "text",
+      "before": "=",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "opens in the text of a link that is bold",
+      "rule": "opens",
+      "text": "[**@**](https://example.com)",
+      "at": 3,
+      "formatting": true,
+      "where": "text",
+      "before": "",
+      "expected": {
+        "opens": true
+      }
+    },
+    {
+      "name": "does not open behind a word in bold",
+      "rule": "opens",
+      "text": "**a**@",
+      "at": 5,
+      "formatting": true,
+      "where": "text",
+      "before": "a",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open in the text of a link behind a letter",
+      "note": "The bracket belongs to the link and does not stand in the plain text.",
+      "rule": "opens",
+      "text": "a[@Dana](https://example.com)",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "a",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open in the middle of a word",
+      "note": "Between a letter and the sign these marks make nothing bold, so the plain text shows them.",
+      "rule": "opens",
+      "text": "x**@**",
+      "at": 3,
+      "formatting": true,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open without formatting in the middle of a word",
+      "rule": "opens",
+      "text": "x**@**",
+      "at": 3,
+      "formatting": false,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "does not open behind marks that nothing closes",
+      "note": "The plain text shows the two marks. A name picked here would not be read as a mention.",
+      "rule": "opens",
+      "text": "**@",
+      "at": 2,
+      "formatting": true,
+      "where": "text",
+      "before": "*",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
+      "name": "reads nobody in an empty text",
+      "rule": "reads",
+      "plainText": "",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody when nobody is known",
+      "rule": "reads",
+      "plainText": "Hallo @Dana",
+      "directory": [],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads a name that is the whole text",
+      "rule": "reads",
+      "plainText": "@Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 5,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name in a sentence",
+      "rule": "reads",
+      "plainText": "Hallo @Dana Winter und danke",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 18,
+            "userId": "22222222-2222-4222-8222-222222222222"
+          }
+        ],
+        "directory": [
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "reads a name at the end of a line",
+      "rule": "reads",
+      "plainText": "Hallo @Dana\nund danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name before a carriage return",
+      "rule": "reads",
+      "plainText": "Hallo @Dana\r\nund danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name behind and before a tab",
+      "rule": "reads",
+      "plainText": "Wer:\t@Dana\tseit gestern",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 5,
+            "end": 10,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name between no-break spaces",
+      "rule": "reads",
+      "plainText": "Hallo\u00a0@Dana\u00a0und danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name behind every opening bracket",
+      "rule": "reads",
+      "plainText": "(@Dana [@Dana {@Dana >@Dana \u203a@Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 1,
+            "end": 6,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 8,
+            "end": 13,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 15,
+            "end": 20,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 22,
+            "end": 27,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 29,
+            "end": 34,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name before every punctuation mark",
+      "rule": "reads",
+      "plainText": "@Dana, @Dana. @Dana; @Dana: @Dana! @Dana? @Dana( @Dana) @Dana[ @Dana] @Dana{ @Dana} @Dana\"",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 5,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 7,
+            "end": 12,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 14,
+            "end": 19,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 21,
+            "end": 26,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 28,
+            "end": 33,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 35,
+            "end": 40,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 42,
+            "end": 47,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 49,
+            "end": 54,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 56,
+            "end": 61,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 63,
+            "end": 68,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 70,
+            "end": 75,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 77,
+            "end": 82,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 84,
+            "end": 89,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads no name before anything else",
+      "note": "Only the listed marks end a name. Behind anything else the word goes on.",
+      "rule": "reads",
+      "plainText": "@Danas @Dana2 @Dana_ @Dana-Winter @Dana's @Dana/ @Dana* @Dana@example.com @Dana\u2026 @Dana\u201c @Dana\u00fc @Dana\ud83d\ude00",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody in a mail address",
+      "note": "From pull request 54.",
+      "rule": "reads",
+      "plainText": "dana@example.com, email@Dana x@Dana .@Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody once the space before the name is gone",
+      "note": "From pull request 54: the text was \"Hallo @Dana und danke\" before.",
+      "rule": "reads",
+      "plainText": "Hallo@Dana und danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads the name again once the space is back",
+      "note": "Undoing the change of the case before brings the person back.",
+      "rule": "reads",
+      "plainText": "Hallo @Dana und danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that a bracket was written in front of",
+      "note": "From pull request 54.",
+      "rule": "reads",
+      "plainText": "(@Dana und danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 1,
+            "end": 6,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that a tab was written in front of",
+      "note": "From pull request 54.",
+      "rule": "reads",
+      "plainText": "\t@Dana und danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 1,
+            "end": 6,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that a line break was written in front of",
+      "note": "From pull request 54.",
+      "rule": "reads",
+      "plainText": "\n@Dana und danke",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 1,
+            "end": 6,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads nobody whose name goes on",
+      "note": "The person who is known is Erika Muster.",
+      "rule": "reads",
+      "plainText": "Hallo @Erika Musterfrau",
+      "directory": [
+        {
+          "name": "Erika Muster",
+          "userId": "33333333-3333-4333-8333-333333333333"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody whose name was cut short",
+      "rule": "reads",
+      "plainText": "Hallo @Erika Must",
+      "directory": [
+        {
+          "name": "Erika Muster",
+          "userId": "33333333-3333-4333-8333-333333333333"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody whose name is broken over two lines",
+      "rule": "reads",
+      "plainText": "Hallo @Dana\nWinter",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody whose name holds another space",
+      "rule": "reads",
+      "plainText": "Hallo @Dana\u00a0Winter und @Dana  Winter",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody whose name is written small",
+      "rule": "reads",
+      "plainText": "Hallo @dana winter",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads nobody whose name is spelled in another Unicode form",
+      "note": "The name has one letter where the text has an o and a combining mark. Texts are compared unit by unit.",
+      "rule": "reads",
+      "plainText": "Hallo @Jo\u0308rg Beispiel",
+      "directory": [
+        {
+          "name": "J\u00f6rg Beispiel",
+          "userId": "66666666-6666-4666-8666-666666666666"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads the longer of two names at one place",
+      "rule": "reads",
+      "plainText": "Hallo @Dana Winter",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 18,
+            "userId": "22222222-2222-4222-8222-222222222222"
+          }
+        ],
+        "directory": [
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "reads the longer of two names in whichever order they are known",
+      "rule": "reads",
+      "plainText": "Hallo @Dana Winter",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        },
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 18,
+            "userId": "22222222-2222-4222-8222-222222222222"
+          }
+        ],
+        "directory": [
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "reads the shorter name where the longer one does not stand",
+      "rule": "reads",
+      "plainText": "Hallo @Dana und @Dana Winter",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 16,
+            "end": 28,
+            "userId": "22222222-2222-4222-8222-222222222222"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "reads the shorter name where the longer one goes on",
+      "rule": "reads",
+      "plainText": "Hallo @Dana Winterberg",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads nobody where a hyphen makes another name of it",
+      "rule": "reads",
+      "plainText": "Hallo @Dana Winter-Berg",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads a name with a hyphen",
+      "rule": "reads",
+      "plainText": "Hallo @Dana Winter-Berg",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        },
+        {
+          "name": "Dana Winter-Berg",
+          "userId": "77777777-7777-4777-8777-777777777777"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 23,
+            "userId": "77777777-7777-4777-8777-777777777777"
+          }
+        ],
+        "directory": [
+          "77777777-7777-4777-8777-777777777777"
+        ]
+      }
+    },
+    {
+      "name": "reads a name with an apostrophe",
+      "rule": "reads",
+      "plainText": "Hallo @Dana O'Neil",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Dana O'Neil",
+          "userId": "77777777-7777-4777-8777-777777777777"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 18,
+            "userId": "77777777-7777-4777-8777-777777777777"
+          }
+        ],
+        "directory": [
+          "77777777-7777-4777-8777-777777777777"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that ends in a bracket",
+      "rule": "reads",
+      "plainText": "Hallo @Dana (extern) und @Dana (intern)",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Dana (extern)",
+          "userId": "77777777-7777-4777-8777-777777777777"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 20,
+            "userId": "77777777-7777-4777-8777-777777777777"
+          },
+          {
+            "start": 25,
+            "end": 30,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "77777777-7777-4777-8777-777777777777",
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads nobody inside the name of somebody else",
+      "note": "Behind a name that was read, reading goes on with the character that follows it.",
+      "rule": "reads",
+      "plainText": "Hallo @Dana @Office",
+      "directory": [
+        {
+          "name": "Office",
+          "userId": "88888888-8888-4888-8888-888888888888"
+        },
+        {
+          "name": "Dana @Office",
+          "userId": "77777777-7777-4777-8777-777777777777"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 19,
+            "userId": "77777777-7777-4777-8777-777777777777"
+          }
+        ],
+        "directory": [
+          "77777777-7777-4777-8777-777777777777"
+        ]
+      }
+    },
+    {
+      "name": "reads everybody in the order of the text",
+      "rule": "reads",
+      "plainText": "@Erika Muster an @Dana und @Alex Rivera",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Alex Rivera",
+          "userId": "44444444-4444-4444-8444-444444444444"
+        },
+        {
+          "name": "Erika Muster",
+          "userId": "33333333-3333-4333-8333-333333333333"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 13,
+            "userId": "33333333-3333-4333-8333-333333333333"
+          },
+          {
+            "start": 17,
+            "end": 22,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 27,
+            "end": 39,
+            "userId": "44444444-4444-4444-8444-444444444444"
+          }
+        ],
+        "directory": [
+          "33333333-3333-4333-8333-333333333333",
+          "11111111-1111-4111-8111-111111111111",
+          "44444444-4444-4444-8444-444444444444"
+        ]
+      }
+    },
+    {
+      "name": "reads a person twice and names them once",
+      "rule": "reads",
+      "plainText": "@Dana, @Erika Muster, @Dana",
+      "directory": [
+        {
+          "name": "Erika Muster",
+          "userId": "33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 5,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 7,
+            "end": 20,
+            "userId": "33333333-3333-4333-8333-333333333333"
+          },
+          {
+            "start": 22,
+            "end": 27,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111",
+          "33333333-3333-4333-8333-333333333333"
+        ]
+      }
+    },
+    {
+      "name": "reads nobody who was taken out of the text",
+      "note": "Erika Muster stood in the text before.",
+      "rule": "reads",
+      "plainText": "Danke, @Dana",
+      "directory": [
+        {
+          "name": "Erika Muster",
+          "userId": "33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 7,
+            "end": 12,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "counts places in UTF-16 units",
+      "rule": "reads",
+      "plainText": "\ud83d\ude00 @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 3,
+            "end": 8,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads the capitals of a level 1 heading",
+      "note": "The plain text writes such a heading in capitals.",
+      "rule": "reads",
+      "markdown": "# Frage an @Dana Winter",
+      "plainText": "FRAGE AN @DANA WINTER",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 9,
+            "end": 21,
+            "userId": "22222222-2222-4222-8222-222222222222"
+          }
+        ],
+        "directory": [
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "reads the capitals of a name whose capitals are longer",
+      "rule": "reads",
+      "markdown": "# An @Jo Gro\u00df: bitte",
+      "plainText": "AN @JO GROSS: BITTE",
+      "directory": [
+        {
+          "name": "Jo Gro\u00df",
+          "userId": "55555555-5555-4555-8555-555555555555"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 3,
+            "end": 12,
+            "userId": "55555555-5555-4555-8555-555555555555"
+          }
+        ],
+        "directory": [
+          "55555555-5555-4555-8555-555555555555"
+        ]
+      }
+    },
+    {
+      "name": "reads code in a level 1 heading as it is written",
+      "rule": "reads",
+      "markdown": "# Siehe `@Dana Winter`",
+      "plainText": "SIEHE @Dana Winter",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 18,
+            "userId": "22222222-2222-4222-8222-222222222222"
+          }
+        ],
+        "directory": [
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "reads capitals only where the whole name has them",
+      "rule": "reads",
+      "plainText": "@DANA Winter",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads the name as it is written before its capitals",
+      "note": "Two people: one is called Dana, the other DANA.",
+      "rule": "reads",
+      "plainText": "@DANA und @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "DANA",
+          "userId": "99999999-9999-4999-8999-999999999999"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 5,
+            "userId": "99999999-9999-4999-8999-999999999999"
+          },
+          {
+            "start": 10,
+            "end": 15,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "99999999-9999-4999-8999-999999999999",
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads the capitals of two names as the first that is known",
+      "note": "Dana winter and Dana Winter have the same capitals. The text does not say who is meant.",
+      "rule": "reads",
+      "markdown": "# @Dana Winter",
+      "plainText": "@DANA WINTER",
+      "directory": [
+        {
+          "name": "Dana winter",
+          "userId": "88888888-8888-4888-8888-888888888888"
+        },
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 12,
+            "userId": "88888888-8888-4888-8888-888888888888"
+          }
+        ],
+        "directory": [
+          "88888888-8888-4888-8888-888888888888"
+        ]
+      }
+    },
+    {
+      "name": "reads a name in a quote without a space",
+      "rule": "reads",
+      "markdown": ">@Dana schreibt",
+      "plainText": "\u2502 @Dana schreibt",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 2,
+            "end": 7,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name behind the sign for a greater-than sign",
+      "rule": "reads",
+      "markdown": "a >@Dana",
+      "plainText": "a \u203a@Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 3,
+            "end": 8,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name in bold",
+      "rule": "reads",
+      "markdown": "Hallo **@Dana**",
+      "plainText": "Hallo @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that is only half in bold",
+      "rule": "reads",
+      "markdown": "Hallo @Dana **Winter**",
+      "plainText": "Hallo @Dana Winter",
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 18,
+            "userId": "22222222-2222-4222-8222-222222222222"
+          }
+        ],
+        "directory": [
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that is struck out",
+      "rule": "reads",
+      "markdown": "Hallo ~~@Dana~~",
+      "plainText": "Hallo @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that is highlighted",
+      "rule": "reads",
+      "markdown": "Hallo ==@Dana==",
+      "plainText": "Hallo @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name in front of a footnote",
+      "rule": "reads",
+      "markdown": "@Dana[^1] bitte\n\n[^1]: Notiz",
+      "plainText": "@Dana[1] bitte\n\n[1] Notiz",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 5,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads no name in bold right behind a link",
+      "rule": "reads",
+      "markdown": "[x](https://example.com)**@Dana**",
+      "plainText": "x (https://example.com)@Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
+      }
+    },
+    {
+      "name": "reads a name in the text of a link",
+      "rule": "reads",
+      "markdown": "[@Dana](https://example.com)",
+      "plainText": "@Dana (https://example.com)",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 5,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name in code",
+      "note": "The picker does not open in code. A name that stands there is read all the same: the plain text does not show the code.",
+      "rule": "reads",
+      "markdown": "Hallo `@Dana`",
+      "plainText": "Hallo @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name in the cells of a table",
+      "rule": "reads",
+      "markdown": "| Wer | Wen |\n|---|---|\n| @Dana | @Erika Muster |",
+      "plainText": "Wer\tWen\n@Dana\t@Erika Muster",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "name": "Erika Muster",
+          "userId": "33333333-3333-4333-8333-333333333333"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 8,
+            "end": 13,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          },
+          {
+            "start": 14,
+            "end": 27,
+            "userId": "33333333-3333-4333-8333-333333333333"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111",
+          "33333333-3333-4333-8333-333333333333"
+        ]
+      }
+    },
+    {
+      "name": "reads a name with marks of formatting",
+      "note": "The directory names a person the way the plain text does, without the backslashes.",
+      "rule": "reads",
+      "markdown": "Hallo @Dana \\*Star\\* Winter",
+      "plainText": "Hallo @Dana *Star* Winter",
+      "directory": [
+        {
+          "name": "Dana *Star* Winter",
+          "userId": "66666666-6666-4666-8666-666666666666"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 25,
+            "userId": "66666666-6666-4666-8666-666666666666"
+          }
+        ],
+        "directory": [
+          "66666666-6666-4666-8666-666666666666"
+        ]
+      }
+    },
+    {
+      "name": "reads a name with angle brackets",
+      "note": "The plain text writes angle brackets as other signs, and so does the directory.",
+      "rule": "reads",
+      "markdown": "Hallo @Dana \\<extern\\>",
+      "plainText": "Hallo @Dana \u2039extern\u203a",
+      "directory": [
+        {
+          "name": "Dana \u2039extern\u203a",
+          "userId": "77777777-7777-4777-8777-777777777777"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 20,
+            "userId": "77777777-7777-4777-8777-777777777777"
+          }
+        ],
+        "directory": [
+          "77777777-7777-4777-8777-777777777777"
+        ]
+      }
+    },
+    {
+      "name": "writes a name and a space behind it",
+      "rule": "picks",
+      "text": "Hallo @Da",
+      "caret": 9,
+      "directory": [],
+      "person": {
+        "name": "Dana",
+        "userId": "11111111-1111-4111-8111-111111111111"
+      },
+      "expected": {
+        "text": "Hallo @Dana ",
+        "caret": 12,
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "writes a name in front of the text that follows",
+      "rule": "picks",
+      "text": "Hallo @Da, danke",
+      "caret": 9,
+      "directory": [],
+      "person": {
+        "name": "Dana",
+        "userId": "11111111-1111-4111-8111-111111111111"
+      },
+      "expected": {
+        "text": "Hallo @Dana , danke",
+        "caret": 12,
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "uses the space that is there",
+      "rule": "picks",
+      "text": "Hallo @Da und danke",
+      "caret": 9,
+      "directory": [],
+      "person": {
+        "name": "Dana",
+        "userId": "11111111-1111-4111-8111-111111111111"
+      },
+      "expected": {
+        "text": "Hallo @Dana und danke",
+        "caret": 12,
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "writes a person who stands in the text already",
+      "rule": "picks",
+      "text": "@Dana und @Da",
+      "caret": 13,
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "person": {
+        "name": "Dana",
+        "userId": "11111111-1111-4111-8111-111111111111"
+      },
+      "expected": {
+        "text": "@Dana und @Dana ",
+        "caret": 16,
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "puts people in the order of the text",
+      "rule": "picks",
+      "text": "@Er an @Dana",
+      "caret": 3,
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "person": {
+        "name": "Erika Muster",
+        "userId": "33333333-3333-4333-8333-333333333333"
+      },
+      "expected": {
+        "text": "@Erika Muster an @Dana",
+        "caret": 14,
+        "directory": [
+          "33333333-3333-4333-8333-333333333333",
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "refuses another person of the same name",
+      "note": "Two people called Dana Winter. The text could not say who is meant.",
+      "rule": "picks",
+      "text": "@Dana Winter und @Da",
+      "caret": 20,
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "person": {
+        "name": "Dana Winter",
+        "userId": "88888888-8888-4888-8888-888888888888"
+      },
+      "expected": {
+        "refused": "same-name"
+      }
+    },
+    {
+      "name": "takes another person of the same name once the first is gone",
+      "note": "The first Dana Winter is still known, but does not stand in the text.",
+      "rule": "picks",
+      "text": "Hallo @Da",
+      "caret": 9,
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "person": {
+        "name": "Dana Winter",
+        "userId": "88888888-8888-4888-8888-888888888888"
+      },
+      "expected": {
+        "text": "Hallo @Dana Winter ",
+        "caret": 19,
+        "directory": [
+          "88888888-8888-4888-8888-888888888888"
+        ]
+      }
+    },
+    {
+      "name": "refuses another person whose name has the same capitals",
+      "note": "In a level 1 heading both are @JO GROSS.",
+      "rule": "picks",
+      "text": "@Jo Gro\u00df und @Jo",
+      "caret": 16,
+      "directory": [
+        {
+          "name": "Jo Gro\u00df",
+          "userId": "55555555-5555-4555-8555-555555555555"
+        }
+      ],
+      "person": {
+        "name": "Jo Gross",
+        "userId": "88888888-8888-4888-8888-888888888888"
+      },
+      "expected": {
+        "refused": "same-name"
+      }
+    },
+    {
+      "name": "refuses another person whose name differs in case alone",
+      "rule": "picks",
+      "text": "@Dana Winter und @Da",
+      "caret": 20,
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "person": {
+        "name": "Dana winter",
+        "userId": "88888888-8888-4888-8888-888888888888"
+      },
+      "expected": {
+        "refused": "same-name"
+      }
+    },
+    {
+      "name": "takes a person whose name begins like that of another",
+      "rule": "picks",
+      "text": "@Dana und @Da",
+      "caret": 13,
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "person": {
+        "name": "Dana Winter",
+        "userId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expected": {
+        "text": "@Dana und @Dana Winter ",
+        "caret": 23,
+        "directory": [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      }
+    },
+    {
+      "name": "replaces a name that was typed in full",
+      "note": "What was typed is replaced, so nobody else of that name stands in the text.",
+      "rule": "picks",
+      "text": "Hallo @Dana Winter",
+      "caret": 18,
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        }
+      ],
+      "person": {
+        "name": "Dana Winter",
+        "userId": "88888888-8888-4888-8888-888888888888"
+      },
+      "expected": {
+        "text": "Hallo @Dana Winter ",
+        "caret": 19,
+        "directory": [
+          "88888888-8888-4888-8888-888888888888"
+        ]
+      }
+    },
+    {
+      "name": "refuses a person when the text goes on like another name",
+      "note": "The text would be \"@Dana Winter\", and that is somebody else.",
+      "rule": "picks",
+      "text": "Hallo @Da Winter",
+      "caret": 9,
+      "directory": [
+        {
+          "name": "Dana Winter",
+          "userId": "22222222-2222-4222-8222-222222222222"
+        },
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "person": {
+        "name": "Dana",
+        "userId": "11111111-1111-4111-8111-111111111111"
+      },
+      "expected": {
+        "refused": "read-otherwise"
+      }
+    },
+    {
+      "name": "takes a person when the text goes on like a name nobody has",
+      "rule": "picks",
+      "text": "Hallo @Da Winter",
+      "caret": 9,
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "person": {
+        "name": "Dana",
+        "userId": "11111111-1111-4111-8111-111111111111"
+      },
+      "expected": {
+        "text": "Hallo @Dana Winter",
+        "caret": 12,
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "refuses a name with a line break",
+      "rule": "picks",
+      "text": "Hallo @Da",
+      "caret": 9,
+      "directory": [],
+      "person": {
+        "name": "Dana\nWinter",
+        "userId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expected": {
+        "refused": "unusable-name"
+      }
+    },
+    {
+      "name": "refuses an empty name",
+      "rule": "picks",
+      "text": "Hallo @Da",
+      "caret": 9,
+      "directory": [],
+      "person": {
+        "name": "",
+        "userId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expected": {
+        "refused": "unusable-name"
+      }
+    }
+  ]
+}

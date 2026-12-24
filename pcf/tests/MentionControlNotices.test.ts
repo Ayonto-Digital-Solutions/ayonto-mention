@@ -4,7 +4,7 @@ import { undo } from "@codemirror/commands";
 import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import type { FakeAnswer } from "../src/services/text/fake/fakeTextWebApi";
 import type { FakeField } from "../src/services/text/fake/fakeTextFields";
-import { Form, RECORD_A, editor, fieldNotices, held, host, modeSwitch, pass, stage, start, type, useControlStage } from "./editor/controlStage";
+import { Form, RECORD_A, draw, editor, fieldNotices, held, host, modeSwitch, pass, stage, start, type, useControlStage } from "./editor/controlStage";
 import { withoutKeyborgNoise } from "./editor/support";
 import { readResources, resourceValue } from "./support/resources";
 import { FIELD_WITHHELD, NOT_SENT, OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USER, expectRowsToFollowContract } from "./text/support/harness";
@@ -23,7 +23,10 @@ const OTHER_VERSION = resourceValue("Editor_OtherVersionNotice");
 const OUTSIDE_PARTLY = resourceValue("Editor_OutsidePartlyNotice");
 const OUTSIDE_REPLACED = resourceValue("Editor_OutsideReplacedNotice");
 const NOT_STORED = resourceValue("Editor_NotStoredNotice");
+const NOT_STORED_ANY_MORE = resourceValue("Editor_NotStoredAnyMoreNotice");
+const NOT_STORED_LOCKED = resourceValue("Editor_NotStoredLockedNotice");
 const OFFLINE = resourceValue("Editor_OfflineNotice");
+const OFFLINE_LOCKED = resourceValue("Editor_OfflineLockedNotice");
 const UNAVAILABLE = resourceValue("Editor_UnavailableNotice");
 
 /** A field whose text was changed outside where its formatting could be carried over in part. */
@@ -150,6 +153,28 @@ describe("formatting that is not stored", () => {
         expect(fieldNotices()).toEqual([NOT_STORED]);
     });
 
+    it.each(["HOST_NOT_WRITABLE", "HOST_CREATE_DENIED"])("does not promise anything where nothing is stored until the form is loaded again: %s", async (code) => {
+        stored(STORED_MARKDOWN, STORED_TEXT);
+        stage.on.api.answer("draft.save", { outcome: "rejected", code });
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type("!");
+        await pass(400);
+        expect(fieldNotices()).toEqual([NOT_STORED_ANY_MORE]);
+
+        form.type("?");
+        await pass(400);
+        expect(fieldNotices()).toEqual([NOT_STORED_ANY_MORE]);
+        expect(form.values.get("description")).toBe(`${STORED_TEXT}!?`);
+        expect(stage.on.api.sent("draft.save")).toHaveLength(1);
+        await form.close();
+
+        const again = await Form.open({ recordId: RECORD_A });
+        expect(fieldNotices()).toEqual([]);
+        again.type("!");
+        await pass(400);
+        expect(stage.on.api.sent("draft.save")).toHaveLength(2);
+    });
+
     it("stands below the notice that there is no connection, and nothing is locked", async () => {
         stored(STORED_MARKDOWN, STORED_TEXT);
         refuseDrafts();
@@ -186,6 +211,61 @@ describe("formatting that is not stored", () => {
         expect(held()).toBe(`${words}!`);
         expect(control.getOutputs().field).toBe(`${words.replace(/\*/g, "")}!`);
         expect(fieldNotices()).toEqual([NOT_STORED]);
+    });
+});
+
+describe("a field that is locked", () => {
+    it.each([
+        ["not yet", REFUSED],
+        ["not any more", { outcome: "rejected", code: "HOST_NOT_WRITABLE" }],
+    ] as const)("does not speak of what will be stored where nothing can be, but says that the formatting is not: %s", async (_when, answer) => {
+        stored(STORED_MARKDOWN, STORED_TEXT);
+        const control = await start({ recordId: RECORD_A, value: STORED_TEXT });
+        stage.on.api.answerAlways("draft.save", answer);
+        type("!");
+        await pass(400);
+        const open = fieldNotices();
+        expect(open).toHaveLength(1);
+        const value = `${STORED_TEXT}!`;
+
+        draw(control, { recordId: RECORD_A, value, disabled: true });
+        expect(fieldNotices()).toEqual([NOT_STORED_LOCKED]);
+        await pass(5000);
+        expect(fieldNotices()).toEqual([NOT_STORED_LOCKED]);
+
+        draw(control, { recordId: RECORD_A, value });
+        await pass(5000);
+        expect(fieldNotices()).toEqual(open);
+    });
+
+    it.each([
+        ["by the form", { disabled: true }],
+        ["because the user may not change the column", { editable: false }],
+        ["because the user may not read the column", { readable: false }],
+    ] as const)("does not say that the text can be edited where there is no connection: %s", async (_why, lock) => {
+        stored(STORED_MARKDOWN, STORED_TEXT);
+        const control = await start({ recordId: RECORD_A, value: STORED_TEXT, offline: true });
+        expect(fieldNotices()).toEqual([OFFLINE]);
+
+        await host(control, { recordId: RECORD_A, value: STORED_TEXT, offline: true, ...lock });
+
+        expect(fieldNotices()).toEqual([OFFLINE_LOCKED]);
+    });
+
+    it("is locked for the notices, too, where the tool says that nothing may be changed", async () => {
+        stored(STORED_MARKDOWN, STORED_TEXT);
+        stage.on.api.answerAlways("field.read", FIELD_WITHHELD);
+        await start({ recordId: RECORD_A, value: STORED_TEXT, offline: true });
+
+        expect(fieldNotices()).toEqual([OFFLINE_LOCKED]);
+    });
+
+    it("has words of its own for both, in either language", () => {
+        for (const language of ["1031", "1033"] as const) {
+            const texts = readResources(language);
+            expect(texts.get("Editor_OfflineLockedNotice")).not.toMatch(/bearbeiten|edit/i);
+            expect(texts.get("Editor_NotStoredLockedNotice")).not.toMatch(/noch|yet/i);
+        }
     });
 });
 

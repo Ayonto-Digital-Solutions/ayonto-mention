@@ -70,6 +70,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         private readonly List<Transaction> _open = new List<Transaction>();
         private readonly List<string> _trace = new List<string>();
         private readonly List<string> _allCalls = new List<string>();
+        private readonly List<Guid> _deliveries = new List<Guid>();
         private List<string> _lastCalls = new List<string>();
         private long _versions;
         private long _ids;
@@ -135,6 +136,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         /// </summary>
         public Action<string> BeforeCall { get; set; }
 
+        /// <summary>
+        /// The accesses only the delivery of mentions has. They have a model of their own
+        /// with the tests of the delivery; a test that needs them puts it here. Null: no
+        /// request of this test gets that far.
+        /// </summary>
+        public IDeliveryPlatform Delivery { get; set; }
+
+        /// <summary>
+        /// The rows whose `ayonto_deliveryrequestedon` an update has written, in the order the
+        /// updates were committed: for each of them the platform starts the step `delivery`.
+        /// A create does not start it. <see cref="Deliver"/> runs it.
+        /// </summary>
+        public IReadOnlyList<Guid> DeliveriesRequested
+        {
+            get { return _deliveries; }
+        }
+
         /// <summary>What the process remembers of the metadata between requests.</summary>
         public HostMetadataCache MetadataCache { get; set; }
 
@@ -196,6 +214,12 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public FakeUser User(Guid id)
         {
             return _users[id];
+        }
+
+        /// <summary>The user is gone. Rows that name him stay.</summary>
+        public void RemoveUser(Guid id)
+        {
+            _users.Remove(id);
         }
 
         public bool HasUser(Guid id)
@@ -273,6 +297,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             FakeRow row;
             return _committed.TryGetValue(id, out row) ? row : null;
+        }
+
+        /// <summary>
+        /// The row of this kind the running transaction has written and nobody else sees yet.
+        /// For a look from `BeforeCall`.
+        /// </summary>
+        public FakeRow PendingRow(int kind)
+        {
+            foreach (FakeRow row in Current.Writes.Values)
+            {
+                if (row != null && row.Kind == kind)
+                {
+                    return row;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -524,14 +565,17 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         /// <summary>
         /// Runs the plug-in for one step with a context a test builds itself: what the
         /// platform would hand over for a registration, or what foreign logic could
-        /// present. The call is a transaction like any other.
+        /// present. The call is a transaction like any other, unless the step is asynchronous:
+        /// that one runs after the transaction that started it, and in none of its own.
         /// </summary>
         public StepReport Step(StepCall call)
         {
-            return InTransaction(call.InitiatingUserId, transaction =>
+            bool asynchronous = call.Mode == StepSpec.AsynchronousMode;
+            return InTransaction(call.InitiatingUserId, asynchronous, transaction =>
             {
                 var context = new OperationContext { IsRunning = true };
                 call.MarkOwnWrites = () => context.MarksOwnWrites = true;
+                call.ElapsedMilliseconds = Watch();
                 transaction.Contexts.Add(context);
                 try
                 {
@@ -549,6 +593,39 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     transaction.Contexts.Remove(context);
                 }
             });
+        }
+
+        /// <summary>
+        /// Runs the step `delivery` for a mention, as the platform does some time after the
+        /// update that asked for it. A service call that fails loses nothing but itself: what
+        /// the step has written before stays.
+        /// </summary>
+        public StepReport Deliver(Guid rowId)
+        {
+            FakeRow row = Row(rowId);
+            StepCall call = Call(UpdateMessage, 40, SystemUserId);
+            call.Mode = StepSpec.AsynchronousMode;
+            call.TargetId = rowId;
+            call.Target = new RowValues().Set(
+                TextColumns.DeliveryRequestedOn,
+                row == null ? Now : row.Values.Time(TextColumns.DeliveryRequestedOn));
+            return Step(call);
+        }
+
+        /// <summary>
+        /// For the model of <see cref="Delivery"/>: announces a service call before it does
+        /// anything, as the four accesses here do. The call is written down, `BeforeCall` runs,
+        /// and `FailWhen` lets it fail.
+        /// </summary>
+        public void ServiceCall(string description)
+        {
+            Service(description);
+        }
+
+        /// <summary>For the same model: the error of a service call that fails by itself. The caller throws it.</summary>
+        public Exception ServiceFault(string message)
+        {
+            return Lost(Current, new FakeFault(message));
         }
 
         /// <summary>
@@ -588,6 +665,13 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             };
         }
 
+        /// <summary>The time a step takes is the time a test lets pass while it runs (<see cref="Advance"/>).</summary>
+        private Func<long> Watch()
+        {
+            DateTime begun = Now;
+            return () => (long)(Now - begun).TotalMilliseconds;
+        }
+
         private TextServices Services()
         {
             return new TextServices(
@@ -595,6 +679,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 new HostsPort(this),
                 new RightsPort(this),
                 new HostMetadata(new MetadataPort(this), MetadataCache),
+                Delivery,
                 SystemUserId);
         }
 
@@ -651,12 +736,31 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             public readonly List<string> Calls = new List<string>();
             public readonly List<ServiceWrite> ServiceWrites = new List<ServiceWrite>();
 
-            public bool Doomed { get; set; }
+            // The rows whose update starts the step `delivery` once this is committed.
+            public readonly List<Guid> Deliveries = new List<Guid>();
+
+            public bool Doomed { get; private set; }
+
+            /// <summary>
+            /// The call of an asynchronous step. It is no transaction: every write stands at
+            /// once, and a service call that fails takes nothing else with it.
+            /// </summary>
+            public bool Asynchronous { get; set; }
+
+            public void Lose()
+            {
+                Doomed = !Asynchronous;
+            }
         }
 
         private T InTransaction<T>(Guid initiator, Func<Transaction, T> body)
         {
-            var transaction = new Transaction();
+            return InTransaction(initiator, false, body);
+        }
+
+        private T InTransaction<T>(Guid initiator, bool asynchronous, Func<Transaction, T> body)
+        {
+            var transaction = new Transaction { Asynchronous = asynchronous };
             _open.Add(transaction);
             _initiators[transaction] = initiator;
             try
@@ -706,6 +810,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 {
                     _committed[write.Key] = write.Value;
                 }
+            }
+
+            _deliveries.AddRange(transaction.Deliveries);
+            transaction.Writes.Clear();
+            transaction.Deliveries.Clear();
+        }
+
+        /// <summary>After every write of the plug-in: outside of a transaction it stands at once.</summary>
+        private void Written(Transaction transaction)
+        {
+            if (transaction.Asynchronous)
+            {
+                Commit(transaction);
             }
         }
 
@@ -938,6 +1055,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             changed.Version = NextVersion();
             transaction.Writes[row.Id] = changed;
+            if (changes.Contains(TextColumns.DeliveryRequestedOn))
+            {
+                transaction.Deliveries.Add(row.Id);
+            }
         }
 
         private void RequirePrivilege(Guid userId, string privilege)
@@ -994,6 +1115,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 InitiatingUserId = initiatingUserId,
                 Ancestors = ancestors,
                 MarkOwnWrites = () => context.MarksOwnWrites = true,
+                ElapsedMilliseconds = Watch(),
             };
             fill(call);
 
@@ -1011,7 +1133,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 {
                     // A step that refuses a write of the plug-in itself reaches the plug-in
                     // as a failed service call.
-                    transaction.Doomed = true;
+                    transaction.Lose();
                     throw new FakeFault("a step refused a write the plug-in made: " + refused.Code, refused);
                 }
 
@@ -1127,7 +1249,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             Func<string, bool> fails = FailWhen;
             if (fails != null && fails(description))
             {
-                transaction.Doomed = true;
+                transaction.Lose();
                 throw new FakeFault("the service call failed: " + description);
             }
 
@@ -1136,7 +1258,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         private static Exception Lost(Transaction transaction, Exception failure)
         {
-            transaction.Doomed = true;
+            transaction.Lose();
             return failure;
         }
 

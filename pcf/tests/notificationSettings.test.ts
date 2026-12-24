@@ -4,28 +4,44 @@ import * as path from "node:path";
 import { readResources } from "./support/resources";
 
 /**
- * The notification configuration surface, as the maker is offered it.
+ * The twelve notification properties of 1.x: three channels, each with a switch
+ * and the texts it needs.
  *
- * Twelve input properties — three channels, each with an on/off switch and the
- * content that channel needs. They are the one place a maker configures how a
- * mention on this field becomes a notification, and that is the entire job they
- * do here: the control reads none of them and sends nothing. Dataverse persists
- * them in the published form metadata, and the server reads *that* and validates
- * it before an event exists. See docs/server-architecture.md.
+ * Nothing reads them any more. Whether a person who is mentioned is told, how,
+ * and in which words is in the settings of the column, which an administrator
+ * writes and the plug-in checks (contract §9.2). A property of a form decides
+ * nothing.
  *
- * Which makes this file a contract test rather than a behaviour test. What could
- * go wrong is not that a value is computed incorrectly — nothing computes one —
- * but that the shipped manifest quietly stops saying what the server was written
- * to read, or that somebody wires a setting into the payload and turns a maker's
- * form configuration into delivery authority. Both are checked against the files
- * that actually ship.
+ * They are still declared, because a property cannot be taken out of a
+ * component that has been imported. So what could go wrong is that one is gone,
+ * or another than it was, and the update breaks a form; that a maker is offered
+ * a switch that switches nothing; or that somebody wires one into the control
+ * and turns the configuration of a form into a say in who gets a message. All
+ * of it is checked against the files that ship.
  */
 
 const CONTROL = path.join(__dirname, "..", "MentionControl");
 const manifest = fs.readFileSync(path.join(CONTROL, "ControlManifest.Input.xml"), "utf8");
 
+interface SettingsOfContract {
+    readonly settings: readonly { readonly path: string }[];
+    readonly additions: readonly { readonly path: string; readonly entry: unknown }[];
+}
+
+/**
+ * The settings a column can have, as the contract names them: those of M1, and
+ * what later milestones add, which the file keeps apart.
+ */
+const COLUMN_SETTINGS: readonly string[] = (() => {
+    const file = path.join(__dirname, "..", "..", "powerplatform", "contract", "ayonto_text.contract.json");
+    const contract = JSON.parse(fs.readFileSync(file, "utf8")) as SettingsOfContract;
+    const added = contract.additions.filter((addition) => addition.path === "settings").map((addition) => addition.entry as { readonly path: string });
+
+    return [...contract.settings, ...added].map((setting) => setting.path);
+})();
+
 /** The version this component ships under, everywhere it is declared. */
-const CONTROL_VERSION = "2.0.0";
+const CONTROL_VERSION = "2.1.0";
 
 /** Where that version is written down. Every one of them, or the release lies. */
 const VERSION_DECLARATIONS = {
@@ -41,30 +57,29 @@ interface ExpectedProperty {
     readonly ofType: string;
     /** The declared `default-value`, or `null` where the property declares none. */
     readonly defaultValue: string | null;
+    /** The setting of the column that took its place, or `null` where there is none. */
+    readonly setting: string | null;
 }
 
 /**
- * What the manifest has to offer, exactly. Written out rather than derived from
+ * What the manifest has to go on declaring, exactly. Written out rather than derived from
  * the manifest: a test that reads the file to decide what the file should say
  * agrees with every edit, including the wrong ones.
  */
 const NOTIFICATION_PROPERTIES: readonly ExpectedProperty[] = [
-    { name: "emailEnabled", ofType: "TwoOptions", defaultValue: "false" },
-    { name: "emailSubject", ofType: "SingleLine.Text", defaultValue: null },
-    { name: "emailBody", ofType: "SingleLine.TextArea", defaultValue: null },
-    { name: "emailLinkText", ofType: "SingleLine.Text", defaultValue: null },
-    { name: "teamsEnabled", ofType: "TwoOptions", defaultValue: "false" },
-    { name: "teamsTitle", ofType: "SingleLine.Text", defaultValue: null },
-    { name: "teamsBody", ofType: "SingleLine.TextArea", defaultValue: null },
-    { name: "teamsLinkText", ofType: "SingleLine.Text", defaultValue: null },
-    { name: "inAppEnabled", ofType: "TwoOptions", defaultValue: "false" },
-    { name: "inAppTitle", ofType: "SingleLine.Text", defaultValue: null },
-    { name: "inAppBody", ofType: "SingleLine.TextArea", defaultValue: null },
-    { name: "inAppLinkText", ofType: "SingleLine.Text", defaultValue: null },
+    { name: "emailEnabled", ofType: "TwoOptions", defaultValue: "false", setting: "mentions.email.enabled" },
+    { name: "emailSubject", ofType: "SingleLine.Text", defaultValue: null, setting: "mentions.email.subject" },
+    { name: "emailBody", ofType: "SingleLine.TextArea", defaultValue: null, setting: "mentions.email.body" },
+    { name: "emailLinkText", ofType: "SingleLine.Text", defaultValue: null, setting: "mentions.email.linkText" },
+    { name: "teamsEnabled", ofType: "TwoOptions", defaultValue: "false", setting: "mentions.teams.enabled" },
+    { name: "teamsTitle", ofType: "SingleLine.Text", defaultValue: null, setting: "mentions.teams.title" },
+    { name: "teamsBody", ofType: "SingleLine.TextArea", defaultValue: null, setting: "mentions.teams.body" },
+    { name: "teamsLinkText", ofType: "SingleLine.Text", defaultValue: null, setting: "mentions.teams.linkText" },
+    { name: "inAppEnabled", ofType: "TwoOptions", defaultValue: "false", setting: "mentions.inApp.enabled" },
+    { name: "inAppTitle", ofType: "SingleLine.Text", defaultValue: null, setting: "mentions.inApp.title" },
+    { name: "inAppBody", ofType: "SingleLine.TextArea", defaultValue: null, setting: "mentions.inApp.body" },
+    { name: "inAppLinkText", ofType: "SingleLine.Text", defaultValue: null, setting: null },
 ];
-
-/** The three switches, which decide whether a channel is considered at all. */
-const CHANNEL_SWITCHES = ["emailEnabled", "teamsEnabled", "inAppEnabled"];
 
 /** Every `<property .../>` in the shipped manifest, as its attributes. */
 function declaredProperties(): readonly Readonly<Record<string, string>>[] {
@@ -118,15 +133,15 @@ function productionSources(): readonly string[] {
     return files;
 }
 
-describe("the notification settings a maker configures", () => {
-    it("offers all twelve, once each", () => {
+describe("the notification properties of 1.x", () => {
+    it("are all still declared, once each", () => {
         for (const expected of NOTIFICATION_PROPERTIES) {
             const occurrences = properties.filter((attributes) => attributes.name === expected.name).length;
             expect({ property: expected.name, occurrences }).toEqual({ property: expected.name, occurrences: 1 });
         }
     });
 
-    it("declares each one with the type the server was written to read", () => {
+    it("have the type they had, which a form configured with them relies on", () => {
         for (const expected of NOTIFICATION_PROPERTIES) {
             const declared = declarationOf(expected.name);
             expect({ property: expected.name, ofType: declared["of-type"] }).toEqual({
@@ -136,9 +151,8 @@ describe("the notification settings a maker configures", () => {
         }
     });
 
-    it("declares every one of them as maker input, not as a bound column", () => {
-        // `usage="input"` is what makes a property maker-set rather than tied to
-        // a column, and it is what `default-value` is allowed on at all.
+    it("are maker input as they were, not bound columns", () => {
+        // `usage="input"` is also what `default-value` is allowed on at all.
         for (const expected of NOTIFICATION_PROPERTIES) {
             const declared = declarationOf(expected.name);
             expect({ property: expected.name, usage: declared.usage }).toEqual({
@@ -148,7 +162,7 @@ describe("the notification settings a maker configures", () => {
         }
     });
 
-    it("leaves every one of them optional", () => {
+    it("are all optional", () => {
         // An imported code component may gain optional properties in a later
         // version but not required ones. A required property here would break
         // every form already using the control.
@@ -161,31 +175,7 @@ describe("the notification settings a maker configures", () => {
         }
     });
 
-    it("starts every channel switched off", () => {
-        // A form configured before these properties existed, or configured and
-        // left alone, must not start notifying anybody.
-        for (const name of CHANNEL_SWITCHES) {
-            const declared = declarationOf(name);
-            expect({ property: name, default: declared["default-value"] }).toEqual({
-                property: name,
-                default: "false",
-            });
-        }
-    });
-
-    it("requires no message text in the manifest", () => {
-        // "A subject is required when e-mail is on" is a conditional rule. The
-        // manifest cannot express it, the server has to check it anyway, and a
-        // rule enforced in two places is enforced differently in two places.
-        for (const expected of NOTIFICATION_PROPERTIES) {
-            if (CHANNEL_SWITCHES.includes(expected.name)) {
-                continue;
-            }
-            expect(declarationOf(expected.name).required).toBe("false");
-        }
-    });
-
-    it("declares a default only where a default means something", () => {
+    it("have the default they had: a switch is off, and a text has none", () => {
         for (const expected of NOTIFICATION_PROPERTIES) {
             const declared = declarationOf(expected.name);
             expect({ property: expected.name, default: declared["default-value"] ?? null }).toEqual({
@@ -194,14 +184,32 @@ describe("the notification settings a maker configures", () => {
             });
         }
     });
+
+    it("are not offered to anybody", () => {
+        // A switch that is shown and switches nothing is worse than none: "no"
+        // on the form keeps no message back.
+        for (const expected of NOTIFICATION_PROPERTIES) {
+            const declared = declarationOf(expected.name);
+            expect({ property: expected.name, hidden: declared.hidden }).toEqual({ property: expected.name, hidden: "true" });
+        }
+    });
+
+    it("leave a maker with just what the control uses", () => {
+        const offered = properties.filter((attributes) => attributes.hidden !== "true").map((attributes) => attributes.name);
+        expect(offered).toEqual(["field", "recordId", "recordTable", "minRows"]);
+
+        // And nothing else is out of sight: a property that is hidden and works
+        // would be one nobody could find.
+        const hidden = properties.filter((attributes) => attributes.hidden === "true").map((attributes) => attributes.name);
+        expect(hidden).toEqual(["mentionMetadata", ...NOTIFICATION_PROPERTIES.map((property) => property.name)]);
+    });
 });
 
-describe("what the control does with those settings", () => {
+describe("what the control does with those properties", () => {
     it("does not read them", () => {
-        // The whole point of resolving configuration on the server: a value that
-        // reached the browser is a claim, and a claim must not decide who gets a
-        // message or what it says. The control never touches these, so it cannot
-        // put them anywhere either.
+        // What reached the browser is a claim, and a claim must not decide who
+        // gets a message or what it says. The control never touches these, so it
+        // cannot put them anywhere either.
         const offenders: string[] = [];
 
         for (const file of productionSources()) {
@@ -217,8 +225,7 @@ describe("what the control does with those settings", () => {
     });
 
     it("writes only the bound text", () => {
-        // The bound outputs are the commit boundary. Adding a configuration
-        // surface must not add a second thing that travels with the save.
+        // The bound outputs are what travels with the save, and that is the text alone.
         // The companion column of 1.x is still declared, because a property
         // cannot be taken out of an imported component. That the control gives
         // no value for it is held where the control is run, in
@@ -228,7 +235,6 @@ describe("what the control does with those settings", () => {
             .map((attributes) => attributes.name);
 
         expect(bound).toEqual(["field"]);
-        expect(properties.filter((attributes) => attributes.hidden === "true").map((attributes) => attributes.name)).toEqual(["mentionMetadata"]);
     });
 
     it("declares no output property that could carry them off the form", () => {
@@ -236,7 +242,7 @@ describe("what the control does with those settings", () => {
     });
 });
 
-describe("the strings a maker reads while configuring them", () => {
+describe("what a maker reads where they are shown all the same", () => {
     const english = readResources("1033");
     const german = readResources("1031");
 
@@ -255,11 +261,47 @@ describe("the strings a maker reads while configuring them", () => {
         }
     });
 
-    it("translates the descriptions rather than copying them", () => {
-        for (const expected of NOTIFICATION_PROPERTIES) {
-            const key = declarationOf(expected.name)["description-key"] ?? "";
-            expect(german.get(key)).not.toBe(english.get(key));
-        }
+    /** What a description says, in both languages. */
+    const described = (name: string): readonly [english: string | undefined, german: string | undefined] => {
+        const key = declarationOf(name)["description-key"] ?? "";
+        return [english.get(key), german.get(key)];
+    };
+
+    it.each(NOTIFICATION_PROPERTIES.filter(({ name, setting }) => setting !== null && !name.startsWith("teams")))(
+        "says that $name does nothing, and where the setting that counts is",
+        ({ name, setting }) => {
+            expect(described(name)).toEqual([
+                `No longer used, without effect. What counts is ${setting ?? ""} in the settings of the column, on the setup page under Columns.`,
+                `Nicht mehr verwendet, ohne Wirkung. Es gilt ${setting ?? ""} in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.`,
+            ]);
+        },
+    );
+
+    it.each(NOTIFICATION_PROPERTIES.filter(({ name }) => name.startsWith("teams")))("promises no Teams message for $name", ({ name }) => {
+        // The column has settings for Teams, and they do nothing yet either: the
+        // delivery ends with TEAMS_NOT_INSTALLED. To send a maker there would be
+        // the next switch that switches nothing.
+        expect(described(name)).toEqual([
+            "No longer used, without effect. This version delivers no Teams messages.",
+            "Nicht mehr verwendet, ohne Wirkung. Teams-Nachrichten stellt diese Version nicht zu.",
+        ]);
+    });
+
+    it("says that the link of an in-app notification cannot be named", () => {
+        expect(described("inAppLinkText")).toEqual([
+            "No longer used, without effect. There is no setting in its place: the link of an in-app notification has a fixed text.",
+            "Nicht mehr verwendet, ohne Wirkung. Eine Einstellung dafür gibt es nicht: Der Link einer In-App-Benachrichtigung hat einen festen Text.",
+        ]);
+    });
+
+    it("names only settings a column has", () => {
+        const named = NOTIFICATION_PROPERTIES.flatMap(({ setting }) => (setting === null ? [] : [setting]));
+        expect(named).toHaveLength(11);
+        expect(named.filter((setting) => !COLUMN_SETTINGS.includes(setting))).toEqual([]);
+        // Were there one for the link of an in-app notification, it would have to be named.
+        expect(COLUMN_SETTINGS).not.toContain("mentions.inApp.linkText");
+        // One that a later milestone added, so that this list is the whole one.
+        expect(COLUMN_SETTINGS).toContain("mentions.email.senderQueueId");
     });
 });
 

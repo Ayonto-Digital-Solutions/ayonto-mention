@@ -558,22 +558,19 @@ jobs:
           # typed here stayed at "two tables" after the third one and the roles
           # had arrived.
           #
-          # The one sentence nothing can derive is the one about notifications.
-          # The release that ships delivery has to change it.
+          # What is new in it nothing can derive. That is written once for each
+          # version, in a file of its own: a text typed here would go out with
+          # the next version as well. Without the file nothing is published, and
+          # test_check_release_version.py asks for it long before a tag does.
           {
             echo "**Ayonto Mention.**"
             echo
             python3 .github/scripts/check-release-package.py --describe
             echo
+            cat "docs/releases/${SOLUTION_VERSION}.md"
+            echo
           } > /tmp/notes.md
           cat >> /tmp/notes.md <<NOTES
-          **It contains no mentions yet, and sends no notifications.** On forms
-          that used the \`@\` picker of 1.x, the picker is gone after the update.
-          Mentions and their delivery come with a later version. Installing,
-          switching columns on and coming from 1.x are described in
-          \`docs/INSTALLATION-2.0.de.md\` (in German). Install in a development
-          environment first.
-
           Solution version \`${SOLUTION_VERSION}\`, code component version
           \`${CONTROL_VERSION}\`. The two are versioned separately: a Dataverse
           solution version has four parts, and the component framework manifest

@@ -1,16 +1,23 @@
-import { COLUMN } from "../../src/services/text/contract";
+import type { MentionPerson } from "../../src/domain/mentionTypes";
+import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import type { FakeFault } from "../../src/services/text/fake/fakeTextWebApi";
 import { doneAnswer } from "./support/contractFiles";
 import {
+    DANA,
+    KIM,
     NOT_SENT,
     OTHER_RECORD,
     RECORD,
+    STORED_MARKDOWN,
     STORED_TEXT,
+    afterDraftDelay,
     answerAsUsual,
     draftSaved,
     input,
     loadedField,
+    pick,
     rejected,
+    settingsWith,
     useBench,
 } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
@@ -362,6 +369,171 @@ describe("a save while what the save before it began is under way", () => {
             ["draft.commit", 5, 5, undefined],
             ["draft.save", 6, 6, SECOND],
         ]);
+    });
+});
+
+describe.each(WAYS)("a text the form saved whose draft gave way to a newer one, and %s", (_way, goOn) => {
+    const bench = useBench();
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+        bench().api.answerAlways("draft.bind", BOUND);
+    });
+
+    /** Both drafts are stored, the newer one in place of the first, before the form says what it saved. */
+    async function savedBehind(on: Bench, recordId: string | null): Promise<{ field: FieldUnderTest; mark: number }> {
+        const field = await loadedField(on, { recordId });
+        await changeAndWait(on, field, FIRST);
+        await changeAndWait(on, field, SECOND);
+        return { field, mark: on.api.calls.length };
+    }
+
+    it("is stored once more and committed, and the newer one follows", async () => {
+        const on = bench();
+        const { field, mark } = await savedBehind(on, RECORD);
+        expect([FIRST, SECOND, STORED_MARKDOWN, THIRD].map((text) => field.controller.wasStored(plainTextOf(text)))).toEqual([
+            true,
+            true,
+            false,
+            false,
+        ]);
+
+        void field.controller.saved(saved(FIRST));
+        goOn(on, field);
+        await on.clock.advance(HOUR);
+
+        expect(draftRequests(on, mark)).toEqual([
+            ["draft.save", 3, 5, FIRST],
+            ["draft.commit", 3, 5, undefined],
+            ["draft.save", 4, 6, SECOND],
+        ]);
+    });
+
+    it("is stored once more and bound for a record that was new", async () => {
+        const on = bench();
+        const { field, mark } = await savedBehind(on, null);
+
+        void field.controller.saved(saved(FIRST));
+        goOn(on, field);
+        await on.clock.advance(HOUR);
+
+        expect(draftRequests(on, mark).map(([kind, , , markdown]) => [kind, markdown])).toEqual([
+            ["draft.save", FIRST],
+            ["draft.bind", undefined],
+            ["draft.save", SECOND],
+        ]);
+    });
+
+    it("does not take the place of a newer formatting of that text that has its turn yet", async () => {
+        const on = bench();
+        const { field, mark } = await savedBehind(on, RECORD);
+        field.controller.change({ markdown: FIRST_REFORMATTED });
+        void field.controller.saved(saved(FIRST));
+        field.controller.change({ markdown: SECOND });
+        void field.controller.saved(saved(FIRST));
+        goOn(on, field);
+        await on.clock.advance(HOUR);
+
+        expect(draftRequests(on, mark)).toEqual([
+            ["draft.save", 3, 5, FIRST_REFORMATTED],
+            ["draft.commit", 3, 5, undefined],
+            ["draft.save", 4, 6, SECOND],
+        ]);
+    });
+});
+
+describe("a text the form saved whose draft gave way to a newer one", () => {
+    const bench = useBench();
+
+    beforeEach(() => {
+        answerAsUsual(bench());
+    });
+
+    it("is looked for no more once it is the version, and not in the text the field was read with", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, FIRST);
+        // Back to what was read: that is stored as a draft, and is the version all the same.
+        await changeAndWait(on, field, STORED_MARKDOWN);
+        await changeAndWait(on, field, THIRD);
+        await changeAndWait(on, field, SECOND);
+        expect(field.controller.wasStored(STORED_TEXT)).toBe(false);
+        expect(field.controller.wasStored(plainTextOf(THIRD))).toBe(true);
+        await field.controller.saved(saved(FIRST));
+        await on.clock.advance(HOUR);
+        const mark = on.api.calls.length;
+
+        expect(field.controller.wasStored(plainTextOf(THIRD))).toBe(false);
+        expect(field.controller.wasStored(plainTextOf(FIRST))).toBe(false);
+        await field.controller.saved(saved(FIRST));
+        await on.clock.advance(HOUR);
+        expect(draftRequests(on, mark)).toEqual([]);
+    });
+
+    it("comes with the last formatting that was stored for it", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, FIRST);
+        await changeAndWait(on, field, FIRST_REFORMATTED);
+        await changeAndWait(on, field, SECOND);
+        const mark = on.api.calls.length;
+
+        await field.controller.saved(saved(FIRST));
+
+        expect(draftRequests(on, mark)[0]).toEqual(["draft.save", 4, 5, FIRST_REFORMATTED]);
+    });
+
+    it("names whom it named then, also where the name means somebody else by now", async () => {
+        const on = bench();
+        on.api.answerAlways("settings.read", settingsWith(true, true));
+        const field = await loadedField(on);
+        const other: MentionPerson = { ...DANA, userId: KIM.userId };
+        const pickNow = async (markdown: string, person: MentionPerson): Promise<void> => {
+            pick(field, { markdown }, person);
+            await afterDraftDelay(on);
+        };
+        await pickNow(`${FIRST} @${DANA.name}`, DANA);
+        await pickNow(`${SECOND} @${DANA.name}`, other);
+        const mark = on.api.sent("draft.save").length;
+
+        await field.controller.saved(saved(`${FIRST} @${DANA.name}`));
+
+        const [again] = on.api.sent("draft.save").slice(mark);
+        expect(again).toMatchObject({ [COLUMN.markdown]: `${FIRST} @${DANA.name}` });
+        expect(JSON.parse(String(again?.[COLUMN.data]))).toMatchObject({ directory: [DANA] });
+    });
+
+    it.each([
+        ["stays", false],
+        ["is left", true],
+    ])("is not sent while the text is too long: the field %s", async (_what, isLeft) => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, FIRST);
+        await changeAndWait(on, field, "x".repeat(LIMITS.markdownMaxLength + 1));
+        const mark = on.api.calls.length;
+
+        void field.controller.saved(saved(FIRST));
+        if (isLeft) {
+            field.controller.dispose();
+        }
+        await on.clock.advance(HOUR);
+
+        expect(draftRequests(on, mark).filter(([kind]) => kind === "draft.save")).toEqual([]);
+    });
+
+    it("is still known after the field was read again, and in no other record", async () => {
+        const on = bench();
+        const field = await loadedField(on);
+        await changeAndWait(on, field, FIRST);
+        await changeAndWait(on, field, SECOND);
+        await field.controller.opened(input({ columnText: plainTextOf(SECOND) }));
+        expect(field.controller.wasStored(plainTextOf(FIRST))).toBe(true);
+
+        await field.controller.load(input({ recordId: OTHER_RECORD }));
+        expect(field.controller.wasStored(plainTextOf(FIRST))).toBe(false);
+        field.controller.dispose();
+        expect(field.controller.wasStored(plainTextOf(SECOND))).toBe(false);
     });
 });
 

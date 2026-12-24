@@ -74,9 +74,9 @@ test("the language can be switched everywhere", async ({ open }) => {
   await page.getByRole("button", { name: "EN", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.locator("#tab-columns")).toHaveText("Columns");
-  await expect(page.locator("#check-steps")).toContainText("5 of 5 active");
+  await expect(page.locator("#check-steps")).toContainText("6 of 6 active");
   await page.getByRole("button", { name: "DE", exact: true }).click();
-  await expect(page.locator("#check-steps")).toContainText("5 von 5 aktiv");
+  await expect(page.locator("#check-steps")).toContainText("6 von 6 aktiv");
 });
 
 test.describe("a browser in another language", () => {

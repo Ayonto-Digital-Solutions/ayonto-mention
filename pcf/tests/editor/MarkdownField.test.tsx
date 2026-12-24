@@ -326,18 +326,37 @@ describe("what the caller has to say", () => {
             offline: "Eins.",
             incomplete: "Zwei.",
             unavailable: "Drei.",
+            "mentions-unavailable": "Drei und halb.",
             "other-version": "Vier.",
             "outside-partly": "Fünf.",
             "outside-replaced": "Sechs.",
             "not-stored": "Sieben.",
+            "not-stored-any-more": "Acht.",
+            "not-stored-locked": "Neun.",
+            "offline-locked": "Zehn.",
         };
 
         render({
-            notices: ["not-stored", "unavailable", "offline", "outside-partly", "unavailable", "other-version"],
+            notices: ["not-stored", "unavailable", "mentions-unavailable", "offline", "outside-partly", "unavailable", "other-version"],
             strings: { ...DEFAULT_MARKDOWN_FIELD_STRINGS, fieldNotices },
         });
 
-        expect(notices()).toEqual(["Eins.", "Drei.", "Vier.", "Fünf.", "Sieben."]);
+        expect(notices()).toEqual(["Eins.", "Drei.", "Drei und halb.", "Vier.", "Fünf.", "Sieben."]);
+    });
+
+    it("names who will not hear of being mentioned below that, for each reason once, and a name is nothing but text", () => {
+        const name = '<img src="x" onerror="alert(1)"> {0} $&';
+        render({
+            notices: ["not-stored"],
+            notTold: [
+                { reason: "recently", names: ["Dana Winter", name] },
+                { reason: "other", names: ["Kim Berg"] },
+            ],
+        });
+
+        const { fieldNotices, notTold } = DEFAULT_MARKDOWN_FIELD_STRINGS;
+        expect(notices()).toEqual([fieldNotices["not-stored"], notTold.recently(`Dana Winter, ${name}`), notTold.other("Kim Berg")]);
+        expect(container.querySelector("img[src]")).toBeNull();
     });
 
     it("is read out as it comes: the place for it is there before, and what stood in it is not read again", () => {

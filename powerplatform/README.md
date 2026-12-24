@@ -142,14 +142,16 @@ environment has shown that the steps are there and active after the import
 
 There is no switch for this. Whether the guard is in a package is read from the
 package: the assembly `Ayonto.Mention.Ingest`, in it the plug-in type
-`Ayonto.Mention.Ingest.TextRequestPlugin` and the steps of the first milestone, as the data
-contract lists them under `plugin` and `steps`. A step the contract marks with
+`Ayonto.Mention.Ingest.TextRequestPlugin` and the six steps the data contract lists for
+the package under `plugin` and `steps`. A step the contract marks with
 `packaged: false` is held back: it is not asked for, and a package that carries it
 is refused. Today that is the step on Restore. All of the rest, or the package is not
 released; some of it, or something that differs, and the package is refused in
-every kind of build. A packed step names its message by identifier; the checker
-holds the identifiers of the five messages in `SDK_MESSAGE_IDS` and refuses a step
-on any other. It reads a step as strictly as a role: an element it does not know,
+every kind of build. Five of the steps are synchronous. The sixth, `delivery`, is on
+Update after the operation, asynchronous, filtered on `ayonto_deliveryrequestedon`, and
+its finished jobs are deleted; the checker holds it to all four. A packed step names its
+message by identifier; the checker holds the identifiers it knows in `SDK_MESSAGE_IDS` and
+refuses a step on any other. It reads a step as strictly as a role: an element it does not know,
 another identity than the calling user's or another build of the assembly is
 refused. And it reads the assembly file itself: the file has to carry the full name
 it is registered under and to contain the type every step names.
@@ -157,7 +159,8 @@ it is registered under and to contain the type every step names.
 **One import so far:** `2.0.0.0` went into a development environment as an update of an
 earlier version. The steps and the key were active afterwards, and a field stored its
 formatting. A local build proves only that the table, the roles, the key and the
-plug-in pack. What only an environment can show is listed in
+plug-in pack. The step `delivery` came with 2.1 and has not been in an environment.
+What only an environment can show is listed in
 [`../docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md).
 
 ### The setup page
@@ -257,7 +260,8 @@ to know before the table is used.
   starts a run. The setup page shows it in its overview; by hand it is in
   `settings.read` (recipe below). Then nothing clears away what has run out: expired requests
   and expired drafts stay as dead rows, and versions that went stale keep
-  their Markdown. A call that fails is an exception. With the plug-in trace log
+  their Markdown. From 2.1 on, e-mails stay unconfirmed as well, their activities stay in the
+  environment, and a delivery that broke off stays `pending`. A call that fails is an exception. With the plug-in trace log
   of the environment set to "Exception" or "All", its entry names the code
   and, for `INTERNAL`, the type name of the exception, never content. Until the
   cause is fixed, a bulk-delete job of your own on "`ayonto_expireson` is in
@@ -277,15 +281,49 @@ to know before the table is used.
   the host record, no flow. Who formatted last is in the field state only.
 - **Plug-in trace log.** The plug-in writes no content into it. Whether the
   environment keeps entries at all is its own setting.
-- **Before uninstalling.** Take back the shares that mentions have granted, take
-  the control off the forms and remove what was built on the table. What stays
-  behind after an uninstall, and what removes it, is listed in the contract
-  (§8.3).
+- **Switching formatting off deletes nothing.** The formatted version of a field stays in
+  the table. It goes the way described under "Removing text from outside": once the text
+  has changed and the field was read after that. With mentions off as well the control
+  reads no version any more, so the copy stays; a deletion run has to send `field.read`
+  itself. A version without formatting is another matter: it holds no text, only the names
+  and ids of the people mentioned, and does not go stale (contract §8.1, F84).
+- **Who sees a notification.** An e-mail is an activity in the environment until its
+  sending is confirmed: owned by SYSTEM, without a regarding record, with the name of the
+  record in the subject. Who may read all e-mails there sees it. It never holds text of
+  the field. Whoever finds that too much sets a subject and a body of their own without
+  `{{record}}` (contract §7). The step `delivery` asks for the confirmation when a clean-up
+  triggers it, and deletes the activity afterwards. If the environment refuses to delete it,
+  it stays, and an administrator has to remove it by hand (contract §8.3).
+- **Who sees the history of mentions.** Every mention stays as a row, with the texts that
+  went out. Only somebody who may read the whole table reads it.
+- **Before switching sharing on** (`mentions.share.enabled`). Dataverse can pass a share on
+  to child records. The setting `Share` of each relationship of the host table decides
+  that, and `Unshare` decides whether taking it back reaches them too. Then a mentioned
+  person reads more than the one record, also records whose author could not have shared
+  them. The tool checks neither. Look at the relationships first (contract §10.2, §14
+  no. 15).
+- **Before uninstalling, and before going back to 2.0,** in this order:
+  1. Switch the mentions of every column off, or the columns. Otherwise new shares are
+     granted while the old ones are taken back.
+  2. Wait until no delivery is under way.
+  3. Send `shares.revoke` until the answer is `done`. Afterwards nobody knows which shares
+     came from the tool.
+  4. Send `cleanup.run` until no mention has the e-mail status `sending`. A new run starts
+     60 minutes after the last one at the earliest. All in all it takes a good 73 hours at
+     most.
+  5. Only before uninstalling: take the control off the forms and remove what was built on
+     the table.
+
+  The guide has a script for steps 2 to 4
+  ([`../docs/INSTALLATION-2.0.de.md`](../docs/INSTALLATION-2.0.de.md#deinstallieren)). What
+  stays behind after an uninstall, and what removes it, is listed in the contract (§8.3).
+  A plug-in of 2.0 cannot read settings that were saved with 2.1: those columns are
+  switched off until they are saved again.
 
 ### Sending a request by hand
 
 The setup page switches columns on and off. This is the way without it, and the
-only way to send `cleanup.run` by hand. Every request is a row of `ayonto_text`, so the browser console of the
+only way to send `cleanup.run` and `shares.revoke` by hand. Every request is a row of `ayonto_text`, so the browser console of the
 model-driven app is enough and no other tool is needed. The contract calls this
 "das Rezept".
 
@@ -335,7 +373,8 @@ await ayontoRequest(141440010, {
 `ayonto_data` always carries the complete settings (contract §9.2). What is
 missing gets its default, so `{ enabled: true }` takes the column in with the
 defaults. To change one value later, read first and send everything back,
-`templates` included, with `ayonto_version` set to the `version` that was read;
+`templates` included, with `ayonto_version` set to the `version` that was read (leave it
+out for a column without settings: Dataverse refuses `0`);
 `VERSION_CONFLICT` then says that somebody else saved in between. Without the
 administration role the answer is `ADMIN_REQUIRED`; for a column with column
 security it is `COLUMN_NOT_SUPPORTED`.
@@ -362,6 +401,31 @@ be gone. Switching off deletes no row, and it works for a column that is no
 longer supported, too: the column security is asked about only when `enabled`
 is true.
 
+**Switch mentions on, with e-mail** (the same way: read, change, send everything back):
+
+```js
+const target = { ayonto_recordtable: "account", ayonto_sourcefield: "description" };
+const read = await ayontoRequest(141440001, target);
+const settings = read.result.settings;
+settings.templates = read.result.templates;
+settings.markdown.enabled = true;            // false: plain text with mentions
+settings.mentions.enabled = true;
+settings.mentions.email.enabled = true;
+settings.mentions.email.senderQueueId = "00000000-0000-4000-8000-000000000001";
+await ayontoRequest(141440010, Object.assign({
+  ayonto_version: read.result.version,
+  ayonto_data: JSON.stringify(settings),
+}, target));
+```
+
+In-app notifications are on as soon as mentions are; e-mail is not. The queue is named by
+its id, in lower case and without braces. If the column, its mentions and their e-mail are
+all on, the id has to be there, otherwise the answer is `SETTINGS_INVALID`. The plug-in does
+not ask whether the queue exists or its mailbox is approved for sending: only a mention
+shows that. All settings, their defaults and ranges are in the contract (§9.2), the
+placeholders of the texts in §10.3. `mentions.teams` does nothing without the solution for
+Teams, which follows after 2.1.
+
 **Read the settings** (`settings.read`, 141440001):
 
 ```js
@@ -370,7 +434,7 @@ await ayontoRequest(141440001, {
   ayonto_sourcefield: "description",
 });
 // { status: 141440002, code: null, result: { enabled: true, version: 1,
-//   mentions: {...}, images: {...}, templates: [], limits: {...},
+//   markdown: {...}, mentions: {...}, images: {...}, templates: [], limits: {...},
 //   cleanup: { lastRunOn: null, due: true, overdue: false },
 //   admin: true, settings: {...} } }
 ```
@@ -390,6 +454,26 @@ await ayontoRequest(141440011, {});
 `skipped` means no run was due because the last one began less than 60 minutes
 away, in either direction, or another call has just worked. `finished` means
 this call ended the run. A call that fails changed nothing.
+
+**Take back the shares of mentions** (`shares.revoke`, 141440013), with the role
+**Ayonto Text – Verwaltung**:
+
+```js
+await ayontoRequest(141440013, {});
+// { status: 141440002, code: null, result: { state: "done", revoked: 12, kept: 1 } }
+```
+
+It works on all tables and columns, up to 50 shares with each call. `running` means there
+may be more: send again. `kept` counts shares somebody has extended since; they stay as they
+are. Switch mentions off first, or new shares follow.
+
+If every call ends with `INTERNAL`, the environment refuses to take one of the shares back,
+and the whole call is rolled back with it. No row changes, and the next call fails at the
+same place. The cause is usually a plug-in of somebody else on the message `RevokeAccess`;
+the plug-in trace log names it, if it is switched on. The rows concerned have
+`ayonto_sharestatus` on `granted` (141440004). Switch the step of that plug-in off, send
+again until the answer is `done`, and switch it on again. A table, record or person that was
+deleted is no such case.
 
 What else can come back:
 
@@ -448,7 +532,7 @@ reports nothing. The element has to be there and childless, like `<Entities />`.
 | Table (tool, 2.0)             | `ayonto_text`, **UserOwned**, generated from its data contract — imported into one development environment with `2.0.0.0` |
 | Alternate key                 | `ayonto_text_ak_key` on `ayonto_Key` — the row key |
 | Security roles                | `Ayonto Text – Benutzer` and `Ayonto Text – Verwaltung`, privileges on `ayonto_text` only, `Basic` depth only |
-| Plug-in assembly (2.0)        | `Ayonto.Mention.Ingest`, version `1.0.0.0` in every release, signed, with one registered type and five synchronous steps on `ayonto_text` — imported into one development environment with `2.0.0.0` |
+| Plug-in assembly (2.0)        | `Ayonto.Mention.Ingest`, version `1.0.0.0` in every release, signed, with one registered type and six steps on `ayonto_text`, five of them synchronous — imported into one development environment with `2.0.0.0`, which had the five |
 | Ownership, as solution XML spells it | `<OwnershipTypeMask>OrgOwned</OwnershipTypeMask>` — the serialization of the `OrganizationOwned` model; v1.1.0.1 wrote the model's name instead and the real import rejected the table with `0x80044150` ([why](../docs/server-architecture.md#the-product-event-table)) |
 
 **The choice value prefix is taken from the publisher that already exists.**
@@ -471,9 +555,8 @@ with a different prefix, **stop and reconcile deliberately** — do not quietly
 change either side, because the value is part of how existing choices keep their
 meaning.
 
-The client-only package released today creates no choices at all. The first
-package that carries the event ledger will, and from that point the prefix above
-is what its values are derived from.
+The choices of `ayonto_text` have been in the package since 2.0, and their values are
+derived from the prefix above.
 
 **The component name is also a coexistence decision.** The productive legacy
 mention control occupies `Ayonto.MentionControl` under this same publisher, and
@@ -552,16 +635,16 @@ rather than a flow per table, is in
   components — is a different thing and may be edited deliberately.
 
   **`ayonto_Text` and the two roles are the second exception, for the same
-  reason and by the same means.** They have never existed in an environment, and
+  reason and by the same means.** No environment had them when they were written, and
   `tools/powerplatform/generate-text-entity.py` derives them from this
   repository's own export and from Microsoft's published solution exports, named
   in that script: the choice, date-and-time and role shapes are copied from
   there. The table is user-owned like the export it is derived from, so nothing
   about ownership had to be reasoned. What decides whether the derivation is
-  right is, again, the import.
+  right is, again, the import; one development environment has accepted `2.0.0.0`.
 
-  **The registration of the plug-in is the third.** The assembly has never been
-  registered in an environment, so there is no export of it either.
+  **The registration of the plug-in is the third.** When it was written, the assembly had
+  never been registered in an environment, so there was no export of it either.
   `tools/powerplatform/generate-plugin-registration.py` writes it in the shape of
   the published solution exports named there, with identifiers assigned once and
   pinned in the script. They never change: Dataverse knows a step by its
@@ -630,8 +713,9 @@ It carries two security roles, and they are about `ayonto_text` only. No role fo
 privileges on those tables is unchanged.
 
 It carries one plug-in assembly, `Ayonto.Mention.Ingest`, and registers one type of
-it, the plug-in that guards and serves `ayonto_text`, with five steps on that
-table. The step on Restore is held back (contract §6.2). No step on any other table
+it, the plug-in that guards and serves `ayonto_text`, with six steps on that
+table. The sixth delivers the mentions of 2.1. The step on Restore is held back
+(contract §6.2). No step on any other table
 ships.
 
 No bulk-delete job comes with the solution. Such a job can be put into a
@@ -649,6 +733,8 @@ package checker refuses a package that registers it
 (`PLUGIN_ASSEMBLY_REQUIRED`).
 
 So: this package installs the table the ingest writes to, and runs nothing that
-writes to it. The dispatcher and every delivery channel in
-[`../docs/server-architecture.md`](../docs/server-architecture.md) remain designed
-and unbuilt.
+writes to it. The dispatcher and the delivery channels that
+[`../docs/server-architecture.md`](../docs/server-architecture.md) describes for the event
+ledger remain designed and unbuilt. The mentions of 2.1 do not use them: they are delivered
+from `ayonto_text`. Nothing is delivered in Teams yet; that needs a solution of its own
+(contract §10.4).

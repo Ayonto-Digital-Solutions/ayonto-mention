@@ -1,8 +1,8 @@
 import { LIMITS, SENT_REQUEST_KINDS } from "../../src/services/text/contract";
 import type { RequestKind } from "../../src/services/text/contract";
 import type { FakeAnswer } from "../../src/services/text/fake/fakeTextWebApi";
-import { reactionTo, reactionToCode, reactionToFailure } from "../../src/services/text/reactions";
-import { contract, doneAnswer } from "./support/contractFiles";
+import { isPutOff, reactionTo, reactionToCode, reactionToFailure } from "../../src/services/text/reactions";
+import { contractM2 as contract, doneAnswer } from "./support/contractFiles";
 import { UNANSWERED, exception, rejected, useBench } from "./support/harness";
 import type { Bench } from "./support/harness";
 import { LONGEST_REQUEST, expectReaction, hasProbe, stage } from "./support/stage";
@@ -98,6 +98,12 @@ describe("the codes the tests stand on", () => {
         ["cleanup.run", "LIMIT_REQUESTS", "nothing"],
         ["draft.save", "NAME_CONFLICT", "keepAndHint"],
         ["draft.commit", UNKNOWN_CODE, "keepAndHint"],
+        ["mention.register", "RECIPIENT_INVALID", "notNotified"],
+        ["mention.register", "LIMIT_COOLDOWN", "notNotified"],
+        ["mention.register", "MENTIONS_DISABLED", "mentionsOff"],
+        ["mention.register", "LIMIT_REQUESTS", "registerAgain"],
+        ["mention.register", "HOST_NOT_WRITABLE", "noDraft"],
+        ["mention.register", UNKNOWN_CODE, "keepAndHint"],
     ] as const)("after %s the code %s means %s", (kind, code, reaction) => {
         expect(reactionToCode(kind, code)).toBe(reaction);
     });
@@ -175,6 +181,20 @@ describe("the class retryOnce", () => {
             await expectReaction(staged, expected, detailOf(null));
         }
     );
+});
+
+describe("a registration the plug-in puts off", () => {
+    it("is told by the class of the code, because its reaction is the one of a request that failed", () => {
+        const putOff = reactions.classes.find((entry) => entry.name === "later")?.codes ?? [];
+
+        for (const code of knownCodes) {
+            expect({ code, isPutOff: isPutOff({ kind: "rejected", code, result: {}, from: "row" }) }).toEqual({
+                code,
+                isPutOff: putOff.includes(code),
+            });
+        }
+        expect(isPutOff({ kind: "failed", cause: "transport" })).toBe(false);
+    });
 });
 
 describe("the default for a code no class names", () => {

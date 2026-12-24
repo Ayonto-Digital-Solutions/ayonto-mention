@@ -76,7 +76,7 @@ namespace Ayonto.Mention.Ingest
             Stopwatch watch = Stopwatch.StartNew();
             try
             {
-                StepReport report = Run(context, factory, now);
+                StepReport report = Run(context, factory, now, () => watch.ElapsedMilliseconds);
                 Note(trace, report.TraceLine(watch.ElapsedMilliseconds));
             }
             catch (TextProtocolException refused)
@@ -110,7 +110,11 @@ namespace Ayonto.Mention.Ingest
             }
         }
 
-        private static StepReport Run(IPluginExecutionContext context, IOrganizationServiceFactory factory, DateTime now)
+        private static StepReport Run(
+            IPluginExecutionContext context,
+            IOrganizationServiceFactory factory,
+            DateTime now,
+            Func<long> elapsedMilliseconds)
         {
             // "When called in a plug-in, a `null` value indicates the SYSTEM user."
             // https://learn.microsoft.com/dotnet/api/microsoft.xrm.sdk.iorganizationservicefactory.createorganizationservice
@@ -125,6 +129,7 @@ namespace Ayonto.Mention.Ingest
                 new PlatformHostRecords(factory, system),
                 new PlatformRights(system),
                 new HostMetadata(new PlatformMetadata(system), cache),
+                new PlatformDelivery(factory, system),
                 systemUserId);
 
             var call = new StepCall
@@ -137,6 +142,7 @@ namespace Ayonto.Mention.Ingest
                 InitiatingUserId = context.InitiatingUserId,
                 Ancestors = Ancestors(context),
                 MarkOwnWrites = () => context.SharedVariables[TextRules.OwnWriteVariable] = true,
+                ElapsedMilliseconds = elapsedMilliseconds,
             };
 
             object target;

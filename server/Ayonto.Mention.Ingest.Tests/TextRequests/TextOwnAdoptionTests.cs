@@ -75,7 +75,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         public void an_empty_markdown_is_the_one_text_that_is_stored_as_no_value()
         {
             // A text column holds a text or nothing; the empty text is nothing. Every
-            // other text, also one of blanks, stays what it is (the test above).
+            // other text, also one of blanks, stays what it is (the test above). Such a
+            // version has no formatting. It names nobody either, so a read answers with
+            // `none` and not with an empty text for a field that is not empty.
             var world = new TextWorld();
             world.FieldState("alt", TextWorld.Plain, BaseVersion);
             world.Send(TextWorld.Caller, world.SaveDraft(string.Empty, TextWorld.Plain, Sequence, BaseVersion)).AssertDone();
@@ -86,10 +88,27 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
             read.AssertDone();
-            Assert.Equal("current", read.Result["state"].AsString());
+            Assert.Equal("none", read.Result["state"].AsString());
             Assert.Equal(BaseVersion + 1, read.Result["version"].AsInt());
-            Assert.Equal(TextWorld.Id(TextWorld.Caller), read.Result["actorUserId"].AsString());
+            Assert.False(read.Result.Has("actorUserId"));
             Assert.Null(read.Row[TextColumns.Markdown]);
+        }
+
+        [Theory]
+        [InlineData("", "current")]
+        [InlineData("alter Text", "none")]
+        public void beside_an_empty_text_a_version_without_formatting_is_current_only_if_it_is_empty(string plain, string state)
+        {
+            // It names nobody, so the read has nothing to take away and writes nothing.
+            var world = new TextWorld();
+            string before = world.FieldState(null, plain, BaseVersion).Version;
+            world.SaveHost(string.Empty, TextWorld.Other, world.Now);
+
+            TextAnswer read = world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead));
+            read.AssertDone();
+            Assert.Equal(state, read.Result["state"].AsString());
+            Assert.Equal(BaseVersion, read.Result["version"].AsInt());
+            Assert.Equal(before, world.FieldStateRow().Version);
         }
 
         [Fact]

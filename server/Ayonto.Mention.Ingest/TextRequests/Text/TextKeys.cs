@@ -130,6 +130,31 @@ namespace Ayonto.Mention.Ingest.TextRequests
             return "u|" + userId + "|" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>The mention of one person in one field, for one episode.</summary>
+        public static string Mention(string table, string recordId, string field, string recipientUserId, int episode)
+        {
+            return MentionsOfRecipient(table, recordId, field, recipientUserId)
+                + episode.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Beginning of the keys of all episodes of one person in one field.</summary>
+        public static string MentionsOfRecipient(string table, string recordId, string field, string recipientUserId)
+        {
+            return MentionsOfField(table, recordId, field) + recipientUserId + "|";
+        }
+
+        /// <summary>Beginning of the keys of all mentions in one field of one record.</summary>
+        public static string MentionsOfField(string table, string recordId, string field)
+        {
+            return MentionsOfRecord(table, recordId) + field + "|";
+        }
+
+        /// <summary>Beginning of the keys of all mentions on one record, in whichever column.</summary>
+        public static string MentionsOfRecord(string table, string recordId)
+        {
+            return "m|" + table + "|" + recordId + "|";
+        }
+
         /// <summary>Beginning of the keys of all drafts of one field of one record.</summary>
         public static string DraftsOfField(string table, string recordId, string field)
         {

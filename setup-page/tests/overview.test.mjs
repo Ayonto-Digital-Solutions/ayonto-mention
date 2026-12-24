@@ -1,5 +1,5 @@
 /** The overview: a light for every part of the installation, and what to do about it. */
-import { contract } from "../mock/dataverse.mjs";
+import { contract } from "../mock/contract.mjs";
 import { environment, form, FORM, formXml, id, MANAGER, right, USER, wrong } from "../mock/example.mjs";
 import { expect, light, settled, test } from "./fixture.mjs";
 
@@ -12,8 +12,8 @@ const said = async (page, name, color, state, todo) => {
 test("a complete installation is green all over", async ({ open, dataverse }) => {
   dataverse.store("account", "description", { enabled: true });
   const page = await open();
-  await said(page, "solution", "good", "2.0.1.0, verwaltet", "–");
-  await said(page, "steps", "good", "5 von 5 aktiv", "–");
+  await said(page, "solution", "good", "2.1.0.0, verwaltet", "–");
+  await said(page, "steps", "good", "6 von 6 aktiv", "–");
   await said(page, "key", "good", "ayonto_text_ak_key: Active", "–");
   await said(page, "roles", "good", "Benutzer und Verwaltung vorhanden, Mitgliedsvererbung an", "–");
   await said(page, "cleanup", "good", "Letzter Lauf vor 6 Stunden", "–");
@@ -30,17 +30,17 @@ test("a fresh installation has nothing red, and says what comes later", async ({
 
 test("an unmanaged solution is a hint", async ({ open, dataverse }) => {
   dataverse.solutions[0].ismanaged = false;
-  await said(await open(), "solution", "warning", "2.0.1.0, nicht verwaltet", "In Test und Produktion gehört die verwaltete Lösung.");
+  await said(await open(), "solution", "warning", "2.1.0.0, nicht verwaltet", "In Test und Produktion gehört die verwaltete Lösung.");
 });
 
 test.describe("an inactive step", () => {
-  for (const { name } of contract.steps.filter(({ packaged }) => packaged !== false)) {
+  for (const { name } of contract.steps.filter(({ packaged, mode }) => packaged !== false && mode === "synchronous")) {
     test(`${name}: red, and every button that writes is locked`, async ({ open, dataverse }) => {
       dataverse.store("account", "description", { enabled: true });
       dataverse.forms = [form(FORM.main, "Firma", formXml({ factors: { 0: wrong() } }))];
       dataverse.steps.find((step) => step.name === name).statecode = 1;
       const page = await open();
-      await said(page, "steps", "bad", `4 von 5 aktiv. Nicht aktiv: ${name}`, "Aktiviere die Schritte im Plug-in Registration Tool.");
+      await said(page, "steps", "bad", `5 von 6 aktiv. Nicht aktiv: ${name}.`, "Aktiviere die Schritte im Plug-in Registration Tool.");
       await expectLocked(page);
       expect(dataverse.calls.filter(({ method }) => method !== "GET"), "not even settings.read is sent").toEqual([]);
     });
@@ -50,13 +50,70 @@ test.describe("an inactive step", () => {
 test("a missing step is named and locks too", async ({ open, dataverse }) => {
   dataverse.steps = dataverse.steps.filter(({ name }) => name !== "processing");
   const page = await open();
-  await said(page, "steps", "bad", "Es fehlt: processing", "Importiere die Lösung AyontoMention noch einmal.");
+  await said(page, "steps", "bad", "5 von 6 aktiv. Es fehlt: processing.", "Importiere die Lösung AyontoMention noch einmal.");
+  await expectLocked(page);
+});
+
+test("a step at another stage or in another mode is red, says where it belongs, and locks", async ({ open, dataverse }) => {
+  Object.assign(dataverse.steps.find(({ name }) => name === "processing"), { stage: 40 });
+  Object.assign(dataverse.steps.find(({ name }) => name === "result"), { mode: 1 });
+  const page = await open();
+  await said(
+    page,
+    "steps",
+    "bad",
+    "6 von 6 aktiv. Falsche Stufe oder falscher Modus: processing, result.",
+    "Stelle im Plug-in Registration Tool ein: processing: PreOperation, Synchronous; result: PostOperation, Synchronous.",
+  );
+  await expect(light(page, "cleanup"), "the page does not ask the plug-in first").toHaveAttribute("data-light", "unknown");
+  await expect(page.getByText("Mindestens ein Plug-in-Schritt fehlt, ist inaktiv oder falsch eingestellt.").first()).toBeVisible();
+  await expectLocked(page);
+});
+
+test.describe("the step that delivers mentions", () => {
+  const broken = {
+    inactive: [(step) => (step.statecode = 1), "5 von 6 aktiv. Nicht aktiv: delivery.", "Aktiviere die Schritte im Plug-in Registration Tool."],
+    missing: [(step, dataverse) => dataverse.steps.splice(dataverse.steps.indexOf(step), 1), "5 von 6 aktiv. Es fehlt: delivery.", "Importiere die Lösung AyontoMention noch einmal."],
+    synchronous: [(step) => (step.mode = 0), "6 von 6 aktiv. Falsche Stufe oder falscher Modus: delivery.", "Stelle im Plug-in Registration Tool ein: delivery: PostOperation, Asynchronous."],
+    "at another stage": [(step) => (step.stage = 20), "6 von 6 aktiv. Falsche Stufe oder falscher Modus: delivery.", "Stelle im Plug-in Registration Tool ein: delivery: PostOperation, Asynchronous."],
+  };
+  for (const [name, [spoil, state, todo]] of Object.entries(broken)) {
+    test(`${name}: no delivery, but formatting works, and nothing is locked`, async ({ open, dataverse }) => {
+      dataverse.store("account", "description", { enabled: true });
+      spoil(dataverse.steps.find((step) => step.name === "delivery"), dataverse);
+      const page = await open();
+      await said(page, "steps", "bad", `${state} Erwähnungen werden nicht zugestellt. Die Formatierung arbeitet weiter.`, todo);
+      await said(page, "cleanup", "good", "Letzter Lauf vor 6 Stunden", "–");
+      await expect(page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.")).toHaveCount(0);
+      await page.locator("#tab-columns").click();
+      await page.locator("#column-account-description-switch").click();
+      await page.locator("#columns-save").click();
+      await page.locator("#dialog-confirm").click();
+      await settled(page);
+      expect(dataverse.stored("account", "description")).toMatchObject({ version: 2, settings: { enabled: false } });
+    });
+  }
+
+  test("together with another one: every problem is named, and it locks", async ({ open, dataverse }) => {
+    dataverse.steps = dataverse.steps.filter(({ name }) => name !== "delivery");
+    dataverse.steps.find(({ name }) => name === "guard").statecode = 1;
+    const page = await open();
+    await said(page, "steps", "bad", "4 von 6 aktiv. Es fehlt: delivery. Nicht aktiv: guard.", "Importiere die Lösung AyontoMention noch einmal. Aktiviere die Schritte im Plug-in Registration Tool.");
+    await expect(light(page, "steps"), "formatting does not go on").not.toContainText("arbeitet weiter");
+    await expectLocked(page);
+  });
+});
+
+test("a step that is not one of the solution any more, and is inactive, is named and locks", async ({ open, dataverse }) => {
+  dataverse.steps.push({ name: "later", stage: 40, mode: 1, statecode: 1 });
+  const page = await open();
+  await said(page, "steps", "bad", "6 von 7 aktiv. Nicht aktiv: later.", "Aktiviere die Schritte im Plug-in Registration Tool.");
   await expectLocked(page);
 });
 
 test("a step more than this page knows is counted like any other", async ({ open, dataverse }) => {
-  dataverse.steps.push({ name: "delivery", stage: 40, statecode: 0 });
-  await said(await open(), "steps", "good", "6 von 6 aktiv", "–");
+  dataverse.steps.push({ name: "later", stage: 40, mode: 1, statecode: 0 });
+  await said(await open(), "steps", "good", "7 von 7 aktiv", "–");
 });
 
 test("a key that is not ready is red and locks, until it is ready", async ({ open, dataverse }) => {
@@ -202,7 +259,7 @@ test("a long answer comes in pages, and the page reads all of them", async ({ op
   dataverse.store("contact", "description", { enabled: true });
   dataverse.store("account", "name", { enabled: true });
   const page = await open();
-  await said(page, "steps", "good", "5 von 5 aktiv", "–");
+  await said(page, "steps", "good", "6 von 6 aktiv", "–");
   await page.locator("#tab-columns").click();
   await expect(page.locator("#panel-columns tbody tr")).toHaveCount(3);
 });

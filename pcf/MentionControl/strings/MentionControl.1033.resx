@@ -121,7 +121,7 @@
     <value>Ayonto Mention</value>
   </data>
   <data name="MentionControl_Desc_Key" xml:space="preserve">
-    <value>Text editor with formatting for a text column. The column holds the text without its formatting.</value>
+    <value>Text editor for a text column, with formatting and with mentions of people by @. The column holds the text without its formatting.</value>
   </data>
   <data name="Field_Display_Key" xml:space="preserve">
     <value>Text column</value>
@@ -157,76 +157,79 @@
     <value>Email notifications</value>
   </data>
   <data name="EmailEnabled_Desc_Key" xml:space="preserve">
-    <value>Enable email notifications for mentions in this field. Off unless you turn it on.</value>
+    <value>No longer used, without effect. What counts is mentions.email.enabled in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="EmailSubject_Display_Key" xml:space="preserve">
     <value>Email subject</value>
   </data>
   <data name="EmailSubject_Desc_Key" xml:space="preserve">
-    <value>Subject used for email notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.email.subject in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="EmailBody_Display_Key" xml:space="preserve">
     <value>Email message</value>
   </data>
   <data name="EmailBody_Desc_Key" xml:space="preserve">
-    <value>Message body used for email notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.email.body in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="EmailLinkText_Display_Key" xml:space="preserve">
     <value>Email link text</value>
   </data>
   <data name="EmailLinkText_Desc_Key" xml:space="preserve">
-    <value>Text of the link back to the record, used in email notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.email.linkText in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="TeamsEnabled_Display_Key" xml:space="preserve">
     <value>Teams notifications</value>
   </data>
   <data name="TeamsEnabled_Desc_Key" xml:space="preserve">
-    <value>Enable Teams notifications for mentions in this field. Off unless you turn it on.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="TeamsTitle_Display_Key" xml:space="preserve">
     <value>Teams title</value>
   </data>
   <data name="TeamsTitle_Desc_Key" xml:space="preserve">
-    <value>Title used for Teams notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="TeamsBody_Display_Key" xml:space="preserve">
     <value>Teams message</value>
   </data>
   <data name="TeamsBody_Desc_Key" xml:space="preserve">
-    <value>Message body used for Teams notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="TeamsLinkText_Display_Key" xml:space="preserve">
     <value>Teams link text</value>
   </data>
   <data name="TeamsLinkText_Desc_Key" xml:space="preserve">
-    <value>Text of the link back to the record, used in Teams notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. This version delivers no Teams messages.</value>
   </data>
   <data name="InAppEnabled_Display_Key" xml:space="preserve">
     <value>In-app notifications</value>
   </data>
   <data name="InAppEnabled_Desc_Key" xml:space="preserve">
-    <value>Enable in-app notifications for mentions in this field. Off unless you turn it on.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.enabled in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="InAppTitle_Display_Key" xml:space="preserve">
     <value>In-app title</value>
   </data>
   <data name="InAppTitle_Desc_Key" xml:space="preserve">
-    <value>Title used for in-app notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.title in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="InAppBody_Display_Key" xml:space="preserve">
     <value>In-app message</value>
   </data>
   <data name="InAppBody_Desc_Key" xml:space="preserve">
-    <value>Message body used for in-app notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.body in the settings of the column, on the setup page under Columns.</value>
   </data>
   <data name="InAppLinkText_Display_Key" xml:space="preserve">
     <value>In-app link text</value>
   </data>
   <data name="InAppLinkText_Desc_Key" xml:space="preserve">
-    <value>Text of the link back to the record, used in in-app notifications created from mentions in this field.</value>
+    <value>No longer used, without effect. There is no setting in its place: the link of an in-app notification has a fixed text.</value>
   </data>
   <data name="Editor_Placeholder" xml:space="preserve">
     <value>Enter text</value>
+  </data>
+  <data name="Editor_People" xml:space="preserve">
+    <value>People</value>
   </data>
   <data name="Editor_NoResults" xml:space="preserve">
     <value>No people found</value>
@@ -239,6 +242,51 @@
   </data>
   <data name="Editor_MentionTooLong" xml:space="preserve">
     <value>The mention does not fit within the remaining characters.</value>
+  </data>
+  <data name="Editor_MentionSameName" xml:space="preserve">
+    <value>Another person with this name is mentioned here already.</value>
+  </data>
+  <data name="Editor_MentionTooMany" xml:space="preserve">
+    <value>This field already mentions as many people as it can hold.</value>
+  </data>
+  <data name="Editor_MentionUnusableName" xml:space="preserve">
+    <value>This name cannot be written as a mention.</value>
+  </data>
+  <data name="Editor_MentionReadOtherwise" xml:space="preserve">
+    <value>With the text around it, this would mean somebody else.</value>
+  </data>
+  <data name="Editor_OpenPerson" xml:space="preserve">
+    <value>Open {0}</value>
+  </data>
+  <data name="Editor_OpenPersonHint" xml:space="preserve">
+    <value>Ctrl+click (Mac: Cmd+click) opens {0}</value>
+  </data>
+  <data name="Editor_OpenPersonKeys" xml:space="preserve">
+    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the mentioned person at the caret.</value>
+  </data>
+  <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
+    <value>Mentions are not available right now. The text is saved as usual.</value>
+  </data>
+  <data name="Editor_NotToldAccount" xml:space="preserve">
+    <value>Not notified: {0}. This works only for other people whose account is active and readable here.</value>
+  </data>
+  <data name="Editor_NotToldRecently" xml:space="preserve">
+    <value>Not notified: {0}. The last mention on this record was only a short while ago.</value>
+  </data>
+  <data name="Editor_NotToldFieldFull" xml:space="preserve">
+    <value>Not notified: {0}. This field already has as many open notifications as are allowed.</value>
+  </data>
+  <data name="Editor_NotToldHourFull" xml:space="preserve">
+    <value>Not notified: {0}. The number of mentions allowed per hour has been reached.</value>
+  </data>
+  <data name="Editor_NotToldNotAvailable" xml:space="preserve">
+    <value>Not notified: {0}. Notifications are not available in this environment yet.</value>
+  </data>
+  <data name="Editor_NotToldTurnedOff" xml:space="preserve">
+    <value>Not notified: {0}. Mentions are turned off for this field.</value>
+  </data>
+  <data name="Editor_NotToldOther" xml:space="preserve">
+    <value>Not notified: {0}. The notification could not be set up.</value>
   </data>
   <data name="Editor_MoreResults" xml:space="preserve">
     <value>More results available. Keep typing to narrow them down.</value>
@@ -254,6 +302,9 @@
   </data>
   <data name="Editor_OfflineNotice" xml:space="preserve">
     <value>No connection. You can keep editing the text.</value>
+  </data>
+  <data name="Editor_OfflineLockedNotice" xml:space="preserve">
+    <value>No connection.</value>
   </data>
   <data name="Editor_IncompleteNotice" xml:space="preserve">
     <value>This field is not set up completely. The text is saved as usual, without formatting.</value>
@@ -273,8 +324,11 @@
   <data name="Editor_NotStoredNotice" xml:space="preserve">
     <value>The formatting is not saved yet. The text is not affected.</value>
   </data>
-  <data name="Editor_OpenMentionedUser" xml:space="preserve">
-    <value>Open {0}</value>
+  <data name="Editor_NotStoredAnyMoreNotice" xml:space="preserve">
+    <value>The formatting is no longer saved until the form is loaded again. The text is not affected.</value>
+  </data>
+  <data name="Editor_NotStoredLockedNotice" xml:space="preserve">
+    <value>The formatting is not saved. The text is not affected.</value>
   </data>
   <data name="Editor_MaskedValue" xml:space="preserve">
     <value>* * * * *</value>

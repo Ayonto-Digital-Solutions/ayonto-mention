@@ -29,7 +29,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         /// <summary>The value the contract gives a setting when nobody set it.</summary>
         private static TestJson DefaultOf(string path)
         {
-            foreach (TestJson setting in TestData.Contract["settings"].Items)
+            foreach (TestJson setting in TestData.InstalledContract["settings"].Items)
             {
                 if (setting["path"].AsString() == path)
                 {
@@ -52,10 +52,42 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void the_queue_that_sends_is_required_only_when_e_mails_would_go_out()
+        {
+            foreach (bool column in new[] { false, true })
+            {
+                foreach (bool mentions in new[] { false, true })
+                {
+                    foreach (bool email in new[] { false, true })
+                    {
+                        // Each named, whatever the default is, over a row of 2.0 that has the e-mail on.
+                        Func<string, string> data = queue => "{\"enabled\":" + (column ? "true" : "false")
+                            + ",\"mentions\":{\"enabled\":" + (mentions ? "true" : "false")
+                            + ",\"email\":{\"enabled\":" + (email ? "true" : "false") + queue + "}}}";
+                        var world = new TextWorld(enabled: false);
+                        world.Settings("{\"enabled\":true,\"mentions\":{\"enabled\":true,\"email\":{\"enabled\":true}}}");
+                        TextAnswer answer = world.Send(TextWorld.Admin, world.SaveSettings(data(string.Empty)));
+                        if (column && mentions && email)
+                        {
+                            answer.AssertRejected(TextErrors.SettingsInvalid);
+                        }
+                        else
+                        {
+                            answer.AssertDone();
+                        }
+
+                        world.Send(TextWorld.Admin, world.SaveSettings(
+                            data(",\"senderQueueId\":\"55555555-5555-4555-8555-555555555555\""))).AssertDone();
+                    }
+                }
+            }
+        }
+
+        [Fact]
         public void without_a_settings_row_the_column_is_off_and_the_defaults_are_delivered()
         {
             var world = new TextWorld(enabled: false);
-            TestJson norow = TestData.Contract["requestKinds"].Items[0]["withoutSettingsRow"];
+            TestJson norow = TestData.InstalledContract["requestKinds"].Items[0]["withoutSettingsRow"];
             Assert.Equal("defaults", norow["values"].AsString());
 
             TestJson user = Read(world, TextWorld.Caller);
@@ -83,7 +115,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             TestJson admin = Read(world, TextWorld.Admin);
             Assert.True(admin["admin"].AsBool());
             int compared = 0;
-            foreach (TestJson setting in TestData.Contract["settings"].Items)
+            foreach (TestJson setting in TestData.InstalledContract["settings"].Items)
             {
                 string path = setting["path"].AsString();
                 if (path == "templates")
@@ -97,14 +129,14 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 compared++;
             }
 
-            Assert.Equal(TestData.Contract["settings"].Items.Count - 1, compared);
+            Assert.Equal(TestData.InstalledContract["settings"].Items.Count - 1, compared);
         }
 
         [Fact]
         public void the_result_has_the_fields_of_its_case_and_no_others()
         {
             var world = new TextWorld();
-            foreach (TestJson resultCase in TestData.Contract["requestKinds"].Items[0]["resultCases"].Items)
+            foreach (TestJson resultCase in TestData.InstalledContract["requestKinds"].Items[0]["resultCases"].Items)
             {
                 bool admin = resultCase["when"]["admin"].AsBool();
                 TestJson result = Read(world, admin ? TextWorld.Admin : TextWorld.Caller);
@@ -112,10 +144,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Assert.Equal(admin, result["admin"].AsBool());
 
                 // The parts of the result and where their values come from (`resultParts`).
-                TestJson parts = TestData.Contract["requestKinds"].Items[0]["resultParts"];
+                TestJson parts = TestData.InstalledContract["requestKinds"].Items[0]["resultParts"];
                 Assert.Equal(
-                    new[] { "mentions", "images", "templates", "limits", "cleanup", "settings" },
+                    new[] { "mentions", "images", "templates", "limits", "cleanup", "settings", "markdown" },
                     Fields(parts));
+                Assert.Equal(parts["markdown"].Strings(), Fields(result["markdown"]));
                 Assert.Equal(parts["mentions"].Strings(), Fields(result["mentions"]));
                 Assert.Equal(parts["images"].Strings(), Fields(result["images"]));
                 Assert.Equal("stored", parts["templates"].AsString());
@@ -224,7 +257,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             // What is stored is complete: every setting of the contract with its value.
             TestJson stored = TestJson.Parse(row.Values.Text(TextColumns.Data));
-            foreach (TestJson setting in TestData.Contract["settings"].Items)
+            foreach (TestJson setting in TestData.InstalledContract["settings"].Items)
             {
                 string path = setting["path"].AsString();
                 TestJson expected = setting["default"];

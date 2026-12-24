@@ -6,6 +6,54 @@ namespace Ayonto.Mention.Ingest.TextRequests
     // The shapes the constants in TextContract.cs are written in. Nothing here decides
     // anything: these are the rows of the contract's tables, typed.
 
+    /// <summary>The stages the solution is delivered in, one after the other.</summary>
+    public static class Stages
+    {
+        public static readonly IReadOnlyList<string> All = new[] { "M1", "M2", "M3" };
+
+        /// <summary>Whether what comes with this stage is part of the installed one. A stage nobody wrote down is not.</summary>
+        public static bool IsInstalled(string stage)
+        {
+            return Contains(RequestKindSpec.InstalledStage, stage);
+        }
+
+        /// <summary>Whether a stage is the other one or an earlier one.</summary>
+        public static bool Contains(string installed, string stage)
+        {
+            int until = Position(installed);
+            int at = Position(stage);
+            return at >= 0 && at <= until;
+        }
+
+        /// <summary>What of a list of the contract the installed stage has, in the order of the list.</summary>
+        internal static IReadOnlyList<T> Installed<T>(IReadOnlyList<T> defined, Func<T, string> availableFrom)
+        {
+            var installed = new List<T>();
+            foreach (T entry in defined)
+            {
+                if (IsInstalled(availableFrom(entry)))
+                {
+                    installed.Add(entry);
+                }
+            }
+
+            return installed.AsReadOnly();
+        }
+
+        private static int Position(string stage)
+        {
+            for (int index = 0; index < All.Count; index++)
+            {
+                if (string.Equals(All[index], stage, StringComparison.Ordinal))
+                {
+                    return index;
+                }
+            }
+
+            return -1;
+        }
+    }
+
     /// <summary>What kind of value a column of the tool table holds.</summary>
     public enum ColumnType
     {
@@ -118,8 +166,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
     /// <summary>One request kind (contract §6.7 and §6.8).</summary>
     public sealed class RequestKindSpec
     {
-        /// <summary>The stage this version of the plug-in answers: everything later is `NOT_AVAILABLE`.</summary>
-        public const string InstalledStage = "M1";
+        /// <summary>
+        /// The stage this version of the plug-in answers: every later request kind is
+        /// `NOT_AVAILABLE`. It is the one switch between the stages. The settings, the
+        /// steps and the phases of the clean-up this version knows follow from it.
+        /// </summary>
+        public const string InstalledStage = "M2";
 
         public const string Computed = "computed";
 
@@ -177,7 +229,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public bool IsAvailable
         {
-            get { return string.Equals(AvailableFrom, InstalledStage, StringComparison.Ordinal); }
+            get { return Stages.IsInstalled(AvailableFrom); }
         }
     }
 
@@ -193,12 +245,18 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public const string List = "array";
 
         public SettingSpec(string path, string type, object defaultValue, int? min, int? max)
+            : this(path, type, defaultValue, min, max, "M1")
+        {
+        }
+
+        public SettingSpec(string path, string type, object defaultValue, int? min, int? max, string availableFrom)
         {
             Path = path;
             Type = type;
             Default = defaultValue;
             Min = min;
             Max = max;
+            AvailableFrom = availableFrom;
         }
 
         /// <summary>The name with dots between nested objects, e.g. `mentions.inApp.title`.</summary>
@@ -213,6 +271,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>For a text its longest length, for a list its largest number of entries.</summary>
         public int? Max { get; }
+
+        public string AvailableFrom { get; }
     }
 
     /// <summary>One registration of the plug-in type (contract §6.2).</summary>
@@ -220,10 +280,28 @@ namespace Ayonto.Mention.Ingest.TextRequests
     {
         public const string Synchronous = "synchronous";
 
+        public const string Asynchronous = "asynchronous";
+
         /// <summary>What the execution context reports for a synchronous step.</summary>
         public const int SynchronousMode = 0;
 
+        /// <summary>What it reports for an asynchronous one.</summary>
+        public const int AsynchronousMode = 1;
+
         public StepSpec(string name, string message, int stage, string mode, string table, string availableFrom)
+            : this(name, message, stage, mode, table, availableFrom, new string[0], false)
+        {
+        }
+
+        public StepSpec(
+            string name,
+            string message,
+            int stage,
+            string mode,
+            string table,
+            string availableFrom,
+            IReadOnlyList<string> filter,
+            bool asyncAutoDelete)
         {
             Name = name;
             Message = message;
@@ -231,6 +309,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
             Mode = mode;
             Table = table;
             AvailableFrom = availableFrom;
+            Filter = filter;
+            AsyncAutoDelete = asyncAutoDelete;
         }
 
         public string Name { get; }
@@ -238,6 +318,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public string Message { get; }
 
         public int Stage { get; }
+
+        /// <summary>The columns whose change starts the step. Empty: every change does.</summary>
+        public IReadOnlyList<string> Filter { get; }
+
+        /// <summary>Whether the platform deletes the job once it has succeeded.</summary>
+        public bool AsyncAutoDelete { get; }
 
         public string Mode { get; }
 
@@ -263,7 +349,19 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public const string KindRequest = "kindRequest";
 
+        public const string Recipient = "recipient";
+
+        public const string WithinCooldown = "withinCooldown";
+
+        public const string EpisodeOpen = "episodeOpen";
+
+        public const string ShareGranted = "shareGranted";
+
         public const string SavedOnDescending = "savedOnDescending";
+
+        public const string EpisodeDescending = "episodeDescending";
+
+        public const string KeyAscending = "keyAscending";
 
         public const string NoOrder = "none";
 
@@ -315,6 +413,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public const string NoExpiryAndOld = "noExpiryAndOld";
 
+        public const string PendingTooLong = "pendingTooLong";
+
+        public const string EmailSending = "emailSending";
+
+        /// <summary>
+        /// The action of the phase for mentions: it writes the column that requests the delivery
+        /// once more, with the value it has, and leaves the rest to the step (contract §8.1).
+        /// </summary>
+        public const string RequestAgain = "requestAgain";
+
         public CleanupPhaseSpec(
             string name,
             IReadOnlyList<string> keyPrefixes,
@@ -339,6 +447,42 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public string AvailableFrom { get; }
 
         public IReadOnlyList<string> When { get; }
+    }
+
+    /// <summary>One reason why a channel of a mention failed or was skipped (contract §10.2).</summary>
+    public sealed class DeliveryCodeSpec
+    {
+        public DeliveryCodeSpec(string code, string status, IReadOnlyList<string> channels)
+        {
+            Code = code;
+            Status = status;
+            Channels = channels;
+        }
+
+        public string Code { get; }
+
+        /// <summary>`failed` or `skipped`. For the share, `skipped` is written as `none`.</summary>
+        public string Status { get; }
+
+        public IReadOnlyList<string> Channels { get; }
+    }
+
+    /// <summary>A text that goes out where the column has none of its own (contract §10.3).</summary>
+    public sealed class DefaultTextSpec
+    {
+        public DefaultTextSpec(string path, string german, string english)
+        {
+            Path = path;
+            German = german;
+            English = english;
+        }
+
+        /// <summary>The setting it stands in for.</summary>
+        public string Path { get; }
+
+        public string German { get; }
+
+        public string English { get; }
     }
 
     /// <summary>One way an editor may have a draft adopted (contract §6.6).</summary>
@@ -433,14 +577,13 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// <summary>The step registered for this message, stage, mode and table, or null.</summary>
         public static StepSpec Step(string message, int stage, int mode, string table)
         {
-            if (mode != StepSpec.SynchronousMode)
-            {
-                return null;
-            }
-
+            string named = mode == StepSpec.SynchronousMode ? StepSpec.Synchronous
+                : mode == StepSpec.AsynchronousMode ? StepSpec.Asynchronous
+                : null;
             foreach (StepSpec step in StepSpecs.All)
             {
                 if (step.Stage == stage
+                    && string.Equals(step.Mode, named, StringComparison.Ordinal)
                     && string.Equals(step.Message, message, StringComparison.Ordinal)
                     && string.Equals(step.Table, table, StringComparison.Ordinal))
                 {

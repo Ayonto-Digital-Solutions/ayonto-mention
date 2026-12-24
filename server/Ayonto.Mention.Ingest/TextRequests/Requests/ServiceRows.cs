@@ -95,7 +95,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
             return _rows.Create(Complete(kind, key, whenCreated));
         }
 
-        /// <summary>A further write to a row this request holds the lock of.</summary>
+        /// <summary>
+        /// A write without a check of the row version: to a row this request holds the lock of
+        /// or has itself created, or of a value that is there already.
+        /// </summary>
         public void WriteLocked(Guid id, RowValues values)
         {
             _rows.UpdateLocking(id, values);
@@ -232,6 +235,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
     internal sealed class FieldChecks
     {
         private readonly RequestContext _request;
+        private RecordAccess _callersAccess;
 
         public FieldChecks(RequestContext request)
         {
@@ -296,7 +300,17 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return Holds(_request.Services.Rights, _request.CallerId, Column.WritePrivilege);
             }
 
-            return _request.Services.Rights.Access(_request.CallerId, Column, _request.RecordId).Write;
+            _callersAccess = _request.Services.Rights.Access(_request.CallerId, Column, _request.RecordId);
+            return _callersAccess.Write;
+        }
+
+        /// <summary>
+        /// Whether the caller may share the record, from the answer `S` got. The rows of a
+        /// table of the organization have no owner and cannot be shared by anybody.
+        /// </summary>
+        public bool Shareable()
+        {
+            return _callersAccess != null && _callersAccess.Share;
         }
 
         /// <summary>

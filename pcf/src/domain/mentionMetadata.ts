@@ -1,7 +1,12 @@
 /**
- * The companion payload: who the current editing session means to notify,
+ * The companion payload of 1.x: who the current editing session means to notify,
  * written out with the record so that it is committed by the same save as the
  * text, or not at all.
+ *
+ * The control neither writes nor reads it any more, and nothing here is in the
+ * bundle. It is kept as the one place that says how the payload is written: the
+ * server reads it in columns of 1.x, and `CompanionPayloadParser.cs` under
+ * `server/Ayonto.Mention.Ingest/Payload` points here for the format.
  *
  * It carries identity, and where in the text that identity was written. Not the
  * person's name or address: those are resolved from `systemuser` where the
@@ -31,7 +36,7 @@
  * Pure and platform-neutral: no React, no Dataverse, no component framework.
  */
 
-/** The wire format this control writes. Bumped when the shape changes. */
+/** The wire format of 1.x. */
 export const MENTION_METADATA_SCHEMA_VERSION = 1;
 
 /**

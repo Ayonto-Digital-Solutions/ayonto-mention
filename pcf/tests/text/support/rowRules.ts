@@ -1,4 +1,4 @@
-import { choiceValue, contract, contractKind, limit } from "./contractFiles";
+import { choiceValue, contract, contractKindM2, limit } from "./contractFiles";
 import type { ContractColumn } from "./contractFiles";
 
 /**
@@ -116,7 +116,7 @@ function wrongData(kind: string, text: string): string | null {
  * begins with the column. Empty when it would go on to the request itself.
  */
 export function complaintsAbout(kind: string, row: Row): readonly string[] {
-    const inputs = contractKind(kind).input;
+    const inputs = contractKindM2(kind).input;
     const { clientColumns } = contract.requestRow;
     const allowed = [...clientColumns, ...inputs.map((entry) => entry.column)];
     const complaints: string[] = [];

@@ -28,7 +28,17 @@
  * `takeReading`), and that is said. Even then the text the user typed stays. The field gives its
  * formatting up where the contract says so: field off, page off, a text over
  * the limit.
+ *
+ * A column can be set up without formatting. Its text goes the same ways, with
+ * the plain text in the place of the Markdown (`withoutFormatting.ts`). What is
+ * stored for it is whom it mentions, and nothing where that is nobody.
+ *
+ * Whoever the user picked is registered once: when their time of grace is
+ * over, when the form was saved, or when the field is left. Nobody is because
+ * a field was loaded, read again or changed from outside (`people.ts`).
  */
+import { isSameDirectory } from "../domain/mentionDirectory";
+import type { FieldFeatures, MentionChange, MentionDirectory, MentionPerson } from "../domain/mentionTypes";
 import { applyOutsideChange } from "../domain/outsideChanges";
 import type { OutsideChangeResult } from "../domain/outsideChanges";
 import {
@@ -44,11 +54,12 @@ import { plainTextHash } from "../domain/plainTextHash";
 import { normalizeDataverseId } from "../domain/recordContext";
 import { CleanupSequence } from "../services/text/cleanup";
 import { LIMITS } from "../services/text/contract";
-import type { Reaction, RequestKind, RereadRow } from "../services/text/contract";
+import type { FieldReaction, Reaction, RequestKind, RereadRow } from "../services/text/contract";
 import { sharedPageMemory } from "../services/text/pageMemory";
 import type { PageMemory, PageOffCause } from "../services/text/pageMemory";
 import {
     hadNoAnswer,
+    isPutOff,
     pageOffCauseOf,
     reactionAfterReread,
     reactionTo,
@@ -57,13 +68,14 @@ import {
 import {
     draftBindColumns,
     draftCommitColumns,
-    draftData,
     draftSaveColumns,
     fieldReadColumns,
+    mentionRegisterColumns,
     readBoundDraft,
     readCommittedVersion,
     readField,
     readOutcome,
+    readRegistration,
     readSavedDraft,
     readSettings,
     settingsReadColumns,
@@ -71,7 +83,6 @@ import {
 } from "../services/text/requests";
 import type {
     BoundDraft,
-    DirectoryEntry,
     FieldReading,
     HostColumn,
     HostField,
@@ -82,6 +93,9 @@ import { RequestTransport } from "../services/text/transport";
 import type { RequestOutcome } from "../services/text/transport";
 import { createRequestId, systemScheduler } from "../services/text/webApi";
 import type { Scheduler, TextRow, TextWebApi, TimerHandle } from "../services/text/webApi";
+import type { UnclearSave } from "./newRecord";
+import { PickedPeople, directoryOf, isIn, knownFrom, usablePeople } from "./people";
+import type { Occasion, Pick } from "./people";
 import type {
     TextFieldEdit,
     TextFieldHint,
@@ -90,6 +104,7 @@ import type {
     TextFieldSnapshot,
     TextFieldState,
 } from "./types";
+import { readUnformatted, takeUnformatted } from "./withoutFormatting";
 
 /**
  * How long after the last change the draft is stored. The contract names the
@@ -111,6 +126,9 @@ const DOMAIN_CORE: TextCore = {
     applyOutsideChange: (markdown, plainText) => applyOutsideChange(markdown, plainText),
     readMarkdown: (markdown) => readMarkdown(markdown),
 };
+
+/** The same for a column without formatting: the text stands for itself. */
+const PLAIN_CORE: TextCore = { applyOutsideChange: takeUnformatted, readMarkdown: readUnformatted };
 
 export interface TextFieldControllerOptions {
     /** The Web API of the form: `context.webAPI`. */
@@ -135,6 +153,8 @@ export interface TextFieldControllerOptions {
 interface StoredDraft {
     readonly sequence: number;
     readonly markdown: string;
+    /** Whom it names. */
+    readonly directory: MentionDirectory;
     /** The base version it was saved with; a commit names the same one. */
     readonly baseVersion: number;
     /** Hash of the plain text the draft belongs to. */
@@ -146,13 +166,16 @@ interface StoredDraft {
     /** True once it was sent to be made the valid version, whatever became of that. */
     tried: boolean;
     committed: boolean;
+    /** True once it was refused because the version is another one by now, until the field was read again. */
+    metOtherVersion: boolean;
 }
 
-/** Markdown that was read back, and the plain text it belongs to. */
+/** Markdown that was read back, the plain text it belongs to, and whom that mentions. */
 interface DraftText {
     readonly markdown: string;
     readonly plainText: string;
     readonly plainHash: string;
+    readonly directory: MentionDirectory;
 }
 
 /** What a request about a draft was sent for: the draft n, its Markdown, and the version B it is based on. */
@@ -189,6 +212,25 @@ interface Remembered {
     readonly baseVersion: number;
     /** A draft that holds a change from outside the hint still calls not stored. */
     readonly isBroughtIn: boolean;
+    /** True for a version, false for a draft. */
+    readonly isVersion: boolean;
+}
+
+/**
+ * What is still to happen before anything is sent for a record that had no id
+ * a moment ago, and need not be the one that was new. Until then nothing with
+ * content goes out and nobody is registered: it could take the place of what
+ * another record has, and somebody could hear of that one.
+ */
+interface Awaited {
+    /** The field is read, and there is nothing yet that another one would have. */
+    reading: boolean;
+    /** The user goes on with the text: then it is one of this record, whichever that is. */
+    change: boolean;
+}
+
+function awaitsAnything({ awaits }: Session): boolean {
+    return awaits.reading || awaits.change;
 }
 
 /** What the controller holds about the field between one loading and the next. */
@@ -204,10 +246,20 @@ interface Session {
     recordId: string | null;
     /** The id the drafts of a record that is not saved yet run under. */
     draftId: string | null;
+    /** What is waited for while it is open whether the record is the one that was new (`savedOtherwise`). */
+    awaits: Awaited;
     readOnly: boolean;
     /** True once `settings.read` said that the column uses the tool. */
     settingsKnown: boolean;
-    /** The Markdown as the user last left it; null when the field has no formatting. */
+    /** What the column is set up for; null while that is not known. */
+    features: FieldFeatures | null;
+    /** The time of grace of somebody who was picked, in milliseconds. */
+    graceMilliseconds: number;
+    /**
+     * The Markdown as the user last left it; null when the field has no
+     * formatting. In a column that is set up without formatting it is the
+     * plain text, in its canonical form (`withoutFormatting.ts`).
+     */
     markdown: string | null;
     /** The value of the column as far as the controller knows it. */
     columnText: string;
@@ -223,7 +275,37 @@ interface Session {
     baseVersion: number;
     /** The last sequence number that was used or reported. It only ever counts up. */
     sequence: number;
-    directory: readonly DirectoryEntry[];
+    /**
+     * Everybody a name in the text can stand for: whom the versions that were
+     * read name, and whom the picker reported. Whoever of them the text
+     * mentions is the directory of the next draft.
+     */
+    known: MentionDirectory;
+    /** Whom the version names that the next draft is based on. */
+    baseDirectory: MentionDirectory;
+    /**
+     * True from the moment a draft goes out that names somebody until it is
+     * known what became of the drafts sent since. Such a draft can become the
+     * version without anybody here hearing of it, and then the version names
+     * people the text does not mention any more.
+     */
+    draftNamedSomebody: boolean;
+    /**
+     * True once a text came in that names somebody who was picked in another
+     * control of the field. That one stores them, and nothing says here when.
+     */
+    namedElsewhere: boolean;
+    /** The text the form named last, and how many changes the page had counted by then. */
+    heard: { readonly text: string; readonly at: number } | null;
+    /** The text the form saved last; null when it did not, or did not say what. */
+    savedText: string | null;
+    /** Who was picked. One for every session of a loading of the form. */
+    readonly picked: PickedPeople;
+    /**
+     * True when the column holds a text without formatting in another form
+     * than the canonical one. It is written with the user's first change.
+     */
+    rewriteOnceChanged: boolean;
     /** True while a change of the user has not been sent. */
     dirty: boolean;
     /**
@@ -278,6 +360,12 @@ interface Session {
      * version, or the form is loaded anew.
      */
     remembered: readonly Remembered[];
+    /**
+     * The drafts of this session that were stored on top of the version it is
+     * based on, the newest last. Each takes the place of the one before it. The
+     * form can have saved the text of an earlier one while the user typed on.
+     */
+    drafts: readonly StoredDraft[];
 }
 
 type NotStoredHint = Extract<TextFieldHint, { readonly kind: "notStored" }>;
@@ -310,16 +398,37 @@ const NO_RESEND: Attempt = { ...FIRST_ATTEMPT, resent: true };
  */
 const UNASKED: Attempt = { ...FIRST_ATTEMPT, resent: true, unasked: true };
 const NOT_SENT: RequestOutcome = { kind: "cancelled" };
+/** Why somebody is not registered where nobody can tell which record they were picked for. The plug-in is not asked. */
+const RECORD_UNSURE = "RECORD_UNSURE";
+
+/** Whether a reading says that something was stored for the field. Of a text that is too long it does not say. */
+function isThere(reading: FieldReading): boolean {
+    switch (reading.state) {
+        case "oversize":
+        case "withheld":
+            return true;
+        default:
+            return reading.baseVersion > 0 || reading.draftSequence > 0;
+    }
+}
 
 const INITIAL: TextFieldSnapshot = {
     state: "loading",
+    features: null,
     markdown: null,
     plainText: "",
     rewriteColumn: false,
+    directory: [],
     revision: 0,
     commitPending: false,
     hints: [],
+    notTold: [],
 };
+
+/** In these states nobody can be mentioned: the text is not followed any more. */
+const MENTIONS_NOBODY: readonly TextFieldState[] = ["plainText", "unavailable", "pluginInactive"];
+
+const NEITHER: FieldFeatures = { formatting: false, mentions: false };
 
 /** In these states nothing is committed any more, whatever was stored before. */
 const COMMITS_NOTHING: readonly TextFieldState[] = [
@@ -329,6 +438,24 @@ const COMMITS_NOTHING: readonly TextFieldState[] = [
     "unavailable",
     "pluginInactive",
 ];
+
+/** Whether two hold the same: the Markdown, and who is meant by the names in it. */
+function isSameDraft(one: DraftText | StoredDraft | null, other: DraftText | StoredDraft | null): boolean {
+    if (one === null || other === null) {
+        return false;
+    }
+    return one.markdown === other.markdown && isSameDirectory(one.directory, other.directory);
+}
+
+/** Whether the text of a session is formatted. Until the settings are known it counts as such. */
+function isFormatted(session: Session): boolean {
+    return session.features?.formatting !== false;
+}
+
+/** The states in which the text is edited and stored. */
+function isEdited(state: TextFieldState): boolean {
+    return state === "formatted" || state === "unformatted";
+}
 
 /** Whether a text is the one the form saved. Only that can become the version: the plug-in compares it with the column. */
 function isSavedText(save: SaveToFollow, text: DraftText | StoredDraft | null): text is DraftText | StoredDraft {
@@ -343,7 +470,7 @@ function isSavedText(save: SaveToFollow, text: DraftText | StoredDraft | null): 
  */
 function textBefore(save: SaveToFollow, stored: StoredDraft | null): "change" | "newest" | null {
     if (isSavedText(save, save.change)) {
-        return stored?.markdown === save.change.markdown ? null : "change";
+        return isSameDraft(stored, save.change) ? null : "change";
     }
     return isSavedText(save, stored) ? null : "newest";
 }
@@ -386,12 +513,16 @@ function isOwedCommit(stored: StoredDraft | null): boolean {
  * now find out for themselves.
  */
 function lockAfter(session: Session, kind: RequestKind, outcome: RequestOutcome, now: number): void {
-    switch (reactionTo(kind, outcome)) {
+    const reaction = reactionTo(kind, outcome);
+    switch (reaction) {
         case "pageOff":
         case "fieldOff":
+            session.fieldOff = true;
+            return;
         case "noDraft":
         case "plainText":
-            session.fieldOff = true;
+            // Only drafts end with that. Whoever was picked is registered all the same.
+            session.draftsOff = { kind: "notStored", reaction, code: outcome.kind === "rejected" ? outcome.code : null };
             return;
         case "later":
             session.notBefore = now + LIMITS.retryLaterSeconds * 1000;
@@ -399,6 +530,11 @@ function lockAfter(session: Session, kind: RequestKind, outcome: RequestOutcome,
         default:
             return;
     }
+}
+
+/** Whether a hint says something about formatting. A text without any has nothing to say about it. */
+function isAboutFormatting(hint: TextFieldHint): boolean {
+    return hint.kind === "notStored" || hint.kind === "outsideChange" || hint.kind === "otherVersion";
 }
 
 /** Whether a hint says something about what the session holds and no version does yet. */
@@ -443,6 +579,8 @@ export class TextFieldController {
     private session: Session | null = null;
     private current: TextFieldSnapshot = INITIAL;
     private draftTimer: { readonly handle: TimerHandle } | null = null;
+    /** Runs until the next time of grace is over. A field that is read again does not stop it. */
+    private graceTimer: { readonly handle: TimerHandle } | null = null;
     /** Everything that was begun, for those who wait until nothing is under way. */
     private tasks: Promise<void> = Promise.resolve();
     /**
@@ -508,6 +646,7 @@ export class TextFieldController {
      * changes while it waits is newer than the text it was called with.
      */
     opened(input: TextFieldInput): Promise<void> {
+        this.hear(input);
         this.storeWaitingChange();
         if (this.reopening === null && this.work.saving === 0) {
             return this.begin(input, false);
@@ -515,6 +654,27 @@ export class TextFieldController {
         this.reopen = { input, changedSince: false };
         this.reopening ??= this.reopenOnceStored(this.work);
         return this.reopening;
+    }
+
+    /**
+     * Takes in what the form says the text is, before the field is read again
+     * for it: that can have to wait. Where the user wrote it in a second
+     * control, it can name somebody who was picked there.
+     */
+    private hear(input: TextFieldInput): void {
+        const { session } = this;
+        const given: unknown = (input as { readonly columnText?: unknown } | null)?.columnText;
+        if (this.disposed || session === null || typeof given !== "string") {
+            return;
+        }
+        const text = canonicalPlainText(given);
+        session.heard = { text, at: this.page.changes };
+        const there = this.pickedElsewhere(session, text);
+        if (there.length > 0 && text !== canonicalPlainText(this.textOf(session))) {
+            // The text was written after that pick: a name in it means whoever was picked there.
+            session.known = knownFrom(there, session.known);
+            session.namedElsewhere = true;
+        }
     }
 
     /**
@@ -567,7 +727,9 @@ export class TextFieldController {
             return;
         }
         try {
-            if ("markdown" in edit) {
+            if (!isFormatted(session)) {
+                this.changeUnformatted(session, "markdown" in edit ? edit.markdown : edit.plainText);
+            } else if ("markdown" in edit) {
                 this.changeMarkdown(session, edit.markdown);
             } else {
                 this.changePlainText(session, edit.plainText);
@@ -576,6 +738,7 @@ export class TextFieldController {
             this.showError();
         }
         session.lastChange = this.page.countChange();
+        session.awaits.change = false;
         if (this.reopen !== null) {
             this.reopen.changedSince = true;
         }
@@ -587,20 +750,57 @@ export class TextFieldController {
     }
 
     /**
+     * Whom the text mentions changed, or the user picked somebody. It comes in
+     * the same turn as the change of the text, before it or after it, and
+     * nothing is sent before that turn is over. Whoever was picked is
+     * registered once their time of grace is over, or before that when the
+     * form is saved or the field is left.
+     */
+    mentioned(change: MentionChange): void {
+        const session = this.session;
+        if (this.disposed || session === null || session.readOnly || this.current.state === "readOnly") {
+            return;
+        }
+        try {
+            const directory = usablePeople(change.directory);
+            const [picked] = change.picked === null ? [] : usablePeople([change.picked]);
+            const reported = picked === undefined ? directory : knownFrom(directory, [picked]);
+            session.known = knownFrom(reported, session.known);
+            this.sharePicked(session, directory, picked);
+            if (session.before !== null) {
+                // What the user made of the text is held by that one until the reading is through.
+                session.before.known = session.known;
+            }
+            if (picked !== undefined && session.features?.mentions === true) {
+                session.picked.add(picked, this.scheduler.now() + session.graceMilliseconds);
+                this.startGraceTimer();
+            }
+            this.noteDirectory(session, directory);
+        } catch {
+            this.showError();
+        }
+    }
+
+    /**
      * The user left the field. A change that is waiting is stored at once, and
-     * one that could not be stored before is sent once more.
+     * one that could not be stored before is sent once more. Whoever was
+     * picked is registered.
      */
     leave(): void {
         this.stopDraftTimer();
         this.flushDraft(true);
+        void this.registerPicked("now");
     }
 
     /**
      * The form saved the record. The stored draft is made the valid version.
      * For a record that was new the draft is bound to the record instead, which
-     * makes it the valid version in the same step. The promise is fulfilled
-     * when that is through; it is never rejected, and the editor need not wait
-     * for it: `opened` may follow at once.
+     * makes it the valid version in the same step. After that whoever was
+     * picked is registered, whatever became of the draft: for a record that was
+     * new this is the first time that is possible, and only those have their
+     * turn who stand in the text it was saved with, where that is known. The
+     * promise is fulfilled when that is through; it is never rejected, and the
+     * editor need not wait for it: `opened` may follow at once.
      */
     saved(info: TextFieldSaved): Promise<void> {
         const session = this.session;
@@ -613,24 +813,90 @@ export class TextFieldController {
             // Nothing this field has to do with. A change that is waiting goes on waiting for its moment.
             return Promise.resolve();
         }
-        if (this.reopen !== null && normalizeDataverseId(this.reopen.input.recordId ?? "") === "") {
-            // `opened` was called before the record had an id, and still waits. It is this record.
-            this.reopen.input = { ...this.reopen.input, recordId };
-        }
+        this.nameReopened(recordId);
+        // The column holds what the user has here, so that belongs to the record, and whoever was picked for it does.
+        session.awaits = { reading: false, change: false };
+        session.picked.release();
         const epoch = this.epoch;
+        const isFirst = session.recordId === null && session.saves.length === 0;
         this.stopDraftTimer();
         // The column and the change that is waiting are taken in now: what the user types from here on is newer.
-        const save: SaveToFollow = {
-            recordId,
-            savedHash: this.takeSavedColumn(info.columnText) ?? this.hashOfText(session),
-            change: this.waitingChange(session),
-        };
+        const savedHash = this.takeSavedColumn(session, info.columnText) ?? this.hashOfText(session);
+        const save: SaveToFollow = { recordId, savedHash, change: this.changeSaved(session, savedHash) };
+        session.savedText = info.columnText === null ? null : canonicalPlainText(info.columnText);
+        if (isFirst) {
+            // The next new record of the form is another one.
+            this.page.forgetPicked(this.pickedKeyOf(session));
+        }
         session.saves = [...session.saves.filter((earlier) => !isOver(earlier, save)), save];
-        return this.enqueue(async () => {
+        const followed = this.enqueue(async () => {
             if (this.alive(epoch)) {
                 await this.afterSave(epoch, session, save);
             }
         }, true);
+        return this.registerPicked(isFirst ? "firstSave" : "now", info.columnText) ?? followed;
+    }
+
+    /**
+     * There is an id where there was none, and the column holds another text
+     * than the user had. Something changed it while it was saved, or this is
+     * another record. No draft belongs to that text: the one that is stored
+     * stays under its preliminary id, where it runs out. What the user made of
+     * the field stays, as a change that is in no draft. `opened` follows, and
+     * may at once: it brings the Markdown in line with what the form holds.
+     *
+     * Nothing is sent before the field is read. Where a version or a draft
+     * turns out to be there already it is another record, and is loaded as any
+     * other. A notification cannot be taken back, nor what the person got to
+     * read with it: whoever was picked before waits until `saved` says that the
+     * column holds the text, or until the field is left for good after that.
+     *
+     * @param became What is known. While it is `unproven`, nothing is sent before the user goes on with the text, and
+     * this can be called once more when the form shows something else. With a `similar` text nobody who was picked is
+     * registered: the user is told so, and can pick them again.
+     */
+    savedOtherwise(recordId: string, became: UnclearSave): Promise<void> {
+        const { session, epoch } = this;
+        const id = savedRecordId({ recordId });
+        if (this.disposed || session === null || id === null || session.saves.length > 0) {
+            // As in `saved`: nothing this field has to do with.
+            return Promise.resolve();
+        }
+        if (session.recordId !== null && (session.recordId !== id || !session.awaits.change)) {
+            return Promise.resolve();
+        }
+        this.nameReopened(id);
+        this.page.forgetPicked(this.pickedKeyOf(session));
+        session.awaits = { reading: true, change: became === "unproven" };
+        if (became === "similar") {
+            session.picked.refuseAll(RECORD_UNSURE, this.peopleOf(session));
+        } else {
+            session.picked.hold();
+        }
+        return this.enqueue(async () => {
+            if (this.alive(epoch) && session.recordId === null) {
+                this.leaveUnbound(session, id);
+            }
+            return Promise.resolve();
+        }, true);
+    }
+
+    /** `opened` can have been called before the record had an id, and still wait. It is this record. */
+    private nameReopened(recordId: string): void {
+        if (this.reopen !== null && normalizeDataverseId(this.reopen.input.recordId ?? "") === "") {
+            this.reopen.input = { ...this.reopen.input, recordId };
+        }
+    }
+
+    /**
+     * Whether a text is one the user has typed on from: a draft of it was
+     * stored since the version the field is based on, and is not that version.
+     * Where the column is found to hold it the form saved it, and `saved` is to
+     * be called with it although the field shows a newer one.
+     */
+    wasStored(columnText: string): boolean {
+        const { session } = this;
+        return !this.disposed && session !== null && this.draftOf(session, plainTextHash(columnText)) !== null;
     }
 
     /**
@@ -687,10 +953,13 @@ export class TextFieldController {
             this.session = null;
             this.publish({
                 state: "plainText",
+                features: null,
                 markdown: null,
                 plainText: typeof given === "string" ? given : "",
                 rewriteColumn: false,
+                directory: [],
                 hints: [{ kind: "error" }],
+                notTold: [],
             });
             return Promise.resolve();
         }
@@ -734,15 +1003,26 @@ export class TextFieldController {
             before,
             recordId: isNew ? null : recordId,
             draftId: isNew ? (unsaved?.draftId ?? this.newId()) : null,
+            awaits: { reading: false, change: false, ...same?.awaits },
             readOnly: input.readOnly === true,
             settingsKnown: kept?.settingsKnown ?? false,
+            features: kept?.settingsKnown === true ? kept.features : null,
+            graceMilliseconds: kept?.graceMilliseconds ?? 0,
             markdown: null,
             columnText,
             askedFor: input.columnText ?? "",
             textIsNewer: false,
             baseVersion: 0,
             sequence: unsaved?.sequence ?? 0,
-            directory: [],
+            known: same?.known ?? [],
+            baseDirectory: [],
+            draftNamedSomebody: same?.draftNamedSomebody ?? false,
+            namedElsewhere: same?.namedElsewhere ?? false,
+            heard: same?.heard ?? null,
+            savedText: same?.savedText ?? null,
+            // Whoever was picked for this record is still to be registered. "Mentions are off" is said of the column.
+            picked: same?.picked ?? new PickedPeople(kept?.picked.off),
+            rewriteOnceChanged: false,
             dirty: held?.dirty ?? false,
             unstored: held?.unstored ?? false,
             // Counted where the user made it: that can be the reading that is overtaken here.
@@ -763,15 +1043,22 @@ export class TextFieldController {
             touched: typed || (held?.touched ?? false),
             // Still the same record in the same form: a draft of before can be the version that is read.
             remembered: before?.remembered ?? [],
+            drafts: before?.drafts ?? [],
             // Nothing is unstored yet. That no draft will be sent is said once there is a change to store.
             heldBack: kept?.draftsOff ?? null,
         };
         this.session = session;
+        if (same === null) {
+            session.known = this.pickedElsewhere(session, canonicalPlainText(columnText));
+            session.namedElsewhere = session.known.length > 0;
+        }
         this.publish({
             state: "loading",
+            features: kept === null ? null : this.current.features,
             markdown: null,
             plainText: session.columnText,
             rewriteColumn: false,
+            directory: this.mentionedIn(session, session.columnText),
             // What was not stored is still not stored.
             hints: held === null ? [] : this.current.hints.filter(isAboutUnstored),
         });
@@ -830,11 +1117,16 @@ export class TextFieldController {
             if (settings.value.cleanupDue) {
                 this.cleanup.startIfDue();
             }
-            if (!settings.value.enabled) {
+            const { enabled, formatting, mentions, graceSeconds } = settings.value;
+            if (!enabled || (!formatting && !mentions)) {
+                // Set up for neither, it is a simple text field, and nothing is read or stored for it.
+                session.features = NEITHER;
                 this.publish({ state: "notEnabled" });
                 return;
             }
             session.settingsKnown = true;
+            session.features = { formatting, mentions };
+            session.graceMilliseconds = graceSeconds * 1000;
         }
 
         // A record that is not saved has no version yet: its text is the first Markdown.
@@ -861,6 +1153,16 @@ export class TextFieldController {
             this.leaveLoading();
             return;
         }
+        const wasOpen = awaitsAnything(session);
+        if (wasOpen && isThere(read.value)) {
+            // The record had something stored before this session did that: it is another one. Nothing of the one that
+            // was new follows, and what is there is left alone.
+            const { recordTable, sourceField } = session.column;
+            const { recordId, columnText, readOnly } = session;
+            void this.begin({ recordTable, sourceField, recordId, columnText, readOnly }, true);
+            return;
+        }
+        session.awaits.reading = false;
         if (this.takeReading(session, read.value, this.heldOf(before, false))) {
             // In this task still, so that a second control of the field reads only after it is through.
             session.outsideStoreTried = true;
@@ -870,6 +1172,9 @@ export class TextFieldController {
                 session.stored = null;
                 this.refreshCommitPending();
             }
+        } else if (wasOpen && session.dirty) {
+            // The user typed on while nothing was to be sent. Its moment is over, so it gets another one.
+            this.startDraftTimer();
         }
     }
 
@@ -883,7 +1188,7 @@ export class TextFieldController {
         session.readOnly ||= before.readOnly;
         session.baseVersion = before.baseVersion;
         session.sequence = before.sequence;
-        session.directory = before.directory;
+        session.baseDirectory = before.baseDirectory;
         session.stored = before.stored;
         this.goOnWith(session, markdown);
         this.afterRereadProblem(session, outcome);
@@ -908,6 +1213,11 @@ export class TextFieldController {
     private takeReading(session: Session, reading: FieldReading, held: Session | null): boolean {
         // Whether the draft of the session before is still the one to commit is decided anew (`goOnOver`).
         session.stored = null;
+        this.takePeople(session, reading);
+        if (!isFormatted(session) && reading.state !== "oversize" && reading.state !== "withheld") {
+            this.takeUnformattedReading(session, reading, held);
+            return false;
+        }
         switch (reading.state) {
             case "oversize":
                 if (
@@ -936,6 +1246,7 @@ export class TextFieldController {
                 session.readOnly = true;
                 this.publish({ state: "readOnly", hints: this.withoutHint("outsideChange") });
                 return false;
+            case "plain":
             case "none":
                 session.baseVersion = reading.baseVersion;
                 session.sequence = Math.max(held?.sequence ?? 0, reading.draftSequence);
@@ -950,7 +1261,6 @@ export class TextFieldController {
                 const kept = held === null ? null : this.markdownOver(held, reading);
                 session.baseVersion = reading.baseVersion;
                 session.sequence = Math.max(held?.sequence ?? 0, reading.draftSequence);
-                session.directory = reading.directory;
                 if (held?.remembered.some((entry) => entry.markdown === reading.markdown && entry.isBroughtIn) === true) {
                     // What was brought in line with the column is in the version by now.
                     this.note({ hints: this.withoutHint("outsideChange") });
@@ -977,13 +1287,61 @@ export class TextFieldController {
                 // it had the text the form held before, and the form saved the user's while the field was read.
                 const isOwn =
                     !reading.stale ||
-                    (this.textInMarkdown(reading.markdown) === canonicalPlainText(session.askedFor) &&
+                    (this.textInMarkdown(session, reading.markdown) === canonicalPlainText(session.askedFor) &&
                         session.saves.some((save) => save.savedHash === reading.storedHash));
                 const result = this.reconcile(session, reading.markdown, session.changedWhileLoading && isOwn);
                 this.takeTypedOver(session, result);
                 return result !== null && this.isOutsideChangeToStore(session, reading, result, column);
             }
         }
+    }
+
+    /** Whom a version names that was read is known from here on. Somebody of the session goes first. */
+    private takePeople(session: Session, reading: FieldReading): void {
+        if (reading.state === "version" || reading.state === "plain" || reading.state === "none") {
+            session.baseDirectory = reading.directory;
+            session.draftNamedSomebody &&= reading.draftSequence > 0;
+            session.known = knownFrom(session.known, reading.directory);
+        }
+    }
+
+    /**
+     * What a reading says about a field without formatting: whom its version
+     * names, and which one that is. The text is the column's, also where the
+     * version has formatting. That stays where it is until a draft of the user
+     * takes its place.
+     */
+    private takeUnformattedReading(
+        session: Session,
+        reading: Extract<FieldReading, { readonly state: "version" | "plain" | "none" }>,
+        held: Session | null
+    ): void {
+        session.baseVersion = reading.baseVersion;
+        session.sequence = Math.max(held?.sequence ?? 0, reading.draftSequence);
+        this.forgetBelow(session, reading.baseVersion);
+        const markdown = held?.markdown ?? null;
+        if (held === null || markdown === null) {
+            this.reconcile(session, "");
+            // What they typed meanwhile is a change, whatever the text says: nobody knows the one of the version.
+            this.takeChangeWhileLoading(session);
+            return;
+        }
+        // The draft became the version with this reading: the column holds the text, and a newer version names
+        // whoever stands in it. Nothing is left to store.
+        const isStored =
+            reading.baseVersion > held.baseVersion &&
+            reading.storedHash === plainTextHash(markdown) &&
+            isSameDirectory(reading.directory, this.mentionedIn(session, markdown));
+        if (!isStored) {
+            this.goOnOver(session, held, markdown, reading.draftSequence);
+            return;
+        }
+        session.dirty = false;
+        session.unstored = false;
+        for (const save of session.saves) {
+            save.change = save.change?.markdown === markdown ? null : save.change;
+        }
+        this.goOnWith(session, markdown);
     }
 
     /**
@@ -995,11 +1353,22 @@ export class TextFieldController {
      * be the version.
      */
     private markdownOver(held: Session, reading: VersionReading): string | null {
-        if (held.markdown === null || this.isCurrent(held, reading.markdown)) {
+        if (held.markdown === null || this.isVersionOf(held, reading)) {
             return null;
         }
         const isOwn = held.remembered.some((entry) => entry.markdown === reading.markdown);
         return reading.baseVersion <= held.baseVersion || isOwn ? held.markdown : null;
+    }
+
+    /** Whether a version holds what a session holds: the Markdown, and who is meant by the names in it. */
+    private isVersionOf(held: Session, reading: VersionReading): boolean {
+        if (!this.isCurrent(held, reading.markdown)) {
+            return false;
+        }
+        const text = this.textInMarkdown(held, reading.markdown);
+        return (
+            text === null || isSameDirectory(this.mentionedIn(held, text), directoryOf(text, reading.directory))
+        );
     }
 
     /**
@@ -1061,12 +1430,12 @@ export class TextFieldController {
     private keepUnread(session: Session, markdown: string): boolean {
         let failure: MarkdownReading["failure"];
         try {
-            failure = this.core.readMarkdown(canonicalMarkdown(markdown)).failure;
+            failure = this.coreOf(session).readMarkdown(canonicalMarkdown(markdown)).failure;
         } catch {
             return false;
         }
         const column = session.columnText;
-        if (failure === null || this.textInMarkdown(markdown) !== canonicalPlainText(column)) {
+        if (failure === null || this.textInMarkdown(session, markdown) !== canonicalPlainText(column)) {
             return false;
         }
         const isTooLong = failure === "too-long";
@@ -1076,6 +1445,7 @@ export class TextFieldController {
             markdown,
             plainText: column,
             rewriteColumn: !session.readOnly && !isTooLong && columnNeedsRewrite(column),
+            directory: this.mentionedIn(session, column),
             revision: this.current.revision + 1,
         });
         return true;
@@ -1094,7 +1464,7 @@ export class TextFieldController {
         session.dirty = false;
         session.unstored = false;
         const hints = this.withoutHint("notStored");
-        if (this.isCurrent(held, reading.markdown)) {
+        if (this.isVersionOf(held, reading)) {
             for (const save of session.saves) {
                 // What is the version already is not stored again. Another change the form saved still is.
                 save.change = save.change?.markdown === reading.markdown ? null : save.change;
@@ -1120,7 +1490,7 @@ export class TextFieldController {
      */
     private takeTextOver(session: Session, markdown: string, rewrite: boolean): void {
         const result = this.reconcile(session, markdown, true, rewrite);
-        if (result !== null && result.outcome !== "unchanged" && this.stateNow() === "formatted") {
+        if (result !== null && result.outcome !== "unchanged" && isEdited(this.stateNow())) {
             session.dirty = true;
             session.unstored = true;
             this.startDraftTimer();
@@ -1136,7 +1506,7 @@ export class TextFieldController {
             return false;
         }
         session.changedWhileLoading = false;
-        if (this.stateNow() === "formatted") {
+        if (isEdited(this.stateNow())) {
             session.dirty = true;
             session.unstored = true;
             this.startDraftTimer();
@@ -1217,7 +1587,7 @@ export class TextFieldController {
     ): OutsideChangeResult | null {
         let result: OutsideChangeResult;
         try {
-            result = this.core.applyOutsideChange(markdown, session.columnText);
+            result = this.coreOf(session).applyOutsideChange(markdown, session.columnText);
             rewrite ||= columnNeedsRewrite(session.columnText);
         } catch {
             this.showError();
@@ -1230,6 +1600,7 @@ export class TextFieldController {
         if (result.projection === null) {
             session.markdown = null;
             const plainText = session.columnText;
+            this.note({ directory: this.mentionedIn(session, plainText) });
             if (result.reason === "too-long") {
                 this.publish({ state: "tooLong", markdown: null, plainText, rewriteColumn: false });
             } else {
@@ -1248,11 +1619,19 @@ export class TextFieldController {
         session.markdown = result.markdown;
         session.columnText = result.plainText;
         session.textIsNewer = false;
+        if (!isFormatted(session)) {
+            // Opening the form writes nothing. The column gets its canonical form with the user's first change.
+            session.rewriteOnceChanged = rewrite;
+            rewrite &&= session.touched;
+        }
+        const directory = this.mentionedIn(session, result.plainText);
+        session.picked.keepOnly(directory);
         this.publish({
             state: session.readOnly ? "readOnly" : "formatted",
             markdown: result.markdown,
             plainText: result.plainText,
             rewriteColumn: !session.readOnly && rewrite,
+            directory,
             revision: this.current.revision + 1,
             hints,
         });
@@ -1270,7 +1649,7 @@ export class TextFieldController {
         let differs: boolean;
         try {
             markdown = canonicalMarkdown(stored);
-            reading = this.core.readMarkdown(markdown);
+            reading = this.coreOf(session).readMarkdown(markdown);
             differs =
                 reading.projection !== null &&
                 (reading.projection.text !== canonicalPlainText(session.columnText) ||
@@ -1307,6 +1686,7 @@ export class TextFieldController {
             markdown,
             plainText: reading.projection.text,
             rewriteColumn: !session.readOnly && differs,
+            directory: this.mentionedIn(session, reading.projection.text),
             revision: this.current.revision + 1,
         });
     }
@@ -1319,7 +1699,7 @@ export class TextFieldController {
             this.changeWhileLoading(session, markdown);
             return;
         }
-        if (state !== "formatted" && state !== "tooLong") {
+        if (!isEdited(state) && state !== "tooLong") {
             return;
         }
         session.touched = true;
@@ -1334,7 +1714,7 @@ export class TextFieldController {
         }
         if (state === "tooLong") {
             // Short enough again. Its plain text has a say in that too.
-            const reading = this.core.readMarkdown(canonicalMarkdown(markdown));
+            const reading = this.coreOf(session).readMarkdown(canonicalMarkdown(markdown));
             if (reading.projection === null && reading.failure === "too-long") {
                 return;
             }
@@ -1345,6 +1725,29 @@ export class TextFieldController {
         }
         session.dirty = true;
         this.startDraftTimer();
+    }
+
+    /**
+     * The user changed the text of a column without formatting. It goes the way
+     * Markdown goes, and the snapshot shows it as the plain text it is.
+     */
+    private changeUnformatted(session: Session, given: string): void {
+        const { state } = this.current;
+        if (!isEdited(state) && state !== "tooLong" && state !== "loading") {
+            // The field is plain text for another reason, and nothing is stored for it.
+            this.changePlainText(session, given);
+            return;
+        }
+        const text = canonicalPlainText(given);
+        if (state !== "loading") {
+            session.columnText = text;
+            this.note({ plainText: text });
+            this.noteDirectory(session, this.mentionedIn(session, text));
+            if (!this.current.rewriteColumn && (session.rewriteOnceChanged || columnNeedsRewrite(given))) {
+                this.publish({ rewriteColumn: true });
+            }
+        }
+        this.changeMarkdown(session, text);
     }
 
     /**
@@ -1360,7 +1763,7 @@ export class TextFieldController {
             return;
         }
         const canonical = canonicalMarkdown(markdown);
-        const plainText = this.core.readMarkdown(canonical).projection?.text ?? canonicalPlainText(canonical);
+        const plainText = this.coreOf(session).readMarkdown(canonical).projection?.text ?? canonicalPlainText(canonical);
         if (before !== null && before.markdown !== null) {
             before.markdown = markdown;
             before.textIsNewer = false;
@@ -1391,7 +1794,7 @@ export class TextFieldController {
         }
         // Short enough again: it goes on as for a field that has no version yet.
         this.reconcile(session, "");
-        if (this.stateNow() === "formatted") {
+        if (isEdited(this.stateNow())) {
             session.dirty = true;
             session.unstored = true;
             this.startDraftTimer();
@@ -1490,24 +1893,44 @@ export class TextFieldController {
      * A change that could not be stored before is sent once more, as one that
      * is waiting is. Nobody waits for the answers, and they change nothing: not
      * the snapshot, and nothing of the field that is loaded now. Nothing is
-     * read, and nothing is sent a second time but the newest draft, once, when
-     * the user has one with a higher number. What forbids a draft for the field
-     * forbids all of this too.
+     * sent a second time but the newest draft, once, when the user has one with
+     * a higher number, or when the server made an earlier draft of this session
+     * the version meanwhile; only to find that out, the field is read once.
+     * What forbids a draft for the field forbids all of this too.
+     *
+     * Leaving the field is also the last occasion for whoever was picked and
+     * is not registered yet. That needs a record and not a draft.
      */
     private leaveField(): void {
         const session = this.session;
-        if (session === null || COMMITS_NOTHING.includes(this.current.state)) {
+        if (session === null) {
             return;
         }
-        if (this.current.state === "loading") {
+        this.stopGraceTimer();
+        this.page.forgetPicked(this.pickedKeyOf(session));
+        const commits = !COMMITS_NOTHING.includes(this.current.state);
+        if (commits && this.current.state === "loading") {
             this.takeBack(session);
         }
         // Read back now: from here on the session is not the editor's any more.
-        const newest = this.newestText(session);
-        const latest = this.latestMarkdown(session);
+        const newest = commits ? this.newestText(session) : null;
+        const latest = commits ? this.latestMarkdown(session) : null;
         const save = session.saves[session.saves.length - 1] ?? null;
-        const isOpen = session.dirty || session.sending || this.mayGoAgain(session) || isOwedCommit(session.stored);
-        if (!isOpen && save === null) {
+        const isOpen =
+            commits &&
+            (session.dirty ||
+                session.sending ||
+                this.mayGoAgain(session) ||
+                isOwedCommit(session.stored) ||
+                session.stored?.metOtherVersion === true ||
+                save !== null);
+        const text = this.isBehind(session) ? (session.savedText ?? this.latestText(session)) : this.latestText(session);
+        const people = this.mentionedIn(session, text);
+        const picks =
+            (session.recordId === null && save === null) || awaitsAnything(session) || !this.mayRegister(session)
+                ? []
+                : session.picked.lastTurn(people);
+        if (!isOpen && picks.length === 0) {
             return;
         }
         this.leftFields += 1;
@@ -1519,15 +1942,22 @@ export class TextFieldController {
                 // A transport of its own: this one goes on when the controller has ended.
                 const transport = new RequestTransport({ api: this.api, scheduler: this.scheduler, newId: this.newId });
                 const stopListening = this.page.onOff(() => transport.dispose());
+                const send: Send = async (kind, columns) => {
+                    const outcome = await transport.send(kind, columns);
+                    lockAfter(session, kind, outcome, this.scheduler.now());
+                    return outcome;
+                };
                 try {
-                    await this.finishLeft(session, latest, newest, async (kind, columns) => {
-                        if (this.isLocked(session)) {
-                            return NOT_SENT;
-                        }
-                        const outcome = await transport.send(kind, columns);
-                        lockAfter(session, kind, outcome, this.scheduler.now());
-                        return outcome;
-                    });
+                    if (isOpen) {
+                        await this.finishLeft(session, latest, newest, async (kind, columns) =>
+                            this.isLocked(session) ? NOT_SENT : send(kind, columns)
+                        );
+                    }
+                    // Without a record there are no picks here.
+                    const recordId = session.recordId ?? save?.recordId ?? "";
+                    for (const pick of picks) {
+                        await this.sendRegistration(session, pick, recordId, people, send);
+                    }
                 } finally {
                     stopListening();
                 }
@@ -1552,15 +1982,18 @@ export class TextFieldController {
         session.before = null;
         session.baseVersion = before.baseVersion;
         session.sequence = Math.max(session.sequence, before.sequence);
-        session.directory = before.directory;
+        session.baseDirectory = before.baseDirectory;
         session.dirty = before.dirty;
         session.unstored = before.unstored;
-        if (session.changedWhileLoading && this.textInMarkdown(before.markdown) !== canonicalPlainText(session.columnText)) {
+        if (
+            session.changedWhileLoading &&
+            this.textInMarkdown(session, before.markdown) !== canonicalPlainText(session.columnText)
+        ) {
             // They typed plain text. It is brought into the Markdown, as the reading would have done.
             session.dirty = true;
             session.unstored = true;
             try {
-                const result = this.core.applyOutsideChange(before.markdown, session.columnText);
+                const result = this.coreOf(session).applyOutsideChange(before.markdown, session.columnText);
                 session.markdown = result.projection === null ? null : result.markdown;
             } catch {
                 // The text is in the column.
@@ -1568,6 +2001,41 @@ export class TextFieldController {
             return;
         }
         session.markdown = before.markdown;
+    }
+
+    /**
+     * The change that goes with a save: the one that is waiting. While the form
+     * was saving the user can have typed on, and the draft of that text can have
+     * taken the place of the one that was saved. Then it is that one again,
+     * unless a save that has its turn yet holds a newer change of that text.
+     */
+    private changeSaved(session: Session, savedHash: string): DraftText | null {
+        const waiting = this.waitingChange(session);
+        if (
+            this.hashOfText(session) === savedHash ||
+            session.saves.some(({ change }) => change?.plainHash === savedHash)
+        ) {
+            return waiting;
+        }
+        const draft = this.draftOf(session, savedHash);
+        if (draft === null) {
+            return waiting;
+        }
+        try {
+            const { draft: text } = this.readBack(session, draft.markdown);
+            // A name can mean somebody else by now.
+            return text === null ? waiting : { ...text, directory: draft.directory };
+        } catch {
+            // The core failed. The text is in the column.
+            return waiting;
+        }
+    }
+
+    /** The last draft that was stored for a text, where that is not the version the field is based on. */
+    private draftOf(session: Session, plainHash: string): StoredDraft | null {
+        const draft = session.drafts.filter((entry) => entry.plainHash === plainHash).pop() ?? null;
+        const isVersion = session.remembered.some((entry) => entry.isVersion && entry.markdown === draft?.markdown);
+        return isVersion ? null : draft;
     }
 
     /** The change of the user that no draft is known to hold; null when there is none, or none that can be sent. */
@@ -1593,7 +2061,7 @@ export class TextFieldController {
             const plainText = canonicalPlainText(session.columnText);
             return draft === null || draft.plainText === plainText
                 ? draft
-                : this.carriedOver({ ...draft, plainText }, before.markdown);
+                : this.carriedOver(session, { ...draft, plainText }, before.markdown);
         } catch {
             // The core failed. The text is in the column.
             return null;
@@ -1650,12 +2118,12 @@ export class TextFieldController {
                 await this.sendAdoption(session, before, save.recordId, send);
             }
             const first = textBefore(save, session.stored);
-            const change = save.change?.markdown === newest?.markdown ? newest : save.change;
+            const change = isSameDraft(save.change, newest) ? newest : save.change;
             const text = first === "change" ? change : first === "newest" && session.dirty ? newest : null;
             if (text !== null) {
                 await store(text);
                 // An older state took the place of whatever was stored. The newest one follows.
-                session.dirty = text.markdown !== newest?.markdown;
+                session.dirty = !isSameDraft(text, newest);
             }
             const ready = session.stored;
             if (ready === null || ready.committed || (isBoundFirst && ready === before)) {
@@ -1671,9 +2139,57 @@ export class TextFieldController {
         }
         const last = session.stored;
         // An older one is not made the version over what the user made of it since.
-        if (last !== null && session.recordId !== null && last.markdown === latest && isOwedCommit(last)) {
+        if (last?.markdown !== latest || session.recordId === null) {
+            return;
+        }
+        if (isOwedCommit(last)) {
             await this.sendAdoption(session, last, session.recordId, send);
         }
+        // The server can have made an earlier draft the version when this one took its place. The commit that was
+        // refused for it can also have been under way as the field was left. Nothing else that refuses it is worth
+        // a reading here.
+        if (newest === null || !last.metOtherVersion || !session.touched) {
+            return;
+        }
+        if (await this.isOnEarlierOwn(session, last, session.recordId, send)) {
+            await store(newest);
+            const again = session.stored;
+            if (again?.markdown === latest && isOwedCommit(again)) {
+                await this.sendAdoption(session, again, session.recordId, send);
+            }
+        }
+    }
+
+    /**
+     * Reads the field once after the last commit of a field that was left was
+     * refused. True when the server made an earlier draft of this session the
+     * version meanwhile, and nobody else changed anything: then what the user
+     * left the field with goes on top of that version. A version of somebody
+     * else stays as it is.
+     */
+    private async isOnEarlierOwn(session: Session, draft: StoredDraft, recordId: string, send: Send): Promise<boolean> {
+        if (!isFormatted(session)) {
+            return false;
+        }
+        const read = readOutcome(
+            await send("field.read", fieldReadColumns(this.fieldOf(session, recordId))),
+            readField
+        );
+        if (read.value?.state !== "version") {
+            return false;
+        }
+        const row = rereadRowFor(
+            {
+                after: "draft.commit",
+                baseVersion: draft.baseVersion,
+                sequence: draft.sequence,
+                markdown: draft.markdown,
+                remembered: session.remembered.map((entry) => entry.markdown),
+            },
+            read.value
+        );
+        this.basedOn(session, read.value);
+        return row.then === "saveAgainOnReadVersion";
     }
 
     /** Whether nothing with content is sent for the field right now, whatever there is to send. */
@@ -1690,20 +2206,41 @@ export class TextFieldController {
     // --- draft and commit ------------------------------------------------------
 
     /**
-     * Reads the Markdown of the session back, as it has to be before it is
-     * sent. `draft` is null when it must not be sent.
+     * Reads Markdown of the session back, the newest unless told otherwise, as
+     * it has to be before it is sent. `draft` is null when it must not be sent.
      */
-    private readBack(session: Session): { readonly draft: DraftText | null; readonly tooLong: boolean } {
-        const markdown = canonicalMarkdown(session.markdown ?? "");
-        const reading = this.core.readMarkdown(markdown);
+    private readBack(
+        session: Session,
+        markdown = canonicalMarkdown(session.markdown ?? "")
+    ): { readonly draft: DraftText | null; readonly tooLong: boolean } {
+        const reading = this.coreOf(session).readMarkdown(markdown);
         if (reading.projection === null) {
             return { draft: null, tooLong: reading.failure === "too-long" };
         }
-        if (draftData(session.directory).length > LIMITS.draftDataMaxLength) {
+        const plainText = reading.projection.text;
+        const directory = this.mentionedIn(session, plainText);
+        // Every name stands in a text that is short enough, so the directory never gets too long as JSON.
+        if (directory.length > LIMITS.directoryMaxEntries) {
             return { draft: null, tooLong: false };
         }
-        const plainText = reading.projection.text;
-        return { draft: { markdown, plainText, plainHash: plainTextHash(plainText) }, tooLong: false };
+        return { draft: { markdown, plainText, plainHash: plainTextHash(plainText), directory }, tooLong: false };
+    }
+
+    /**
+     * Whether there is anything to store about a text. Without formatting that
+     * is only whom it mentions: a text that names nobody, over a version that
+     * names nobody, is the column's alone (contract, section 6.14). A draft of
+     * this session that names somebody counts like such a version, because it
+     * can have become one, and so does what another control of the field stores.
+     */
+    private isWorthStoring(session: Session, text: DraftText): boolean {
+        return (
+            isFormatted(session) ||
+            text.directory.length > 0 ||
+            session.baseDirectory.length > 0 ||
+            session.draftNamedSomebody ||
+            session.namedElsewhere
+        );
     }
 
     /** Whether a draft of the session is stored or under way that is not the valid version yet. */
@@ -1717,12 +2254,13 @@ export class TextFieldController {
             !this.disposed &&
             this.page.off === null &&
             !session.fieldOff &&
+            !awaitsAnything(session) &&
             session.draftsOff === null &&
             !session.readOnly &&
             session.settingsKnown &&
             session.markdown !== null &&
             // While it is read the session has Markdown only once the field was left (`takeBack`).
-            (this.current.state === "formatted" || this.current.state === "loading")
+            (isEdited(this.current.state) || this.current.state === "loading")
         );
     }
 
@@ -1768,6 +2306,7 @@ export class TextFieldController {
             // What was read back is the plain text that belongs to this Markdown.
             session.columnText = text.plainText;
             this.note({ plainText: text.plainText });
+            this.noteDirectory(session, text.directory);
         }
         await this.storeText(epoch, session, text, attempt);
     }
@@ -1815,14 +2354,28 @@ export class TextFieldController {
      * to, whether or not that is still the one the editor shows.
      */
     private async sendDraft(session: Session, text: DraftText, send: Send): Promise<ReadOutcome<SavedDraft>> {
-        const { markdown, plainHash } = text;
+        const { markdown, plainHash, directory } = text;
+        if (!this.isWorthStoring(session, text)) {
+            // Asked now, because what was sent before this one can have changed whom the version names.
+            session.unstored &&= !this.isCurrent(session, markdown);
+            if (session.stored?.committed === false) {
+                // What it says of the text of before does not hold any more, and it is not to become the version.
+                session.stored = null;
+            }
+            this.refreshCommitPending();
+            return { outcome: NOT_SENT, value: null };
+        }
         const { baseVersion, draftId } = session;
         session.sequence += 1;
         session.sending = true;
-        this.page.noteSent(this.keyOf(session), session.lastChange);
+        session.draftNamedSomebody ||= directory.length > 0;
+        if (session.touched) {
+            // What loading stores without being asked is no change of the user, and overtakes none.
+            this.page.noteSent(this.keyOf(session), session.lastChange);
+        }
         // It can be stored without an answer, and become the version with the reading of somebody else.
         const isBroughtIn = this.current.hints.some((hint) => hint.kind === "outsideChange" && !hint.stored);
-        this.remember(session, baseVersion, markdown, isBroughtIn);
+        this.remember(session, { markdown, baseVersion, isBroughtIn, isVersion: false });
         this.refreshCommitPending();
         const saved = readOutcome(
             await send(
@@ -1834,8 +2387,8 @@ export class TextFieldController {
                     plainHash,
                     sequence: session.sequence,
                     baseVersion,
-                    markdown,
-                    directory: session.directory,
+                    markdown: isFormatted(session) ? markdown : null,
+                    directory,
                 })
             ),
             readSavedDraft
@@ -1848,13 +2401,16 @@ export class TextFieldController {
             session.stored = {
                 sequence,
                 markdown,
+                directory,
                 baseVersion,
                 plainHash,
                 matchesStored,
                 draftId,
                 tried: false,
                 committed: false,
+                metOtherVersion: false,
             };
+            session.drafts = [...session.drafts, session.stored];
             session.unstored = !this.isCurrent(session, markdown);
         } else {
             // As far as is known it is in no draft. What nobody asked for is not the user's to be stored.
@@ -1878,11 +2434,15 @@ export class TextFieldController {
             readCommittedVersion
         );
         session.sending = false;
+        stored.metOtherVersion = committed.outcome.kind === "rejected" && committed.outcome.code === "VERSION_CONFLICT";
         this.countOn(session, storedSequenceOf(committed.outcome));
         if (committed.value !== null) {
             stored.committed = true;
             // The next draft is based on the new version. The sequence number goes on counting.
             session.baseVersion = committed.value;
+            session.baseDirectory = stored.directory;
+            session.draftNamedSomebody = false;
+            session.namedElsewhere = false;
         }
         return committed;
     }
@@ -1912,6 +2472,9 @@ export class TextFieldController {
         if (bound.value?.committed === true) {
             stored.committed = true;
             session.baseVersion = bound.value.version;
+            session.baseDirectory = stored.directory;
+            session.draftNamedSomebody = false;
+            session.namedElsewhere = false;
         }
         return bound;
     }
@@ -1928,9 +2491,10 @@ export class TextFieldController {
     }
 
     /**
-     * Something newer from a second control is the record's draft already.
-     * Bound now, the older one of this control would take its place. It stays
-     * under the preliminary id, where it runs out.
+     * The draft of a record that was new does not become the record's: something
+     * newer from a second control is that already, and bound now the older one
+     * of this control would take its place, or the record was saved with another
+     * text. It stays under the preliminary id, where it runs out.
      */
     private leaveUnbound(session: Session, recordId: string): void {
         session.recordId = recordId;
@@ -1939,7 +2503,12 @@ export class TextFieldController {
     }
 
     /** The one request that makes a stored draft the valid version of the record. */
-    private async sendAdoption(session: Session, stored: StoredDraft, recordId: string, send: Send): Promise<void> {
+    private async sendAdoption(
+        session: Session,
+        stored: StoredDraft,
+        recordId: string,
+        send: Send
+    ): Promise<void> {
         if (stored.draftId === null) {
             await this.sendCommit(session, stored, recordId, send);
         } else {
@@ -1983,13 +2552,16 @@ export class TextFieldController {
      * taken over: the report can come late, and what the user typed since is
      * newer. A text that something else wrote comes with `opened`.
      */
-    private takeSavedColumn(columnText: string | null): string | null {
+    private takeSavedColumn(session: Session, columnText: string | null): string | null {
         if (typeof columnText !== "string") {
             return null;
         }
         // The column was saved in the form its plain text has: nothing is left to rewrite.
-        if (this.current.rewriteColumn && !columnNeedsRewrite(columnText)) {
-            this.publish({ rewriteColumn: false });
+        if (!columnNeedsRewrite(columnText)) {
+            session.rewriteOnceChanged = false;
+            if (this.current.rewriteColumn) {
+                this.publish({ rewriteColumn: false });
+            }
         }
         return plainTextHash(columnText);
     }
@@ -2115,6 +2687,165 @@ export class TextFieldController {
         }
     }
 
+    // --- mentions --------------------------------------------------------------
+
+    private startGraceTimer(): void {
+        this.stopGraceTimer();
+        const due = this.session?.picked.nextDue ?? null;
+        if (due === null) {
+            return;
+        }
+        const handle = this.scheduler.setTimeout(
+            () => {
+                this.graceTimer = null;
+                void this.registerPicked("graceOver");
+                this.startGraceTimer();
+            },
+            Math.max(0, due - this.scheduler.now())
+        );
+        this.graceTimer = { handle };
+    }
+
+    private stopGraceTimer(): void {
+        if (this.graceTimer !== null) {
+            this.scheduler.clearTimeout(this.graceTimer.handle);
+            this.graceTimer = null;
+        }
+    }
+
+    /** Whether anybody can be registered for the field at all. Whether a draft may be sent has no say in it. */
+    private mayRegister(session: Session): boolean {
+        return this.page.off === null && !session.fieldOff && !session.picked.off;
+    }
+
+    /**
+     * Registers those whose turn it is, after everything that was begun for the
+     * field before. So after a save the text is the version first, and a record
+     * that was new has its id.
+     *
+     * @param savedText The text the form saved, where that is the occasion and it is known.
+     * @returns When that is through; null when it is nobody's turn.
+     */
+    private registerPicked(occasion: Occasion, savedText: string | null = null): Promise<void> | null {
+        const session = this.session;
+        if (this.disposed || session === null || !this.mayRegister(session)) {
+            return null;
+        }
+        const { picked } = session;
+        const inSaved = savedText === null ? null : this.mentionedInSaved(session, savedText);
+        const due = picked.turn(occasion, this.scheduler.now(), inSaved);
+        return due.length === 0
+            ? null
+            : this.enqueue(async () => {
+                  for (const pick of due) {
+                      await this.register(picked, pick, savedText);
+                  }
+              });
+    }
+
+    /**
+     * Whom the text mentions that the form saved. An earlier one than the user
+     * has now means whom its draft named: a name can mean somebody else by now.
+     */
+    private mentionedInSaved(session: Session, savedText: string): MentionDirectory {
+        const savedHash = plainTextHash(savedText);
+        const draft = savedHash === this.hashOfText(session) ? null : this.draftOf(session, savedHash);
+        return draft?.directory ?? this.mentionedIn(session, canonicalPlainText(savedText));
+    }
+
+    /** Registers one person, if it is still their turn and their name stands in the text now. */
+    private async register(picked: PickedPeople, pick: Pick, savedText: string | null): Promise<void> {
+        // The field can have been read again meanwhile. When another one is held, this one was seen to as it was left.
+        const session = this.session;
+        if (this.disposed || session?.picked !== picked || !picked.isDue(pick)) {
+            return;
+        }
+        const { recordId } = session;
+        // What a second control stored of the text since is newer than what is known here. The form knows the text
+        // of both, and says it as it saves.
+        const text = this.isBehind(session) ? savedText : this.latestText(session);
+        if (recordId === null || awaitsAnything(session) || text === null || !this.mayRegister(session)) {
+            picked.skip(pick);
+            return;
+        }
+        const people = this.mentionedIn(session, canonicalPlainText(text));
+        const outcome = await this.sendRegistration(session, pick, recordId, people, this.sendFor(session));
+        const shown = this.session;
+        if (this.disposed || shown?.picked !== picked) {
+            return;
+        }
+        switch (reactionTo("mention.register", outcome)) {
+            case "pageOff":
+            case "fieldOff":
+            case "noDraft":
+                // These say something about the field, whatever was asked.
+                this.react(shown, "mention.register", outcome);
+                break;
+            default:
+                break;
+        }
+        this.noteDirectory(shown, this.peopleOf(shown));
+    }
+
+    /**
+     * Sends one `mention.register`, where it is still the turn of the person
+     * and their name stands in the text, and takes the answer in for whoever
+     * was picked.
+     *
+     * @param people Whom the text mentions.
+     */
+    private async sendRegistration(
+        session: Session,
+        pick: Pick,
+        recordId: string,
+        people: MentionDirectory,
+        send: Send
+    ): Promise<RequestOutcome> {
+        const { picked } = session;
+        if (!picked.isDue(pick) || !this.mayRegister(session)) {
+            return NOT_SENT;
+        }
+        if (!isIn(people, pick.person) || picked.isPutOff(this.scheduler.now())) {
+            picked.skip(pick);
+            return NOT_SENT;
+        }
+        picked.send(pick);
+        const columns = mentionRegisterColumns(this.fieldOf(session, recordId), pick.person.userId);
+        const { outcome } = readOutcome(await send("mention.register", columns), readRegistration);
+        const code = outcome.kind === "rejected" ? outcome.code : null;
+        switch (reactionTo("mention.register", outcome)) {
+            case null:
+                if (outcome.kind === "done") {
+                    picked.done(pick);
+                } else {
+                    picked.again(pick, null);
+                }
+                break;
+            case "registerAgain":
+            case "retryOnce":
+                // Without a hint. Where the first one took effect after all, the plug-in says so. In rare cases it
+                // cannot (contract, section 10.1).
+                picked.again(pick, isPutOff(outcome) ? this.scheduler.now() + LIMITS.retryLaterSeconds * 1000 : null);
+                break;
+            case "mentionsOff":
+            case "fieldOff":
+            case "pageOff":
+                picked.refuse(pick, code, people);
+                picked.turnOff(code, people);
+                break;
+            default:
+                // The name stays in the text and in the directory. They are registered only when they are picked anew.
+                picked.refuse(pick, code, people);
+        }
+        return outcome;
+    }
+
+    /** Nobody is registered for the field any more, for a reason that says so of the field or of the page. */
+    private registerNobody(session: Session, code: string | null): void {
+        this.stopGraceTimer();
+        session.picked.turnOff(code, this.peopleOf(session));
+    }
+
     // --- reactions -------------------------------------------------------------
 
     /**
@@ -2193,6 +2924,12 @@ export class TextFieldController {
             case "keepAndSendWithNextChange":
                 this.showNotStored(session, reaction, code);
                 return reaction;
+            case "notNotified":
+            case "mentionsOff":
+            case "registerAgain":
+                // About a mention. A request about the field is answered so only by a plug-in that breaks its word.
+                this.showNotStored(session, "keepAndHint", code);
+                return reaction;
             case "resendOnce":
             case "rereadOnce":
                 // No hint yet: what is sent or read next decides whether there is anything to say.
@@ -2238,7 +2975,15 @@ export class TextFieldController {
             this.afterRereadProblem(session, read.outcome);
             return;
         }
+        if (session.stored !== null) {
+            session.stored.metOtherVersion = false;
+        }
         const reading = read.value;
+        this.takePeople(session, reading);
+        if (!isFormatted(session)) {
+            this.goOnUnformatted(session, reading, draft);
+            return;
+        }
         const row = rereadRowFor(
             {
                 after: kind === "draft.bind" ? "draft.bind" : "draft.commit",
@@ -2251,19 +2996,61 @@ export class TextFieldController {
         );
         // Whatever the row: a version the reading names is what the next draft is based on,
         // and the sequence number counts on from the one that is stored.
-        if (reading.state === "version" || reading.state === "none") {
-            session.baseVersion = reading.baseVersion;
-            session.sequence = Math.max(session.sequence, reading.draftSequence);
-            this.forgetBelow(session, reading.baseVersion);
+        if (reading.state === "version" || reading.state === "plain" || reading.state === "none") {
+            this.basedOn(session, reading);
         }
         if (reading.state === "version") {
-            this.remember(session, reading.baseVersion, reading.markdown);
+            this.rememberVersion(session, reading.baseVersion, reading.markdown);
         }
         if (session.markdown === null) {
             // The field has no formatting any more: there is nothing to keep and nothing to replace.
             return;
         }
+        this.showPeople(session);
         await this.carryOut(epoch, session, row, reading, { kind, firstCode, unanswered, attempt, draft });
+    }
+
+    /** The next draft is based on the version that was read, and its number counts on from the one that is stored. */
+    private basedOn(session: Session, reading: { readonly baseVersion: number; readonly draftSequence: number }): void {
+        session.baseVersion = reading.baseVersion;
+        session.sequence = Math.max(session.sequence, reading.draftSequence);
+        this.forgetBelow(session, reading.baseVersion);
+    }
+
+    /**
+     * What follows the reading for a text without formatting (contract, section
+     * 6.14). The rows compare Markdown and do not hold here. The text stays, it
+     * is the column's; whom the version names is known besides those of the
+     * session; and nothing is sent until the user changes something.
+     */
+    private goOnUnformatted(session: Session, reading: FieldReading, draft: DraftFacts): void {
+        if (reading.state === "oversize") {
+            this.showOversize(session);
+            return;
+        }
+        if (reading.state === "withheld") {
+            return;
+        }
+        this.basedOn(session, reading);
+        if (session.stored?.sequence === draft.sequence) {
+            session.stored = null;
+        }
+        // A change that is waiting goes out by itself. What was in the draft is not sent once more.
+        session.unstored = session.dirty;
+        this.showPeople(session);
+        this.refreshCommitPending();
+    }
+
+    /**
+     * Whom the text mentions, now that more people are known. Where that is
+     * somebody else than before, the editor takes it over like a text the
+     * controller replaced.
+     */
+    private showPeople(session: Session): void {
+        const directory = this.peopleOf(session);
+        if (!isSameDirectory(directory, this.current.directory)) {
+            this.publish({ directory, revision: this.current.revision + 1 });
+        }
     }
 
     /** Does what a row of the table says. */
@@ -2347,7 +3134,7 @@ export class TextFieldController {
                 return;
             case "saveWithNextChange":
                 if (
-                    (reading.state === "version" || reading.state === "none") &&
+                    (reading.state === "version" || reading.state === "plain" || reading.state === "none") &&
                     session.stored?.sequence !== reading.draftSequence
                 ) {
                     // The draft is not there any more: there is nothing to commit.
@@ -2413,7 +3200,6 @@ export class TextFieldController {
         session.stored = null;
         session.dirty = false;
         session.unstored = false;
-        session.directory = reading.directory;
         session.columnText = own;
         this.carrySavesOver(session, reading.markdown);
         if (!quiet) {
@@ -2432,22 +3218,23 @@ export class TextFieldController {
     /** What the form saved is still to become the version, but no more with the formatting of before this one. */
     private carrySavesOver(session: Session, markdown: string): void {
         for (const save of session.saves) {
-            save.change = this.carriedOver(save.change, markdown);
+            save.change = this.carriedOver(session, save.change, markdown);
         }
     }
 
     /** The text of a change with the formatting of a version that was read; null when that holds the text already. */
-    private carriedOver(change: DraftText | null, markdown: string): DraftText | null {
+    private carriedOver(session: Session, change: DraftText | null, markdown: string): DraftText | null {
         if (change === null) {
             return null;
         }
         try {
-            const result = this.core.applyOutsideChange(markdown, change.plainText);
+            const result = this.coreOf(session).applyOutsideChange(markdown, change.plainText);
             if (result.outcome === "unchanged" || result.projection === null) {
                 return null;
             }
             const { plainText } = result;
-            return { markdown: result.markdown, plainText, plainHash: plainTextHash(plainText) };
+            const directory = this.mentionedIn(session, plainText);
+            return { markdown: result.markdown, plainText, plainHash: plainTextHash(plainText), directory };
         } catch {
             return null;
         }
@@ -2456,7 +3243,59 @@ export class TextFieldController {
     /** The text of the user as it stands: that of the Markdown, or what they typed where that is newer. */
     private textOf(session: Session): string {
         const { markdown, textIsNewer, columnText } = session;
-        return markdown === null || textIsNewer ? columnText : (this.textInMarkdown(markdown) ?? columnText);
+        return markdown === null || textIsNewer ? columnText : (this.textInMarkdown(session, markdown) ?? columnText);
+    }
+
+    /** Whom the text of the user mentions as it stands. */
+    private peopleOf(session: Session): MentionDirectory {
+        return this.mentionedIn(session, this.textOf(session));
+    }
+
+    /** Whom a text of the field mentions, of everybody known. */
+    private mentionedIn(session: Session, plainText: string): MentionDirectory {
+        return directoryOf(plainText, session.known);
+    }
+
+    /** Whether a second control stored something of the field that is newer than the text known here. */
+    private isBehind(session: Session): boolean {
+        return this.page.isOvertaken(this.keyOf(session), Math.max(session.lastChange, session.heard?.at ?? 0));
+    }
+
+    /**
+     * The text of the field as it is known here: that of this control, or what
+     * the form said since, where the user went on in a second one.
+     */
+    private latestText(session: Session): string {
+        const { heard, lastChange } = session;
+        return heard !== null && heard.at > lastChange ? heard.text : this.textOf(session);
+    }
+
+    /**
+     * Has the page know who was picked here. Whoever the editor only reports
+     * matters where somebody else of that name was picked before: that was
+     * undone, and the name means the first one again.
+     */
+    private sharePicked(session: Session, reported: MentionDirectory, picked: MentionPerson | undefined): void {
+        const key = this.pickedKeyOf(session);
+        for (const { name } of this.page.pickedIn(key)) {
+            const meant = reported.find((person) => person.name === name);
+            if (meant !== undefined) {
+                this.page.notePicked(key, meant);
+            }
+        }
+        if (picked !== undefined) {
+            this.page.notePicked(key, picked);
+        }
+    }
+
+    /** Whom a text that came from the form names, of those the user picked in the field. */
+    private pickedElsewhere(session: Session, text: string): MentionDirectory {
+        return directoryOf(text, this.page.pickedIn(this.pickedKeyOf(session)));
+    }
+
+    /** What reads the text of a session: the plain text core, or for a column without formatting nothing but the text. */
+    private coreOf(session: Session): TextCore {
+        return isFormatted(session) ? this.core : PLAIN_CORE;
     }
 
     /**
@@ -2465,10 +3304,10 @@ export class TextFieldController {
      * the Markdown as it is written, as it is in the editor. Nothing is read
      * over the limit, because that can take very long.
      */
-    private textInMarkdown(markdown: string): string | null {
+    private textInMarkdown(session: Session, markdown: string): string | null {
         try {
             const canonical = canonicalMarkdown(markdown);
-            return this.core.readMarkdown(canonical).projection?.text ?? canonicalPlainText(canonical);
+            return this.coreOf(session).readMarkdown(canonical).projection?.text ?? canonicalPlainText(canonical);
         } catch {
             return null;
         }
@@ -2479,7 +3318,7 @@ export class TextFieldController {
         if (session.markdown === null) {
             return null;
         }
-        const reading = this.core.readMarkdown(canonicalMarkdown(session.markdown));
+        const reading = this.coreOf(session).readMarkdown(canonicalMarkdown(session.markdown));
         return reading.projection?.text ?? null;
     }
 
@@ -2512,17 +3351,23 @@ export class TextFieldController {
     /** The session goes on from this version: what it did on top of an older one says nothing any more. */
     private goOnFrom(session: Session, version: number, markdown: string): void {
         this.forgetBelow(session, version);
-        this.remember(session, version, markdown);
+        this.rememberVersion(session, version, markdown);
     }
 
-    private remember(session: Session, baseVersion: number, markdown: string, isBroughtIn = false): void {
-        if (!session.remembered.some((entry) => entry.markdown === markdown && entry.baseVersion === baseVersion)) {
-            session.remembered = [...session.remembered, { markdown, baseVersion, isBroughtIn }];
+    private rememberVersion(session: Session, version: number, markdown: string): void {
+        this.remember(session, { markdown, baseVersion: version, isBroughtIn: false, isVersion: true });
+    }
+
+    private remember(session: Session, entry: Remembered): void {
+        const { markdown, baseVersion } = entry;
+        if (!session.remembered.some((other) => other.markdown === markdown && other.baseVersion === baseVersion)) {
+            session.remembered = [...session.remembered, entry];
         }
     }
 
     private forgetBelow(session: Session, version: number): void {
         session.remembered = session.remembered.filter((entry) => entry.baseVersion >= version);
+        session.drafts = session.drafts.filter((entry) => entry.baseVersion >= version);
     }
 
     // --- states ----------------------------------------------------------------
@@ -2536,6 +3381,7 @@ export class TextFieldController {
             return;
         }
         this.stopDraftTimer();
+        this.registerNobody(session, cause.code);
         this.publish({
             state: cause.pluginInactive ? "pluginInactive" : "unavailable",
             markdown: null,
@@ -2547,6 +3393,7 @@ export class TextFieldController {
 
     private showFieldOff(session: Session): void {
         this.stopDraftTimer();
+        this.registerNobody(session, session.fieldOffCode);
         this.publish({
             state: "unavailable",
             markdown: null,
@@ -2588,7 +3435,7 @@ export class TextFieldController {
         }
     }
 
-    private showNotStored(session: Session, reaction: Reaction | null, code: string | null): void {
+    private showNotStored(session: Session, reaction: FieldReaction | null, code: string | null): void {
         const hint = this.notStoredHint(session, reaction, code);
         if (hint !== null) {
             this.publish({ hints: this.withHint(hint) });
@@ -2599,10 +3446,11 @@ export class TextFieldController {
      * The hint that the formatting is not stored; null while the user has not
      * changed the field. Then they asked for nothing, and `stored` of the hint
      * about the change from outside says what there is to say: this one is
-     * held back until their first change.
+     * held back until their first change. Where no draft goes out until the
+     * form is loaded again, that is what it says, whatever fails after it.
      */
-    private notStoredHint(session: Session, reaction: Reaction | null, code: string | null): NotStoredHint | null {
-        const hint: NotStoredHint = { kind: "notStored", reaction, code };
+    private notStoredHint(session: Session, reaction: FieldReaction | null, code: string | null): NotStoredHint | null {
+        const hint: NotStoredHint = session.draftsOff ?? { kind: "notStored", reaction, code };
         if (session.touched) {
             return hint;
         }
@@ -2626,6 +3474,10 @@ export class TextFieldController {
      */
     private hintsOnceCommitted(session: Session, committed: string): readonly TextFieldHint[] {
         const current = this.isCurrent(session, committed);
+        if (current) {
+            // Nothing is unstored now. The next change will be, where no draft goes out any more.
+            session.heldBack = session.draftsOff;
+        }
         return this.current.hints
             .filter((hint) => !current || (hint.kind !== "notStored" && hint.kind !== "otherVersion"))
             .map((hint) => (hint.kind === "outsideChange" && !hint.stored ? { ...hint, stored: true } : hint));
@@ -2644,36 +3496,105 @@ export class TextFieldController {
      * the session still has to become the valid version, or formatting that
      * could not be stored may go out once more. A change that is waiting for
      * its moment goes out by itself, and what a second control overtook is
-     * nothing that is still to be the version.
+     * nothing that is still to be the version. Somebody who was picked and is
+     * not registered yet waits for a save as well, at the latest.
      */
-    private isCommitPending(state: TextFieldState): boolean {
+    private isCommitPending({ state, directory }: TextFieldSnapshot): boolean {
         const session = this.session;
-        if (session === null || COMMITS_NOTHING.includes(state) || this.isOvertaken(session)) {
+        if (session === null) {
             return false;
+        }
+        if (this.mayRegister(session) && session.picked.isPending(directory)) {
+            return true;
+        }
+        if (COMMITS_NOTHING.includes(state) || this.isOvertaken(session)) {
+            return false;
+        }
+        if (awaitsAnything(session)) {
+            // Not even a change of the user goes out by itself: the save is what it waits for.
+            return session.dirty || session.unstored;
         }
         return this.hasOpenDraft(session) || (state !== "tooLong" && !session.dirty && this.mayGoAgain(session));
     }
 
     /** Tells the listener when that changed and nothing else did. */
     private refreshCommitPending(): void {
-        if (this.isCommitPending(this.current.state) !== this.current.commitPending) {
+        if (this.isCommitPending(this.current) !== this.current.commitPending) {
             this.publish({});
         }
+    }
+
+    /**
+     * Takes in whom the text mentions now, and what became of those who were
+     * picked. The snapshot follows without a word, unless the editor has to
+     * show something else for it: a hint about somebody, or that nobody can be
+     * mentioned any more.
+     */
+    private noteDirectory(session: Session, directory: MentionDirectory): void {
+        session.picked.keepOnly(directory);
+        const next = this.shown({ directory });
+        if (next.notTold !== this.current.notTold || next.features !== this.current.features) {
+            this.publish({ directory });
+            return;
+        }
+        this.note({ directory });
+        this.refreshCommitPending();
     }
 
     /** Takes something into the snapshot without telling the listener. */
     private note(change: Partial<TextFieldSnapshot>): void {
         if (!this.disposed) {
-            this.current = { ...this.current, ...change };
+            this.current = this.shown(change);
         }
+    }
+
+    /**
+     * The next snapshot. What is said about people and about the settings is
+     * the session's. A column without formatting shows its text as what it is:
+     * no Markdown, and nothing to say about formatting.
+     */
+    private shown(change: Partial<TextFieldSnapshot>): TextFieldSnapshot {
+        const next = { ...this.current, ...change };
+        const { session } = this;
+        if (session === null) {
+            return next;
+        }
+        const { notTold } = session.picked;
+        const features = this.featuresIn(session, next);
+        if (isFormatted(session)) {
+            return { ...next, features, notTold };
+        }
+        return {
+            ...next,
+            features,
+            notTold,
+            state: next.state === "formatted" ? "unformatted" : next.state,
+            markdown: null,
+            hints: next.hints.some(isAboutFormatting)
+                ? next.hints.filter((hint) => !isAboutFormatting(hint))
+                : next.hints,
+        };
+    }
+
+    /** What the column is set up for, as far as it still holds in this state. While the field is read nothing changes. */
+    private featuresIn(session: Session, next: TextFieldSnapshot): FieldFeatures | null {
+        const { features } = session;
+        if (next.state === "loading" || features === null) {
+            return next.state === "loading" ? next.features : null;
+        }
+        const mentions = features.mentions && !session.picked.off && !MENTIONS_NOBODY.includes(next.state);
+        const shown = this.current.features;
+        return shown?.formatting === features.formatting && shown.mentions === mentions
+            ? shown
+            : { formatting: features.formatting, mentions };
     }
 
     private publish(change: Partial<TextFieldSnapshot>): void {
         if (this.disposed) {
             return;
         }
-        const next = { ...this.current, ...change };
-        this.current = { ...next, commitPending: this.isCommitPending(next.state) };
+        const next = this.shown(change);
+        this.current = { ...next, commitPending: this.isCommitPending(next) };
         if (this.listener === null) {
             return;
         }
@@ -2772,6 +3693,15 @@ export class TextFieldController {
     /** The queue of the field a session is about. */
     private keyOf(session: Session): string {
         return this.queueKey(session.column, session.recordId ?? session.draftId);
+    }
+
+    /**
+     * Under what the page keeps who was picked in a field: the record's id from
+     * the moment the form says it. Two controls of a record that is not saved
+     * have a preliminary id each: for this it has none.
+     */
+    private pickedKeyOf(session: Session): string {
+        return this.queueKey(session.column, session.recordId ?? session.saves[0]?.recordId ?? null);
     }
 
     /** The queue of a field: the record's, or that of its preliminary id while it is not saved. */

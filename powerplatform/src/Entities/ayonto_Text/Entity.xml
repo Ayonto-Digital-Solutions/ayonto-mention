@@ -157,7 +157,7 @@
                   <label description="Usage" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Bytes one user stored on one day. Counts against the daily limit." languagecode="1033" />
+                  <Description description="What one user stored on one day, and the mentions of the current hour. Counts against the limits." languagecode="1033" />
                 </Descriptions>
               </option>
             </options>
@@ -667,7 +667,7 @@
             <displayname description="Markdown" languagecode="1033" />
           </displaynames>
           <Descriptions>
-            <Description description="Formatted text as Markdown." languagecode="1033" />
+            <Description description="Formatted text as Markdown. Empty: the version has no formatting. Whether its text is empty says the hash." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_PlainHash">
@@ -1239,6 +1239,14 @@
                   <Description description="Remove a portion of the rows that are dead under the contract." languagecode="1033" />
                 </Descriptions>
               </option>
+              <option value="141440013" ExternalValue="">
+                <labels>
+                  <label description="Revoke Shares" languagecode="1033" />
+                </labels>
+                <Descriptions>
+                  <Description description="Take back read access that mentions granted." languagecode="1033" />
+                </Descriptions>
+              </option>
             </options>
           </optionset>
           <displaynames>
@@ -1483,7 +1491,15 @@
                   <label description="Skipped" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Not delivered on purpose, for example because the mention was withdrawn." languagecode="1033" />
+                  <Description description="Not delivered on purpose, for example because the mention was withdrawn or mentions were switched off." languagecode="1033" />
+                </Descriptions>
+              </option>
+              <option value="141440006" ExternalValue="">
+                <labels>
+                  <label description="Sending" languagecode="1033" />
+                </labels>
+                <Descriptions>
+                  <Description description="Handed to the platform, not yet confirmed as sent. Only the e-mail channel uses it." languagecode="1033" />
                 </Descriptions>
               </option>
             </options>
@@ -1575,7 +1591,15 @@
                   <label description="Skipped" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Not delivered on purpose, for example because the mention was withdrawn." languagecode="1033" />
+                  <Description description="Not delivered on purpose, for example because the mention was withdrawn or mentions were switched off." languagecode="1033" />
+                </Descriptions>
+              </option>
+              <option value="141440006" ExternalValue="">
+                <labels>
+                  <label description="Sending" languagecode="1033" />
+                </labels>
+                <Descriptions>
+                  <Description description="Handed to the platform, not yet confirmed as sent. Only the e-mail channel uses it." languagecode="1033" />
                 </Descriptions>
               </option>
             </options>
@@ -1667,7 +1691,15 @@
                   <label description="Skipped" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Not delivered on purpose, for example because the mention was withdrawn." languagecode="1033" />
+                  <Description description="Not delivered on purpose, for example because the mention was withdrawn or mentions were switched off." languagecode="1033" />
+                </Descriptions>
+              </option>
+              <option value="141440006" ExternalValue="">
+                <labels>
+                  <label description="Sending" languagecode="1033" />
+                </labels>
+                <Descriptions>
+                  <Description description="Handed to the platform, not yet confirmed as sent. Only the e-mail channel uses it." languagecode="1033" />
                 </Descriptions>
               </option>
             </options>
@@ -1727,7 +1759,7 @@
                   <label description="None" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Sharing is switched off for this column." languagecode="1033" />
+                  <Description description="Sharing is switched off for this column, or the mention ended before its delivery. Nothing was granted." languagecode="1033" />
                 </Descriptions>
               </option>
               <option value="141440002" ExternalValue="">
@@ -1743,7 +1775,7 @@
                   <label description="Existing" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="The recipient could read the record already. Nothing was granted." languagecode="1033" />
+                  <Description description="The recipient could read the record already or had a share of their own, or somebody has extended the share since. There is nothing the tool takes back." languagecode="1033" />
                 </Descriptions>
               </option>
               <option value="141440004" ExternalValue="">
@@ -1751,7 +1783,7 @@
                   <label description="Granted" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Read access was granted by this mention and is still in place." languagecode="1033" />
+                  <Description description="Read access was granted by this mention, or is just being granted, and has not been taken back." languagecode="1033" />
                 </Descriptions>
               </option>
               <option value="141440005" ExternalValue="">
@@ -1775,7 +1807,7 @@
                   <label description="Failed" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Granting read access failed." languagecode="1033" />
+                  <Description description="Granting read access failed, or had no effect and was taken back. There is no share by the tool." languagecode="1033" />
                 </Descriptions>
               </option>
             </options>
@@ -1785,6 +1817,46 @@
           </displaynames>
           <Descriptions>
             <Description description="Whether the mention granted read access to the host record." languagecode="1033" />
+          </Descriptions>
+        </attribute>
+        <attribute PhysicalName="ayonto_DeliveryRequestedOn">
+          <Type>datetime</Type>
+          <Name>ayonto_deliveryrequestedon</Name>
+          <LogicalName>ayonto_deliveryrequestedon</LogicalName>
+          <RequiredLevel>none</RequiredLevel>
+          <DisplayMask>ValidForAdvancedFind|ValidForForm|ValidForGrid</DisplayMask>
+          <ImeMode>auto</ImeMode>
+          <ValidForUpdateApi>1</ValidForUpdateApi>
+          <ValidForReadApi>1</ValidForReadApi>
+          <ValidForCreateApi>1</ValidForCreateApi>
+          <IsCustomField>1</IsCustomField>
+          <IsAuditEnabled>0</IsAuditEnabled>
+          <IsSecured>0</IsSecured>
+          <IntroducedVersion>1.0.0.0</IntroducedVersion>
+          <IsCustomizable>1</IsCustomizable>
+          <IsRenameable>1</IsRenameable>
+          <CanModifySearchSettings>1</CanModifySearchSettings>
+          <CanModifyRequirementLevelSettings>1</CanModifyRequirementLevelSettings>
+          <CanModifyAdditionalSettings>1</CanModifyAdditionalSettings>
+          <SourceType>0</SourceType>
+          <IsGlobalFilterEnabled>0</IsGlobalFilterEnabled>
+          <IsSortableEnabled>0</IsSortableEnabled>
+          <CanModifyGlobalFilterSettings>1</CanModifyGlobalFilterSettings>
+          <CanModifyIsSortableSettings>1</CanModifyIsSortableSettings>
+          <IsDataSourceSecret>0</IsDataSourceSecret>
+          <AutoNumberFormat />
+          <IsSearchable>0</IsSearchable>
+          <IsFilterable>0</IsFilterable>
+          <IsRetrievable>1</IsRetrievable>
+          <IsLocalizable>0</IsLocalizable>
+          <Format>datetime</Format>
+          <CanChangeDateTimeBehavior>0</CanChangeDateTimeBehavior>
+          <Behavior>1</Behavior>
+          <displaynames>
+            <displayname description="Delivery Requested On" languagecode="1033" />
+          </displaynames>
+          <Descriptions>
+            <Description description="Plug-in time at which the delivery of a mention was requested. Setting it starts the delivery step." languagecode="1033" />
           </Descriptions>
         </attribute>
         <attribute PhysicalName="ayonto_TextId">

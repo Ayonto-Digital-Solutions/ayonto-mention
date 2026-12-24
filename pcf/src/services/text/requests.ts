@@ -1,6 +1,6 @@
 /**
- * The requests of this milestone in the control's own terms: what goes into
- * the row of each kind, and what its result means.
+ * The requests in the control's own terms: what goes into the row of each kind,
+ * and what its result means.
  *
  * The transport checks that a result carries every field of its case. Here a
  * result is read into the few values the control uses, and a field that is
@@ -8,8 +8,17 @@
  * belongs — makes the whole result unusable. Such a request counts as one that
  * has no result, like an incomplete one.
  */
+import type { MentionDirectory, MentionPerson } from "../../domain/mentionTypes";
 import { PLAIN_TEXT_RULES_VERSION, canonicalMarkdown } from "../../domain/plainText";
-import { CLEANUP_STATE_RUNNING, COLUMN, UNKNOWN_FIELD_STATE_COUNTS_AS } from "./contract";
+import {
+    CLEANUP_STATE_RUNNING,
+    COLUMN,
+    FIELD_STATE_PLAIN,
+    MENTION_OUTCOME,
+    SETTINGS_MARKDOWN_FIELD,
+    SETTINGS_WITHOUT_MARKDOWN,
+    UNKNOWN_FIELD_STATE_COUNTS_AS,
+} from "./contract";
 import type { JsonObject, RequestOutcome } from "./transport";
 import type { TextRow } from "./webApi";
 
@@ -67,20 +76,46 @@ export function settingsReadColumns(column: HostColumn): TextRow {
     };
 }
 
-/** What the control takes from the settings of a column in this milestone. */
+/** What the control takes from the settings of a column. */
 export interface ColumnSettings {
     /** Whether the column uses the tool. */
     readonly enabled: boolean;
+    /** Whether its text is formatted. */
+    readonly formatting: boolean;
+    /** Whether people can be mentioned in it. */
+    readonly mentions: boolean;
+    /** How long after a person was picked they are registered, unless the form is saved or the field is left before. */
+    readonly graceSeconds: number;
     /** Whether a clean-up run is due. `overdue` is not looked at before M3. */
     readonly cleanupDue: boolean;
 }
 
+/**
+ * Whether the column is formatted and whether people can be mentioned in it.
+ * A plug-in of 2.0 does not say the one, and what it says about the other does
+ * not count: it does not answer `mention.register`.
+ */
+function readFeatures(markdown: unknown, mentions: Record<string, unknown>): Pick<ColumnSettings, "formatting" | "mentions"> | null {
+    if (markdown === undefined) {
+        return { formatting: SETTINGS_WITHOUT_MARKDOWN.markdown, mentions: SETTINGS_WITHOUT_MARKDOWN.mentions };
+    }
+    return isObject(markdown) && typeof markdown.enabled === "boolean" && typeof mentions.enabled === "boolean"
+        ? { formatting: markdown.enabled, mentions: mentions.enabled }
+        : null;
+}
+
 export function readSettings(done: Done): ColumnSettings | null {
-    const { enabled, cleanup } = done.result;
-    if (typeof enabled !== "boolean" || !isObject(cleanup) || typeof cleanup.due !== "boolean") {
+    const { enabled, cleanup, mentions } = done.result;
+    if (typeof enabled !== "boolean" || !isObject(cleanup) || typeof cleanup.due !== "boolean" || !isObject(mentions)) {
         return null;
     }
-    return { enabled, cleanupDue: cleanup.due };
+    const features = readFeatures(done.result[SETTINGS_MARKDOWN_FIELD], mentions);
+    const { graceSeconds } = mentions;
+    if (features === null || (features.mentions && !isCount(graceSeconds))) {
+        return null;
+    }
+    // Where nobody can be mentioned nobody waits for the time either.
+    return { enabled, ...features, graceSeconds: isCount(graceSeconds) ? graceSeconds : 0, cleanupDue: cleanup.due };
 }
 
 // --- field.read --------------------------------------------------------------
@@ -93,12 +128,6 @@ export function fieldReadColumns(field: HostField): TextRow {
     };
 }
 
-/** An entry of the mention directory: whom a name in the Markdown stands for (contract, section 5.3). */
-export interface DirectoryEntry {
-    readonly name: string;
-    readonly userId: string;
-}
-
 /**
  * What `field.read` says about a field.
  *
@@ -106,6 +135,8 @@ export interface DirectoryEntry {
  *              to the plain text the caller sees and is to be brought in line.
  * `withheld`:  there is a version that does not belong to the plain text, and
  *              the caller may not write: its Markdown is not handed out.
+ * `plain`:     the version has no formatting and names people. Whether it
+ *              belongs to the plain text is not said.
  * `none`:      there is no version to show. `baseVersion` still names the
  *              number of the field state the next draft is based on.
  * `oversize`:  the plain text is longer than the limit; nothing else is said.
@@ -118,7 +149,7 @@ export type FieldReading =
           readonly baseVersion: number;
           readonly rulesVersion: number;
           readonly actorUserId: string;
-          readonly directory: readonly DirectoryEntry[];
+          readonly directory: MentionDirectory;
           readonly draftSequence: number;
           /**
            * Hash of the plain text the plug-in sees in the column; null when
@@ -127,7 +158,14 @@ export type FieldReading =
           readonly storedHash: string | null;
       }
     | { readonly state: "withheld" }
-    | { readonly state: "none"; readonly baseVersion: number; readonly draftSequence: number }
+    | {
+          readonly state: "plain" | "none";
+          readonly baseVersion: number;
+          /** Whom the version names: nobody where there is none. */
+          readonly directory: MentionDirectory;
+          readonly draftSequence: number;
+          readonly storedHash: string | null;
+      }
     | { readonly state: "oversize" };
 
 /**
@@ -135,11 +173,11 @@ export type FieldReading =
  * other: the plug-in refuses a draft whose entries hold anything else, and that
  * would turn the page off. Null when it is no directory.
  */
-function readDirectory(value: unknown): readonly DirectoryEntry[] | null {
+function readDirectory(value: unknown): MentionDirectory | null {
     if (!Array.isArray(value)) {
         return null;
     }
-    const directory: DirectoryEntry[] = [];
+    const directory: MentionPerson[] = [];
     for (const entry of value as readonly unknown[]) {
         if (!isObject(entry) || typeof entry.name !== "string" || typeof entry.userId !== "string") {
             return null;
@@ -186,12 +224,20 @@ export function readField(done: Done): FieldReading | null {
             storedHash: typeof storedHash === "string" ? storedHash : null,
         };
     }
-    // `none`, and every state the control does not know, which counts as `none`.
-    const { version, draftSequence } = result;
-    if (!isCount(version) || !isCount(draftSequence)) {
+    // `plain`, `none`, and every state the control does not know, which counts as `none`.
+    const { version, draftSequence, storedHash } = result;
+    const isPlain = state === FIELD_STATE_PLAIN;
+    const directory = isPlain ? readDirectory(result.directory) : [];
+    if (!isCount(version) || !isCount(draftSequence) || directory === null) {
         return null;
     }
-    return { state: UNKNOWN_FIELD_STATE_COUNTS_AS, baseVersion: version, draftSequence };
+    return {
+        state: isPlain ? FIELD_STATE_PLAIN : UNKNOWN_FIELD_STATE_COUNTS_AS,
+        baseVersion: version,
+        directory,
+        draftSequence,
+        storedHash: typeof storedHash === "string" ? storedHash : null,
+    };
 }
 
 // --- draft.save --------------------------------------------------------------
@@ -207,13 +253,18 @@ export interface DraftToSave extends HostColumn {
     readonly sequence: number;
     /** Version of the field state the draft is based on; 0 when none is known. */
     readonly baseVersion: number;
-    readonly markdown: string;
-    readonly directory: readonly DirectoryEntry[];
+    /** The Markdown; null for a column without formatting, whose draft holds none. */
+    readonly markdown: string | null;
+    readonly directory: MentionDirectory;
 }
 
-/** The value of `ayonto_data` of a draft: the directory, as JSON without white space. */
-export function draftData(directory: readonly DirectoryEntry[]): string {
-    return JSON.stringify({ directory });
+/**
+ * The value of `ayonto_data` of a draft: the directory, as JSON without white
+ * space. An entry has the two members the contract names, whatever else a
+ * person carries: the plug-in refuses anything more.
+ */
+export function draftData(directory: MentionDirectory): string {
+    return JSON.stringify({ directory: directory.map(({ name, userId }) => ({ name, userId })) });
 }
 
 export function draftSaveColumns(draft: DraftToSave): TextRow {
@@ -235,8 +286,8 @@ export function draftSaveColumns(draft: DraftToSave): TextRow {
     if (draft.baseVersion > 0) {
         row[COLUMN.version] = draft.baseVersion;
     }
-    // Without the column the Markdown counts as empty, which is what an empty text is.
-    if (draft.markdown.length > 0) {
+    // Without the column there is no formatting. For Markdown that is so of an empty text alone.
+    if (draft.markdown !== null && draft.markdown.length > 0) {
         row[COLUMN.markdown] = draft.markdown;
     }
     return row;
@@ -318,6 +369,32 @@ export function readBoundDraft(done: Done): BoundDraft | null {
         return null;
     }
     return { committed, version };
+}
+
+// --- mention.register --------------------------------------------------------
+
+export function mentionRegisterColumns(field: HostField, userId: string): TextRow {
+    return {
+        [COLUMN.recordTable]: field.recordTable,
+        [COLUMN.recordId]: field.recordId,
+        [COLUMN.sourceField]: field.sourceField,
+        [COLUMN.recipientUserId]: userId,
+    };
+}
+
+export interface Registration {
+    /** Id of the time in which the person is mentioned in the field. */
+    readonly eventId: string;
+    /** False when the person had been registered before: then nothing was sent again. */
+    readonly isNew: boolean;
+}
+
+export function readRegistration(done: Done): Registration | null {
+    const { eventId, outcome } = done.result;
+    if (typeof eventId !== "string" || (outcome !== MENTION_OUTCOME.created && outcome !== MENTION_OUTCOME.duplicate)) {
+        return null;
+    }
+    return { eventId, isNew: outcome === MENTION_OUTCOME.created };
 }
 
 // --- cleanup.run -------------------------------------------------------------

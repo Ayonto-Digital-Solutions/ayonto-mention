@@ -8,14 +8,16 @@ using Xunit;
 namespace Ayonto.Mention.Ingest.Tests.Text
 {
     /// <summary>
-    /// The shared scenarios (contract §6.13): `testvectors/text-protocol.json` describes
-    /// requests with the state before them and what is expected. The tests of the control
-    /// run the same file against their fake of the Web API; here each scenario is set up
-    /// in the model of the organization service, sent to the plug-in, and its row or its
-    /// error compared. Neither side can drift without one of the two runs showing it.
+    /// The shared scenarios (contract §6.13): `testvectors/text-protocol.json` and what
+    /// milestone 2 adds to it, `text-protocol-m2.json`, describe requests with the state
+    /// before them and what is expected. The tests of the control run the same files
+    /// against their fake of the Web API; here each scenario is set up in the model of the
+    /// organization service, sent to the plug-in, and its row or its error compared.
+    /// Neither side can drift without one of the two runs showing it.
     ///
-    /// The runner knows no scenario by name. It takes every scenario of the file that
-    /// names this fake, and a test demands that none is left out.
+    /// The runner takes every scenario that names this fake, except those of the first
+    /// file the second one replaces. The few it leaves to the tests of the delivery stand
+    /// here by name, and a test demands that no other is left out.
     /// </summary>
     public sealed class TextProtocolScenarioTests
     {
@@ -35,24 +37,137 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
             RegexOptions.CultureInvariant);
 
+        // What takes back shares reaches out of the tool table, through the accesses of the
+        // delivery. Its tests have a model of those and run these.
+        private static readonly string[] LeftToTheDelivery =
+        {
+            "shares-revoke",
+            "shares-revoke-running",
+            "shares-revoke-nothing-left",
+            "shares-revoke-admin-required",
+        };
+
         private static TestJson Format
         {
-            get { return TestData.Contract["fakes"]["scenarioFormat"]; }
+            get { return TestData.InstalledContract["fakes"]["scenarioFormat"]; }
+        }
+
+        /// <summary>What the format has in the file of milestone 2 on top.</summary>
+        private static TestJson AddedFormat
+        {
+            get { return Format["addedInM2"]; }
         }
 
         public static IEnumerable<object[]> ScenariosOfThisFake()
         {
-            foreach (TestJson scenario in TestData.Scenarios["scenarios"].Items)
+            foreach (TestJson scenario in ScenariosThatHold())
             {
-                if (scenario["runs"].Strings().Contains(ThisFake))
+                string id = scenario["id"].AsString();
+                if (scenario["runs"].Strings().Contains(ThisFake) && Array.IndexOf(LeftToTheDelivery, id) < 0)
                 {
-                    yield return new object[] { scenario["id"].AsString() };
+                    yield return new object[] { id };
                 }
             }
         }
 
+        /// <summary>Those of the first file that are not replaced, then those of the second.</summary>
+        private static IEnumerable<TestJson> ScenariosThatHold()
+        {
+            var replaced = new HashSet<string>(StringComparer.Ordinal);
+            foreach (TestJson item in TestData.ScenariosOfM2["replaces"].Items)
+            {
+                replaced.Add(item["id"].AsString());
+            }
+
+            foreach (TestJson scenario in TestData.Scenarios["scenarios"].Items)
+            {
+                if (!replaced.Contains(scenario["id"].AsString()))
+                {
+                    yield return scenario;
+                }
+            }
+
+            foreach (TestJson scenario in TestData.ScenariosOfM2["scenarios"].Items)
+            {
+                yield return scenario;
+            }
+        }
+
+        private static bool IsOfM2(string id)
+        {
+            foreach (TestJson scenario in TestData.ScenariosOfM2["scenarios"].Items)
+            {
+                if (scenario["id"].AsString() == id)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// A scenario is left to the delivery for one reason only: it takes back shares. No
+        /// other may stand on that list, and none of these may be missing.
+        /// </summary>
         [Fact]
-        public void no_scenario_of_the_file_is_left_out()
+        public void what_is_left_to_the_delivery_reaches_out_of_the_table_and_nothing_else_does()
+        {
+            var reachOut = new List<string>();
+            foreach (TestJson scenario in ScenariosThatHold())
+            {
+                TestJson before = scenario["before"];
+                if (scenario["request"]["kind"].AsString() == "shares.revoke"
+                    || (scenario.Has("outside") && scenario["outside"].Has("sharesRevoked"))
+                    || before.Has("shares")
+                    || before.Has("gone"))
+                {
+                    reachOut.Add(scenario["id"].AsString());
+                }
+            }
+
+            Assert.Equal(LeftToTheDelivery, reachOut);
+        }
+
+        /// <summary>A replaced scenario is one of the first file, and what replaces it has its id and differs in what is expected alone.</summary>
+        [Fact]
+        public void every_replaced_scenario_has_its_successor()
+        {
+            var first = new Dictionary<string, TestJson>(StringComparer.Ordinal);
+            foreach (TestJson scenario in TestData.Scenarios["scenarios"].Items)
+            {
+                first.Add(scenario["id"].AsString(), scenario);
+            }
+
+            var second = new Dictionary<string, TestJson>(StringComparer.Ordinal);
+            foreach (TestJson scenario in TestData.ScenariosOfM2["scenarios"].Items)
+            {
+                second.Add(scenario["id"].AsString(), scenario);
+            }
+
+            var replaced = new HashSet<string>(StringComparer.Ordinal);
+            foreach (TestJson item in TestData.ScenariosOfM2["replaces"].Items)
+            {
+                AssertExactFields("what the file replaces", item, AddedFormat["replaces"].Strings());
+                string id = item["id"].AsString();
+                Assert.True(replaced.Add(id), id + " is replaced twice");
+                Assert.True(first.ContainsKey(id), id + " is no scenario of the first file");
+                Assert.True(second.ContainsKey(id), id + " is replaced by nothing");
+                foreach (string same in new[] { "now", "caller", "request", "before" })
+                {
+                    Assert.True(TestJson.SameContent(first[id][same], second[id][same]), id + " starts from something else: " + same);
+                }
+            }
+
+            Assert.NotEmpty(replaced);
+            foreach (string id in second.Keys)
+            {
+                Assert.True(replaced.Contains(id) == first.ContainsKey(id), id + " stands in both files and is not named as replaced");
+            }
+        }
+
+        [Fact]
+        public void no_scenario_of_the_files_is_left_out()
         {
             var here = new HashSet<string>(StringComparer.Ordinal);
             foreach (object[] scenario in ScenariosOfThisFake())
@@ -60,26 +175,33 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Assert.True(here.Add((string)scenario[0]), "two scenarios share the id " + scenario[0]);
             }
 
-            Assert.Equal(TestData.Contract["contract"].AsString(), TestData.Scenarios["contract"].AsString());
-            Assert.Equal(TextRules.SchemaVersion, TestData.Scenarios["schemaVersion"].AsInt());
-            AssertExactFields("the file", TestData.Scenarios, Format["file"].Strings());
-            foreach (TestJson item in TestData.Scenarios["leftOut"].Items)
+            foreach (TestJson file in new[] { TestData.Scenarios, TestData.ScenariosOfM2 })
             {
-                AssertExactFields("what the file leaves out", item, Format["leftOut"].Strings());
+                bool ofM2 = ReferenceEquals(file, TestData.ScenariosOfM2);
+                Assert.Equal(TestData.Contract["contract"].AsString(), file["contract"].AsString());
+                Assert.Equal(TextRules.SchemaVersion, file["schemaVersion"].AsInt());
+                AssertExactFields("the file", file, (ofM2 ? AddedFormat : Format)["file"].Strings());
+                foreach (TestJson item in file["leftOut"].Items)
+                {
+                    AssertExactFields("what the file leaves out", item, Format["leftOut"].Strings());
+                }
             }
 
-            var known = new List<string>(Format["scenario"].Strings());
-            known.AddRange(Format["scenarioOptional"].Strings());
             foreach (string field in OnlyTheOtherShows)
             {
-                Assert.Contains(field, known);
+                Assert.Contains(field, Format["scenarioOptional"].Strings());
             }
 
-            int inFile = 0;
-            foreach (TestJson scenario in TestData.Scenarios["scenarios"].Items)
+            int inFiles = 0;
+            foreach (TestJson scenario in ScenariosThatHold())
             {
-                inFile++;
+                inFiles++;
                 string id = scenario["id"].AsString();
+                bool ofM2 = IsOfM2(id);
+                var none = new List<string>();
+                var known = new List<string>(Format["scenario"].Strings());
+                known.AddRange(Format["scenarioOptional"].Strings());
+                known.AddRange(ofM2 ? AddedFormat["scenarioOptional"].Strings() : none);
                 AssertOnlyKnownFields(id, scenario, known);
                 foreach (string field in Format["scenario"].Strings())
                 {
@@ -89,9 +211,28 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 // No part of a scenario carries a field the contract does not list, and
                 // none lacks one: what this runner does not read, nobody wrote for it.
                 TestJson before = scenario["before"];
-                AssertExactFields(id + ", caller", scenario["caller"], Format["caller"].Strings());
+                AssertExactFields(
+                    id + ", caller",
+                    scenario["caller"],
+                    Format["caller"].Strings(),
+                    ofM2 ? AddedFormat["callerOptional"].Strings() : none);
                 AssertExactFields(id + ", request", scenario["request"], Format["request"].Strings());
-                AssertExactFields(id + ", before", before, Format["before"].Strings());
+                AssertExactFields(
+                    id + ", before",
+                    before,
+                    Format["before"].Strings(),
+                    ofM2 ? AddedFormat["beforeOptional"].Strings() : none);
+                foreach (TestJson person in People(before))
+                {
+                    AssertExactFields(id + ", a person before", person, AddedFormat["person"].Strings());
+                    Assert.Contains(person["is"].AsString(), AddedFormat["personIs"].Strings());
+                }
+
+                if (scenario.Has("outside"))
+                {
+                    AssertOnlyKnownFields(id + ", outside", scenario["outside"], AddedFormat["outside"].Strings());
+                }
+
                 if (!before["hostRecord"].IsNull)
                 {
                     AssertExactFields(id + ", hostRecord", before["hostRecord"], Format["hostRecord"].Strings());
@@ -136,7 +277,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
 
                 Assert.True(onlyTheOther != runs.Contains(ThisFake), id + " is run by the wrong fake");
-                Assert.Equal(!onlyTheOther, here.Contains(id));
+                Assert.Equal(!onlyTheOther && Array.IndexOf(LeftToTheDelivery, id) < 0, here.Contains(id));
 
                 string outcome = scenario["expect"]["outcome"].AsString();
                 Assert.Contains(outcome, Format["outcomes"].Strings());
@@ -148,7 +289,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
             }
 
-            Assert.True(here.Count > 0 && here.Count <= inFile);
+            Assert.True(here.Count > 0 && here.Count <= inFiles);
         }
 
         [Theory]
@@ -271,13 +412,94 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     {
                         AssertColumn(key, column.Key, column.Value, found.Values[column.Key]);
                     }
+
+                    if (IsOfM2(id))
+                    {
+                        AssertNamesEveryChange(key, row["columns"], found, rowsBefore);
+                    }
                 }
             }
+
+            AssertDeliveriesRequested(scenario, stage, rowsBefore, named);
 
             // A row the scenario does not name is as it was: not written, not removed,
             // and none has come.
             Func<string, bool> notNamed = key => key != stage.RequestKey && !named.Contains(key);
             Assert.Equal(Lines(everythingBefore, notNamed), Lines(everythingAfter, notNamed));
+        }
+
+        /// <summary>
+        /// The deliveries the request asked for. At a registration `after` shows the row. The
+        /// clean-up asks for one once more by a write that changes no value: `after` cannot
+        /// show that, so `outside` names the mentions, and they have to be as they were.
+        /// </summary>
+        private static void AssertDeliveriesRequested(
+            TestJson scenario,
+            Stage stage,
+            Dictionary<Guid, FakeRow> rowsBefore,
+            HashSet<string> named)
+        {
+            var requested = new List<string>();
+            foreach (Guid mention in stage.Platform.DeliveriesRequested)
+            {
+                requested.Add(stage.Platform.Row(mention).Key);
+            }
+
+            if (stage.Kind.Value == RequestKinds.MentionRegister)
+            {
+                TestJson result = scenario["expect"]["result"];
+                bool created = result.Has("outcome") && result["outcome"].AsString() == "created";
+                Assert.Equal(created ? 1 : 0, requested.Count);
+                Assert.True(!created || named.Contains(requested[0]), "a delivery for a mention the state after does not name");
+                return;
+            }
+
+            bool names = scenario.Has("outside") && scenario["outside"].Has("deliveriesRequested");
+            Assert.Equal(names ? scenario["outside"]["deliveriesRequested"].Strings() : new List<string>(), requested);
+            foreach (Guid mention in stage.Platform.DeliveriesRequested)
+            {
+                FakeRow now = stage.Platform.Row(mention);
+                FakeRow before = rowsBefore[mention];
+                Assert.True(named.Add(now.Key), now.Key + " stands in the state after although nothing of it changes");
+                Assert.Equal(before.OwnerId, now.OwnerId);
+                AssertSameValues(now.Key, before.Values, now.Values);
+            }
+        }
+
+        private static void AssertSameValues(string key, RowValues before, RowValues now)
+        {
+            var columns = new HashSet<string>(before.Names, StringComparer.Ordinal);
+            columns.UnionWith(now.Names);
+            foreach (string column in columns)
+            {
+                Assert.True(Equals(before[column], now[column]), key + ": " + column + " changed");
+            }
+        }
+
+        /// <summary>
+        /// In the file of milestone 2 `after` names every column that changes, and no row
+        /// that stays as it is (`addedInM2.after`). A row under the same key that was
+        /// planted before is another row: of the new one every column is a change.
+        /// </summary>
+        private static void AssertNamesEveryChange(string key, TestJson named, FakeRow found, Dictionary<Guid, FakeRow> rowsBefore)
+        {
+            Assert.Equal("everyChangedColumn", AddedFormat["after"].AsString());
+            FakeRow was;
+            bool there = rowsBefore.TryGetValue(found.Id, out was);
+            RowValues before = there ? was.Values : new RowValues();
+            Assert.True(!there || was.Version != found.Version, key + " is named and was not written");
+
+            var names = new HashSet<string>(before.Names, StringComparer.Ordinal);
+            names.UnionWith(found.Values.Names);
+            foreach (string name in names)
+            {
+                bool fixedByTheKey = name == TextColumns.Key || name == TextColumns.Name
+                    || name == TextColumns.Kind || name == TextColumns.SchemaVersion;
+                if (!fixedByTheKey && !Equals(before[name], found.Values[name]))
+                {
+                    Assert.True(named.Has(name), key + " " + name + " changed, and the scenario does not say so");
+                }
+            }
         }
 
         /// <summary>
@@ -339,6 +561,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             if (fault == "rowChangedSinceRead")
             {
+                // A request that only locks and creates has read no row it writes back. What
+                // can get in its way is a row that is there in the meantime.
                 int tried = 0;
                 for (int index = 0; index < calls.Count; index++)
                 {
@@ -384,6 +608,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     if (created.HasValue)
                     {
                         // Or creates the row this one has found missing: the key is taken.
+                        tried++;
                         AssertLosesTo(scenario, code, index, call, stage =>
                         {
                             if (stage.Platform.RowByKey(created.Value.Value) != null)
@@ -397,7 +622,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     }
                 }
 
-                Assert.True(tried > 0, "the request writes no row it has read before");
+                Assert.True(tried > 0, "the request writes no row another one could have written");
                 return;
             }
 
@@ -478,7 +703,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         /// </summary>
         private static void AssertRejectionWrites(string code, Stage stage, Dictionary<Guid, FakeRow> rowsBefore)
         {
-            TestJson rule = TestData.Contract["requestRow"]["rejectionWrites"];
+            TestJson rule = TestData.InstalledContract["requestRow"]["rejectionWrites"];
             Assert.Equal("nothing", rule["otherwise"].AsString());
             TestJson excepted = rule["exceptions"][code];
             int? kindExcepted = excepted == null ? (int?)null : RowKindNamed(excepted["row"].AsString());
@@ -578,9 +803,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return string.Join("\n", kept);
         }
 
-        private static void AssertExactFields(string where, TestJson value, List<string> fields)
+        private static void AssertExactFields(string where, TestJson value, List<string> fields, List<string> optional = null)
         {
-            AssertOnlyKnownFields(where, value, fields);
+            var known = new List<string>(fields);
+            known.AddRange(optional ?? new List<string>());
+            AssertOnlyKnownFields(where, value, known);
             foreach (string field in fields)
             {
                 Assert.True(value.Has(field), where + " lacks " + field);
@@ -644,6 +871,35 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 }
             }
 
+            // Unless the scenario says what is different about one of them.
+            foreach (TestJson person in People(before))
+            {
+                var id = new Guid(person["userId"].AsString());
+                switch (person["is"].AsString())
+                {
+                    case "gone":
+                        platform.RemoveUser(id);
+                        break;
+                    case "disabled":
+                        platform.User(id).Active = false;
+                        break;
+                    case "notReadable":
+                        platform.User(id).HiddenFrom.Add(callerId);
+                        break;
+                    case "applicationUser":
+                        platform.User(id).IsApplication = true;
+                        break;
+                    case "supportUser":
+                        platform.User(id).AccessMode = FakeUser.SupportAccess;
+                        break;
+                    case "nonInteractive":
+                        platform.User(id).AccessMode = FakeUser.NonInteractiveAccess;
+                        break;
+                    default:
+                        throw new InvalidOperationException("nobody knows how to set up a person who is " + person["is"].AsString());
+                }
+            }
+
             bool supported = before["columnSupported"].AsBool();
             Host(platform, request["columns"], supported);
             foreach (TestJson row in before["rows"].Items)
@@ -680,6 +936,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     if (caller["hostWrite"].AsBool())
                     {
                         record.Writers.Add(callerId);
+                    }
+
+                    if (caller.Has("hostShare") && caller["hostShare"].AsBool())
+                    {
+                        record.Sharers.Add(callerId);
                     }
                 }
             }
@@ -734,6 +995,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             };
         }
 
+        private static IReadOnlyList<TestJson> People(TestJson before)
+        {
+            return before.Has("people") ? before["people"].Items : new TestJson[0];
+        }
+
         private static void AssertColumn(string key, string column, TestJson expected, object actual)
         {
             string where = key + " " + column;
@@ -760,6 +1026,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             else if (expected.Kind == TestJsonKind.Number)
             {
                 Assert.True(expected.AsInt().Equals(actual), where + ": expected " + expected.Text + ", got " + actual);
+            }
+            else if (expected.Kind == TestJsonKind.Boolean)
+            {
+                Assert.True(expected.AsBool().Equals(actual), where + ": expected " + expected.AsBool() + ", got " + actual);
             }
             else
             {
@@ -910,7 +1180,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         {
             string word = "\"" + Format["system"].AsString() + "\"";
             string system = "\"" + FakePlatform.SystemUserId.ToString("D") + "\"";
-            foreach (TestJson scenario in TestData.Scenarios["scenarios"].Items)
+            foreach (TestJson scenario in ScenariosThatHold())
             {
                 if (scenario["id"].AsString() == id)
                 {

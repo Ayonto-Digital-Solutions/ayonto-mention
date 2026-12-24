@@ -2,15 +2,18 @@
 
 Inputs and the results they must give, as JSON. The files live at the top of
 the repository and not inside one of its projects because more than one
-implementation can have to agree on them. The first two files in the table are
-read by the control alone so far: the server checks no addresses and converts no
-clipboard.
+implementation can have to agree on them. The first three files in the table
+are read by the control alone so far: the server checks no addresses, converts
+no clipboard and does not look for names in a text.
 
 | File | What it pins down | Read by |
 | --- | --- | --- |
 | `url-policy.json` | Which addresses a link or an image may point to, and how an allowed address is written | `pcf/tests/urlPolicy.test.ts`. No second implementation reads it yet; the rules below are written so that one could, without guessing |
 | `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` and `pcf/tests/pasteNodes.test.ts` |
+| `mention-text.json` | Where an `@` opens the list of people, who is mentioned in a text, and what picking a person writes | The tests of the picker in the control. `.github/scripts/test_mention_text_vectors.py` works every case out from the contract |
+| `mention-delivery.json` | The texts, links and HTML of a message about a mention, and what the step that delivers it does and writes, in which order | The tests of the delivery in the plug-in, from milestone 2 on. `.github/scripts/test_mention_delivery_vectors.py` works every case out from the contract |
 | `text-protocol.json` | Requests to `ayonto_text`: the state before, the request, and the outcome. It holds `scenarios` instead of `cases`, and says in `leftOut` what it does not cover. The format is in §6.13 of the [data contract](../docs/v2-data-contract.de.md); the file is maintained with that contract, and the rules below are not written for it | the tests of the plug-in under `server/`, and the stand-in of the control under `pcf/src/services/text/fake/` |
+| `text-protocol-m2.json` | The same for what came with milestone 2, or ends differently since then. `replaces` names the scenarios of `text-protocol.json` it takes the place of | the same tests, from milestone 2 on. `.github/scripts/test_text_protocol_m2_scenarios.py` works every scenario of both files out from the contract |
 
 The vector files of the plain text core (`plain-text-*.json`,
 `outside-changes.json`) follow the same rules; their formats are described in
@@ -415,3 +418,164 @@ four cases the caller is told that there is no Markdown and why — the last two
 under one name — and inserts the plain text of the clipboard instead.
 `pcf/tests/pastePrecheck.test.ts` and `pcf/tests/pasteNodes.test.ts` show all
 of them.
+
+## `mention-text.json`
+
+A case follows one of three rules. They are laid down in §10.5 of the
+[data contract](../docs/v2-data-contract.de.md) and in `client.mentions` of its
+`contract.json`; the characters that count are listed there. All positions are
+UTF-16 code units. White space is the list given for `url-policy.json` above.
+
+`rule` is `opens`: whether an `@` opens the list of people where it stands.
+
+| Field | Meaning |
+| --- | --- |
+| `text` | What the editor holds: Markdown, or plain text when `formatting` is `false` |
+| `at` | The position of the `@` |
+| `formatting` | Whether the column works with formatting |
+| `where` | What a Markdown parser finds there: `text`, `code`, `codeBlock` or `linkTarget`. Without formatting it is always `text` |
+| `before` | The character that stands before the `@` in the plain text, which decides. It can have two UTF-16 units. Empty at the start of the text. Marks of formatting are not in the plain text; marks that format nothing are |
+| `expected.opens` | `true` or `false` |
+
+`rule` is `reads`: who is mentioned in a plain text.
+
+| Field | Meaning |
+| --- | --- |
+| `markdown` | Optional: a Markdown text that has this plain text |
+| `plainText` | The plain text that is read |
+| `directory` | Everyone who is known, as `name` and `userId`. More people than the text names, or none of them |
+| `expected.mentions` | Every place where somebody is mentioned, in the order of the text: `start` at the `@`, `end` behind the name, and the `userId` |
+| `expected.directory` | The ids of everyone who is mentioned, each once, in the order they first stand in the text. This is who goes into the directory of the next draft |
+
+`rule` is `picks`: what the field holds after somebody was picked from the list,
+in a column without formatting. With formatting the name is written with
+backslashes where it needs them; `plain-text-escape.json` has the cases for that.
+
+| Field | Meaning |
+| --- | --- |
+| `text`, `caret` | The text and the caret behind what was typed after the `@` |
+| `directory` | Everyone who is known before |
+| `person` | Who is picked |
+| `expected.text`, `expected.caret`, `expected.directory` | The field afterwards. One space stands behind the name, and the caret behind it |
+| `expected.refused` | In place of these when nobody is written: `same-name`, `unusable-name` or `read-otherwise` |
+
+Everything from the `@` to the caret is replaced. A name that was typed there in
+full does not count as a name in the text any more. The pick is refused with
+`read-otherwise` when the reading rule would not find the person who was picked
+at this place afterwards. The same goes for a pick that would make a name that
+stands in the text already mean somebody else (contract §10.5); there is no case
+for that here.
+
+A pick can also be refused because of a limit: the text would become too long, or
+the directory too full. The limits are in the contract, and there is no case for
+them here. How far what is typed behind the `@` counts as a search is left to the
+control as well.
+
+## `mention-delivery.json`
+
+A case follows one of four rules. They are laid down in §10.2 and §10.3 of the
+[data contract](../docs/v2-data-contract.de.md) and in `mentionDelivery` of its
+`contract.json`.
+
+`rule` is `texts`: the texts of one channel.
+
+| Field | Meaning |
+| --- | --- |
+| `channel` | `inApp`, `email` or `teams` |
+| `settings` | The texts of that channel in the settings of the column. Empty: not set |
+| `languageId`, `baseLanguageId` | The LCID of the recipient, `null` when nobody knows it, and the one of the environment |
+| `actor`, `record` | The name of whoever mentioned somebody, and of the record. `record` can be `null` |
+| `mayRead` | Whether the recipient may read the record |
+| `table`, `field` | The logical name, and the display names by their LCID |
+| `expected` | The texts as they go out. This is also what the mention keeps |
+
+`rule` is `links`: the two links to a record. `appId` is the one of the
+settings, empty when none is set. `expected.inApp` is the link of a
+notification, `expected.absolute` the one of an e-mail and of Teams.
+
+`rule` is `html`: `expected.html` is what an e-mail with this `body`, `linkText`
+and `link` holds.
+
+`rule` is `runs`: one run of the step.
+
+| Field | Meaning |
+| --- | --- |
+| `now` | The time of the plug-in during the run |
+| `settings` | `ayonto_data` of the settings row, or `null` when there is none. What is missing has its default |
+| `mention` | The row, or `null` when there is none. `mentionId` is its id, `requestedOn` the value of `ayonto_deliveryrequestedon`, `data` what `ayonto_data` holds. `statuses` has the names of the options, by channel. `genuine` is `false` for a row the plug-in did not write |
+| `table`, `field` | The logical name of the table and of the column, and the display names by their LCID |
+| `record` | The host record with its name, or `null` when it is gone |
+| `actor` | `name` is the name of whoever mentioned somebody, `mayShare` whether they may share the record, which takes reading it too (contract §6.5) |
+| `recipient` | `null` when the person is gone. `active` is whether the account is enabled, `languageId` their LCID or `null`, `hasAddress` whether they have an e-mail address. `ownShare` is the share the person has at the record before the step runs: `none`, `read` (reading alone) or `write` (something else, without reading). `reads` is `already`, `whenShared` (as soon as a share allows reading, also the one in `ownShare`) or `never`: a share has no effect without a role that lets somebody read the table. With `sharedMeanwhile` somebody else gives them write access between the question for their share and the share of the step |
+| `environment` | `webApplication` is its address, `baseLanguageId` its language, `queues` the ids of the queues there are, `teamsInstalled` whether there is the solution for Teams |
+| `activity` | The status (`statuscode`) of the e-mail activity that has the id of the row, before the run. `null` when there is none |
+| `creates` | The id the notification gets, if it comes to be |
+| `fails` | What goes wrong in this run |
+| `changed` | The row as somebody else has written it since the step read it, `statuses` and `data`. The first entry is there before the write at the end, the second before the next try. A write with `ifUnchanged` meets a conflict for each entry |
+| `expected.does` | Everything the step does, in this order. What fails is there too, because it was tried |
+
+A step in `expected.does` is named by `do`: `write`, `grantRead`, `revokeRead`,
+`notify`, `createEmail`, `sendEmail`, `deleteEmail` or `createTeamsMessage`. A
+`write` is one update of the mention. It names the statuses it writes, and the
+last one `data`, the whole of `ayonto_data`. With `ifUnchanged` it checks the
+version of the row, and it is listed even when it meets a conflict: a run that
+delivers nothing gives way to whoever was faster. Only when it has deleted the
+activity itself does it write what became of the e-mail once more, on the row
+as it is then. Questions are not listed, and neither is reading the row again. A run that finds out nothing writes nothing.
+
+`fails` names calls the platform refuses: such a call has been rolled back, and
+nothing has happened. The three writes are `writeGranted`, `writeSending` and
+`writeEnd`; the other steps have the names above. The questions are
+
+- `askSettings`, `askRecord` and `askRecipient`: is the column taken in, are the
+  record and the person still there,
+- `askRead`: can the recipient read the record,
+- `askMayShare` and `askOwnShare`: may whoever mentioned them share it, and does
+  the recipient have a share already,
+- `askEffect`: can the recipient read the record after sharing,
+- `askShare`: what the share allows, before it is taken back,
+- `askQueue`, `askAddress` (of the environment), `askTeamsTable`,
+- `askActivity`: what has become of the e-mail.
+
+Six more words are calls that get no answer, a time limit for one. Such a call
+may have worked. After `grantReadUnanswered` there is no share when the step
+looks, after `grantReadUnansweredButShared` there is one. The others are
+`createEmailUnanswered`, `sendEmailUnanswered`, `notifyUnanswered` and
+`createTeamsMessageUnanswered`. `writeEnd` is any error but a conflict: for
+that there is `changed`. A fake throws a
+`FaultException<OrganizationServiceFault>` for a refusal and any other exception
+for a call without an answer. The step ends well in every case, whatever fails.
+
+## `text-protocol-m2.json`
+
+`text-protocol.json` stays as 2.0 shipped it: it says what a plug-in of 2.0
+answers. What came with milestone 2 stands in this file, in the same format
+with the additions `addedInM2` (§6.13 of the
+[data contract](../docs/v2-data-contract.de.md)).
+
+- A plug-in and a control of milestone 2 pass every scenario of this file and
+  every one of `text-protocol.json` whose `id` is not listed under `replaces`.
+- A control of milestone 2 also passes the replaced ones as they stand in
+  `text-protocol.json`. That is what a plug-in of 2.0 answers it.
+- A replacement has the caller, the request, the time and the state before of
+  what it replaces. Only the answer is another one, and `reason` says why.
+- `follows` may name a scenario of the other file.
+- `after` names every row the request changes, with every column that changes,
+  and no other row.
+
+`before` may say what lies outside the table, and `outside` what the request
+did there:
+
+| Field | Meaning |
+| --- | --- |
+| `before.people` | Users who are not simply there and active, and what they are instead |
+| `before.gone` | Host records that do not exist any more. `recordId` is `null` when the whole table is gone |
+| `before.shares` | What a host record shares with a person. What is not listed is not shared |
+| `caller.hostShare` | Whether the caller may share the host record. Left out: no |
+| `outside.sharesRevoked` | The shares the request took back, in the order it worked on them |
+| `outside.deliveriesRequested` | The keys of the mentions `cleanup.run` asked the step `delivery` for once more, in the order of the keys. It writes `ayonto_deliveryrequestedon` with the value it has, so `after` does not show it |
+
+The expectations are written by hand. The model the check compares them with
+(`.github/scripts/text_protocol_model.py`) reads the contract and no line of
+the plug-in, and with the contract of milestone 1 it comes to every expectation
+of `text-protocol.json`.

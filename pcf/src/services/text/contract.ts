@@ -31,6 +31,7 @@ export const COLUMN = {
     recordId: "ayonto_recordid",
     sourceField: "ayonto_sourcefield",
     draftId: "ayonto_draftid",
+    recipientUserId: "ayonto_recipientuserid",
     plainHash: "ayonto_plainhash",
     sequence: "ayonto_sequence",
     rulesVersion: "ayonto_rulesversion",
@@ -71,13 +72,14 @@ export const REQUEST_STATUS = {
     rejected: 141440003,
 } as const;
 
-/** The request kinds the control sends in this milestone. */
+/** The request kinds the control sends. */
 export type RequestKind =
     | "settings.read"
     | "field.read"
     | "draft.save"
     | "draft.commit"
     | "draft.bind"
+    | "mention.register"
     | "cleanup.run";
 
 /** How strictly a kind wants an input column. */
@@ -122,7 +124,34 @@ const FIELD_STATE_FULL = [
     "draftSequence",
 ] as const;
 
+/**
+ * The state of `field.read` for a version without formatting that names
+ * people. It carries the directory and no Markdown.
+ */
+export const FIELD_STATE_PLAIN = "plain";
+
 const SETTINGS_FIELDS = ["enabled", "version", "mentions", "images", "templates", "limits", "cleanup", "admin"] as const;
+
+/**
+ * The field of `settings.read` that says whether the column is formatted:
+ * `{ enabled }`. It is not among the fields the control insists on. A plug-in
+ * of 2.0 does not send it, and that is no incomplete result.
+ */
+export const SETTINGS_MARKDOWN_FIELD = "markdown";
+
+/**
+ * What holds when the result has no such field
+ * (`client.withoutFormatting.settingsWithoutMarkdown`): formatting as before,
+ * and no mentions whatever `mentions.enabled` says, because a plug-in that does
+ * not name the field does not answer `mention.register` either.
+ */
+export const SETTINGS_WITHOUT_MARKDOWN = { markdown: true, mentions: false } as const;
+
+/**
+ * What `outcome` of `mention.register` says. `duplicate` is no failure: the
+ * person has been told about this field already, and nothing is sent again.
+ */
+export const MENTION_OUTCOME = { created: "created", duplicate: "duplicate" } as const;
 
 /** What the contract says about each request kind the control sends. */
 export const REQUEST_KINDS: Readonly<Record<RequestKind, RequestKindContract>> = {
@@ -156,6 +185,11 @@ export const REQUEST_KINDS: Readonly<Record<RequestKind, RequestKindContract>> =
                 outputColumns: [COLUMN.markdown],
             },
             { when: { state: "stale", withheld: true }, fields: ["state", "storedHash", "withheld"], outputColumns: [] },
+            {
+                when: { state: FIELD_STATE_PLAIN },
+                fields: ["state", "version", "rulesVersion", "storedHash", "modifiedOn", "directory", "draftSequence"],
+                outputColumns: [],
+            },
             { when: { state: "none" }, fields: ["state", "version", "storedHash", "draftSequence"], outputColumns: [] },
             { when: { state: "oversize" }, fields: ["state"], outputColumns: [] },
         ],
@@ -202,6 +236,18 @@ export const REQUEST_KINDS: Readonly<Record<RequestKind, RequestKindContract>> =
         ],
         outputColumns: [],
         cases: [{ when: {}, fields: ["bound", "committed", "version", "images"], outputColumns: [] }],
+    },
+    "mention.register": {
+        value: 141440006,
+        computed: false,
+        input: [
+            { column: COLUMN.recordTable, need: "required" },
+            { column: COLUMN.recordId, need: "required" },
+            { column: COLUMN.sourceField, need: "required" },
+            { column: COLUMN.recipientUserId, need: "required" },
+        ],
+        outputColumns: [],
+        cases: [{ when: {}, fields: ["eventId", "episode", "outcome"], outputColumns: [] }],
     },
     "cleanup.run": {
         value: 141440011,
@@ -256,13 +302,15 @@ export const LIMITS = {
     markdownMaxLength: 10000,
     /** Longest `ayonto_data` of a `draft.save` request. */
     draftDataMaxLength: 65536,
+    /** Most people the directory of one field may name. */
+    directoryMaxEntries: 200,
 } as const;
 
 /** The states a `cleanup.run` reports. Only `running` asks for another call. */
 export const CLEANUP_STATE_RUNNING = "running";
 
-/** What the control does after a request, by the names of the contract. */
-export type Reaction =
+/** What the control does for the field after a request, by the names of the contract. */
+export type FieldReaction =
     | "pageOff"
     | "fieldOff"
     | "noDraft"
@@ -275,6 +323,21 @@ export type Reaction =
     | "plainTextUntilReload"
     | "keepAndSendWithNextChange"
     | "nothing";
+
+/**
+ * What it does about somebody who was mentioned.
+ *
+ * `notNotified`:   the name stays in the text and in the directory, a hint says
+ *                  that the person was not told, and they are registered again
+ *                  only when they are picked again.
+ * `mentionsOff`:   no picker and no registration until the form is loaded again.
+ *                  The directory is carried on.
+ * `registerAgain`: the person is registered at the next occasion, if their name
+ *                  still stands in the text then. No hint.
+ */
+export type MentionReaction = "notNotified" | "mentionsOff" | "registerAgain";
+
+export type Reaction = FieldReaction | MentionReaction;
 
 /** The classes of codes (`client.reactions.classes`), in the contract's order. */
 export const REACTION_CLASSES: readonly { readonly name: Reaction; readonly codes: readonly string[] }[] = [
@@ -289,10 +352,15 @@ export const REACTION_CLASSES: readonly { readonly name: Reaction; readonly code
     { name: "resendOnce", codes: ["DRAFT_OUTDATED"] },
     { name: "plainText", codes: ["MARKDOWN_TOO_LONG"] },
     { name: "retryOnce", codes: ["INTERNAL", "CONCURRENT_UPDATE"] },
+    {
+        name: "notNotified",
+        codes: ["RECIPIENT_INVALID", "LIMIT_COOLDOWN", "LIMIT_RECIPIENTS_FIELD", "LIMIT_INITIATOR_HOUR"],
+    },
+    { name: "mentionsOff", codes: ["NOT_AVAILABLE", "MENTIONS_DISABLED"] },
 ];
 
 /** The reaction to a code no class names, known to the control or not. */
-export const DEFAULT_REACTION: Reaction = "keepAndHint";
+export const DEFAULT_REACTION: FieldReaction = "keepAndHint";
 
 /**
  * The name the contract's overrides use for that default
@@ -308,11 +376,13 @@ export const AFTER_FAILED: Readonly<Record<RequestKind, Reaction>> = {
     "draft.commit": "rereadOnce",
     "draft.bind": "rereadOnce",
     "cleanup.run": "nothing",
+    "mention.register": "registerAgain",
 };
 
 /**
  * The request kinds that answer some classes with a reaction of their own
- * (`client.reactions.overrides`). `default` stands for the default reaction.
+ * (`client.reactions.overrides`). `default` stands for the default reaction. A
+ * kind that answers every code alike names every class.
  */
 export const REACTION_OVERRIDES: readonly {
     readonly request: RequestKind;
@@ -321,19 +391,40 @@ export const REACTION_OVERRIDES: readonly {
 }[] = [
     {
         request: "settings.read",
-        classes: ["noDraft", "later", "rereadOnce", "resendOnce", "plainText", "default"],
+        classes: [
+            "noDraft",
+            "later",
+            "rereadOnce",
+            "resendOnce",
+            "plainText",
+            "notNotified",
+            "mentionsOff",
+            "default",
+        ],
         reaction: "fieldOff",
     },
     { request: "field.read", classes: ["later", "default"], reaction: "plainTextUntilReload" },
     {
         request: "cleanup.run",
-        classes: ["fieldOff", "noDraft", "later", "rereadOnce", "resendOnce", "plainText", "retryOnce", "default"],
+        classes: [
+            "fieldOff",
+            "noDraft",
+            "later",
+            "rereadOnce",
+            "resendOnce",
+            "plainText",
+            "retryOnce",
+            "notNotified",
+            "mentionsOff",
+            "default",
+        ],
         reaction: "nothing",
     },
+    { request: "mention.register", classes: ["later"], reaction: "registerAgain" },
 ];
 
 /** The reaction when a row comes back unprocessed: the plug-in is not active. */
-export const PLUGIN_INACTIVE_REACTION: Reaction = "pageOff";
+export const PLUGIN_INACTIVE_REACTION: FieldReaction = "pageOff";
 
 // --- after the field was read again (`client.reactions.afterReread`) ----------
 
@@ -465,10 +556,10 @@ export const AFTER_REREAD: Readonly<Record<RereadKind, readonly RereadRow[]>> = 
  * The classes that go on applying to the reading itself and to the request
  * that is sent once more (`classesThatApply`). The retry is the transport's.
  */
-export const REREAD_CLASSES: readonly Reaction[] = ["fieldOff", "pageOff", "retryOnce"];
+export const REREAD_CLASSES: readonly FieldReaction[] = ["fieldOff", "pageOff", "retryOnce"];
 
 /** What every other code means there, and a reading or a second request without a result. */
-export const REREAD_FAILED_REACTION: Reaction = "keepAndHint";
+export const REREAD_FAILED_REACTION: FieldReaction = "keepAndHint";
 
 /** The code whose rejection carries the stored sequence number in its result. */
 export const CODE_DRAFT_OUTDATED = "DRAFT_OUTDATED";

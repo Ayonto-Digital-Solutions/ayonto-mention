@@ -10,7 +10,9 @@ import {
     DEFAULT_CLASS,
     DEFAULT_REACTION,
     ERROR_CODE_PATTERN,
+    FIELD_STATE_PLAIN,
     LIMITS,
+    MENTION_OUTCOME,
     NEVER_RETRIED,
     PLUGIN_INACTIVE_REACTION,
     REACTION_CLASSES,
@@ -25,11 +27,13 @@ import {
     RETRY_CODES,
     ROW_KIND_REQUEST,
     SENT_REQUEST_KINDS,
+    SETTINGS_MARKDOWN_FIELD,
+    SETTINGS_WITHOUT_MARKDOWN,
     TEXT_SCHEMA_VERSION,
     TEXT_TABLE,
     UNKNOWN_FIELD_STATE_COUNTS_AS,
 } from "../../src/services/text/contract";
-import type { RequestKind, RereadKind } from "../../src/services/text/contract";
+import type { RereadKind } from "../../src/services/text/contract";
 import {
     CODE_LIMIT_REQUESTS,
     CODE_PROTOCOL_DELETE,
@@ -40,6 +44,7 @@ import {
     REQUEST_TTL_MINUTES,
 } from "../../src/services/text/fake/fakeTextWebApi";
 import { choiceValue, contract, contractKind, limit, scenarioFile, scenarios } from "./support/contractFiles";
+import type { Contract, ContractReactions } from "./support/contractFiles";
 
 /**
  * The contract does not go into the bundle, so every value the control takes
@@ -86,43 +91,6 @@ describe("the constants of the control against contract.json", () => {
         expect(REQUEST_STATUS.rejected).toBe(choiceValue("ayonto_requeststatus", "rejected"));
     });
 
-    describe.each(SENT_REQUEST_KINDS)("the request kind %s", (kind) => {
-        const mine = REQUEST_KINDS[kind];
-        const theirs = contractKind(kind);
-
-        it("has the contract's value, and the same in the choice", () => {
-            expect(mine.value).toBe(theirs.value);
-            expect(mine.value).toBe(choiceValue("ayonto_requestkind", kind));
-        });
-
-        it("has its result worked out when the contract says so", () => {
-            expect(mine.computed).toBe(theirs.delivery === "computed");
-        });
-
-        it("has the contract's input columns, with what each is needed for", () => {
-            expect(mine.input).toEqual(theirs.input.map(({ column, need }) => ({ column, need })));
-        });
-
-        it("has the contract's output columns", () => {
-            expect(mine.outputColumns).toEqual(theirs.outputColumns);
-        });
-
-        it("has the contract's cases, with every required field", () => {
-            const cases = theirs.resultCases ?? [
-                { when: {}, fields: theirs.result, outputColumns: theirs.outputColumns },
-            ];
-            expect(mine.cases).toEqual(cases);
-        });
-    });
-
-    it("the control sends every kind of the contract but those of later milestones", () => {
-        const notSent = contract.requestKinds
-            .map((kind) => kind.name)
-            .filter((name) => !(SENT_REQUEST_KINDS as readonly string[]).includes(name));
-
-        expect(notSent).toEqual(["mention.register", "mention.list", "image.upload", "image.read", "settings.save"]);
-    });
-
     it("the state of field.read an unknown one counts as is a state the contract has a case for", () => {
         const states = (contractKind("field.read").resultCases ?? []).map((entry) => entry.when.state);
         expect(states).toContain(UNKNOWN_FIELD_STATE_COUNTS_AS);
@@ -156,32 +124,9 @@ describe("the constants of the control against contract.json", () => {
         expect(contract.plainText.rulesVersion).toBe(PLAIN_TEXT_RULES_VERSION);
     });
 
-    it("the classes of codes, in order, and every code in them is one of the contract", () => {
-        expect(REACTION_CLASSES).toEqual(contract.client.reactions.classes);
-        for (const code of REACTION_CLASSES.flatMap((entry) => entry.codes)) {
-            expect(allCodes).toContain(code);
-        }
-    });
-
     it("the default for every code no class names", () => {
         expect(DEFAULT_REACTION).toBe(contract.client.reactions.default);
         expect(REACTION_CLASSES.map((entry) => entry.name)).not.toContain(DEFAULT_CLASS);
-    });
-
-    it("what follows a request without a result, for every kind the control sends", () => {
-        const rows = contract.client.reactions.afterFailed;
-        const mine = rows.filter((row) => (SENT_REQUEST_KINDS as readonly string[]).includes(row.request));
-
-        expect(Object.entries(AFTER_FAILED)).toEqual(mine.map((row) => [row.request, row.reaction]));
-        // The one row the control has no use for belongs to the administration page.
-        expect(rows.filter((row) => !mine.includes(row)).map((row) => row.request)).toEqual(
-            contract.client.reactions.notSentInM1
-        );
-    });
-
-    it("the request kinds the reactions are stated for are the ones the control sends", () => {
-        expect(contract.client.reactions.kinds).toEqual(SENT_REQUEST_KINDS);
-        expect(contract.client.reactions.notSentInM1).toEqual(["settings.save"]);
     });
 
     describe.each(Object.keys(AFTER_REREAD) as RereadKind[])("what holds after the field was read again, after %s", (kind) => {
@@ -234,14 +179,6 @@ describe("the constants of the control against contract.json", () => {
         expect(afterReread.base).toEqual({ ifNamed: "versionOfResult", otherwise: "unchanged" });
         expect(afterReread.sequence).toBe("goesOn");
         expect(afterReread.automaticMerge).toBe("notInM1");
-    });
-
-    it("the request kinds that answer some classes with a reaction of their own", () => {
-        expect(REACTION_OVERRIDES).toEqual(contract.client.reactions.overrides);
-        const names = [...REACTION_CLASSES.map((entry) => entry.name as string), DEFAULT_CLASS];
-        for (const name of REACTION_OVERRIDES.flatMap((entry) => entry.classes)) {
-            expect(names).toContain(name);
-        }
     });
 
     it("a row without a status turns the page off", () => {
@@ -342,6 +279,239 @@ describe("the constants of the control against contract.json", () => {
     });
 });
 
+/** One entry of `additions`: what a later milestone adds to a list or an object of the file (contract, section 15). */
+interface Addition {
+    readonly from: string;
+    readonly path: string;
+    readonly at?: number;
+    readonly name?: string;
+    readonly entry: unknown;
+}
+
+const MILESTONES = ["M1", "M2", "M3"];
+const IDENTITIES = ["name", "path", "request"];
+
+function misplaced(addition: Addition): Error {
+    return new Error(`the contract has no place for this addition: ${JSON.stringify(addition)}`);
+}
+
+/** The entry one part of a path leads to: a key of an object, or an entry of a list by its name or position. */
+function step(node: unknown, part: string, addition: Addition): unknown {
+    if (Array.isArray(node)) {
+        const entries = node as readonly unknown[];
+        const named = entries.find((entry) => {
+            const fields = entry as Readonly<Record<string, unknown>> | null;
+            const identity = IDENTITIES.find((key) => typeof entry === "object" && fields !== null && key in fields);
+            return identity !== undefined && fields?.[identity] === part;
+        });
+        const found = named ?? (/^[0-9]+$/.test(part) ? entries[Number(part)] : undefined);
+        if (found !== undefined) {
+            return found;
+        }
+    } else if (typeof node === "object" && node !== null && part in node) {
+        return (node as Readonly<Record<string, unknown>>)[part];
+    }
+    throw misplaced(addition);
+}
+
+/** The contract with everything that is added up to a milestone. The one handed over stays as it is. */
+function asOf<T>(file: T, milestone: string): T {
+    const whole = JSON.parse(JSON.stringify(file)) as T;
+    const additions = (file as unknown as { additions: readonly Addition[] }).additions;
+    for (const addition of additions) {
+        if (MILESTONES.indexOf(addition.from) > MILESTONES.indexOf(milestone)) {
+            continue;
+        }
+        const target = addition.path.split("/").reduce((node, part) => step(node, part, addition), whole as unknown);
+        const entry = JSON.parse(JSON.stringify(addition.entry)) as unknown;
+        if (Array.isArray(target) && addition.at !== undefined && addition.at <= target.length) {
+            target.splice(addition.at, 0, entry);
+        } else if (!Array.isArray(target) && addition.name !== undefined && !(addition.name in (target as object))) {
+            (target as Record<string, unknown>)[addition.name] = entry;
+        } else {
+            throw misplaced(addition);
+        }
+    }
+    return whole;
+}
+
+type ContractM2 = Contract & {
+    readonly client: {
+        readonly reactions: ContractReactions & { readonly notSentInM2: readonly string[] };
+        readonly mentions: Readonly<Record<string, unknown>>;
+        readonly withoutFormatting: Readonly<Record<string, unknown>>;
+    };
+};
+
+/**
+ * Request kinds, reactions and what belongs to them are held against the file
+ * with what the second milestone adds. What a plug-in of 2.0 answers is in the
+ * scenarios of the first milestone, which `scenarios.test.ts` runs as well.
+ */
+describe("the tables of the control against contract.json with the additions of the second milestone", () => {
+    const whole = asOf(contract, "M2") as ContractM2;
+    const allCodes = [...whole.errors.guard, ...whole.errors.rejection].map((entry) => entry.code);
+    const kindNamed = (name: string) => {
+        const found = whole.requestKinds.find((kind) => kind.name === name);
+        if (found === undefined) {
+            throw new Error(`the contract has no request kind named ${name}`);
+        }
+        return found;
+    };
+
+    it("nothing is added to the first milestone, and reading the file changes nothing in it", () => {
+        const before = JSON.stringify(contract);
+        expect(asOf(contract, "M1")).toEqual(contract);
+        expect(whole).not.toEqual(contract);
+        expect(JSON.stringify(contract)).toBe(before);
+    });
+
+    it("an addition goes where the file says, or the file is wrong", () => {
+        const file = { list: [{ name: "a", of: [1] }, { path: "b" }], cases: [[1], [2]], object: { x: 1 } };
+        const having = (addition: Addition) => {
+            const { additions: _additions, ...rest } = asOf({ ...file, additions: [addition] }, "M2");
+            return rest;
+        };
+
+        expect(having({ from: "M3", path: "list", at: 0, entry: 1 })).toEqual(file);
+        expect(having({ from: "M2", path: "list/a/of", at: 0, entry: 0 }).list[0]).toEqual({ name: "a", of: [0, 1] });
+        expect(having({ from: "M2", path: "cases/1", at: 1, entry: 3 }).cases).toEqual([[1], [2, 3]]);
+        expect(having({ from: "M2", path: "object", name: "y", entry: [] }).object).toEqual({ x: 1, y: [] });
+        for (const wrong of [
+            { from: "M2", path: "list", at: 3, entry: 1 },
+            { from: "M2", path: "list/c", at: 0, entry: 1 },
+            { from: "M2", path: "nothing", at: 0, entry: 1 },
+            { from: "M2", path: "object", name: "x", entry: 1 },
+        ]) {
+            expect(() => having(wrong)).toThrow("no place for this addition");
+        }
+    });
+
+    it("the control sends the kinds the contract names, and leaves the others to the administration and to M3", () => {
+        const { reactions } = whole.client;
+        const notSent = whole.requestKinds
+            .map((kind) => kind.name)
+            .filter((name) => !(SENT_REQUEST_KINDS as readonly string[]).includes(name));
+
+        expect(SENT_REQUEST_KINDS).toEqual(reactions.kinds);
+        expect(notSent).toEqual(["mention.list", "image.upload", "image.read", "settings.save", "shares.revoke"]);
+        expect(reactions.notSentInM2).toEqual(["settings.save", "shares.revoke"]);
+    });
+
+    describe.each(SENT_REQUEST_KINDS)("the request kind %s", (kind) => {
+        const mine = REQUEST_KINDS[kind];
+        const theirs = kindNamed(kind);
+
+        it("has the contract's value, delivery, input and output columns", () => {
+            expect(mine.value).toBe(theirs.value);
+            expect(mine.value).toBe(choiceValue("ayonto_requestkind", kind));
+            expect(mine.computed).toBe(theirs.delivery === "computed");
+            expect(mine.input).toEqual(theirs.input.map(({ column, need }) => ({ column, need })));
+            expect(mine.outputColumns).toEqual(theirs.outputColumns);
+        });
+
+        it("has the contract's cases; only the field a plug-in of 2.0 does not send is not insisted on", () => {
+            const cases = theirs.resultCases ?? [{ when: {}, fields: theirs.result, outputColumns: theirs.outputColumns }];
+            const notInsistedOn = kind === "settings.read" ? [SETTINGS_MARKDOWN_FIELD] : [];
+
+            expect(mine.cases).toEqual(
+                cases.map((entry) => ({ ...entry, fields: entry.fields.filter((field) => !notInsistedOn.includes(field)) }))
+            );
+            for (const field of notInsistedOn) {
+                expect(cases.every((entry) => entry.fields.includes(field))).toBe(true);
+            }
+        });
+    });
+
+    it("what holds when the settings do not say whether the column is formatted", () => {
+        expect(whole.client.withoutFormatting.settingsWithoutMarkdown).toEqual(SETTINGS_WITHOUT_MARKDOWN);
+    });
+
+    it("the new state of field.read comes in front of the one an unknown state counts as", () => {
+        const states = REQUEST_KINDS["field.read"].cases.map((entry) => entry.when.state);
+        expect(states.indexOf(FIELD_STATE_PLAIN)).toBe(states.indexOf(UNKNOWN_FIELD_STATE_COUNTS_AS) - 1);
+        // That is how a control of 2.0 takes it: the file has no case for it without the additions.
+        const before = (contractKind("field.read").resultCases ?? []).map((entry) => entry.when.state);
+        expect(before).toContain(UNKNOWN_FIELD_STATE_COUNTS_AS);
+        expect(before).not.toContain(FIELD_STATE_PLAIN);
+    });
+
+    it("the two outcomes of a registration are different words", () => {
+        // The contract names them in its text only (section 6.8.6).
+        expect(Object.entries(MENTION_OUTCOME)).toEqual([
+            ["created", "created"],
+            ["duplicate", "duplicate"],
+        ]);
+    });
+
+    it("the classes of codes, and every code of mention.register has a class of its own or a reason to have none", () => {
+        expect(REACTION_CLASSES).toEqual(whole.client.reactions.classes);
+        const classed = REACTION_CLASSES.flatMap((entry) => entry.codes);
+        expect(new Set(classed).size).toBe(classed.length);
+        for (const code of classed) {
+            expect(allCodes).toContain(code);
+        }
+        expect(kindNamed("mention.register").rejections.filter((code) => !classed.includes(code))).toEqual([]);
+    });
+
+    it("what follows a request without a result", () => {
+        const rows = whole.client.reactions.afterFailed;
+        const mine = rows.filter((row) => (SENT_REQUEST_KINDS as readonly string[]).includes(row.request));
+
+        expect(Object.entries(AFTER_FAILED)).toEqual(mine.map((row) => [row.request, row.reaction]));
+        expect(rows.filter((row) => !mine.includes(row)).map((row) => row.request)).toEqual(
+            whole.client.reactions.notSentInM2
+        );
+    });
+
+    it("the request kinds that answer some classes with a reaction of their own", () => {
+        expect(REACTION_OVERRIDES).toEqual(whole.client.reactions.overrides);
+        const names = [...REACTION_CLASSES.map((entry) => entry.name as string), DEFAULT_CLASS];
+        for (const name of REACTION_OVERRIDES.flatMap((entry) => entry.classes)) {
+            expect(names).toContain(name);
+        }
+    });
+
+    it("the rules for mentions and for a column without formatting are the ones the control is built to", () => {
+        expect(whole.client.mentions).toEqual({
+            availableFrom: "M2",
+            registers: "chosenInThisSession",
+            onLoad: "nothing",
+            when: ["graceOver", "formSaved", "fieldLeft"],
+            onlyIf: "nameStandsInText",
+            newRecord: "afterFirstSave",
+            directory: "everyoneWhoseNameStandsInText",
+            nameWrittenAs: "plainTextForm",
+            sameNameOtherPerson: "refused",
+            sameNameIf: "sameHeadingCapitals",
+            opensJudgedBy: "plainText",
+            opensAfter: ["textStart", "whiteSpace", "openingBracket"],
+            openingBrackets: ["(", "[", "{", ">", "\u203a"],
+            notIn: ["code", "codeBlock", "linkTarget"],
+            nameEndsBefore: ["textEnd", "whiteSpace", "punctuation"],
+            punctuation: [",", ".", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", '"'],
+            nameReadAs: ["written", "headingCapitals"],
+            samePlace: ["longest", "written", "firstInDirectory"],
+        });
+        expect(whole.client.withoutFormatting).toEqual({
+            availableFrom: "M2",
+            text: "canonicalPlainText",
+            draftOnlyIf: ["textChanged", "oldOrNewDirectoryNotEmpty"],
+            nothingToReadIf: "mentionsOff",
+            notSavedHint: "notShown",
+            afterReread: {
+                lines: "none",
+                text: "kept",
+                directory: ["session", "read"],
+                then: "saveWithNextChange",
+                hint: "none",
+                oversize: "asOnLoad",
+            },
+            settingsWithoutMarkdown: SETTINGS_WITHOUT_MARKDOWN,
+        });
+    });
+});
+
 describe("the constants of the fake against contract.json", () => {
     it("the limit of open requests and the lifetime of a request row", () => {
         expect(OPEN_REQUESTS_PER_USER).toBe(limit("openRequestsPerUser"));
@@ -392,5 +562,3 @@ describe("the constants of the fake against contract.json", () => {
 export function frameworkWebApiFits(webApi: ComponentFramework.WebApi): import("../../src/services/text/webApi").TextWebApi {
     return webApi;
 }
-
-export type { RequestKind };

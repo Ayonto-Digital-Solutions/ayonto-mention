@@ -368,7 +368,7 @@ export class RequestTransport {
         // Without a code of the plug-in nobody knows whether the row was written.
         request.row = first.code === null ? "possible" : "none";
 
-        if (NEVER_RETRIED.includes(kind)) {
+        if ((NEVER_RETRIED as readonly string[]).includes(kind)) {
             // No read and no second create, whatever the reason.
             return first.code !== null && !isRetryCode(first.code)
                 ? { kind: "rejected", code: first.code, result: {}, from: "create" }
