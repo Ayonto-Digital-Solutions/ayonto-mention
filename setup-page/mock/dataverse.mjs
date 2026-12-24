@@ -378,7 +378,7 @@ export class Dataverse {
 
   // -- The table of the solution and its plug-in ----------------------------------------------------
 
-  /** Whether a step runs. One that is registered at another place ends the call with an error. */
+  /** Whether a step runs. One that is registered where the plug-in knows none ends the call with an error. */
   active(step) {
     const place = contract.steps.find(({ name }) => name === step);
     const registered = this.steps.filter(({ name, statecode }) => name === step && statecode === 0);

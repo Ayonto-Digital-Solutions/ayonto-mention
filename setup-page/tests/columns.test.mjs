@@ -464,6 +464,15 @@ test.describe("the plug-in refuses", () => {
     await expect(toggle(page)).toBeDisabled();
   });
 
+  test("a step moved to another stage after the page was opened: the refusal is shown, and nothing is stored", async ({ open, dataverse }) => {
+    const page = await open("columns");
+    await pick(page);
+    dataverse.steps.find(({ name }) => name === "processing").stage = 40;
+    await flip(page);
+    await expect(notice(page)).toContainText("Im Plug-in ist ein Fehler aufgetreten. Die Ablaufverfolgung nennt die Stelle. (INTERNAL)");
+    expect(dataverse.stored("account", "description")).toBeNull();
+  });
+
   test("what comes after the column that showed it is named as not tried", async ({ open, dataverse }) => {
     const page = await open("columns");
     await pick(page);

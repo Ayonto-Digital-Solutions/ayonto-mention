@@ -183,6 +183,14 @@ test.describe("the queue that sends the e-mails", () => {
     await expect(box(page)).not.toBeChecked();
   });
 
+  test("a file without one that changes nothing here: there is nothing to say", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", mails());
+    const page = await open("columns");
+    await choose(page, file([{ table: "account", field: "description", settings: mails() }], { solutionVersion: "2.0.1.0" }));
+    await expect(row(page)).toContainText("Schon gleich");
+    await expect(row(page)).not.toContainText("Absender");
+  });
+
   test("one that is no id is refused, and nothing is stored", async ({ open, dataverse }) => {
     const page = await open("columns");
     await choose(page, file([{ table: "account", field: "description", settings: mails("Service") }]));

@@ -65,7 +65,7 @@ test("a step at another stage or in another mode is red, says where it belongs, 
     "6 von 6 aktiv. Falsche Stufe oder falscher Modus: processing, result.",
     "Stelle im Plug-in Registration Tool ein: processing: PreOperation, Synchronous; result: PostOperation, Synchronous.",
   );
-  await expect(light(page, "cleanup"), "the plug-in ends every call with an error").toHaveAttribute("data-light", "unknown");
+  await expect(light(page, "cleanup"), "the page does not ask the plug-in first").toHaveAttribute("data-light", "unknown");
   await expect(page.getByText("Mindestens ein Plug-in-Schritt fehlt, ist inaktiv oder falsch eingestellt.").first()).toBeVisible();
   await expectLocked(page);
 });

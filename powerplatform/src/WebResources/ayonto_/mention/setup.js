@@ -1844,7 +1844,7 @@
     const namesOf = (test) => steps.filter(test).map(({ name }) => name);
     const active = namesOf(({ statecode }) => statecode === 0);
     const inactive = namesOf(({ statecode }) => statecode !== 0);
-    // The plug-in answers a step at another stage or in another mode with an error and nothing else.
+    // The plug-in knows a step by its stage and mode. At another place it fails, or does the work of another step.
     const misplaced = namesOf(({ name, stage, mode }) => {
       const place = expected.get(name);
       return place !== undefined && (stage !== place.stage || mode !== place.mode);
@@ -2612,8 +2612,9 @@
         return { ...row, problem: { key: "code.ADMIN_REQUIRED" } };
       }
       const differences = differencesOf(now.settings, settings);
-      const sender = senderNoteOf(settings, differences);
-      return { ...row, now, differences, sender, chosen: (differences.length > 0 || now.version === 0) && row.unknown.length === 0 && !sender };
+      const isNews = differences.length > 0 || now.version === 0;
+      const sender = isNews ? senderNoteOf(settings, differences) : null;
+      return { ...row, now, differences, sender, chosen: isNews && row.unknown.length === 0 && !sender };
     } catch (error) {
       return { ...row, problem: reasonOf(error) };
     }
