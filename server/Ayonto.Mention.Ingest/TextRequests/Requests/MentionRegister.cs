@@ -44,9 +44,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             // Whoever is registered already uses up nothing, so this comes before every limit.
+            // An open episode can be over: who was never saved in the text was closed by nobody.
             TextRow last = LastEpisode(request, recipient);
             int number = last == null ? 0 : last.Values.Number(TextColumns.Episode) ?? 0;
-            if (last != null && last.Values.Flag(TextColumns.EpisodeOpen) == true)
+            TextRow over = last != null && last.Values.Flag(TextColumns.EpisodeOpen) == true ? last : null;
+            if (over != null && !Episodes.IsOver(request, over))
             {
                 return Done(last.Values.Text(TextColumns.EventId), number, Duplicate);
             }
@@ -56,7 +58,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return RequestOutcome.Rejected(TextErrors.LimitCooldown);
             }
 
-            if (Episodes.Open(request).Count >= settings.Number(ColumnSettings.MaxRecipientsPerFieldPath))
+            // An episode that is over makes room for the one that follows it.
+            int others = Episodes.Open(request).FindAll(mention => over == null || mention.Id != over.Id).Count;
+            if (others >= settings.Number(ColumnSettings.MaxRecipientsPerFieldPath))
             {
                 return RequestOutcome.Rejected(TextErrors.LimitRecipientsField);
             }
@@ -70,7 +74,22 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             usage.SetMentionsOfThisHour(registered + 1);
-            return Done(Register(request, checks, recipient, number + 1), number + 1, Created);
+
+            // Mentions are written by key (§6.10), and by key the tenth episode comes before the ninth.
+            string key = TextKeys.Mention(request.Table, request.RecordId, request.Field, recipient, number + 1);
+            bool endsFirst = over != null && string.CompareOrdinal(over.Key, key) < 0;
+            if (endsFirst)
+            {
+                Episodes.End(request, over);
+            }
+
+            string eventId = Register(request, checks, recipient, number + 1, key);
+            if (over != null && !endsFirst)
+            {
+                Episodes.End(request, over);
+            }
+
+            return Done(eventId, number + 1, Created);
         }
 
         /// <summary>
@@ -109,7 +128,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     GenuineFor = request.Rows.SystemUserId,
                     Order = RowOrder.EpisodeDescending,
                     Most = SearchSpecs.LastEpisodeOfRecipient.Most,
-                    Columns = new[] { TextColumns.Key, TextColumns.Episode, TextColumns.EpisodeOpen, TextColumns.EventId },
+                    Columns = new[]
+                    {
+                        TextColumns.Key,
+                        TextColumns.Episode,
+                        TextColumns.EpisodeOpen,
+                        TextColumns.EventId,
+                        TextColumns.RecipientUserId,
+                        TextColumns.ActorUserId,
+                        TextColumns.DeliveryRequestedOn,
+                    },
                 });
         }
 
@@ -154,9 +182,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
         /// an update with that moment alone. The step of the delivery listens to that column
         /// of an update, and it must not run for a row that is only half there.
         /// </summary>
-        private static string Register(RequestContext request, FieldChecks checks, string recipient, int episode)
+        private static string Register(RequestContext request, FieldChecks checks, string recipient, int episode, string key)
         {
-            string key = TextKeys.Mention(request.Table, request.RecordId, request.Field, recipient, episode);
             string eventId = MentionEventId.Create(request.Table, request.RecordId, request.Field, recipient, episode);
             TextRow found = request.Rows.Find(key);
             if (request.Rows.Genuine(found) != null)

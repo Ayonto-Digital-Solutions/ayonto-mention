@@ -665,7 +665,7 @@ of its own in `TextGuardTests`.
 | | |
 |---|---|
 | `TextProtocolScenarioTests` | Every scenario of `testvectors/text-protocol.json` and `testvectors/text-protocol-m2.json` that names the organization service, with its faults and its state after, and a test that none is left out. The four of `shares.revoke` run in `SharesRevokeTests` |
-| `TextMentionTests` | Mentions as the request plug-in keeps them: who can be registered, each limit, two requests at once, and which adoption closes an episode |
+| `TextMentionTests` | Mentions as the request plug-in keeps them: who can be registered, each limit, two requests at once, which adoption closes an episode, and when a registration finds that an open one is over |
 | `DeliveryRunTests`, `DeliveryTextsTests` | Every case of `testvectors/mention-delivery.json`: whole runs, texts, HTML and links |
 | `DeliveryStepTests`, `DeliveryAbortTests` | What the step holds beyond those cases, and what stays behind if any single call of a run fails or gets no answer: no share without `granted` in its row, no e-mail without `sending`, and none sent twice |
 | `SharesRevokeTests` | Taking shares back, with the calls in between |

@@ -25,6 +25,18 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void a_mention_whose_episode_is_over_by_now_is_delivered_all_the_same()
+        {
+            // A registration can end the episode before the delivery got to it (contract §10.1).
+            DeliveryWorld world = DeliveryWorld.Usual();
+            world.Platform.Row(world.MentionId).Values[TextColumns.EpisodeOpen] = false;
+            world.Platform.Deliver(world.MentionId);
+
+            Assert.Equal(new[] { "grantRead", "notify", "createTeamsMessage" }, world.Delivery.Deeds);
+            Assert.Equal(false, world.Row[TextColumns.EpisodeOpen]);
+        }
+
+        [Fact]
         public void a_second_run_of_the_same_mention_does_nothing()
         {
             DeliveryWorld world = DeliveryWorld.Usual();
