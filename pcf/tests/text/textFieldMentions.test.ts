@@ -1,5 +1,5 @@
 import { plainTextHash } from "../../src/domain/plainTextHash";
-import type { MentionDirectory } from "../../src/domain/mentionTypes";
+import type { MentionDirectory, MentionPerson } from "../../src/domain/mentionTypes";
 import { COLUMN, LIMITS } from "../../src/services/text/contract";
 import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
 import type { FakeField } from "../../src/services/text/fake/fakeTextFields";
@@ -23,6 +23,7 @@ import {
     STORED_TEXT,
     UNANSWERED,
     USER,
+    afterDraftDelay,
     answerAsUsual,
     input,
     loadedField,
@@ -267,6 +268,23 @@ describe("whoever was picked is registered once", () => {
 
             expect(registeredBy(on).slice(before)).toEqual([DANA.userId]);
         }
+    });
+
+    it("in their own time, where the text that was saved before them meant somebody else by the same name", async () => {
+        const on = bench();
+        const field = await mentioning(on);
+        const other: MentionPerson = { ...DANA, userId: KIM.userId };
+        pick(field, { markdown: MARKDOWN }, DANA);
+        await afterDraftDelay(on);
+        edit(field, STORED_MARKDOWN, []);
+        pick(field, { markdown: `${MARKDOWN} und mehr` }, other);
+        await afterDraftDelay(on);
+
+        await field.controller.saved({ recordId: RECORD, columnText: TEXT });
+        expect(registeredBy(on)).toEqual([]);
+
+        await on.clock.advance(GRACE);
+        expect(registeredBy(on)).toEqual([other.userId]);
     });
 
     it("when the control ends within the time of grace, and only for the record the field belonged to", async () => {

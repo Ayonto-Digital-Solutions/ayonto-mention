@@ -333,6 +333,7 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
 
         await form.save();
         await pass(2000);
+        await focusEditor();
         await blurEditor();
         await pass(LONG);
         await form.save();
@@ -342,31 +343,34 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         expect(registeredBy(stage.on)).toEqual([DANA.userId]);
     });
 
-    it("in their own time, where the form saved the text of before and that is only found out after the pick", async () => {
+    /**
+     * Kim is picked and saved with the form, Dana is picked right after that.
+     * The control finds the save out then: that Kim is registered before her
+     * own time is over shows that it did.
+     */
+    async function pickedBehindTheSave(): Promise<Form> {
         const form = await opened();
-        form.type("neu ");
+        await mention("Ki");
         await pass(400);
         await form.save();
         caret(undefined, form.rootOf());
         await mention("Da");
+        await pass(GRACE - 2000);
+        expect(registeredBy(stage.on)).toEqual([KIM.userId]);
+        return form;
+    }
 
-        // Long enough for the control to find the save out, and too short for the time of grace.
-        await pass(GRACE - 1000);
-        expect(stage.hostTable.reads.length).toBeGreaterThan(0);
-        expect(registeredBy(stage.on)).toEqual([]);
+    it("in their own time, where the form saved the text of before and that is only found out after the pick", async () => {
+        await pickedBehindTheSave();
 
         await pass(1000);
-        expect(registeredBy(stage.on)).toEqual([DANA.userId]);
+        expect(registeredBy(stage.on)).toEqual([KIM.userId]);
+        await pass(1000);
+        expect(registeredBy(stage.on)).toEqual([KIM.userId, DANA.userId]);
     });
 
     it("and none, where the form saved the text of before and the name was taken out again in time", async () => {
-        const form = await opened();
-        form.type("neu ");
-        await pass(400);
-        await form.save();
-        caret(undefined, form.rootOf());
-        await mention("Da");
-        await pass(GRACE - 1000);
+        const form = await pickedBehindTheSave();
         act(() => {
             undo(editor(form.rootOf()));
         });
@@ -377,7 +381,7 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         await form.close();
         await pass(LONG);
 
-        expect(registeredBy(stage.on)).toEqual([]);
+        expect(registeredBy(stage.on)).toEqual([KIM.userId]);
     });
 
     it("in a record that is new, as soon as there is one, where their own time was over before it was stored", async () => {

@@ -2629,7 +2629,7 @@ export class TextFieldController {
             return null;
         }
         const { picked } = session;
-        const inSaved = savedText === null ? null : this.mentionedIn(session, canonicalPlainText(savedText));
+        const inSaved = savedText === null ? null : this.mentionedInSaved(session, savedText);
         const due = picked.turn(occasion, this.scheduler.now(), inSaved);
         return due.length === 0
             ? null
@@ -2638,6 +2638,16 @@ export class TextFieldController {
                       await this.register(picked, pick, savedText);
                   }
               });
+    }
+
+    /**
+     * Whom the text mentions that the form saved. An earlier one than the user
+     * has now means whom its draft named: a name can mean somebody else by now.
+     */
+    private mentionedInSaved(session: Session, savedText: string): MentionDirectory {
+        const savedHash = plainTextHash(savedText);
+        const draft = savedHash === this.hashOfText(session) ? null : this.draftOf(session, savedHash);
+        return draft?.directory ?? this.mentionedIn(session, canonicalPlainText(savedText));
     }
 
     /** Registers one person, if it is still their turn and their name stands in the text now. */

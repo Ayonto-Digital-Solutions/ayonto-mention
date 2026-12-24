@@ -6,7 +6,7 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
-import { invertedEffects, redo, undo, undoDepth } from "@codemirror/commands";
+import { invertedEffects, isolateHistory, redo, undo, undoDepth } from "@codemirror/commands";
 import { EditorState, Prec, StateField } from "@codemirror/state";
 import type { Extension, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -438,6 +438,33 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
             });
             expect(text()).toBe("ab");
             expect(changes.map(({ plainText }) => plainText)).toEqual(["ab", "a", "ab"]);
+        });
+
+        it("leaves a step that is taken again one of several", () => {
+            const atRedo = failing({ updated: (transaction) => transaction.isUserEvent("redo") });
+            render({ ...kind, content: content("a"), additions: [named("eins"), atRedo] });
+            for (const insert of ["b", "c"]) {
+                act(() => {
+                    const changes = { from: editor().state.doc.length, insert };
+                    editor().dispatch({ changes, annotations: isolateHistory.of("full") });
+                });
+            }
+            act(() => {
+                undo(editor());
+                undo(editor());
+            });
+            expect(text()).toBe("a");
+
+            act(() => {
+                redo(editor());
+            });
+            expect(text()).toBe("ab");
+            expect(additionShown()).toBeNull();
+
+            act(() => {
+                redo(editor());
+            });
+            expect(text()).toBe("abc");
         });
 
         it("does not open a field that is locked", () => {
