@@ -73,12 +73,13 @@ milestone.
 |---|---|
 | Editor, plain text rules, paste conversion, address check | ✅ implemented and tested |
 | Tool table `ayonto_text`, two security roles, request plug-in with five steps | ✅ in the package, checked by the build |
-| Import of 2.0 into a Dataverse environment | ⏳ not done yet. What only an environment can show is listed in [`docs/ZIELUMGEBUNG-PRUEFLISTE.md`](docs/ZIELUMGEBUNG-PRUEFLISTE.md) |
+| Import of 2.0 into a Dataverse environment | ⏳ 2.0.0.0 was imported into one development environment as an update, and formatting was stored there; 2.0.1.0 not yet. What only an environment can show is listed in [`docs/ZIELUMGEBUNG-PRUEFLISTE.md`](docs/ZIELUMGEBUNG-PRUEFLISTE.md) |
 | Mentions and their delivery by e-mail, Teams and in-app | ⏳ next milestone |
 | Setup page: state of the installation, columns, forms, access, help | ✅ from 2.0.1, tested in a browser against a model of the Web API; not yet opened in an environment |
 
 The tests run against a model of the platform. They do not prove how a field
-behaves in a browser on a real form, and no environment has been validated.
+behaves in a browser on a real form, and the checklist has not been worked through
+in any environment.
 Install in a development environment first.
 
 ## Installation

@@ -154,10 +154,10 @@ another identity than the calling user's or another build of the assembly is
 refused. And it reads the assembly file itself: the file has to carry the full name
 it is registered under and to contain the type every step names.
 
-**None of this has been imported anywhere yet.** A local build proves that the
-table, the roles, the key and the plug-in pack; it does not prove that Dataverse
-accepts them.
-What only an import can show is listed in
+**One import so far:** `2.0.0.0` went into a development environment as an update of an
+earlier version. The steps and the key were active afterwards, and a field stored its
+formatting. A local build proves only that the table, the roles, the key and the
+plug-in pack. What only an environment can show is listed in
 [`../docs/ZIELUMGEBUNG-PRUEFLISTE.md`](../docs/ZIELUMGEBUNG-PRUEFLISTE.md).
 
 ### The setup page
@@ -445,10 +445,10 @@ reports nothing. The element has to be there and childless, like `<Entities />`.
 | Table (current)               | `ayonto_mention`, **UserOwned**, from v1.1.0 |
 | Table (product)               | `ayonto_mentionevent`, **Organization-owned**, derived from the legacy export — **imported and accepted** by the real environment as part of `v1.1.0.2` managed |
 | Alternate key                 | `ayonto_mentionevent_ak_eventid` on `ayonto_EventId` — the uniqueness the ingest's idempotency rests on, **newer than that import and not yet import-proven** |
-| Table (tool, 2.0)             | `ayonto_text`, **UserOwned**, generated from its data contract — **not yet imported anywhere** |
+| Table (tool, 2.0)             | `ayonto_text`, **UserOwned**, generated from its data contract — imported into one development environment with `2.0.0.0` |
 | Alternate key                 | `ayonto_text_ak_key` on `ayonto_Key` — the row key |
 | Security roles                | `Ayonto Text – Benutzer` and `Ayonto Text – Verwaltung`, privileges on `ayonto_text` only, `Basic` depth only |
-| Plug-in assembly (2.0)        | `Ayonto.Mention.Ingest`, version `1.0.0.0` in every release, signed, with one registered type and five synchronous steps on `ayonto_text` — **not yet imported anywhere** |
+| Plug-in assembly (2.0)        | `Ayonto.Mention.Ingest`, version `1.0.0.0` in every release, signed, with one registered type and five synchronous steps on `ayonto_text` — imported into one development environment with `2.0.0.0` |
 | Ownership, as solution XML spells it | `<OwnershipTypeMask>OrgOwned</OwnershipTypeMask>` — the serialization of the `OrganizationOwned` model; v1.1.0.1 wrote the model's name instead and the real import rejected the table with `0x80044150` ([why](../docs/server-architecture.md#the-product-event-table)) |
 
 **The choice value prefix is taken from the publisher that already exists.**

@@ -80,7 +80,8 @@ mehrzeilige Textspalten ohne Rich-Text-Format und ohne Spaltensicherheit.
 Auf der Seite unter **Spalten**: Tabelle wählen, Spalte umschalten, speichern. Ungeeignete
 Spalten sind grau, mit dem Grund daneben. Beim Ausschalten bleiben Einstellungen, Vorlagen
 und Texte erhalten. Hat jemand die Einstellungen inzwischen geändert, speichert die Seite
-nicht, sondern zeigt die fremde Änderung.
+nicht, sondern zeigt die fremde Änderung. Eine Ausnahme: Richten zwei Personen dieselbe
+Spalte im selben Moment zum ersten Mal ein, gilt die spätere Speicherung, und die Seite sagt es.
 
 Die Liste aller eingeschalteten Spalten sieht nur, wer alle Zeilen von `ayonto_text` lesen
 darf, etwa ein Systemadministrator. Mit der Rolle „Verwaltung“ allein sagt die Seite das und
