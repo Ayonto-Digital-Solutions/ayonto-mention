@@ -1,4 +1,4 @@
-import { PickedPeople, directoryOf, isIn, isSameDirectory, knownFrom, usablePeople } from "../../src/textfield/people";
+import { PickedPeople, directoryOf, isIn, knownFrom, usablePeople } from "../../src/textfield/people";
 import { DANA, KIM } from "./support/harness";
 
 /** Whom a text mentions, and the turn of whoever was picked, without a field around it. */
@@ -12,16 +12,6 @@ describe("whom a text mentions", () => {
         expect(directoryOf(`@${KIM.name}, @${DANA.name} und @${KIM.name}`, known)).toEqual([KIM, DANA]);
         expect(directoryOf(`${KIM.name} a@${DANA.name}`, known)).toEqual([]);
         expect(directoryOf("", known)).toEqual([]);
-    });
-
-    it("is the same where name, id and order are, whatever the letters of the id", () => {
-        const upper = { ...DANA, userId: DANA.userId.toUpperCase() };
-
-        expect(isSameDirectory([DANA, KIM], [upper, KIM])).toBe(true);
-        expect(isSameDirectory([DANA, KIM], [KIM, DANA])).toBe(false);
-        expect(isSameDirectory([DANA], [DANA, KIM])).toBe(false);
-        expect(isSameDirectory([DANA], [{ ...DANA, userId: NOBODY }])).toBe(false);
-        expect(isSameDirectory([DANA], [{ ...DANA, name: "Dana" }])).toBe(false);
     });
 });
 

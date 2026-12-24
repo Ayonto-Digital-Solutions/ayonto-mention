@@ -77,6 +77,11 @@ describe("whether two directories are the same", () => {
         expect(isSameDirectory([DANA], [{ ...DANA, name: "Dana W." }])).toBe(false);
         expect(isSameDirectory([DANA], [{ ...DANA, userId: ERIKA.userId }])).toBe(false);
     });
+
+    it("takes an id for the same in small and in capital letters", () => {
+        const withLetters = { ...DANA, userId: "abcdef00-0000-4000-8000-000000000001" };
+        expect(isSameDirectory([withLetters], [{ ...withLetters, userId: withLetters.userId.toUpperCase() }])).toBe(true);
+    });
 });
 
 it("takes an id for the same however it is written", () => {

@@ -19,17 +19,6 @@ export function directoryOf(plainText: string, known: MentionDirectory): Mention
     return peopleIn(readMentions(plainText, known));
 }
 
-/** Whether two directories name the same people by the same names, in the same order. */
-export function isSameDirectory(one: MentionDirectory, other: MentionDirectory): boolean {
-    return (
-        one.length === other.length &&
-        one.every((person, index) => {
-            const counterpart = other[index];
-            return counterpart?.name === person.name && isSameUser(counterpart.userId, person.userId);
-        })
-    );
-}
-
 /**
  * Everyone known from two sides. A name stands for one person: where both know
  * somebody else by it, the first one counts. Large and small letters do not

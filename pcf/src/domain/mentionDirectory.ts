@@ -107,7 +107,10 @@ export function peopleIn(places: readonly MentionPlace[]): MentionDirectory {
 export function isSameDirectory(left: MentionDirectory, right: MentionDirectory): boolean {
     return (
         left.length === right.length &&
-        left.every((person, index) => person.name === right[index]?.name && person.userId === right[index].userId)
+        left.every((person, index) => {
+            const counterpart = right[index];
+            return counterpart?.name === person.name && isSameUser(counterpart.userId, person.userId);
+        })
     );
 }
 

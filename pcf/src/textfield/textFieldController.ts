@@ -37,6 +37,7 @@
  * over, when the form was saved, or when the field is left. Nobody is because
  * a field was loaded, read again or changed from outside (`people.ts`).
  */
+import { isSameDirectory } from "../domain/mentionDirectory";
 import type { FieldFeatures, MentionChange, MentionDirectory, MentionPerson } from "../domain/mentionTypes";
 import { applyOutsideChange } from "../domain/outsideChanges";
 import type { OutsideChangeResult } from "../domain/outsideChanges";
@@ -92,7 +93,7 @@ import { RequestTransport } from "../services/text/transport";
 import type { RequestOutcome } from "../services/text/transport";
 import { createRequestId, systemScheduler } from "../services/text/webApi";
 import type { Scheduler, TextRow, TextWebApi, TimerHandle } from "../services/text/webApi";
-import { PickedPeople, directoryOf, isIn, isSameDirectory, knownFrom, usablePeople } from "./people";
+import { PickedPeople, directoryOf, isIn, knownFrom, usablePeople } from "./people";
 import type { Occasion, Pick } from "./people";
 import type {
     TextFieldEdit,
