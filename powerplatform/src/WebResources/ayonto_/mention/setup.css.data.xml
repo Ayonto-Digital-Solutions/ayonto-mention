@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WebResource xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <WebResourceId>{e38e933a-748b-5ec5-bc4d-b465e0a73163}</WebResourceId>
+  <Name>ayonto_/mention/setup.css</Name>
+  <DisplayName>Ayonto Mention: Setup (style)</DisplayName>
+  <WebResourceType>2</WebResourceType>
+  <IntroducedVersion>2.0.1.0</IntroducedVersion>
+  <IsEnabledForMobileClient>0</IsEnabledForMobileClient>
+  <IsAvailableForMobileOffline>0</IsAvailableForMobileOffline>
+  <IsCustomizable>0</IsCustomizable>
+  <CanBeDeleted>1</CanBeDeleted>
+  <IsHidden>0</IsHidden>
+  <FileName>/WebResources/ayonto_mentionsetupcssE38E933A-748B-5EC5-BC4D-B465E0A73163</FileName>
+</WebResource>

@@ -540,6 +540,25 @@ def table_xml(
     )
 
 
+def web_resource_xml(resource, instead: dict[str, str] | None = None) -> str:
+    """One entry of a web resource. `instead` puts another value into an element, or none for None."""
+    values = {
+        "WebResourceId": f"{{{resource.id}}}",
+        "Name": resource.name,
+        "DisplayName": "a name nobody reads",
+        "WebResourceType": resource.type,
+        **checker.WEB_RESOURCE_VALUES,
+        "FileName": f"/{resource.path}",
+        **(instead or {}),
+    }
+    inner = "".join(f"<{name}>{value}</{name}>" for name, value in values.items() if value is not None)
+    return f"<WebResource>{inner}</WebResource>"
+
+
+def stated_web_resources() -> str:
+    return "".join(web_resource_xml(resource) for resource in checker.EXPECTED_WEB_RESOURCES)
+
+
 def package_xml(
     *,
     text: str | None = None,
@@ -554,6 +573,8 @@ def package_xml(
     # Plug-in assemblies and steps, as XML, where the package carries any.
     assemblies: str = "",
     steps: str = "",
+    # The entries of the web resources, as XML; by default the ones stated.
+    web_resources: str | None = None,
 ) -> bytes:
     """A customizations.xml as the packer writes it, reduced to what is read."""
     tables = table_xml(checker.LEGACY_TABLE) + table_xml(checker.LEDGER_TABLE)
@@ -572,6 +593,7 @@ def package_xml(
         "<CustomControls><CustomControl><Name>ayonto_Ayonto.AyontoMentionControl</Name>"
         f"</CustomControl></CustomControls><SolutionPluginAssemblies>{assemblies}</SolutionPluginAssemblies>"
         f"<SdkMessageProcessingSteps>{steps}</SdkMessageProcessingSteps>"
+        f"<WebResources>{stated_web_resources() if web_resources is None else web_resources}</WebResources>"
         "</ImportExportXml>"
     ).encode("utf-8")
 
@@ -582,6 +604,7 @@ def manifest_xml(
     *,
     managed: bool = True,
     further: str = "",
+    web_resources: list[str] | None = None,
 ) -> bytes:
     """A solution.xml with the identity this product has and the given components."""
     declared = "".join(
@@ -595,6 +618,12 @@ def manifest_xml(
         for identifier in (role_components if role_components is not None else [USER_ROLE, ADMIN_ROLE])
     )
     declared += '<RootComponent type="66" schemaName="ayonto_Ayonto.AyontoMentionControl" behavior="0" />'
+    declared += "".join(
+        f'<RootComponent type="61" schemaName="{name}" behavior="0" />'
+        for name in (
+            [resource.name for resource in checker.EXPECTED_WEB_RESOURCES] if web_resources is None else web_resources
+        )
+    )
     declared += further
     return (
         "<ImportExportXml><SolutionManifest><UniqueName>AyontoMention</UniqueName>"
@@ -1246,6 +1275,10 @@ class GuardedPackage:
         )
 
 
+def page_files() -> dict[str, bytes]:
+    return {resource.path: b"a file" for resource in checker.EXPECTED_WEB_RESOURCES}
+
+
 def write_package(
     folder: Path,
     customizations: bytes | None = None,
@@ -1253,6 +1286,8 @@ def write_package(
     *,
     further: dict[str, bytes] | None = None,
     managed: bool = True,
+    # The files of the setup page by path; by default the three stated.
+    page: dict[str, bytes] | None = None,
 ) -> Path:
     """A whole package as a file: everything `check_package` opens, and nothing it refuses."""
     control = "Controls/ayonto_Ayonto.AyontoMentionControl/"
@@ -1267,6 +1302,7 @@ def write_package(
         control + "bundle.js.LICENSE.txt": b"licences",
         control + "strings/MentionControl.1033.resx": b"<root />",
         control + "strings/MentionControl.1031.resx": b"<root />",
+        **(page_files() if page is None else page),
         **(further or {}),
     }
     path = folder / f"AyontoMention_1.2.3.4{'_managed' if managed else ''}.zip"
@@ -2446,6 +2482,92 @@ class TheCheckerEndsInOneLine(unittest.TestCase):
                 checker.run()
 
 
+class TheSetupPage(unittest.TestCase):
+    """Three web resources: three files, three entries, three root components, and nothing beside them."""
+
+    PAGE, STYLE, SCRIPT = checker.EXPECTED_WEB_RESOURCES
+    #: A fourth one, of the kind that would come along by accident.
+    OTHER = checker.WebResource("ayonto_/mention/other.js", "3", "7e570000-0000-4000-8000-000000000061")
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def check(self, *, entries: str | None = None, declared: list[str] | None = None, page=None) -> None:
+        path = write_package(
+            self.folder, package_xml(web_resources=entries), manifest_xml(web_resources=declared), page=page
+        )
+        checker.check_package(str(path), "1.2.3.4", "1.2.3", managed=True, published=False)
+
+    def refused(self, *expected: str, **package) -> None:
+        with self.assertRaises(checker.PackageError) as refused:
+            self.check(**package)
+        for words in expected:
+            self.assertIn(words, str(refused.exception))
+
+    def test_the_page_as_stated_is_accepted(self):
+        self.check()
+
+    def test_the_files_are_named_as_the_packer_names_them(self):
+        # Read off the packages SolutionPackager 1.52.1 built.
+        self.assertEqual(
+            "WebResources/ayonto_mentionsetuphtml4BF00DE6-020C-551E-AA66-4EA1C8641D20", self.PAGE.path
+        )
+
+    def test_files_without_entries_are_the_loose_state(self):
+        # What the packer leaves behind without <WebResources /> in the source.
+        loose = {f"WebResources/{resource.name}{ending}": b"a file"
+                 for resource in checker.EXPECTED_WEB_RESOURCES for ending in ("", ".data.xml")}
+        self.refused("registers no web resource", "loose", entries="", page=loose)
+
+    def test_a_package_without_the_page_is_refused(self):
+        self.refused("registers the web resources []", entries="", declared=[], page={})
+
+    def test_a_file_that_is_missing_empty_or_too_much_is_refused(self):
+        page = page_files()
+        self.refused("web resource files", page={name: page[name] for name in page if name != self.STYLE.path})
+        self.refused("is empty", page={**page, self.SCRIPT.path: b" \n"})
+        self.refused("web resource files", self.OTHER.path, page={**page, self.OTHER.path: b"a file"})
+        self.refused("web resource files", page={**page, f"webresources/{self.OTHER.name}": b"a file"})
+
+    def test_an_entry_that_is_missing_twice_or_too_much_is_refused(self):
+        stated = [web_resource_xml(resource) for resource in checker.EXPECTED_WEB_RESOURCES]
+        for entries in (stated[:2], [*stated, stated[0]], [*stated, web_resource_xml(self.OTHER)]):
+            self.refused("registers the web resources", entries="".join(entries))
+        self.refused(
+            "registers the web resources",
+            self.OTHER.name,
+            entries="".join([*stated, web_resource_xml(self.OTHER)]),
+            declared=[*(resource.name for resource in checker.EXPECTED_WEB_RESOURCES), self.OTHER.name],
+            page={**page_files(), self.OTHER.path: b"a file"},
+        )
+
+    def test_an_entry_that_says_something_else_is_refused(self):
+        others = "".join(web_resource_xml(resource) for resource in (self.STYLE, self.SCRIPT))
+        for element, value in (
+            ("WebResourceType", "3"),
+            ("WebResourceId", "{7e570000-0000-4000-8000-000000000061}"),
+            ("FileName", f"/{self.STYLE.path}"),
+            ("IsCustomizable", "1"),
+            ("CanBeDeleted", "0"),
+            ("IsHidden", "1"),
+            ("IsHidden", None),
+        ):
+            with self.subTest(element=element, value=value):
+                self.refused(
+                    f"{self.PAGE.name}: {element} is", entries=web_resource_xml(self.PAGE, {element: value}) + others
+                )
+
+    def test_the_root_components_are_exactly_the_three(self):
+        names = [resource.name for resource in checker.EXPECTED_WEB_RESOURCES]
+        self.refused("root components are wrong", self.SCRIPT.name, declared=names[:2])
+        self.refused("root components are wrong", self.OTHER.name, declared=[*names, self.OTHER.name])
+
+    def test_the_release_page_names_it(self):
+        self.assertIn(f"https://<environment>/WebResources/{self.PAGE.name}", checker.describe())
+
+
 class TheCommittedSourceAsAPackage(unittest.TestCase):
     """What is committed under `powerplatform/src`, read by the package checker.
 
@@ -2497,6 +2619,13 @@ class TheCommittedSourceAsAPackage(unittest.TestCase):
 
     def test_the_tables_and_the_roles_are_accepted(self):
         checker.check_customizations(self.packed())
+
+    def test_the_setup_page_is_accepted(self):
+        described = "".join(self.inner(path) for path in sorted(self.SOURCE.glob("WebResources/**/*.data.xml")))
+        text = self.packed().decode("utf-8")
+        self.assertEqual(1, text.count("<WebResources />"))
+        packed = text.replace("<WebResources />", f"<WebResources>{described}</WebResources>").encode("utf-8")
+        self.assertEqual(frozenset(page_files()), checker.check_web_resources(sorted(page_files()), packed))
 
     def test_it_is_the_committed_table_that_was_read(self):
         # The same content with one switch of the committed table turned round.
