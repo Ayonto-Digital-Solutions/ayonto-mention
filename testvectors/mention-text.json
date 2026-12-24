@@ -515,6 +515,19 @@
       }
     },
     {
+      "name": "does not open in bold right behind a link",
+      "note": "The plain text writes the address of a link behind its text, in round brackets.",
+      "rule": "opens",
+      "text": "[x](https://example.com)**@**",
+      "at": 26,
+      "formatting": true,
+      "where": "text",
+      "before": ")",
+      "expected": {
+        "opens": false
+      }
+    },
+    {
       "name": "opens in a heading",
       "rule": "opens",
       "text": "# @",
@@ -670,6 +683,18 @@
       "before": "",
       "expected": {
         "opens": true
+      }
+    },
+    {
+      "name": "does not open without formatting where text would be highlighted",
+      "rule": "opens",
+      "text": "==@==",
+      "at": 2,
+      "formatting": false,
+      "where": "text",
+      "before": "=",
+      "expected": {
+        "opens": false
       }
     },
     {
@@ -1897,6 +1922,94 @@
         "directory": [
           "22222222-2222-4222-8222-222222222222"
         ]
+      }
+    },
+    {
+      "name": "reads a name that is struck out",
+      "rule": "reads",
+      "markdown": "Hallo ~~@Dana~~",
+      "plainText": "Hallo @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name that is highlighted",
+      "rule": "reads",
+      "markdown": "Hallo ==@Dana==",
+      "plainText": "Hallo @Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 6,
+            "end": 11,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads a name in front of a footnote",
+      "rule": "reads",
+      "markdown": "@Dana[^1] bitte\n\n[^1]: Notiz",
+      "plainText": "@Dana[1] bitte\n\n[1] Notiz",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [
+          {
+            "start": 0,
+            "end": 5,
+            "userId": "11111111-1111-4111-8111-111111111111"
+          }
+        ],
+        "directory": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      }
+    },
+    {
+      "name": "reads no name in bold right behind a link",
+      "rule": "reads",
+      "markdown": "[x](https://example.com)**@Dana**",
+      "plainText": "x (https://example.com)@Dana",
+      "directory": [
+        {
+          "name": "Dana",
+          "userId": "11111111-1111-4111-8111-111111111111"
+        }
+      ],
+      "expected": {
+        "mentions": [],
+        "directory": []
       }
     },
     {
