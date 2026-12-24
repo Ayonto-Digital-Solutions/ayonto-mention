@@ -11,7 +11,7 @@ import { columnRemaining, editorNotice, fieldReading, plainField, setFocused } f
 import type { EditorNotice, LinkOpener } from "../editor/fieldState";
 import { LENGTH_WARNING_SHARE } from "../editor/limits";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
-import { createEditorState, reconfigure, withoutAdditions } from "../editor/setup";
+import { createEditorState, hasAdditions, reconfigure, withoutAdditions } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
@@ -91,6 +91,8 @@ export interface MarkdownEditorProps {
      * built, and nothing is said about it. The text goes on without them.
      */
     readonly additions?: readonly Extension[] | undefined;
+    /** How the caller finds the editor again. It stays when the additions fail, and is read when they are. */
+    readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
     readonly readOnly: boolean;
     /** True for a field whose value the user may not read. Nothing of it reaches the page. */
@@ -239,6 +241,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         };
 
         const listeners = [
+            latest.current.props.seat ?? [],
             // Called when the view is done with an update, so whoever is told
             // here may answer at once: with new content, with another mode.
             EditorView.updateListener.of((update) => {
@@ -294,7 +297,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
                 try {
                     applyUnlessLocked(transactions, target);
                 } catch (error) {
-                    if (additions === undefined || target.state !== before) {
+                    // What the editor has, which is not always what the next state would be built with.
+                    if (!hasAdditions(before) || target.state !== before) {
                         throw error;
                     }
                     additions = undefined;

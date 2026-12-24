@@ -6,7 +6,7 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
-import { invertedEffects, undo, undoDepth } from "@codemirror/commands";
+import { invertedEffects, redo, undo, undoDepth } from "@codemirror/commands";
 import { EditorState, Prec, StateField } from "@codemirror/state";
 import type { Extension, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -287,7 +287,7 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
 
     describe("that fails", () => {
         /** An addition with a value of its own that cannot always be had. */
-        function failing(when: { readonly built?: boolean; readonly updated?: (transaction: Transaction) => boolean }): Extension {
+        function failing(when: { readonly built?: boolean | undefined; readonly updated?: (transaction: Transaction) => boolean }): Extension {
             return StateField.define<null>({
                 create: () => {
                     if (when.built === true) {
@@ -376,6 +376,68 @@ describe.each(FIELDS)("an addition to a field %s", (_name, kind, content) => {
             render({ content: content("zwei"), revision: 3 });
             expect(text()).toBe("zwei");
             expect(additionShown()).toBeNull();
+        });
+
+        describe("only after the editor was built with it", () => {
+            let isBroken: boolean;
+            let breaking: Extension;
+
+            beforeEach(() => {
+                isBroken = false;
+                breaking = failing({
+                    get built() {
+                        return isBroken;
+                    },
+                    updated: () => isBroken,
+                });
+            });
+
+            it("goes when the text it has is taken up once more, and the field stays", () => {
+                render({ ...kind, content: content("a"), additions: [named("eins"), breaking] });
+                isBroken = true;
+
+                render({ content: content("a"), revision: 2 });
+                expect(text()).toBe("a");
+                expect(additionShown()).toBeNull();
+
+                type("b");
+                expect(changes.map(({ plainText }) => plainText)).toEqual(["ab"]);
+            });
+
+            it("takes no character with it while another text waits for the caret to leave", () => {
+                render({ ...kind, content: content("a"), additions: [named("eins"), breaking] });
+                act(() => {
+                    editor().focus();
+                });
+                isBroken = true;
+
+                render({ content: content("anders"), revision: 2 });
+                expect(text()).toBe("a");
+                type("b");
+
+                expect(text()).toBe("ab");
+                expect(changes.map(({ plainText }) => plainText)).toEqual(["ab"]);
+                expect(additionShown()).toBeNull();
+            });
+        });
+
+        it("leaves a step back a step back, which can be taken again", () => {
+            const atUndo = failing({ updated: (transaction) => transaction.isUserEvent("undo") });
+            render({ ...kind, content: content("a"), additions: [named("eins"), atUndo] });
+            type("b");
+
+            act(() => {
+                undo(editor());
+            });
+            expect(text()).toBe("a");
+            expect(additionShown()).toBeNull();
+            expect(undoDepth(editor().state)).toBe(0);
+
+            act(() => {
+                redo(editor());
+            });
+            expect(text()).toBe("ab");
+            expect(changes.map(({ plainText }) => plainText)).toEqual(["ab", "a", "ab"]);
         });
 
         it("does not open a field that is locked", () => {

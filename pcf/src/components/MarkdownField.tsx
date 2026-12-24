@@ -32,6 +32,8 @@ export interface MarkdownFieldProps {
     readonly formatting?: boolean | undefined;
     /** What is added to the editor by somebody else. Read when the editor is built, as in `MarkdownEditor`. */
     readonly additions?: readonly Extension[] | undefined;
+    /** How the caller finds the editor again, as in `MarkdownEditor`. */
+    readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
     readonly readOnly?: boolean | undefined;
     /** True for a field whose value the user may not read. */
@@ -198,6 +200,7 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                         mode={mode}
                         onChange={props.onChange}
                         onStatus={handleStatus}
+                        seat={props.seat}
                         openLink={props.openLink}
                         readOnly={readOnly}
                         revision={props.revision}

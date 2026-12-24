@@ -1,8 +1,10 @@
 import { act } from "react-dom/test-utils";
 import { undo } from "@codemirror/commands";
+import { StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import type { AyontoMentionControl } from "../MentionControl/index";
+import * as pickerModule from "../src/editor/mentions/mentionPicker";
 import { COLUMN } from "../src/services/text/contract";
 import type { FakeAnswer } from "../src/services/text/fake/fakeTextWebApi";
 import type { FakeField } from "../src/services/text/fake/fakeTextFields";
@@ -146,6 +148,29 @@ describe("a column that turns out to be plain text", () => {
 
         type("!");
         expect(control.getOutputs().field).toBe("Hallo **neu** Welt!");
+    });
+
+    it("has the focus and the caret where they were, too, when the picker has failed in both", async () => {
+        setUp(settingsWith(false, true));
+        const broken = StateField.define<null>({
+            create: () => {
+                throw new Error("not to be had");
+            },
+            update: () => null,
+        });
+        jest.spyOn(pickerModule, "mentionPicker").mockReturnValue(broken);
+        const control = beginSlowly(FORM);
+        const before = editor();
+        await focusEditor();
+        type(" neu", 5);
+        select(9);
+
+        await pass(1000);
+
+        expect(editor() === before).toBe(false);
+        expect(control.getOutputs().field).toBe("Hallo neu Welt");
+        expect(selection()).toEqual([9, 9]);
+        expect(isInText()).toBe(true);
     });
 
     it("keeps what was selected, in the direction it was selected in, and how far the text was scrolled", async () => {

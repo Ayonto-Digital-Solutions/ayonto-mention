@@ -11,7 +11,7 @@ import { useFieldView } from "../hooks/useFieldView";
 import { MarkdownField } from "./MarkdownField";
 import type { MarkdownFieldProps } from "./MarkdownField";
 
-export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "additions" | "content" | "formatting" | "notTold" | "revision"> {
+export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "additions" | "content" | "formatting" | "notTold" | "revision" | "seat"> {
     /** Where the field gets its content; null for a field whose value may not be read. */
     readonly source: FieldSource | null;
     /**
@@ -34,14 +34,12 @@ function pickerFrom(setup: MentionSetup | null): readonly Extension[] {
 }
 
 interface FieldWithEditorProps extends Omit<MarkdownFieldProps, "additions"> {
-    /** How the editor is found again, see `useEditorBuild`. */
-    readonly seat: Extension;
     readonly mentions: MentionSetup | null;
 }
 
 /** The field with one editor. What is added to that is made once, with it. */
-const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ seat, mentions, ...rest }) => {
-    const [additions] = React.useState(() => [seat, ...pickerFrom(mentions)]);
+const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ mentions, ...rest }) => {
+    const [additions] = React.useState(() => pickerFrom(mentions));
     return <MarkdownField {...rest} additions={additions} />;
 };
 

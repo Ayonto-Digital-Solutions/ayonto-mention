@@ -6,7 +6,7 @@
  * sits in a compartment and is exchanged; new content is a new state, with a
  * history of its own.
  */
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import type { Extension, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
@@ -207,6 +207,26 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
     });
 }
 
+/** Whether anything somebody else added is in a state. */
+export function hasAdditions(state: EditorState): boolean {
+    const added = additionsSlot.get(state);
+    return added !== undefined && !(Array.isArray(added) && added.length === 0);
+}
+
+/** The step in the history that a transaction is, made once more from a state with the same history; null for any other. */
+function sameStep(transaction: Transaction, state: EditorState): Transaction | null {
+    let step: Transaction | null = null;
+    const dispatch = (made: Transaction): void => {
+        step = made;
+    };
+    if (transaction.isUserEvent("undo")) {
+        undo({ state, dispatch });
+    } else if (transaction.isUserEvent("redo")) {
+        redo({ state, dispatch });
+    }
+    return step;
+}
+
 /**
  * The same changes once more, without what somebody else added. An addition can
  * fail, and what the person typed must not be lost with it. Everything else of
@@ -217,14 +237,17 @@ export function withoutAdditions(state: EditorState, transactions: readonly Tran
     const without = state.update({ effects: additionsSlot.reconfigure([]), filter: false });
     const all = [without];
     let current = without.state;
-    for (const { changes, selection, effects, scrollIntoView } of transactions) {
-        const next = current.update({
-            changes,
-            ...(selection === undefined ? {} : { selection }),
-            effects,
-            scrollIntoView,
-            filter: false,
-        });
+    for (const transaction of transactions) {
+        const { changes, selection, effects, scrollIntoView } = transaction;
+        const next =
+            sameStep(transaction, current) ??
+            current.update({
+                changes,
+                ...(selection === undefined ? {} : { selection }),
+                effects,
+                scrollIntoView,
+                filter: false,
+            });
         all.push(next);
         current = next.state;
     }

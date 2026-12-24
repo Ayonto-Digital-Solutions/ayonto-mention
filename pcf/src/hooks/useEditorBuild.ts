@@ -19,7 +19,7 @@ export interface EditorBuild {
     readonly key: string;
     /** What the editor is built for. It can be behind what the field is by now. */
     readonly formatting: boolean;
-    /** To be added to the editor: how it is found again when another one takes its place. */
+    /** To be handed to the editor: how it is found again when another one takes its place. */
     readonly seat: Extension;
 }
 
