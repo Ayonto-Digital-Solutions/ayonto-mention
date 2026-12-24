@@ -27,14 +27,14 @@ not changed by it.
 | | |
 |---|---|
 | The ingest pipeline, to the point of creating an event row | **implemented, unit-tested** |
-| `ayonto_EventId` uniqueness, so two concurrent jobs cannot write one event twice | **in the solution source** as an alternate key; **not yet imported anywhere** |
+| `ayonto_EventId` uniqueness, so two concurrent jobs cannot write one event twice | **in the solution source** as an alternate key; part of `2.0.0.0`, which one development environment has imported, **its state there was not checked** |
 | Strong-named assembly, which registering a standalone assembly requires | **done**, and the identity is pinned by a test |
-| Packaging the assembly into the `AyontoMention` solution | **done** — the assembly is built into every package, see [Packaging](#packaging); **not yet imported anywhere** |
+| Packaging the assembly into the `AyontoMention` solution | **done** — the assembly is built into every package, see [Packaging](#packaging); imported into one development environment with `2.0.0.0` |
 | Registering the two steps on a host table | **host-owned**, and nothing here can do it |
 | Dispatcher, e-mail, Teams, in-app, per-channel delivery state | **not started** |
 
-Nothing in this directory sends a notification, and nothing in it has run in a
-Dataverse environment. The tests prove the rules; they cannot prove the platform.
+Nothing in this directory sends a notification, and nothing of the ingest has run in
+a Dataverse environment. The tests prove the rules; they cannot prove the platform.
 
 ## The shape of the code
 
@@ -90,8 +90,9 @@ The narrowness is the point — an ingest that read every fault as idempotency w
 report success for a notification it never recorded.
 
 The key is in the solution source and both checkers require it, so a build cannot
-lose it quietly. It has **not** been imported anywhere: it is newer than the
-`v1.1.0.2` managed import that proved the table itself.
+lose it quietly. It is newer than the `v1.1.0.2` managed import that proved the table
+itself. `2.0.0.0`, which has it, went into one development environment, and
+**nobody checked there whether the key is active**.
 
 ### The assembly is strong-named
 
@@ -402,10 +403,10 @@ is built the way it is, is in
 | The request kinds of the first milestone: `settings.read`, `settings.save`, `field.read`, `draft.save`, `draft.bind`, `draft.commit`, `cleanup.run` | **implemented, unit-tested** |
 | `mention.register`, `mention.list`, `image.upload`, `image.read` | **not built.** The guard checks their form like any other request, the processing step answers `NOT_AVAILABLE` |
 | Assembly and steps in the solution source | **entered**, generated from the contract; `restoreBlock` is held back. What the registration says is [below](#the-registration) |
-| A run in a Dataverse environment | **none** |
+| A run in a Dataverse environment | **one**, with `2.0.0.0` in a development environment: the steps and the key were active, and a field stored its formatting |
 
-Nothing of it has run on the platform. The tests prove the rules against a model
-of the organization service; [what only an environment can
+That run was no proof of the rules. The tests prove them against a model of the
+organization service; [what only an environment can
 answer](#what-must-still-be-proven-in-an-environment-for-the-request-plug-in) is
 listed at the end.
 

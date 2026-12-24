@@ -40,10 +40,10 @@ the `OrgOwned` serialization corrected after v1.1.0.1's `0x80044150` rejection. 
 event table is no longer only a file in this repository.
 
 **What that import did not cover is everything added since.** The alternate key on
-`ayonto_EventId` is newer than that import, and nobody has checked it in an
-environment. The plug-in assembly went into one with `2.0.0.0`. A component's
-presence in a package is still not evidence that Dataverse accepts it — the point
-simply moved rather than went away.
+`ayonto_EventId` and the plug-in assembly are newer. Both went into one development
+environment with `2.0.0.0`, and nobody checked there whether the key is active. A
+component's presence in a package is still not evidence that Dataverse accepts it —
+the point simply moved rather than went away.
 
 The rest is written down so that the implementation, when it happens, is the
 implementation of a decision rather than a rediscovery of one — and so that the

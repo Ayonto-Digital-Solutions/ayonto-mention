@@ -444,7 +444,7 @@ reports nothing. The element has to be there and childless, like `<Entities />`.
 | Code component                | `Ayonto.AyontoMentionControl` |
 | Table (current)               | `ayonto_mention`, **UserOwned**, from v1.1.0 |
 | Table (product)               | `ayonto_mentionevent`, **Organization-owned**, derived from the legacy export — **imported and accepted** by the real environment as part of `v1.1.0.2` managed |
-| Alternate key                 | `ayonto_mentionevent_ak_eventid` on `ayonto_EventId` — the uniqueness the ingest's idempotency rests on, **newer than that import and not yet import-proven** |
+| Alternate key                 | `ayonto_mentionevent_ak_eventid` on `ayonto_EventId` — the uniqueness the ingest's idempotency rests on, **newer than that import**; `2.0.0.0` with this key went into one development environment, where its state was not checked |
 | Table (tool, 2.0)             | `ayonto_text`, **UserOwned**, generated from its data contract — imported into one development environment with `2.0.0.0` |
 | Alternate key                 | `ayonto_text_ak_key` on `ayonto_Key` — the row key |
 | Security roles                | `Ayonto Text – Benutzer` and `Ayonto Text – Verwaltung`, privileges on `ayonto_text` only, `Basic` depth only |
