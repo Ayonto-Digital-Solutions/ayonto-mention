@@ -6,6 +6,11 @@ and as data for programs in `powerplatform/contract/ayonto_text.contract.json`.
 The control, the plug-in and the table source are each built from one of the two,
 so a difference between them is a bug nobody would look for.
 
+The JSON keeps every list as the first milestone delivered it and what came later
+under `additions` (`text_contract.py`). Asked here is the whole: the lists with
+everything that is added to them. Whether the additions themselves are sound is
+asked once more on its own.
+
 Two questions are asked here, both of the files in the repository:
 
 * Is the JSON consistent in itself? A request kind must only use columns that
@@ -30,6 +35,8 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+
+from text_contract import MILESTONES, add, as_of, place
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = ROOT / "powerplatform" / "contract" / "ayonto_text.contract.json"
@@ -56,7 +63,7 @@ PLUGIN_TOKEN = "0e66244ba4f12435"
 #: not ask, or keep a dead row as a handle to read with.
 RESULT_STEP_CONDITIONS = ["request", "done", "computed", "createdByCaller", "sameUser", "notExpired"]
 #: What a field can be for the one who reads it.
-FIELD_STATES = ["current", "stale", "none", "oversize"]
+FIELD_STATES = ["current", "stale", "plain", "none", "oversize"]
 #: After what the control tries a request once more, and what it never repeats.
 RETRY_AFTER = ["transport", "INTERNAL", "CONCURRENT_UPDATE", "unknown"]
 NEVER_RETRIED = ["cleanup.run"]
@@ -72,9 +79,10 @@ UNCACHED_IN_RESULT_STEP = ["field.read"]
 #: take it. The platform may fill in the default of a yes-or-no column before
 #: the guard runs. A longer list would open the closed list of columns.
 TOLERATED_DEFAULTS = [{"column": "ayonto_episodeopen", "value": False}]
-#: The steps that mark what the plug-in writes. Both do: nobody has shown yet
-#: whether a parent context is seen with a variable while its step still runs.
-OWN_WRITES_MARKED_IN = ["guard", "processing"]
+#: The steps that mark what the plug-in writes. Guard and processing both do: nobody has shown yet
+#: whether a parent context is seen with a variable while its step still runs. The delivery runs on
+#: its own, long after them, and writes the outcome itself.
+OWN_WRITES_MARKED_IN = ["guard", "processing", "delivery"]
 #: The steps of the contract the package does not carry yet. An environment that
 #: does not offer the message for the table would refuse the whole import.
 NOT_PACKAGED = ["restoreBlock"]
@@ -87,7 +95,7 @@ CLEANUP_PROTOCOL = ["readUnlocked", "lock", "readState", "work", "writeState"]
 CLEANUP_STATE = ["runStartedOn", "runOpen", "cursors", "lastCallOn", "lastFinishedOn"]
 
 #: The reasons a clean-up phase acts on a row.
-CLEANUP_WHEN = ("expired", "noExpiryAndOld", "planted", "columnNotSupported", "staleTooLong")
+CLEANUP_WHEN = ("expired", "noExpiryAndOld", "planted", "columnNotSupported", "staleTooLong", "pendingTooLong", "emailSending")
 
 #: The order the guard looks in. The first violation decides the code.
 GUARD_ORDER = [
@@ -107,13 +115,24 @@ SEARCHES = {
     "unboundDraftsOfCreator": 2,
     "unboundDraftsOfCaller": "unboundDraftsPerUser",
     "openRequestsOfCaller": "openRequestsPerUser",
+    "lastEpisodeOfRecipient": 1,
+    "recentMentionsOfRecipient": 1,
+    "openMentionsOfField": "openMentionsSeen",
+    "grantedShares": "sharesPerCall",
 }
+#: Where the keys of the rows begin that never expire on their own. A search among them cannot leave dead rows out,
+#: and the last episode of a person has to be found even when it is over.
+KEPT_ROWS_PREFIX = "m|"
 
 #: Which state field.read reports. The first line that applies decides.
 FIELD_STATE_RANK = [
     ("plainTooLong", "oversize"),
     ("noFieldState", "none"),
+    # A version without formatting is never reported as current: a control of 2.0 would show an empty field.
+    ("unformattedFits", "plain"),
+    ("unformattedWithoutPeople", "none"),
     ("matches", "current"),
+    ("unformattedForWriter", "plain"),
     ("emptyFieldState", "none"),
     ("staleTooLong", "none"),
     ("otherwise", "stale"),
@@ -154,12 +173,13 @@ PLACEHOLDER_COLUMNS = {
     "draftId": "ayonto_draftid",
     "userId": "ayonto_actoruserid",
     "sha256": "ayonto_contenthash",
-    "eventId": "ayonto_eventid",
+    "recipientUserId": "ayonto_recipientuserid",
 }
 UUID_LENGTH = 36
 #: Parts of a key that are no column of their own, with their length.
-#: `requestId` only lives in the key, `day` is a UTC day written as yyyymmdd.
-FIXED_PLACEHOLDERS = {"requestId": UUID_LENGTH, "day": 8}
+#: `requestId` only lives in the key, `day` is a UTC day written as yyyymmdd,
+#: `episode` a whole number without leading zeros, at most 2147483647.
+FIXED_PLACEHOLDERS = {"requestId": UUID_LENGTH, "day": 8, "episode": 10}
 
 #: An entry of a directory at its longest: the name the document allows, a
 #: user id and the JSON around them.
@@ -191,13 +211,12 @@ WHEN_WORDS = {
 }
 DELIVERY_WORDS = {"stored": "gespeichert", "computed": "beim Abruf"}
 MODE_WORDS = {"synchronous": "synchron", "asynchronous": "asynchron"}
-ACTION_WORDS = {"delete": "löschen", "empty": "leeren"}
+ACTION_WORDS = {"delete": "löschen", "empty": "leeren", "settle": "abschließen"}
 STAGES = {10: "PreValidation (10)", 20: "PreOperation (20)", 40: "PostOperation (40)"}
 
 #: The messages a step may be registered on. RetrieveMultiple is missing on
 #: purpose: a step there would run for every view and every query of the table.
 MESSAGES = {"Create", "Update", "Delete", "Restore", "Retrieve"}
-MILESTONES = ("M1", "M2", "M3")
 #: What a draft's save may be measured against, besides nothing at all.
 ADOPTION_REFERENCES = (None, "modifiedon", "createdon")
 
@@ -214,6 +233,24 @@ M1_REQUEST_KINDS = [
     "cleanup.run",
 ]
 M1_STEPS = {("Create", 10), ("Create", 20), ("Update", 10), ("Delete", 10), ("Restore", 10), ("Retrieve", 40)}
+#: A request kind no plug-in will ever know. The shared scenarios of the first milestone send it to show what follows an
+#: unknown kind, and they have to keep saying so when kinds are added.
+NEVER_ASSIGNED = {"ayonto_requestkind": [141440012]}
+#: What the second milestone adds, and the milestones a control and a plug-in of today know.
+M2_REQUEST_KINDS = ["mention.register", "shares.revoke"]
+DELIVERED = ("M1", "M2")
+#: The one step that does not run within the request. It is started by one column and by nothing else: filtered on a status,
+#: writing the outcome would start it once more.
+DELIVERY_STEP = {
+    "name": "delivery",
+    "message": "Update",
+    "stage": 40,
+    "mode": "asynchronous",
+    "table": "ayonto_text",
+    "availableFrom": "M2",
+    "filter": ["ayonto_deliveryrequestedon"],
+    "asyncAutoDelete": True,
+}
 #: Limits the document repeats in its sentences: the limit, the marked block the
 #: sentence stands in, the words it uses there, and what the sentence is about.
 #: A limit that changed in the JSON and in the table of limits would otherwise
@@ -254,6 +291,12 @@ LIMITS_IN_PROSE = (
     ("usageRowTtlHours", "rowkind usage", "(UTC) + {} h", "how long a usage row lives"),
     ("directoryMaxEntries", "says directory", "Höchstens {} Einträge", "how many entries a directory has"),
     ("keyMaxLength", "says sizes", "einzeiliger Text mit {} Zeichen", "the length of the key column"),
+    ("openMentionsSeen", "says closing", "höchstens {} offene Episoden", "how many open mentions an adoption looks at"),
+    ("unlistedMentionHours", "says closing", "vor mehr als {} h", "how long a mention stays open that no version names"),
+    ("pendingDeliveryHours", "says settling", "vor mehr als {} h", "from when a delivery counts as stuck"),
+    ("sharesPerCall", "on create shares.revoke", "höchstens {} Freigaben", "how many shares one call takes back"),
+    ("inAppTitleMaxLength", "says cutting", "Titel auf {} Zeichen", "the longest title of an in-app notification"),
+    ("inAppBodyMaxLength", "says cutting", "Text auf {} Zeichen", "the longest text of an in-app notification"),
 )
 #: A letter or a digit. A value stated in prose has none of them right before or
 #: right after it.
@@ -271,9 +314,10 @@ COMPUTED_REQUEST_KINDS = ["settings.read", "field.read", "mention.list", "image.
 #: nothing else. A single timeout of settings.read used to do it as well, and
 #: then every field of every form was dead until the browser reloaded.
 PAGE_OFF = ["pluginInactive", "KEY_INDEX_INACTIVE", "PROTOCOL_VERSION"]
-#: The kinds the control sends in M1, and the one it leaves to the administration page.
-CONTROL_KINDS = ["settings.read", "field.read", "draft.save", "draft.commit", "draft.bind", "cleanup.run"]
+#: The kinds the control sends, and the ones it leaves to the administration.
+CONTROL_KINDS = ["settings.read", "field.read", "draft.save", "draft.commit", "draft.bind", "mention.register", "cleanup.run"]
 NOT_SENT_IN_M1 = ["settings.save"]
+NOT_SENT_IN_M2 = ["settings.save", "shares.revoke"]
 REACTION_LASTS = {"pageOff": "untilPageReload", "fieldOff": "untilFormReload", "noDraft": "untilFormReload"}
 #: The Markdown of a session stays. One line after a reread replaces it, and a text that is too long gives way to plain text.
 #: What a failed draft.save left unsaved is sent with the next change, and also when the form is saved or the field is left:
@@ -292,6 +336,8 @@ AFTER_FAILED = {
     "draft.bind": "rereadOnce",
     "settings.save": "rereadSettingsOnce",
     "cleanup.run": "nothing",
+    "mention.register": "registerAgain",
+    "shares.revoke": "sendAgainByHand",
 }
 REACTION_CLASSES = {
     "fieldOff": ["COLUMN_NOT_ENABLED", "COLUMN_NOT_SUPPORTED", "HOST_NOT_READABLE"],
@@ -302,6 +348,8 @@ REACTION_CLASSES = {
     "resendOnce": ["DRAFT_OUTDATED"],
     "plainText": ["MARKDOWN_TOO_LONG"],
     "retryOnce": ["INTERNAL", "CONCURRENT_UPDATE"],
+    "notNotified": ["RECIPIENT_INVALID", "LIMIT_COOLDOWN", "LIMIT_RECIPIENTS_FIELD", "LIMIT_INITIATOR_HOUR"],
+    "mentionsOff": ["NOT_AVAILABLE", "MENTIONS_DISABLED"],
 }
 #: What follows the one reread after draft.commit and draft.bind: name, what
 #: field.read delivers, what happens to the Markdown of the session, what the
@@ -401,6 +449,74 @@ STORE_ON_LOAD = {
     "otherwise": "versionStaysStale",
     "staleLimit": "staleVersionDays",
 }
+#: Whom the control registers, and when. Nothing on load: opening a form must not send messages, least of all in the name of
+#: whoever opens it.
+CLIENT_MENTIONS = {
+    "availableFrom": "M2",
+    "registers": "chosenInThisSession",
+    "onLoad": "nothing",
+    "when": ["graceOver", "formSaved", "fieldLeft"],
+    "onlyIf": "nameStandsInText",
+    "newRecord": "afterFirstSave",
+    "directory": "everyoneWhoseNameStandsInText",
+    "nameWrittenAs": "plainTextForm",
+    "sameNameOtherPerson": "refused",
+    "opensAfter": ["textStart", "whiteSpace", "openingBracket"],
+    "notIn": ["code", "codeBlock", "linkTarget"],
+}
+#: What the control does in a column without formatting. A result without the field comes from a plug-in that knows neither
+#: the switch nor mentions.
+WITHOUT_FORMATTING = {
+    "availableFrom": "M2",
+    "text": "canonicalPlainText",
+    "draftOnlyIf": ["textChanged", "oldOrNewDirectoryNotEmpty"],
+    "nothingToReadIf": "mentionsOff",
+    "settingsWithoutMarkdown": {"markdown": True, "mentions": False},
+}
+#: The channels in the order they are worked on. The share comes first, so that the link of the others leads somewhere.
+DELIVERY_ORDER = ["share", "inApp", "email", "teams"]
+#: How the step runs. It never fails: a job that fails may be run again by the platform, and then a message goes out twice.
+DELIVERY_RUN = {
+    "worksOn": "pending",
+    "writes": "oneUpdateAtTheEnd",
+    "rowVersion": "notChecked",
+    "ends": "alwaysSuccessfully",
+    "attempts": "atMostOnce",
+    "channelFails": "othersGoOn",
+    "skippedShare": "none",
+}
+DELIVERY_REQUESTED_BY = {"request": "mention.register", "column": "ayonto_deliveryrequestedon", "writes": ["create", "update"]}
+#: What a mention starts with. A share that is not allowed is refused right away, with the rights of the author.
+AT_REGISTRATION = {
+    "channelOn": "pending",
+    "channelOff": "notrequested",
+    "shareOn": "pending",
+    "shareOff": "none",
+    "shareNotAllowed": "denied",
+}
+#: What a delivery keeps of each channel besides when it was worked on and the code.
+DELIVERY_IDS = {"inApp": "notificationId", "email": "activityId"}
+#: A placeholder that gave text of the field would send content to somebody who may not read the record.
+PLACEHOLDERS = ["actor", "record", "table", "field"]
+LANGUAGES = ["de", "en"]
+DELIVERY_LINKS = {
+    "inApp": "?pagetype=entityrecord&etn={table}&id={recordId}",
+    "inAppWithApp": "?appid={appId}&pagetype=entityrecord&etn={table}&id={recordId}",
+    "absolute": "{webApplication}/main.aspx?pagetype=entityrecord&etn={table}&id={recordId}",
+    "absoluteWithApp": "{webApplication}/main.aspx?appid={appId}&pagetype=entityrecord&etn={table}&id={recordId}",
+}
+#: When an e-mail counts as sent. The numbers are the platform's values of `statuscode` on an e-mail: 1 draft, 2 completed,
+#: 3 sent, 5 canceled, 8 failed. Pending (6) and sending (7) mean waiting, and so does a value nobody has listed.
+EMAIL_CONFIRMATION = {
+    "status": "sending",
+    "by": "cleanup.run",
+    "activityStatus": {"sent": [2, 3], "failed": [1, 5, 8]},
+    "otherwise": "leave",
+    "activityAfterwards": "deleted",
+}
+#: The one place the core solution and the optional Teams solution meet.
+TEAMS_TABLE = "ayonto_teamsmessage"
+TEAMS_CONTENT = ["eventId", "recipientUserId", "title", "body", "link", "linkText"]
 #: What the core says about carrying a change from outside into the Markdown (`applyOutsideChange`).
 CORE_OUTCOMES = ["unchanged", "carried", "partly", "replaced"]
 #: When a control starts a sequence of clean-up calls.
@@ -422,7 +538,10 @@ CLEANUP_OVERDUE = {
 #: usage row, whose locking write comes before the daily amount is checked.
 REJECTION_WRITES = {
     "otherwise": "nothing",
-    "exceptions": {"LIMIT_DAILY_BYTES": {"row": "usage", "columns": ["ayonto_savedon"]}},
+    "exceptions": {
+        "LIMIT_DAILY_BYTES": {"row": "usage", "columns": ["ayonto_savedon"]},
+        "LIMIT_INITIATOR_HOUR": {"row": "usage", "columns": ["ayonto_savedon"]},
+    },
 }
 #: What settings.read delivers without a settings row, and the parts of its
 #: result with where their values come from. The control and both fakes are
@@ -435,6 +554,7 @@ SETTINGS_READ_PARTS = {
     "limits": ["markdownMaxLength", "draftDataMaxLength", "directoryMaxEntries", "imageMaxBytes"],
     "cleanup": "cleanup.reported",
     "settings": "storedWithoutTemplates",
+    "markdown": ["enabled"],
 }
 #: The message a call can end with each exception code on. Only Create is a
 #: request: a code that is raised on another message is no outcome of one.
@@ -548,8 +668,14 @@ def disguised_values(value, path: str = "") -> list[str]:
     return []
 
 
-def load_contract() -> dict:
+def load_file() -> dict:
+    """The file as it is written: the lists of the first milestone, and the additions beside them."""
     return json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+
+
+def load_contract() -> dict:
+    """The whole contract, with every addition where it belongs."""
+    return as_of(load_file())
 
 
 def load_document() -> str:
@@ -706,10 +832,14 @@ def internal_problems(contract: dict) -> list[str]:
     # Choices.
     if contract["publisher"]["optionValuePrefix"] * 10000 != OPTION_BASE:
         say("the option value prefix of the publisher does not match the option values")
+    if contract.get("neverAssigned") != NEVER_ASSIGNED:
+        say(f"choices: the values that never mean anything are {NEVER_ASSIGNED}, and the shared scenarios send them as unknown")
     for choice, options in choices.items():
         values = [option["value"] for option in options]
-        if values != [OPTION_BASE + n for n in range(1, len(options) + 1)]:
-            say(f"choice {choice}: values are not {OPTION_BASE} plus 1, 2, 3 ...")
+        skipped = NEVER_ASSIGNED.get(choice, [])
+        counted = [value for value in range(OPTION_BASE + 1, OPTION_BASE + 1 + len(options) + len(skipped)) if value not in skipped]
+        if values != counted[: len(options)]:
+            say(f"choice {choice}: values are not {OPTION_BASE} plus 1, 2, 3 ... without the ones never assigned")
         for name in duplicates([option["name"] for option in options]):
             say(f"choice {choice}: name {name} is used twice")
         for option in options:
@@ -937,6 +1067,13 @@ def internal_problems(contract: dict) -> list[str]:
             say(f"step {name}: unknown milestone {step['availableFrom']}")
         if step["message"] == "Retrieve" and step["stage"] != 40:
             say(f"step {name}: a step on Retrieve can only change the answer after the operation")
+        if step["mode"] == "asynchronous" and step != DELIVERY_STEP:
+            say(f"step {name}: the one asynchronous step is {DELIVERY_STEP}")
+        if step["mode"] != "asynchronous" and ("filter" in step or "asyncAutoDelete" in step):
+            say(f"step {name}: a guard that runs only when certain columns change is no guard, and it leaves no job behind")
+        for column in step.get("filter") or []:
+            if column not in columns:
+                say(f"step {name}: is filtered on {column}, which does not exist")
         if "packaged" in step and step["packaged"] is not False:
             say(f"step {name}: packaged is only written where it is false; every other step is in the package")
     if [step["name"] for step in contract["steps"] if step.get("packaged") is False] != NOT_PACKAGED:
@@ -946,6 +1083,8 @@ def internal_problems(contract: dict) -> list[str]:
     first = {(step["message"], step["stage"]) for step in contract["steps"] if step["availableFrom"] == "M1"}
     for message, stage in sorted(M1_STEPS - first):
         say(f"the first milestone lacks the step on {message} in stage {stage}")
+    if DELIVERY_STEP["name"] not in [step["name"] for step in contract["steps"]]:
+        say("the second milestone lacks the step that delivers mentions")
 
     # The plug-in that carries them.
     plugin = contract.get("plugin") or {}
@@ -969,8 +1108,8 @@ def internal_problems(contract: dict) -> list[str]:
     if own.get("markedIn") != OWN_WRITES_MARKED_IN:
         say(f"own writes: the steps that mark them are {OWN_WRITES_MARKED_IN}")
     for name in own.get("markedIn") or []:
-        if name not in [step["name"] for step in contract["steps"] if step["message"] == "Create"]:
-            say(f"own writes: {name} is no step on Create, and only a request makes the plug-in write")
+        if name not in [step["name"] for step in contract["steps"] if step["message"] == "Create" or step["mode"] == "asynchronous"]:
+            say(f"own writes: {name} is no step on Create and none that runs on its own, and only those make the plug-in write")
 
     # The clean-up.
     cleanup = contract["cleanup"]
@@ -1141,6 +1280,10 @@ def internal_problems(contract: dict) -> list[str]:
             say(f"clean-up phase {phase['name']}: planted rows go where service rows live, and only there")
         if phase["action"] == "delete" and "expired" not in when:
             say(f"clean-up phase {phase['name']}: it deletes, so it deletes what is dead")
+        if phase["action"] == "settle" and not {"pendingTooLong", "emailSending"} <= set(when):
+            say(f"clean-up phase {phase['name']}: it settles what is pending too long and every e-mail nobody has confirmed")
+        if (phase["action"] == "settle") != ("m" in phase["keyPrefixes"]):
+            say(f"clean-up phase {phase['name']}: mentions are settled and never swept, and nothing else is settled")
         if phase["action"] == "empty" and not {"columnNotSupported", "staleTooLong"} <= set(when):
             say(
                 f"clean-up phase {phase['name']}: a version is emptied at once when its column is no longer "
@@ -1192,8 +1335,8 @@ def internal_problems(contract: dict) -> list[str]:
                 say(f"search {name}: a search by owner has no beginning of a key")
         else:
             say(f"search {name}: unknown access path {search.get('path')}")
-        if "notExpired" not in filters:
-            say(f"search {name}: a dead row is no hit")
+        if ("notExpired" in filters) == (search.get("prefix") or "").startswith(KEPT_ROWS_PREFIX):
+            say(f"search {name}: a dead row is no hit, and a mention is never dead")
         most = search.get("most")
         if most not in limit_values and not (isinstance(most, int) and not isinstance(most, bool) and most > 0):
             say(f"search {name}: {most} is neither a limit nor a number of rows")
@@ -1212,6 +1355,12 @@ def internal_problems(contract: dict) -> list[str]:
     )
     if {state for _, state in rank} != {case["when"].get("state") for case in read_cases}:
         say("field states: the rank and the cases of field.read name different states")
+    # A control of 2.0 does not know `plain` and takes it for `none`. It refuses a result that lacks a field of its case.
+    fields_of = {case["when"].get("state"): set(case["fields"]) for case in read_cases}
+    if not fields_of.get("none", set()) <= fields_of.get("plain", set()):
+        say("field states: plain carries every field of none, which a control of 2.0 takes it for")
+    if "directory" not in fields_of.get("plain", set()):
+        say("field states: plain is there for the directory, and carries it")
 
     # What the checks rely on.
     described = {check["code"]: check for check in contract["checks"]}
@@ -1233,13 +1382,15 @@ def internal_problems(contract: dict) -> list[str]:
     reactions = client.get("reactions") or {}
     known_codes = exception_codes + rejection_codes
     limit_units = {limit["name"]: limit.get("unit") for limit in contract["limits"]}
-    m1_kinds = [request["name"] for request in contract["requestKinds"] if request["availableFrom"] == "M1"]
+    delivered_kinds = [request["name"] for request in contract["requestKinds"] if request["availableFrom"] in DELIVERED]
     if reactions.get("failedMeans") != "thisRequestOnly" or reactions.get("markdownOfSession") != MARKDOWN_OF_SESSION:
         say("reactions: failed is said of one request, never of the field for good, and the Markdown of the session stays")
     if reactions.get("kinds") != CONTROL_KINDS or reactions.get("notSentInM1") != NOT_SENT_IN_M1:
-        say(f"reactions: in M1 the control sends {CONTROL_KINDS} and leaves {NOT_SENT_IN_M1} to the administration page")
-    if sorted((reactions.get("kinds") or []) + (reactions.get("notSentInM1") or [])) != sorted(m1_kinds):
-        say("reactions: the kinds the control sends and the ones it does not send are together the kinds of M1")
+        say(f"reactions: the control sends {CONTROL_KINDS} and left {NOT_SENT_IN_M1} to the administration in M1")
+    if reactions.get("notSentInM2") != NOT_SENT_IN_M2:
+        say(f"reactions: in M2 the control leaves {NOT_SENT_IN_M2} to the administration")
+    if sorted((reactions.get("kinds") or []) + (reactions.get("notSentInM2") or [])) != sorted(delivered_kinds):
+        say("reactions: the kinds the control sends and the ones it does not send are together the kinds delivered so far")
     if reactions.get("lasts") != REACTION_LASTS:
         say(f"reactions: how long a switched-off page or field stays off is {REACTION_LASTS}")
     if reactions.get("effectAfterFailed") != "unknown":
@@ -1249,8 +1400,8 @@ def internal_problems(contract: dict) -> list[str]:
     after_failed = {entry.get("request"): entry.get("reaction") for entry in reactions.get("afterFailed") or []}
     if after_failed != AFTER_FAILED:
         say(f"reactions: what follows a failed request is {AFTER_FAILED}")
-    if sorted(after_failed) != sorted(m1_kinds):
-        say("reactions: every request kind of M1 says what follows when it failed, and no other kind does")
+    if sorted(after_failed) != sorted(delivered_kinds):
+        say("reactions: every request kind delivered so far says what follows when it failed, and no other kind does")
     classes = {entry.get("name"): entry.get("codes") or [] for entry in reactions.get("classes") or []}
     if classes != REACTION_CLASSES:
         say(f"reactions: the classes of codes are {REACTION_CLASSES}")
@@ -1281,15 +1432,17 @@ def internal_problems(contract: dict) -> list[str]:
 
     for name in overrides:
         if name not in (reactions.get("kinds") or []):
-            say(f"reactions: the override for {name} is for a kind the control does not send in M1")
+            say(f"reactions: the override for {name} is for a kind the control does not send")
     if overridden("settings.read") != (every_class - {"fieldOff", "pageOff", "retryOnce"}, after_failed.get("settings.read")):
         say("reactions: after settings.read every code turns the field off, but for those that turn the page off and the one retry")
     if overridden("field.read") != ({"later", "default"}, after_failed.get("field.read")):
         say("reactions: field.read has no state to keep, so later and the default mean what a failed field.read means")
     if overridden("cleanup.run") != (every_class - {"pageOff"}, "nothing"):
         say("reactions: after cleanup.run nothing follows any code, but for those that turn the page off")
-    if sorted(overrides) != ["cleanup.run", "field.read", "settings.read"]:
-        say("reactions: settings.read, field.read and cleanup.run are the kinds that react in their own way")
+    if overridden("mention.register") != ({"later"}, after_failed.get("mention.register")):
+        say("reactions: a mention nobody could register now is registered at the next occasion, there is no state of the field to wait with")
+    if sorted(overrides) != ["cleanup.run", "field.read", "mention.register", "settings.read"]:
+        say("reactions: settings.read, field.read, cleanup.run and mention.register are the kinds that react in their own way")
 
     # What follows the one reread.
     after_reread = reactions.get("afterReread") or {}
@@ -1362,7 +1515,7 @@ def internal_problems(contract: dict) -> list[str]:
         if sorted(outcomes["stored"] + outcomes["neverWithoutUserChange"]) != sorted(CORE_OUTCOMES):
             say(f"client: every outcome of the core is either stored on load or never stored without a change of the user: {CORE_OUTCOMES}")
         if [name for name in store["requests"] if name not in (reactions.get("kinds") or [])]:
-            say("client: what is stored on load is stored with requests the control sends in M1")
+            say("client: what is stored on load is stored with requests the control sends")
         if limit_units.get(store["staleLimit"]) != "days":
             say("client: the limit for a version that stays stale is one of the limits, in days")
         # The two values the control reads out of the answer are fields of the answer it stores on: a stale version with its Markdown.
@@ -1421,8 +1574,8 @@ def internal_problems(contract: dict) -> list[str]:
     write_order = written.get("writeOrder") or []
     if written.get("writtenLocking") != LOCKING_ROWS:
         say(f"service rows: {LOCKING_ROWS} are written locking, and no other row is")
-    if written.get("usageWrittenWhen") != "growth":
-        say("service rows: the usage row is touched only by a request that stores more than before")
+    if (written.get("usageWrittenWhen"), written.get("usageAlsoWrittenWhen")) != ("growth", "newMention"):
+        say("service rows: the usage row is touched only by a request that stores more than before or that creates a mention")
     if write_order != WRITE_ORDER:
         say(f"service rows: every request writes in the order {WRITE_ORDER}")
     if sorted(write_order) != sorted(kind["name"] for kind in contract["rowKinds"]):
@@ -1713,6 +1866,172 @@ def internal_problems(contract: dict) -> list[str]:
     if not contract["plainHash"]["vectors"]:
         say("the plain hash has no check values")
 
+    return problems + delivery_problems(contract)
+
+
+def delivery_problems(contract: dict) -> list[str]:
+    """What is wrong with what the contract says about delivering a mention."""
+    problems: list[str] = []
+    say = problems.append
+    delivery = contract.get("mentionDelivery") or {}
+    columns = {column["logicalName"]: column for column in contract["columns"]}
+    settings = {setting["path"]: setting for setting in contract["settings"]}
+    limits = {limit["name"]: limit for limit in contract["limits"]}
+    statuses = {name: [option["name"] for option in options] for name, options in contract["choices"].items()}
+
+    client = contract.get("client") or {}
+    if not same(client.get("mentions"), CLIENT_MENTIONS):
+        say(f"client: whom it registers and when follows {CLIENT_MENTIONS}")
+    if not same(client.get("withoutFormatting"), WITHOUT_FORMATTING):
+        say(f"client: a column without formatting follows {WITHOUT_FORMATTING}")
+
+    # What starts the step, and how it runs.
+    step = next((step for step in contract["steps"] if step["name"] == delivery.get("step")), {})
+    if delivery.get("availableFrom") != "M2" or step.get("mode") != "asynchronous":
+        say("delivery: it comes with M2, in the one step that runs on its own")
+    if delivery.get("requestedBy") != DELIVERY_REQUESTED_BY:
+        say(f"delivery: it is requested by {DELIVERY_REQUESTED_BY}")
+    if step.get("filter") != [(delivery.get("requestedBy") or {}).get("column")]:
+        say("delivery: the step is filtered on the column that requests it, and on nothing else")
+    if delivery.get("run") != DELIVERY_RUN:
+        say(f"delivery: the step runs like this: {DELIVERY_RUN}")
+    if delivery.get("order") != DELIVERY_ORDER:
+        say(f"delivery: the channels are worked on in the order {DELIVERY_ORDER}")
+    mention = next((kind for kind in contract["rowKinds"] if kind["name"] == "mention"), {"required": [], "optional": []})
+    if DELIVERY_REQUESTED_BY["column"] not in mention["optional"]:
+        say("row kind mention: it is created without the column that requests the delivery, which is set by a second write")
+    status_columns = delivery.get("statusColumns") or {}
+    if list(status_columns) != DELIVERY_ORDER:
+        say("delivery: every channel has a status column")
+    for channel, name in status_columns.items():
+        choice = "ayonto_sharestatus" if channel == "share" else "ayonto_channelstatus"
+        if columns.get(name, {}).get("choice") != choice or name not in mention["required"]:
+            say(f"delivery: {name} is no column of a mention that keeps the status of {channel}")
+    if delivery.get("atRegistration") != AT_REGISTRATION:
+        say(f"delivery: a mention starts with {AT_REGISTRATION}")
+    for word, status in (delivery.get("atRegistration") or {}).items():
+        if status not in statuses["ayonto_sharestatus" if word.startswith("share") else "ayonto_channelstatus"]:
+            say(f"delivery: {status} is no status a mention can start with")
+
+    # What the mention keeps of it.
+    data = delivery.get("data") or {}
+    texts = [f"{channel}.{field}" for channel, fields in (data.get("texts") or {}).items() for field in fields]
+    for text in texts:
+        if settings.get(f"mentions.{text}", {}).get("type") != "string":
+            say(f"delivery: the text {text} is no setting of the column")
+    for path, setting in settings.items():
+        parts = path.split(".")
+        if parts[0] == "mentions" and len(parts) == 3 and setting["type"] == "string" and parts[2] != "senderQueueId":
+            if ".".join(parts[1:]) not in texts:
+                say(f"delivery: the mention does not keep the text {path} it sent")
+    kept = data.get("delivery") or {}
+    if kept != {channel: ["on", "code"] + ([DELIVERY_IDS[channel]] if channel in DELIVERY_IDS else []) for channel in DELIVERY_ORDER}:
+        say("delivery: of every channel the mention keeps when it was worked on, the code, and the id of what was created")
+
+    # The texts nobody has set.
+    if delivery.get("placeholders") != PLACEHOLDERS:
+        say(f"delivery: the placeholders are {PLACEHOLDERS}, and none gives text of the field")
+    if delivery.get("language") != {"of": "recipient", "otherwise": "en"}:
+        say("delivery: a default text is in the language of the recipient, otherwise in English")
+    defaults = delivery.get("defaultTexts") or []
+    if [text.get("path") for text in defaults] != [f"mentions.{text}" for text in texts]:
+        say("delivery: every text that can be set has a default, in the same order")
+    for text in defaults:
+        if [key for key in text if key != "path"] != LANGUAGES:
+            say(f"delivery: the default of {text.get('path')} is written in {LANGUAGES}")
+        for language in LANGUAGES:
+            wording = text.get(language) or ""
+            if not 0 < len(wording) <= (settings.get(text.get("path"), {}).get("max") or 0):
+                say(f"delivery: the default of {text.get('path')} in {language} is no value the setting could have")
+            for placeholder in re.findall(r"\{\{(.*?)\}\}", wording):
+                if placeholder not in PLACEHOLDERS:
+                    say(f"delivery: the default of {text.get('path')} has the unknown placeholder {placeholder}")
+    if sorted(delivery.get("inAppAction") or {}) != LANGUAGES:
+        say(f"delivery: the action of a notification is written in {LANGUAGES}")
+    for text, limit in (delivery.get("cut") or {}).items():
+        if text not in texts:
+            say(f"delivery: {text} is cut, and is no text it sends")
+        if limits.get(limit, {}).get("unit") != "characters":
+            say(f"delivery: {text} is cut to {limit}, which is no limit in characters")
+    # An e-mail has room for whatever its body becomes; everything else ends in a column of a fixed length.
+    if [text for text in texts if text not in (delivery.get("cut") or {})] != ["email.body", "email.linkText"]:
+        say("delivery: every text but the body and the link of an e-mail is cut to what its column holds")
+    if delivery.get("links") != DELIVERY_LINKS:
+        say(f"delivery: the links are {DELIVERY_LINKS}")
+    if re.findall(r"\{(.*?)\}", delivery.get("emailHtml") or "") != ["body", "link", "linkText"]:
+        say("delivery: the HTML of an e-mail holds the body, the link and its text, and nothing else")
+
+    if delivery.get("emailConfirmation") != EMAIL_CONFIRMATION:
+        say(f"delivery: an e-mail is confirmed like this: {EMAIL_CONFIRMATION}")
+    if EMAIL_CONFIRMATION["status"] not in statuses["ayonto_channelstatus"]:
+        say(f"delivery: {EMAIL_CONFIRMATION['status']} is no status of a channel")
+
+    # The codes, and what a column without a sender means.
+    codes = delivery.get("codes") or []
+    for code in duplicates([entry.get("code") for entry in codes]):
+        say(f"delivery code {code} is defined twice")
+    for entry in codes:
+        code = entry.get("code")
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", code or ""):
+            say(f"delivery code {code} is not upper case with underscores")
+        if entry.get("status") not in ("failed", "skipped"):
+            say(f"delivery code {code}: only what failed or was skipped has a code")
+        named = entry.get("channels") or []
+        if not named or named != [channel for channel in DELIVERY_ORDER if channel in named]:
+            say(f"delivery code {code}: it names its channels in the order they are worked on")
+    for code in ("TIMED_OUT", "INTERNAL"):
+        if DELIVERY_ORDER not in [entry.get("channels") for entry in codes if entry.get("code") == code]:
+            say(f"delivery code {code}: every channel can end with it")
+    if (settings.get("mentions.email.senderQueueId", {}).get("default"), "SENDER_MISSING" in [entry.get("code") for entry in codes]) != ("", True):
+        say("delivery: a column may have no queue that sends, and then the e-mail fails with a code of its own")
+
+    # Where the optional Teams solution takes over.
+    teams = delivery.get("teamsTable") or {}
+    if teams.get("logicalName") != TEAMS_TABLE:
+        say(f"delivery: the table of the Teams solution is {TEAMS_TABLE}")
+    holds = [column.get("holds") for column in teams.get("columns") or []]
+    if list(dict.fromkeys(holds)) != TEAMS_CONTENT or holds.count("eventId") != 2:
+        say(f"delivery: the Teams solution is handed {TEAMS_CONTENT}, the event id also as the name of the row, and nothing else")
+
+    # How far one request looks.
+    most = settings.get("mentions.maxRecipientsPerField", {}).get("max") or 0
+    if limits.get("openMentionsSeen", {}).get("value", 0) < most:
+        say("limits: a request has to see as many open mentions as a field may have")
+    if limits.get("unlistedMentionHours", {}).get("value") != limits.get("draftTtlHours", {}).get("value"):
+        say("limits: a mention no version names is closed once every draft that could name it is dead")
+    return problems
+
+
+def addition_problems(written: dict) -> list[str]:
+    """What is wrong with the additions of the file as it is written."""
+    problems: list[str] = []
+    say = problems.append
+    whole = copy.deepcopy(written)
+    reached = 0
+    for number, addition in enumerate(written.get("additions") or [], 1):
+        where = f"addition {number} ({addition.get('path')})"
+        if addition.get("from") not in MILESTONES[1:]:
+            say(f"{where}: comes from {addition.get('from')}, which is no later milestone")
+            continue
+        if MILESTONES.index(addition["from"]) < reached:
+            say(f"{where}: stands behind one of a later milestone")
+        reached = max(reached, MILESTONES.index(addition["from"]))
+        if set(addition) not in ({"from", "path", "at", "entry"}, {"from", "path", "name", "entry"}):
+            say(f"{where}: names a milestone, a path, an entry, and either a position or a name")
+            continue
+        try:
+            add(whole, addition)
+        except KeyError:
+            say(f"{where}: fits nowhere in the contract")
+            continue
+        entry = addition["entry"]
+        if isinstance(entry, dict) and entry.get("availableFrom", addition["from"]) != addition["from"]:
+            say(f"{where}: is added with {addition['from']} and says it comes with {entry['availableFrom']}")
+    # What a control or a plug-in of the first milestone counts through must not hold anything it does not know.
+    for path in ("steps", "cleanup/phases"):
+        for entry in place(written, path):
+            if entry.get("availableFrom") != "M1":
+                say(f"{path}: {entry.get('name')} comes with {entry.get('availableFrom')} and belongs under additions")
     return problems
 
 
@@ -1977,7 +2296,33 @@ def document_problems(contract: dict, text: str) -> list[str]:
         ("resultstep rejection", {"onRejection": (contract.get("resultStep") or {}).get("onRejection") or {}}),
         ("requestrow result", contract["requestRow"].get("storedResult") or {}),
         ("clock", contract.get("clock") or {}),
-        ("client", {key: item for key, item in (contract.get("client") or {}).items() if key not in ("reactions", "storeOnLoad")}),
+        (
+            "client",
+            {
+                key: item
+                for key, item in (contract.get("client") or {}).items()
+                if key not in ("reactions", "storeOnLoad", "mentions", "withoutFormatting")
+            },
+        ),
+        ("client mentions", (contract.get("client") or {}).get("mentions") or {}),
+        ("client withoutformatting", (contract.get("client") or {}).get("withoutFormatting") or {}),
+        (
+            "delivery",
+            {
+                key: item
+                for key, item in (contract.get("mentionDelivery") or {}).items()
+                if key in ("availableFrom", "step", "requestedBy", "run", "order", "statusColumns", "atRegistration", "emailConfirmation")
+            },
+        ),
+        ("delivery data", (contract.get("mentionDelivery") or {}).get("data") or {}),
+        (
+            "delivery texts",
+            {key: item for key, item in (contract.get("mentionDelivery") or {}).items() if key in ("placeholders", "language", "cut", "inAppAction")},
+        ),
+        (
+            "delivery links",
+            {**((contract.get("mentionDelivery") or {}).get("links") or {}), "emailHtml": (contract.get("mentionDelivery") or {}).get("emailHtml")},
+        ),
         ("client storeonload", (contract.get("client") or {}).get("storeOnLoad") or {}),
         (
             "reactions",
@@ -2057,6 +2402,43 @@ def document_problems(contract: dict, text: str) -> list[str]:
             for point in (contract.get("fakes") or {}).get("points") or []
         ],
         lambda row: [row[0], first_code(row[2]), row[3], row[4]],
+    )
+
+    compare(
+        "never assigned",
+        [[choice, value] for choice, values in (contract.get("neverAssigned") or {}).items() for value in values],
+        lambda row: [first_code(row[0]), int(first_code(row[1]))],
+    )
+    delivery = contract.get("mentionDelivery") or {}
+    compare(
+        "delivery defaults",
+        [[text["path"]] + [text.get(language, "").replace("\n", "⏎") for language in LANGUAGES] for text in delivery.get("defaultTexts") or []],
+        lambda row: [first_code(row[0]), first_code(row[1]), first_code(row[2])],
+    )
+    compare(
+        "delivery codes",
+        [[entry["code"], entry["status"], entry["channels"]] for entry in delivery.get("codes") or []],
+        lambda row: [first_code(row[0]), first_code(row[1]), code_spans(row[2])],
+    )
+    compare(
+        "delivery teams",
+        [[column["logicalName"], column["holds"]] for column in (delivery.get("teamsTable") or {}).get("columns") or []],
+        lambda row: [first_code(row[0]), first_code(row[1])],
+    )
+
+    def called(addition: dict) -> str:
+        """What an addition adds, in one word."""
+        entry = addition.get("entry")
+        if "name" in addition:
+            return addition["name"]
+        if isinstance(entry, dict):
+            return next((entry[key] for key in ("name", "path", "request") if key in entry), None) or json.dumps(entry["when"]).strip('"')
+        return str(entry)
+
+    compare(
+        "additions",
+        [[addition["from"], addition["path"], called(addition)] for addition in contract.get("additions") or []],
+        lambda row: [row[0], first_code(row[1]), first_code(row[2])],
     )
 
     compare(
@@ -2163,6 +2545,7 @@ def document_problems(contract: dict, text: str) -> list[str]:
         ("says keys", f"{longest_key(contract)} Zeichen", "the length of the longest key"),
         ("says option base", str(OPTION_BASE), "the base of the option values"),
         ("request settings.read", "ohne `templates`", "that the administration gets its settings without the templates"),
+        ("says teams table", f"`{(delivery.get('teamsTable') or {}).get('logicalName')}`", "the table of the Teams solution"),
     ):
         compared.add(marker)
         body = "\n".join(blocks.get(marker, []))
@@ -2185,6 +2568,9 @@ def document_problems(contract: dict, text: str) -> list[str]:
 class TheContractIsConsistent(unittest.TestCase):
     def test_the_json_agrees_with_itself(self) -> None:
         self.assertEqual(internal_problems(load_contract()), [])
+
+    def test_every_addition_fits(self) -> None:
+        self.assertEqual(addition_problems(load_file()), [])
 
     def test_the_document_names_what_the_json_names(self) -> None:
         self.assertEqual(document_problems(load_contract(), load_document()), [])
@@ -2228,7 +2614,9 @@ class TheContractIsConsistent(unittest.TestCase):
         self.assertEqual((0, 0), (retention["default"], retention["min"]))
         mention = next(kind for kind in contract["rowKinds"] if kind["name"] == "mention")
         self.assertEqual("retentionDays", mention["expiry"])
-        swept = [prefix for phase in contract["cleanup"]["phases"] for prefix in phase["keyPrefixes"]]
+        swept = [
+            prefix for phase in contract["cleanup"]["phases"] if phase["action"] != "settle" for prefix in phase["keyPrefixes"]
+        ]
         self.assertNotIn("m", swept)
 
     def test_what_a_user_stores_in_a_day_is_counted(self) -> None:
@@ -2253,7 +2641,28 @@ class TheContractIsConsistent(unittest.TestCase):
         self.assertEqual(
             M1_STEPS, {(s["message"], s["stage"]) for s in contract["steps"] if s["availableFrom"] == "M1"}
         )
-        self.assertTrue(all(step["mode"] == "synchronous" for step in contract["steps"]))
+        self.assertTrue(all(step["mode"] == "synchronous" for step in contract["steps"] if step["availableFrom"] == "M1"))
+        self.assertEqual([DELIVERY_STEP], [step for step in contract["steps"] if step["availableFrom"] != "M1"])
+        self.assertEqual(
+            M2_REQUEST_KINDS, [r["name"] for r in contract["requestKinds"] if r["availableFrom"] == "M2"]
+        )
+
+    def test_the_lists_of_the_first_milestone_are_what_2_0_was_built_against(self) -> None:
+        """A control and a plug-in of 2.0 count through these. Whatever came later stands beside them."""
+        written = load_file()
+        kinds = {request["name"]: request for request in written["requestKinds"]}
+        self.assertEqual([], addition_problems(written))
+        self.assertEqual(written["steps"], as_of(written, "M1")["steps"])
+        self.assertNotIn(DELIVERY_STEP["name"], [step["name"] for step in written["steps"]])
+        self.assertNotIn("markdown", kinds["settings.read"]["result"])
+        self.assertNotIn(
+            "plain", [case["when"].get("state") for case in kinds["field.read"]["resultCases"]]
+        )
+        self.assertNotIn("mention.register", written["client"]["reactions"]["kinds"])
+        # Nothing of a later milestone is lost on the way, and reading the file changes nothing in it.
+        before = copy.deepcopy(written)
+        self.assertEqual(as_of(written, "M2"), as_of(written))
+        self.assertEqual(before, written)
 
     def test_what_a_reading_request_returns_is_never_stored(self) -> None:
         contract = load_contract()
@@ -2748,10 +3157,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
     def test_a_request_kind_the_document_does_not_have(self) -> None:
         extra = copy.deepcopy(self.request("mention.list"))
-        extra.update(name="mention.history", value=141440012)
+        extra.update(name="mention.history", value=141440014)
         self.broken["requestKinds"].append(extra)
         self.broken["choices"]["ayonto_requestkind"].append(
-            {"value": 141440012, "name": "mention.history", "label": "History", "description": ""}
+            {"value": 141440014, "name": "mention.history", "label": "History", "description": ""}
         )
         self.assertEqual(internal_problems(self.broken), [])
         self.assertReported(document_problems(self.broken, self.document), "contract:request mention.history")
@@ -2835,6 +3244,12 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 "usageRowTtlHours",
                 "directoryMaxEntries",
                 "keyMaxLength",
+                "openMentionsSeen",
+                "unlistedMentionHours",
+                "pendingDeliveryHours",
+                "sharesPerCall",
+                "inAppTitleMaxLength",
+                "inAppBodyMaxLength",
             ],
             [name for name, _, _, _ in LIMITS_IN_PROSE],
         )
@@ -3299,17 +3714,17 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         slips = {
             "case state=oversize names version, which is no result field": lambda c: (
                 request(c, "field.read")["result"].remove("version"),
-                [case["fields"].remove("version") for case in cases(c)[:2] + cases(c)[3:4]],
-                cases(c)[4]["fields"].append("version"),
+                [case["fields"].remove("version") for case in cases(c)[:2] + cases(c)[3:5]],
+                cases(c)[5]["fields"].append("version"),
             ),
-            "case state=none cannot be told from its result, state is not among its fields": lambda c: cases(c)[3][
+            "case state=none cannot be told from its result, state is not among its fields": lambda c: cases(c)[4][
                 "fields"
             ].remove("state"),
-            "case state=none sets ayonto_content, which is no output column": lambda c: cases(c)[3]["outputColumns"].append(
+            "case state=none sets ayonto_content, which is no output column": lambda c: cases(c)[4]["outputColumns"].append(
                 "ayonto_content"
             ),
             "result field settings is in no case": lambda c: cases(c, "settings.read")[1]["fields"].remove("settings"),
-            "is there twice": lambda c: cases(c).append(copy.deepcopy(cases(c)[4])),
+            "is there twice": lambda c: cases(c).append(copy.deepcopy(cases(c)[5])),
             "the cases cover exactly the states": lambda c: cases(c).pop(),
             "Markdown goes out with a version that is current": lambda c: cases(c)[2]["outputColumns"].append("ayonto_markdown"),
             "a row is only the plug-in's if SYSTEM owns it and SYSTEM created it": lambda c: c["serviceRows"]["genuine"].pop(
@@ -3348,7 +3763,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ),
         }
         self.assertEqual(
-            ["current", "stale", "stale", "none", "oversize"],
+            ["current", "stale", "stale", "plain", "none", "oversize"],
             [case["when"]["state"] for case in cases(self.contract)],
         )
         for words, slip in slips.items():
@@ -3567,7 +3982,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "what follows a failed request is": lambda c: named(reactions(c)["afterFailed"], "draft.commit", "request").update(
                 reaction="retry"
             ),
-            "every request kind of M1 says what follows when it failed": lambda c: reactions(c)["afterFailed"].pop(),
+            "every request kind delivered so far says what follows when it failed": lambda c: reactions(c)["afterFailed"].pop(),
             "the classes of codes are": lambda c: named(reactions(c)["classes"], "noDraft")["codes"].pop(),
             "INTERNAL is in two classes": lambda c: named(reactions(c)["classes"], "later")["codes"].append("INTERNAL"),
             "NOPE in class fieldOff is no code of this contract": lambda c: named(reactions(c)["classes"], "fieldOff")[
@@ -3700,8 +4115,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
 
         slips = {
             "and the Markdown of the session stays": lambda c: reactions(c)["markdownOfSession"].pop("replacedOnlyBy"),
-            "in M1 the control sends": lambda c: reactions(c)["kinds"].remove("cleanup.run"),
-            "are together the kinds of M1": lambda c: reactions(c)["notSentInM1"].clear(),
+            "reactions: the control sends [": lambda c: reactions(c)["kinds"].remove("cleanup.run"),
+            "to the administration in M1": lambda c: reactions(c)["notSentInM1"].clear(),
+            "in M2 the control leaves": lambda c: reactions(c).pop("notSentInM2"),
+            "are together the kinds delivered so far": lambda c: reactions(c)["notSentInM2"].remove("shares.revoke"),
             "how long a switched-off page or field stays off": lambda c: reactions(c)["lasts"].update(fieldOff="untilPageReload"),
             # One timeout of settings.read must not switch every field of every form off.
             "the control stops sending after": lambda c: reactions(c)["pageOff"].insert(0, "settingsReadUnavailable"),
@@ -3910,7 +4327,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
         # The rules behind the statement, each with the statement moved along so that only the rule can speak.
         for words, change in (
             ("every outcome of the core is either stored on load or never stored", lambda: CORE_OUTCOMES.append("merged")),
-            ("stored with requests the control sends in M1", lambda: self.contract["client"]["reactions"]["kinds"].remove("draft.commit")),
+            ("stored with requests the control sends", lambda: self.contract["client"]["reactions"]["kinds"].remove("draft.commit")),
             ("the limit for a version that stays stale is one of the limits, in days", lambda: STORE_ON_LOAD.update(staleLimit="staleDays")),
             ("the limit for a version that stays stale is one of the limits, in days", lambda: STORE_ON_LOAD.update(staleLimit="draftTtlHours")),
             (
@@ -3985,6 +4402,253 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
                 slip(broken)
                 self.assertReported(internal_problems(broken), words)
 
+    def test_every_slip_in_the_step_that_delivers(self) -> None:
+        def step(name: str = "delivery") -> dict:
+            return next(step for step in self.broken["steps"] if step["name"] == name)
+
+        def delivery() -> dict:
+            return self.broken["mentionDelivery"]
+
+        self.slips({
+            # A filter on a status would start the step again with every outcome it writes.
+            "step delivery: the one asynchronous step is": lambda: step().update(filter=["ayonto_inappstatus"]),
+            "is filtered on ayonto_deliverywanted, which does not exist": lambda: step().update(filter=["ayonto_deliverywanted"]),
+            "a guard that runs only when certain columns change is no guard": lambda: step("writeProtection").update(
+                filter=["ayonto_data"]
+            ),
+            "and it leaves no job behind": lambda: step("guard").update(asyncAutoDelete=True),
+            "the second milestone lacks the step that delivers mentions": lambda: self.broken["steps"].remove(step()),
+            "delivery: it comes with M2, in the one step that runs on its own": lambda: delivery().update(step="processing"),
+            "delivery: it is requested by": lambda: delivery()["requestedBy"].update(writes=["create"]),
+            "delivery: the step is filtered on the column that requests it": lambda: step().update(
+                filter=["ayonto_deliveryrequestedon", "ayonto_data"]
+            ),
+            # A job that fails is run again, and the message goes out twice.
+            "delivery: the step runs like this": lambda: delivery()["run"].update(ends="failsWhenAChannelFails"),
+            "delivery: the channels are worked on in the order": lambda: delivery()["order"].reverse(),
+            "own writes: writeProtection is no step on Create and none that runs on its own": lambda: self.broken["ownWrites"][
+                "markedIn"
+            ].append("writeProtection"),
+            "row kind mention: it is created without the column that requests the delivery": lambda: self.kind("mention")[
+                "optional"
+            ].remove("ayonto_deliveryrequestedon"),
+        })
+        # One attempt each, whatever else is said of the run.
+        for key in DELIVERY_RUN:
+            with self.subTest(key):
+                self.broken = copy.deepcopy(self.contract)
+                delivery()["run"].pop(key)
+                self.assertReported(internal_problems(self.broken), "delivery: the step runs like this")
+
+    def test_every_slip_in_what_a_mention_starts_with_and_keeps(self) -> None:
+        def delivery() -> dict:
+            return self.broken["mentionDelivery"]
+
+        self.slips({
+            "delivery: every channel has a status column": lambda: delivery()["statusColumns"].pop("teams"),
+            "delivery: ayonto_sharestatus is no column of a mention that keeps the status of email": lambda: delivery()[
+                "statusColumns"
+            ].update(email="ayonto_sharestatus"),
+            "delivery: a mention starts with": lambda: delivery()["atRegistration"].update(channelOff="skipped"),
+            "delivery: notrequested is no status a mention can start with": lambda: delivery()["atRegistration"].update(
+                shareOff="notrequested"
+            ),
+            "delivery: the text inApp.expiryDays is no setting of the column": lambda: delivery()["data"]["texts"]["inApp"].append(
+                "expiryDays"
+            ),
+            "delivery: the mention does not keep the text mentions.email.subject it sent": lambda: delivery()["data"]["texts"][
+                "email"
+            ].remove("subject"),
+            # Without the id of the activity the clean-up could neither confirm nor delete it.
+            "delivery: of every channel the mention keeps when it was worked on": lambda: delivery()["data"]["delivery"][
+                "email"
+            ].remove("activityId"),
+        })
+
+    def test_every_slip_in_the_texts_and_links_of_a_message(self) -> None:
+        def delivery() -> dict:
+            return self.broken["mentionDelivery"]
+
+        def text(path: str) -> dict:
+            return next(entry for entry in delivery()["defaultTexts"] if entry["path"] == path)
+
+        self.slips({
+            # Whoever is mentioned may not be allowed to read the record.
+            "and none gives text of the field": lambda: delivery()["placeholders"].append("excerpt"),
+            "delivery: a default text is in the language of the recipient": lambda: delivery()["language"].update(of="author"),
+            "delivery: every text that can be set has a default, in the same order": lambda: delivery()["defaultTexts"].reverse(),
+            "delivery: the default of mentions.inApp.title is written in": lambda: text("mentions.inApp.title").update(fr="…"),
+            "delivery: the default of mentions.inApp.title in en is no value the setting could have": lambda: text(
+                "mentions.inApp.title"
+            ).update(en="x" * (self.setting("mentions.inApp.title")["max"] + 1)),
+            "delivery: the default of mentions.inApp.body in de is no value the setting could have": lambda: text(
+                "mentions.inApp.body"
+            ).update(de=""),
+            "delivery: the default of mentions.teams.body has the unknown placeholder excerpt": lambda: text(
+                "mentions.teams.body"
+            ).update(en="{{excerpt}}"),
+            "delivery: the action of a notification is written in": lambda: delivery()["inAppAction"].pop("de"),
+            "delivery: inApp.link is cut, and is no text it sends": lambda: delivery()["cut"].update(
+                {"inApp.link": "inAppTitleMaxLength"}
+            ),
+            "delivery: inApp.title is cut to draftTtlHours, which is no limit in characters": lambda: delivery()["cut"].update(
+                {"inApp.title": "draftTtlHours"}
+            ),
+            "delivery: every text but the body and the link of an e-mail is cut": lambda: delivery()["cut"].pop("email.subject"),
+            "delivery: the links are": lambda: delivery()["links"].update(absolute="{webApplication}/{table}/{recordId}"),
+            "delivery: the HTML of an e-mail holds the body, the link and its text": lambda: delivery().update(
+                emailHtml="<p>{body}</p>"
+            ),
+        })
+
+    def test_every_slip_in_how_a_delivery_ends(self) -> None:
+        def delivery() -> dict:
+            return self.broken["mentionDelivery"]
+
+        def code(name: str) -> dict:
+            return next(entry for entry in delivery()["codes"] if entry["code"] == name)
+
+        def columns() -> list:
+            return delivery()["teamsTable"]["columns"]
+
+        self.slips({
+            "delivery: an e-mail is confirmed like this": lambda: delivery()["emailConfirmation"]["activityStatus"]["sent"].append(6),
+            "delivery: sending is no status of a channel": lambda: next(
+                option for option in self.broken["choices"]["ayonto_channelstatus"] if option["name"] == "sending"
+            ).update(name="handedover"),
+            "delivery code NOT_SENT is defined twice": lambda: delivery()["codes"].append(copy.deepcopy(code("NOT_SENT"))),
+            "delivery code NotSent is not upper case with underscores": lambda: code("NOT_SENT").update(code="NotSent"),
+            "delivery code NOT_SENT: only what failed or was skipped has a code": lambda: code("NOT_SENT").update(status="delivered"),
+            "delivery code RECORD_GONE: it names its channels in the order they are worked on": lambda: code("RECORD_GONE")[
+                "channels"
+            ].reverse(),
+            "delivery code NOT_SENT: it names its channels in the order they are worked on": lambda: code("NOT_SENT").update(
+                channels=[]
+            ),
+            "delivery code TIMED_OUT: every channel can end with it": lambda: code("TIMED_OUT")["channels"].remove("share"),
+            "delivery code INTERNAL: every channel can end with it": lambda: delivery()["codes"].remove(code("INTERNAL")),
+            "and then the e-mail fails with a code of its own": lambda: delivery()["codes"].remove(code("SENDER_MISSING")),
+            "delivery: the table of the Teams solution is": lambda: delivery()["teamsTable"].update(logicalName="ayonto_teams"),
+            "delivery: the Teams solution is handed": lambda: columns().append({"logicalName": "ayonto_excerpt", "holds": "excerpt"}),
+            "the event id also as the name of the row": lambda: columns().pop(0),
+            "limits: a request has to see as many open mentions as a field may have": lambda: self.limit_entry(
+                "openMentionsSeen"
+            ).update(value=self.setting("mentions.maxRecipientsPerField")["max"] - 1),
+            "limits: a mention no version names is closed once every draft that could name it is dead": lambda: self.limit_entry(
+                "unlistedMentionHours"
+            ).update(value=1),
+        })
+
+    def test_every_slip_in_what_the_second_milestone_adds_to_the_rest(self) -> None:
+        def search(name: str) -> dict:
+            return next(search for search in self.broken["searches"] if search["name"] == name)
+
+        def case(state: str) -> dict:
+            return next(case for case in self.request("field.read")["resultCases"] if case["when"].get("state") == state)
+
+        def override(name: str) -> dict:
+            return next(entry for entry in self.broken["client"]["reactions"]["overrides"] if entry["request"] == name)
+
+        self.slips({
+            # Opening a form must not notify anybody.
+            "client: whom it registers and when follows": lambda: self.broken["client"]["mentions"].update(onLoad="everyone"),
+            "client: a column without formatting follows": lambda: self.broken["client"]["withoutFormatting"][
+                "settingsWithoutMarkdown"
+            ].update(mentions=True),
+            "field states: the first of": lambda: self.broken["fieldStateRank"].pop(2),
+            "field states: plain carries every field of none": lambda: (
+                case("plain")["fields"].remove("draftSequence"),
+            ),
+            "field states: plain is there for the directory": lambda: case("plain")["fields"].remove("directory"),
+            "it settles what is pending too long and every e-mail nobody has confirmed": lambda: self.phase("mention")[
+                "when"
+            ].remove("emailSending"),
+            # The history of mentions stays.
+            "mentions are settled and never swept": lambda: self.phase("mention").update(action="delete"),
+            "and nothing else is settled": lambda: self.phase("draft").update(
+                action="settle", when=["pendingTooLong", "emailSending"]
+            ),
+            "search draftsOfField: a dead row is no hit": lambda: search("draftsOfField")["filters"].remove("notExpired"),
+            "search lastEpisodeOfRecipient: a dead row is no hit, and a mention is never dead": lambda: search(
+                "lastEpisodeOfRecipient"
+            )["filters"].append("notExpired"),
+            "or that creates a mention": lambda: self.broken["serviceRows"].pop("usageAlsoWrittenWhen"),
+            "a mention nobody could register now is registered at the next occasion": lambda: override("mention.register").update(
+                reaction="keepAndHint"
+            ),
+        })
+
+    def test_the_value_the_scenarios_send_as_unknown_stays_unknown(self) -> None:
+        def fill_the_gap() -> None:
+            self.broken["choices"]["ayonto_requestkind"][-1].update(value=141440012)
+            self.broken["requestKinds"][-1].update(value=141440012)
+
+        self.slips({
+            "choices: the values that never mean anything are": lambda: self.broken.update(neverAssigned={}),
+            "choice ayonto_requestkind: values are not 141440000 plus 1, 2, 3 ... without the ones never assigned": fill_the_gap,
+        })
+        spoiled = self.document.replace("| `ayonto_requestkind` | `141440012` |", "| `ayonto_requestkind` | `141440099` |")
+        self.assertReported(document_problems(self.contract, spoiled), "contract:never assigned")
+
+    def test_every_slip_in_an_addition(self) -> None:
+        written = load_file()
+
+        def addition(contract: dict, path: str) -> dict:
+            return next(entry for entry in contract["additions"] if entry["path"] == path)
+
+        for needle, spoil in {
+            "comes from M1, which is no later milestone": lambda c: c["additions"][0].update({"from": "M1"}),
+            "comes from M4, which is no later milestone": lambda c: c["additions"][0].update({"from": "M4"}),
+            "stands behind one of a later milestone": lambda c: c["additions"][0].update({"from": "M3"}),
+            "names a milestone, a path, an entry, and either a position or a name": lambda c: c["additions"][0].update(name="x"),
+            "addition 1 (steps): fits nowhere in the contract": lambda c: c["additions"][0].update(at=99),
+            "addition 1 (guards): fits nowhere in the contract": lambda c: c["additions"][0].update(path="guards"),
+            "(ownWrites/markedIn): fits nowhere": lambda c: addition(c, "ownWrites/markedIn").update(at=True),
+            # An object keeps what it has: an addition never changes a value 2.0 was built against.
+            "(serviceRows): fits nowhere": lambda c: addition(c, "serviceRows").update(name="usageWrittenWhen"),
+            "is added with M2 and says it comes with M3": lambda c: c["additions"][0]["entry"].update(availableFrom="M3"),
+            "steps: delivery comes with M2 and belongs under additions": lambda c: c["steps"].append(
+                c["additions"].pop(0)["entry"]
+            ),
+            "cleanup/phases: mention comes with M2 and belongs under additions": lambda c: c["cleanup"]["phases"].append(
+                copy.deepcopy(addition(c, "cleanup/phases")["entry"])
+            ),
+        }.items():
+            with self.subTest(needle):
+                broken = copy.deepcopy(written)
+                spoil(broken)
+                self.assertReported(addition_problems(broken), needle)
+
+    def test_a_place_is_found_by_name_and_only_when_there_is_one(self) -> None:
+        contract = {"list": [{"name": "a", "in": []}, {"name": "b"}, {"name": "b"}], "plain": [[1], [2]]}
+        self.assertEqual([], place(contract, "list/a/in"))
+        self.assertEqual([2], place(contract, "plain/1"))
+        for path in ("list/b", "list/c", "plain/2", "plain/x", "list/a/in/0/deeper", "nothing"):
+            with self.subTest(path), self.assertRaises(KeyError):
+                place(contract, path)
+
+    def test_a_document_that_states_the_second_milestone_another_way(self) -> None:
+        for marker, old, new in (
+            ("steps", "| asynchron | M2 |", "| synchron | M2 |"),
+            ("client mentions", "| `onLoad` | `nothing` |", "| `onLoad` | `everyone` |"),
+            ("client withoutformatting", "| `settingsWithoutMarkdown.mentions` | `false` |", "| `settingsWithoutMarkdown.mentions` | `true` |"),
+            ("delivery", "| `run.attempts` | `atMostOnce` |", "| `run.attempts` | `untilItWorks` |"),
+            ("delivery", "| `emailConfirmation.activityStatus.sent` | `2`, `3` |", "| `emailConfirmation.activityStatus.sent` | `3` |"),
+            ("delivery data", "| `delivery.email` | `on`, `code`, `activityId` |", "| `delivery.email` | `on`, `code` |"),
+            ("delivery texts", "| `language.otherwise` | `en` |", "| `language.otherwise` | `de` |"),
+            ("delivery defaults", "| `Open record` |", "| `Open` |"),
+            ("delivery codes", "| `NOT_SENT` | `failed` |", "| `NOT_SENT` | `skipped` |"),
+            ("delivery links", "| `inApp` | `?pagetype", "| `inApp` | `?page"),
+            ("delivery teams", "| `ayonto_body` | `body` |", "| `ayonto_body` | `excerpt` |"),
+            ("additions", "| M2 | `settings` | `markdown.enabled` |", "| M2 | `settings` | `markdown.on` |"),
+        ):
+            with self.subTest(marker=marker, old=old):
+                block = self.document.index(f"<!-- contract:{marker} -->")
+                self.assertIn(old, self.document[block:], marker)
+                at = self.document.index(old, block)
+                spoiled = self.document[:at] + new + self.document[at + len(old):]
+                self.assertReported(document_problems(self.contract, spoiled), f"contract:{marker}")
+
     def test_a_document_that_states_the_fourth_rework_another_way(self) -> None:
         for marker, old, new in (
             (
@@ -3995,8 +4659,8 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("reactions failed", "| `settings.read` | `fieldOff` |", "| `settings.read` | `pageOff` |"),
             (
                 "reactions overrides",
-                "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `fieldOff` |",
-                "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `default` | `pageOff` |",
+                "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `notNotified`, `mentionsOff`, `default` | `fieldOff` |",
+                "| `settings.read` | `noDraft`, `later`, `rereadOnce`, `resendOnce`, `plainText`, `notNotified`, `mentionsOff`, `default` | `pageOff` |",
             ),
             ("reactions reread draft.commit", "| 4 | `notAdopted` |", "| 4 | `noOwnDraft` |"),
             ("reactions reread draft.bind", "| 5 | `notBound` |", "| 5 | `unbound` |"),

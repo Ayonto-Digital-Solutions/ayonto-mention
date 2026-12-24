@@ -537,7 +537,7 @@ class WhatTheTableSourcePromises(unittest.TestCase):
         for switch in ("IsAuditEnabled", "IsRetrieveAuditEnabled", "IsRetrieveMultipleAuditEnabled"):
             self.assertEqual("0", self.entity.findtext(switch), switch)
         every = list(self.entity.iter("attribute"))
-        self.assertEqual(50, len(every))
+        self.assertEqual(51, len(every))
         audited = [
             node.get("PhysicalName") for node in every if node.findtext("IsAuditEnabled") != "0"
         ]
@@ -647,7 +647,7 @@ class WhatTheTableSourcePromises(unittest.TestCase):
     def test_an_expiry_stays_a_point_in_time(self) -> None:
         dates = [node for node in self.custom if node.findtext("Type") == "datetime"]
         self.assertEqual(
-            ["ayonto_ExpiresOn", "ayonto_SavedOn", "ayonto_StaleSince"],
+            ["ayonto_DeliveryRequestedOn", "ayonto_ExpiresOn", "ayonto_SavedOn", "ayonto_StaleSince"],
             sorted(node.get("PhysicalName") for node in dates),
         )
         for node in dates:
