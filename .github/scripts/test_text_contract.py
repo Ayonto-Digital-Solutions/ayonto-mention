@@ -512,7 +512,7 @@ DELIVERY_RUN = {
     "writes": ["grantedBeforeSharing", "sendingBeforeCreating", "everythingAtTheEnd"],
     # Only a run that delivers knows what it has sent. Any other gives way to whoever was faster.
     "rowVersion": "checkedUnlessDelivering",
-    # The activity is gone by then. Without a second try a sent e-mail would end as one nobody knows about.
+    # Only for a run that has deleted the activity itself. Nobody else could find out what became of the e-mail.
     "afterConflict": "confirmsOnceMore",
     "ends": "alwaysSuccessfully",
     "attempts": "atMostOncePerRun",

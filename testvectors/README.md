@@ -517,9 +517,9 @@ A step in `expected.does` is named by `do`: `write`, `grantRead`, `revokeRead`,
 `write` is one update of the mention. It names the statuses it writes, and the
 last one `data`, the whole of `ayonto_data`. With `ifUnchanged` it checks the
 version of the row, and it is listed even when it meets a conflict: a run that
-delivers nothing gives way to whoever was faster. Only what became of an e-mail
-is written once more, on the row as it is then. Questions are not listed, and
-neither is reading the row again. A run that finds out nothing writes nothing.
+delivers nothing gives way to whoever was faster. Only when it has deleted the
+activity itself does it write what became of the e-mail once more, on the row
+as it is then. Questions are not listed, and neither is reading the row again. A run that finds out nothing writes nothing.
 
 `fails` names calls the platform refuses: such a call has been rolled back, and
 nothing has happened. The three writes are `writeGranted`, `writeSending` and
