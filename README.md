@@ -56,7 +56,8 @@ What the control needs on the form:
 
 The other properties, for e-mail, Teams and in-app messages, come from 1.x. They
 have no effect any more and are still there because a code component may not lose a
-property in an update. What a message says is a setting of the column.
+property in an update. Since 2.1 the form designer is told to hide them. What a
+message says is a setting of the column.
 
 ## What a column can do
 
@@ -92,7 +93,9 @@ hand, in [`powerplatform/README.md`](powerplatform/README.md#sending-a-request-b
 
 Somebody is told when they are picked from the list: a few seconds later, or as soon
 as the form is saved or the field is left. In a new record it happens after the
-first save. Opening a record tells nobody.
+first save, for whoever is in the text that was saved. Somebody who was picked while
+the form was saving is told with the next save, or as soon as the field is left.
+Opening a record tells nobody.
 
 | Channel | At first | What it needs |
 |---|---|---|
@@ -120,7 +123,7 @@ first save. Opening a record tells nobody.
 | Open mentions in one field | 20, can be set from 1 to 200 |
 | Mentions by one author | 30 per hour, can be set up to 500 |
 | The same person in the same record | once per hour, the time can be set |
-| The same person in the same field | once, until the name was removed and saved |
+| The same person in the same field | once, until the text was saved without the name |
 
 - Two people with the same name cannot be mentioned in the same field.
 - If the form is closed without saving, a message may already have been sent.

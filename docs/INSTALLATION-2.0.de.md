@@ -282,8 +282,8 @@ und einstellen:
 Datensatz-ID und Tabellenname werden leicht verwechselt: Die **ID** ist je Datensatz eine andere, also
 kommt sie aus einer Spalte. Der **Tabellenname** ist immer derselbe, also wird er eingetippt.
 
-Die übrigen Eigenschaften (E-Mail, Teams, In-App) stammen aus 1.x und haben keine Wirkung mehr.
-Wer wie benachrichtigt wird, steht in den Einstellungen der Spalte ([Abschnitt 6](#6-erwähnungen-einschalten)).
+Die übrigen Eigenschaften (E-Mail, Teams, In-App) stammen aus 1.x, haben keine Wirkung mehr und sind seit 2.1 ausgeblendet.
+Ob und wie eine erwähnte Person benachrichtigt wird, steht in den Einstellungen der Spalte ([Abschnitt 6](#6-erwähnungen-einschalten)).
 Die Beschriftungen folgen der Sprache, die du in Power Apps eingestellt hast. Speichern und veröffentlichen.
 
 Auf der Seite unter **Formulare** steht danach für jedes Formular, ob Datensatz-ID und
@@ -415,9 +415,11 @@ Zeigt sich etwas anderes:
   nicht öffnet. Sie öffnet sich am Textanfang, nach Leerraum und nach einer öffnenden Klammer, nie in Code oder in
   einem Linkziel.
 - **Ein Hinweis am Feld nennt jemanden, der nicht benachrichtigt wird:** Das Plug-in hat die Erwähnung nicht angenommen. Den Grund
-  nennt der Hinweis.
-- **Kein Hinweis, aber auch keine Nachricht:** Dafür gibt es mehrere Gründe. Die Person war in diesem Feld schon erwähnt; dann
-  erfährt sie es kein zweites Mal. Die Zustellung wartet noch oder ist gescheitert; dann hilft der nächste Abschnitt. Oder die
+  nennt der Hinweis. Steht dort gleich nach dem ersten Speichern eines neuen Datensatzes „Die Benachrichtigung konnte nicht
+  eingerichtet werden“, hat ein Plug-in oder eine Geschäftsregel den Text beim Speichern geändert. Das Feld kann dann nicht
+  sicher sagen, zu welchem Datensatz die Person gehört. Wähle sie noch einmal aus.
+- **Kein Hinweis, aber auch keine Nachricht:** Dafür gibt es mehrere Gründe. Die Person ist in diesem Feld schon erwähnt; dann
+  erfährt sie es kein zweites Mal, bis der Text einmal ohne ihren Namen gespeichert wurde. Die Zustellung wartet noch oder ist gescheitert; dann hilft der nächste Abschnitt. Oder die
   Anmeldung kam nicht an; dann steht dort keine Zeile, und das Feld versucht es beim nächsten Speichern noch einmal,
   solange das Formular offen ist.
 - **Dich selbst** kannst du nicht erwähnen, das Plug-in lehnt es ab. Zum Prüfen braucht es eine zweite Person.
