@@ -67,6 +67,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import NamedTuple
 
+from text_contract import as_of
+
 ROOT = Path(os.environ.get("SOLUTION_SOURCE") or Path(__file__).resolve().parents[2] / "powerplatform")
 SRC = ROOT / "src"
 ENTITY_COMPONENT_TYPE = "1"
@@ -567,10 +569,15 @@ SDK_MESSAGE_IDS = {
     "Restore": "47d627c8-a324-400e-a59f-d25877550f06",
 }
 STEP_MODES = {"synchronous": "0", "asynchronous": "1"}
-#: By stage, as every published export that was looked at has it for these stages
-#: and for a step that answers a retrieve. A stage that is not here is looked up
-#: before a step is registered in it.
-INVOCATION_SOURCES = {10: "0", 20: "1", 40: "0"}
+#: By stage and mode, as every published export that was looked at has it for these
+#: and for a step that answers a retrieve. A pair that is not here is looked up
+#: before a step is registered with it.
+INVOCATION_SOURCES = {
+    (10, "synchronous"): "0",
+    (20, "synchronous"): "1",
+    (40, "synchronous"): "0",
+    (40, "asynchronous"): "1",
+}
 
 #: The one step the contract may hold back. Why, and why no other, stands beside
 #: the same name in `check-release-package.py`; a test holds the two together.
@@ -590,12 +597,9 @@ TYPE_ATTRIBUTES = frozenset({"AssemblyQualifiedName", "PluginTypeId", "Name"})
 #: these elements and the ones `expected_registration` adds. So
 #: `ImpersonatingUserIdName` is refused, and with it a step that runs as somebody
 #: else than the calling user; and so is a `Configuration`, which the plug-in does
-#: not read. `FilteringAttributes` is empty: a guard that looks away for some
-#: columns is no guard. 4602 is a plug-in type, and no service endpoint.
+#: not read. 4602 is a plug-in type, and no service endpoint.
 STEP_ATTRIBUTES = frozenset({"Name", "SdkMessageProcessingStepId"})
 STEP_VALUES = {
-    "AsyncAutoDelete": "0",
-    "FilteringAttributes": "",
     "Rank": "1",
     "EventHandlerTypeCode": "4602",
     "IsCustomizable": "1",
@@ -1362,10 +1366,27 @@ def check_roles(declared: set[str]) -> None:
     print(f"  roles: {len(found)}, each at {OWN_ROWS} depth only")
 
 
+def of_the_asynchronous_step(step: dict) -> dict[str, str]:
+    """What starts a step besides its message, and what is left when it went well.
+
+    `FilteringAttributes` is empty for every synchronous step: each of them is a
+    guard, and a guard that looks away for some columns is none. The asynchronous
+    step guards nothing. It is started by the column the contract names and by no
+    other, or every write of the plug-in would start it again.
+    """
+    filtered, deleted = step.get("filter", []), step.get("asyncAutoDelete", False)
+    if not isinstance(filtered, list) or not all(isinstance(column, str) for column in filtered) or not isinstance(deleted, bool):
+        raise TypeError(f"a list of columns as 'filter' and true or false as 'asyncAutoDelete' of the step {step['name']!r}")
+    if step["mode"] != "asynchronous" and (filtered or deleted):
+        raise TypeError(f"a guard without 'filter' and 'asyncAutoDelete' in the {step['mode']} step {step['name']!r}")
+    return {"AsyncAutoDelete": "1" if deleted else "0", "FilteringAttributes": ",".join(filtered)}
+
+
 def expected_registration() -> Registration:
-    """The plug-in and its steps, read out of the contract."""
+    """The plug-in and its steps, read out of the contract, with those a later milestone adds."""
 
     def read(contract: dict) -> Registration:
+        contract = as_of(contract)
         plugin = contract["plugin"]
         assembly, type_name = plugin["assembly"], plugin["type"]
         full_name = f"{assembly}, Version={plugin['version']}, Culture=neutral, PublicKeyToken={plugin['publicKeyToken']}"
@@ -1382,7 +1403,8 @@ def expected_registration() -> Registration:
                 "SdkMessageId": SDK_MESSAGE_IDS[step["message"]],
                 "PluginTypeName": f"{type_name}, {full_name}",
                 "PrimaryEntity": step["table"],
-                "InvocationSource": INVOCATION_SOURCES[step["stage"]],
+                **of_the_asynchronous_step(step),
+                "InvocationSource": INVOCATION_SOURCES[step["stage"], step["mode"]],
                 "Mode": STEP_MODES[step["mode"]],
                 "Stage": str(step["stage"]),
             }

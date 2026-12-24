@@ -31,6 +31,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from text_contract import as_of
+
 CHECKER = Path(__file__).resolve().parent / "check-solution-source.py"
 #: How long a process started by a test may take, in seconds. Far more than it
 #: needs on a busy machine: this is here so that a process that hangs ends the
@@ -490,13 +492,16 @@ ASSEMBLY_ID = "0a1b2c3d-0000-4000-8000-00000000000a"
 TYPE_ID = "0a1b2c3d-0000-4000-8000-00000000000b"
 ASSEMBLY_FOLDER = f"AyontoMentionIngest-{ASSEMBLY_ID.upper()}"
 #: Message, stage and invocation source of every step the package carries, and
-#: the one it does not. Written out: this is what the checker is held against.
+#: the one it does not; for the asynchronous one also its mode, the column that
+#: starts it, and that its job goes when it went well. Written out: this is what
+#: the checker is held against.
 STEPS = {
     "guard": ("9ebdbb1b-ea3e-db11-86a7-000a3a5473e8", "10", "0"),
     "processing": ("9ebdbb1b-ea3e-db11-86a7-000a3a5473e8", "20", "1"),
     "writeProtection": ("20bebb1b-ea3e-db11-86a7-000a3a5473e8", "10", "0"),
     "deleteProtection": ("a1bdbb1b-ea3e-db11-86a7-000a3a5473e8", "10", "0"),
     "result": ("f2bdbb1b-ea3e-db11-86a7-000a3a5473e8", "40", "0"),
+    "delivery": ("20bebb1b-ea3e-db11-86a7-000a3a5473e8", "40", "1", "1", "ayonto_deliveryrequestedon", "1"),
 }
 HELD_BACK = ("47d627c8-a324-400e-a59f-d25877550f06", "10", "0")
 
@@ -524,7 +529,15 @@ class PluginSource:
         self.roots: list[str] | None = None
 
     @staticmethod
-    def step(number: int, message: str, stage: str, invocation_source: str) -> dict:
+    def step(
+        number: int,
+        message: str,
+        stage: str,
+        invocation_source: str,
+        mode: str = "0",
+        filtered: str = "",
+        async_auto_delete: str = "0",
+    ) -> dict:
         return {
             "id": f"5e9a0000-0000-4000-8000-{number:012d}",
             "attributes": {},
@@ -533,10 +546,10 @@ class PluginSource:
                 "PluginTypeName": f"{HANDLER}, {FULL_NAME}",
                 "PluginTypeId": TYPE_ID,
                 "PrimaryEntity": "ayonto_text",
-                "AsyncAutoDelete": "0",
-                "FilteringAttributes": "",
+                "AsyncAutoDelete": async_auto_delete,
+                "FilteringAttributes": filtered,
                 "InvocationSource": invocation_source,
-                "Mode": "0",
+                "Mode": mode,
                 "Rank": "1",
                 "EventHandlerTypeCode": "4602",
                 "Stage": stage,
@@ -1132,6 +1145,7 @@ class SourceCheckerTests(unittest.TestCase):
         tree = self.root / "tree"
         script = tree / ".github" / "scripts" / CHECKER.name
         script.parent.mkdir(parents=True)
+        shutil.copy2(CHECKER.parent / "text_contract.py", script.parent)
         source = CHECKER.read_text(encoding="utf-8")
         self.assertEqual(1, source.count("def main() -> None:\n"))
         script.write_text(
@@ -1859,11 +1873,11 @@ class PluginRegistrationTests(unittest.TestCase):
     def test_accepts_the_registration_of_the_contract(self) -> None:
         code, said = self.checked()
         self.assertEqual(code, 0, said)
-        self.assertIn("Ayonto.Mention.Ingest with one type and 5 step(s); held back by the contract: restoreBlock", said)
+        self.assertIn("Ayonto.Mention.Ingest with one type and 6 step(s); held back by the contract: restoreBlock", said)
 
     def test_the_steps_written_out_here_are_the_contract_s(self) -> None:
-        packaged = {step["name"]: str(step["stage"]) for step in CONTRACT["steps"] if step.get("packaged", True)}
-        self.assertEqual({name: stage for name, (_, stage, _) in STEPS.items()}, packaged)
+        packaged = {step["name"]: str(step["stage"]) for step in as_of(CONTRACT)["steps"] if step.get("packaged", True)}
+        self.assertEqual({name: values[1] for name, values in STEPS.items()}, packaged)
 
     def test_rejects_a_missing_step(self) -> None:
         for name in STEPS:
@@ -1924,6 +1938,40 @@ class PluginRegistrationTests(unittest.TestCase):
             )
         self.falsify(lambda plugin: plugin.steps["processing"]["values"].update(InvocationSource="0"), "expected '1'")
         self.falsify(lambda plugin: plugin.steps["guard"]["values"].update(Mode="1"), "is none the contract packages")
+
+    def test_rejects_a_delivery_that_is_registered_another_way(self) -> None:
+        for name, value in (
+            ("AsyncAutoDelete", "0"),
+            ("FilteringAttributes", ""),
+            ("FilteringAttributes", "ayonto_deliveryrequestedon,ayonto_inappstatus"),
+            ("FilteringAttributes", "ayonto_savedon"),
+            ("InvocationSource", "0"),
+            ("SdkMessageProcessingStepImages", "x"),
+        ):
+            self.falsify(
+                lambda plugin: plugin.steps["delivery"]["values"].update({name: value}), "(delivery)", f"{name} is {value!r}, expected"
+            )
+        # Synchronous it would hold up the control, and be a step nobody asked for.
+        self.falsify(lambda plugin: plugin.steps["delivery"]["values"].update(Mode="0"), "is none the contract packages")
+        self.falsify(lambda plugin: plugin.steps["delivery"]["values"].update(Stage="20"), "is none the contract packages")
+        self.falsify(lambda plugin: plugin.steps["guard"]["values"].update(AsyncAutoDelete="1"), "(guard)", "AsyncAutoDelete is '1', expected '0'")
+
+    def test_a_guard_the_contract_makes_look_away_is_a_mistake_of_the_contract(self) -> None:
+        checker = load_checker()
+        for changed, expected in (
+            ({"filter": ["ayonto_markdown"]}, "lacks a guard without 'filter' and 'asyncAutoDelete' in the synchronous step 'guard'"),
+            ({"asyncAutoDelete": True}, "lacks a guard without 'filter' and 'asyncAutoDelete' in the synchronous step 'guard'"),
+            ({"filter": "ayonto_markdown"}, "lacks a list of columns as 'filter'"),
+            ({"filter": [1]}, "lacks a list of columns as 'filter'"),
+            ({"asyncAutoDelete": "yes"}, "true or false as 'asyncAutoDelete' of the step 'guard'"),
+        ):
+            contract = copy.deepcopy(CONTRACT)
+            contract["steps"][0].update(changed)
+            said = io.StringIO()
+            with self.subTest(changed), mock.patch.object(checker, "read_text_contract", return_value=contract):
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(said):
+                    checker.expected_registration()
+                self.assertIn(expected, said.getvalue())
 
     def test_rejects_a_step_that_says_more_or_less_than_one(self) -> None:
         for name in ("ImpersonatingUserIdName", "Configuration", "StateCode"):

@@ -110,6 +110,7 @@
       <RootComponent type="92" id="{132463dd-d132-4f69-a7b3-c79989487a51}" behavior="0" />
       <RootComponent type="92" id="{2e9d5e22-54a8-4b48-bf4f-5971c4252768}" behavior="0" />
       <RootComponent type="92" id="{c8da6d70-de22-4a52-84cc-84c95f0c97f3}" behavior="0" />
+      <RootComponent type="92" id="{86e6ae88-218d-4936-948e-ff9ac80bd1d0}" behavior="0" />
     </RootComponents>
     <MissingDependencies />
   </SolutionManifest>
