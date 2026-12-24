@@ -1775,7 +1775,7 @@
                   <label description="Existing" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="The recipient could read the record already, or somebody has extended the share since. There is nothing the tool takes back." languagecode="1033" />
+                  <Description description="The recipient could read the record already or had a share of their own, or somebody has extended the share since. There is nothing the tool takes back." languagecode="1033" />
                 </Descriptions>
               </option>
               <option value="141440004" ExternalValue="">
@@ -1807,7 +1807,7 @@
                   <label description="Failed" languagecode="1033" />
                 </labels>
                 <Descriptions>
-                  <Description description="Granting read access failed, or had no effect and was taken back. Nothing is shared." languagecode="1033" />
+                  <Description description="Granting read access failed, or had no effect and was taken back. There is no share by the tool." languagecode="1033" />
                 </Descriptions>
               </option>
             </options>
