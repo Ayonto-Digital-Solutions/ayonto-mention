@@ -145,6 +145,30 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         expect(document.activeElement).toBe(editor().contentDOM);
     });
 
+    it("tells the host and the table nothing for a list that opens and closes again", async () => {
+        setUp(formatting);
+        const control = await start(FORM);
+        await focusEditor();
+        caret();
+        write(" @Da");
+        await pass(LOOKUP_DELAY - 1);
+        expect(offered()).toEqual([]);
+        const told = stage.notified;
+        const text = control.getOutputs().field;
+
+        await pass(1);
+        expect(offered()).toEqual([DANA.name]);
+        key("Escape");
+        expect(offered()).toEqual([]);
+
+        expect(stage.notified).toBe(told);
+        expect(control.getOutputs().field).toBe(text);
+        await pass(LONG);
+        expect(stage.notified).toBe(told);
+        expect(directories().flat()).toEqual([]);
+        expect(registeredBy(stage.on)).toEqual([]);
+    });
+
     it("shows who the version names, and registers nobody for being read, shown, locked or saved", async () => {
         setUp(formatting, NAMED);
         const control = await start({ ...FORM, value: NAMED });
