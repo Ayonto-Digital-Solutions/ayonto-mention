@@ -1644,6 +1644,7 @@ Ablehnungen: `NOT_AVAILABLE`, `ADMIN_REQUIRED`.
 - Vergibt jemand nach der Erwähnung von Hand noch einmal genau Lesezugriff, ist das von der Freigabe des Tools nicht zu unterscheiden. Auch der wird zurückgenommen.
 - Ändert an der Erwähnung nur `ayonto_sharestatus`. Eine offene Episode bleibt offen.
 - Hängt nicht daran, ob die Spalte eingebunden ist oder Erwähnungen eingeschaltet sind.
+
 ### 6.9 Nachgeholte Übernahme
 
 `field.read` holt beim Anlegen nach, was das Control des Speichernden nicht mehr geschafft hat, etwa nach „Speichern und Schließen“. Es findet nur Entwürfe, die noch da sind; was ein `draft.save` ersetzt, übernimmt deshalb schon dieses (§6.8). Es wendet dafür nur die Übernahmeregel (§6.6) an. Ist der Klartext länger als die Längengrenze, holt es nichts nach (Vorbedingung der Regel). Sonst gilt:
@@ -1865,6 +1866,20 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | `sessionFirst` | `failed`, `rejected` | Werte von `first`: Die erste Anfrage ist gescheitert, oder sie wurde mit einem Code abgelehnt. |
 | `system` | `SYSTEM` | Dieses Wort steht überall dort, wo die Id des Benutzers SYSTEM stünde; sie ist in jeder Umgebung eine andere. Wer ein Szenario ausführt, setzt seine ein. |
 | `covers` | `everyResultCaseOfM1`, `everyRejectionOfM1`, `withoutSettingsRow`, `answerLost`, `unanswered`, `pluginInactive`, `everyReactionClass`, `everyOverride`, `everyAfterFailed`, `everyPageOffCase`, `everyCodeOfCreate`, `everyRereadOutcome`, `onceMoreAfterEachFirstOutcome`, `rereadWithPluginInactive`, `staleToCurrentChain`, `nothingSentAfterPageOff`, `nothingSentAfterFieldOff`, `otherFieldStillSends` | Was die Datei mindestens enthält; ihr Test prüft es. |
+| `addedInM2.file` | `contract`, `schemaVersion`, `description`, `replaces`, `leftOut`, `scenarios` | Felder von `testvectors/text-protocol-m2.json`. |
+| `addedInM2.replaces` | `id`, `reason` | Felder eines Eintrags der Liste `replaces`: ein Szenario aus `text-protocol.json`, das ab M2 anders ausgeht, und warum. Sein Ersatz trägt dieselbe `id`. |
+| `addedInM2.callerOptional` | `hostShare` | Ob der Aufrufer den Host-Datensatz teilen darf. Fehlt es: nein. |
+| `addedInM2.beforeOptional` | `people`, `gone`, `shares`, `emails` | Weiterer Vorzustand außerhalb von `ayonto_text`. |
+| `addedInM2.person` | `userId`, `is` | Felder eines Eintrags von `people`: ein Benutzer, für den „es gibt ihn, und er ist aktiv“ nicht gilt. |
+| `addedInM2.personIs` | `gone`, `disabled`, `notReadable`, `applicationUser`, `supportUser`, `nonInteractive` | Werte von `is`: Es gibt ihn nicht; er ist deaktiviert; der Aufrufer darf ihn nicht lesen; Anwendungs-, Support- oder nicht interaktives Konto. |
+| `addedInM2.gone` | `table`, `recordId` | Felder eines Eintrags von `gone`: ein Host-Datensatz, den es nicht mehr gibt. `recordId` gleich `null` heißt: Die Tabelle gibt es nicht mehr. |
+| `addedInM2.share` | `table`, `recordId`, `userId`, `rights` | Felder eines Eintrags von `shares`: was der Datensatz mit der Person teilt. Kein Eintrag heißt: nichts. |
+| `addedInM2.rights` | `read`, `write`, `append`, `appendTo`, `delete`, `assign`, `share` | Werte von `rights`, in dieser Reihenfolge. |
+| `addedInM2.email` | `activityId`, `statusCode` | Felder eines Eintrags von `emails`: eine E-Mail-Aktivität und ihr `statuscode`. Eine Id, die nur in `ayonto_data` steht, gibt es nicht mehr. |
+| `addedInM2.scenarioOptional` | `outside` | Weiteres Feld eines Szenarios. |
+| `addedInM2.outside` | `sharesRevoked`, `emailsDeleted` | Was die Anfrage außerhalb von `ayonto_text` tut: zurückgenommene Freigaben (`table`, `recordId`, `userId`) und gelöschte Aktivitäten (Ids), in der Reihenfolge der Schlüssel. Fehlt es, tut sie dort nichts. |
+| `addedInM2.after` | `everyChangedColumn` | In dieser Datei nennt `after` auch jede Spalte, die sich ändert, und keine Zeile, die gleich bleibt. |
+| `addedInM2.covers` | `everyScenarioThatChanged`, `everySwitchCombination`, `everyResultCaseAddedInM2`, `everyRejectionAddedInM2`, `everyRegisterOutcome`, `everyInvalidRecipient`, `bothClosingRules`, `changeOfHour`, `everyConditionOfSettling`, `everyActivityStatus`, `extendedShare`, `everyAfterFailedAddedInM2`, `everyClassAddedInM2`, `runLeftOpenByM1` | Was diese Datei mindestens enthält; ihr Test prüft es. |
 
 - `expect.result` ist das Objekt aus `ayonto_result`, mit genau den Feldern des Ergebnisfalls (§6.8). Bei `rejected` ist es leer; nur `DRAFT_OUTDATED` nennt `sequence`. Bei `exception` und `failed` ist es `null`.
 - `expect.outputColumns` nennt die Ausgabespalten der Zeile mit ihrem Wert, etwa `ayonto_markdown` bei `field.read`. Liefert die Zeile keine, ist es leer.
@@ -1889,6 +1904,14 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 - **Die Kette von `stale` zu `current`** (`staleToCurrentChain`). Vier Szenarien, von denen jedes mit dem Zustand beginnt, den das vorige hinterlässt: Ein `field.read` meldet `stale`, liefert das Markdown und nennt `draftSequence` `0`, ein `draft.save` legt das übertragene Ergebnis mit der Folgenummer 1 ab, ein `draft.commit` übernimmt es, und ein `field.read` meldet `current` mit diesem Markdown (§6.8, „Ablegen beim Laden“). Der Test der Datei sucht die Kette und vergleicht die Zustände Zeile für Zeile. Dass das Control beim Ablegen beim Laden nach `DRAFT_OUTDATED` nicht erneut sendet, ist kein Szenario: Die Szenarien `draft-save-outdated` und `draft-commit-outdated` nennen die Reaktion der Klasse, die Ausnahme steht in `client.storeOnLoad`. Aus demselben Grund ist auch kein Szenario, was beim Ablegen beim Laden ohne Änderung des Benutzers anders ist (`withoutUserChange`, keine zweite Anfrage): `session` steht für eine Sitzung, in der der Benutzer etwas geändert hat.
 - **Der Test der Datei** (`.github/scripts/test_text_protocol_scenarios.py`) hält sie gegen `contract.json`: Anfragearten, Spalten, Auswahlwerte, Codes, Pflichtfelder je Ergebnisfall, Reaktionen, Hashes, Größen und die Abdeckung unter `covers`. Aus dem Vorzustand rechnet er nach: das Ergebnis von `settings.read`; Zustand, Version und Bearbeiter von `field.read`, auch nach einer nachgeholten Übernahme (§6.9); ob der Bearbeiter eines Entwurfs nach der Übernahmeregel darf (§6.6); was aus dem Entwurf wird, den ein `draft.save` ersetzt (§6.8); die neue Version nach `draft.commit` und `settings.save`; den Code, mit dem das Anlegen endet; ob `cleanup.run` ruht, welche Zeilen es löscht und leert, wie weit es kommt und welchen Zustand es in der Sperrzeile hinterlässt; den Ausgang des erneuten Lesens, was darauf folgt und den Hinweis. Ob ein Abschnitt des Aufräumens durch ist, entscheidet er wie §8.1 („Wann ein Abschnitt durch ist“). An `after` prüft er, was eine Anfrage in anderen Zeilen hinterlässt: die Verbrauchszeile nach einem Entwurf, der wächst, den Vermerk `ayonto_stalesince` nach dem ersten Lesen einer veralteten Fassung, die Sperrzeile des Aufräumens, und dass eine Ablehnung außer in dem einen Fall aus §6.12 nichts geschrieben hat.
 
+**Szenarien ab M2.** `testvectors/text-protocol.json` bleibt, wie 2.0 sie ausgeliefert hat: Sie sagt, was ein Plug-in von 2.0 antwortet. Was mit M2 dazukommt oder anders ausgeht, steht in `testvectors/text-protocol-m2.json`, mit demselben Format und den Nachträgen `addedInM2`.
+
+- **Was ein Plug-in von M2 besteht:** alle Szenarien aus `text-protocol.json` außer denen, deren `id` unter `replaces` steht, und alle aus `text-protocol-m2.json`. Dasselbe gilt für ein Control von 2.1 und seine Attrappe. `follows` darf dabei ein Szenario der anderen Datei nennen.
+- **Was ein Control von 2.1 dazu besteht:** die unter `replaces` genannten Szenarien in ihrer alten Fassung. So antwortet ihm ein Plug-in von 2.0 (§6.14).
+- **Ein Ersatz ändert nur die Erwartung.** Aufrufer, Anfrage, Zeit und Vorzustand sind dieselben. Der Test der Datei prüft das und dass kein anderes Szenario aus M1 anders ausgeht: Eine Zeile oder ein Control aus 2.0 trifft sonst auf dasselbe Verhalten.
+- **Der Test der Datei** (`.github/scripts/test_text_protocol_m2_scenarios.py`) rechnet jedes Szenario mit einem Modell nach, das nur `contract.json` und die Regeln dieses Dokuments kennt (`text_protocol_model.py`). Mit dem Vertrag von M1 muss dasselbe Modell genau das ergeben, was `text-protocol.json` sagt.
+- **Freigaben und Aktivitäten** liegen nicht in `ayonto_text`. Die Attrappe des Organisationsdienstes stellt sie aus `shares` und `emails` her und vergleicht danach mit `outside`. Die der Web-API braucht beides nicht.
+
 ### 6.14 Spalten ohne Formatierung
 
 **Ab M2.** Zwei Einstellungen bestimmen, was eine eingebundene Spalte kann: `markdown.enabled` (Vorgabe ja) und `mentions.enabled` (Vorgabe nein). Alle vier Verbindungen sind zulässig:
@@ -1912,6 +1935,13 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 | `text` | `canonicalPlainText` | Der Text ist Klartext in der kanonischen Form (§11). `**` bleibt `**`. Es gibt keine Formatierung und keine Ansichten, und Eingefügtes kommt als Klartext an. |
 | `draftOnlyIf` | `textChanged`, `oldOrNewDirectoryNotEmpty` | Das Control sendet `draft.save` nur, wenn beides gilt: Der Benutzer hat den Text geändert, und das Verzeichnis der gelesenen oder das der neuen Fassung nennt jemanden. |
 | `nothingToReadIf` | `mentionsOff` | Sind auch Erwähnungen aus, sendet es kein `field.read` und kein `draft.save`. |
+| `notSavedHint` | `notShown` | Der Hinweis „Formatierung nicht gespeichert“ (`notSaved`, §6.1) erscheint hier nie, gleich welche Anfrage scheitert: Es gibt keine Formatierung, und der Text steht in der Spalte. |
+| `afterReread.lines` | `none` | Nach dem erneuten Lesen gelten die Zeilen aus §6.1 nicht: Sie vergleichen Markdown. |
+| `afterReread.text` | `kept` | Der Text der Sitzung bleibt, gleich was das Lesen liefert. |
+| `afterReread.directory` | `session`, `read` | Bekannt sind danach die Personen der Sitzung und die der gelesenen Fassung. Tragen zwei denselben Namen, gilt die der Sitzung. |
+| `afterReread.then` | `saveWithNextChange` | Das Control sendet nichts nach. Die nächste Änderung sendet wieder `draft.save`, nach `draftOnlyIf`. |
+| `afterReread.hint` | `none` | Kein Hinweis. |
+| `afterReread.oversize` | `asOnLoad` | Meldet das Lesen `oversize`, gilt dasselbe wie beim Laden (§6.8). |
 | `settingsWithoutMarkdown.markdown` | `true` | Nennt das Ergebnis von `settings.read` `markdown` nicht, gilt: Formatierung ja. |
 | `settingsWithoutMarkdown.mentions` | `false` | Und Erwähnungen nein, gleich was `mentions.enabled` sagt: Ein Plug-in ohne `markdown` beantwortet `mention.register` nicht. |
 
@@ -1921,6 +1951,12 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 - Wer nur liest oder nichts ändert, ersetzt sie nicht.
 - Der erste Entwurf nach einer Textänderung ersetzt sie, und nur, wenn das alte oder das neue Verzeichnis jemanden nennt. Sonst bleibt sie liegen und wird mit der nächsten Änderung des Texts veraltet (§8.1).
 - Ein geänderter Text ohne Personen braucht keinen Entwurf. War vorher jemand erwähnt und steht jetzt niemand mehr im Text, sendet das Control einen Entwurf mit leerem Verzeichnis: Seine Übernahme schließt die Episoden (§8.2).
+
+**Erneutes Lesen ohne Formatierung.** Auf dem Spiel steht nur das Verzeichnis, nie der Text: Er steht in der Spalte, und die speichert das Formular.
+
+- Basis und Folgenummer folgen §6.1: Nennt das Ergebnis `version`, beruht der nächste Entwurf auf ihr, und die Folgenummer zählt weiter.
+- Hat ein gescheitertes `draft.commit` doch nicht gewirkt, holt schon dieses Lesen die Übernahme nach (§6.9): Der Entwurf passt zum gespeicherten Text, der alte Feldzustand nicht.
+- Die Anmeldung einer Erwähnung hängt nicht am Ausgang von `draft.commit` (§6.8.6). Wer gerade erwähnt wurde, bekommt die Nachricht auch dann.
 
 **Formatierung wieder einschalten.** Es gilt der gewöhnliche Weg: Passt der Hash, ist die formatierte Fassung wieder da. Passt er nicht, gilt der Weg für Änderungen von außen, solange die Fassung nicht länger als 7 Tage veraltet ist (§6.8, `field.read`). Meldet `field.read` `plain`, beginnt das Feld mit dem Klartext und behält das Verzeichnis.
 
@@ -2124,11 +2160,12 @@ Einen Code, den es nicht kennt, behandelt das Control wie jede andere Ablehnung:
 
 <!-- contract:says settling -->
 - **Hängen geblieben:** Wurde die Zustellung vor mehr als 24 h angefordert (`pendingDeliveryHours`), setzt es jeden Kanal, der noch auf `pending` steht, auf `failed` und trägt den Code `TIMED_OUT` ein, ebenso die Freigabe. Zugestellt wird nichts mehr: Eine Nachricht, die einen Tag zu spät kommt, hilft niemandem.
-- **E-Mail übergeben:** Bei `ayonto_emailstatus` = `sending` fragt es die E-Mail-Aktivität aus `delivery.email.activityId` ab, als SYSTEM und mit einer Abfrage, nie mit einem Einzelabruf. Was der Zustand der Aktivität heißt, steht in §10.2 (`emailConfirmation`): Ist sie versendet, wird der Status `delivered`; ist sie gescheitert, `failed` mit dem Code `NOT_SENT`. In beiden Fällen löscht es die Aktivität und entfernt `activityId`. Gibt es sie nicht mehr, wird der Status `failed` mit dem Code `ACTIVITY_GONE`. Sonst lässt es die Zeile, wie sie ist.
+- **E-Mail übergeben:** Bei `ayonto_emailstatus` = `sending` fragt es die E-Mail-Aktivität aus `delivery.email.activityId` ab, als SYSTEM und mit einer Abfrage, nie mit einem Einzelabruf. Was der Zustand der Aktivität heißt, steht in §10.2 (`emailConfirmation`): Ist sie versendet, wird der Status `delivered`; ist sie gescheitert, `failed` mit dem Code `NOT_SENT`. In beiden Fällen löscht es die Aktivität und entfernt `activityId`. Gibt es sie nicht mehr, wird der Status `failed` mit dem Code `ACTIVITY_GONE`, und es entfernt `activityId` ebenso. Sonst lässt es die Zeile, wie sie ist.
 - Eine Zeile, die es ändert, verbraucht den Anteil des Abschnitts am Löschen und Leeren. Unter `deleted` und `emptied` zählt sie nicht, auch die Aktivität nicht. Unter `deleted` zählt nur eine gelöschte untergeschobene Zeile.
 - Eine Zeile mit wartender E-Mail ändert es nicht; sie verbraucht nur den Anteil am Ansehen.
 - Beide Bedingungen können zugleich zutreffen. Es schreibt die Zeile dann einmal.
 - Vor dem Schreiben prüft es die Zeilenversion wie beim Leeren einer Fassung (siehe „Nur, was seit der Abfrage unverändert ist“).
+
 **Metadaten vor jedem Zugriff auf eine Host-Tabelle.** Bevor der Abschnitt `stale` eine Host-Tabelle abfragt, fragt er `U` für Tabelle und Spalte: ohne Zwischenspeicher, je Aufruf einmal je Tabelle und Spalte. Er wartet nie auf den Fehler einer Abfrage. Ein gescheiterter Dienstaufruf rollte den ganzen Aufruf zurück, auch den Merker, und der Lauf hinge für immer an derselben Zeile.
 
 - **`U` nicht erfüllt:** Tabelle oder Spalte gibt es nicht mehr, oder die Spalte ist inzwischen geschützt oder hat ein anderes Format. Das Plug-in leert die Fassung sofort, ohne die sieben Tage und ohne die Host-Tabelle zu lesen.
@@ -2815,3 +2852,5 @@ Control und Plug-in von 2.0 sind gegen die Listen gebaut, die M1 geliefert hat. 
 | M2 | `client/reactions/overrides/cleanup.run/classes` | `notNotified` | Ebenso. |
 | M2 | `client/reactions/overrides/cleanup.run/classes` | `mentionsOff` | Ebenso. |
 | M2 | `client/reactions/overrides` | `mention.register` | Eigene Reaktion auf die Klasse `later`. |
+| M2 | `fakes` | `scenariosOfM2` | Die Szenarien, die mit M2 dazukommen (§6.13). |
+| M2 | `fakes/scenarioFormat` | `addedInM2` | Ihr Format, soweit es über das von M1 hinausgeht. |

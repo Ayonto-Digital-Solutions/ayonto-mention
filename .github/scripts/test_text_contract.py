@@ -478,6 +478,16 @@ WITHOUT_FORMATTING = {
     "text": "canonicalPlainText",
     "draftOnlyIf": ["textChanged", "oldOrNewDirectoryNotEmpty"],
     "nothingToReadIf": "mentionsOff",
+    # What is at stake after a failed adoption is the directory alone: the text is in the column of the host.
+    "notSavedHint": "notShown",
+    "afterReread": {
+        "lines": "none",
+        "text": "kept",
+        "directory": ["session", "read"],
+        "then": "saveWithNextChange",
+        "hint": "none",
+        "oversize": "asOnLoad",
+    },
     "settingsWithoutMarkdown": {"markdown": True, "mentions": False},
 }
 #: The channels in the order they are worked on. The share comes first, so that the link of the others leads somewhere.
@@ -594,6 +604,8 @@ IMAGE_REFERENCE = {"scheme": "ayonto-image:", "pattern": "^ayonto-image:[0-9a-f]
 SETTINGS_RESULT_REST = 2000
 #: The shared scenarios, and which fake copies which point of the document.
 SCENARIOS_FILE = "testvectors/text-protocol.json"
+#: What came with the second milestone, or ends differently since then. The first file stays the answers of 2.0.
+SCENARIOS_FILE_M2 = "testvectors/text-protocol-m2.json"
 FAKE_POINTS = [
     ("failedServiceCalls", "yes", "no"),
     ("settableClock", "yes", "yes"),
@@ -656,6 +668,37 @@ SCENARIO_FORMAT = {
         "nothingSentAfterFieldOff",
         "otherFieldStillSends",
     ],
+    "addedInM2": {
+        "file": ["contract", "schemaVersion", "description", "replaces", "leftOut", "scenarios"],
+        "replaces": ["id", "reason"],
+        "callerOptional": ["hostShare"],
+        "beforeOptional": ["people", "gone", "shares", "emails"],
+        "person": ["userId", "is"],
+        "personIs": ["gone", "disabled", "notReadable", "applicationUser", "supportUser", "nonInteractive"],
+        "gone": ["table", "recordId"],
+        "share": ["table", "recordId", "userId", "rights"],
+        "rights": ["read", "write", "append", "appendTo", "delete", "assign", "share"],
+        "email": ["activityId", "statusCode"],
+        "scenarioOptional": ["outside"],
+        "outside": ["sharesRevoked", "emailsDeleted"],
+        "after": "everyChangedColumn",
+        "covers": [
+            "everyScenarioThatChanged",
+            "everySwitchCombination",
+            "everyResultCaseAddedInM2",
+            "everyRejectionAddedInM2",
+            "everyRegisterOutcome",
+            "everyInvalidRecipient",
+            "bothClosingRules",
+            "changeOfHour",
+            "everyConditionOfSettling",
+            "everyActivityStatus",
+            "extendedShare",
+            "everyAfterFailedAddedInM2",
+            "everyClassAddedInM2",
+            "runLeftOpenByM1",
+        ],
+    },
 }
 
 
@@ -1693,6 +1736,8 @@ def internal_problems(contract: dict) -> list[str]:
     fakes = contract.get("fakes") or {}
     if fakes.get("scenarios") != SCENARIOS_FILE:
         say(f"fakes: the scenarios both fakes run are {SCENARIOS_FILE}")
+    if fakes.get("scenariosOfM2") != SCENARIOS_FILE_M2:
+        say(f"fakes: the scenarios of the second milestone are {SCENARIOS_FILE_M2}")
     points = fakes.get("points") or []
     if [(point.get("name"), point.get("organizationService"), point.get("webApi")) for point in points] != FAKE_POINTS:
         say(f"fakes: the points and who copies them are {FAKE_POINTS}")
@@ -4583,6 +4628,8 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "a mention nobody could register now is registered at the next occasion": lambda: override("mention.register").update(
                 reaction="keepAndHint"
             ),
+            "fakes: the scenarios of the second milestone are": lambda: self.broken["fakes"].update(scenariosOfM2=SCENARIOS_FILE),
+            "fakes: a scenario has the form": lambda: self.broken["fakes"]["scenarioFormat"]["addedInM2"].pop("replaces"),
         })
 
     def test_the_value_the_scenarios_send_as_unknown_stays_unknown(self) -> None:
