@@ -50,6 +50,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                         && (query.SourceField == null
                             || string.Equals(values.Text(TextColumns.SourceField), query.SourceField, StringComparison.Ordinal))
                         && (!query.ExpiresAfter.HasValue || (expires.HasValue && expires.Value > query.ExpiresAfter.Value))
+                        && (!query.ShareStatus.HasValue || values.Number(TextColumns.ShareStatus) == query.ShareStatus.Value)
                         && (!query.WithMarkdownOrNotOwnedBy.HasValue
                             || values.Has(TextColumns.Markdown)
                             || row.OwnerId != query.WithMarkdownOrNotOwnedBy.Value
@@ -309,6 +310,11 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 if (query.ExpiresAfter.HasValue)
                 {
                     text.Append(" notExpired");
+                }
+
+                if (query.ShareStatus.HasValue)
+                {
+                    text.Append(query.ShareStatus.Value == ShareStatuses.Granted ? " shareGranted" : " shareStatus");
                 }
 
                 if (query.WithMarkdownOrNotOwnedBy.HasValue)

@@ -73,6 +73,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
         public Action MarkOwnWrites { get; set; }
 
         /// <summary>
+        /// The milliseconds since this call began, for the durations in the trace. The steps
+        /// have no clock of their own, and nothing they decide depends on this one.
+        /// </summary>
+        public Func<long> ElapsedMilliseconds { get; set; }
+
+        /// <summary>
         /// Whether this is a write of the plug-in itself (contract §6.4): the user is SYSTEM,
         /// and a context above belongs to a step on the tool table that set the marker. The
         /// depth of the call is never looked at.
