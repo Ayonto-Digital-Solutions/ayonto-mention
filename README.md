@@ -158,8 +158,9 @@ update. 2.0.0 uses none of them.
   checks each one with the rights of the caller, column security included, and
   refuses every other write to the table. Nobody reads a formatted text whose
   column they may not read.
-- Errors of Dataverse are neither shown nor logged: they can carry addresses and
-  schema names.
+- The control neither shows nor logs errors of Dataverse: they can carry addresses
+  and schema names. The setup page is for administrators and does show them, to the
+  person whose call was refused.
 - Who holds organization-wide read access on `ayonto_text`, such as a system
   administrator, sees its rows. Give no other role a privilege on the table.
 

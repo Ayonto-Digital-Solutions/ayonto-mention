@@ -18,9 +18,10 @@ schemas are in the package.
 **The ingest described below is now implemented in code.** It lives in
 [`server/`](../server/README.md) as a net48 plug-in assembly with unit tests, and it
 creates `ayonto_mentionevent` rows and nothing else. What it has not done is run:
-the assembly is in the solution package and has never been imported, its type is not
-registered with it, no step is registered anywhere, and no event row has ever been
-created in a Dataverse environment. What the ingest still needs is written down in
+the assembly is in the solution package, and one development environment has imported
+it with `2.0.0.0`, but the type of this ingest is not registered with it, no step for
+it is registered anywhere, and no event row has ever been created in a Dataverse
+environment. What the ingest still needs is written down in
 [`server/README.md`](../server/README.md#what-the-ingest-still-needs).
 
 The dispatcher and every delivery channel described below are still designed and
@@ -39,8 +40,8 @@ the `OrgOwned` serialization corrected after v1.1.0.1's `0x80044150` rejection. 
 event table is no longer only a file in this repository.
 
 **What that import did not cover is everything added since.** The alternate key on
-`ayonto_EventId` is new in the source and has never been imported anywhere, and
-neither has the plug-in assembly, which is in the package now. A component's
+`ayonto_EventId` is newer than that import, and nobody has checked it in an
+environment. The plug-in assembly went into one with `2.0.0.0`. A component's
 presence in a package is still not evidence that Dataverse accepts it — the point
 simply moved rather than went away.
 
@@ -1007,9 +1008,11 @@ in `powerplatform/contract/ayonto_text.contract.json`. That document decides; th
 section says how the server side is built and why. The code and the values a
 registration needs are in [`server/README.md`](../server/README.md#20-the-request-plug-in-of-ayonto_text).
 
-**It is implemented and tested, and it has not run.** The assembly and five of the
-six steps are in the solution package, no environment has imported it, and no request
-row has been created in a Dataverse environment.
+**It is implemented and tested, and it has run in one environment.** The assembly and
+five of the six steps are in the solution package. `2.0.0.0` was imported into one
+development environment as an update of an earlier version; the steps and the key were
+active afterwards, and a field stored its formatting there. The checks that only an
+environment allows are still open: [`ZIELUMGEBUNG-PRUEFLISTE.md`](ZIELUMGEBUNG-PRUEFLISTE.md).
 
 ### One table, one door
 
