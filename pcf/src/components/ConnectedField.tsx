@@ -1,8 +1,10 @@
 import * as React from "react";
 import type { Extension } from "@codemirror/state";
 
+import type { MentionSetup } from "../domain/mentionTypes";
 import type { EditorContent } from "../editor/content";
 import type { FieldSource } from "../editor/fieldView";
+import { mentionPicker } from "../editor/mentions/mentionPicker";
 import { useEditorBuild } from "../hooks/useEditorBuild";
 import { useFieldView } from "../hooks/useFieldView";
 import { MarkdownField } from "./MarkdownField";
@@ -11,18 +13,34 @@ import type { MarkdownFieldProps } from "./MarkdownField";
 export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "additions" | "content" | "formatting" | "revision"> {
     /** Where the field gets its content; null for a field whose value may not be read. */
     readonly source: FieldSource | null;
+    /**
+     * What the picker of people is built from, read with every editor that is
+     * built. Null where nobody can be looked up. Whether anybody can be
+     * mentioned right now is asked of the setup, and not said by leaving it out.
+     */
+    readonly mentions: MentionSetup | null;
 }
 
 const NO_CONTENT: EditorContent = { kind: "markdown", markdown: "" };
 
+/** The picker for one editor. A field that cannot have one is a field without mentions, and nothing else. */
+function pickerFrom(setup: MentionSetup | null): readonly Extension[] {
+    try {
+        return setup === null ? [] : [mentionPicker(setup)];
+    } catch {
+        return [];
+    }
+}
+
 interface FieldWithEditorProps extends Omit<MarkdownFieldProps, "additions"> {
     /** How the editor is found again, see `useEditorBuild`. */
     readonly seat: Extension;
+    readonly mentions: MentionSetup | null;
 }
 
 /** The field with one editor. What is added to that is made once, with it. */
-const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ seat, ...rest }) => {
-    const [additions] = React.useState(() => [seat]);
+const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ seat, mentions, ...rest }) => {
+    const [additions] = React.useState(() => [seat, ...pickerFrom(mentions)]);
     return <MarkdownField {...rest} additions={additions} />;
 };
 

@@ -14,12 +14,14 @@ import { EditorView } from "@codemirror/view";
 import type { IInputs } from "../../MentionControl/generated/ManifestTypes";
 import { AyontoMentionControl } from "../../MentionControl/index";
 import type { ConnectedFieldProps } from "../../src/components/ConnectedField";
+import type { MentionPerson } from "../../src/domain/mentionTypes";
+import { ANSWER_LIMIT, LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
 import { COLUMN, TEXT_TABLE } from "../../src/services/text/contract";
 import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
 import type { FakeAnswerSource, FakeTextWebApi } from "../../src/services/text/fake/fakeTextWebApi";
 import type { TextRow, TextWebApi } from "../../src/services/text/webApi";
 import { resourceValue } from "../support/resources";
-import { SETTINGS_ENABLED, USER, bench } from "../text/support/harness";
+import { DANA, KIM, SETTINGS_ENABLED, USER, bench } from "../text/support/harness";
 import type { Bench } from "../text/support/harness";
 
 /** The column of the field, where a form has one. */
@@ -116,6 +118,35 @@ export class HostTable {
     }
 }
 
+/** The users of the environment, as the Web API finds them. */
+export class UserTable {
+    /** Whoever can be found. */
+    readonly people: MentionPerson[] = [DANA, KIM];
+    /** What was asked for, as it came in: the table and the query. */
+    readonly lookups: { readonly table: string; readonly options: string }[] = [];
+    /** What becomes of a question. */
+    answers: "at once" | "never" | "with an error" | "with an exception" = "at once";
+
+    retrieveMultiple(table: string, options = ""): Promise<{ entities: TextRow[]; nextLink: string }> {
+        this.lookups.push({ table, options });
+        if (this.answers === "with an exception") {
+            throw new Error("not supported");
+        }
+        if (this.answers === "never") {
+            return new Promise(() => undefined);
+        }
+        if (this.answers === "with an error" || table !== "systemuser") {
+            return Promise.reject(new Error("https://org.example.com/api failed"));
+        }
+        const [, literal = ""] = /contains\(fullname,'(.*?)'\)/.exec(options) ?? [];
+        const term = decodeURIComponent(literal).toLowerCase();
+        const entities = this.people
+            .filter(({ name }) => name.toLowerCase().includes(term))
+            .map(({ name, userId }) => ({ systemuserid: userId, fullname: name, accessmode: 0 }));
+        return Promise.resolve({ entities, nextLink: "" });
+    }
+}
+
 export interface Stage {
     readonly container: HTMLDivElement;
     readonly on: Bench;
@@ -124,7 +155,8 @@ export interface Stage {
     /** The fields of any column. */
     readonly fieldsOf: (column: string) => FakeTextFields;
     readonly hostTable: HostTable;
-    /** The Web API a form hands to its controls: both tables. */
+    readonly users: UserTable;
+    /** The Web API a form hands to its controls: all three tables. */
     readonly webAPI: TextWebApi;
     /** How often the control told the framework of a new output. */
     notified: number;
@@ -170,7 +202,7 @@ function columns(on: Bench): (column: string) => FakeTextFields {
         known.set(column, { fields, answers });
         return fields;
     };
-    for (const kind of ["field.read", "draft.save", "draft.commit", "draft.bind"] as const) {
+    for (const kind of ["field.read", "draft.save", "draft.commit", "draft.bind", "mention.register"] as const) {
         on.api.answerAlways(kind, (request) => {
             const column = String(request.row[COLUMN.sourceField]);
             fieldsOf(column);
@@ -184,6 +216,32 @@ function columns(on: Bench): (column: string) => FakeTextFields {
     return fieldsOf;
 }
 
+/** A timer that runs on the clock of the stage. */
+class StageTimer {
+    constructor(readonly handle: unknown) {}
+}
+
+/**
+ * Has the picker of people wait by the clock of the stage. It is the one part of
+ * the field that takes the timers of the browser, and is known by how long it
+ * waits. Every other timer is left alone.
+ */
+function putPickerOnTheClock({ clock }: Bench): void {
+    const start = globalThis.setTimeout.bind(globalThis);
+    const stop = globalThis.clearTimeout.bind(globalThis);
+    jest.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, delay?: number) =>
+        delay === LOOKUP_DELAY || delay === ANSWER_LIMIT
+            ? new StageTimer(clock.setTimeout(callback, delay))
+            : start(callback, delay)) as unknown as typeof setTimeout);
+    jest.spyOn(globalThis, "clearTimeout").mockImplementation((handle: unknown) => {
+        if (handle instanceof StageTimer) {
+            clock.clearTimeout(handle.handle);
+        } else {
+            stop(handle as number);
+        }
+    });
+}
+
 /** Sets up a form before each test, and takes it down after it. */
 export function useControlStage(): void {
     beforeEach(() => {
@@ -193,13 +251,16 @@ export function useControlStage(): void {
         on.api.answerAlways("settings.read", SETTINGS_ENABLED);
         const fieldsOf = columns(on);
         const hostTable = new HostTable();
-        const webAPI: TextWebApi = {
+        const users = new UserTable();
+        putPickerOnTheClock(on);
+        const webAPI: TextWebApi & Pick<ComponentFramework.WebApi, "retrieveMultipleRecords"> = {
             createRecord: (table, row) => on.api.createRecord(table, row),
             deleteRecord: (table, id) => on.api.deleteRecord(table, id),
             retrieveRecord: (table, id, options) =>
                 table === TEXT_TABLE ? on.api.retrieveRecord(table, id, options) : hostTable.retrieve(table, id, options),
+            retrieveMultipleRecords: (table, options) => users.retrieveMultiple(table, options),
         };
-        stage = { container, on, fields: fieldsOf(FIELD_COLUMN), fieldsOf, hostTable, webAPI, notified: 0, touched: [] };
+        stage = { container, on, fields: fieldsOf(FIELD_COLUMN), fieldsOf, hostTable, users, webAPI, notified: 0, touched: [] };
     });
 
     afterEach(() => {
@@ -407,7 +468,16 @@ export class Form {
     }
 
     held(index = 0): string {
-        return held(this.fields[index]?.root);
+        return held(this.rootOf(index));
+    }
+
+    /** What a field is drawn into. */
+    rootOf(index = 0): HTMLElement {
+        const field = this.fields[index];
+        if (field === undefined) {
+            throw new Error(`the form has no field ${index.toString()}`);
+        }
+        return field.root;
     }
 
     /** Stores what the form holds. A record that is new gets its id with that. */
@@ -480,6 +550,48 @@ export function type(insert: string, from: number = editor().state.doc.length, t
 /** Replaces the whole text, as selecting all and typing does. */
 export function retype(text: string): void {
     type(text, 0, editor().state.doc.length);
+}
+
+/** Types where the caret is, one character at a time and as the keyboard does it. The caret goes along. */
+export function write(text: string, root?: HTMLElement): void {
+    for (const character of text) {
+        act(() => {
+            const view = editor(root);
+            view.dispatch(view.state.replaceSelection(character), { userEvent: "input.type" });
+        });
+    }
+}
+
+/** Puts the caret somewhere; at the end when left out. */
+export function caret(position?: number, root?: HTMLElement): void {
+    act(() => {
+        const view = editor(root);
+        view.dispatch({ selection: { anchor: position ?? view.state.doc.length } });
+    });
+}
+
+/** Presses a key in the text. */
+export function key(name: string, root?: HTMLElement): void {
+    act(() => {
+        editor(root).contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+    });
+}
+
+/** The names of whoever is offered under the "@". */
+export function offered(root: HTMLElement = stage.container): string[] {
+    return [...root.querySelectorAll('[role="option"] .cm-ay-person-name')].map((name) => name.textContent ?? "");
+}
+
+/** Types "@" and the beginning of a name where the caret is, and has people looked up for it. */
+export async function lookUp(name: string, root?: HTMLElement): Promise<void> {
+    write(`@${name}`, root);
+    await pass(LOOKUP_DELAY);
+}
+
+/** Mentions somebody where the caret is, the way a person does it with the keyboard. */
+export async function mention(name: string, root?: HTMLElement): Promise<void> {
+    await lookUp(name, root);
+    key("Enter", root);
 }
 
 export async function focusEditor(): Promise<void> {

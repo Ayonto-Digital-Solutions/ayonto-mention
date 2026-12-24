@@ -228,6 +228,9 @@
   <data name="Editor_Placeholder" xml:space="preserve">
     <value>Enter text</value>
   </data>
+  <data name="Editor_People" xml:space="preserve">
+    <value>People</value>
+  </data>
   <data name="Editor_NoResults" xml:space="preserve">
     <value>No people found</value>
   </data>
@@ -239,6 +242,18 @@
   </data>
   <data name="Editor_MentionTooLong" xml:space="preserve">
     <value>The mention does not fit within the remaining characters.</value>
+  </data>
+  <data name="Editor_MentionSameName" xml:space="preserve">
+    <value>Another person with this name is mentioned here already.</value>
+  </data>
+  <data name="Editor_MentionTooMany" xml:space="preserve">
+    <value>This field mentions as many people as it can already.</value>
+  </data>
+  <data name="Editor_MentionUnusableName" xml:space="preserve">
+    <value>This name cannot be written as a mention.</value>
+  </data>
+  <data name="Editor_MentionReadOtherwise" xml:space="preserve">
+    <value>With the text around it, this would mean somebody else.</value>
   </data>
   <data name="Editor_MoreResults" xml:space="preserve">
     <value>More results available. Keep typing to narrow them down.</value>

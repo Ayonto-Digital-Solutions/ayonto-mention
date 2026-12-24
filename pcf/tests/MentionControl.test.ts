@@ -880,6 +880,8 @@ describe("the strings the editor ships", () => {
         "Editor_PasteTooLarge", "Editor_PasteOverLimit", "Editor_PasteFailed", "Editor_KeyboardHint",
         "Editor_Image", "Editor_ImageNoText", "Editor_LinkBlocked", "Editor_OpenLinkHint", "Editor_Task",
         "Editor_HintNote", "Editor_HintTip", "Editor_HintImportant", "Editor_HintWarning", "Editor_HintCaution",
+        "Editor_People", "Editor_Searching", "Editor_NoResults", "Editor_LookupFailed", "Editor_MoreResults", "Editor_SuggestionCount", "Editor_SuggestionCountOne",
+        "Editor_MentionSameName", "Editor_MentionTooLong", "Editor_MentionTooMany", "Editor_MentionUnusableName", "Editor_MentionReadOtherwise",
     ];
 
     it("are every string the control asks for, in both languages", () => {
@@ -893,7 +895,7 @@ describe("the strings the editor ships", () => {
     });
 
     it("keep the placeholder in the strings that take a value", () => {
-        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image"]) {
+        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne"]) {
             expect(english.get(key)).toContain("{0}");
             expect(german.get(key)).toContain("{0}");
         }
@@ -982,13 +984,29 @@ describe("what the control loads", () => {
         expect(reached().filter((file) => file.split(path.sep).includes("fake"))).toEqual([]);
     });
 
-    it("is nothing of the mentions of 1.x: they stay in the repository and come back with the next milestone", () => {
+    it("is what mentions are made of now, and nothing of the mentions of 1.x, which stay in the repository", () => {
         const mention = /mention(?!Control)|userSearch|SuggestionList|eventId/i;
+        const picker = `src${path.sep}editor${path.sep}mentions${path.sep}`;
+        const found = reached().filter((file) => mention.test(file));
 
-        expect(reached().filter((file) => mention.test(file))).toEqual([]);
+        expect(found.filter((file) => !file.startsWith(picker)).map((file) => file.split(path.sep).join("/"))).toEqual([
+            "src/domain/mentionDirectory.ts",
+            "src/domain/mentionText.ts",
+            "src/domain/mentionTypes.ts",
+            "src/domain/userSearch.ts",
+            "src/services/dataverseUserSearchService.ts",
+        ]);
+        expect(found.filter((file) => file.startsWith(picker)).length).toBeGreaterThan(5);
         // What is not loaded is still there.
-        for (const kept of ["src/domain/mentionEpisodes.ts", "src/domain/mentionMetadata.ts", "src/components/MentionEditor.tsx", "src/hooks/useMentionSearch.ts", "src/services/dataverseUserSearchService.ts"]) {
+        for (const kept of [
+            "src/domain/mentionEpisodes.ts",
+            "src/domain/mentionMetadata.ts",
+            "src/components/MentionEditor.tsx",
+            "src/components/SuggestionList.tsx",
+            "src/hooks/useMentionSearch.ts",
+        ]) {
             expect({ kept, there: fs.existsSync(path.join(root, kept)) }).toEqual({ kept, there: true });
+            expect(reached()).not.toContain(kept.split("/").join(path.sep));
         }
     });
 });

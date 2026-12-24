@@ -4,11 +4,14 @@ import type { Theme } from "@fluentui/react-components";
 import { IInputs, IOutputs } from "./generated/ManifestTypes";
 import { ConnectedField } from "../src/components/ConnectedField";
 import { clampFieldRows } from "../src/domain/fieldRows";
+import type { MentionSetup, MentionStrings } from "../src/domain/mentionTypes";
 import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
 import type { MentionRecordContext } from "../src/domain/recordContext";
 import type { EditorChange } from "../src/editor/content";
 import type { MarkdownFieldStrings } from "../src/editor/strings";
+import { DataverseUserSearchService } from "../src/services/dataverseUserSearchService";
+import { LIMITS } from "../src/services/text/contract";
 import { FieldConnection } from "./fieldConnection";
 import type { ConnectionOptions } from "./fieldConnection";
 import { SaveWatch } from "./saveWatch";
@@ -146,6 +149,8 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
      * over the life of a control instance, so they are read once.
      */
     private strings: MarkdownFieldStrings | undefined;
+    /** What every picker of people is built from; null where the host cannot look anybody up. Made once, as the strings are. */
+    private mentions: MentionSetup | null | undefined;
 
     /** @param runsOn What the connection runs on in a test. The framework hands nothing in. */
     constructor(private readonly runsOn: ConnectionOptions = {}) {}
@@ -477,6 +482,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // nothing of the record just left stays in it.
             key: `markdown-field-${this.editorGeneration.toString()}`,
             source: masked ? null : this.connection,
+            mentions: this.getMentions(context),
             readOnly: disabled,
             masked,
             notices: offline ? ["offline"] : [],
@@ -522,6 +528,57 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private isOffline(context: ComponentFramework.Context<IInputs>): boolean {
         const client: Partial<ComponentFramework.Client> = context.client;
         return client.isOffline?.() === true || client.isNetworkAvailable?.() === false;
+    }
+
+    /**
+     * What the picker of people is built from. It is there from the first
+     * editor on, also while the field is read and where its value may not be
+     * read: whether anybody can be mentioned, it asks before it does anything.
+     */
+    private getMentions(context: ComponentFramework.Context<IInputs>): MentionSetup | null {
+        if (this.mentions === undefined) {
+            // Not every host has every part of the context.
+            const { webAPI }: Partial<ComponentFramework.Context<IInputs>> = context;
+            const { retrieveMultipleRecords }: Partial<ComponentFramework.WebApi> = webAPI ?? {};
+            this.mentions =
+                webAPI === undefined || typeof retrieveMultipleRecords !== "function"
+                    ? null
+                    : {
+                          directory: () => this.connection.directory,
+                          enabled: () => this.connection.canMention,
+                          search: new DataverseUserSearchService(webAPI),
+                          maxPeople: LIMITS.directoryMaxEntries,
+                          strings: this.mentionStrings(context),
+                          onChange: (change) => {
+                              this.connection.mentioned(change);
+                          },
+                      };
+        }
+        return this.mentions;
+    }
+
+    /** The localized strings for the picker of people. */
+    private mentionStrings({ resources, formatting }: ComponentFramework.Context<IInputs>): MentionStrings {
+        const text = (id: string): string => resources.getString(id);
+        return {
+            people: text("Editor_People"),
+            searching: text("Editor_Searching"),
+            noMatches: text("Editor_NoResults"),
+            searchFailed: text("Editor_LookupFailed"),
+            moreMatches: text("Editor_MoreResults"),
+            peopleFound: (count: number) =>
+                interpolate(
+                    count === 1 ? text("Editor_SuggestionCountOne") : text("Editor_SuggestionCount"),
+                    formatting.formatInteger(count),
+                ),
+            refusals: {
+                "same-name": text("Editor_MentionSameName"),
+                "too-long": text("Editor_MentionTooLong"),
+                "too-many": text("Editor_MentionTooMany"),
+                "unusable-name": text("Editor_MentionUnusableName"),
+                "read-otherwise": text("Editor_MentionReadOtherwise"),
+            },
+        };
     }
 
     /** The localized strings for the editor, read from the control's resources. */

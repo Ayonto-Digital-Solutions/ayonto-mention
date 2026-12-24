@@ -9,6 +9,7 @@ import type { FakeField } from "../src/services/text/fake/fakeTextFields";
 import { TextFieldController } from "../src/textfield";
 import {
     RECORD_A,
+    RECORD_B,
     begin,
     blurEditor,
     draw,
@@ -61,6 +62,11 @@ function select(anchor: number, head = anchor): void {
 function selection(): readonly [number, number] {
     const { anchor, head } = editor().state.selection.main;
     return [anchor, head];
+}
+
+/** Whether the focus is in the text. */
+function isInText(): boolean {
+    return document.activeElement === editor().contentDOM;
 }
 
 /** Every word the field shows beside its text. */
@@ -131,7 +137,7 @@ describe("a column that turns out to be plain text", () => {
         expect(editor() === before).toBe(false);
         expect(held()).toBe("Hallo **neu** Welt");
         expect(selection()).toEqual([9, 9]);
-        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(isInText()).toBe(true);
         expect(control.getOutputs().field).toBe("Hallo **neu** Welt");
         expect(modeSwitch()).toBe("none");
         // Nobody left the field: the editor was exchanged.
@@ -154,7 +160,7 @@ describe("a column that turns out to be plain text", () => {
 
         expect(selection()).toEqual([20, 8]);
         expect(editor().scrollDOM.scrollTop).toBe(120);
-        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(isInText()).toBe(true);
     });
 
     it("does not take the focus where nobody was in the field", async () => {
@@ -184,25 +190,88 @@ describe("a column that turns out to be plain text", () => {
         expect(editor() === before).toBe(false);
         expect(held()).toBe("Hallo Welt こん");
         expect(selection()).toEqual([12, 12]);
-        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(isInText()).toBe(true);
     });
 
     it("does not exchange the text somebody is in for one that was decided elsewhere: that waits until they leave", async () => {
         setUp(settingsWith(false, true));
         const control = beginSlowly(FORM);
+        const before = editor();
         await focusEditor();
         draw(control, { ...FORM, value: "von einer Regel" });
         await pass(1000);
 
+        expect(editor() === before).toBe(true);
         expect(held()).toBe(STORED_TEXT);
-        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(isInText()).toBe(true);
 
+        // Whether leaving is news to anybody else does not matter.
+        jest.spyOn(TextFieldController.prototype, "leave").mockImplementation(() => undefined);
         await blurEditor();
         await settle();
 
+        expect(editor() === before).toBe(false);
         expect(held()).toBe("von einer Regel");
         expect(modeSwitch()).toBe("none");
         expect(document.activeElement).toBe(document.body);
+    });
+
+    it("does not wait in a field that is locked: whoever is in it reads and types nothing", async () => {
+        setUp(settingsWith(false, true));
+        const control = beginSlowly({ ...FORM, disabled: true });
+        await focusEditor();
+        draw(control, { ...FORM, value: "von einer Regel", disabled: true });
+        await pass(1000);
+
+        expect(held()).toBe("von einer Regel");
+        expect(modeSwitch()).toBe("none");
+        expect(isInText()).toBe(true);
+    });
+
+    it("is shown so at once in the next record, with nothing that comes and goes", async () => {
+        setUp(settingsWith(false, true));
+        const control = await start(FORM);
+
+        draw(control, { recordId: RECORD_B, value: "Ein anderer Text" });
+        expect(held()).toBe("Ein anderer Text");
+        expect(modeSwitch()).toBe("none");
+        await settle();
+
+        expect(held()).toBe("Ein anderer Text");
+        expect(modeSwitch()).toBe("none");
+    });
+
+    it("does not go back to an older text because something else became known of the field", async () => {
+        setUp(settingsWith(false, true));
+        const value = `${STORED_TEXT} @${DANA.name}`;
+        stage.fields.save(RECORD_A, value).putVersion(FIELD, "", value, undefined, [DANA]);
+        const control = await start({ ...FORM, value });
+        type("!");
+        // The draft is still on its way when somebody else's text arrives. That is read after it, and takes its time.
+        stage.on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 1000 });
+        stage.on.api.fault("retrieveRecord", { takesEffect: true, answer: "late", delayMilliseconds: 1000 }, 1, "field.read");
+        await pass(1000);
+        draw(control, { ...FORM, value: "von einer Regel" });
+
+        for (let passed = 0; passed < 3000; passed += 100) {
+            expect(held()).toBe("von einer Regel");
+            await pass(100);
+        }
+    });
+
+    it("says nothing about formatting where the controller fails, and the text goes on", async () => {
+        setUp(settingsWith(false, true));
+        const control = await start(FORM);
+        jest.spyOn(TextFieldController.prototype, "change").mockImplementation(() => {
+            throw new Error("https://org.example.com/api failed");
+        });
+
+        type("!");
+        type("?");
+
+        expect(said()).toBe("");
+        expect(held()).toBe(`${STORED_TEXT}!?`);
+        expect(control.getOutputs().field).toBe(`${STORED_TEXT}!?`);
     });
 
     it("is plain text for good: masked, shown again, locked and opened", async () => {

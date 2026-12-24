@@ -2,9 +2,8 @@ import * as React from "react";
 import type { Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 
-import { fieldReading, setFocused } from "../editor/fieldState";
+import { fieldReading } from "../editor/fieldState";
 import type { FieldView } from "../editor/fieldView";
-import { isLocked } from "../editor/lock";
 
 /** Where a person is in the text, for an editor that takes the place of another one. */
 interface Place {
@@ -41,10 +40,10 @@ function placeOf(editor: EditorView): Place {
  * itself takes up content or has it wait.
  */
 function isInTheMiddle(editor: EditorView, { content }: FieldView): boolean {
-    if (!isIn(editor) || isLocked(editor.state)) {
-        return false;
-    }
-    return editor.composing || content.kind !== "plain" || content.text !== editor.state.field(fieldReading).plainText;
+    return (
+        isIn(editor) &&
+        (editor.composing || content.kind !== "plain" || content.text !== editor.state.field(fieldReading).plainText)
+    );
 }
 
 /** Puts the person where they were. The text is the same one, or they were not in it. */
@@ -52,7 +51,6 @@ function goOn(editor: EditorView, { anchor, head, scrollTop, hasFocus }: Place):
     const { length } = editor.state.doc;
     editor.dispatch({
         selection: { anchor: Math.min(anchor, length), head: Math.min(head, length) },
-        effects: hasFocus ? [setFocused.of(true)] : [],
     });
     if (hasFocus) {
         editor.focus();
