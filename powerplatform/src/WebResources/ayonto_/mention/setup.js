@@ -3086,8 +3086,8 @@
         button("settings-download", { key: "button.download" }, downloadSettings, { disabled: columnsForFile().length === 0 || state.busy !== null }),
         button("settings-open", { key: "button.openFile" }, () => byId("settings-file").click(), { disabled: !mayWrite(right) }),
         drawFileInput(),
-        againButton("columns"),
         el("span", { class: "muted" }, { key: "columns.fileNote" }),
+        againButton("columns"),
       ),
     ];
   }
