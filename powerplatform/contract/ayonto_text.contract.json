@@ -1237,6 +1237,18 @@
         "oldOrNewDirectoryNotEmpty"
       ],
       "nothingToReadIf": "mentionsOff",
+      "notSavedHint": "notShown",
+      "afterReread": {
+        "lines": "none",
+        "text": "kept",
+        "directory": [
+          "session",
+          "read"
+        ],
+        "then": "saveWithNextChange",
+        "hint": "none",
+        "oversize": "asOnLoad"
+      },
       "settingsWithoutMarkdown": {
         "markdown": true,
         "mentions": false
@@ -4506,6 +4518,99 @@
           "later"
         ],
         "reaction": "registerAgain"
+      }
+    },
+    {
+      "from": "M2",
+      "path": "fakes",
+      "name": "scenariosOfM2",
+      "entry": "testvectors/text-protocol-m2.json"
+    },
+    {
+      "from": "M2",
+      "path": "fakes/scenarioFormat",
+      "name": "addedInM2",
+      "entry": {
+        "file": [
+          "contract",
+          "schemaVersion",
+          "description",
+          "replaces",
+          "leftOut",
+          "scenarios"
+        ],
+        "replaces": [
+          "id",
+          "reason"
+        ],
+        "callerOptional": [
+          "hostShare"
+        ],
+        "beforeOptional": [
+          "people",
+          "gone",
+          "shares",
+          "emails"
+        ],
+        "person": [
+          "userId",
+          "is"
+        ],
+        "personIs": [
+          "gone",
+          "disabled",
+          "notReadable",
+          "applicationUser",
+          "supportUser",
+          "nonInteractive"
+        ],
+        "gone": [
+          "table",
+          "recordId"
+        ],
+        "share": [
+          "table",
+          "recordId",
+          "userId",
+          "rights"
+        ],
+        "rights": [
+          "read",
+          "write",
+          "append",
+          "appendTo",
+          "delete",
+          "assign",
+          "share"
+        ],
+        "email": [
+          "activityId",
+          "statusCode"
+        ],
+        "scenarioOptional": [
+          "outside"
+        ],
+        "outside": [
+          "sharesRevoked",
+          "emailsDeleted"
+        ],
+        "after": "everyChangedColumn",
+        "covers": [
+          "everyScenarioThatChanged",
+          "everySwitchCombination",
+          "everyResultCaseAddedInM2",
+          "everyRejectionAddedInM2",
+          "everyRegisterOutcome",
+          "everyInvalidRecipient",
+          "bothClosingRules",
+          "changeOfHour",
+          "everyConditionOfSettling",
+          "everyActivityStatus",
+          "extendedShare",
+          "everyAfterFailedAddedInM2",
+          "everyClassAddedInM2",
+          "runLeftOpenByM1"
+        ]
       }
     }
   ],

@@ -12,6 +12,7 @@ no clipboard and does not look for names in a text.
 | `paste-html.json` | The Markdown that pasted HTML becomes | `pcf/tests/pasteToMarkdown.test.ts` and `pcf/tests/pasteNodes.test.ts` |
 | `mention-text.json` | Where an `@` opens the list of people, who is mentioned in a text, and what picking a person writes | The tests of the picker in the control. `.github/scripts/test_mention_text_vectors.py` works every case out from the contract |
 | `text-protocol.json` | Requests to `ayonto_text`: the state before, the request, and the outcome. It holds `scenarios` instead of `cases`, and says in `leftOut` what it does not cover. The format is in §6.13 of the [data contract](../docs/v2-data-contract.de.md); the file is maintained with that contract, and the rules below are not written for it | the tests of the plug-in under `server/`, and the stand-in of the control under `pcf/src/services/text/fake/` |
+| `text-protocol-m2.json` | The same for what came with milestone 2, or ends differently since then. `replaces` names the scenarios of `text-protocol.json` it takes the place of | the same tests, from milestone 2 on. `.github/scripts/test_text_protocol_m2_scenarios.py` works every scenario of both files out from the contract |
 
 The vector files of the plain text core (`plain-text-*.json`,
 `outside-changes.json`) follow the same rules; their formats are described in
@@ -460,3 +461,38 @@ A pick can also be refused because of a limit: the text would become too long, o
 the directory too full. The limits are in the contract, and there is no case for
 them here. How far what is typed behind the `@` counts as a search is left to the
 control as well.
+
+## `text-protocol-m2.json`
+
+`text-protocol.json` stays as 2.0 shipped it: it says what a plug-in of 2.0
+answers. What came with milestone 2 stands in this file, in the same format
+with the additions `addedInM2` (§6.13 of the
+[data contract](../docs/v2-data-contract.de.md)).
+
+- A plug-in and a control of milestone 2 pass every scenario of this file and
+  every one of `text-protocol.json` whose `id` is not listed under `replaces`.
+- A control of milestone 2 also passes the replaced ones as they stand in
+  `text-protocol.json`. That is what a plug-in of 2.0 answers it.
+- A replacement has the caller, the request, the time and the state before of
+  what it replaces. Only the answer is another one, and `reason` says why.
+- `follows` may name a scenario of the other file.
+- `after` names every row the request changes, with every column that changes,
+  and no other row.
+
+`before` may say what lies outside the table, and `outside` what the request
+did there:
+
+| Field | Meaning |
+| --- | --- |
+| `before.people` | Users who are not simply there and active, and what they are instead |
+| `before.gone` | Host records that do not exist any more. `recordId` is `null` when the whole table is gone |
+| `before.shares` | What a host record shares with a person. What is not listed is not shared |
+| `before.emails` | E-mail activities and their `statuscode`. An id that only a mention names is gone |
+| `caller.hostShare` | Whether the caller may share the host record. Left out: no |
+| `outside.sharesRevoked` | The shares the request took back, in the order it worked on them |
+| `outside.emailsDeleted` | The activities it deleted, in the same order |
+
+The expectations are written by hand. The model the check compares them with
+(`.github/scripts/text_protocol_model.py`) reads the contract and no line of
+the plug-in, and with the contract of milestone 1 it comes to every expectation
+of `text-protocol.json`.

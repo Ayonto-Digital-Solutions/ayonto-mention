@@ -558,6 +558,15 @@ describe("the constants of the second milestone against contract.json", () => {
             text: "canonicalPlainText",
             draftOnlyIf: ["textChanged", "oldOrNewDirectoryNotEmpty"],
             nothingToReadIf: "mentionsOff",
+            notSavedHint: "notShown",
+            afterReread: {
+                lines: "none",
+                text: "kept",
+                directory: ["session", "read"],
+                then: "saveWithNextChange",
+                hint: "none",
+                oversize: "asOnLoad",
+            },
             settingsWithoutMarkdown: SETTINGS_WITHOUT_MARKDOWN,
         });
     });
