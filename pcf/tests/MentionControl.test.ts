@@ -895,7 +895,7 @@ describe("the strings the editor ships", () => {
         "Editor_People", "Editor_Searching", "Editor_NoResults", "Editor_LookupFailed", "Editor_MoreResults", "Editor_SuggestionCount", "Editor_SuggestionCountOne",
         "Editor_MentionsUnavailableNotice", "Editor_NotToldAccount", "Editor_NotToldRecently", "Editor_NotToldFieldFull", "Editor_NotToldHourFull",
         "Editor_NotToldNotAvailable", "Editor_NotToldTurnedOff", "Editor_NotToldOther",
-        "Editor_OpenPerson", "Editor_OpenPersonHint",
+        "Editor_OpenPerson", "Editor_OpenPersonHint", "Editor_OpenPersonKeys",
         "Editor_MentionSameName", "Editor_MentionTooLong", "Editor_MentionTooMany", "Editor_MentionUnusableName", "Editor_MentionReadOtherwise",
     ];
 

@@ -620,6 +620,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 ),
             openPerson: (name) => interpolate(text("Editor_OpenPerson"), name),
             openPersonHint: (name) => interpolate(text("Editor_OpenPersonHint"), name),
+            openPersonKeys: text("Editor_OpenPersonKeys"),
             refusals: {
                 "same-name": text("Editor_MentionSameName"),
                 "too-long": text("Editor_MentionTooLong"),

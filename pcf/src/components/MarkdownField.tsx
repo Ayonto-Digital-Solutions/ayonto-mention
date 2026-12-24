@@ -32,6 +32,8 @@ export interface MarkdownFieldProps {
     readonly formatting?: boolean | undefined;
     /** What is added to the editor by somebody else. Read when the editor is built, as in `MarkdownEditor`. */
     readonly additions?: readonly Extension[] | undefined;
+    /** Said with the editor's own hint on its keys, see `MarkdownEditorProps`. */
+    readonly additionsHint?: string | null | undefined;
     /** How the caller finds the editor again, as in `MarkdownEditor`. */
     readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
@@ -191,6 +193,7 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                     </div>
                     <MarkdownEditor
                         additions={props.additions}
+                        additionsHint={props.additionsHint}
                         columnLimit={props.columnLimit}
                         content={props.content}
                         formatting={formatting}

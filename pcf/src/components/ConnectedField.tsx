@@ -11,7 +11,8 @@ import { useFieldView } from "../hooks/useFieldView";
 import { MarkdownField } from "./MarkdownField";
 import type { MarkdownFieldProps } from "./MarkdownField";
 
-export interface ConnectedFieldProps extends Omit<MarkdownFieldProps, "additions" | "content" | "formatting" | "notTold" | "revision" | "seat"> {
+export interface ConnectedFieldProps
+    extends Omit<MarkdownFieldProps, "additions" | "additionsHint" | "content" | "formatting" | "notTold" | "revision" | "seat"> {
     /** Where the field gets its content; null for a field whose value may not be read. */
     readonly source: FieldSource | null;
     /**
@@ -33,14 +34,23 @@ function pickerFrom(setup: MentionSetup | null): readonly Extension[] {
     }
 }
 
-interface FieldWithEditorProps extends Omit<MarkdownFieldProps, "additions"> {
+/** What is said of the keys of the picker: nothing where nobody can be mentioned, or be opened, or where that fails. */
+function keysOf(setup: MentionSetup | null): string | null {
+    try {
+        return setup !== null && setup.open !== null && setup.enabled() ? setup.strings.openPersonKeys : null;
+    } catch {
+        return null;
+    }
+}
+
+interface FieldWithEditorProps extends Omit<MarkdownFieldProps, "additions" | "additionsHint"> {
     readonly mentions: MentionSetup | null;
 }
 
 /** The field with one editor. What is added to that is made once, with it. */
 const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ mentions, ...rest }) => {
     const [additions] = React.useState(() => pickerFrom(mentions));
-    return <MarkdownField {...rest} additions={additions} />;
+    return <MarkdownField {...rest} additions={additions} additionsHint={keysOf(mentions)} />;
 };
 
 /** The field, showing what a source holds. What the form says about the field is added to it. */

@@ -91,6 +91,8 @@ export interface MarkdownEditorProps {
      * built, and nothing is said about it. The text goes on without them.
      */
     readonly additions?: readonly Extension[] | undefined;
+    /** What the additions have on keys, read out with the editor's own hint, and in a field without formatting alone. */
+    readonly additionsHint?: string | null | undefined;
     /** How the caller finds the editor again. It stays when the additions fail, and is read when they are. */
     readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
@@ -196,6 +198,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const [formatting] = React.useState(props.formatting !== false);
     const mode = formatting ? props.mode : "edit";
 
+    // The editor's own keys open links and tick tasks, and there are none without formatting.
+    const keysHint = [formatting ? strings.keyboardHint : "", props.additionsHint ?? ""].filter((hint) => hint !== "").join(" ");
+
     const setup: EditorSetup = {
         content: props.content,
         formatting,
@@ -204,8 +209,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         columnLimit: props.columnLimit ?? null,
         label: props.label,
         placeholder: strings.placeholder,
-        // The keys the hint tells of open links and tick tasks.
-        describedBy: formatting ? hintId : null,
+        describedBy: keysHint === "" ? null : hintId,
         strings: strings.preview,
         openLink: props.openLink ?? null,
     };
@@ -420,11 +424,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     return (
         <div className={styles.root}>
             <div className={styles.editor} data-ayonto-editor={mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
-            {formatting ? (
+            {keysHint === "" ? null : (
                 <span className={styles.srOnly} id={hintId}>
-                    {strings.keyboardHint}
+                    {keysHint}
                 </span>
-            ) : null}
+            )}
             <div className={styles.footer}>
                 <div aria-live="polite" className={styles.messages} role="status">
                     {!formatting || reason === null || !isTold(reason) ? null : (

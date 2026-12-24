@@ -261,6 +261,9 @@
   <data name="Editor_OpenPersonHint" xml:space="preserve">
     <value>Strg+Klick (Mac: Cmd+Klick) öffnet {0}</value>
   </data>
+  <data name="Editor_OpenPersonKeys" xml:space="preserve">
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet die erwähnte Person an der Schreibmarke.</value>
+  </data>
   <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
     <value>Erwähnungen sind gerade nicht verfügbar. Der Text wird normal gespeichert.</value>
   </data>
@@ -376,7 +379,7 @@
     <value>Der kopierte Inhalt ließ sich nicht umwandeln. Eingefügt wurde nur sein reiner Text, soweit vorhanden.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
-    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link oder die erwähnte Person an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
   </data>
   <data name="Editor_Image" xml:space="preserve">
     <value>Bild: {0}</value>

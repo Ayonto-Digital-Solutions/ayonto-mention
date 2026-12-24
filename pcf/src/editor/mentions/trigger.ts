@@ -7,7 +7,8 @@
  * count; signs that format nothing are, and do. So people are offered exactly
  * where a name is found again once it is written.
  *
- * In code and in the address of a link an "@" asks for nobody.
+ * In a field with formatting an "@" in code and in the address of a link asks
+ * for nobody.
  */
 import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
