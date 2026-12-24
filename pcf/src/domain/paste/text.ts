@@ -9,8 +9,9 @@ import { TASK_DONE, TASK_OPEN } from "../plainText";
 import { append } from "./model";
 import type { Block, Inline, ListBlock, ListItem } from "./model";
 
-/** The sign in front of an entry without a number, the one lists have in plain text everywhere in this product. */
+/** The signs in front of an entry without a number: the ones the plain text of a field with formatting has. */
 const BULLET = "•";
+const NESTED_BULLET = "◦";
 
 function inlineText(content: readonly Inline[]): string {
     return content
@@ -27,19 +28,22 @@ function inlineText(content: readonly Inline[]): string {
         .join("");
 }
 
-function markOf(list: ListBlock, { checked }: ListItem, index: number): string {
+function markOf(list: ListBlock, { checked }: ListItem, index: number, depth: number): string {
     if (checked !== null) {
         return checked ? TASK_DONE : TASK_OPEN;
     }
-    return list.ordered ? `${(list.start + index).toString()}.` : BULLET;
+    if (list.ordered) {
+        return `${(list.start + index).toString()}.`;
+    }
+    return depth === 0 ? BULLET : NESTED_BULLET;
 }
 
-function listLines(list: ListBlock): string[] {
+function listLines(list: ListBlock, depth: number): string[] {
     const lines: string[] = [];
     list.items.forEach((item, index) => {
-        const mark = `${markOf(list, item, index)} `;
+        const mark = `${markOf(list, item, index, depth)} `;
         const indent = " ".repeat(mark.length);
-        const own = blockLines(item.blocks, false);
+        const own = blockLines(item.blocks, false, depth + 1);
         append(
             lines,
             own.map((line, at) => (at === 0 ? mark + line : line === "" ? "" : indent + line))
@@ -48,7 +52,7 @@ function listLines(list: ListBlock): string[] {
     return lines;
 }
 
-function linesOf(block: Block): string[] {
+function linesOf(block: Block, depth: number): string[] {
     switch (block.kind) {
         case "paragraph":
         case "heading":
@@ -56,9 +60,9 @@ function linesOf(block: Block): string[] {
         case "code":
             return block.text.split("\n");
         case "quote":
-            return blockLines(block.blocks, true);
+            return blockLines(block.blocks, true, depth);
         case "list":
-            return listLines(block);
+            return listLines(block, depth);
         case "table":
             return block.rows.map((row) => row.map((cell) => inlineText(cell)).join("\t"));
         case "rule":
@@ -66,11 +70,14 @@ function linesOf(block: Block): string[] {
     }
 }
 
-/** The lines of blocks that follow each other, with an empty one between two of them where they are `spaced`. */
-function blockLines(blocks: readonly Block[], spaced: boolean): string[] {
+/**
+ * The lines of blocks that follow each other, with an empty one between two of
+ * them where they are `spaced`. `depth` is the number of lists they stand in.
+ */
+function blockLines(blocks: readonly Block[], spaced: boolean, depth: number): string[] {
     const lines: string[] = [];
     for (const block of blocks) {
-        const own = linesOf(block);
+        const own = linesOf(block, depth);
         if (spaced && lines.length > 0 && own.length > 0) {
             lines.push("");
         }
@@ -81,5 +88,5 @@ function blockLines(blocks: readonly Block[], spaced: boolean): string[] {
 
 /** The text of a document, without a line break at its end. */
 export function textOfBlocks(blocks: readonly Block[]): string {
-    return blockLines(blocks, true).join("\n");
+    return blockLines(blocks, true, 0).join("\n");
 }

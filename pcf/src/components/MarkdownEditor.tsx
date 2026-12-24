@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Transaction } from "@codemirror/state";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
@@ -82,6 +83,9 @@ export interface MarkdownEditorProps {
      * A new revision that changes nothing leaves the state alone, and they are
      * told of it (see `contentTakenUp`). They are asked before the editor's own
      * keys and handlers. The lock and the limit of the column stand above them.
+     *
+     * A state can be built only to be compared with the one that is shown, so
+     * building one must not do anything to what is outside of it.
      */
     readonly additions?: readonly Extension[] | undefined;
     /** True for a field that must not change. */
@@ -280,8 +284,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             const before = editor.state;
             const next = build(current.setup);
             if (isSameContent(before, next)) {
-                shown.current = { setup: shown.current?.setup ?? current.setup, revision: current.props.revision };
-                editor.dispatch({ effects: contentTakenUp.of(null) });
+                // With whatever else is new, in one step: a lock that comes with
+                // the content is in place when the additions hear of it.
+                const effects = shown.current === null ? [] : reconfigure(shown.current.setup, current.setup);
+                shown.current = { setup: current.setup, revision: current.props.revision };
+                editor.dispatch({
+                    effects: [contentTakenUp.of(null), ...effects],
+                    // Nobody did anything that could be undone.
+                    annotations: Transaction.addToHistory.of(false),
+                });
                 return false;
             }
             const sameText = isSameText(before, next);
