@@ -17,7 +17,6 @@ namespace Ayonto.Mention.Ingest.TextRequests
     {
         public const string On = "on";
         public const string Code = "code";
-        public const string ActivityId = "activityId";
         public const string NotificationId = "notificationId";
 
         private readonly Dictionary<string, string> _texts = new Dictionary<string, string>(StringComparer.Ordinal);

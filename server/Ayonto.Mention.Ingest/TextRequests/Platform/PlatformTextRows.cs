@@ -96,27 +96,46 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 where.AddCondition(TextColumns.ExpiresOn, ConditionOperator.GreaterThan, query.ExpiresAfter.Value);
             }
 
+            if (query.RecipientUserId != null)
+            {
+                where.AddCondition(TextColumns.RecipientUserId, ConditionOperator.Equal, query.RecipientUserId);
+            }
+
+            if (query.DeliveryRequestedAfter.HasValue)
+            {
+                where.AddCondition(
+                    TextColumns.DeliveryRequestedOn,
+                    ConditionOperator.GreaterThan,
+                    query.DeliveryRequestedAfter.Value);
+            }
+
+            if (query.EpisodeOpen.HasValue)
+            {
+                where.AddCondition(TextColumns.EpisodeOpen, ConditionOperator.Equal, query.EpisodeOpen.Value);
+            }
+
             if (query.ShareStatus.HasValue)
             {
                 where.AddCondition(TextColumns.ShareStatus, ConditionOperator.Equal, query.ShareStatus.Value);
             }
 
-            if (query.WithMarkdownOrNotOwnedBy.HasValue)
+            if (query.ToEmpty != null)
             {
                 FilterExpression either = where.AddFilter(LogicalOperator.Or);
                 either.AddCondition(TextColumns.Markdown, ConditionOperator.NotNull);
-                either.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.WithMarkdownOrNotOwnedBy.Value);
-                either.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.WithMarkdownOrNotOwnedBy.Value);
+                either.AddCondition(TextColumns.PlainHash, ConditionOperator.NotEqual, query.ToEmpty.HashOfEmptyText);
+                either.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.ToEmpty.NotOwnedBy);
+                either.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.ToEmpty.NotOwnedBy);
             }
 
-            if (query.ToSettle != null)
+            if (query.ToRequestAgain != null)
             {
                 FilterExpression any = where.AddFilter(LogicalOperator.Or);
-                any.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.ToSettle.NotOwnedBy);
-                any.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.ToSettle.NotOwnedBy);
+                any.AddCondition(TextColumns.Owner, ConditionOperator.NotEqual, query.ToRequestAgain.NotOwnedBy);
+                any.AddCondition(CreatedBy, ConditionOperator.NotEqual, query.ToRequestAgain.NotOwnedBy);
                 any.AddCondition(TextColumns.EmailStatus, ConditionOperator.Equal, ChannelStatuses.Sending);
                 FilterExpression hangs = any.AddFilter(LogicalOperator.And);
-                hangs.AddCondition(TextColumns.DeliveryRequestedOn, ConditionOperator.LessThan, query.ToSettle.RequestedBefore);
+                hangs.AddCondition(TextColumns.DeliveryRequestedOn, ConditionOperator.LessThan, query.ToRequestAgain.RequestedBefore);
                 FilterExpression pending = hangs.AddFilter(LogicalOperator.Or);
                 pending.AddCondition(TextColumns.ShareStatus, ConditionOperator.Equal, ShareStatuses.Pending);
                 pending.AddCondition(TextColumns.InAppStatus, ConditionOperator.Equal, ChannelStatuses.Pending);
@@ -131,6 +150,10 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             else if (query.Order == RowOrder.SavedOnDescending)
             {
                 expression.AddOrder(TextColumns.SavedOn, OrderType.Descending);
+            }
+            else if (query.Order == RowOrder.EpisodeDescending)
+            {
+                expression.AddOrder(TextColumns.Episode, OrderType.Descending);
             }
 
             var rows = new List<TextRow>();

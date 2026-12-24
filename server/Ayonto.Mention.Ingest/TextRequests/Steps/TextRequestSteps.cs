@@ -203,6 +203,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     return DraftCommit.Run(request);
                 case RequestKinds.DraftBind:
                     return DraftBind.Run(request);
+                case RequestKinds.MentionRegister:
+                    return MentionRegister.Run(request);
                 case RequestKinds.SettingsSave:
                     return SettingsSave.Run(request);
                 case RequestKinds.CleanupRun:

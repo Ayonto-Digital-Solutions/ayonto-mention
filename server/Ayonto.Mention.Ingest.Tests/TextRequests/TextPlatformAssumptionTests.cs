@@ -145,7 +145,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             foreach (System.Reflection.PropertyInfo part in parts)
             {
                 Assert.True(rows.Contains("query." + part.Name), "the adapter does not look at " + part.Name);
+                if (part.PropertyType.Namespace != typeof(RowQuery).Namespace || part.PropertyType.IsEnum)
+                {
+                    continue;
+                }
+
+                // A condition of several parts: each of them.
+                foreach (System.Reflection.PropertyInfo inner in part.PropertyType.GetProperties())
+                {
+                    string name = part.Name + "." + inner.Name;
+                    Assert.True(rows.Contains("query." + name), "the adapter does not look at " + name);
+                }
             }
+
+            // On which side of its limit a moment lies: as in the model.
+            Assert.Contains("TextColumns.ExpiresOn, ConditionOperator.GreaterThan, query.ExpiresAfter", rows);
+            Assert.Contains("TextColumns.DeliveryRequestedOn, ConditionOperator.LessThan, query.ToRequestAgain.RequestedBefore", rows);
+            Assert.Matches("TextColumns\\.DeliveryRequestedOn,\\s+ConditionOperator\\.GreaterThan,\\s+query\\.DeliveryRequestedAfter", rows);
         }
 
         [Fact]
@@ -247,6 +263,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     world.Send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead)).AssertDone();
                     Assert.True(world.FieldStateRow().Values.Has(TextColumns.StaleSince));
                 },
+                [RequestKinds.MentionRegister] = world =>
+                {
+                    world.EnableMentions();
+                    world.Send(TextWorld.Caller, world.Register(TextWorld.Other)).AssertDone();
+                    Assert.Equal(true, world.MentionRow(TextWorld.Other).Values.Flag(TextColumns.EpisodeOpen));
+                    Assert.Equal(new[] { world.MentionRow(TextWorld.Other).Id }, world.Platform.DeliveriesRequested);
+
+                    // A version that does not name the person closes the episode a day later.
+                    world.Platform.Advance(TimeSpan.FromHours(25));
+                    world.Draft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+                    world.Send(TextWorld.Caller, world.Commit()).AssertDone();
+                    Assert.Equal(false, world.MentionRow(TextWorld.Other).Values.Flag(TextColumns.EpisodeOpen));
+                },
                 [RequestKinds.CleanupRun] = world =>
                 {
                     world.Draft(TextWorld.Other, "alt", "alt", savedOn: world.Now.AddDays(-2), expiresOn: world.Now.AddMinutes(-1));
@@ -288,12 +317,6 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     continue;
                 }
 
-                // The registration follows; until then it ends as it did.
-                if (kind.Value == RequestKinds.MentionRegister)
-                {
-                    continue;
-                }
-
                 Assert.True(requests.ContainsKey(kind.Value), kind.Name + " is missing here");
                 var world = new TextWorld();
                 world.Platform.SharedVariablesAreCopied = variablesAreCopied;
@@ -302,7 +325,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 requests[kind.Value](world);
             }
 
-            Assert.Equal(7, requests.Count);
+            Assert.Equal(8, requests.Count);
         }
 
         [Fact]
