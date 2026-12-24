@@ -41,7 +41,8 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
             AccessRights rights = response.AccessRights;
             return new RecordAccess(
                 (rights & AccessRights.ReadAccess) == AccessRights.ReadAccess,
-                (rights & AccessRights.WriteAccess) == AccessRights.WriteAccess);
+                (rights & AccessRights.WriteAccess) == AccessRights.WriteAccess,
+                (rights & AccessRights.ShareAccess) == AccessRights.ShareAccess);
         }
 
         public bool IsActiveUser(Guid userId)

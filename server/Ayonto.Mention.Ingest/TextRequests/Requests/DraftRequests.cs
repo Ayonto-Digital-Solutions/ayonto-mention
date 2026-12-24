@@ -101,10 +101,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             // The field state, then the draft: it is overwritten below and never deleted.
-            if (adoptsReplaced)
-            {
-                Adoption.WriteFieldState(request, fieldStateFound, live);
-            }
+            AdoptedVersion adopted = adoptsReplaced
+                ? Adoption.WriteFieldState(request, fieldStateFound, live)
+                : null;
 
             DateTime expires = request.Now.AddHours(TextLimits.DraftTtlHours);
             var values = new RowValues()
@@ -123,6 +122,11 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 .Set(TextColumns.SavedOn, request.Now)
                 .Set(TextColumns.ExpiresOn, expires);
             request.Rows.Write(found, RowKinds.Draft, key, values);
+            if (adopted != null)
+            {
+                Episodes.Close(request, adopted);
+            }
+
             return RequestOutcome.Done(new JsonText()
                 .BeginObject()
                 .Member("matchesStored", matches)
@@ -160,36 +164,18 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         /// <summary>
         /// Counts what the request stores in addition, in the caller's usage row of the day.
-        /// The row is written before it is read: that write is the lock, and requests of one
-        /// user that meet here queue up. False: the daily amount would be exceeded; the lock
-        /// write stays, nothing else does.
+        /// False: the daily amount would be exceeded; the lock write stays, nothing else does.
         /// </summary>
         private static bool CountUsage(RequestContext request, int growth)
         {
-            string key = TextKeys.Usage(request.Caller, request.Now);
-            TextRow found = request.Rows.Find(key);
-            var created = new RowValues()
-                .Set(TextColumns.ActorUserId, request.Caller)
-                .Set(TextColumns.Size, 0)
-                .Set(TextColumns.SavedOn, request.Now)
-                .Set(TextColumns.ExpiresOn, request.Now.Date.AddHours(TextLimits.UsageRowTtlHours));
-            Guid id = request.Rows.WriteLocking(
-                found,
-                RowKinds.Usage,
-                key,
-                new RowValues().Set(TextColumns.SavedOn, request.Now),
-                created);
-
-            TextRow locked = request.Rows.Find(key, TextColumns.Size);
-            long used = locked == null ? 0 : locked.Values.Number(TextColumns.Size) ?? 0;
+            UsageRow usage = UsageRow.Lock(request);
+            long used = usage.Size;
             if (used + growth > TextLimits.DailyBytesPerUser)
             {
                 return false;
             }
 
-            request.Rows.WriteLocked(id, new RowValues()
-                .Set(TextColumns.Size, (int)(used + growth))
-                .Set(TextColumns.SavedOn, request.Now));
+            usage.SetSize((int)(used + growth));
             return true;
         }
     }
@@ -291,11 +277,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 && Adoption.HashMatches(unbound, checks.Record)
                 && Adoption.VersionCurrent(unbound, fieldState, checks.Record);
 
-            // Writes in the order of the contract: the field state, then `d|…` before `dn|…`.
-            int version = 0;
+            // Writes in the order of the contract: the field state, then `d|…` before `dn|…`,
+            // the mentions last.
+            AdoptedVersion adopted = null;
             if (commit)
             {
-                version = Adoption.WriteFieldState(request, fieldStateFound, unbound);
+                adopted = Adoption.WriteFieldState(request, fieldStateFound, unbound);
 
                 // A draft of the caller that lies there is deleted, whatever its number.
                 TextRow replaced = request.Rows.Genuine(boundFound);
@@ -319,11 +306,16 @@ namespace Ayonto.Mention.Ingest.TextRequests
             }
 
             request.Rows.Delete(unbound);
+            if (adopted != null)
+            {
+                Episodes.Close(request, adopted);
+            }
+
             return RequestOutcome.Done(new JsonText()
                 .BeginObject()
                 .Member("bound", true)
                 .Member("committed", commit)
-                .Member("version", version)
+                .Member("version", adopted == null ? 0 : adopted.Number)
                 .Member("images", 0)
                 .EndObject()
                 .ToString());

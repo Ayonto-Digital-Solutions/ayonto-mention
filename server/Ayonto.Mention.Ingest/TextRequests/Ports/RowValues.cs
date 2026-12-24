@@ -102,6 +102,12 @@ namespace Ayonto.Mention.Ingest.TextRequests
             return value is int ? (int?)value : null;
         }
 
+        public bool? Flag(string name)
+        {
+            object value = this[name];
+            return value is bool ? (bool?)value : null;
+        }
+
         public DateTime? Time(string name)
         {
             object value = this[name];

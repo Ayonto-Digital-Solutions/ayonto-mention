@@ -76,7 +76,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
             // Done, rejected and refused, with content in every place content can stand.
             send(TextWorld.Admin, world.SaveSettings(
-                "{\"enabled\":true,\"images\":{\"allowedHosts\":[\"geheim.example.com\"]},\"mentions\":{\"inApp\":{\"title\":\"Vertraulich\"}},"
+                "{\"enabled\":true,\"images\":{\"allowedHosts\":[\"geheim.example.com\"]},\"mentions\":{\"enabled\":true,\"inApp\":{\"title\":\"Vertraulich\"}},"
                 + "\"templates\":[{\"id\":\"99999999-9999-4999-8999-999999999999\",\"name\":\"Vertraulich\",\"markdown\":\"GEHEIM\"}]}"));
             send(TextWorld.Caller, world.ColumnRequest(RequestKinds.SettingsRead));
             send(TextWorld.Caller, world.SaveDraft("**GEHEIM**", "GEHEIM").Set(TextColumns.Data, directory));
@@ -85,6 +85,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             send(TextWorld.Caller, world.Commit());
             send(TextWorld.Caller, world.SaveUnboundDraft("**GEHEIM**", "GEHEIM").Set(TextColumns.Data, directory));
             send(TextWorld.Caller, world.Bind());
+            send(TextWorld.Caller, world.Register(TextWorld.Other));
+            send(TextWorld.Caller, world.Register(TextWorld.Other));
+            send(TextWorld.Caller, world.Register(TextWorld.Caller));
             send(TextWorld.Stranger, world.RecordRequest(RequestKinds.FieldRead));
             send(TextWorld.Caller, world.SaveSettings("{\"mentions\":{\"inApp\":{\"title\":\"Vertraulich\"}}}"));
             send(TextWorld.Admin, world.SaveSettings("{\"Vertraulich\":\"GEHEIM\"}"));
@@ -97,6 +100,8 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead).Set(TextColumns.RecordTable, "GEHEIM"));
             send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead).Set(TextColumns.Name, "Vertraulich"));
             send(TextWorld.Caller, world.RecordRequest(RequestKinds.FieldRead).Set(TextColumns.Result, "GEHEIM"));
+
+            send(TextWorld.Caller, world.Register(TextWorld.Other).Set(TextColumns.RecipientUserId, "Erika Musterfrau"));
 
             // A call that fails inside the platform, whose own message quotes content.
             world.Platform.FailWhen = call => call.StartsWith("hosts.query", StringComparison.Ordinal);

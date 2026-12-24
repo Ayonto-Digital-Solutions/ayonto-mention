@@ -417,10 +417,10 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     Columns = columns,
 
                     // A field state that was emptied does not come up again.
-                    WithMarkdownOrNotOwnedBy = stale ? (Guid?)_request.Rows.SystemUserId : null,
+                    ToEmpty = stale ? new FieldStatesToEmpty(_request.Rows.SystemUserId, PlainText.Hash(string.Empty)) : null,
 
-                    // Nor does a mention that is settled.
-                    ToSettle = mention ? new MentionsToSettle(_request.Rows.SystemUserId, RequestedBefore) : null,
+                    // Nor does a mention whose delivery came to an end.
+                    ToRequestAgain = mention ? new MentionsToRequestAgain(_request.Rows.SystemUserId, RequestedBefore) : null,
                 };
             }
 
@@ -498,17 +498,21 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 return Empty(row, record);
             }
 
-            /// <summary>A delivery that was asked for before this moment and still waits has failed.</summary>
+            /// <summary>A delivery that was asked for before this moment and still waits hangs.</summary>
             private DateTime RequestedBefore
             {
                 get { return _request.Now.AddHours(-TextLimits.PendingDeliveryHours); }
             }
 
             /// <summary>
-            /// Settles a mention: what hangs has failed, and an e-mail that was handed over is
-            /// confirmed. Both can hold at once; the row is written once. An e-mail that is
-            /// still on its way leaves its row as it is and uses up no share of changes. A
-            /// mention itself is never deleted, only a planted row.
+            /// Asks for the delivery of a mention once more: it hung, or an e-mail that was
+            /// handed over waits to be confirmed. The column the step `delivery` listens to
+            /// gets the value it has, and nothing else is written; what becomes of the mention
+            /// is up to that step, where a failure stays one of its own.
+            ///
+            /// The value does not change, so there is no check of the row version: whatever
+            /// somebody wrote in between stays. A mention itself is never deleted, only a
+            /// planted row.
             /// </summary>
             private bool HandleMention(TextRow row)
             {
@@ -517,42 +521,9 @@ namespace Ayonto.Mention.Ingest.TextRequests
                     return Delete(row);
                 }
 
-                var changes = new RowValues();
                 DateTime? requested = row.Values.Time(TextColumns.DeliveryRequestedOn);
-                if (requested.HasValue && requested.Value < RequestedBefore)
-                {
-                    foreach (KeyValuePair<string, string> status in DeliverySpecs.StatusColumns)
-                    {
-                        bool share = string.Equals(status.Key, DeliverySpecs.Share, StringComparison.Ordinal);
-                        if (row.Values.Number(status.Value) == (share ? ShareStatuses.Pending : ChannelStatuses.Pending))
-                        {
-                            changes[status.Value] = share ? ShareStatuses.Failed : ChannelStatuses.Failed;
-                        }
-                    }
-                }
-
                 bool sending = row.Values.Number(TextColumns.EmailStatus) == ChannelStatuses.Sending;
-                if (changes.Count == 0 && !sending)
-                {
-                    return true;
-                }
-
-                if (changes.Count > 0 && _change <= 0)
-                {
-                    // Nothing may be changed any more: nothing is read again for it either.
-                    return false;
-                }
-
-                // As with the versions: what has changed since the search is left alone.
-                TextRow own = _request.Rows.Genuine(_request.Rows.Find(row.Key, TextColumns.Data));
-                if (own == null || !string.Equals(own.VersionForWrite(), row.VersionForWrite(), StringComparison.Ordinal))
-                {
-                    return true;
-                }
-
-                MentionData data = MentionData.Read(own.Values.Text(TextColumns.Data));
-                SentMail mail = sending ? SentMails.Find(_request, data) : SentMail.Waiting;
-                if (changes.Count == 0 && mail == SentMail.Waiting)
+                if (!sending && !(IsPending(row) && requested.HasValue && requested.Value < RequestedBefore))
                 {
                     return true;
                 }
@@ -563,21 +534,23 @@ namespace Ayonto.Mention.Ingest.TextRequests
                 }
 
                 _change--;
+                _request.Rows.WriteLocked(row.Id, new RowValues().Set(TextColumns.DeliveryRequestedOn, requested));
+                return true;
+            }
+
+            /// <summary>A channel or the share still waits for the delivery.</summary>
+            private static bool IsPending(TextRow row)
+            {
                 foreach (KeyValuePair<string, string> status in DeliverySpecs.StatusColumns)
                 {
-                    if (changes.Contains(status.Value))
+                    bool share = string.Equals(status.Key, DeliverySpecs.Share, StringComparison.Ordinal);
+                    if (row.Values.Number(status.Value) == (share ? ShareStatuses.Pending : ChannelStatuses.Pending))
                     {
-                        data.End(status.Key, _request.Now, DeliverySpecs.TimedOut);
+                        return true;
                     }
                 }
 
-                if (mail != SentMail.Waiting)
-                {
-                    SentMails.Settle(_request, mail, data, changes);
-                }
-
-                _request.Services.Rows.Update(own.Id, changes.Set(TextColumns.Data, data.Write()), own.VersionForWrite());
-                return true;
+                return false;
             }
 
             private bool Delete(TextRow row)

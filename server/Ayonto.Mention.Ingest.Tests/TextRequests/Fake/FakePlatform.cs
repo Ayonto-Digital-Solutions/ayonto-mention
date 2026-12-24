@@ -300,6 +300,23 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         /// <summary>
+        /// The row of this kind the running transaction has written and nobody else sees yet.
+        /// For a look from `BeforeCall`.
+        /// </summary>
+        public FakeRow PendingRow(int kind)
+        {
+            foreach (FakeRow row in Current.Writes.Values)
+            {
+                if (row != null && row.Kind == kind)
+                {
+                    return row;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Every committed row with its row version, in one text. Two that are equal mean
         /// that nothing was written in between: every write gives a row a new version.
         /// </summary>

@@ -14,12 +14,17 @@ namespace Ayonto.Mention.Ingest.Tests.Text
     /// the contract and demands a case for each.
     ///
     /// Every case also holds the sentence that carries the whole protocol: a rejection
-    /// writes nothing but the request row. There is exactly one exception, and it is
-    /// held here too: the lock on the usage row at `LIMIT_DAILY_BYTES`.
+    /// writes nothing but the request row. There are exactly two exceptions, and they are
+    /// held here too: the lock on the usage row at `LIMIT_DAILY_BYTES` and at
+    /// `LIMIT_INITIATOR_HOUR`.
     /// </summary>
     public sealed class TextRejectionTests
     {
-        private const string Installed = "M1";
+        private const string Available = "available";
+
+        /// <summary>Belongs to the delivery, and so do the tests of its order.</summary>
+        private const string OfTheDelivery = "shares.revoke";
+
         private const string ForRecord = "recordId";
         private const string ForDraft = "draftId";
         private const string WithEnabled = "enabled";
@@ -125,6 +130,19 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             { "draft.bind|draftExists", s => s.World.Platform.RemoveRow(s.Draft.Id) },
             { "draft.bind|adoptionRight", s => s.Write = false },
 
+            { "mention.register|E", NotEnabled },
+            { "mention.register|U", NotSupported },
+            { "mention.register|L", s => s.Read = false },
+            { "mention.register|S", s => s.Write = false },
+            { "mention.register|mentionsEnabled", MentionsOff },
+            { "mention.register|recipientValid", s => s.World.Platform.User(TextWorld.Other).Active = false },
+            { "mention.register|cooldownOver", s => s.World.Mention(TextWorld.Other, open: false, requestedOn: s.World.Now.AddMinutes(-59)) },
+            { "mention.register|recipientsWithinLimit", s => s.World.OpenMentions(20) },
+            {
+                "mention.register|initiatorWithinLimit",
+                s => s.World.Usage(TextWorld.Caller, 7).Values[TextColumns.Data] = "{\"mentions\":{\"hour\":19,\"count\":30}}"
+            },
+
             { "settings.save|V", s => s.Sender = TextWorld.Caller },
             { "settings.save|U", NotSupported },
             { "settings.save|settingsValid", s => s.SettingsData = "{\"enabled\":true,\"mentions\":{\"graceSeconds\":61}}" },
@@ -155,6 +173,15 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 setup.World.Platform.RowByKey(TextKeys.Settings(TextWorld.Table, TextWorld.Field)).Id);
         }
 
+        private static void MentionsOff(Setup setup)
+        {
+            FakeRow settings = setup.World.Platform.RowByKey(TextKeys.Settings(TextWorld.Table, TextWorld.Field));
+            if (settings != null)
+            {
+                settings.Values[TextColumns.Data] = "{\"enabled\":true}";
+            }
+        }
+
         private static void NotSupported(Setup setup)
         {
             setup.World.Account.Columns[TextWorld.Field].Secured = true;
@@ -175,6 +202,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     break;
                 case "draft.bind":
                     setup.Draft = setup.World.UnboundDraft(TextWorld.Caller, TextWorld.Markdown, TextWorld.Plain);
+                    break;
+                case "mention.register":
+                    setup.World.EnableMentions();
                     break;
                 case "settings.save":
                     setup.Sender = TextWorld.Admin;
@@ -207,6 +237,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     break;
                 case "draft.bind":
                     request = world.Bind();
+                    break;
+                case "mention.register":
+                    request = world.Register(TextWorld.Other);
                     break;
                 case "settings.save":
                     request = world.SaveSettings(setup.SettingsData, setup.RequestVersion);
@@ -246,7 +279,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             foreach (TestJson step in kind["order"].Items)
             {
                 string when = step["when"].AsString();
-                if (when == Always || when == variant)
+
+                // What this version delivers is available; the check cannot fail.
+                if ((when == Always || when == variant) && step["test"].AsString() != Available)
                 {
                     steps.Add(step);
                 }
@@ -255,9 +290,20 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             return steps;
         }
 
+        private static bool IsInstalled(TestJson kind)
+        {
+            return Contract.RequestKind(TextContractTests.Number(kind["value"])).IsAvailable;
+        }
+
+        /// <summary>The kinds whose order is tested here.</summary>
+        private static bool IsTestedHere(TestJson kind)
+        {
+            return IsInstalled(kind) && kind["name"].AsString() != OfTheDelivery;
+        }
+
         private static TestJson Kind(string name)
         {
-            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            foreach (TestJson kind in TestData.InstalledContract["requestKinds"].Items)
             {
                 if (kind["name"].AsString() == name)
                 {
@@ -270,10 +316,10 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public static IEnumerable<object[]> Cases()
         {
-            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            foreach (TestJson kind in TestData.InstalledContract["requestKinds"].Items)
             {
                 string name = kind["name"].AsString();
-                if (kind["availableFrom"].AsString() != Installed)
+                if (!IsTestedHere(kind))
                 {
                     continue;
                 }
@@ -300,9 +346,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public static IEnumerable<object[]> InstalledKindsWithVariants()
         {
-            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            foreach (TestJson kind in TestData.InstalledContract["requestKinds"].Items)
             {
-                if (kind["availableFrom"].AsString() == Installed && kind["order"].Items.Count > 0)
+                if (IsTestedHere(kind) && kind["order"].Items.Count > 0)
                 {
                     foreach (string variant in Variants(kind))
                     {
@@ -314,9 +360,9 @@ namespace Ayonto.Mention.Ingest.Tests.Text
 
         public static IEnumerable<object[]> KindsNotInstalled()
         {
-            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            foreach (TestJson kind in TestData.InstalledContract["requestKinds"].Items)
             {
-                if (kind["availableFrom"].AsString() != Installed)
+                if (!IsInstalled(kind))
                 {
                     yield return new object[] { kind["name"].AsString() };
                 }
@@ -329,7 +375,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             var needed = new HashSet<string>(StringComparer.Ordinal);
             int entries = 0;
             int notInstalled = 0;
-            foreach (TestJson kind in TestData.Contract["requestKinds"].Items)
+            foreach (TestJson kind in TestData.InstalledContract["requestKinds"].Items)
             {
                 string name = kind["name"].AsString();
                 var named = new HashSet<string>(StringComparer.Ordinal);
@@ -351,7 +397,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     Assert.True(ordered, name + " rejects with " + code + " without a check that says when");
                 }
 
-                if (kind["availableFrom"].AsString() != Installed)
+                if (!IsInstalled(kind))
                 {
                     // Not installed: the first check ends every request, and that is the
                     // only one this version can reach (kind_not_installed below).
@@ -361,8 +407,18 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                     continue;
                 }
 
+                if (!IsTestedHere(kind))
+                {
+                    continue;
+                }
+
                 foreach (TestJson step in kind["order"].Items)
                 {
+                    if (step["test"].AsString() == Available)
+                    {
+                        continue;
+                    }
+
                     entries++;
                     string key = name + "|" + step["test"].AsString();
                     Assert.True(Breakers.ContainsKey(key), "no case for " + key + " (" + step["rejection"].AsString() + ")");
@@ -384,7 +440,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             }
 
             Assert.Equal(needed, run);
-            Assert.Equal(4, notInstalled);
+            Assert.Equal(3, notInstalled);
             Assert.True(entries >= 30, "the contract orders only " + entries + " checks");
         }
 
@@ -419,6 +475,7 @@ namespace Ayonto.Mention.Ingest.Tests.Text
             TextWorld world = setup.World;
             FakeRow usageBefore = world.UsageRow(TextWorld.Caller);
             string usageVersion = usageBefore == null ? null : usageBefore.Version;
+            RowValues usedBefore = usageBefore == null ? null : usageBefore.Values.Copy();
             Func<FakeRow, bool> allButUsage = row => row.Kind != RowKinds.Request && row.Kind != RowKinds.Usage;
             string serviceRows = world.ServiceRows();
             string withoutUsage = world.Platform.Fingerprint(allButUsage);
@@ -449,14 +506,17 @@ namespace Ayonto.Mention.Ingest.Tests.Text
                 Assert.Null(answer.ResultText);
             }
 
-            if (expected == TextErrors.LimitDailyBytes)
+            TestJson exceptions = TestData.InstalledContract["requestRow"]["rejectionWrites"]["exceptions"];
+            Assert.Equal(2, exceptions.Members.Count);
+            if (exceptions.Has(expected))
             {
-                // The one exception: the request had to lock the usage row before it could
-                // know. The row was written, its count was not.
+                // The exceptions: the request had to lock the usage row before it could
+                // know. The row was written, its counts were not.
                 FakeRow usage = world.UsageRow(TextWorld.Caller);
                 Assert.Equal(usageBefore.Id, usage.Id);
                 Assert.NotEqual(usageVersion, usage.Version);
-                Assert.Equal(TextLimits.DailyBytesPerUser - 10, usage.Values.Number(TextColumns.Size));
+                Assert.Equal(usedBefore.Number(TextColumns.Size), usage.Values.Number(TextColumns.Size));
+                Assert.Equal(usedBefore.Text(TextColumns.Data), usage.Values.Text(TextColumns.Data));
                 Assert.Equal(world.Now, usage.Values.Time(TextColumns.SavedOn));
                 Assert.Equal(withoutUsage, world.Platform.Fingerprint(allButUsage));
             }

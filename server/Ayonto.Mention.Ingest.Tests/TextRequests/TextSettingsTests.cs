@@ -52,6 +52,38 @@ namespace Ayonto.Mention.Ingest.Tests.Text
         }
 
         [Fact]
+        public void the_queue_that_sends_is_required_only_when_e_mails_would_go_out()
+        {
+            foreach (bool column in new[] { false, true })
+            {
+                foreach (bool mentions in new[] { false, true })
+                {
+                    foreach (bool email in new[] { false, true })
+                    {
+                        // Each named, whatever the default is, over a row of 2.0 that has the e-mail on.
+                        Func<string, string> data = queue => "{\"enabled\":" + (column ? "true" : "false")
+                            + ",\"mentions\":{\"enabled\":" + (mentions ? "true" : "false")
+                            + ",\"email\":{\"enabled\":" + (email ? "true" : "false") + queue + "}}}";
+                        var world = new TextWorld(enabled: false);
+                        world.Settings("{\"enabled\":true,\"mentions\":{\"enabled\":true,\"email\":{\"enabled\":true}}}");
+                        TextAnswer answer = world.Send(TextWorld.Admin, world.SaveSettings(data(string.Empty)));
+                        if (column && mentions && email)
+                        {
+                            answer.AssertRejected(TextErrors.SettingsInvalid);
+                        }
+                        else
+                        {
+                            answer.AssertDone();
+                        }
+
+                        world.Send(TextWorld.Admin, world.SaveSettings(
+                            data(",\"senderQueueId\":\"55555555-5555-4555-8555-555555555555\""))).AssertDone();
+                    }
+                }
+            }
+        }
+
+        [Fact]
         public void without_a_settings_row_the_column_is_off_and_the_defaults_are_delivered()
         {
             var world = new TextWorld(enabled: false);

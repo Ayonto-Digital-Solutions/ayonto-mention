@@ -16,6 +16,11 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
         private const string CreatedOn = "createdon";
         private const string ModifiedBy = "modifiedby";
         private const string ModifiedOn = "modifiedon";
+        private const string UserTable = "systemuser";
+        private const string UserId = "systemuserid";
+        private const string IsDisabled = "isdisabled";
+        private const string ApplicationId = "applicationid";
+        private const string AccessMode = "accessmode";
 
         private readonly IOrganizationServiceFactory _factory;
         private readonly IOrganizationService _system;
@@ -57,6 +62,35 @@ namespace Ayonto.Mention.Ingest.TextRequests.Platform
                 record.GetAttributeValue<DateTime>(CreatedOn).ToUniversalTime(),
                 modifiedBy == null ? Guid.Empty : modifiedBy.Id,
                 record.GetAttributeValue<DateTime>(ModifiedOn).ToUniversalTime());
+        }
+
+        public HostUser FindUser(Guid userId, Guid asUser)
+        {
+            var query = new QueryExpression(UserTable)
+            {
+                ColumnSet = new ColumnSet(IsDisabled, ApplicationId, AccessMode),
+                TopCount = 1,
+            };
+            query.Criteria.AddCondition(UserId, ConditionOperator.Equal, userId);
+
+            DataCollection<Entity> found = ServiceFor(asUser).RetrieveMultiple(query).Entities;
+            if (found.Count == 0)
+            {
+                return null;
+            }
+
+            Entity user = found[0];
+            object applicationId;
+            object disabled;
+            object accessMode;
+            user.Attributes.TryGetValue(ApplicationId, out applicationId);
+            user.Attributes.TryGetValue(IsDisabled, out disabled);
+            user.Attributes.TryGetValue(AccessMode, out accessMode);
+            var mode = accessMode as OptionSetValue;
+            return new HostUser(
+                disabled as bool?,
+                applicationId != null && !Guid.Empty.Equals(applicationId),
+                mode == null ? accessMode as int? : mode.Value);
         }
 
         private IOrganizationService ServiceFor(Guid? user)
