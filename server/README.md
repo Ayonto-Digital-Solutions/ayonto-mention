@@ -485,9 +485,9 @@ A few rules decide more than their size suggests:
   reads `versionnumber` along, and it stands in where the row version property of a
   delivered row is empty. A row that came with neither is not written at all: the
   request ends as `INTERNAL`, rather than overwrite unseen what another request did in
-  between. Two writes of 2.1 name none on purpose: asking for a delivery, which writes
-  the column that asks and nothing else, and the outcome of the run that delivers,
-  because only that run knows what it has sent (contract §10.2).
+  between. Since 2.1 there are writes without a version on purpose: asking for a
+  delivery, which writes the column that asks and nothing else, and every write of the
+  run that delivers, because only that run knows what it has sent (contract §10.2).
 - **The clean-up empties only what it decided on.** Right before it empties a version
   it reads the row again. If the row has another row version than the one the search
   delivered, or is gone, it is left alone: not counted, not an error, and nothing of

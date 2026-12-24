@@ -1166,12 +1166,12 @@ chain is not taken for one of the plug-in's.
 **Two requests at one row are expected, not exceptional.** Rows that many requests
 change — the usage of a user, the lock of the clean-up — are written first and read
 afterwards, so the second request waits at the row and then sees the first one's
-value. Rows with one legitimate writer at a time are changed under their row
-version, and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking
-again. A row that was read without a row version is not written under none: the
-request ends as `INTERNAL`. Two writes of 2.1 look at no version on purpose: asking for
-a delivery, which writes the column that asks and nothing else, and the outcome of the
-run that delivers, because only that run knows what it has sent (contract §10.2). Every
+value. Rows with one legitimate writer at a time are changed under their row version,
+and the loser gets `CONCURRENT_UPDATE`, which the control answers by asking again. A row
+that was read without a row version is not written under none: the request ends as
+`INTERNAL`. Since 2.1 there are writes without a version on purpose: asking for a
+delivery, which writes the column that asks and nothing else, and every write of the run
+that delivers, because only that run knows what it has sent (contract §10.2). Every
 request touches service rows in one fixed order, so two of them cannot wait for each
 other.
 

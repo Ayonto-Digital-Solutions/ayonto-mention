@@ -158,9 +158,9 @@ aufräumen. Sonst bleiben Kopien ihres Texts in `ayonto_text`. Wie das geht, ste
 Entwicklungsumgebung „Einstellungen herunterladen“, in der nächsten Umgebung „Aus Datei
 einlesen …“. Eine Vorschau zeigt je Spalte, was sich ändert; gespeichert wird erst danach.
 
-- **Die Datei muss vollständig sein.** Lade sie als Systemadministrator herunter und vergleiche die Zahl der
-  Spalten, die die Seite danach nennt. Mit der Rolle „Verwaltung“ allein enthält sie nur die Spalten, die du in
-  dieser Sitzung geöffnet hast.
+- **Die Datei muss vollständig sein.** Lade sie als Systemadministrator herunter. Die Seite zählt danach die
+  Spalten in der Datei auf; auch ausgeschaltete gehören dazu, wenn sie Einstellungen haben. Mit der Rolle
+  „Verwaltung“ allein sind es nur die, die du in dieser Sitzung geöffnet hast.
 - **Zwei Werte gelten nur in ihrer Umgebung:** die Warteschlange (`mentions.email.senderQueueId`) und die App
   (`mentions.appId`). Setze in der Datei vor dem Einlesen die der Zielumgebung ein. Ändert sich die Warteschlange,
   warnt die Vorschau, und du hakst die Spalte selbst an.
@@ -205,7 +205,7 @@ In der Datei steht je Spalte ein Block. Gekürzt:
 ```
 
 Lehnt das Plug-in mit `SETTINGS_INVALID` ab, ist ein Name falsch geschrieben, ein Wert nicht
-erlaubt, oder E-Mail ist an und die Warteschlange fehlt. Ohne die Seite geht es von Hand:
+erlaubt, oder die Warteschlange fehlt, obwohl E-Mail an ist. Ohne die Seite geht es von Hand:
 [`powerplatform/README.md`](../powerplatform/README.md#sending-a-request-by-hand), „Sending a request by hand“.
 
 ### Notweg ohne die Seite
@@ -347,8 +347,8 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
    sind, steht bei [Microsoft](https://learn.microsoft.com/power-platform/admin/connect-exchange-online).
 3. Die ID der Warteschlange notieren. Sie steht in der Adresszeile, wenn die Warteschlange geöffnet ist, hinter `id=`.
 4. In den Einstellungen der Spalte `mentions.email.enabled` auf `true` setzen und die ID bei
-   `mentions.email.senderQueueId` eintragen, in Kleinbuchstaben und ohne geschweifte Klammern. Fehlt sie, während E-Mail
-   an ist, lehnt das Plug-in das Speichern ab.
+   `mentions.email.senderQueueId` eintragen, in Kleinbuchstaben und ohne geschweifte Klammern. Fehlt sie, während Spalte,
+   Erwähnungen und E-Mail an sind, lehnt das Plug-in das Speichern ab.
 5. **Prüfen.** Ob es die Warteschlange gibt und ihr Postfach genehmigt ist, zeigt erst der Versand: eine
    zweite Person erwähnen, die eine E-Mail-Adresse hat, und nachsehen, ob die Nachricht ankommt. Kommt
    keine an, hilft das Skript unter „Nachsehen, was zugestellt wurde“. Es nennt sofort, ob Warteschlange oder Adresse
@@ -362,7 +362,7 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
 | `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort. 0 bis 60 |
 | `mentions.appId` | leer | ID der App, in der der Link den Datensatz öffnet. Sie steht hinter `appid=` in der Adresszeile der App |
 | `mentions.inApp.enabled` | `true` | Benachrichtigung in der App |
-| `mentions.inApp.title`, `.body` | leer | eigener Titel und Text, höchstens 200 und 1000 Zeichen |
+| `mentions.inApp.title`, `.body` | leer | eigener Titel und Text, höchstens 200 und 1000 Zeichen. Verschickt werden vom Text höchstens 500, der Rest wird abgeschnitten |
 | `mentions.inApp.expiryDays` | 14 | nach so vielen Tagen verschwindet die Benachrichtigung. 1 bis 90 |
 | `mentions.email.subject`, `.body`, `.linkText` | leer | eigener Betreff, Text und Linktext, höchstens 200, 4000 und 200 Zeichen |
 | `mentions.maxPerInitiatorPerHour` | 30 | so viele Personen kann jemand je voller Stunde erwähnen, über alle Spalten gezählt. 1 bis 500 |
@@ -414,8 +414,8 @@ Zeigt sich etwas anderes:
   einem Linkziel.
 - **Ein Hinweis am Feld nennt jemanden, der nicht benachrichtigt wird:** Das Plug-in hat die Erwähnung nicht angenommen. Den Grund
   nennt der Hinweis.
-- **Kein Hinweis, aber auch keine Nachricht:** Dafür gibt es drei Gründe. Die Person war in diesem Feld schon erwähnt; dann
-  erfährt sie es kein zweites Mal. Die Zustellung ist gescheitert; dann nennt der nächste Abschnitt den Grund. Oder die
+- **Kein Hinweis, aber auch keine Nachricht:** Dafür gibt es mehrere Gründe. Die Person war in diesem Feld schon erwähnt; dann
+  erfährt sie es kein zweites Mal. Die Zustellung wartet noch oder ist gescheitert; dann hilft der nächste Abschnitt. Oder die
   Anmeldung kam nicht an; dann steht dort keine Zeile, und das Feld versucht es beim nächsten Speichern noch einmal,
   solange das Formular offen ist.
 - **Dich selbst** kannst du nicht erwähnen, das Plug-in lehnt es ab. Zum Prüfen braucht es eine zweite Person.
@@ -466,11 +466,12 @@ Systemadministrator öffnen und das Skript in die Konsole einfügen:
 | `TIMED_OUT` | Die Zustellung wurde innerhalb von 24 Stunden nicht fertig. |
 | `INTERNAL` | Unerwarteter Fehler. Das Plug-in-Ablaufprotokoll nennt den Kanal und die Art des Fehlers, nie Inhalte, aber nur, wenn es vorher auf „Alle“ stand. |
 
-- **„Wartet“** ist kurz nach der Erwähnung normal, **„gesendet, noch nicht bestätigt“** bis zum nächsten Aufräumen. Bleibt
-  eines davon tagelang stehen, ist der Schritt `delivery` nicht aktiv ([Abschnitt 1](#1-importieren)), oder seither hat niemand ein Formular mit dem
-  Feld geöffnet.
+- **„Wartet“** ist kurz nach der Erwähnung normal. Bleibt es mehrere Tage stehen, ist der Schritt `delivery` nicht aktiv
+  ([Abschnitt 1](#1-importieren)), oder seither hat niemand ein Formular mit dem Feld geöffnet.
+- **„Gesendet, noch nicht bestätigt“** ist bis zum nächsten Aufräumen normal. Sendet das Postfach nicht, bleibt es gut
+  drei Tage so stehen: Postfach prüfen. Steht es noch länger da, gilt dasselbe wie bei „wartet“.
 - **„Zugestellt“** heißt, dass Dataverse die Nachricht angenommen hat. Steht in der App trotzdem nichts unter der Glocke, sind
-  In-App-Benachrichtigungen für diese App nicht eingeschaltet.
+  In-App-Benachrichtigungen für diese App meist nicht eingeschaltet.
 - **„Übersprungen“** ohne Code: Der Name wurde vor der Zustellung wieder aus dem Text entfernt.
 
 Was gescheitert ist, versucht das Werkzeug nicht noch einmal. Eine E-Mail kommt nie doppelt an; bei einer Benachrichtigung in
