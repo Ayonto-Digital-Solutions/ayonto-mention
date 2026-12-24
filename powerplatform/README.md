@@ -172,8 +172,14 @@ in [`../setup-page`](../setup-page). The address in an environment is
 `https://<environment>/WebResources/ayonto_/mention/setup.html`; the solution has no
 configuration page that points there.
 
-The page has no way around the plug-in. It reads and saves settings through request
-rows like everybody else, and what Dataverse or the plug-in refuses stays refused.
+The page has no way around the plug-in. It reads and saves settings, cleans up and takes
+back shares through request rows like everybody else, and what Dataverse or the plug-in
+refuses stays refused. Limits, defaults, placeholders and standard texts are written into
+`setup.js`, and a test compares each of them with the contract.
+
+Beyond the table of the tool it reads, only when somebody opens or saves the settings of a
+column or takes over a file: `queues` with their `mailboxes`, and the relationships of the host table. What it may
+not read it calls not checkable, never wrong.
 
 Three managed properties are set on purpose, and both checkers insist on them:
 
@@ -300,8 +306,9 @@ to know before the table is used.
   to child records. The setting `Share` of each relationship of the host table decides
   that, and `Unshare` decides whether taking it back reaches them too. Then a mentioned
   person reads more than the one record, also records whose author could not have shared
-  them. The tool checks neither. Look at the relationships first (contract §10.2, §14
-  no. 15).
+  them. The plug-in checks neither. The setup page names the tables of the first level that
+  `Share` or `Reparent` reaches; it says nothing about `Unshare` or about what lies further
+  down. Look at the relationships first (contract §10.2, §14 no. 15).
 - **Before uninstalling, and before going back to 2.0,** in this order:
   1. Switch the mentions of every column off, or the columns. Otherwise new shares are
      granted while the old ones are taken back.
@@ -314,7 +321,8 @@ to know before the table is used.
   5. Only before uninstalling: take the control off the forms and remove what was built on
      the table.
 
-  The guide has a script for steps 2 to 4
+  The setup page leads through this under "Help". For the case that it does not open, the
+  guide has a script for steps 2 to 4
   ([`../docs/INSTALLATION-2.0.de.md`](../docs/INSTALLATION-2.0.de.md#deinstallieren)). What
   stays behind after an uninstall, and what removes it, is listed in the contract (§8.3).
   A plug-in of 2.0 cannot read settings that were saved with 2.1: those columns are
@@ -322,8 +330,8 @@ to know before the table is used.
 
 ### Sending a request by hand
 
-The setup page switches columns on and off. This is the way without it, and the
-only way to send `cleanup.run` and `shares.revoke` by hand. Every request is a row of `ayonto_text`, so the browser console of the
+The setup page changes settings, cleans up and takes back shares. This is the way without
+it. Every request is a row of `ayonto_text`, so the browser console of the
 model-driven app is enough and no other tool is needed. The contract calls this
 "das Rezept".
 
@@ -421,8 +429,8 @@ await ayontoRequest(141440010, Object.assign({
 In-app notifications are on as soon as mentions are; e-mail is not. The queue is named by
 its id, in lower case and without braces. If the column, its mentions and their e-mail are
 all on, the id has to be there, otherwise the answer is `SETTINGS_INVALID`. The plug-in does
-not ask whether the queue exists or its mailbox is approved for sending: only a mention
-shows that. All settings, their defaults and ranges are in the contract (§9.2), the
+not ask whether the queue exists or its mailbox is approved for sending. The setup page
+shows what Dataverse says about both; whether an e-mail arrives, only a mention shows. All settings, their defaults and ranges are in the contract (§9.2), the
 placeholders of the texts in §10.3. `mentions.teams` does nothing without the solution for
 Teams, which follows after 2.1.
 
