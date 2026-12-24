@@ -883,8 +883,8 @@ Auch der Ergebnis-Schritt fragt `U` für diese Anfrageart ohne Zwischenspeicher:
 | `openRequestsOfCaller` | `guard`, `processing` | `owner` | `kindRequest`, `notExpired` | `none` | `openRequestsPerUser` | Nicht abgelaufene Anfragezeilen des Aufrufers, für `LIMIT_REQUESTS` (§6.4). |
 | `lastEpisodeOfRecipient` | `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|{field}\|{recipientUserId}\|` | `genuine` | `episodeDescending` | `1` | Die letzte Episode der Person in diesem Feld: Ist sie offen, endet die Anfrage mit `duplicate`; sonst folgt auf sie die nächste Nummer (§10). |
 | `recentMentionsOfRecipient` | `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|` | `genuine`, `recipient`, `withinCooldown` | `none` | `1` | Ob die Person an diesem Datensatz, gleich in welcher Spalte, innerhalb der Sperrfrist angemeldet wurde, für `cooldownOver`. |
-| `openMentionsOfField` | `field.read`, `draft.save`, `draft.commit`, `draft.bind`, `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|{field}\|` | `genuine`, `episodeOpen` | `none` | `openMentionsSeen` | Offene Episoden des Felds: beim Übernehmen, um sie zu schließen (§8.2), beim Anmelden für `recipientsWithinLimit`. |
-| `grantedShares` | `shares.revoke` | `keyPrefix` `m\|` | `genuine`, `shareGranted` | `none` | `sharesPerCall` | Erwähnungen, deren Freigabe noch besteht, über alle Tabellen und Spalten. |
+| `openMentionsOfField` | `field.read`, `draft.save`, `draft.commit`, `draft.bind`, `mention.register` | `keyPrefix` `m\|{table}\|{recordId}\|{field}\|` | `genuine`, `episodeOpen` | `keyAscending` | `openMentionsSeen` | Offene Episoden des Felds: beim Übernehmen, um sie zu schließen (§8.2), beim Anmelden für `recipientsWithinLimit`. |
+| `grantedShares` | `shares.revoke` | `keyPrefix` `m\|` | `genuine`, `shareGranted` | `keyAscending` | `sharesPerCall` | Erwähnungen, deren Freigabe noch besteht, über alle Tabellen und Spalten. |
 
 | Wort | Bedeutung |
 |---|---|
@@ -901,7 +901,8 @@ Auch der Ergebnis-Schritt fragt `U` für diese Anfrageart ohne Zwischenspeicher:
 | `kindRequest` | `ayonto_kind` ist `request`. |
 | `savedOnDescending` | `ayonto_savedon` absteigend: die zuletzt gespeicherten zuerst. |
 | `episodeDescending` | `ayonto_episode` absteigend: die höchste Nummer zuerst. Nach dem Schlüssel lässt sich nicht ordnen; als Text käme `10` vor `9`. |
-| `none` | Keine Reihenfolge verlangt. |
+| `keyAscending` | `ayonto_key` aufsteigend, wie der Index des Alternativschlüssels ordnet (§6.10). |
+| `none` | Keine Reihenfolge verlangt: Die Suche zählt nur oder fragt, ob es einen Treffer gibt. |
 
 - **Schlüsselanfang:** Bedingung „beginnt mit“ auf `ayonto_key`; sie nutzt den Index des Alternativschlüssels. Im Alphabet der Schlüssel (§3) hat nur `_` in einem Suchmuster eine Sonderbedeutung. Das Plug-in schreibt es als `[_]` und prüft jeden Treffer noch einmal selbst: Der Schlüssel beginnt Zeichen für Zeichen mit dem gesuchten Anfang (Prüfliste).
 - **Obergrenze:** „Höchstens“ nennt eine Grenze aus §9.1 oder eine Zahl. Die Abfrage verlangt nie mehr Zeilen. Mehr sieht das Plug-in nicht an.
@@ -910,7 +911,7 @@ Auch der Ergebnis-Schritt fragt `U` für diese Anfrageart ohne Zwischenspeicher:
 - **Zählen:** `unboundDraftsOfCaller` und `openRequestsOfCaller` zählen. Liefert die Suche so viele Zeilen wie ihre Obergrenze, ist die Grenze erreicht.
 - **Erwähnungen laufen nicht ab,** deshalb fragt keine ihrer Suchen nach dem Ablauf. `lastEpisodeOfRecipient` lässt ihn mit Absicht aus: Auch die letzte, längst beendete Episode zählt, sonst begänne die Nummer wieder bei 1.
 - `recentMentionsOfRecipient` braucht nur einen Treffer. Ist `mentions.cooldownMinutes` `0`, entfällt die Suche.
-- `openMentionsOfField` zählt beim Anmelden: Das Feld hat so viele offene Erwähnungen, wie sie liefert. `openMentionsSeen` ist so groß wie der höchste Wert von `mentions.maxRecipientsPerField`; an der Obergrenze ist die Grenze also immer erreicht. Beim Übernehmen bleibt, was darüber liegt, der nächsten Übernahme.
+- `openMentionsOfField` zählt beim Anmelden: Das Feld hat so viele offene Erwähnungen, wie sie liefert. `openMentionsSeen` ist so groß wie der höchste Wert von `mentions.maxRecipientsPerField`; an der Obergrenze ist die Grenze also immer erreicht. Beim Übernehmen kommen die ersten nach dem Schlüssel an die Reihe; was darüber liegt, bleibt der nächsten Übernahme.
 - `grantedShares` braucht keinen Merker: Eine bearbeitete Zeile ist nicht mehr `granted` und fällt aus der nächsten Suche.
 - `openRequestsOfCaller`: Einem Benutzer gehören nur Anfragezeilen, Dienstzeilen gehören SYSTEM. Zeilen ohne Ablauf zählen nicht: Sie sind ohne Plug-in entstanden und fallen dem Aufräumen zu (§8.1). Dass die Plattform nach dem Eigentümer über einen Index sucht, ist eine Annahme (Prüfliste).
 
@@ -1414,8 +1415,10 @@ Ablehnungen: `NOT_AVAILABLE`, `COLUMN_NOT_ENABLED`, `COLUMN_NOT_SUPPORTED`, `HOS
 <!-- contract:on create mention.register -->
 **Beim Anlegen:**
 - **Zwischen Schritt 7 und 8 sucht es die letzte Episode der Person** in diesem Feld (Suche `lastEpisodeOfRecipient`). Ist sie offen, endet die Anfrage mit `done`, `outcome` = `duplicate` und deren `eventId` und Nummer. Es schreibt nichts und prüft keine Grenze: Wer schon angemeldet ist, verbraucht nichts.
+- **Was bei Schritt 7 offen bleibt, zählt gegen die Anmeldung.** Darf der Aufrufer Benutzer nicht lesen (Privileg `prvReadUser`), endet die Anfrage mit `RECIPIENT_INVALID`. Das Plug-in fragt danach, bevor es die Person sucht: Ohne das Privileg scheiterte die Suche und mit ihr die ganze Anfrage. Auch wenn sich `isdisabled` oder `accessmode` der Person nicht feststellen lässt, endet sie mit `RECIPIENT_INVALID`.
 - Schritt 10 ist der letzte, weil nur er schreibt: Er sperrt die Verbrauchszeile des Aufrufers (§9.3). Eine Anfrage, die vorher scheitert, fasst sie nicht an.
 - Danach schreibt es in dieser Reihenfolge: die Verbrauchszeile mit der neuen Zahl, dann die Erwähnungszeile mit einem Create und einem Update. Das Create trägt alles außer `ayonto_deliveryrequestedon`; das Update setzt nur diese Spalte, auf die Plug-in-Zeit. Es löst die Zustellung aus (§10.2). Ein Create löst sie nicht aus.
+- **Eine echte Zeile unter dem Schlüssel der neuen Episode überschreibt es nie.** Eine andere Anfrage hat sie angelegt, seit diese hier die letzte Episode gesucht hat. Die Anfrage endet mit `CONCURRENT_UPDATE`, alles ist zurückgerollt, auch die Verbrauchszeile, und das Control wiederholt einmal.
 - `ayonto_deliveryrequestedon` ist immer gesetzt, auch ohne eingeschalteten Kanal: An der Spalte misst die Sperrfrist.
 - `ayonto_expireson` bleibt leer.
 - Verlangt einen gespeicherten Datensatz, aber keine gespeicherte Fassung des Texts: Auch ein später verworfenes Formular kann benachrichtigen (Konzept §6).
@@ -2721,6 +2724,7 @@ Teams braucht eine eigene, optionale Solution. Sie kommt nach 2.1. Der Übergabe
 - **Nach der Auswahl muss die Leseregel den Namen finden.** Das Leerzeichen hinter dem Namen gehört deshalb hinter schließende Auszeichnung: `**@Dana** ` und nicht `**@Dana **`. Hier wäre nichts mehr fett, der Klartext zeigte die Sternchen, und Dana wäre nicht erwähnt.
 - **Was die Auswahl ersetzt:** alles vom `@` bis zur Schreibmarke. Es zählt nicht mehr als Name im Text. Wer `@Dana Winter` ganz ausschreibt und dann eine andere Person dieses Namens wählt, bekommt diese.
 - **Abgelehnt** wird eine Auswahl auch, wenn die Leseregel an ihrer Stelle danach nicht die gewählte Person findet. Steht hinter der Schreibmarke schon ` Winter` und wählt jemand Dana, stünde dort `@Dana Winter`, und das kann jemand anderes sein.
+- **Ebenso abgelehnt** wird eine Auswahl, die eine andere Erwähnung umdeuten würde. Wer vorher im Text genannt war, muss danach an derselben Stelle noch genannt sein. In `@Dana Winter und @Da` ist Dana erwähnt, „Winter“ ist von Hand getippt. Wird nun Dana Winter gewählt, hieße auch die erste Stelle Dana Winter, und Dana fiele still aus dem Verzeichnis.
 - **Leseregel.** `@Name` steht im Text, wenn davor der Textanfang oder ein Zeichen steht, nach dem `@` die Auswahl öffnet, und dahinter das Textende, Leerraum oder ein Satzzeichen. Gelesen wird der Klartext, von links nach rechts; hinter einem gefundenen Namen geht es weiter. Was im Klartext nicht zu sehen ist, zählt nicht: Ein Name, der in Code steht, ist gelesen wie jeder andere. Die Beispiele stehen in `testvectors/mention-text.json`.
 - **Überschrift erster Ebene.** Der Klartext schreibt sie in Großbuchstaben, aus `# Frage an @Dana Winter` wird `FRAGE AN @DANA WINTER`. Verglichen wird deshalb auch mit dem Namen, bei dem jedes Zeichen durch seinen Großbuchstaben ersetzt ist (`ß` wird `SS`), wie es der Klartext-Kern tut. Sonst wäre die Person beim Umwandeln in eine Überschrift still aus dem Verzeichnis gefallen und ihre Episode geschlossen.
 - Eine Anmeldung bleibt bestehen, auch wenn sich der Text danach nicht speichern lässt, etwa weil er zu lang ist. Die Person ist dann schon benachrichtigt, und eine erneute Auswahl endet mit `duplicate`, solange die Episode offen ist.

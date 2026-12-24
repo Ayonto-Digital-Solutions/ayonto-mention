@@ -2020,7 +2020,7 @@
         "genuine",
         "episodeOpen"
       ],
-      "order": "none",
+      "order": "keyAscending",
       "most": "openMentionsSeen"
     },
     {
@@ -2034,7 +2034,7 @@
         "genuine",
         "shareGranted"
       ],
-      "order": "none",
+      "order": "keyAscending",
       "most": "sharesPerCall"
     }
   ],

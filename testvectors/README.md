@@ -462,7 +462,9 @@ backslashes where it needs them; `plain-text-escape.json` has the cases for that
 Everything from the `@` to the caret is replaced. A name that was typed there in
 full does not count as a name in the text any more. The pick is refused with
 `read-otherwise` when the reading rule would not find the person who was picked
-at this place afterwards.
+at this place afterwards. The same goes for a pick that would make a name that
+stands in the text already mean somebody else (contract §10.5); there is no case
+for that here.
 
 A pick can also be refused because of a limit: the text would become too long, or
 the directory too full. The limits are in the contract, and there is no case for

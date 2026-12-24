@@ -361,6 +361,8 @@ namespace Ayonto.Mention.Ingest.TextRequests
 
         public const string EpisodeDescending = "episodeDescending";
 
+        public const string KeyAscending = "keyAscending";
+
         public const string NoOrder = "none";
 
         public SearchSpec(

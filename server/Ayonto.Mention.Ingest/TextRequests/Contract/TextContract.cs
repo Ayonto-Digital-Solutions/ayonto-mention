@@ -860,7 +860,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             "keyPrefix",
             "m|{table}|{recordId}|{field}|",
             new[] { "genuine", "episodeOpen" },
-            "none",
+            "keyAscending",
             TextLimits.OpenMentionsSeen);
 
         public static readonly SearchSpec GrantedShares = new SearchSpec(
@@ -869,7 +869,7 @@ namespace Ayonto.Mention.Ingest.TextRequests
             "keyPrefix",
             "m|",
             new[] { "genuine", "shareGranted" },
-            "none",
+            "keyAscending",
             TextLimits.SharesPerCall);
 
         public static readonly IReadOnlyList<SearchSpec> All = new[]

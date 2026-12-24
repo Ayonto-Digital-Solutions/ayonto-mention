@@ -120,6 +120,14 @@ SEARCHES = {
     "openMentionsOfField": "openMentionsSeen",
     "grantedShares": "sharesPerCall",
 }
+#: The searches that say which rows come first. Each of them stops at its end and works on what it found, so which rows
+#: that are must not be left to the database. The others only count, or ask whether there is one.
+SEARCH_ORDERS = {
+    "draftsOfField": "savedOnDescending",
+    "lastEpisodeOfRecipient": "episodeDescending",
+    "openMentionsOfField": "keyAscending",
+    "grantedShares": "keyAscending",
+}
 #: Where the keys of the rows begin that never expire on their own. A search among them cannot leave dead rows out,
 #: and the last episode of a person has to be found even when it is over.
 KEPT_ROWS_PREFIX = "m|"
@@ -1422,6 +1430,8 @@ def internal_problems(contract: dict) -> list[str]:
             say(f"search {name}: {most} is neither a limit nor a number of rows")
         if name in SEARCHES and most != SEARCHES[name]:
             say(f"search {name}: it looks at {SEARCHES[name]} rows at most")
+        if name in SEARCHES and search.get("order") != SEARCH_ORDERS.get(name, "none"):
+            say(f"search {name}: its order is {SEARCH_ORDERS.get(name, 'none')}")
         for asker in search.get("usedBy") or ["nobody"]:
             if asker not in askers:
                 say(f"search {name}: {asker} is neither a request kind nor a step")
@@ -3928,6 +3938,10 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "search unboundDraftsOfCaller: no key begins with dn|{userId}|": lambda c: next(
                 kind for kind in c["rowKinds"] if kind["name"] == "draft"
             ).update(keyFormats=["d|{table}|{recordId}|{field}|{userId}", "dn|{table}|{draftId}|{field}|{userId}"]),
+            # Which rows a call takes when there are more than it handles is not up to the database.
+            "search openMentionsOfField: its order is keyAscending": lambda c: search(c, "openMentionsOfField").update(order="none"),
+            "search grantedShares: its order is keyAscending": lambda c: search(c, "grantedShares").update(order="none"),
+            "search unboundDraftsOfCaller: its order is none": lambda c: search(c, "unboundDraftsOfCaller").update(order="keyAscending"),
             "search draftsOfField: it has to leave planted rows out in the query itself": lambda c: search(c, "draftsOfField")[
                 "filters"
             ].remove("genuine"),
