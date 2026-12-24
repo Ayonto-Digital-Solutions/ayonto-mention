@@ -12,6 +12,7 @@ import type { MentionChange, MentionPerson, MentionSetup, MentionStrings } from 
 import type { UserSearchProvider, UserSearchResult, UserSuggestion } from "../../src/domain/userSearch";
 import { plainContent } from "../../src/editor/content";
 import { fieldReading } from "../../src/editor/fieldState";
+import { contentTakenUp } from "../../src/editor/mentions/config";
 import { LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
 import { mentionPicker } from "../../src/editor/mentions/mentionPicker";
 import { mentions } from "../../src/editor/mentions/tracking";
@@ -104,13 +105,18 @@ export class Field {
     public readonly view: EditorView;
     /** How many of the questions asked were answered, for a test that keeps count. */
     public answered = 0;
+    /** How often the field asked who belongs to its text. */
+    public timesAsked = 0;
     /** Who the controller says belongs to the text. A test may exchange it. */
     public people: readonly MentionPerson[];
 
     public constructor(text: string, { formatting = true, people = [], setup = {}, ...overrides }: FieldOptions = {}) {
         this.people = people;
         const picker = mentionPicker({
-            directory: () => this.people,
+            directory: () => {
+                this.timesAsked++;
+                return this.people;
+            },
             enabled: () => true,
             search: this.search,
             maxPeople: 100,
@@ -139,6 +145,12 @@ export class Field {
 
     public get head(): number {
         return this.view.state.selection.main.head;
+    }
+
+    /** Hands the editor the text it has as a new revision, with the people who belong to it now. */
+    public takeUp(people: readonly MentionPerson[]): void {
+        this.people = people;
+        this.view.dispatch({ effects: contentTakenUp.of(null) });
     }
 
     /** The text of every mention that is shown. */

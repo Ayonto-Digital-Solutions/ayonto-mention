@@ -14,7 +14,6 @@ import { EditorState, Transaction } from "@codemirror/state";
 import type { ChangeSpec, TransactionSpec } from "@codemirror/state";
 
 import { withFollowingSpace } from "../../domain/mentionText";
-import { isLocked } from "../lock";
 import { emphasisAt } from "./emphasis";
 import { mentions } from "./tracking";
 
@@ -85,7 +84,7 @@ function deletedStretch(transaction: Transaction): Stretch | null {
 export const wholeDeletion = EditorState.transactionFilter.of((asked): TransactionSpec | readonly TransactionSpec[] => {
     const { startState } = asked;
     const byCaret = asked.isUserEvent("delete.backward") || asked.isUserEvent("delete.forward");
-    if (!asked.docChanged || !byCaret || isLocked(startState)) {
+    if (!asked.docChanged || !byCaret) {
         return asked;
     }
     const deleted = deletedStretch(asked);

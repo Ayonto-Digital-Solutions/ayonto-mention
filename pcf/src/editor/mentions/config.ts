@@ -1,7 +1,7 @@
 /**
  * What the picker of one editor is built from, where every part of it can ask.
  */
-import { Facet } from "@codemirror/state";
+import { Facet, StateEffect } from "@codemirror/state";
 import type { EditorState } from "@codemirror/state";
 
 import type { MentionSetup } from "../../domain/mentionTypes";
@@ -21,3 +21,12 @@ export const mentionConfig = Facet.define<MentionConfig, MentionConfig | null>({
 export function canMention(state: EditorState): boolean {
     return !isLocked(state) && state.facet(mentionConfig)?.setup.enabled() === true;
 }
+
+/**
+ * Says that a new revision of the text was taken up which is the text the editor
+ * holds already. Who belongs to it may have changed all the same.
+ *
+ * It stands here until the editor has it: `editor/takeOver.ts` is where whoever
+ * takes a revision up says so.
+ */
+export const contentTakenUp = StateEffect.define<null>();

@@ -135,20 +135,36 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
 
     it("asks who belongs to the text when it is handed the same text anew", () => {
         const field = new Field("Hallo @Dana Winter ", { formatting, people: [personOf(DANA_WINTER)] });
-        field.people = [personOf(OTHER_DANA_WINTER)];
-        field.view.dispatch({ selection: { anchor: 0 } });
-        expect(field.changes).toEqual([]);
-
-        field.view.dispatch({});
+        field.takeUp([personOf(OTHER_DANA_WINTER)]);
         expect(field.changes).toEqual([{ directory: [personOf(OTHER_DANA_WINTER)], picked: null }]);
+    });
+
+    it("asks who belongs to the text when it is built and when a revision is taken up, and never else", async () => {
+        // Somebody else already belongs to a text that waits for the user to leave the field.
+        const field = new Field("Hallo @Dana Winter ", { formatting, people: [personOf(DANA_WINTER)] });
+        expect(field.timesAsked).toBe(1);
+        field.people = [personOf(OTHER_DANA_WINTER)];
+        field.view.dispatch({});
+        field.view.dispatch({ selection: { anchor: 0 } });
+        field.caret(field.doc.length);
+        await field.ask("@Er", [ERIKA]);
+        press(field.view, "Enter");
+        undo(field.view);
+        redo(field.view);
+        press(field.view, "Backspace");
+        expect(field.timesAsked).toBe(1);
+        expect(field.changes.flatMap(({ directory }) => directory)).not.toContainEqual(personOf(OTHER_DANA_WINTER));
+
+        field.takeUp(field.people);
+        expect(field.timesAsked).toBe(2);
+        expect(field.changes.at(-1)?.directory[0]).toEqual(personOf(OTHER_DANA_WINTER));
     });
 
     it("keeps whoever was picked when it is handed the same text anew", async () => {
         const field = new Field("", { formatting });
         await field.ask("@Da", [DANA]);
         press(field.view, "Enter");
-        field.people = [personOf(ERIKA)];
-        field.view.dispatch({});
+        field.takeUp([personOf(ERIKA)]);
         expect(field.names).toEqual(["Dana"]);
         expect(field.changes).toHaveLength(1);
     });
@@ -162,8 +178,7 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         const told = field.changes.length;
 
         // The same people as at the start, in a list made anew.
-        field.people = [personOf(DANA_WINTER)];
-        field.view.dispatch({});
+        field.takeUp([personOf(DANA_WINTER)]);
         expect(field.changes).toHaveLength(told);
         expect(field.changes.at(-1)?.directory).toEqual([personOf(OTHER_DANA_WINTER)]);
     });
@@ -172,8 +187,7 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         const field = new Field("@Erika Muster und ", { formatting });
         await field.ask("@Da", [DANA]);
         press(field.view, "Enter");
-        field.people = [personOf(ERIKA)];
-        field.view.dispatch({});
+        field.takeUp([personOf(ERIKA)]);
         expect(field.names).toEqual(["Erika Muster", "Dana"]);
 
         undo(field.view);

@@ -21,7 +21,7 @@ import type { MentionDirectory, MentionPerson, MentionPlace } from "../../domain
 import { sourceOffsetAt } from "../../domain/plainText";
 import type { FieldReading } from "../content";
 import { fieldReading } from "../fieldState";
-import { mentionConfig } from "./config";
+import { contentTakenUp, mentionConfig } from "./config";
 
 /** A mention at its place in the document, which in a field with formatting is Markdown. */
 export interface MentionSpan {
@@ -99,18 +99,10 @@ function mentionsOf(state: EditorState, known: MentionDirectory, told: MentionDi
 }
 
 /**
- * A transaction with nothing in it. It is how an editor says that the content it
- * was handed anew is the one it has: the people who belong to it may be others.
+ * Who belongs to the text, as the controller has it. Asked when a state is built
+ * and when a revision is taken up, and at no other time: while a new text waits
+ * for the user to leave the field, the answer is already the one for that text.
  */
-function saysNothing(transaction: Transaction): boolean {
-    return (
-        !transaction.docChanged &&
-        transaction.selection === undefined &&
-        transaction.effects.length === 0 &&
-        !transaction.reconfigured
-    );
-}
-
 function directoryTold(state: EditorState): MentionDirectory {
     return state.facet(mentionConfig)?.setup.directory() ?? [];
 }
@@ -127,15 +119,14 @@ export const mentions = StateField.define<Mentions>({
                 // A step back leads to a time before some were told of. They
                 // stand in the text all the same.
                 known = knownBesides(effect.value, told);
-            }
-        }
-        if (saysNothing(transaction)) {
-            const now = directoryTold(transaction.state);
-            // Told the same as before is told nothing: since then somebody else
-            // of the same name may have been picked.
-            if (!isSameDirectory(now, told)) {
-                told = now;
-                known = told.reduce(knownWith, known);
+            } else if (effect.is(contentTakenUp)) {
+                const now = directoryTold(transaction.state);
+                // Told the same as before is told nothing: since then somebody
+                // else of the same name may have been picked.
+                if (!isSameDirectory(now, told)) {
+                    told = now;
+                    known = told.reduce(knownWith, known);
+                }
             }
         }
         if (!transaction.docChanged && known === value.known) {
