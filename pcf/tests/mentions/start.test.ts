@@ -211,7 +211,7 @@ it("says so where a mention cannot stand, and writes nothing", async () => {
     startMention(field.view);
 
     expect(field.doc).toBe("`Code`");
-    expect(notices).toEqual(["mention-not-possible"]);
+    expect(notices).toEqual(["mention-in-code"]);
 });
 
 describe("whether there is somebody to mention", () => {

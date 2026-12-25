@@ -262,7 +262,7 @@
     <value>Strg+Klick (Mac: Cmd+Klick) öffnet {0}</value>
   </data>
   <data name="Editor_OpenPersonKeys" xml:space="preserve">
-    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet die erwähnte Person an der Schreibmarke.</value>
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet die erwähnte Person am Cursor.</value>
   </data>
   <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
     <value>Erwähnungen sind gerade nicht verfügbar. Der Text wird normal gespeichert.</value>
@@ -337,10 +337,10 @@
     <value>Dieser Text ist für die Formatierung zu lang (Grenze: {0} Zeichen). Er wird als reiner Text bearbeitet.</value>
   </data>
   <data name="Editor_PlainUnreadable" xml:space="preserve">
-    <value>Dieser Text ist zu tief verschachtelt, um formatiert zu werden. Er wird als reiner Text bearbeitet.</value>
+    <value>Dieser Text ist zu verschachtelt, um ihn formatiert zu zeigen. Er wird als reiner Text bearbeitet.</value>
   </data>
   <data name="Editor_PlainLimit" xml:space="preserve">
-    <value>Dieser Text ließ sich nicht für die Formatierung aufbereiten. Er wird als reiner Text bearbeitet.</value>
+    <value>Dieser Text lässt sich nicht formatiert zeigen. Er wird als reiner Text bearbeitet.</value>
   </data>
   <data name="Editor_PlainError" xml:space="preserve">
     <value>Dieser Text ließ sich nicht lesen. Er wird als reiner Text bearbeitet.</value>
@@ -368,6 +368,12 @@
   </data>
   <data name="Editor_FormatNotPossible" xml:space="preserve">
     <value>Diese Formatierung ist an dieser Stelle nicht möglich.</value>
+  </data>
+  <data name="Editor_FormatInCode" xml:space="preserve">
+    <value>In Code ist diese Formatierung nicht möglich.</value>
+  </data>
+  <data name="Editor_FormatInTable" xml:space="preserve">
+    <value>In einer Tabelle ist diese Formatierung nicht möglich.</value>
   </data>
   <data name="Editor_Toolbar" xml:space="preserve">
     <value>Formatierung</value>
@@ -420,14 +426,17 @@
   <data name="Editor_MentionNotPossible" xml:space="preserve">
     <value>An dieser Stelle lässt sich niemand erwähnen.</value>
   </data>
+  <data name="Editor_MentionInCode" xml:space="preserve">
+    <value>In Code lässt sich niemand erwähnen.</value>
+  </data>
   <data name="Editor_ShowSigns" xml:space="preserve">
-    <value>Markdown-Zeichen zeigen</value>
+    <value>Formatzeichen zeigen</value>
   </data>
   <data name="Editor_FooterMention" xml:space="preserve">
     <value>Mit @ erwähnst du eine Person.</value>
   </data>
   <data name="Editor_FooterSigns" xml:space="preserve">
-    <value>Derselbe Text, mit sichtbaren Markdown-Zeichen.</value>
+    <value>Derselbe Text, mit sichtbaren Formatzeichen.</value>
   </data>
   <data name="Editor_FooterReadOnly" xml:space="preserve">
     <value>Dieses Feld kannst du nur lesen.</value>
@@ -499,7 +508,7 @@
     <value>Auf diese Adresse kann nicht verlinkt werden. Erlaubt sind Web- und E-Mail-Adressen.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
-    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link am Cursor oder hakt die Aufgabe in ihrer Zeile ab.</value>
   </data>
   <data name="Editor_Image" xml:space="preserve">
     <value>Bild: {0}</value>

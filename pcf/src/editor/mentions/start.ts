@@ -3,11 +3,13 @@
  * typed, and from there on it is the same.
  */
 import { isolateHistory, undo } from "@codemirror/commands";
+import { syntaxTree } from "@codemirror/language";
 import { StateEffect, StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Command } from "@codemirror/view";
 
 import { editorNotice, focused } from "../fieldState";
+import { insideCode } from "../treeReading";
 import { canMention, mentionConfig } from "./config";
 import { keepsOthers } from "./pick";
 import { askHere, isShown, picker } from "./pickerState";
@@ -65,6 +67,6 @@ export const startMention: Command = (view) => {
             return true;
         }
     }
-    view.dispatch({ effects: editorNotice.of("mention-not-possible") });
+    view.dispatch({ effects: editorNotice.of(insideCode(syntaxTree(state), at, at) ? "mention-in-code" : "mention-not-possible") });
     return true;
 };

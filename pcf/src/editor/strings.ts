@@ -86,8 +86,8 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     maskedValue: "* * * * *",
     plainNotices: {
         "too-long": "This text is longer than the editor formats. It is edited as plain text.",
-        unreadable: "This text is nested too deeply to be formatted. It is edited as plain text.",
-        limit: "This text could not be prepared for formatting. It is edited as plain text.",
+        unreadable: "This text is too nested to be shown with its formatting. It is edited as plain text.",
+        limit: "This text cannot be shown with its formatting. It is edited as plain text.",
         error: "This text could not be read. It is edited as plain text.",
     },
     droppedNotices: {
@@ -100,7 +100,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     nearLimit: "This text is close to the length up to which it is formatted.",
     charactersLeft: (remaining) => `${remaining.toString()} characters left`,
     mentionHint: "Type @ to mention a person.",
-    signsHint: "The same text, with its Markdown characters visible.",
+    signsHint: "The same text, with its formatting marks visible.",
     readOnlyHint: "You can only read this field.",
     fieldNotices: {
         offline: "No connection. You can keep editing the text.",
@@ -132,9 +132,12 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         "paste-failed": "The copied content could not be converted. Only its plain text was pasted, if it has any.",
         "column-full": "This field has no room for more text.",
         "format-not-possible": "This formatting is not possible at this place.",
+        "format-in-code": "This formatting is not possible in code.",
+        "format-in-table": "This formatting is not possible in a table.",
         "mention-not-possible": "Nobody can be mentioned at this place.",
+        "mention-in-code": "Nobody can be mentioned in code.",
     },
-    keyboardHint: "Ctrl+Enter opens the link at the caret or ticks the task on its line.",
+    keyboardHint: "Ctrl+Enter opens the link at the cursor or ticks the task on its line.",
     toolbar: {
         label: "Formatting",
         controlKey: "Ctrl",
@@ -145,7 +148,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         more: "More",
         mention: "Mention",
         mentionHint: "Mention a person (type @)",
-        showSigns: "Show Markdown characters",
+        showSigns: "Show formatting marks",
         inline: {
             strong: "Bold",
             emphasis: "Italic",

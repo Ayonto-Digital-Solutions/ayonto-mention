@@ -139,7 +139,10 @@ export type EditorNotice =
     | "paste-failed"
     | "column-full"
     | "format-not-possible"
-    | "mention-not-possible";
+    | "format-in-code"
+    | "format-in-table"
+    | "mention-not-possible"
+    | "mention-in-code";
 
 /** Says that text brings its formatting along and was placed with it. Nothing in it is to be made a character. */
 export const bringsFormatting = Annotation.define<boolean>();

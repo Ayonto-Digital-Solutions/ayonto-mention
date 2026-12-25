@@ -202,16 +202,20 @@ describe("a button on text", () => {
         }
     });
 
-    test.each<[string, Command, string]>([
-        ["bold in a block of code", bold, "```\na‖b\n```"],
-        ["a list in a block of code", toggleBlock({ block: "list", kind: "bullet" }), "```\na‖b\n```"],
-        ["a link in a block of code", openLinkFields, "```\na‖b\n```"],
-        ["a link over two paragraphs", openLinkFields, "‖a\n\nb‖"],
-    ])("says so when it is not possible: %s", (_name, command, before) => {
+    test.each<[string, Command, string, EditorNotice]>([
+        ["bold in a block of code", bold, "```\na‖b\n```", "format-in-code"],
+        ["a list in a block of code", toggleBlock({ block: "list", kind: "bullet" }), "```\na‖b\n```", "format-in-code"],
+        ["a heading in an indented block of code", setTextStyle(1), "    a‖b", "format-in-code"],
+        ["a link in a block of code", openLinkFields, "```\na‖b\n```", "format-in-code"],
+        ["a link in code in a line", openLinkFields, "`npm‖ run` a", "format-in-code"],
+        ["a list in a table", toggleBlock({ block: "list", kind: "bullet" }), "| a‖ |\n| --- |\n| b |", "format-in-table"],
+        ["a heading in a table", setTextStyle(1), "| a‖ |\n| --- |\n| b |", "format-in-table"],
+        ["a link over two paragraphs", openLinkFields, "‖a\n\nb‖", "format-not-possible"],
+    ])("says so when it is not possible, and why where that is known: %s", (_name, command, before, notice) => {
         const view = at(before);
         expect(command(view)).toBe(true);
         expect(docOf(view)).toBe(before.replace(/‖/g, ""));
-        expect(notices).toEqual(["format-not-possible"]);
+        expect(notices).toEqual([notice]);
     });
 
     test.each<[string, SetupOverrides]>([

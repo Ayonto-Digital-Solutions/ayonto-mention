@@ -771,7 +771,10 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 "paste-failed": text("Editor_PasteFailed"),
                 "column-full": text("Editor_ColumnFull"),
                 "format-not-possible": text("Editor_FormatNotPossible"),
+                "format-in-code": text("Editor_FormatInCode"),
+                "format-in-table": text("Editor_FormatInTable"),
                 "mention-not-possible": text("Editor_MentionNotPossible"),
+                "mention-in-code": text("Editor_MentionInCode"),
             },
             keyboardHint: text("Editor_KeyboardHint"),
             toolbar: {
