@@ -45,7 +45,7 @@ One case is one address, the use it is meant for, and the decision.
 | `allowedImageHosts` | The hosts images may come from. Left out where the caller passes no policy at all |
 | `expected.allowed` | `true` or `false` |
 | `expected.url` | For an allowed address: the form it is to be used in |
-| `expected.imageId` | For an internal image reference (`ayonto-image:<imageId>`): the identifier |
+| `expected.imageId` | For a reference to an image of the environment (`ayonto-richtextfile:<imageId>`, `ayonto-image:<imageId>`): the identifier |
 | `expected.reason` | For a refused address: why |
 | `note` | Optional: why the decision is what it is |
 
@@ -54,9 +54,13 @@ What the cases say, in short:
 - Links may use `https`, `http`, `mailto` and `tel`. Nothing else, and nothing
   relative: an address without a scheme has no fixed meaning in a field that is
   shown in more than one place.
-- Images may use `https`, and only from a host on the list, or the internal
-  reference `ayonto-image:<imageId>`. Hosts match exactly, as `host` or
+- Images may use `https`, and only from a host on the list, or a reference to
+  an image that is kept in the environment itself:
+  `ayonto-richtextfile:<imageId>`. Hosts match exactly, as `host` or
   `host:port`; an absent or empty list allows no external image.
+- `ayonto-image:<imageId>` is a second reference of this kind. It was planned
+  and is not used: nothing writes it, nothing shows it. The check still knows
+  it, so that the scheme never comes to mean something else.
 - The address is not trusted to be written plainly. Upper case, whitespace and
   control characters before or inside the scheme, character references,
   percent-encoded schemes, backslashes, user names, hosts written as numbers
@@ -109,7 +113,7 @@ this order:
    `relative`.
 6. The scheme, compared in lower case. For a link, anything but `https`,
    `http`, `mailto` and `tel` is `scheme-not-allowed`. For an image, anything
-   but `https` and `ayonto-image` is.
+   but `https`, `ayonto-richtextfile` and `ayonto-image` is.
 7. What the scheme asks for, in the order given under it below.
 8. The form the address would be written in is longer than 4096 characters:
    `too-long`.
@@ -145,8 +149,8 @@ For `mailto`:
    case: `malformed`. A percent-encoded control character in the field:
    `control-characters` — except that `body` may hold `%09`, `%0A` and `%0D`.
 
-For `tel`, the only reason is `malformed`. For `ayonto-image`, the only reason
-is `invalid-image-reference`.
+For `tel`, the only reason is `malformed`. For `ayonto-richtextfile` and
+`ayonto-image`, the only reason is `invalid-image-reference`.
 
 ### A scheme that is hidden
 
@@ -252,12 +256,15 @@ that matters.
   left out from abroad. By itself means that nothing but spaces or `%20`
   stands next to it inside the parentheses; `(-0)` and `(00)` are separators
   and digits like any others. Without the `+` the zero stays.
-- An internal image reference is written as it came in. It is allowed in one
-  spelling only: `ayonto-image:` in lower case and the identifier of the image
-  behind it, which is the SHA-256 of the image file as exactly 64 hexadecimal
-  digits in lower case — ASCII digits and `a` to `f` — and nothing behind them.
-  Upper case is refused, not brought into form: the reference is looked for in
-  the stored text letter by letter.
+- A reference to an image of the environment is written as it came in. It is
+  allowed in one spelling only: `ayonto-richtextfile:` in lower case and the
+  GUID of the row the image is kept in behind it — hexadecimal digits in lower
+  case, ASCII digits and `a` to `f`, in groups of 8, 4, 4, 4 and 12 with a
+  hyphen between them, without braces — and nothing behind that. Upper case is
+  refused, not brought into form: the reference is looked for in the stored
+  text letter by letter.
+- The unused `ayonto-image:` is held to the same: lower case, and behind the
+  colon exactly 64 hexadecimal digits in lower case and nothing else.
 - Checking an allowed form again returns it unchanged.
 
 ## `paste-html.json`

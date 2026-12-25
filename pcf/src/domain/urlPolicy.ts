@@ -56,20 +56,23 @@ export const URL_REJECTION_REASONS = [
     "external-images-off",
     /** An external image from a host that has not been released. */
     "host-not-allowed",
-    /** `ayonto-image:` in another spelling, or without a well-formed identifier behind it. */
+    /** `ayonto-richtextfile:` or `ayonto-image:` in another spelling, or without a well-formed identifier behind it. */
     "invalid-image-reference",
 ] as const;
 
 export type UrlRejectionReason = (typeof URL_REJECTION_REASONS)[number];
 
-export type UrlScheme = "https" | "http" | "mailto" | "tel" | "ayonto-image";
+export type UrlScheme = "https" | "http" | "mailto" | "tel" | ImageScheme;
+
+/** The schemes of a reference to an image that is kept in this environment. */
+export type ImageScheme = "ayonto-richtextfile" | "ayonto-image";
 
 export interface AllowedUrl {
     readonly allowed: true;
     /** The address in its canonical form. This, not the input, is what gets used. */
     readonly url: string;
     readonly scheme: UrlScheme;
-    /** For `ayonto-image:` only — the identifier of the image, as it stands behind the colon. */
+    /** For an image kept in this environment only — its identifier, as it stands behind the colon. */
     readonly imageId?: string;
 }
 
@@ -109,13 +112,22 @@ const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
 /** Two slashes — or backslashes, which browsers read as slashes here. */
 const DOUBLE_SLASH = /^[/\\]{2}/;
 
-/** The scheme of a reference to an image that is stored with the text. */
-const IMAGE_SCHEME = "ayonto-image";
 /**
- * What follows it, and nothing else: the identifier of the image. That is the
- * SHA-256 of the image file, written as 64 hexadecimal digits in lower case.
+ * What follows the scheme of a reference to an image kept in this environment,
+ * and nothing else: the identifier of the image.
+ *
+ * `ayonto-richtextfile` is a row of the table the rich text editor of the
+ * platform keeps its images in, named by its GUID: hexadecimal digits in lower
+ * case with the four hyphens, without braces. This is what is written today.
+ *
+ * `ayonto-image` was planned for images in the table of this product, named by
+ * the SHA-256 of the file. Nothing writes it and nothing shows it; it stays
+ * reserved, so that it never comes to mean something else.
  */
-const IMAGE_ID = /^[0-9a-f]{64}$/;
+const IMAGE_IDS: Readonly<Record<ImageScheme, RegExp>> = {
+    "ayonto-richtextfile": /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    "ayonto-image": /^[0-9a-f]{64}$/,
+};
 
 /** A surrogate that is not half of a pair. Only in Unicode mode does the class match just those. */
 const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
@@ -694,18 +706,23 @@ function checkPhone(rest: string): UrlDecision {
 }
 
 /**
- * `ayonto-image:<imageId>` — an image stored with the text, fetched through a
- * request, never through a URL.
+ * `ayonto-richtextfile:<imageId>` — an image kept in this environment, shown
+ * through its identifier and never through an address somebody wrote.
  *
- * Taken in one spelling only: the scheme and the identifier in lower case, and
- * nothing behind the identifier. Nothing is brought into form here. Whoever else reads the text to find out
- * which images it refers to looks for this very spelling, and a reference that
- * is shown here but not found there would lose its image.
+ * There is one spelling, scheme and identifier in lower case, and it is not
+ * brought into form when it is written otherwise: whoever counts or looks up
+ * the images of a text looks for this very spelling, and a reference that is
+ * shown here but not found there would lose its image. It is also what keeps
+ * the identifier harmless where an address is built from it.
  */
-function checkImageReference(written: string, rest: string): UrlDecision {
-    return written === IMAGE_SCHEME && IMAGE_ID.test(rest)
-        ? { allowed: true, url: `${IMAGE_SCHEME}:${rest}`, scheme: IMAGE_SCHEME, imageId: rest }
+function checkImageReference(scheme: ImageScheme, written: string, rest: string): UrlDecision {
+    return written === scheme && IMAGE_IDS[scheme].test(rest)
+        ? { allowed: true, url: `${scheme}:${rest}`, scheme, imageId: rest }
         : rejected("invalid-image-reference");
+}
+
+function isImageScheme(scheme: string): scheme is ImageScheme {
+    return scheme === "ayonto-richtextfile" || scheme === "ayonto-image";
 }
 
 /**
@@ -713,9 +730,9 @@ function checkImageReference(written: string, rest: string): UrlDecision {
  * source, and returns the form it has to be used in.
  *
  * Links: `https`, `http`, `mailto`, `tel`. Images: `https` from a released host,
- * and `ayonto-image:<imageId>` for images stored with the text. Everything else is refused —
- * relative addresses included, because inside a model-driven app nobody can say
- * what they would be relative to.
+ * and `ayonto-richtextfile:<imageId>` for images kept in this environment.
+ * Everything else is refused — relative addresses included, because inside a
+ * model-driven app nobody can say what they would be relative to.
  */
 export function checkUrl(input: string, context: UrlContext, policy: UrlPolicy = {}): UrlDecision {
     const decision = decide(input, context, policy);
@@ -748,8 +765,8 @@ function decide(input: string, context: UrlContext, policy: UrlPolicy): UrlDecis
     const rest = text.slice(written.length + 1);
 
     if (context === "image") {
-        if (scheme === IMAGE_SCHEME) {
-            return checkImageReference(written, rest);
+        if (isImageScheme(scheme)) {
+            return checkImageReference(scheme, written, rest);
         }
         return scheme === "https" ? checkWeb(scheme, rest, context, policy) : rejected("scheme-not-allowed");
     }

@@ -643,6 +643,28 @@ ADOPTION_CONDITIONS = ["hashMatches", "adoptionRight", "versionCurrent"]
 #: The one way a length is counted, and the one form of an image reference.
 LENGTH_COUNTED = {"unit": "utf16CodeUnits", "after": ["line-endings-to-lf"]}
 IMAGE_REFERENCE = {"scheme": "ayonto-image:", "pattern": "^ayonto-image:[0-9a-f]{64}$", "idColumn": "ayonto_contenthash"}
+#: Images as they are kept since 2.2.1.0: in the table the platform's own editor keeps its images in.
+RICH_TEXT_FILE = {
+    "since": "2.2.1.0",
+    "scheme": "ayonto-richtextfile:",
+    "pattern": "^ayonto-richtextfile:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    "table": "msdyn_richtextfile",
+    "columns": {
+        "image": "msdyn_imageblob",
+        "name": "msdyn_name",
+        "parentId": "msdyn_parentid",
+        "parentEntity": "msdyn_parententityname",
+        "parentColumn": "msdyn_parententity_fieldname",
+    },
+    "textColumnLength": 100,
+    "maxBytes": 10240 * 1024,
+    "types": ["image/png", "image/jpeg", "image/gif"],
+    "address": "/api/data/v9.2/msdyn_richtextfiles(<imageId>)/msdyn_imageblob/$value?size=full",
+    "switch": "images.enabled",
+    "writtenBy": "control",
+    "deletedWithReference": False,
+    "deletedOnUninstall": False,
+}
 #: What a result of settings.read carries besides the stored settings and the
 #: second copy of the image hosts: flags, limits and the state of the clean-up.
 SETTINGS_RESULT_REST = 2000
@@ -1714,7 +1736,8 @@ def internal_problems(contract: dict) -> list[str]:
     ]:
         if "plainText.lengthCounted" not in entry.get("description", ""):
             say(f"{where}: it has to say how its length is counted (plainText.lengthCounted)")
-    reference = contract.get("imageReference") or {}
+    reference = dict(contract.get("imageReference") or {})
+    rich_text_file = reference.pop("richTextFile", None) or {}
     if reference != IMAGE_REFERENCE:
         say(f"image reference: it is {IMAGE_REFERENCE}")
     id_length = columns.get(reference.get("idColumn"), {}).get("maxLength", 0)
@@ -1723,6 +1746,39 @@ def internal_problems(contract: dict) -> list[str]:
     shouted = reference.get("scheme", "") + "0A" * (id_length // 2)
     if not re.fullmatch(form, sample) or re.fullmatch(form, shouted) or re.fullmatch(form, sample + "0"):
         say("image reference: the pattern takes the scheme and an id as long as its column, in lower case, and nothing else")
+
+    # Images in the table of the platform, and what of the first plan nothing goes by any more.
+    if not same({key: value for key, value in rich_text_file.items() if key != "notUsed"}, RICH_TEXT_FILE):
+        say(f"images in the platform's table: they are {RICH_TEXT_FILE}")
+    kept_in = rich_text_file.get("scheme", "") + "0f8fad5b-d9cb-469f-a165-70867728950e"
+    taken = rich_text_file.get("pattern") or "$^"
+    if (
+        not re.fullmatch(taken, kept_in)
+        or any(re.fullmatch(taken, other) for other in (kept_in.upper(), kept_in[:-1] + "E", kept_in + "0", kept_in.replace("-", ""), sample))
+        or re.fullmatch(form, kept_in)
+    ):
+        say("images in the platform's table: the pattern takes the scheme and a GUID in lower case, and nothing else")
+    if rich_text_file.get("switch") not in {setting["path"] for setting in contract["settings"]}:
+        say("images in the platform's table: the switch is no setting")
+    not_used = rich_text_file.get("notUsed") or []
+    for path in not_used:
+        try:
+            place(contract, path)
+        except KeyError:
+            say(f"images in the platform's table: {path} is said to be unused, and the contract has none")
+    about_images = (
+        [f"imageReference/{key}" for key in reference]
+        + [f"rowKinds/{kind['name']}" for kind in contract["rowKinds"] if kind["name"] == "image"]
+        + [f"requestKinds/{kind['name']}" for kind in contract["requestKinds"] if kind["name"].startswith("image.")]
+        + [
+            f"settings/{setting['path']}"
+            for setting in contract["settings"]
+            if setting["path"].startswith("images.") and setting["path"] != rich_text_file.get("switch")
+        ]
+        + [f"limits/{limit['name']}" for limit in contract["limits"] if "image" in limit["name"].lower()]
+    )
+    if not_used != about_images:
+        say(f"images in the platform's table: not used is {about_images}")
 
     # settings.read for a column without a settings row, and a result that fits.
     settings_read = next((request for request in contract["requestKinds"] if request["name"] == "settings.read"), {})
@@ -2449,7 +2505,8 @@ def document_problems(contract: dict, text: str) -> list[str]:
             next((r.get("withoutSettingsRow") or {} for r in contract["requestKinds"] if r["name"] == "settings.read"), {}),
         ),
         ("plaintext counted", (contract.get("plainText") or {}).get("lengthCounted") or {}),
-        ("imagereference", contract.get("imageReference") or {}),
+        ("imagereference", {key: value for key, value in (contract.get("imageReference") or {}).items() if key != "richTextFile"}),
+        ("imagereference richtextfile", (contract.get("imageReference") or {}).get("richTextFile") or {}),
         ("scenario format", (contract.get("fakes") or {}).get("scenarioFormat") or {}),
         ("requestrow limit", contract["requestRow"].get("limit") or {}),
         ("cleanup reported", contract["cleanup"].get("reported") or {}),
@@ -4147,6 +4204,19 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             "the pattern takes the scheme and an id as long as its column": lambda c: c["imageReference"].update(
                 pattern="^ayonto-image:[0-9a-fA-F]{64}$"
             ),
+            "images in the platform's table: they are": lambda c: c["imageReference"]["richTextFile"].update(maxBytes=737280),
+            "images in the platform's table: the pattern takes": lambda c: c["imageReference"]["richTextFile"].update(
+                pattern="^ayonto-richtextfile:[0-9a-fA-F-]{36}$"
+            ),
+            "images in the platform's table: the switch is no setting": lambda c: c["imageReference"]["richTextFile"].update(
+                switch="images.on"
+            ),
+            "images in the platform's table: settings/images.size is said to be unused": lambda c: c["imageReference"][
+                "richTextFile"
+            ]["notUsed"].append("settings/images.size"),
+            "images in the platform's table: not used is": lambda c: c["imageReference"]["richTextFile"]["notUsed"].remove(
+                "requestKinds/image.upload"
+            ),
             "without a settings row it delivers every field": lambda c: request(c, "settings.read")[
                 "withoutSettingsRow"
             ].update(version="1"),
@@ -4183,6 +4253,8 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("settingsread norow", "| `version` | `0` | Der Zähler ohne Zeile.", "| `version` | `1` | Der Zähler ohne Zeile."),
             ("plaintext counted", "| `unit` | `utf16CodeUnits` |", "| `unit` | `characters` |"),
             ("imagereference", "| `scheme` | `ayonto-image:` |", "| `scheme` | `image:` |"),
+            ("imagereference richtextfile", "| `deletedOnUninstall` | `false` |", "| `deletedOnUninstall` | `true` |"),
+            ("imagereference richtextfile", "| `maxBytes` | `10485760` |", "| `maxBytes` | `737280` |"),
             ("servicerows", "| `usageWrittenWhen` | `growth` |", "| `usageWrittenWhen` | `always` |"),
             ("client", "| `overdue` | `notEvaluatedBeforeM3` |", "| `overdue` | `shown` |"),
             ("order settings.save", "| 2 | mit `enabled: true` | `U` Spalte", "| 2 | immer | `U` Spalte"),

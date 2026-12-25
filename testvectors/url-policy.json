@@ -882,6 +882,24 @@
       }
     },
     {
+      "name": "image of the environment used as a link",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "malformed image of the environment used as a link",
+      "input": "ayonto-richtextfile:123",
+      "context": "link",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
       "name": "tab inside the scheme",
       "input": "java\tscript:alert(1)",
       "context": "link",
@@ -2858,6 +2876,323 @@
       "expected": {
         "allowed": false,
         "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment",
+      "note": "The identifier is the GUID of the row the image is kept in: lower case, with hyphens, without braces, and nothing behind it.",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": true,
+        "url": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e",
+        "imageId": "0f8fad5b-d9cb-469f-a165-70867728950e"
+      }
+    },
+    {
+      "name": "image of the environment next to released hosts",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "allowedImageHosts": [
+        "cdn.example.com"
+      ],
+      "expected": {
+        "allowed": true,
+        "url": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e",
+        "imageId": "0f8fad5b-d9cb-469f-a165-70867728950e"
+      }
+    },
+    {
+      "name": "image of the environment with whitespace around it",
+      "input": " ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e\n",
+      "context": "image",
+      "expected": {
+        "allowed": true,
+        "url": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e",
+        "imageId": "0f8fad5b-d9cb-469f-a165-70867728950e"
+      }
+    },
+    {
+      "name": "image of the environment of digits only",
+      "input": "ayonto-richtextfile:00000000-0000-0000-0000-000000000000",
+      "context": "image",
+      "expected": {
+        "allowed": true,
+        "url": "ayonto-richtextfile:00000000-0000-0000-0000-000000000000",
+        "imageId": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    {
+      "name": "image of the environment with the identifier in upper case",
+      "note": "One spelling only. The reference is looked for in the stored text letter by letter, so it is not brought into form here.",
+      "input": "ayonto-richtextfile:0F8FAD5B-D9CB-469F-A165-70867728950E",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with one letter in upper case",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950E",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with the scheme in upper case",
+      "input": "AYONTO-RICHTEXTFILE:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with the scheme in mixed case",
+      "input": "ayonto-richTextFile:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment without an identifier",
+      "input": "ayonto-richtextfile:",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a short identifier",
+      "input": "ayonto-richtextfile:123",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a digit missing",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a digit too many",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e0",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a letter that is no hexadecimal digit",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950g",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a digit that is not ASCII",
+      "note": "U+FF10, the fullwidth zero. A digit to many a pattern, not to this one.",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950\uff10",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment without hyphens",
+      "input": "ayonto-richtextfile:0f8fad5bd9cb469fa16570867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with the hyphens in other places",
+      "input": "ayonto-richtextfile:0f8fad5bd-9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with an en dash",
+      "input": "ayonto-richtextfile:0f8fad5b\u2013d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment in braces",
+      "input": "ayonto-richtextfile:{0f8fad5b-d9cb-469f-a165-70867728950e}",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment in parentheses",
+      "input": "ayonto-richtextfile:(0f8fad5b-d9cb-469f-a165-70867728950e)",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment in the form of a hash",
+      "input": "ayonto-richtextfile:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a query",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e?size=full",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a fragment",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e#a",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a file extension",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e.png",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a slash behind it",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e/",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with another path behind it",
+      "note": "What would lead somewhere else if it were put into an address as it stands.",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e)/$value",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a step up in front of it",
+      "input": "ayonto-richtextfile:../0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with slashes",
+      "input": "ayonto-richtextfile://0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a space behind the colon",
+      "input": "ayonto-richtextfile: 0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a zero width space behind it",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e\u200b",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a percent-encoded digit",
+      "input": "ayonto-richtextfile:%30f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with two identifiers",
+      "input": "ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e,0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "image of the environment with a line break in the identifier",
+      "input": "ayonto-richtextfile:0f8fad5b\n-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "the scheme of the platform's table without the prefix of this product",
+      "input": "richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
+      }
+    },
+    {
+      "name": "the scheme for images of the environment with a letter more",
+      "input": "ayonto-richtextfiles:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
       }
     },
     {
