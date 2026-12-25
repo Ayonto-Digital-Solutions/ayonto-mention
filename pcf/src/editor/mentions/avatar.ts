@@ -9,6 +9,8 @@
  */
 import { tokens } from "@fluentui/react-components";
 
+export const AVATAR = "cm-ay-avatar";
+
 /** In the order of Fluent, which picks one of them by the name. */
 const COLOURS: readonly (readonly [background: string, letters: string])[] = [
     [tokens.colorPaletteDarkRedBackground2, tokens.colorPaletteDarkRedForeground2],
@@ -82,7 +84,7 @@ export function initialsOf(name: string): string {
 export function avatarOf(name: string): HTMLElement {
     const [background, letters] = COLOURS[hashOf(name) % COLOURS.length] ?? [];
     const avatar = document.createElement("span");
-    avatar.className = "cm-ay-avatar";
+    avatar.className = AVATAR;
     avatar.setAttribute("data-initials", initialsOf(name));
     avatar.style.backgroundColor = background ?? "";
     avatar.style.color = letters ?? "";

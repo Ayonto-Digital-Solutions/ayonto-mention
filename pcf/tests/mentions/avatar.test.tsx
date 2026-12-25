@@ -152,12 +152,25 @@ describe.each(KINDS)("a name in a field %s", (_kind, formatting) => {
         expect(signs(field).every((sign) => sign.closest(".cm-ay-mention") !== null)).toBe(true);
     });
 
-    it("has letters that are for the eye alone, and is held together with the name", () => {
-        const field = fieldOf("Hallo @Dana");
+    it("has letters that are for the eye alone", () => {
+        fieldOf("Hallo @Dana");
         const rules = [...document.querySelectorAll("style")].map((style) => style.textContent).join("\n");
         expect(rules).toMatch(/\.cm-ay-avatar\[data-initials\]::before \{content: attr\(data-initials\) \/ "";\}/);
-        expect(rules).toMatch(/\.cm-ay-mention-sign::after \{content: "\\2060";\}/);
-        expect(signs(field)[0]?.parentElement?.className).toBe("cm-ay-mention-sign");
+    });
+
+    it("is held on one line with the name, which is one piece and goes on on the next as any text does", () => {
+        const field = fieldOf("Hallo @Dana Winter und");
+        const [name] = field.view.contentDOM.querySelectorAll(".cm-ay-mention");
+        const text = name?.lastElementChild ?? null;
+        expect(text?.childNodes).toHaveLength(1);
+        expect(text?.textContent).toBe("Dana Winter");
+        expect(name === undefined ? "" : getComputedStyle(name).whiteSpace).toBe("pre");
+        expect(text === null ? "" : getComputedStyle(text).whiteSpace).toBe("break-spaces");
+    });
+
+    it("leaves a name whose @ is shown to the rules of any text", () => {
+        const field = new Field("Hallo @Dana Winter", { formatting, mode: "source", people: [personOf(DANA_WINTER)] });
+        expect([...field.view.contentDOM.querySelectorAll("[class*=mention-]")]).toEqual([]);
     });
 
     it("has none for an @ that names nobody", () => {

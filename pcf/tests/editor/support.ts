@@ -19,19 +19,6 @@ import { previewOf } from "../../src/editor/preview";
 import { createEditorState } from "../../src/editor/setup";
 import type { EditorSetup } from "../../src/editor/setup";
 
-/**
- * jsdom lays nothing out, and its ranges cannot say where their text stands.
- * The editor asks that when something is dropped on it. An empty answer is the
- * truthful one here: nothing has a place. Only installed where it is missing.
- */
-function noRectangles(): DOMRectList {
-    const none: DOMRect[] = [];
-    return Object.assign(none, { item: (): DOMRect | null => null });
-}
-const rangePrototype = Range.prototype as Partial<Range>;
-rangePrototype.getClientRects ??= noRectangles;
-rangePrototype.getBoundingClientRect ??= (): DOMRect => new DOMRect(0, 0, 0, 0);
-
 /** An upper bound for finishing a parse, not a time anything waits for. */
 const PARSE_BUDGET_MS = 600_000;
 

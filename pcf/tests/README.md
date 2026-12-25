@@ -93,4 +93,4 @@ and in one without.
 ## Notes on jsdom
 
 - CodeMirror measures text through `Range.getClientRects`, which jsdom does not
-  implement; `editor/support.ts` supplies empty rectangles.
+  implement; `setup/jsdomShims.ts` supplies empty rectangles.

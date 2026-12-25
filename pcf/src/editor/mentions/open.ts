@@ -19,7 +19,7 @@ import { isDeliberateClick, isPressToOpen, openLinkAt } from "../commands";
 import { editorMode, fieldReading, focused, isReading } from "../fieldState";
 import { pastUnseen } from "../preview";
 import { isLinkWithin } from "../treeReading";
-import { avatarOf } from "./avatar";
+import { AVATAR, avatarOf } from "./avatar";
 import { mentionConfig } from "./config";
 import { mentions } from "./tracking";
 import type { MentionSpan } from "./tracking";
@@ -28,8 +28,9 @@ import { wholeTree } from "./trigger";
 const NAME = "cm-ay-mention";
 /** A name that says that it can be opened. */
 const OPENS = "cm-ay-mention-opens";
-/** Holds the round sign of a name. */
-const SIGN = "cm-ay-mention-sign";
+/** A name that is drawn with its round sign, and in it the name alone. */
+const SIGNED = "cm-ay-mention-signed";
+const TEXT = "cm-ay-mention-text";
 
 /** Stands in place of the "@" a name is written with. */
 class AvatarWidget extends WidgetType {
@@ -46,10 +47,7 @@ class AvatarWidget extends WidgetType {
         // Read out as what is written there, which tells a person who is mentioned from a name.
         avatar.setAttribute("role", "img");
         avatar.setAttribute("aria-label", "@");
-        const sign = document.createElement("span");
-        sign.className = SIGN;
-        sign.append(avatar);
-        return sign;
+        return avatar;
     }
 
     /** A click on it is one on the name. */
@@ -80,15 +78,17 @@ function drawn(state: EditorState): DecorationSet {
     const hasSigns = state.facet(editorMode) === "source";
     return Decoration.set(
         state.field(mentions).spans.flatMap((span) => {
+            const base = hasSigns ? NAME : `${NAME} ${SIGNED}`;
             const mark =
                 title === undefined || isInLink(state, span)
-                    ? { class: NAME }
-                    : { class: `${NAME} ${OPENS}`, attributes: { title: title(span.person.name) } };
+                    ? { class: base }
+                    : { class: `${base} ${OPENS}`, attributes: { title: title(span.person.name) } };
             // Around the sign as well, which starts where it does.
             const name = Decoration.mark({ ...mark, inclusiveStart: true }).range(span.from, span.to);
             // For the "@", and for the backslash that can stand in front of it.
             const sign = Decoration.replace({ widget: new AvatarWidget(span.person.name) }).range(span.from, span.at + 1);
-            return hasSigns ? [name] : [name, sign];
+            const text = Decoration.mark({ class: TEXT }).range(span.at + 1, span.to);
+            return hasSigns ? [name] : [name, sign, text];
         }),
         true,
     );
@@ -112,7 +112,7 @@ export function openPersonAt(view: EditorView, position: number): boolean {
  * and would be the one place of the name where a click does nothing.
  */
 function linkBehindSign(target: EventTarget | null, view: EditorView): number | null {
-    const sign = nameAt(target, SIGN);
+    const sign = nameAt(target, AVATAR);
     if (sign === null) {
         return null;
     }

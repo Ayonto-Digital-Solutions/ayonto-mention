@@ -48,8 +48,9 @@ export const mentionTheme = EditorView.theme({
         width: "1.2em",
     },
     ".cm-ay-mention .cm-ay-avatar::before": { fontSize: "0.55em" },
-    // A word joiner: the sign is never left alone at the end of a line, with the name on the next one.
-    ".cm-ay-mention-sign::after": { content: '"\\2060"' },
+    // The sign is not left alone at the end of a line, with the name on the next one. The name goes on as any text does.
+    ".cm-ay-mention-signed": { whiteSpace: "pre" },
+    ".cm-ay-mention-text": { whiteSpace: "break-spaces" },
     ".cm-ay-mention-opens": { cursor: "pointer" },
     ".cm-tooltip.cm-ay-people": {
         backgroundColor: tokens.colorNeutralBackground1,

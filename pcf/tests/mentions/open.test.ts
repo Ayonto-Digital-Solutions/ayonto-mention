@@ -161,7 +161,7 @@ describe.each([
         const field = fieldOf({ mode, setup: { open: null } });
         expect(field.shown).toEqual([`@${DANA.name}`, `@${ERIKA.name}`]);
         expect(titles(field)).toEqual([null, null]);
-        expect(names(field).map((name) => name.className)).toEqual(["cm-ay-mention", "cm-ay-mention"]);
+        expect(names(field).map((name) => name.classList.contains("cm-ay-mention-opens"))).toEqual([false, false]);
 
         click(field, { ctrlKey: true });
         field.caret(text.indexOf("ana"));
