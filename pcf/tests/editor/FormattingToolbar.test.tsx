@@ -165,7 +165,7 @@ describe("the buttons", () => {
             "More",
             "Undo (Ctrl+Z)",
             "Redo (Ctrl+Y)",
-            "Show Markdown characters",
+            "Show formatting marks",
         ]);
         for (const one of buttons().slice(1)) {
             expect(one.dataset.tip).toBe(one.getAttribute("aria-label"));
@@ -182,7 +182,7 @@ describe("the buttons", () => {
             "Insert",
             "More",
             "History",
-            "Show Markdown characters",
+            "Show formatting marks",
         ]);
     });
 
@@ -255,13 +255,13 @@ describe("the buttons", () => {
         click("Bold");
 
         expect(text()).toBe("```\nText\n```");
-        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-not-possible"]);
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-in-code"]);
     });
 
     it("are there with the signs shown, too", () => {
         render("Text");
-        click("Show Markdown characters");
-        expect(button("Show Markdown characters").getAttribute("aria-pressed")).toBe("true");
+        click("Show formatting marks");
+        expect(button("Show formatting marks").getAttribute("aria-pressed")).toBe("true");
         select(0, 4);
         click("Bold");
         expect(text()).toBe("**Text**");
@@ -281,6 +281,66 @@ describe("the buttons", () => {
         render("Text", { content: { kind: "plain", text: "Text", reason: "loading" } });
         expect(buttons().length).toBeGreaterThan(0);
         expect(buttons().every((one) => one.disabled)).toBe(true);
+    });
+});
+
+describe("whoever is on a button when it goes away", () => {
+    const onBar = (): boolean => bar()?.contains(document.activeElement) === true;
+
+    it.each([
+        ["on a button", (): HTMLElement => button(toolbar.inline.strong)],
+        [
+            "in a menu",
+            (): HTMLElement => {
+                click(toolbar.more);
+                return button(toolbar.quote);
+            },
+        ],
+    ])("is in the text again: %s", (_where, placed) => {
+        render("eins **zwei**");
+        select(7);
+        const target = placed();
+        act(() => {
+            target.focus();
+        });
+        expect(onBar()).toBe(true);
+
+        render("eins **zwei**", { readOnly: true });
+        expect(bar()).toBeNull();
+        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(blurs).toBe(0);
+
+        act(() => {
+            editor().contentDOM.blur();
+        });
+        expect(blurs).toBe(1);
+        render("eins **zwei**", { readOnly: false });
+        expect(button(toolbar.inline.strong).getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("is there, too, when the buttons only go out of use", () => {
+        render("eins **zwei**");
+        select(7);
+        act(() => {
+            button(toolbar.inline.strong).focus();
+        });
+
+        render("", { content: { kind: "plain", text: "eins zwei", reason: "loading" }, revision: 2 });
+
+        expect(button(toolbar.inline.strong).disabled).toBe(true);
+        expect(document.activeElement).toBe(editor().contentDOM);
+    });
+
+    it("stays where it is when nobody was on a button", () => {
+        const other = document.createElement("input");
+        document.body.appendChild(other);
+        render("eins");
+        other.focus();
+
+        render("eins", { readOnly: true });
+
+        expect(document.activeElement).toBe(other);
+        other.remove();
     });
 });
 
@@ -323,7 +383,9 @@ describe("the text style", () => {
         });
         click(name);
         expect(text()).toBe(after);
-        expect(container.textContent).not.toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-not-possible"]);
+        for (const notice of ["format-not-possible", "format-in-code", "format-in-table"] as const) {
+            expect(container.textContent).not.toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices[notice]);
+        }
     });
 
     it("turns all lines that are selected into text, and leaves those alone that are", () => {
@@ -482,7 +544,7 @@ describe("a field that is not wide", () => {
         select(0);
         expect(button("Text style: Normal text").textContent).toBe("Aa");
         expect(names()).not.toContain("Undo (Ctrl+Z)");
-        expect(names()).toContain("Show Markdown characters");
+        expect(names()).toContain("Show formatting marks");
         expect(open("More")).toEqual(["Strikethrough", "Quote", "Horizontal line", "Code", "Undo", "Redo"]);
     });
 
@@ -502,7 +564,7 @@ describe("a field that is not wide", () => {
             "Code",
             "Undo",
             "Redo",
-            "Show Markdown characters",
+            "Show formatting marks",
         ]);
 
         click("Link");
@@ -516,9 +578,9 @@ describe("a field that is not wide", () => {
         render("Text");
         select(0);
         open("More");
-        click("Show Markdown characters");
-        expect(names()).toContain("Show Markdown characters");
-        expect(button("Show Markdown characters").getAttribute("aria-pressed")).toBe("true");
+        click("Show formatting marks");
+        expect(names()).toContain("Show formatting marks");
+        expect(button("Show formatting marks").getAttribute("aria-pressed")).toBe("true");
     });
 
     it("changes with the width of the field", () => {
@@ -723,7 +785,7 @@ describe("the fields for a link", () => {
         select(4);
         click("Link");
         expect(fields()).toHaveLength(0);
-        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-not-possible"]);
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-in-code"]);
     });
 
     it("stay open with what was typed when the column has no room for the link", () => {

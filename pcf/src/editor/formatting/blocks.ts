@@ -27,7 +27,7 @@ import {
 } from "./lines";
 import type { Item, Line, LineContent, ListKind } from "./lines";
 import { onEachLine, textAfter } from "./mending";
-import { lostBreaks, readAs, signsShown, staysFormatted } from "./written";
+import { lineAround, lostBreaks, readAs, signsShown, staysFormatted } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 export type HeadingLevel = 1 | 2 | 3;
@@ -455,6 +455,60 @@ export function withoutLostBreaks(
     return { changes: changes.compose(lost.changes), after: lost.after };
 }
 
+/** What reads as an item without a text: nothing but its sign, and the box of a task. */
+const EMPTY_ITEM = /^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]*)?$/;
+
+/**
+ * What to change so that nothing becomes a heading that nobody made one. A line
+ * of hyphens right below text makes a heading of that text, and an item without
+ * a text is such a line. So an item that lost its text gets an empty line in
+ * front, and a rule that comes to stand below text is written with other signs.
+ * A line that was no item before is only looked at where it is `begun` as one.
+ */
+export function withoutHeadings(
+    before: Written,
+    changes: ChangeSet,
+    after: Written,
+    begun: (line: Line) => boolean,
+): readonly Edit[] {
+    const { text } = after;
+    if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])/m.test(text)) {
+        return [];
+    }
+    const reached = { from: text.length, to: 0 };
+    changes.iterChangedRanges((_from, _to, from, to) => {
+        reached.from = Math.min(reached.from, from);
+        // The line below may be the one that makes a heading of what is written now.
+        reached.to = Math.max(reached.to, Math.min(text.length, lineAround(text, to).to + 1));
+    });
+    const back = changes.invertedDesc;
+    const were = linesOf(before);
+    const lines = linesOf(after);
+    return lines.flatMap((line): readonly Edit[] => {
+        if (line.to < reached.from || line.from > reached.to) {
+            return [];
+        }
+        const start = behindQuotes(text, line, line.quoteMarks.length);
+        const above = lines[line.index - 1];
+        const place = back.mapPos(line.from, 1);
+        const was = were.find(({ from, to }) => from <= place && place <= to);
+        if (above === undefined || was === undefined) {
+            return [];
+        }
+        if (line.isUnderline && was.content === "HorizontalRule") {
+            const signs = text.slice(start, line.to);
+            return [{ from: start, to: line.to, insert: signs.replace(/-/g, "*") }];
+        }
+        const isItem = line.items.some(({ first }) => first === line.index);
+        const isMeant = was.items.some(({ first }) => first === was.index) || begun(line);
+        if (isItem || !isMeant || !EMPTY_ITEM.test(text.slice(start, line.to))) {
+            return [];
+        }
+        const quotes = Math.min(above.quoteMarks.length, line.quoteMarks.length);
+        return [{ from: line.from, to: line.from, insert: `${"> ".repeat(quotes).trimEnd()}\n` }];
+    });
+}
+
 /**
  * The change a command makes to the lines of a selection, or null where it
  * cannot be made: in code, in a table.
@@ -502,7 +556,9 @@ function withLines(written: Written, selection: Span, command: BlockCommand): Ch
     if (made === null || first === undefined || last === undefined) {
         return null;
     }
-    const { changes, after } = withoutLostBreaks(written, made);
+    const unbroken = withoutLostBreaks(written, made);
+    const { changes: spaced, after } = applied(unbroken.after, withoutHeadings(written, unbroken.changes, readAs(unbroken.after), () => true));
+    const changes = unbroken.changes.compose(spaced);
     // The items below the last one count on from it.
     const stretch = { from: changes.mapPos(first.from, -1), to: changes.mapPos(last.to, 1) };
     const counted = renumbered(readAs(after), stretch);

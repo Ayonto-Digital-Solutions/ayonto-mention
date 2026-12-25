@@ -2,15 +2,16 @@
  * What Enter and Backspace do in lists and quotes: the next line goes on with
  * the list, and an empty item ends it, as in every text program.
  */
-import type { EditorState, TransactionSpec } from "@codemirror/state";
+import type { ChangeSet, EditorState, TransactionSpec } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 
 import { editorMode, fieldReading } from "../fieldState";
 import { isLocked } from "../lock";
 import { formatBlocks, renumbered } from "./blocks";
-import { applied, inFrontOfSigns } from "./inline";
+import { applied } from "./inline";
 import { TEXT, behindQuotes, innermost, itemStartingOn, linesOf } from "./lines";
 import type { Item, Line, ListKind } from "./lines";
+import { inFrontOfSigns } from "./wrapped";
 import { readAs, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -133,7 +134,9 @@ function aboveHeading(written: Written, { from, to }: Span): Step | null {
         return null;
     }
     const start = written.text.slice(line.from, sign.from);
-    return { edits: [{ from: line.from, to: line.from, insert: `${start.trimEnd()}\n` }], caret: from + start.trimEnd().length + 1 };
+    // The sign of an item is one only with a blank behind it.
+    const above = itemStartingOn(line) === null ? start.trimEnd() : start;
+    return { edits: [{ from: line.from, to: line.from, insert: `${above}\n` }], caret: from + above.length + 1 };
 }
 
 /** Goes on with the list or the quote the caret stands in. */
@@ -160,6 +163,23 @@ export const continueBlock: Command = (view) => {
     return true;
 };
 
+/**
+ * An item made text again. Where its text would begin a list, a heading or a
+ * quote of its own without the box in front of it, a backslash keeps it text.
+ */
+function withoutItem(written: Written, textFrom: number, kind: ListKind): ChangeSet | null {
+    const off = (now: Written, at: number): ChangeSet | null => formatBlocks(now, { from: at, to: at }, { block: "list", kind });
+    const sign = /^(?:\d{1,9}(?=[.)])|(?=[-+#>*_]))/.exec(written.text.slice(textFrom))?.[0];
+    const changes = off(written, textFrom);
+    if (changes !== null || sign === undefined) {
+        return changes;
+    }
+    const at = textFrom + sign.length;
+    const { changes: guard, after } = applied(written.text, [{ from: at, to: at, insert: "\\" }]);
+    const bare = off(readAs(after), textFrom);
+    return bare === null ? null : guard.compose(bare);
+}
+
 /** Takes the sign of a heading, an item or a quote off when Backspace is pressed right behind it. */
 export const removeSign: Command = (view) => {
     const { state } = view;
@@ -180,17 +200,23 @@ export const removeSign: Command = (view) => {
     if (sign !== undefined && head > sign.to && written.text.slice(sign.to, head).trim() === "") {
         changes = formatBlocks(written, main, { block: "text" });
     } else if (item?.textFrom === head) {
-        const kind: ListKind = item.kind;
-        changes = formatBlocks(written, main, { block: "list", kind });
+        changes = withoutItem(written, item.textFrom, item.kind);
+        if (changes === null && item.textFrom >= line.to) {
+            // The line below belongs to it, though nothing in front of that says so. An item without a text still goes.
+            ({ changes } = applied(written.text, [{ from: item.mark.from, to: line.to, insert: "" }]));
+        }
     } else if (line.quoteMarks.length > 0 && head === behindQuotes(written.text, line, line.quotes)) {
         changes = formatBlocks(written, main, { block: "quote" });
     }
     if (changes === null) {
         return false;
     }
+    const place = changes.mapPos(main.head, 1);
+    // What is typed next goes in front of a backslash that was put there now, not behind it.
+    const isBehindGuard = changes.mapPos(main.head, -1) < place && changes.apply(state.doc).sliceString(place - 1, place) === "\\";
     view.dispatch({
         changes,
-        selection: { anchor: changes.mapPos(main.head, 1) },
+        selection: { anchor: isBehindGuard ? place - 1 : place },
         userEvent: "input.format",
         scrollIntoView: true,
     });

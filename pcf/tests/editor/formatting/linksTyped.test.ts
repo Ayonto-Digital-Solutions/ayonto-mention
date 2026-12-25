@@ -1,0 +1,167 @@
+/**
+ * Writing in a link and next to it. Its brackets and its address are not shown,
+ * so no key may leave a part of them behind, or take the address away while
+ * some of the text is left.
+ */
+import { docOf, unmountAll } from "../support";
+import { act, after, afterOne, fieldAt, marked, seen } from "./keys";
+
+afterEach(unmountAll);
+
+describe("Enter", () => {
+    test.each([
+        ["in the middle of an item", "- [Preis‖liste](…) mit", "- [Preis](…)\n- [‖liste](…) mit"],
+        ["behind the first letter", "- a [P‖reis](…)", "- a [P](…)\n- [‖reis](…)"],
+        ["in front of the text", "- eins\n- [‖Preis](…) mit", "- eins\n- \n- [‖Preis](…) mit"],
+        ["behind the text", "- [Preis‖](…)", "- [Preis](…)\n- ‖"],
+        ["behind the link", "- [Preis](…)‖", "- [Preis](…)\n- ‖"],
+        ["in a heading", "# [Preis‖liste](…)", "# [Preis](…)\n[‖liste](…)"],
+        ["in a link with bold text", "- [a **b‖c** d](…)", "- [a **b**](…)\n- [**‖c** d](…)"],
+        ["in a link in bold text", "- **a [b‖c](…) d**", "- **a [b](…)**\n- **[‖c](…) d**"],
+        ["in the middle of a paragraph, where a link may go on", "a [Preis‖liste](…) b", "a [Preis\n‖liste](…) b"],
+        ["at the end of a link in a paragraph", "a [Preis‖](…)", "a [Preis](…)\n‖"],
+        ["in front of a link in a paragraph", "Siehe [‖Preis](…) dort", "Siehe \n[‖Preis](…) dort"],
+        ["at the end of a link in a quote", "> [Preis‖](…)", "> [Preis](…)\n> ‖"],
+        ["in front of code in a link in bold text", "**[`‖ter`](…)** x", "\n**[`‖ter`](…)** x"],
+        ["in the middle of code in a link in bold text", "**[`t‖er`](…)** x", "**[`t`](…)**\n**[`‖er`](…)** x"],
+    ])("%s", (_where, before, expected) => {
+        expect(afterOne(before, "Enter")).toBe(expected);
+    });
+
+    test("in a link that goes on over two lines, and a button for a list on the second", () => {
+        expect(after("a [Preis‖liste](…) b", "Enter", "!list")).toBe("a [Preis](…)\n- [‖liste](…) b");
+    });
+
+    test("in a link that is written with a name for its address", () => {
+        const view = fieldAt("- [Preis‖liste][p]\n\n[p]: https://example.com/a");
+        act(view, "Enter");
+        expect(marked(view)).toBe("- [Preis][p]\n- [‖liste][p]\n\n[p]: https://example.com/a");
+    });
+});
+
+describe("a link without any text left goes with its address", () => {
+    test.each([
+        ["[t](…)‖", "Backspace", "‖"],
+        ["a [t](…)‖ b", "Backspace", "a ‖ b"],
+        ["a [‖t](…) b", "Delete", "a ‖ b"],
+        ["a ‖[t](…) b", "Delete", "a ‖ b"],
+        ["a [Tag eins](…)‖ b", "Ctrl+Backspace", "a [Tag ‖](…) b"],
+        ["a [Tag](…)‖ b", "Ctrl+Backspace", "a ‖ b"],
+        ["a ‖[Tag](…) b", "Ctrl+Delete", "a ‖ b"],
+        ["a [‖Tag‖](…) b", "Delete", "a ‖ b"],
+        ["a [**‖Tag‖**](…) b", "Backspace", "a ‖ b"],
+        ["a **[‖Tag‖](…)** b", "Backspace", "a ‖ b"],
+        ["- [‖Tag‖](…)", "Backspace", "- ‖"],
+    ])("%s and %s", (before, key, expected) => {
+        expect(afterOne(before, key)).toBe(expected);
+    });
+
+    test("but a picture without a text in its place stays", () => {
+        expect(afterOne("x‖ ![](…)", "Backspace")).toBe("‖ ![](…)");
+        expect(afterOne("![](…) x‖", "Backspace")).toBe("![](…) ‖");
+    });
+});
+
+describe("a selection over the edge of a link", () => {
+    test.each([
+        ["from the middle to behind it", "[a‖b](…) c‖", "Backspace", "[a‖](…)"],
+        ["from in front of it to the middle", "‖x [a‖b](…) c", "Delete", "‖[b](…) c"],
+        ["its text and the end of it", "x [‖ab](…)‖ c", "Delete", "x ‖ c"],
+        ["the start of it and its text", "x ‖[ab‖](…) c", "Delete", "x ‖ c"],
+        ["from one item to another", "- [a‖b](…)\n- Te‖xt", "Delete", "- [a‖](…)xt"],
+        ["from one link into another", "[a‖b](…) x [c‖d](https://example.org/)", "Delete", "[a‖](…)[d](https://example.org/)"],
+        ["typed over from the middle to behind it", "x [a‖b](…) c‖", "'z", "x [az‖](…)"],
+        ["typed over from in front of it", "Te‖xt [a‖b](…)", "'z", "Tez‖[b](…)"],
+        ["pasted over from in front of it", "Te‖xt [a‖b](…)", "§neu", "Teneu‖[b](…)"],
+        ["pasted over from the middle", "x [a‖b](…) c‖", "§neu", "x [aneu‖](…)"],
+        ["Enter from in front of it", "Te‖xt [a‖b](…)", "Enter", "Te\n[‖b](…)"],
+        ["Enter from the middle", "[a‖b](…) c‖", "Enter", "[a](…)\n‖"],
+    ])("%s", (_what, before, key, expected) => {
+        expect(afterOne(before, key)).toBe(expected);
+    });
+});
+
+describe("next to a link", () => {
+    test.each([
+        ["Ctrl and Backspace take the word and the link", "a [tag](…) ‖b", "Ctrl+Backspace", "a ‖b"],
+        ["Ctrl and Delete take the blank and the link", "a‖ [tag](…) b", "Ctrl+Delete", "a‖ b"],
+        ["Ctrl and Backspace leave the other words of it", "a [ein tag](…) ‖b", "Ctrl+Backspace", "a [ein](…) ‖b"],
+        ["Backspace in front of it takes the sign of an item", "- [‖tag](…)", "Backspace", "[‖tag](…)"],
+        ["Backspace in front of it joins the lines", "a\n[‖tag](…)", "Backspace", "a[‖tag](…)"],
+        ["brackets typed into it are characters", "[ta‖g](…)", "']", "[ta\\]‖g](…)"],
+        ["a link pasted into it stands between two pieces", "[ta‖g](…)", "§[neu](https://example.org/)", "[ta](…)[neu](https://example.org/)‖[g](…)"],
+    ])("%s", (_what, before, key, expected) => {
+        expect(afterOne(before, key)).toBe(expected);
+    });
+
+    test("no sign and no address is seen whatever is done", () => {
+        for (const [before, key] of [
+            ["- [Preis‖liste](…) mit", "Enter"],
+            ["a [t](…)‖ b", "Backspace"],
+            ["[a‖b](…) c‖", "Backspace"],
+            ["a [tag](…) ‖b", "Ctrl+Backspace"],
+        ] as const) {
+            const view = fieldAt(before);
+            act(view, key);
+            expect(seen(view).join("\n")).not.toMatch(/[[\]()]|https/);
+        }
+    });
+
+    test("code goes into the text of a link, and its address stays one", () => {
+        expect(after("‖[u **v**](…)‖", "!code")).toBe("‖[`u v`](…)‖");
+        expect(after("‖[u v](…)‖", "!code", "!code")).toBe("‖[u v](…)‖");
+        expect(after("‖a [b](…) c‖", "!code")).toBe("`‖a` [`b`](…) `c‖`");
+        expect(after("‖a [b](…) c‖", "!code", "!code")).toBe("‖a [b](…) c‖");
+    });
+});
+
+test("in the source a link is made of characters like any other", () => {
+    for (const [before, key, expected] of [
+        ["- [Preis‖liste](https://example.com/)", "Enter", "- [Preis\n- liste](https://example.com/)"],
+        ["[a‖b](https://example.com/) c", "Backspace", "[b](https://example.com/) c"],
+        ["[t‖](https://example.com/)", "Backspace", "[](https://example.com/)"],
+        ["[ab](https://example.com/)‖", "Backspace", "[ab](https://example.com/"],
+    ] as const) {
+        const view = fieldAt(before, { mode: "source" });
+        act(view, key);
+        expect(docOf(view)).toBe(expected);
+    }
+});
+
+describe("what is in the address makes no difference", () => {
+    const PLAIN = "https://example.com/";
+    const ADDRESSES = [
+        "https://example.com/?id=5",
+        "https://example.com/a_b",
+        "https://example.com/?x=*y*",
+        "https://example.com/?x=**y**&z=~~a~~",
+        "https://example.com/?a==b==c",
+        "https://example.com/a_(b)",
+        "<https://example.com/a b_c=d>",
+        'https://example.com/a_b "A *title* with a=b"',
+    ];
+    const run = (address: string, before: string, steps: readonly string[]): readonly string[] => {
+        const view = fieldAt(before.split("(A)").join(`(${address})`));
+        steps.forEach((step) => {
+            act(view, step);
+        });
+        return [marked(view), ...seen(view)].map((text) => text.split(`(${address})`).join("(A)"));
+    };
+
+    test.each([
+        ["- a [Pr‖eis](A) b", "Enter"],
+        ["**[t‖er](A)** x", "Enter"],
+        ["- *a [`t‖er`](A) b* x", "Enter"],
+        ["a [T‖](A) b", "Backspace"],
+        ["[a‖b](A) c‖", "Backspace"],
+        ["**x [a‖b](A) c‖** d", "'z"],
+        ["a [tag](A) ‖b", "Ctrl+Backspace"],
+        ["- [‖tag](A)", "Backspace"],
+        ["**[a‖b](A) c**", "§x\n\ny"],
+        ["a [b‖c](A) d", "Enter", "!list"],
+        ["a [‖bc‖](A) d", "!bold", "!code"],
+    ])("%s and %s", (before, ...steps) => {
+        const expected = run(PLAIN, before, steps);
+        expect(ADDRESSES.map((address) => run(address, before, steps))).toEqual(ADDRESSES.map(() => expected));
+    });
+});

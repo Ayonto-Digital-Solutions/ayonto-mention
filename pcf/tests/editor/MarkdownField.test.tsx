@@ -110,6 +110,31 @@ describe("reading and writing", () => {
     });
 });
 
+it("keeps the room of the line below the text free without drawing it, and takes no more once somebody writes", () => {
+    const look = (): { line: string; room: number } => {
+        const footer = container.querySelector('[data-ayonto-editor] ~ div > [role="status"]')?.parentElement;
+        if (footer == null) {
+            throw new Error("there is nothing below the text");
+        }
+        const style = window.getComputedStyle(footer);
+        return {
+            line: style.borderTopStyle,
+            room: (parseFloat(style.borderTopWidth) || 0) + parseFloat(style.getPropertyValue("padding-block-start")),
+        };
+    };
+    render({ columnLimit: 4000 });
+    const atRest = look();
+    // A line without a colour would have one for whoever has the colours forced.
+    expect(atRest.line).not.toBe("solid");
+    act(() => {
+        editor().focus();
+    });
+    const written = look();
+    expect(written.line).toBe("solid");
+    expect(written.room).toBe(atRest.room);
+    expect(written.room).toBe(9);
+});
+
 describe("the switch for the signs of the text", () => {
     it("shows them all, and hides them again", () => {
         render();
@@ -164,6 +189,35 @@ describe("a field that must not change", () => {
         expect(editor().state.readOnly).toBe(true);
         expect(editor().state.facet(editorMode)).toBe("read");
         expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
+    });
+
+    it("asks nobody to write", () => {
+        const { placeholder } = DEFAULT_MARKDOWN_FIELD_STRINGS;
+        render({ content: markdown("") });
+        expect(editor().dom.textContent).toContain(placeholder);
+
+        render({ readOnly: true });
+        expect(editor().dom.textContent).not.toContain(placeholder);
+        expect(editor().contentDOM.getAttribute("aria-placeholder")).toBeNull();
+
+        render({ readOnly: false });
+        expect(editor().dom.textContent).toContain(placeholder);
+    });
+
+    it("does not sound like a right that is missing where the connection is", () => {
+        render({ readOnly: true, notices: ["offline-locked"] });
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.fieldNotices["offline-locked"]);
+        expect(container.textContent).not.toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
+
+        render({ readOnly: true, notices: ["not-stored-locked"] });
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
+    });
+
+    it("is reached with Tab like one that is written in", () => {
+        render();
+        expect(editor().contentDOM.getAttribute("tabindex")).toBe("0");
+        render({ readOnly: true });
+        expect(editor().contentDOM.getAttribute("tabindex")).toBe("0");
     });
 
     it("does not show the signs either: there would be no way back", () => {

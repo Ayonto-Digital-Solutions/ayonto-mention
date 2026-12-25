@@ -10,6 +10,7 @@ import { keymap } from "@codemirror/view";
 import type { Command, KeyBinding } from "@codemirror/view";
 
 import type { MentionSetup } from "../../domain/mentionTypes";
+import { besideSign, wordBeside } from "./caret";
 import { closingSigns } from "./closing";
 import { mentionConfig } from "./config";
 import { wholeDeletion } from "./deletion";
@@ -18,6 +19,7 @@ import { lookup } from "./lookup";
 import { openAtCaret, opening } from "./open";
 import { pickPerson } from "./pick";
 import { dismiss, isShown, offered, picker, setActive } from "./pickerState";
+import { isWritten, takeBack } from "./start";
 import { mentionTheme } from "./theme";
 import { tracking } from "./tracking";
 
@@ -43,7 +45,9 @@ const close: Command = (view) => {
     if (!isShown(view.state.field(picker))) {
         return false;
     }
-    view.dispatch({ effects: dismiss.of(null) });
+    if (!takeBack(view)) {
+        view.dispatch({ effects: dismiss.of(null) });
+    }
     return true;
 };
 
@@ -60,6 +64,8 @@ const keys: readonly KeyBinding[] = [
     // The form around the field closes on Escape, too. One press closes one thing.
     { key: "Escape", run: unlessComposing(close), stopPropagation: true },
     { key: "Mod-Enter", run: unlessComposing(openAtCaret) },
+    { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: unlessComposing(wordBeside("left")) },
+    { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: unlessComposing(wordBeside("right")) },
 ];
 
 let count = 0;
@@ -71,9 +77,11 @@ export function mentionPicker(setup: MentionSetup): Extension {
         mentionConfig.of({ setup, listId: `ayonto-people-${count.toString()}`, lane: { last: Promise.resolve() } }),
         tracking,
         opening,
+        besideSign,
         wholeDeletion,
         closingSigns,
         picker,
+        isWritten,
         lookup,
         peopleList,
         Prec.highest(keymap.of([...keys])),

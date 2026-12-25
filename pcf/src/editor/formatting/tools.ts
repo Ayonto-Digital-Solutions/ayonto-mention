@@ -11,7 +11,9 @@ import type { ChangeSet, EditorState } from "@codemirror/state";
 import type { Command, EditorView, KeyBinding } from "@codemirror/view";
 
 import { editorNotice } from "../fieldState";
+import type { EditorNotice } from "../fieldState";
 import { mentions } from "../mentions/tracking";
+import { insideCode } from "../treeReading";
 import { formatBlocks, isBlockOn, withoutLostBreaks } from "./blocks";
 import type { BlockCommand, HeadingLevel } from "./blocks";
 import { canFormat } from "./enter";
@@ -90,9 +92,19 @@ function stretchOf(state: EditorState, { text }: Written): Span {
     return named.from === named.to ? (wordAt(text, main.head) ?? named) : named;
 }
 
-function refuse(view: EditorView): boolean {
-    view.dispatch({ effects: editorNotice.of("format-not-possible") });
+/** Does nothing, and says so. */
+function refuse(view: EditorView, notice: EditorNotice = "format-not-possible"): boolean {
+    view.dispatch({ effects: editorNotice.of(notice) });
     return true;
+}
+
+/** Why nothing on some lines can be formatted, as far as it is known: whatever is refused elsewhere may only be too long. */
+function reasonOn(written: Written, stretch: Span, isAboutLines: boolean): EditorNotice {
+    const contents = touchedLines(linesOf(written), stretch).map(({ content }) => content);
+    if (contents.some((content) => content === "FencedCode" || content === "CodeBlock")) {
+        return "format-in-code";
+    }
+    return isAboutLines && contents.includes("Table") ? "format-in-table" : "format-not-possible";
 }
 
 /** Makes a change, and keeps selected what was. */
@@ -127,7 +139,7 @@ export function toggleInline(kind: InlineKind): Command {
         const stretch = stretchOf(state, written);
         if (stretch.from === stretch.to) {
             if (NO_TEXT.test(lineAt(written, stretch.from)?.content ?? "")) {
-                return refuse(view);
+                return refuse(view, reasonOn(written, stretch, false));
             }
             const kinds = new Set(kindsAtCaret(state));
             if (!kinds.delete(kind)) {
@@ -137,7 +149,7 @@ export function toggleInline(kind: InlineKind): Command {
             return true;
         }
         const changes = formatInline(written, stretch, kind, !hasFormat(written, stretch, kind));
-        return changes === null ? refuse(view) : make(view, changes);
+        return changes === null ? refuse(view, reasonOn(written, stretch, false)) : make(view, changes);
     };
 }
 
@@ -147,8 +159,12 @@ export function toggleBlock(command: BlockCommand): Command {
         if (!canFormat(state)) {
             return false;
         }
-        const changes = formatBlocks(writtenIn(state), state.selection.main, command);
-        return changes === null ? refuse(view) : make(view, changes);
+        const written = writtenIn(state);
+        const { main } = state.selection;
+        const changes = formatBlocks(written, main, command);
+        // Code and tables can be quoted.
+        const reason = command.block === "quote" ? "format-not-possible" : reasonOn(written, main, true);
+        return changes === null ? refuse(view, reason) : make(view, changes);
     };
 }
 
@@ -170,7 +186,7 @@ export function setTextStyle(level: 0 | HeadingLevel): Command {
             return true;
         }
         const changes = formatBlocks(written, main, command);
-        return changes === null ? refuse(view) : make(view, changes);
+        return changes === null ? refuse(view, reasonOn(written, main, true)) : make(view, changes);
     };
 }
 
@@ -232,7 +248,7 @@ export const openLinkFields: Command = (view) => {
     const { from, to } = stretchOf(state, written);
     const draft = NO_TEXT.test(lineAt(written, from)?.content ?? "") ? null : linkDraft(written, { from, to });
     if (draft === null) {
-        return refuse(view);
+        return refuse(view, insideCode(written.tree, from, to) ? "format-in-code" : reasonOn(written, { from, to }, false));
     }
     view.dispatch({ effects: linkAsked.of(draft) });
     return true;

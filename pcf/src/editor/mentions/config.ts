@@ -23,7 +23,18 @@ export const mentionConfig = Facet.define<MentionConfig, MentionConfig | null>({
     combine: (values) => values[0] ?? null,
 });
 
-/** Whether somebody can be mentioned here now: the field may change, and mentions are on. */
+/**
+ * Whether somebody can be mentioned here now: the field may change, and mentions
+ * are on. Nobody can where that is not to be found out. The button above the
+ * text asks this, too, and the text must not be lost over the answer.
+ */
 export function canMention(state: EditorState): boolean {
-    return !isLocked(state) && state.facet(mentionConfig)?.setup.enabled() === true;
+    if (isLocked(state)) {
+        return false;
+    }
+    try {
+        return state.facet(mentionConfig)?.setup.enabled() === true;
+    } catch {
+        return false;
+    }
 }

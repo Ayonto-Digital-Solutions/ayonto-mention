@@ -286,7 +286,8 @@ function draw(state: EditorState): Drawing {
                 return true;
             }
             case "QuoteMark":
-                startSign(from, to, isBlank(to) ? to + 1 : to);
+                // It is never the first character of anything else, with a blank behind it or without.
+                markup(from, isBlank(to) ? to + 1 : to);
                 return false;
             case "FencedCode":
             case "CodeBlock":
@@ -508,6 +509,18 @@ export const preview = [drawing];
 /** What the preview of a state draws; nothing for a field without formatting, which has no preview. */
 export function previewOf(state: EditorState): DecorationSet {
     return state.field(drawing, false)?.drawn ?? Decoration.none;
+}
+
+/** What the caret goes over in one step at a place: a sign, or a character that is written with several. */
+export function atomAt(state: EditorState, at: number, isForward: boolean): Span | null {
+    const atoms = state.field(drawing, false)?.atoms ?? Decoration.none;
+    let found: Span | null = null;
+    atoms.between(at, at, (from, to) => {
+        if (isForward ? from <= at && at < to : from < at && at <= to) {
+            found = { from, to };
+        }
+    });
+    return found;
 }
 
 /**

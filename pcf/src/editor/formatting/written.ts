@@ -54,10 +54,15 @@ function kept<Result>(read: (text: string) => Result): (text: string) => Result 
 /** A text the editor does not hold, or not yet. */
 export const readAs: (text: string) => Written = kept((text) => ({ text, tree: markdownLanguage.parser.parse(text) }));
 
-/** What a reader sees of a text, and whether it is read as Markdown. */
+/**
+ * How many signs a reader sees of a text, and whether it is read as Markdown.
+ * The address of a link stands behind its text there, once for each part of a
+ * link that was divided. What is in it is no sign.
+ */
 const shownOf = kept((text) => {
     const { projection } = readMarkdown(text);
-    return { isFormatted: projection !== null, text: projection?.text ?? text };
+    const inAddresses = projection?.links.reduce((count, { shown, target }) => count + (shown === "both" ? signsIn(target) : 0), 0);
+    return { isFormatted: projection !== null, signs: signsIn(projection?.text ?? text) - (inAddresses ?? 0) };
 });
 
 /** Whether a text is still read as Markdown. One that is too long is plain text to everybody. */
@@ -65,13 +70,14 @@ export function staysFormatted(text: string): boolean {
     return shownOf(text).isFormatted;
 }
 
+/** How many signs of formatting there are in a text, and brackets as they stand around that of a link. */
 export function signsIn(text: string): number {
-    return text.replace(/[^*_~=`]/g, "").length;
+    return text.replace(/[^*_~=`[\]]/g, "").length;
 }
 
 /** How many signs a reader sees, because they format nothing. */
 export function signsShown({ text }: Written): number {
-    return signsIn(shownOf(text).text);
+    return shownOf(text).signs;
 }
 
 export function sliceOf({ text }: Written): Slice {

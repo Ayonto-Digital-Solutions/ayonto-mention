@@ -3,7 +3,7 @@ import { redo, undo } from "@codemirror/commands";
 
 import { MAX_TEXT_LENGTH } from "../../src/domain/plainText";
 import { fieldReading } from "../../src/editor/fieldState";
-import { press, take, unmountAll } from "../editor/support";
+import { press, saidBy, take, unmountAll } from "../editor/support";
 import { DANA, DANA_WINTER, ERIKA, Field, OTHER_DANA_WINTER, personOf } from "./support";
 
 beforeEach(() => {
@@ -29,9 +29,7 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.shown).toEqual(["@Dana", "@Erika Muster"]);
         expect(field.names).toEqual(["Dana", "Erika Muster"]);
         expect(field.changes).toEqual([]);
-        expect(
-            Array.from(field.view.dom.querySelectorAll(".cm-ay-mention")).map((element) => element.textContent),
-        ).toEqual(["@Dana", "@Erika Muster"]);
+        expect([...field.view.dom.querySelectorAll(".cm-ay-mention")].map(saidBy)).toEqual(["@Dana", "@Erika Muster"]);
     });
 
     it("tells once when somebody drops out of the text, and not about other changes", () => {

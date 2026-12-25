@@ -37,6 +37,8 @@ export const mentionTheme = EditorView.theme({
         verticalAlign: "text-bottom",
     },
     ".cm-ay-avatar::before": { content: "attr(data-initials)" },
+    // Not to be read out in between, where a browser knows how to say so. One that does not keeps the line above.
+    ".cm-ay-avatar[data-initials]::before": { content: 'attr(data-initials) / ""' },
     // As high as the line it stands in, in a heading as well.
     ".cm-ay-mention .cm-ay-avatar": {
         height: "1.2em",
@@ -46,6 +48,9 @@ export const mentionTheme = EditorView.theme({
         width: "1.2em",
     },
     ".cm-ay-mention .cm-ay-avatar::before": { fontSize: "0.55em" },
+    // The sign is not left alone at the end of a line, with the name on the next one. The name goes on as any text does.
+    ".cm-ay-mention-signed": { whiteSpace: "pre" },
+    ".cm-ay-mention-text": { whiteSpace: "break-spaces" },
     ".cm-ay-mention-opens": { cursor: "pointer" },
     ".cm-tooltip.cm-ay-people": {
         backgroundColor: tokens.colorNeutralBackground1,
@@ -110,5 +115,6 @@ export const mentionTheme = EditorView.theme({
             forcedColorAdjust: "none",
         },
         ".cm-ay-person[aria-selected=true] .cm-ay-person-details": { color: "HighlightText" },
+        ".cm-ay-person[aria-selected=true] .cm-ay-avatar": { forcedColorAdjust: "auto" },
     },
 });

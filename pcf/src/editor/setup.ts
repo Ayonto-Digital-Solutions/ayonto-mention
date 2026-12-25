@@ -204,6 +204,12 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             // In front of the editor's own keys, so that an addition is asked first.
             additionsSlot.of(setup.additions ?? []),
             history(),
+            // Not editable is not out of reach: a locked text is focused, read
+            // and scrolled with the keyboard, too, and the editor says from its
+            // state that it is read-only. A text that is edited has a place in
+            // the order of Tab without this, but none that whoever moves the
+            // focus by the attribute sees, as the buttons above it do.
+            EditorView.contentAttributes.of({ tabindex: "0" }),
             EditorView.lineWrapping,
             copying,
             textDropsOnly,

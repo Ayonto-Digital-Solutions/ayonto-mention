@@ -50,7 +50,7 @@ No test depends on the clock.
 | `noExecution.test.ts`     | Reads the editor's source for what must not be there, and mounts a hostile document in every mode. Every forbidden spelling carries an example it has to find. |
 | `pasteRoundTrip.test.ts`  | Random HTML through `readPaste` and back through the parser, with a fixed seed: runs and blocks, markup nobody would write, and documents such as Word, Excel and Outlook copy them. Both also pasted into a field. |
 | `MarkdownEditor.test.tsx` | The React binding: content by revision, changes reported, masking.          |
-| `MarkdownField.test.tsx`  | The field: mode switch, notice, theme, leaving the field after waiting content is in place. |
+| `MarkdownField.test.tsx`  | The field: the switch for the signs, notice, theme, leaving the field after waiting content is in place. |
 | `FormattingToolbar.test.tsx` | The toolbar in the field: which buttons there are, when it is there, what is pressed, that the text keeps the focus, and the fields for a link. |
 | `formatting/`             | The formatting behind the buttons and keys, see below.                      |
 | `controlStage.ts`         | A form for the control: the fake of the tool table, the table of the records, a clock that is set, and `Form`, which saves. |
@@ -65,6 +65,7 @@ No test depends on the clock.
 | `blocks.test.ts`         | Headings, lists, tasks, quotes and lines: on, off, from one to another, nested, and around code. |
 | `enter.test.ts`          | Enter and Backspace in lists and quotes.                                     |
 | `tools.test.ts`          | What the toolbar is told about the place of the caret, links, and the keys.   |
+| `unseen.test.ts`         | Signs that are not seen: where the caret goes at them, and what is typed and deleted there. |
 | `besideMentions.test.ts` | Mentions and signs of formatting right next to each other, by hand, by button and by key. |
 
 ### `mentions/`
@@ -83,17 +84,18 @@ and in one without.
 | `open.test.ts`             | Opening somebody: when, by what, what a link has to say in it, and what a name says about it. |
 | `deletion.test.ts`         | What goes with a name, and what stays.                                     |
 | `randomPicks.test.ts`, `randomEdits.test.ts` | Random texts and changes with a fixed seed: a pick is found again, the directory belongs to the text. |
+| `avatar.test.tsx`          | The round sign of a person: its letters, the colour Fluent gives the name, its contrast, and what is read out, copied and deleted with it. |
+| `caret.test.ts`            | Where the caret stands at a name: in front of the sign or in the name, never between the two. |
+| `start.test.ts`            | The button that begins to mention somebody, and when there is somebody to mention. |
 | `component.test.tsx`       | The picker in the React component: a new text, a new directory, locks and masking. |
 | `support.ts`               | A field with mentions, and a search that answers when the test says so.    |
 
 ## Notes on jsdom
 
 - CodeMirror measures text through `Range.getClientRects`, which jsdom does not
-  implement; `editor/support.ts` supplies empty rectangles.
-- A Fluent `Tab` keeps a second, invisible copy of its text to reserve its
-  width. Tests read tab names from the visible one.
+  implement; `setup/jsdomShims.ts` supplies empty rectangles.
 - The lockfile holds two versions of `keyborg`, one for `tabster` and one for
-  `@fluentui/react-tabster`. Unmounting a tab list logs
+  `@fluentui/react-tabster`. Unmounting a field with buttons logs
   "Keyborg instance … is being disposed incorrectly" in the development build.
   `withoutKeyborgNoise()` drops exactly that line and lets every other error
   through. The platform supplies Fluent at run time, so the bundle is not

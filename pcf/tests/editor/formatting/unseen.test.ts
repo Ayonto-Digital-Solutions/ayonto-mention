@@ -3,6 +3,7 @@
  * is shown.
  */
 import { undo } from "@codemirror/commands";
+import { EditorSelection } from "@codemirror/state";
 import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
@@ -90,6 +91,13 @@ describe("the caret", () => {
         ["```\n‖- a\n```", "```\n‖- a\n```"],
     ])("is not where nobody can see that it is: put at %j it is at %j", (before, after) => {
         expect(marked(at(before))).toBe(after);
+    });
+
+    test("keeps the column a key up or down goes by", () => {
+        const view = mount("a\n# Titel");
+        view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(2, 1, undefined, 42)]) });
+        expect(marked(view)).toBe("a\n# ‖Titel");
+        expect(view.state.selection.main).toMatchObject({ assoc: 1, goalColumn: 42 });
     });
 
     test("is where it is put with the signs shown, and in a field for reading", () => {

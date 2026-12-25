@@ -9,6 +9,8 @@
  */
 import { tokens } from "@fluentui/react-components";
 
+export const AVATAR = "cm-ay-avatar";
+
 /** In the order of Fluent, which picks one of them by the name. */
 const COLOURS: readonly (readonly [background: string, letters: string])[] = [
     [tokens.colorPaletteDarkRedBackground2, tokens.colorPaletteDarkRedForeground2],
@@ -54,11 +56,25 @@ function hashOf(name: string): number {
     return hash;
 }
 
-/** The first letters of the first and the last word, without what is put in brackets behind a name. */
+/** What is put in brackets behind a name: a company, a department, a second name. */
+const IN_BRACKETS = /[([{][^)\]}]*[)\]}]/g;
+/** A word, with the letter or digit it starts with. An accent can be a character of its own behind its letter. */
+const WORD = /([\p{L}\p{N}]\p{M}*)[^\s,;/]*/gu;
+
+function firstLetters(text: string): readonly string[] {
+    return Array.from(text.matchAll(WORD), ([, letter = ""]) => letter);
+}
+
+/**
+ * The first letters of the first and the last word, without what is put in
+ * brackets behind a name. A name can be all in brackets, and it can have no
+ * letter at all. The sign is never empty: it says "@" then, for which it stands.
+ */
 export function initialsOf(name: string): string {
-    const words = name.replace(/[([{][^)\]}]*[)\]}]/g, " ").match(/\p{L}[^\s,;/]*/gu) ?? [];
-    const letters = words.length > 1 ? [words[0], words[words.length - 1]] : [words[0]];
-    return letters.map((word) => Array.from(word ?? "")[0]?.toLocaleUpperCase() ?? "").join("");
+    const outside = firstLetters(name.replace(IN_BRACKETS, " "));
+    const letters = outside.length > 0 ? outside : firstLetters(name);
+    const initials = letters.length > 1 ? [letters[0], letters[letters.length - 1]] : letters;
+    return initials.join("").toLocaleUpperCase() || "@";
 }
 
 /**
@@ -68,7 +84,7 @@ export function initialsOf(name: string): string {
 export function avatarOf(name: string): HTMLElement {
     const [background, letters] = COLOURS[hashOf(name) % COLOURS.length] ?? [];
     const avatar = document.createElement("span");
-    avatar.className = "cm-ay-avatar";
+    avatar.className = AVATAR;
     avatar.setAttribute("data-initials", initialsOf(name));
     avatar.style.backgroundColor = background ?? "";
     avatar.style.color = letters ?? "";

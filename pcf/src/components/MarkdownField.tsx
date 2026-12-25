@@ -147,6 +147,7 @@ export const MarkdownField: React.FC<MarkdownFieldProps> = (props) => {
                     columnLimit={props.columnLimit}
                     content={props.content}
                     formatting={formatting}
+                    isLockTold={props.notices?.includes("offline-locked")}
                     label={props.label}
                     masked={masked}
                     minRows={props.minRows}
