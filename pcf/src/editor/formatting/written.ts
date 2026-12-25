@@ -143,12 +143,25 @@ function textOnLine(written: Written, block: SyntaxNode, line: Span): Span | nul
     return trimmed(text, { from, to });
 }
 
+/** Whether a place is in a block of code or in HTML, which is read as it is written and may be text again with the next key. */
+export function isAsWritten({ tree }: Written, at: number): boolean {
+    let node: SyntaxNode | null = tree.resolveInner(at, 1);
+    while (node !== null && !/^(?:FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock)$/.test(node.name)) {
+        node = node.parent;
+    }
+    return node !== null;
+}
+
 /**
  * Backslashes at the end of a line that broke it, and are characters now that
  * the next line is a block of its own.
  */
 export function lostBreaks(before: Written, changes: ChangeSet, after: Written): readonly Edit[] {
     const lost: Edit[] = [];
+    if (!staysFormatted(after.text)) {
+        // Nothing is read in it any more, and so no line break is lost.
+        return lost;
+    }
     before.tree.iterate({
         enter({ name, from }) {
             if (name !== "HardBreak" || before.text.charAt(from) !== "\\") {
@@ -156,7 +169,7 @@ export function lostBreaks(before: Written, changes: ChangeSet, after: Written):
             }
             const at = changes.mapPos(from, 1);
             const isThere = changes.mapPos(from + 1, -1) === at + 1;
-            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak") {
+            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak" && !isAsWritten(after, at)) {
                 lost.push({ from: at, to: at + 1, insert: "" });
             }
         },

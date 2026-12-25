@@ -2,7 +2,7 @@
  * Copying, cutting, dragging and doubling a line: what leaves the editor, and
  * what becomes of it where it arrives.
  */
-import { undo } from "@codemirror/commands";
+import { undo, undoDepth } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import type { ChangeSet } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -546,6 +546,22 @@ describe("an entry that was just begun, right below a paragraph", () => {
 
         expect(docOf(view)).toBe(`Zutaten:\n\n${mark} **Mehl**`);
         expect(notices).toEqual([]);
+        while (undoDepth(view.state) > 0) {
+            undo(view);
+        }
+        expect(docOf(view)).toBe(doc);
+    });
+
+    it.each(MARKS)("is as it was once cutting its text is undone: %s", async (mark) => {
+        const doc = `Zutaten:\n${mark} **Mehl**`;
+        const { view } = field(doc);
+        select(view, doc.indexOf("**"), doc.length);
+        await take(view, "cut");
+        expect(docOf(view)).toBe(`Zutaten:\n\n${mark} `);
+
+        undo(view);
+
+        expect(docOf(view)).toBe(doc);
     });
 
     it("takes in what is dropped behind its mark", () => {

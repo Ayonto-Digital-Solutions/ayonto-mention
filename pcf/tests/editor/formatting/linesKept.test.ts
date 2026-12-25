@@ -3,6 +3,7 @@ import { undo } from "@codemirror/commands";
 
 import { MAX_TEXT_LENGTH } from "../../../src/domain/plainText";
 import { fieldReading } from "../../../src/editor/fieldState";
+import { insertRule } from "../../../src/editor/formatting/tools";
 import { docOf, unmountAll } from "../support";
 import { act, after, afterOne, fieldAt, marked, seen } from "./keys";
 
@@ -50,6 +51,10 @@ describe("a backslash that stands for a line break goes with it", () => {
         expect(afterOne(before, key)).toBe(expected);
     });
 
+    test("but not where it is code now, and may be a line break again", () => {
+        expect(after("``‖\n\nMilch\\\nBrot", "'`", "Backspace")).toBe("``‖\n\nMilch\\\nBrot");
+    });
+
     test("and one written by hand somewhere else stays", () => {
         expect(after("C:\\\\Daten‖\n\nB", "'x")).toBe("C:\\\\Datenx‖\n\nB");
         expect(after("Milch\\\nBrot‖", "'x")).toBe("Milch\\\nBrotx‖");
@@ -70,6 +75,64 @@ test("a text that becomes too long for its formatting keeps every line break", (
         undo(view);
         expect(docOf(view).startsWith("eins\\\nzwei **drei**\n")).toBe(true);
     }
+});
+
+test("a rule that would make a text too long is refused, and no line break is taken to make room for it", () => {
+    const start = `eins\\\nzwei\\\ndrei\\\n${"x".repeat(MAX_TEXT_LENGTH - 20)}`;
+    const view = fieldAt(`${start}‖`);
+    insertRule(view);
+    expect(docOf(view)).toBe(start);
+});
+
+describe("Enter behind a backslash that ends a line", () => {
+    test.each([
+        ["C:\\Temp\\‖", "C:\\Temp\\\\\n‖"],
+        ["- C:\\Temp\\‖", "- C:\\Temp\\\\\n- ‖"],
+        ["- C:\\Temp\\ ‖x", "- C:\\Temp\\\\\n- ‖x"],
+        ["> a\\‖", "> a\\\\\n> ‖"],
+        ["a\\‖b", "a\\\\\n‖b"],
+        ["a\\‖bc‖d", "a\\\\\n‖d"],
+    ])("keeps it as a character: %j", (before, expected) => {
+        expect(afterOne(before, "Enter")).toBe(expected);
+    });
+
+    test.each([
+        ["one that is a character already", "a\\\\‖", "a\\\\\n‖"],
+        ["one that is a line break", "a\\‖\nb", "a\n‖\\\nb"],
+        ["in code", "`a\\‖` b", "`a\\`\n‖ b"],
+        ["in a block of code", "```\na\\‖\n```", "```\na\\\n‖\n```"],
+        ["in an address", "https://example.com/a\\‖", "https://example.com/a\\\n‖"],
+    ])("adds none to %s", (_what, before, expected) => {
+        expect(afterOne(before, "Enter")).toBe(expected);
+    });
+
+    test("it is seen on, and one key deletes it", () => {
+        const view = fieldAt("C:‖");
+        act(view, "'\\");
+        act(view, "Enter");
+        act(view, "'x");
+        expect(seen(view)).toEqual(["C:\\", "x"]);
+        ["Backspace", "Backspace", "Backspace"].forEach((key) => {
+            act(view, key);
+        });
+        expect(marked(view)).toBe("C:‖");
+    });
+
+    test("in the source nothing is added", () => {
+        const view = fieldAt("a\\‖", { mode: "source" });
+        act(view, "Enter");
+        expect(docOf(view)).toBe("a\\\n");
+    });
+});
+
+describe("formatting that goes on over two lines somewhere else in the text", () => {
+    test.each(["edit", "source"] as const)("is not touched by Enter: %s", (mode) => {
+        for (const start of ["abc‖", "abc‖ **x**", "**a‖b**"]) {
+            const view = fieldAt(`${start}\n\nlang **eins\nzwei** ende\n\n**Punkt\nund** a [Preis\nliste](…)`, { mode });
+            act(view, "Enter");
+            expect(marked(view)).toContain("\n\nlang **eins\nzwei** ende\n\n**Punkt\nund** a [Preis\nliste](…)");
+        }
+    });
 });
 
 describe("no text becomes a heading by what happens below it", () => {
@@ -116,6 +179,15 @@ describe("whole lines", () => {
         ["- eins\n- zwei", "‖- eins\n‖- zwei", "- N‖\n- zwei"],
         ["two of three items", "‖- eins\n- zwei\n‖- drei", "- N‖\n- drei"],
     ])("typed over, as three clicks select them, leave the next one alone: %s", (_what, before, expected) => {
+        expect(afterOne(before, "'N")).toBe(expected);
+    });
+
+    test.each([
+        ["‖# Titel\nText\n‖", "N‖"],
+        ["‖- a\n- ‖", "N‖"],
+        ["‖# a\n- b‖", "N‖"],
+        ["‖- a\n- b‖", "N‖"],
+    ])("typed over leave nothing behind when that is all there is: %j", (before, expected) => {
         expect(afterOne(before, "'N")).toBe(expected);
     });
 

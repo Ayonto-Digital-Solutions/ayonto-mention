@@ -39,6 +39,51 @@ describe("Enter", () => {
     });
 });
 
+describe("what makes code or HTML of a link leaves it as it is", () => {
+    test.each([
+        ["a fourth blank in front of it", "   ‖[Preis](…) mehr", "' ", "    ‖[Preis](…) mehr"],
+        ["a fourth blank in front of bold text", "   ‖**Preis** mehr", "' ", "    ‖**Preis** mehr"],
+        ["the third backtick above a link over two lines", "``‖\n\na [Preis\nliste](…) b", "'`", "```‖\n\na [Preis\nliste](…) b"],
+        ["the third tilde above it", "~~‖\n\na [Preis\nliste](…) b", "'~", "~~~‖\n\na [Preis\nliste](…) b"],
+        ["a comment that begins above it", "<!-‖\na [Preis\nliste](…) b", "'-", "<!--‖\na [Preis\nliste](…) b"],
+        ["a fence that is no longer closed", "```\nx\n```‖\n\na [Preis\nliste](…) b", "Backspace", "```\nx\n``‖\n\na [Preis\nliste](…) b"],
+        ["the third backtick above bold text over two lines", "``‖\n\na **b\nc** d", "'`", "```‖\n\na **b\nc** d"],
+        ["the third backtick above a line break", "``‖\n\na\\\nb", "'`", "```‖\n\na\\\nb"],
+    ])("%s", (_what, before, key, expected) => {
+        expect(afterOne(before, key)).toBe(expected);
+    });
+
+    test("and so does what is pasted in front of it", () => {
+        expect(after("a ‖[Preis](…) mehr", "§x\n\n    ")).toBe("a x\n\n    ‖[Preis](…) mehr");
+    });
+
+    test("and it is a link again once the code is closed", () => {
+        const view = fieldAt("``‖\n\na [Preis\nliste](…) b");
+        act(view, "'`");
+        act(view, "Enter");
+        act(view, "'`");
+        act(view, "'`");
+        act(view, "'`");
+        expect(marked(view)).toBe("```\n```‖\n\na [Preis\nliste](…) b");
+        expect(seen(view).slice(-2)).toEqual(["a Preis", "liste b"]);
+    });
+});
+
+describe("signs that would make something else of a link", () => {
+    test.each([
+        ["an exclamation mark in front of it", "Hallo‖[Preis](…)", "'!", "Hallo\\!‖[Preis](…)", "Hallo!Preis"],
+        ["one in front of a link in bold text", "a **‖[tag](…)**", "'!", "a **\\!‖[tag](…)**", "a !tag"],
+        ["one that comes to stand there", "a !‖x[tag](…)", "Delete", "a \\!‖[tag](…)", "a !tag"],
+        ["one that is a character already", "a \\!‖x[tag](…)", "Delete", "a \\!‖[tag](…)", "a !tag"],
+        ["a caret at the start of its text", "[‖tag](…)", "'^", "[\\^‖tag](…)", "^tag"],
+    ])("%s", (_what, before, key, expected, shown) => {
+        const view = fieldAt(before);
+        act(view, key);
+        expect(marked(view)).toBe(expected);
+        expect(seen(view)).toEqual([shown]);
+    });
+});
+
 describe("a link without any text left goes with its address", () => {
     test.each([
         ["[t](…)‖", "Backspace", "‖"],
@@ -74,10 +119,50 @@ describe("a selection over the edge of a link", () => {
         ["typed over from in front of it", "Te‖xt [a‖b](…)", "'z", "Tez‖[b](…)"],
         ["pasted over from in front of it", "Te‖xt [a‖b](…)", "§neu", "Teneu‖[b](…)"],
         ["pasted over from the middle", "x [a‖b](…) c‖", "§neu", "x [aneu‖](…)"],
+        ["its text, typed over", "Siehe [‖Preis‖](…) dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["the start of it and its text, typed over", "Siehe ‖[Preis‖](…) dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["its text and the end of it, typed over", "Siehe [‖Preis](…)‖ dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["all of it, typed over", "Siehe ‖[Preis](…)‖ dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["all of it with bold around it, typed over", "- ‖**[Preis](…)**‖", "'Neu", "- **[Neu‖](…)**"],
+        ["all of it, pasted over", "Siehe ‖[Preis](…)‖ dazu", "§Neu", "Siehe [Neu‖](…) dazu"],
+        ["all of it, with another link pasted over it", "a ‖[b](…)‖ c", "§[Neu](https://example.org/)", "a [Neu](https://example.org/)‖ c"],
+        ["its text, with an address pasted over it", "a [‖b‖](…) c", "§https://example.org/neu", "a https://example.org/neu‖ c"],
+        ["all of it, with an address pasted over it", "a ‖[b](…)‖ c", "§www.example.org", "a www.example.org‖ c"],
+        ["its text, with a mail address pasted over it", "a [‖b‖](…) c", "§kontakt@example.org", "a kontakt@example.org‖ c"],
+        ["its text, with the name of a file pasted over it", "a [‖b‖](…) c", "§Preis.pdf", "a [Preis.pdf‖](…) c"],
+        ["it and a letter next to it, typed over", "a‖ [b](…)‖ c", "'z", "az‖ c"],
+        ["it and another one, typed over", "a ‖[b](…) [c](…)‖ d", "'z", "a z‖ d"],
+        ["all there is in the field, typed over", "‖[Preis](…)‖", "'z", "z‖"],
         ["Enter from in front of it", "Te‖xt [a‖b](…)", "Enter", "Te\n[‖b](…)"],
         ["Enter from the middle", "[a‖b](…) c‖", "Enter", "[a](…)\n‖"],
     ])("%s", (_what, before, key, expected) => {
         expect(afterOne(before, key)).toBe(expected);
+    });
+
+    test("a word in the text of a link that has an asterisk in it keeps that", () => {
+        const text = "[Kolleg*innen](https://example.com/?a=1&b=2_3)";
+        for (const [before, step, expected] of [
+            [`- a ${text} b‖ c`, "Enter", `- a ${text} b\n- ‖c`],
+            [`**a ${text} ‖b** c`, "§x\n\ny", `**a ${text} x**\n\n**y‖b** c`],
+            [`- ${text.replace("inn", "inn‖")} b`, "Enter", "- [Kolleg*inn](https://example.com/?a=1&b=2_3)\n- [‖en](https://example.com/?a=1&b=2_3) b"],
+        ] as const) {
+            const view = fieldAt(before);
+            act(view, step);
+            expect(marked(view)).toBe(expected);
+        }
+    });
+
+    test("an address that stands in the text as it is stays one", () => {
+        const address = "https://example.com/?id=5&x=a_b*c";
+        for (const [before, step, expected] of [
+            [`- **x ${address} ‖y**`, "Enter", `- **x ${address}**\n- **‖y**`],
+            [`- **x ${address} ‖y** [a‖b](https://example.com/a_b)`, "Backspace", `- **x ${address}** ‖[b](https://example.com/a_b)`],
+            [`x ‖${address}‖ y*z`, "!bold", `x **‖${address}‖** y*z`],
+        ] as const) {
+            const view = fieldAt(before);
+            act(view, step);
+            expect(marked(view)).toBe(expected);
+        }
     });
 });
 

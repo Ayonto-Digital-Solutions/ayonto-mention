@@ -11,7 +11,7 @@ import { MapMode, RangeSet, RangeValue, StateEffect, StateField } from "@codemir
 import type { ChangeDesc, EditorState, Extension, Range, Text, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-import { editorMode } from "../fieldState";
+import { editorMode, fieldReading } from "../fieldState";
 import { writtenIn } from "./written";
 
 /**
@@ -106,7 +106,7 @@ const longer = new WeakMap<EditorState, RangeSet<One>>();
  * it. In the source it is what it is written as.
  */
 const oneCharacter = EditorView.atomicRanges.of(({ state }) => {
-    if (state.facet(editorMode) === "source") {
+    if (state.facet(editorMode) === "source" || state.field(fieldReading).kind !== "formatted") {
         return RangeSet.empty;
     }
     const known = longer.get(state) ?? writtenLonger(state);

@@ -28,7 +28,7 @@ import { masked, maskedCharacters, masksOf } from "./masks";
 import { LINE_START, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
 import type { Change, Course, Reached } from "./mending";
 import { goesFurther, isEscaped, keepsWords, signsInside, unmeantIn, withoutUnmeant } from "./unmeant";
-import { endsOfLinks, inFrontOfSigns } from "./wrapped";
+import { endsOfLinks, inFrontOfSigns, wrappedIn } from "./wrapped";
 import { lineAround, lostBreaks, readAs, signsIn, signsShown, staysFormatted, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -199,6 +199,34 @@ function writesOnlySigns(before: Written, text: string, changes: ChangeSet): boo
         only = only && isSigns(text.slice(from, to)) && isSigns(inserted.toString());
     }, true);
     return only;
+}
+
+/** Whether there is more in a stretch than signs of formatting, of lists and of quotes. */
+function hasWords(text: string): boolean {
+    return text.split("\n").some((line) => /[^\s*_~=`]/.test(line.replace(LINE_START, "")));
+}
+
+/** Whether the address of a link is gone though some of its text is left. Whoever deletes a link deletes its text. */
+function losesAddress({ before, changes: asked, after }: Change, changes: ChangeSet): boolean {
+    let [deleted, inserted] = ["", ""];
+    changes.iterChanges((from, to, _from, _to, insert) => {
+        deleted += `${after.text.slice(from, to)}\n`;
+        inserted += `${insert.toString()}\n`;
+    });
+    if (!deleted.includes("]")) {
+        return false;
+    }
+    const left = new Map<string, number>();
+    for (const { kind, inside, to } of wrappedIn(before, { from: 0, to: before.text.length })) {
+        const address = before.text.slice(inside.to + 1, to);
+        const text = after.text.slice(asked.mapPos(inside.from, 1), Math.max(asked.mapPos(inside.from, 1), asked.mapPos(inside.to, -1)));
+        if (kind === "link" && address !== "" && deleted.includes(address)) {
+            left.set(address, (left.get(address) ?? 0) + (hasWords(text) ? 1 : 0));
+        }
+    }
+    const count = (text: string, part: string): number => text.split(part).length - 1;
+    const written = textAfter(after.text, changes);
+    return [...left].some(([address, links]) => count(inserted, address) < count(deleted, address) && count(written, address) < links);
 }
 
 /**
@@ -428,21 +456,6 @@ function correctedCharacter(asked: Transaction, change: Change, typed: Typed): T
         effects: [next, masked(written.masked)],
         sequential: true,
     };
-}
-
-/** Whether text that is put in as it is loses signs in the middle of its words, or takes some from the text around it. */
-function losesWords(asked: Transaction, { before, after, changes }: Change): boolean {
-    let isAnyLost = !keepsWords(before, changes, after, asked.startState.selection.main.head);
-    changes.iterChangedRanges((_from, _to, from, to) => {
-        const signs = signsWithin(after, { from, to });
-        isAnyLost = isAnyLost || signs.some((sign) => after.tree.resolveInner(sign.from, 1).name.endsWith("Mark"));
-    });
-    return isAnyLost;
-}
-
-/** Whether text that is put in as it is ends formatting around it. */
-function endsOthers({ before, changes, after }: Change): boolean {
-    return unmeantIn(before, changes, after, null).some(({ isCut }) => isCut);
 }
 
 /**
@@ -824,7 +837,7 @@ function settledTyping(
         const isAlone = typed.text === "@" && !sameKinds(wanted, kindsAt(whole.written, now(whole, typed).to));
         return isAlone ? withKinds(course, typed, wanted) : whole;
     });
-    if (!staysFormatted(written.text) || (changes !== null && !writesOnlySigns(before, after.text, changes))) {
+    if (!staysFormatted(written.text) || (changes !== null && (!writesOnlySigns(before, after.text, changes) || losesAddress(change, changes)))) {
         // Signs that would not fit any more are not worth the formatting of the whole field.
         return null;
     }

@@ -20,7 +20,7 @@ import { canFormat, continueBlock, removeSign } from "./enter";
 import { itemStartingOn, linesOf } from "./lines";
 import type { Line } from "./lines";
 import { signJustTyped } from "./typing";
-import { inFrontOfSigns } from "./wrapped";
+import { inFrontOfSigns, wrappedIn } from "./wrapped";
 import { lineAround, readAs, writtenIn } from "./written";
 import type { Span, Written } from "./written";
 
@@ -88,9 +88,14 @@ function hasUnseenSigns(state: EditorState): boolean {
     return canFormat(state) && state.facet(editorMode) === "edit";
 }
 
+/** Text that takes the place of a stretch. */
+interface Replaced extends Span {
+    readonly insert: string;
+}
+
 /** The one stretch a transaction changes, or null for several. */
-function onlyChange(asked: Transaction): (Span & { readonly insert: string }) | null {
-    const changed: (Span & { readonly insert: string })[] = [];
+function onlyChange(asked: Transaction): Replaced | null {
+    const changed: Replaced[] = [];
     asked.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
         changed.push({ from, to, insert: inserted.toString() });
     });
@@ -103,13 +108,7 @@ function onlyChange(asked: Transaction): (Span & { readonly insert: string }) | 
  * is deleted stays what it is, and one that is joined to another leaves its
  * signs behind. Only with all of its text a line loses them.
  */
-function besideStart(asked: Transaction): TransactionSpec | null {
-    const change = onlyChange(asked);
-    if (change === null) {
-        return null;
-    }
-    const written = writtenIn(asked.startState);
-    const { from, to, insert } = change;
+function besideStart(asked: Transaction, written: Written, { from, to, insert }: Replaced): Replaced | null {
     const first = lineAround(written.text, from);
     const last = lineAround(written.text, to);
     const start = startOfText(written, from);
@@ -117,11 +116,11 @@ function besideStart(asked: Transaction): TransactionSpec | null {
     if (from === to) {
         if (from === start && isBareQuote(written, first, from) && /^\S/.test(insert) && asked.isUserEvent("input.type")) {
             // Written as a quote is where it has a text.
-            return changedInstead(asked, change, ` ${insert}`);
+            return { from, to, insert: ` ${insert}` };
         }
         // Behind a part of the signs the caret is only while somebody writes them.
         const isInFront = from < start && written.text.slice(first.from, from).trim() === "";
-        return isInFront && !insert.includes("\n") ? changedInstead(asked, { from: start, to: start }, insert) : null;
+        return isInFront && !insert.includes("\n") ? { from: start, to: start, insert } : null;
     }
     if (first.from === last.from) {
         const isLine = from === first.from && to === last.to;
@@ -129,35 +128,80 @@ function besideStart(asked: Transaction): TransactionSpec | null {
         if (from >= start || isLine || (!isSelected && to <= start)) {
             return null;
         }
-        return changedInstead(asked, { from: start, to: Math.max(start, to) }, insert);
+        return { from: start, to: Math.max(start, to), insert };
     }
     const lastStart = startOfText(written, to);
     const isInSigns = to <= lastStart;
-    if (from <= start && isInSigns && !/^$|^\n|\n$/.test(insert)) {
+    // Whoever selects all of several lines starts anew.
+    const isEverything = from === 0 && to === written.text.length && (to > last.from || first.to < last.from - 1);
+    if (from <= start && isInSigns && !isEverything && !/^$|^\n|\n$/.test(insert)) {
         // Three clicks select a line together with its line break. What is typed then takes the place of its text.
-        return changedInstead(asked, { from: Math.max(from, start), to: last.from - 1 }, insert);
+        return { from: Math.max(from, start), to: last.from - 1, insert };
     }
-    if (from === first.from && isInSigns) {
+    if (from === first.from && isInSigns && !isEverything) {
         // Whole lines, up to the start of another one. That one stays what it is.
         const signs = insert === "" || insert.endsWith("\n") ? "" : written.text.slice(last.from, lastStart);
         return to === last.from && signs === ""
             ? null
-            : changedInstead(asked, { from, to: last.from + signs.length }, signs + insert);
+            : { from, to: last.from + signs.length, insert: signs + insert };
     }
     const isAll = from === first.from && to === last.to;
     const next = {
         from: isAll ? from : Math.max(from, start),
         to: !isInSigns ? to : insert.endsWith("\n") ? last.from : lastStart,
     };
-    return next.from === from && next.to === to ? null : changedInstead(asked, next, insert);
+    return next.from === from && next.to === to ? null : { ...next, insert };
 }
 
-/** The same key with another change. */
-function changedInstead(asked: Transaction, at: Span, insert: string): TransactionSpec {
+/** Whether there is an address in a text that a click would open. */
+function hasAddress(text: string): boolean {
+    let isThere = false;
+    readAs(text).tree.iterate({
+        enter({ name }) {
+            isThere = isThere || name === "URL";
+        },
+    });
+    return isThere;
+}
+
+/**
+ * What is written over the text of a link, and nothing else that can be seen,
+ * is the new text of it. A mouse selects some of what stands around that text
+ * as well, more or less of it depending on where it began. Whoever selects all
+ * there is starts anew, without an address nobody sees. And another address
+ * takes the place of all of the link: a click would open the old one.
+ */
+function insideLink({ startState }: Transaction, written: Written, { from, to, insert }: Replaced): Replaced | null {
+    if (from === to || insert === "" || (from === 0 && to === written.text.length)) {
+        return null;
+    }
+    const [first, last] = [pastUnseen(startState, from, true), pastUnseen(startState, to, false)];
+    const link = wrappedIn(written, { from, to }).find(
+        ({ kind, inside }) => kind === "link" && from <= inside.from && inside.from <= first && last <= inside.to && inside.to <= to,
+    );
+    if (link === undefined) {
+        return null;
+    }
+    return hasAddress(insert) ? { from: Math.min(from, link.from), to: Math.max(to, link.to), insert } : { ...link.inside, insert };
+}
+
+/** The same key with another change, or as it is where nothing about it is to change. */
+function changedInstead(asked: Transaction): Transaction | TransactionSpec {
+    const change = onlyChange(asked);
+    if (change === null) {
+        return asked;
+    }
+    const written = writtenIn(asked.startState);
+    const beside = besideStart(asked, written, change);
+    const next = insideLink(asked, written, beside ?? change) ?? beside;
+    if (next === null) {
+        return asked;
+    }
+    const { from, to, insert } = next;
     const userEvent = asked.annotation(Transaction.userEvent);
     return {
-        changes: { from: at.from, to: at.to, insert },
-        selection: { anchor: at.from + insert.length },
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
         effects: asked.effects,
         scrollIntoView: true,
         ...(userEvent === undefined ? {} : { userEvent }),
@@ -172,7 +216,7 @@ function isByHand(asked: Transaction): boolean {
 
 /** Asked before anything looks at what a change does to the formatting. */
 const changes = EditorState.transactionFilter.of((asked) =>
-    asked.docChanged && isByHand(asked) && hasUnseenSigns(asked.startState) ? (besideStart(asked) ?? asked) : asked,
+    asked.docChanged && isByHand(asked) && hasUnseenSigns(asked.startState) ? changedInstead(asked) : asked,
 );
 
 /**
@@ -262,6 +306,15 @@ const selectToStart: Command = (view) => {
     return true;
 };
 
+/** Whether nothing that can be seen is left between a place and the start or the end of the text. */
+function isAtEnd(state: EditorState, head: number, isForward: boolean): boolean {
+    const written = writtenIn(state);
+    if (isForward) {
+        return pastUnseen(state, Math.max(head, startOfText(written, head)), true) === state.doc.length;
+    }
+    return lineAround(written.text, head).from === 0 && pastUnseen(state, head, false) <= startOfText(written, head);
+}
+
 /** An arrow with Shift: what the key adds to the selection, or takes from it, is something that is shown. */
 function selecting(towards: "left" | "right"): Command {
     return (view) => {
@@ -271,6 +324,9 @@ function selecting(towards: "left" | "right"): Command {
         }
         const { anchor, head } = state.selection.main;
         const isForward = leadsForward(view, towards);
+        if (isAtEnd(state, head, isForward)) {
+            return true;
+        }
         const next = pastEdge(state, head, isForward);
         if (next !== null) {
             view.dispatch({ selection: { anchor, head: next }, scrollIntoView: true, userEvent: "select" });

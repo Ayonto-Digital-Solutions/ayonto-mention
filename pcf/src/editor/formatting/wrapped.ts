@@ -106,7 +106,8 @@ const IN_FRONT = "a ";
 
 /** Backslashes for the characters in the text of a link that would end it, or that are one half of a pair around its end. */
 export function guardedLabel(label: string): readonly Edit[] {
-    const guards: Edit[] = [];
+    // Behind this sign it would be the number of a footnote.
+    const guards: Edit[] = label.startsWith("^") ? [{ from: 0, to: 0, insert: "\\" }] : [];
     const { tree } = readAs(IN_FRONT + label);
     for (const { index } of label.matchAll(/[[\]`]/g)) {
         let node: SyntaxNode | null = tree.resolveInner(index + IN_FRONT.length, 1);
