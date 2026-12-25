@@ -1,10 +1,11 @@
 import { MAX_IMAGE_BYTES } from "../../src/domain/imageFile";
 import type { ImagePlace, StoreResult } from "../../src/domain/imageTypes";
+import { toPlainText } from "../../src/domain/plainText";
 import { errorNumber, meaningOf } from "../../src/services/images/errors";
 import { FakeRichTextFiles } from "../../src/services/images/fake/fakeRichTextFiles";
 import { ASK_TIMEOUT_MS, RichTextFiles, STORE_TIMEOUT_MS } from "../../src/services/images/richTextFiles";
 import { FakeClock } from "../../src/services/text/fake/fakeClock";
-import { HEADS, fileOf, fileOfSize, turns } from "./support";
+import { HEADS, fileOf, fileOfSize, imageId, turns } from "./support";
 
 const PLACE: ImagePlace = {
     entityName: "account",
@@ -242,6 +243,8 @@ describe("an image that is added before its record is saved", () => {
     const NEW: ImagePlace = { ...PLACE, recordId: null };
     const entered = (api: FakeRichTextFiles): unknown[] =>
         api.calls.filter(({ name }) => name === "updateRecord").map(({ args }) => args.slice(1));
+    /** The text of a column that names these images. */
+    const naming = (...ids: readonly string[]): string => ids.map((id) => `[Bild: a.png (${id})]`).join("\n");
     const store = async (files: RichTextFiles): Promise<string> => {
         const result = await files.store(fileOf(HEADS.png), "a.png").done;
         return result.kind === "stored" ? result.imageId : "";
@@ -250,13 +253,61 @@ describe("an image that is added before its record is saved", () => {
     it("is told its record once that has an id, and only once", async () => {
         const { api, files } = setUp(NEW);
         const ids = [await store(files), await store(files)];
+        const waits = (): boolean[] => [naming(...ids), naming(ids[1] ?? ""), "Vor Ort"].map((text) => files.isWaitedFor(text));
+        expect(waits()).toEqual([true, true, false]);
 
-        files.recordSaved(PLACE.recordId ?? "");
-        files.recordSaved(PLACE.recordId ?? "");
+        files.recordSaved(PLACE.recordId ?? "", naming(...ids));
+        expect(waits()).toEqual([false, false, false]);
+        files.recordSaved(PLACE.recordId ?? "", naming(...ids));
         await turns();
 
         expect(entered(api)).toEqual(ids.map((id) => [id, { msdyn_parentid: PLACE.recordId }]));
         expect(api.rows.get(ids[0] ?? "")).toMatchObject({ msdyn_parentid: PLACE.recordId, msdyn_name: "a.png" });
+    });
+
+    it("waits for a save whose text names it, whatever the form said before", async () => {
+        const { api, files } = setUp(NEW);
+        const [left, own] = [await store(files), await store(files)];
+        const other = "bbbbbbbb-1111-4222-8333-444444444444";
+
+        // Two new records one after the other look like one: only the text tells whose image it is.
+        files.recordSaved(other, naming(own));
+        await turns();
+        expect(entered(api)).toEqual([[own, { msdyn_parentid: other }]]);
+
+        // Somebody took the image out before the save, and took that back after it.
+        files.recordSaved(other, naming(own, left));
+        await turns();
+        expect(entered(api).slice(1)).toEqual([[left, { msdyn_parentid: other }]]);
+    });
+
+    it("is told its record also by a heading, whose text the column has in capitals", async () => {
+        const { api, files } = setUp(NEW);
+        const ids: string[] = [];
+        while (ids.length < 10) {
+            ids.push(await store(files));
+        }
+        const last = ids[9] ?? "";
+        expect(last).toMatch(/[a-f]/);
+
+        files.recordSaved(PLACE.recordId ?? "", toPlainText(`# ![a.png](ayonto-image:${last})`));
+        await turns();
+        expect(entered(api)).toEqual([[last, { msdyn_parentid: PLACE.recordId }]]);
+    });
+
+    it("is not given the record that is there by the time its file was read", async () => {
+        const api = new FakeRichTextFiles();
+        let place = PLACE;
+        const files = new RichTextFiles({ api, place: () => place, scheduler: new FakeClock() });
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+
+        // The file is still being read. The next record is one with an id, or a new one.
+        files.recordLeft();
+        place = { ...PLACE, recordId: "bbbbbbbb-1111-4222-8333-444444444444" };
+        await upload.done;
+
+        expect([...api.rows.values()]).toEqual([expect.not.objectContaining({ msdyn_parentid: expect.anything() as unknown })]);
+        expect(entered(api)).toEqual([]);
     });
 
     it("is told it also when the record was saved while the file was on its way", async () => {
@@ -267,7 +318,8 @@ describe("an image that is added before its record is saved", () => {
         const upload = files.store(fileOf(HEADS.png), "a.png");
         await until(() => api.calls.length === 1);
         place = PLACE;
-        files.recordSaved(PLACE.recordId ?? "");
+        // The text it was saved with does not name the image: it was not in there yet.
+        files.recordSaved(PLACE.recordId ?? "", "");
         api.release();
         await upload.done;
         await turns();
@@ -277,15 +329,15 @@ describe("an image that is added before its record is saved", () => {
 
     it("is told nothing where it has its record, was given up, or the control went on to another record", async () => {
         const known = setUp();
-        await store(known.files);
-        known.files.recordSaved(PLACE.recordId ?? "");
+        known.files.recordSaved(PLACE.recordId ?? "", naming(await store(known.files)));
         const given = setUp(NEW);
-        given.files.discard(await store(given.files));
-        given.files.recordSaved(PLACE.recordId ?? "");
+        const gone = await store(given.files);
+        given.files.discard(gone);
+        given.files.recordSaved(PLACE.recordId ?? "", naming(gone));
         const left = setUp(NEW);
-        await store(left.files);
+        const before = await store(left.files);
         left.files.recordLeft();
-        left.files.recordSaved(PLACE.recordId ?? "");
+        left.files.recordSaved(PLACE.recordId ?? "", naming(before));
         await turns();
 
         expect([known, given, left].map(({ api }) => entered(api))).toEqual([[], [], []]);
@@ -295,15 +347,15 @@ describe("an image that is added before its record is saved", () => {
         const api = new FakeRichTextFiles();
         let place = NEW;
         const files = new RichTextFiles({ api, place: () => place, scheduler: new FakeClock() });
-        await store(files);
+        const first = await store(files);
         api.hold();
         const upload = files.store(fileOf(HEADS.png), "a.png");
         await until(() => api.calls.filter(({ name }) => name === "createRecord").length === 2);
         place = PLACE;
         files.recordLeft();
-        files.recordSaved(PLACE.recordId ?? "");
+        files.recordSaved(PLACE.recordId ?? "", naming(first, imageId(2)));
         api.release();
-        await upload.done;
+        expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(2) });
         await turns();
 
         expect(entered(api)).toEqual([]);
@@ -311,14 +363,13 @@ describe("an image that is added before its record is saved", () => {
 
     it("is told nothing of the record before, though nobody said that the control went on", async () => {
         const { api, files } = setUp(NEW);
-        await store(files);
-        files.recordSaved(PLACE.recordId ?? "");
+        files.recordSaved(PLACE.recordId ?? "", naming(await store(files)));
         const next = await store(files);
         await turns();
         expect(entered(api)).toHaveLength(1);
 
         const other = "bbbbbbbb-1111-4222-8333-444444444444";
-        files.recordSaved(other);
+        files.recordSaved(other, naming(next));
         await turns();
         expect(entered(api).slice(1)).toEqual([[next, { msdyn_parentid: other }]]);
     });
@@ -342,7 +393,7 @@ describe("an image that is added before its record is saved", () => {
         const { api, files } = setUp(NEW);
         const id = await store(files);
         api.rights.delete("write");
-        files.recordSaved(PLACE.recordId ?? "");
+        files.recordSaved(PLACE.recordId ?? "", naming(id));
         await turns();
 
         expect(entered(api)).toHaveLength(1);

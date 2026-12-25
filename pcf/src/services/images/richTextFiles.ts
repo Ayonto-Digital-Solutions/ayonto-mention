@@ -161,17 +161,25 @@ export class RichTextFiles implements ImageService {
     /**
      * Enters the record in the rows of the images that were added before it had
      * an id. For the control to call once a new record is saved, with the id it
-     * was given. Nobody waits for it, and it may fail: the row is then found by
-     * its identifier alone, which the column names.
+     * was given and with the text it was saved with. Nobody waits for it, and it
+     * may fail: the row is then found by its identifier alone, which the column
+     * names.
+     *
+     * An image that text does not name is none of that record yet, whatever the
+     * form said on the way there. It waits for a save that names it.
      */
-    recordSaved(recordId: string): void {
+    recordSaved(recordId: string, savedText: string): void {
         const { visit } = this;
-        const images = [...visit.images];
-        visit.images.clear();
         visit.recordId = recordId;
-        for (const imageId of images) {
+        for (const imageId of [...visit.images].filter((candidate) => savedText.includes(candidate))) {
+            visit.images.delete(imageId);
             this.enter(imageId, recordId);
         }
+    }
+
+    /** Whether a text names an image whose row does not name the record yet, so that a save of it is worth finding out. */
+    isWaitedFor(text: string): boolean {
+        return [...this.visit.images].some((imageId) => text.includes(imageId));
     }
 
     /**
@@ -230,6 +238,11 @@ export class RichTextFiles implements ImageService {
     }
 
     private async storing(file: Blob, name: string, isOver: () => boolean): Promise<StoreResult> {
+        if (this.place()?.recordId === null && this.visit.recordId !== null) {
+            // Without an id after one that has it: another record, though nobody said so.
+            this.recordLeft();
+        }
+        const { visit } = this;
         const reading = await readImageFile(file);
         if ("failure" in reading) {
             return { kind: "failed", reason: reading.failure };
@@ -237,12 +250,8 @@ export class RichTextFiles implements ImageService {
         if (isOver()) {
             return { kind: "cancelled" };
         }
-        const place = this.place();
-        if (place?.recordId === null && this.visit.recordId !== null) {
-            // Without an id after one that has it: another record, though nobody said so.
-            this.recordLeft();
-        }
-        const { visit } = this;
+        // The record can have been left while the file was read, and the one there is now is not the image's.
+        const place = visit === this.visit ? this.place() : null;
         try {
             const answer = await this.api.createRecord(IMAGE_TABLE, {
                 [IMAGE_COLUMN.name]: name,
