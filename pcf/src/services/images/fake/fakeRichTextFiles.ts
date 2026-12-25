@@ -12,10 +12,10 @@ import type { ImageWebApi } from "../richTextFiles";
 import { IMAGE_COLUMN, IMAGE_TABLE, TEXT_COLUMN_LENGTH } from "../table";
 
 type Row = Record<string, unknown>;
-type Right = "create" | "read" | "delete";
+type Right = "create" | "read" | "write" | "delete";
 
 export interface FakeCall {
-    readonly name: "createRecord" | "retrieveRecord" | "retrieveMultipleRecords" | "deleteRecord";
+    readonly name: "createRecord" | "updateRecord" | "retrieveRecord" | "retrieveMultipleRecords" | "deleteRecord";
     readonly args: readonly unknown[];
 }
 
@@ -29,7 +29,7 @@ const TEXT_COLUMNS: readonly string[] = [
 export class FakeRichTextFiles implements ImageWebApi {
     /** False for an environment without the table. */
     hasTable = true;
-    readonly rights = new Set<Right>(["create", "read", "delete"]);
+    readonly rights = new Set<Right>(["create", "read", "write", "delete"]);
     /** True while there is no connection: an error without a number. */
     isOffline = false;
     /** Whether numbers come with a sign. */
@@ -57,14 +57,7 @@ export class FakeRichTextFiles implements ImageWebApi {
 
     async createRecord(entityType: string, data: Row): Promise<unknown> {
         await this.answer("createRecord", [entityType, data], entityType, "create");
-        for (const [column, value] of Object.entries(data)) {
-            if (column !== IMAGE_COLUMN.image && !TEXT_COLUMNS.includes(column)) {
-                throw this.error(0x80060888, "Undeclared property");
-            }
-            if (TEXT_COLUMNS.includes(column) && (typeof value !== "string" || value.length > TEXT_COLUMN_LENGTH)) {
-                throw this.error(0x80044331, "A validation error occurred");
-            }
-        }
+        this.checkColumns(data);
         const image = data[IMAGE_COLUMN.image];
         const bytes = typeof image === "string" ? globalThis.atob(image) : "";
         if (bytes.length > MAX_IMAGE_BYTES || imageKindOf(Array.from(bytes.slice(0, 8), (byte) => byte.charCodeAt(0))) === null) {
@@ -76,11 +69,24 @@ export class FakeRichTextFiles implements ImageWebApi {
         return { entityType, id: `{${id.toUpperCase()}}` };
     }
 
+    async updateRecord(entityType: string, id: string, data: Row): Promise<unknown> {
+        await this.answer("updateRecord", [entityType, id, data], entityType, "write");
+        this.checkColumns(data);
+        this.rows.set(id, { ...this.row(id), ...data });
+        return { entityType, id };
+    }
+
+    /**
+     * Puts another image into a row, as a process of the environment does that
+     * makes images smaller. The row stays the same, and so does its id.
+     */
+    replaceImage(id: string, bytes: readonly number[]): void {
+        this.rows.set(id, { ...this.row(id), [IMAGE_COLUMN.image]: globalThis.btoa(String.fromCharCode(...bytes)) });
+    }
+
     async retrieveRecord(entityType: string, id: string, options?: string): Promise<unknown> {
         await this.answer("retrieveRecord", [entityType, id, options], entityType, "read");
-        if (!this.rows.has(id)) {
-            throw this.error(0x80040217, "Does not exist");
-        }
+        this.row(id);
         return { [IMAGE_COLUMN.id]: id };
     }
 
@@ -95,6 +101,25 @@ export class FakeRichTextFiles implements ImageWebApi {
             throw this.error(0x80040217, "Does not exist");
         }
         return { entityType, id };
+    }
+
+    private row(id: string): Row {
+        const row = this.rows.get(id);
+        if (row === undefined) {
+            throw this.error(0x80040217, "Does not exist");
+        }
+        return row;
+    }
+
+    private checkColumns(data: Row): void {
+        for (const [column, value] of Object.entries(data)) {
+            if (column !== IMAGE_COLUMN.image && !TEXT_COLUMNS.includes(column)) {
+                throw this.error(0x80060888, "Undeclared property");
+            }
+            if (TEXT_COLUMNS.includes(column) && (typeof value !== "string" || value.length > TEXT_COLUMN_LENGTH)) {
+                throw this.error(0x80044331, "A validation error occurred");
+            }
+        }
     }
 
     private async answer(name: FakeCall["name"], args: readonly unknown[], entityType: string, right: Right): Promise<void> {

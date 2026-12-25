@@ -2,18 +2,22 @@
  * Images in the editor: files on their way, images in the text, and how both
  * behave next to what somebody writes.
  */
+import { isDeepStrictEqual } from "node:util";
+
 import { redo, undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 
-import { toPlainText } from "../../src/domain/plainText";
+import { projectMarkdown, toPlainText } from "../../src/domain/plainText";
 import { fieldReading } from "../../src/editor/fieldState";
 import { images, insertImages, offersImages } from "../../src/editor/images/images";
 import type { ImageFailure } from "../../src/editor/images/images";
 import { MAX_FILES_AT_ONCE } from "../../src/editor/images/images";
+import { writingImage } from "../../src/editor/images/writing";
 import { createEditorState } from "../../src/editor/setup";
 import { pictureElement } from "../../src/services/images/pictureElement";
 import { caretAt, docOf, focus, mount, press, settle, setupFor, transfer, unmountAll } from "../editor/support";
 import type { SetupOverrides } from "../editor/support";
+import { LOOP_TIMEOUT_MS, seededRandom } from "../support/randomText";
 import { HEADS, STRINGS, ServiceByHand, fileOf, imageId, reference, turns } from "./support";
 
 afterEach(() => {
@@ -113,7 +117,8 @@ describe("a file on its way", () => {
     it("is one step in the history: undone, the text is as it was", async () => {
         const { view } = await put("Vor nach", 4);
         const after = docOf(view);
-        view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" });
+        // Right behind it, where one change joins the other.
+        view.dispatch({ changes: { from: after.length - "nach".length, insert: "x" }, userEvent: "input.type" });
 
         undo(view);
         expect(docOf(view)).toBe(after);
@@ -147,6 +152,61 @@ describe("a file on its way", () => {
         await store(service, 2);
 
         expect(docOf(view)).toBe(`# ${reference("1.png", 1)} ${reference("2.png", 2)} Titel`);
+    });
+
+    it("waits until a word that is being composed is done", async () => {
+        const { view, service } = stage("Text");
+        insertImages(view, [png()]);
+        await turns();
+        let isComposing = true;
+        Object.defineProperty(view, "composing", { configurable: true, get: () => isComposing });
+        await store(service, 1);
+        expect(docOf(view)).toBe("Text");
+        expect(beside(view)).toEqual(["uploading a.png"]);
+
+        isComposing = false;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        expect(docOf(view)).toBe(`Text ${reference("a.png", 1)}`);
+    });
+
+    it("does not wait for a word that is never finished", async () => {
+        const { view, service } = stage("Text");
+        insertImages(view, [png()]);
+        await turns();
+        jest.useFakeTimers();
+        try {
+            Object.defineProperty(view, "composing", { configurable: true, get: () => true });
+            await store(service, 1);
+            await jest.advanceTimersByTimeAsync(4900);
+            expect(docOf(view)).toBe("Text");
+            await jest.advanceTimersByTimeAsync(200);
+            expect(docOf(view)).toBe(`Text ${reference("a.png", 1)}`);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("gives the keyboard back to the text when the button it was on goes", async () => {
+        const { view, service } = stage("Text");
+        insertImages(view, [png()]);
+        await turns();
+        button(view).focus();
+        await store(service, 1);
+
+        expect(beside(view)).toEqual([]);
+        expect(view.root.activeElement).toBe(view.contentDOM);
+    });
+
+    it("takes the keyboard from nobody who is somewhere else", async () => {
+        const elsewhere = document.body.appendChild(document.createElement("input"));
+        const { view, service } = stage("Text");
+        insertImages(view, [png()]);
+        await turns();
+        elsewhere.focus();
+        await store(service, 1);
+
+        expect(document.activeElement).toBe(elsewhere);
+        elsewhere.remove();
     });
 
     it("goes to the end of a text nobody has been in", async () => {
@@ -261,6 +321,57 @@ describe("an upload that ends without an image", () => {
         expect(beside(view)).toEqual([`a.png: ${reason}`]);
     });
 
+    it("holds nothing up when nobody answers whether images can be kept, and somebody cancels", async () => {
+        const { view, service } = stage("Text");
+        service.isSilent = true;
+        insertImages(view, [png("1.png"), png("2.png")]);
+        await turns();
+        expect(beside(view)).toEqual(["waiting 1.png", "waiting 2.png"]);
+
+        service.isSilent = false;
+        button(view).click();
+        await turns();
+        expect(beside(view)).toEqual(["uploading 2.png"]);
+        expect(service.stored.map(({ name }) => name)).toEqual(["2.png"]);
+    });
+
+    it("sends no second file when the first took the last room", async () => {
+        const { view, service } = stage("Text", { columnLimit: 70 });
+        insertImages(view, [png("1.png"), png("2.png")]);
+        await turns();
+        await store(service, 1);
+
+        expect(beside(view)).toEqual(["2.png: column-full"]);
+        expect(service.stored).toHaveLength(1);
+        expect(service.discarded).toEqual([]);
+    });
+
+    it("takes the row away when writing the image goes wrong", async () => {
+        const { view, service } = stage("Text");
+        insertImages(view, [png()]);
+        await turns();
+        const dispatch = jest.spyOn(view, "dispatch").mockImplementationOnce(() => {
+            throw new Error("nobody foresaw this");
+        });
+        await store(service, 1);
+        dispatch.mockRestore();
+
+        expect(service.discarded).toEqual([imageId(1)]);
+        expect(docOf(view)).toBe("Text");
+        expect(beside(view)).toEqual(["a.png: failed"]);
+    });
+
+    it("names the file in the button that takes its sentence away", async () => {
+        const { view, service } = stage("Text");
+        insertImages(view, [png()]);
+        await turns();
+        service.stored[0]?.settle({ kind: "failed", reason: "refused" });
+        await turns();
+
+        expect(button(view).value).toBe("Close");
+        expect(button(view).getAttribute("aria-label")).toBe("Close a.png");
+    });
+
     it("tries it where nothing is known", async () => {
         const { view, service } = stage("Text");
         service.available = "unknown";
@@ -344,6 +455,19 @@ describe("where an image can stand", () => {
         ["among the signs of a task", "- [ ] tun", 3, "☐ [Bild: a.png] tun"],
         ["in front of a dash within a line", "a - b", 2, "a [Bild: a.png]- b"],
         ["in front of an escaped sign", "a \\* b", 2, "a [Bild: a.png]* b"],
+        ["in an empty entry of a list", "- a\n- ", 6, "• a\n• [Bild: a.png]"],
+        ["in an entry that was just begun below a line", "Fotos:\n- ", 9, "Fotos:\n• [Bild: a.png]"],
+        ["in such an entry with a star", "Fotos:\n* ", 9, "Fotos:\n• [Bild: a.png]"],
+        ["in such an entry with a number", "Fotos:\n1. ", 10, "Fotos:\n1. [Bild: a.png]"],
+        ["in such an entry of a quote", "> Fotos:\n> - ", 13, "│ Fotos:\n│ • [Bild: a.png]"],
+        ["in an empty task", "- [ ] ", 6, "☐ [Bild: a.png]"],
+        ["behind the sign that opens bold text", "**fett**", 2, "[Bild: a.png] fett"],
+        ["in an empty cell of a table", "| a | b |\n|---|---|\n| c |  |", 27, "a\tb\nc\t[Bild: a.png]"],
+        ["behind a line that ends in blanks", "a  \nb", 3, "a  [Bild: a.png]\nb"],
+        ["in the text of a hint, in front of its sign", "> [!NOTE]\n> Text", 0, "Hinweis: [Bild: a.png] Text"],
+        ["in the text of a hint, behind its sign", "> [!NOTE]\n> Text", 9, "Hinweis: [Bild: a.png] Text"],
+        ["in the title of a hint", "> [!NOTE] Titel\n> Text", 0, "Hinweis: [Bild: a.png] Titel\n│ Text"],
+        ["in a paragraph of an entry, in front of its indent", "- a\n\n  zwei", 5, "• a\n\n  [Bild: a.png] zwei"],
     ])("%s", async (_where, markdown, at, text) => {
         const { view } = await put(markdown, at);
         const plainText = view.state.field(fieldReading).plainText.replace(` (${imageId(1)})]`, "]");
@@ -358,6 +482,30 @@ describe("where an image can stand", () => {
         expect(seen(view)).not.toContain("ayonto-image");
     });
 
+    // Behind these nothing goes on, and an empty field was never asked for a place: the image starts a paragraph.
+    it.each<[string, string, number, string]>([
+        ["a table", "| a |\n|---|\n| b |", 17, "\n\n"],
+        ["a table and a line break", "| a |\n|---|\n| b |\n", 18, "\n"],
+        ["a block of code", "```\ncode\n```", 12, "\n\n"],
+        ["code that is indented", "    code", 8, "\n\n"],
+        ["a line across the page", "a\n\n---", 6, "\n\n"],
+        ["such a line made of stars", "a\n\n* * * ", 9, "\n\n"],
+        ["what a link is defined as", "[a]: https://example.com/", 25, "\n\n"],
+        ["a block of HTML", "<div>\nx\n</div>", 14, "\n\n"],
+    ])("in a paragraph of its own behind %s", async (_what, markdown, at, gap) => {
+        const { view } = await put(markdown, at);
+
+        expect(docOf(view)).toBe(`${markdown}${gap}${reference("a.png", 1)}`);
+        undo(view);
+        expect(docOf(view)).toBe(markdown);
+    });
+
+    it("in a paragraph of its own between a text and a line across the page", async () => {
+        const { view } = await put("a\n\n---\n\nb", 2);
+
+        expect(docOf(view)).toBe(`a\n\n${reference("a.png", 1)}\n\n---\n\nb`);
+    });
+
     it.each<[string, string, number]>([
         ["in a block of code", "```\ncode\n```", 6],
         ["in code within a line", "a `code` b", 5],
@@ -367,6 +515,12 @@ describe("where an image can stand", () => {
         ["within an escape for a character", "a &amp; b", 4],
         ["in front of a line across the page", "a\n\n---\n\nb", 3],
         ["within the signs of bold text", "**fett**", 1],
+        ["within an address that is a link by itself", "https://www.example.com/pfad", 14],
+        ["within the name of a link that is defined elsewhere", "[Seite]\n\n[Seite]: https://example.com/", 3],
+        ["within the number of a note", "a[^1]\n\n[^1]: Note", 3],
+        ["in front of the first bar of a table", "| a |\n|---|\n| b |", 0],
+        ["in front of the first bar of a table in a quote", "> | a |\n> |---|\n> | b |", 18],
+        ["behind the last bar of a row that is not the last", "| a |\n|---|\n| b |\n| c |", 17],
     ])("not %s, and it says so before the file is sent", async (_where, markdown, at) => {
         const { view, service } = stage(markdown);
         insertImages(view, [png()], at);
@@ -376,6 +530,50 @@ describe("where an image can stand", () => {
         expect(service.stored).toEqual([]);
         expect(docOf(view)).toBe(markdown);
     });
+
+    it("changes nothing else, whatever the text is made of and wherever it goes", () => {
+        const next = seededRandom(11);
+        const parts = [
+            ..."#>-|*_`~=[]()!\\&:<", "\n", "\n\n", "  ", "    ", "\n- ", "\n1. ", "\n> ", "\n---\n", "\n```\n", "a", "Wort ", "**fett**",
+            "`code`", "[a](https://example.com/)", "[a]", "\n\n[a]: https://example.com/\n", "https://example.com/x", "[^1]", "\n[^1]: Note",
+            "\n| a | b |\n|---|---|\n| c |  |\n", "- [ ] ", "> [!NOTE]\n> ", "&amp;", "<b>", reference("b.png", 7),
+        ];
+        const pick = (): string => parts[Math.floor(next() * parts.length)] ?? "";
+        // Written out here, so that it owes nothing to the check it looks after.
+        const facts = (markdown: string, added = ""): unknown => {
+            const { text, links, blocks } = projectMarkdown(markdown);
+            const [all, own] = [text, added].map((part) => part.replace(/\s+/g, "").toUpperCase());
+            return {
+                links: links.map(({ target }) => target),
+                // An image on an empty line joins paragraphs, or is one.
+                blocks: blocks.filter(({ name }) => name !== "Paragraph").map(({ name, hint }) => `${name} ${String(hint)}`),
+                text: own === "" ? all : all?.replace(own ?? "", ""),
+            };
+        };
+        let written = 0;
+        for (let run = 0; run < 600; run++) {
+            const markdown = Array.from({ length: 1 + Math.floor(next() * 8) }, pick).join("");
+            const state = createEditorState(setupFor(markdown));
+            const at = Math.floor(next() * (state.doc.length + 1));
+            const step = writingImage(state, at, "a.png", imageId(1));
+            if (typeof step === "string") {
+                continue;
+            }
+            written++;
+            const after = step.newDoc.toString();
+            const text = state.doc.toString();
+            const found = facts(after, `[Bild: a.png (${imageId(1)})]`);
+            // Where the line holds the mark of an entry and nothing else, the text is what a word behind it makes of it.
+            const line = state.doc.lineAt(at);
+            const isBegun = /(?:^|[\s>])(?:[-+*]|\d+\.)[ \t]+(?:\[ \][ \t]*)?$/.test(line.text);
+            const typed = facts(`${text.slice(0, line.to)}x\uE000x${text.slice(line.to)}`, "x\uE000x");
+            const expected = isBegun && isDeepStrictEqual(found, typed) ? typed : facts(text);
+            expect({ text, after, found }).toEqual({ text, after, found: expected });
+            expect(after.split(reference("a.png", 1)).length).toBe(2);
+        }
+        // Most places take one. A check that refused everything would pass the rest.
+        expect(written).toBeGreaterThan(300);
+    }, LOOP_TIMEOUT_MS);
 
     it("not in a column that is full", async () => {
         const { view, service } = stage("Text", { columnLimit: 10 });
@@ -596,7 +794,7 @@ describe("files from the clipboard and by dragging", () => {
         await focus(view);
         caretAt(view, 4);
 
-        expect(hand(view, "paste", { "text/html": '<img src="https://example.com/x.png">' }, [png("image.png")])).toBe(true);
+        expect(hand(view, "paste", { "text/html": '<meta charset="utf-8"><img src="https://example.com/x.png" alt="a > b">' }, [png("image.png")])).toBe(true);
         await turns();
         expect(service.stored.map(({ name }) => name)).toEqual(["Clipboard.png"]);
         await store(service, 1);
@@ -615,6 +813,7 @@ describe("files from the clipboard and by dragging", () => {
     it.each<[string, Record<string, string>]>([
         ["text with HTML, as from Word or Outlook", { "text/plain": "aus Word", "text/html": "<p>aus <b>Word</b></p>" }],
         ["text alone, as from a cell in Excel", { "text/plain": "aus Word" }],
+        ["text that is there as HTML only", { "text/html": '<p>aus <b>Word</b></p><img src="cid:a">' }],
     ])("pastes %s as before, and leaves the picture of it", async (_what, data) => {
         const { view, service } = stage("");
         await focus(view);

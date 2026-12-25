@@ -2,9 +2,9 @@ import { MAX_IMAGE_BYTES } from "../../src/domain/imageFile";
 import type { ImagePlace, StoreResult } from "../../src/domain/imageTypes";
 import { errorNumber, meaningOf } from "../../src/services/images/errors";
 import { FakeRichTextFiles } from "../../src/services/images/fake/fakeRichTextFiles";
-import { RichTextFiles, STORE_TIMEOUT_MS } from "../../src/services/images/richTextFiles";
+import { ASK_TIMEOUT_MS, RichTextFiles, STORE_TIMEOUT_MS } from "../../src/services/images/richTextFiles";
 import { FakeClock } from "../../src/services/text/fake/fakeClock";
-import { HEADS, fileOf, fileOfSize } from "./support";
+import { HEADS, fileOf, fileOfSize, turns } from "./support";
 
 const PLACE: ImagePlace = {
     entityName: "account",
@@ -238,6 +238,104 @@ describe("an upload that is given up", () => {
     });
 });
 
+describe("an image that is added before its record is saved", () => {
+    const NEW: ImagePlace = { ...PLACE, recordId: null };
+    const entered = (api: FakeRichTextFiles): unknown[] =>
+        api.calls.filter(({ name }) => name === "updateRecord").map(({ args }) => args.slice(1));
+    const store = async (files: RichTextFiles): Promise<string> => {
+        const result = await files.store(fileOf(HEADS.png), "a.png").done;
+        return result.kind === "stored" ? result.imageId : "";
+    };
+
+    it("is told its record once that has an id, and only once", async () => {
+        const { api, files } = setUp(NEW);
+        const ids = [await store(files), await store(files)];
+
+        files.recordSaved(PLACE.recordId ?? "");
+        files.recordSaved(PLACE.recordId ?? "");
+        await turns();
+
+        expect(entered(api)).toEqual(ids.map((id) => [id, { msdyn_parentid: PLACE.recordId }]));
+        expect(api.rows.get(ids[0] ?? "")).toMatchObject({ msdyn_parentid: PLACE.recordId, msdyn_name: "a.png" });
+    });
+
+    it("is told it also when the record was saved while the file was on its way", async () => {
+        const api = new FakeRichTextFiles();
+        let place = NEW;
+        const files = new RichTextFiles({ api, place: () => place, scheduler: new FakeClock() });
+        api.hold();
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => api.calls.length === 1);
+        place = PLACE;
+        files.recordSaved(PLACE.recordId ?? "");
+        api.release();
+        await upload.done;
+        await turns();
+
+        expect(entered(api)).toHaveLength(1);
+    });
+
+    it("is told nothing where it has its record, was given up, or the control went on to another record", async () => {
+        const known = setUp();
+        await store(known.files);
+        known.files.recordSaved(PLACE.recordId ?? "");
+        const given = setUp(NEW);
+        given.files.discard(await store(given.files));
+        given.files.recordSaved(PLACE.recordId ?? "");
+        const left = setUp(NEW);
+        await store(left.files);
+        left.files.recordLeft();
+        left.files.recordSaved(PLACE.recordId ?? "");
+        await turns();
+
+        expect([known, given, left].map(({ api }) => entered(api))).toEqual([[], [], []]);
+    });
+
+    it("is told nothing of the next record when it was still on its way as the control went on", async () => {
+        const api = new FakeRichTextFiles();
+        let place = NEW;
+        const files = new RichTextFiles({ api, place: () => place, scheduler: new FakeClock() });
+        await store(files);
+        api.hold();
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => api.calls.filter(({ name }) => name === "createRecord").length === 2);
+        place = PLACE;
+        files.recordLeft();
+        files.recordSaved(PLACE.recordId ?? "");
+        api.release();
+        await upload.done;
+        await turns();
+
+        expect(entered(api)).toEqual([]);
+    });
+
+    it("is told nothing of a record nobody said was saved", async () => {
+        const api = new FakeRichTextFiles();
+        let place = NEW;
+        const files = new RichTextFiles({ api, place: () => place, scheduler: new FakeClock() });
+        api.hold();
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => api.calls.length === 1);
+        place = PLACE;
+        api.release();
+        await upload.done;
+        await turns();
+
+        expect(entered(api)).toEqual([]);
+    });
+
+    it("stays as it is when the person may not change it", async () => {
+        const { api, files } = setUp(NEW);
+        const id = await store(files);
+        api.rights.delete("write");
+        files.recordSaved(PLACE.recordId ?? "");
+        await turns();
+
+        expect(entered(api)).toHaveLength(1);
+        expect(api.rows.get(id)).not.toHaveProperty("msdyn_parentid");
+    });
+});
+
 describe("whether images can be added", () => {
     it("is asked once, with one row and no content", async () => {
         const { api, files } = setUp();
@@ -260,6 +358,21 @@ describe("whether images can be added", () => {
         expect(await noTable.files.availability()).toBe("no-table");
         expect(await unknown.files.availability()).toBe("no-table");
         expect(await noRights.files.availability()).toBe("no-rights");
+    });
+
+    it("is not known when nobody answers, and is asked again then", async () => {
+        const { api, clock, files } = setUp();
+        api.hold();
+        const answer = files.availability();
+        await clock.advance(ASK_TIMEOUT_MS - 1);
+        expect(clock.waiting).toBe(1);
+        await clock.advance(1);
+        expect(await answer).toBe("unknown");
+
+        api.release();
+        expect(await files.availability()).toBe("ready");
+        expect(api.calls).toHaveLength(2);
+        expect(clock.waiting).toBe(0);
     });
 
     it("is not known without a connection, and is asked again then", async () => {

@@ -1425,6 +1425,80 @@
         ],
         "joined": []
       }
+    },
+    {
+      "name": "image-of-the-environment-next-to-a-change",
+      "note": "Text around an image is changed. The image stays, because its name and its identifier do.",
+      "markdown": "Vorher **fett** ![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e) nachher",
+      "plainText": "Vorher fett [Bild: Besuch.jpg (0f8fad5b-d9cb-469f-a165-70867728950e)] danach",
+      "result": {
+        "markdown": "Vorher **fett** ![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e) danach",
+        "plainText": "Vorher fett [Bild: Besuch.jpg (0f8fad5b-d9cb-469f-a165-70867728950e)] danach",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "image-of-the-environment-renamed",
+      "note": "Another name for the same image.",
+      "markdown": "Vorher **fett** ![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e) nachher",
+      "plainText": "Vorher fett [Bild: Haus.jpg (0f8fad5b-d9cb-469f-a165-70867728950e)] nachher",
+      "result": {
+        "markdown": "Vorher **fett** ![Haus.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e) nachher",
+        "plainText": "Vorher fett [Bild: Haus.jpg (0f8fad5b-d9cb-469f-a165-70867728950e)] nachher",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "image-of-the-environment-removed",
+      "note": "An image that is taken out of the column goes. Its row is nobody's concern here.",
+      "markdown": "Vorher **fett** ![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e) nachher",
+      "plainText": "Vorher fett nachher",
+      "result": {
+        "markdown": "Vorher **fett** nachher",
+        "plainText": "Vorher fett nachher",
+        "outcome": "carried",
+        "reason": null,
+        "unformatted": [],
+        "joined": []
+      }
+    },
+    {
+      "name": "image-of-the-environment-without-its-identifier",
+      "note": "What no longer names the image is text.",
+      "markdown": "Vorher **fett** ![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e) nachher",
+      "plainText": "Vorher fett [Bild: Besuch.jpg] nachher",
+      "result": {
+        "markdown": "Vorher fett \\[Bild: Besuch.jpg\\] nachher",
+        "plainText": "Vorher fett [Bild: Besuch.jpg] nachher",
+        "outcome": "replaced",
+        "reason": "rewritten",
+        "unformatted": [
+          [0, 38]
+        ],
+        "joined": []
+      }
+    },
+    {
+      "name": "image-of-the-environment-with-its-identifier-in-capitals",
+      "note": "The identifier has one spelling. In another it is text.",
+      "markdown": "Vorher **fett** ![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e) nachher",
+      "plainText": "Vorher fett [Bild: Besuch.jpg (0F8FAD5B-D9CB-469F-A165-70867728950E)] nachher",
+      "result": {
+        "markdown": "Vorher fett \\[Bild: Besuch.jpg (0F8FAD5B-D9CB-469F-A165-70867728950E)\\] nachher",
+        "plainText": "Vorher fett [Bild: Besuch.jpg (0F8FAD5B-D9CB-469F-A165-70867728950E)] nachher",
+        "outcome": "replaced",
+        "reason": "rewritten",
+        "unformatted": [
+          [0, 77]
+        ],
+        "joined": []
+      }
     }
   ]
 }

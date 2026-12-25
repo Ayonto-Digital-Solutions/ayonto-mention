@@ -38,6 +38,8 @@ export interface ImageStrings {
     readonly cancelled: (name: string) => string;
     /** Takes the sentence about a failure away. */
     readonly dismiss: string;
+    /** The accessible name of the button that does. The name is empty where the sentence is about several files. */
+    readonly dismissFailure: (name: string) => string;
     readonly failed: (name: string, reason: ImageFailure) => string;
     /** While the browser loads an image that stands in the text. */
     readonly loading: (name: string) => string;

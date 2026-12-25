@@ -33,6 +33,7 @@ export const STRINGS: ImageStrings = {
     cancelUpload: (name) => `cancel ${name}`,
     cancelled: (name) => `cancelled ${name}`,
     dismiss: "Close",
+    dismissFailure: (name) => `Close ${name}`,
     failed: (name, reason) => `${name}: ${reason}`,
     loading: (name) => `loading ${name}`,
     missing: (reason) => reason,
@@ -52,8 +53,11 @@ export class ServiceByHand implements ImageService {
     readonly discarded: string[] = [];
     readonly asked: string[] = [];
 
+    /** While true, the question whether images can be kept gets no answer. */
+    isSilent = false;
+
     availability(): Promise<ImageAvailability> {
-        return Promise.resolve(this.available);
+        return this.isSilent ? new Promise(() => undefined) : Promise.resolve(this.available);
     }
 
     store(_file: Blob, name: string): ImageUpload {

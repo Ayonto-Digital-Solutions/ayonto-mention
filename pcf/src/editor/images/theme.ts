@@ -35,7 +35,7 @@ export const imageTheme = EditorView.theme({
         height: "auto",
         maxWidth: "100%",
     },
-    ".cm-ay-picture[data-state=loading], .cm-ay-picture[data-state=missing]": box,
+    ".cm-ay-picture[data-state=loading], .cm-ay-picture[data-state=missing]": { ...box, verticalAlign: "baseline" },
     // It has to be in the page to be loaded, and there is nothing to see of it yet.
     ".cm-ay-picture[data-state=loading] img": { height: "1px", overflow: "hidden", width: "1px" },
     ".cm-ay-picture[data-state=missing] .cm-ay-picture-label": {

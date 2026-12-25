@@ -17,6 +17,7 @@ import type {
     StoreResult,
 } from "../../domain/imageTypes";
 import { isDataverseId, normalizeDataverseId } from "../../domain/recordContext";
+import { LIMITS } from "../text/contract";
 import { systemScheduler } from "../text/webApi";
 import type { Scheduler } from "../text/webApi";
 import { meaningOf } from "./errors";
@@ -25,9 +26,10 @@ import { IMAGE_COLUMN, IMAGE_TABLE, TEXT_COLUMN_LENGTH } from "./table";
 
 type Row = Record<string, unknown>;
 
-/** The four calls this needs. `context.webAPI` of the component framework fits as it is. */
+/** The calls this needs. `context.webAPI` of the component framework fits as it is. */
 export interface ImageWebApi {
     createRecord(entityType: string, data: Row): Promise<unknown>;
+    updateRecord(entityType: string, id: string, data: Row): Promise<unknown>;
     retrieveRecord(entityType: string, id: string, options?: string): Promise<unknown>;
     retrieveMultipleRecords(entityType: string, options?: string, maxPageSize?: number): Promise<unknown>;
     deleteRecord(entityType: string, id: string): Promise<unknown>;
@@ -46,6 +48,9 @@ export interface RichTextFilesOptions {
  * cancels.
  */
 export const STORE_TIMEOUT_MS = 5 * 60_000;
+
+/** How long the question whether images can be kept may take. Without an answer a file is simply tried. */
+export const ASK_TIMEOUT_MS = LIMITS.callTimeoutSeconds * 1000;
 
 /** Which record and column an image belongs to, as far as the table can hold it. */
 function placeColumns(place: ImagePlace | null): Row {
@@ -84,11 +89,18 @@ function missingReason(error: unknown): MissingReason {
     }
 }
 
+/** One record the control was at before it had an id: the id it was given, and the rows that were made without it. */
+interface Visit {
+    recordId: string | null;
+    readonly images: Set<string>;
+}
+
 export class RichTextFiles implements ImageService {
     private readonly api: ImageWebApi;
     private readonly place: () => ImagePlace | null;
     private readonly scheduler: Scheduler;
     private asked: Promise<ImageAvailability> | null = null;
+    private visit: Visit = { recordId: null, images: new Set() };
 
     constructor({ api, place, scheduler = systemScheduler }: RichTextFilesOptions) {
         this.api = api;
@@ -146,7 +158,38 @@ export class RichTextFiles implements ImageService {
         };
     }
 
+    /**
+     * Enters the record in the rows of the images that were added before it had
+     * an id. For the control to call once a new record is saved, with the id it
+     * was given. Nobody waits for it, and it may fail: the row is then found by
+     * its identifier alone, which the column names.
+     */
+    recordSaved(recordId: string): void {
+        const { visit } = this;
+        const images = [...visit.images];
+        visit.images.clear();
+        visit.recordId = recordId;
+        for (const imageId of images) {
+            this.enter(imageId, recordId);
+        }
+    }
+
+    /**
+     * Forgets those rows, also one that is still being made. For the control to
+     * call whenever it goes on to another record: an image of the one before
+     * must not be entered for the next.
+     */
+    recordLeft(): void {
+        this.visit = { recordId: null, images: new Set() };
+    }
+
+    private enter(imageId: string, recordId: string): void {
+        const columns = placeColumns({ entityName: "", recordId, columnName: "" });
+        void this.attempt(() => this.api.updateRecord(IMAGE_TABLE, imageId, columns)).catch(() => undefined);
+    }
+
     discard(imageId: string): void {
+        this.visit.images.delete(imageId);
         // Whoever may add a row may not always delete it. It stays then.
         void this.attempt(() => this.api.deleteRecord(IMAGE_TABLE, imageId)).catch(() => undefined);
     }
@@ -160,7 +203,20 @@ export class RichTextFiles implements ImageService {
         }
     }
 
-    private async ask(): Promise<ImageAvailability> {
+    private ask(): Promise<ImageAvailability> {
+        return new Promise((resolve) => {
+            const timer = this.scheduler.setTimeout(() => {
+                resolve("unknown");
+            }, ASK_TIMEOUT_MS);
+            void this.asking().then((answer) => {
+                this.scheduler.clearTimeout(timer);
+                resolve(answer);
+                return answer;
+            });
+        });
+    }
+
+    private async asking(): Promise<ImageAvailability> {
         try {
             await this.api.retrieveMultipleRecords(IMAGE_TABLE, `?$select=${IMAGE_COLUMN.id}&$top=1`, 1);
             return "ready";
@@ -181,14 +237,27 @@ export class RichTextFiles implements ImageService {
         if (isOver()) {
             return { kind: "cancelled" };
         }
+        const place = this.place();
+        const { visit } = this;
         try {
             const answer = await this.api.createRecord(IMAGE_TABLE, {
                 [IMAGE_COLUMN.name]: name,
                 [IMAGE_COLUMN.image]: reading.base64,
-                ...placeColumns(this.place()),
+                ...placeColumns(place),
             });
             const imageId = idIn(answer);
-            return imageId === null ? { kind: "failed", reason: "failed" } : { kind: "stored", imageId };
+            if (imageId === null) {
+                return { kind: "failed", reason: "failed" };
+            }
+            if (place?.recordId === null && !isOver()) {
+                if (visit.recordId === null) {
+                    visit.images.add(imageId);
+                } else {
+                    // The record was saved while the file was on its way.
+                    this.enter(imageId, visit.recordId);
+                }
+            }
+            return { kind: "stored", imageId };
         } catch (error) {
             return { kind: "failed", reason: storeFailure(error) };
         }

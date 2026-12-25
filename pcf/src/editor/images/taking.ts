@@ -8,29 +8,17 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
+import { showsText } from "../../domain/clipboardText";
 import { canAddImages, imageConfig } from "./config";
 import { insertImages } from "./uploads";
 
 /** What every browser calls an image that was copied and is no file. */
 const NAME_IN_CLIPBOARD = "image.png";
 
-/**
- * Whether there is text beside the files. The names of the files themselves are
- * none: that is what a Mac puts beside files that were copied in the Finder.
- */
-function hasText(data: DataTransfer, files: readonly File[]): boolean {
-    const names = new Set(files.map(({ name }) => name.normalize()));
-    return data
-        .getData("text/plain")
-        .split(/[\r\n]+/)
-        .map((line) => line.trim())
-        .some((line) => line !== "" && !names.has(line.normalize()));
-}
-
 /** The files a clipboard or a drag is there for, or none. */
 function filesOf(data: DataTransfer | null): readonly File[] {
     const files = Array.from(data?.files ?? []);
-    return data === null || hasText(data, files) ? [] : files;
+    return data === null || files.length === 0 || showsText(data, files) ? [] : files;
 }
 
 function paste(event: ClipboardEvent, view: EditorView): boolean {

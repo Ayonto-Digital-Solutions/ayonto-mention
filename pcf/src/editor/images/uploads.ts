@@ -15,7 +15,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view
 import type { PluginValue, ViewUpdate } from "@codemirror/view";
 
 import { imageName } from "../../domain/imageFile";
-import type { ImageService, ImageUpload } from "../../domain/imageTypes";
+import type { ImageAvailability, ImageService } from "../../domain/imageTypes";
 import { focused } from "../fieldState";
 import { canAddImages, imageConfig } from "./config";
 import type { ImageFailure, ImageStrings } from "./config";
@@ -23,6 +23,11 @@ import { writingImage } from "./writing";
 
 /** More files at once are not taken: a folder of photos dropped here is a slip. */
 export const MAX_FILES_AT_ONCE = 10;
+
+/** How often it is looked whether an input method is done, and how many times. */
+const COMPOSING_WAIT_MS = 100;
+/** Five seconds: some keyboards keep a word open until the next one, and a file must not wait for that. */
+const COMPOSING_WAITS = 50;
 
 /** Stands for the identifier of an image there is none for yet. */
 const ANY_IMAGE = "00000000-0000-0000-0000-000000000000";
@@ -107,7 +112,7 @@ class UploadWidget extends WidgetType {
         text.textContent = spoken(item, strings);
         if (isFailed(item.phase)) {
             button.value = strings.dismiss;
-            button.removeAttribute("aria-label");
+            button.setAttribute("aria-label", strings.dismissFailure(item.name));
         } else {
             button.value = strings.cancel;
             button.setAttribute("aria-label", strings.cancelUpload(item.name));
@@ -190,7 +195,8 @@ function end(view: EditorView, key: number): void {
 
 /** Stores what waits, one after the other, and puts the images into the text. */
 class Uploads implements PluginValue {
-    private current: { readonly key: number; readonly upload: ImageUpload } | null = null;
+    /** The file that is dealt with, and how to give it up. */
+    private current: { readonly key: number; readonly giveUp: () => void } | null = null;
     private isRunning = false;
     private isGone = false;
 
@@ -203,7 +209,7 @@ class Uploads implements PluginValue {
         const { current } = this;
         if (current !== null && !state.field(pendingImages).some(({ key }) => key === current.key)) {
             this.current = null;
-            current.upload.cancel();
+            current.giveUp();
         }
         this.start();
     }
@@ -213,7 +219,7 @@ class Uploads implements PluginValue {
         const { state } = this.view;
         const lane = state.facet(imageConfig)?.lane;
         this.isGone = true;
-        this.current?.upload.cancel();
+        this.current?.giveUp();
         if (lane !== undefined) {
             const unfinished = (state.field(pendingImages, false) ?? []).filter(({ phase }) => !isFailed(phase));
             lane.left = [...lane.left, ...unfinished.map(({ name }) => name)];
@@ -257,24 +263,67 @@ class Uploads implements PluginValue {
             this.fail(item, "failed");
             return;
         }
-        const availability = await service.availability();
-        if (this.find(key) === undefined) {
+        const availability = await this.availability(service, key);
+        const waiting = this.find(key);
+        if (waiting === undefined) {
             return;
         }
         if (availability === "no-table" || availability === "no-rights") {
             this.fail(item, availability);
             return;
         }
+        // The file before this one, or somebody who went on writing, can have taken the last room there was.
+        const tried = writingImage(this.view.state, waiting.at, name, ANY_IMAGE);
+        if (typeof tried === "string") {
+            this.fail(item, tried);
+            return;
+        }
         this.view.dispatch({ effects: setPhase.of({ key, phase: "uploading" }) });
         const upload = service.store(file, name);
-        this.current = { key, upload };
+        this.current = {
+            key,
+            giveUp: () => {
+                upload.cancel();
+            },
+        };
         const result = await upload.done;
         this.current = null;
+        // A change next to a word that is being composed would take the word apart.
+        for (let waits = 0; waits < COMPOSING_WAITS && this.find(key) !== undefined && this.view.composing; waits++) {
+            await new Promise((resolve) => setTimeout(resolve, COMPOSING_WAIT_MS));
+        }
         if (result.kind === "stored") {
-            this.place(item, result.imageId, service);
+            try {
+                this.place(item, result.imageId, service);
+            } catch (error) {
+                if (!this.view.state.doc.toString().includes(result.imageId)) {
+                    service.discard(result.imageId);
+                }
+                throw error;
+            }
         } else if (result.kind === "failed") {
             this.fail(item, result.reason);
         }
+    }
+
+    /** Whether images can be kept here, as far as that is known. No longer waited for once the file is given up. */
+    private async availability(service: ImageService, key: number): Promise<ImageAvailability> {
+        const answer = await new Promise<ImageAvailability>((resolve) => {
+            this.current = {
+                key,
+                giveUp: () => {
+                    resolve("unknown");
+                },
+            };
+            service
+                .availability()
+                .then(resolve)
+                .catch(() => {
+                    resolve("unknown");
+                });
+        });
+        this.current = null;
+        return answer;
     }
 
     /** Puts the image where its file waited. Where that cannot be done, no text will ever refer to its row. */
@@ -292,8 +341,14 @@ class Uploads implements PluginValue {
         if (typeof written === "string") {
             service.discard(imageId);
             this.fail(item, written);
-        } else {
-            view.dispatch(written);
+            return;
+        }
+        // The button that goes away may be where the keyboard is.
+        const { activeElement } = view.root;
+        const isAtButton = activeElement?.closest(".cm-ay-upload")?.getAttribute("data-key") === key.toString();
+        view.dispatch(written);
+        if (isAtButton) {
+            view.focus();
         }
     }
 
