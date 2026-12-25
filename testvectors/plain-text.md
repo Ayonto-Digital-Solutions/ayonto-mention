@@ -216,6 +216,10 @@ large to read. The control's own tests cover them.
 whenever the same Markdown gets another plain text than before, by a changed
 rule or by a new version of the parser, and the cases here change with it.
 
+One rule came without raising it: the identifier behind the name of an image
+that is kept in the environment, `[Bild: Besuch.jpg (0f8fad5b-…)]`. No version
+wrote a reference like that before the rule was there.
+
 ## `plain-text-escape.json`
 
 | Field | Meaning |

@@ -109,13 +109,15 @@ const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
 /** Two slashes — or backslashes, which browsers read as slashes here. */
 const DOUBLE_SLASH = /^[/\\]{2}/;
 
-/** The scheme of a reference to an image that is stored with the text. */
-const IMAGE_SCHEME = "ayonto-image";
+/** The scheme of a reference to an image that is kept in this environment. */
+export const IMAGE_SCHEME = "ayonto-image";
 /**
  * What follows it, and nothing else: the identifier of the image. That is the
- * SHA-256 of the image file, written as 64 hexadecimal digits in lower case.
+ * GUID of the row the image is kept in: hexadecimal digits in lower case with
+ * the four hyphens, without braces. It says nothing about the file, so the
+ * reference stays the same when the image in the row is replaced.
  */
-const IMAGE_ID = /^[0-9a-f]{64}$/;
+const IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A surrogate that is not half of a pair. Only in Unicode mode does the class match just those. */
 const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
@@ -694,13 +696,15 @@ function checkPhone(rest: string): UrlDecision {
 }
 
 /**
- * `ayonto-image:<imageId>` — an image stored with the text, fetched through a
- * request, never through a URL.
+ * `ayonto-image:<imageId>` — an image kept in this environment, shown through
+ * its identifier and never through an address somebody wrote.
  *
  * Taken in one spelling only: the scheme and the identifier in lower case, and
- * nothing behind the identifier. Nothing is brought into form here. Whoever else reads the text to find out
- * which images it refers to looks for this very spelling, and a reference that
- * is shown here but not found there would lose its image.
+ * nothing behind the identifier. Nothing is brought into form here. Whoever
+ * else reads the text to find out which images it refers to looks for this very
+ * spelling, and a reference that is shown here but not found there would lose
+ * its image. It is also what keeps the identifier harmless where an address is
+ * built from it.
  */
 function checkImageReference(written: string, rest: string): UrlDecision {
     return written === IMAGE_SCHEME && IMAGE_ID.test(rest)
@@ -713,9 +717,9 @@ function checkImageReference(written: string, rest: string): UrlDecision {
  * source, and returns the form it has to be used in.
  *
  * Links: `https`, `http`, `mailto`, `tel`. Images: `https` from a released host,
- * and `ayonto-image:<imageId>` for images stored with the text. Everything else is refused —
- * relative addresses included, because inside a model-driven app nobody can say
- * what they would be relative to.
+ * and `ayonto-image:<imageId>` for images kept in this environment. Everything
+ * else is refused — relative addresses included, because inside a model-driven
+ * app nobody can say what they would be relative to.
  */
 export function checkUrl(input: string, context: UrlContext, policy: UrlPolicy = {}): UrlDecision {
     const decision = decide(input, context, policy);

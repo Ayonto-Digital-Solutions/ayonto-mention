@@ -45,7 +45,7 @@ One case is one address, the use it is meant for, and the decision.
 | `allowedImageHosts` | The hosts images may come from. Left out where the caller passes no policy at all |
 | `expected.allowed` | `true` or `false` |
 | `expected.url` | For an allowed address: the form it is to be used in |
-| `expected.imageId` | For an internal image reference (`ayonto-image:<imageId>`): the identifier |
+| `expected.imageId` | For a reference to an image kept in the environment (`ayonto-image:<imageId>`): the identifier |
 | `expected.reason` | For a refused address: why |
 | `note` | Optional: why the decision is what it is |
 
@@ -55,7 +55,8 @@ What the cases say, in short:
   relative: an address without a scheme has no fixed meaning in a field that is
   shown in more than one place.
 - Images may use `https`, and only from a host on the list, or the internal
-  reference `ayonto-image:<imageId>`. Hosts match exactly, as `host` or
+  reference `ayonto-image:<imageId>` to an image that is kept in the
+  environment itself. Hosts match exactly, as `host` or
   `host:port`; an absent or empty list allows no external image.
 - The address is not trusted to be written plainly. Upper case, whitespace and
   control characters before or inside the scheme, character references,
@@ -254,10 +255,12 @@ that matters.
   and digits like any others. Without the `+` the zero stays.
 - An internal image reference is written as it came in. It is allowed in one
   spelling only: `ayonto-image:` in lower case and the identifier of the image
-  behind it, which is the SHA-256 of the image file as exactly 64 hexadecimal
-  digits in lower case — ASCII digits and `a` to `f` — and nothing behind them.
+  behind it, which is the GUID of the row the image is kept in — hexadecimal
+  digits in lower case, ASCII digits and `a` to `f`, in groups of 8, 4, 4, 4
+  and 12 with a hyphen between them, without braces — and nothing behind it.
   Upper case is refused, not brought into form: the reference is looked for in
-  the stored text letter by letter.
+  the stored text letter by letter. The identifier says nothing about the file,
+  so the reference stays the same when the image in the row is replaced.
 - Checking an allowed form again returns it unchanged.
 
 ## `paste-html.json`
