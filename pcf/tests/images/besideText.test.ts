@@ -11,6 +11,8 @@ import { EditorView } from "@codemirror/view";
 import { imageMarkdown } from "../../src/domain/imageReference";
 import { MAX_TEXT_LENGTH } from "../../src/domain/plainText";
 import { fieldReading, setFocused } from "../../src/editor/fieldState";
+import { hasFormat } from "../../src/editor/formatting/inline";
+import { writtenIn } from "../../src/editor/formatting/written";
 import { images } from "../../src/editor/images/images";
 import { ownImage } from "../../src/editor/images/ownImage";
 import { textWithImages } from "../../src/editor/images/textWithImages";
@@ -374,6 +376,35 @@ const STEPS = [
 /** Four blanks at the start of a line make code of it, which is another matter. */
 const INDENTED = /^(?:[ \t]|>|[-+*] |\d+[.)] |\[[ x]\] )* {4}/m;
 
+test.each([
+    ["‖ab ▣ cd‖", "`‖ab` ▣ `cd‖`"],
+    ["ab ‖▣ cd‖", "ab ‖▣ `cd‖`"],
+    ["‖a▣◈b‖", "`‖a`▣◈`b‖`"],
+    ["**‖ab ▣ cd‖**", "**`‖ab` ▣ `cd‖`**"],
+    ["‖- ab ▣\n- ◈ cd‖", "‖- `ab` ▣\n- ◈ `cd‖`"],
+    ["‖[ab ▣](https://example.com/)‖", "‖[`ab` ▣](https://example.com/)‖"],
+])("the text beside an image becomes code, and the image stays one: %j", (before, expected) => {
+    const view = fieldAt(before);
+    const has = hasFormat(writtenIn(view.state), view.state.selection.main, "code");
+    act(view, "!code");
+
+    expect(marked(view)).toBe(expected);
+    expect(wrongWith(view)).toBeNull();
+    // The button says so, and takes back what it did.
+    expect([has, hasFormat(writtenIn(view.state), view.state.selection.main, "code")]).toEqual([false, true]);
+    act(view, "!code");
+    expect(marked(view)).toBe(before);
+    undo(view);
+    expect(marked(view)).toBe(expected);
+});
+
+test.each(["ab ‖▣‖ cd", "ab‖ ▣ ◈ ‖cd", "a **‖▣‖** b"])("an image without text beside it cannot be code: %j", (text) => {
+    const view = fieldAt(text);
+    act(view, "!code");
+    expect(marked(view)).toBe(text);
+    expect(hasFormat(writtenIn(view.state), view.state.selection.main, "code")).toBe(false);
+});
+
 type Random = () => number;
 
 const pick = <T>(random: Random, items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
@@ -478,8 +509,7 @@ async function step(view: EditorView, name: string, random: Random): Promise<voi
         const clipboard = await take(view, "cut");
         view.dispatch({ selection: { anchor: reachable(view, there) } });
         paste(view, clipboard);
-    } else if (name !== "!code" || !view.state.sliceDoc(main.from, main.to).includes("ayonto-image:")) {
-        // Code shows what the column holds, and an image has its number there.
+    } else {
         act(view, name);
     }
     settle(view);

@@ -279,9 +279,30 @@ function isCovered(text: string, segment: Segment, runs: readonly Run[], around:
     return at >= segment.to || isNothingUntil(segment.to);
 }
 
+/** The parts of a segment that can be code: an image stays an image. */
+function besideImages(text: string, segment: Segment): readonly Segment[] {
+    const { block } = segment;
+    const parts: Segment[] = [];
+    let at = segment.from;
+    const addUntil = (to: number): void => {
+        if (at < to && !showsNothing(text, block, at, to)) {
+            parts.push({ from: at, to, block });
+        }
+    };
+    block.cursor().iterate(({ name, from, to }) => {
+        if (name === "Image" && from < segment.to && to > segment.from) {
+            addUntil(from);
+            at = to;
+        }
+    });
+    addUntil(segment.to);
+    return parts;
+}
+
 /** Whether all text of a stretch has a formatting. A stretch without text has none. */
 export function hasFormat(written: Written, stretch: Span, kind: InlineKind): boolean {
-    const segments = segmentsIn(written, stretch);
+    const all = segmentsIn(written, stretch);
+    const segments = kind === "code" ? all.flatMap((segment) => besideImages(written.text, segment)) : all;
     // Code stands in the text of a link, and everything else around the link.
     const around = kind === "code" ? aroundLinks(written, stretch) : [];
     return segments.length > 0 && segments.every((segment) => isCovered(written.text, segment, runsIn(segment.block, kind), around));
@@ -627,7 +648,10 @@ function formatRead(written: Written, stretch: Span, kind: InlineKind, on: boole
     const reading = new Reading(written, projection);
     const whole = segmentsIn(written, stretch).map(withWholes);
     // Code goes into the text of a link, everything else around it.
-    const asked = apart(kind === "code" ? whole : whole.map((segment) => withLinks(written, segment)));
+    const asked =
+        kind === "code"
+            ? apart(whole).flatMap((segment) => besideImages(text, segment))
+            : apart(whole.map((segment) => withLinks(written, segment)));
     const bare = asked.flatMap((segment) => withoutPunctuation(text, segment));
 
     const attempt = (segments: readonly Segment[]): ChangeSet | null => {
