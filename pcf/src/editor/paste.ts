@@ -44,7 +44,7 @@ import type { PasteFailure, PasteReading } from "../domain/pasteToMarkdown";
 import { MAX_TEXT_LENGTH } from "../domain/plainText";
 import { MARKDOWN_TYPE, isLineCopy, takeDragged } from "./clipboard";
 import { readField } from "./content";
-import { editorNotice, fieldReader, fieldReading } from "./fieldState";
+import { bringsFormatting, editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
 import { markdownLanguage } from "./language";
 import { countOn, heldByEntry, isBehindMark, placedInEntry, placedInList } from "./listPaste";
@@ -305,6 +305,7 @@ function put(view: EditorView, place: Placed): void {
     view.dispatch({
         changes: place.changes,
         selection: { anchor: place.caret },
+        annotations: bringsFormatting.of(true),
         userEvent: "input.paste",
         scrollIntoView: true,
     });
@@ -479,6 +480,7 @@ function dropped(state: EditorState, carried: Carried, at: number, moved: Stretc
         changes: lifted.compose(put),
         selection: { anchor: put.mapPos(start, -1), head: put.mapPos(start, 1) },
         effects: typeof place === "string" ? [editorNotice.of(place)] : [],
+        annotations: typeof place === "string" ? [] : bringsFormatting.of(true),
         userEvent: moved === null ? "input.drop" : "move.drop",
     };
 }

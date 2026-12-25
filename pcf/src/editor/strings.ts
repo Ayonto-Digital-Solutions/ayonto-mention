@@ -7,6 +7,35 @@ import type { EditorMode, ToldPlainReason } from "./content";
 import { DEFAULT_PREVIEW_STRINGS } from "./fieldState";
 import type { EditorNotice, PreviewStrings } from "./fieldState";
 import type { FieldNotice, NotToldReason } from "./fieldView";
+import type { InlineKind } from "./formatting/inline";
+import type { ListKind } from "./formatting/lines";
+
+/** What the buttons above the text are called. */
+export interface ToolbarStrings {
+    readonly label: string;
+    /** The key in front of a letter: "Ctrl". */
+    readonly controlKey: string;
+    readonly heading: (level: number) => string;
+    readonly inline: Readonly<Record<InlineKind, string>>;
+    /** The letters that stand for bold and italic text in this language. */
+    readonly boldLetter: string;
+    readonly italicLetter: string;
+    readonly lists: Readonly<Record<ListKind, string>>;
+    readonly quote: string;
+    readonly rule: string;
+    readonly undo: string;
+    readonly redo: string;
+    readonly link: string;
+    /** The same button where the caret is in a link. */
+    readonly linkEdit: string;
+    readonly linkText: string;
+    readonly linkAddress: string;
+    readonly linkApply: string;
+    readonly linkRemove: string;
+    readonly linkCancel: string;
+    /** Says that an address may not be linked to. */
+    readonly linkRefused: string;
+}
 
 export interface MarkdownFieldStrings {
     readonly placeholder: string;
@@ -30,6 +59,7 @@ export interface MarkdownFieldStrings {
     readonly notices: Readonly<Record<EditorNotice, string>>;
     /** Describes the keys that do what a click does. */
     readonly keyboardHint: string;
+    readonly toolbar: ToolbarStrings;
     readonly preview: PreviewStrings;
 }
 
@@ -84,7 +114,35 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         "paste-over-limit": "With its formatting the text would be too long. It was pasted as plain text.",
         "paste-failed": "The copied content could not be converted. Only its plain text was pasted, if it has any.",
         "column-full": "This field has no room for more text.",
+        "format-not-possible": "This formatting is not possible at this place.",
     },
     keyboardHint: "Ctrl+Enter opens the link at the caret or ticks the task on its line.",
+    toolbar: {
+        label: "Formatting",
+        controlKey: "Ctrl",
+        heading: (level) => `Heading ${level.toString()}`,
+        inline: {
+            strong: "Bold",
+            emphasis: "Italic",
+            strikethrough: "Strikethrough",
+            highlight: "Highlight",
+            code: "Code",
+        },
+        boldLetter: "B",
+        italicLetter: "I",
+        lists: { bullet: "Bulleted list", ordered: "Numbered list", task: "Task list" },
+        quote: "Quote",
+        rule: "Horizontal line",
+        undo: "Undo",
+        redo: "Redo",
+        link: "Link",
+        linkEdit: "Edit link",
+        linkText: "Text",
+        linkAddress: "Address",
+        linkApply: "Apply",
+        linkRemove: "Remove link",
+        linkCancel: "Cancel",
+        linkRefused: "This address cannot be linked to. Allowed are web addresses and email addresses.",
+    },
     preview: DEFAULT_PREVIEW_STRINGS,
 };

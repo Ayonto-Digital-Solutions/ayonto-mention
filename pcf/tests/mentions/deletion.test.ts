@@ -78,6 +78,17 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(marked(field)).toBe("Hallo @Dana Winte¦ und");
     });
 
+    it.each(["*@Dana Winter¦", "**@Dana Winter*¦", "Hallo **@Dana Winter¦"])("keeps the name when a sign typed behind it is taken back: %s", (before) => {
+        const field = at(before, formatting);
+        field.type("*");
+        press(field.view, "Backspace");
+        expect(marked(field)).toBe(before);
+        expect(field.names).toEqual(["Dana Winter"]);
+        press(field.view, "Backspace");
+        undo(field.view);
+        expect(marked(field)).toBe(before);
+    });
+
     it("takes the whole name when a word of it is deleted", () => {
         const field = at("Hallo @Dana Winter¦", formatting);
         deleteGroupBackward(field.view);
@@ -189,17 +200,17 @@ describe("in a field with formatting", () => {
         expect(field.names).toEqual([]);
     });
 
-    // White space next to a sign ends what the sign began, whatever kind it is.
+    // White space next to a sign ends what the sign began, whatever kind it is. What is left of the text keeps its formatting.
     it.each([
-        ["**@Dana¦\ndanke**", "¦\ndanke"],
-        ["*@Dana¦\ndanke*", "¦\ndanke"],
-        ["~~@Dana¦\ndanke~~", "¦\ndanke"],
-        ["==@Dana¦\ndanke==", "¦\ndanke"],
-        ["**Bitte:\n@Dana¦**", "Bitte:\n¦"],
-        ["> **@Dana¦\n> danke**", "> ¦\n> danke"],
-        ["> **Bitte:\n> @Dana¦**", "> Bitte:\n>¦"],
-        ["***@Dana¦\ndanke***", "¦\ndanke"],
-        ["**a *b\n@Dana¦* c**", "**a b\n¦ c**"],
+        ["**@Dana¦\ndanke**", "¦\n**danke**"],
+        ["*@Dana¦\ndanke*", "¦\n*danke*"],
+        ["~~@Dana¦\ndanke~~", "¦\n~~danke~~"],
+        ["==@Dana¦\ndanke==", "¦\n==danke=="],
+        ["**Bitte:\n@Dana¦**", "**Bitte:**\n¦"],
+        ["> **@Dana¦\n> danke**", "> ¦\n> **danke**"],
+        ["> **Bitte:\n> @Dana¦**", "> **Bitte:**\n>¦"],
+        ["***@Dana¦\ndanke***", "¦\n***danke***"],
+        ["**a *b\n@Dana¦* c**", "**a *b***\n¦ **c**"],
         ["**@Dana¦\u00a0danke**", "**¦danke**"],
         ["**danke\u00a0@Dana¦**", "**danke¦**"],
     ])("leaves no sign behind that formats nothing any more: %j becomes %j", (before, after) => {
@@ -224,10 +235,10 @@ describe("in a field with formatting", () => {
         ["Backspace", "Hallo **@Dana*¦* und", "Hallo ¦und"],
         ["Backspace", "Hallo ***@Dana***¦", "Hallo ¦"],
         ["Delete", "Hallo ¦**@Dana** und", "Hallo ¦und"],
-        // Next to more than the name the signs are characters like others.
-        ["Backspace", "**a @Dana**¦", "**a @Dana*¦"],
-        ["Delete", "¦**@Dana a**", "¦*@Dana a**"],
-    ])("%s on the signs around a name means the name: %j becomes %j", (key, before, after) => {
+        // Next to more than the name they mean the formatting, as with any other text.
+        ["Backspace", "**a @Dana**¦", "a @Dana¦"],
+        ["Delete", "¦**@Dana a**", "¦@Dana a"],
+    ])("%s on the signs around a name: %j becomes %j", (key, before, after) => {
         const field = at(before, true);
         press(field.view, key);
         expect(marked(field)).toBe(after);

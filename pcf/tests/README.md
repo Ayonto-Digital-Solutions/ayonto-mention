@@ -51,8 +51,21 @@ No test depends on the clock.
 | `pasteRoundTrip.test.ts`  | Random HTML through `readPaste` and back through the parser, with a fixed seed: runs and blocks, markup nobody would write, and documents such as Word, Excel and Outlook copy them. Both also pasted into a field. |
 | `MarkdownEditor.test.tsx` | The React binding: content by revision, changes reported, masking.          |
 | `MarkdownField.test.tsx`  | The field: mode switch, notice, theme, leaving the field after waiting content is in place. |
+| `FormattingToolbar.test.tsx` | The toolbar in the field: which buttons there are, when it is there, what is pressed, that the text keeps the focus, and the fields for a link. |
+| `formatting/`             | The formatting behind the buttons and keys, see below.                      |
 | `controlStage.ts`         | A form for the control: the fake of the tool table, the table of the records, a clock that is set, and `Form`, which saves. |
 | `support.ts`              | Mounting an editor in jsdom, fake clipboard and drop data.                  |
+
+### `editor/formatting/`
+
+| File                     | What it proves                                                               |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `inline.test.ts`         | Bold, italic, strikethrough, highlight and code: on, off, over several lines, next to signs and blanks, and what cannot be formatted. |
+| `typing.test.ts`         | What is chosen before typing, words that end or begin at a sign, blanks, deleting, and random typing in which no letter is lost. |
+| `blocks.test.ts`         | Headings, lists, tasks, quotes and lines: on, off, from one to another, nested, and around code. |
+| `enter.test.ts`          | Enter and Backspace in lists and quotes.                                     |
+| `tools.test.ts`          | What the toolbar is told about the place of the caret, links, and the keys.   |
+| `besideMentions.test.ts` | Mentions and signs of formatting right next to each other, by hand, by button and by key. |
 
 ### `mentions/`
 

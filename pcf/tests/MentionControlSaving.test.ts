@@ -151,7 +151,8 @@ describe("a save that takes its time while the user types on", () => {
         }
         stage.hostTable.answers = answers;
         const form = await Form.open({ recordId });
-        form.type("**eins**");
+        // Right behind a word the asterisks would be characters.
+        form.type(recordId === null ? "**eins**" : " **eins**");
         await pass(400);
         const saveEnds = form.startSaving(RECORD_A);
         form.type(" **zwei**");

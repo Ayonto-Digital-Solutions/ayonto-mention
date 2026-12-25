@@ -15,6 +15,8 @@ import type { MentionPerson, MentionRefusal, MentionSetup } from "../../domain/m
 import { escapePlainText } from "../../domain/plainTextEscape";
 import type { UserSuggestion } from "../../domain/userSearch";
 import { fieldReading } from "../fieldState";
+import { goOnFormatting } from "../formatting/typing";
+import { spaceWritten } from "./closing";
 import { canMention, mentionConfig } from "./config";
 import { emphasisAt } from "./emphasis";
 import { finish, offered, picker, setActive, setRefusal } from "./pickerState";
@@ -63,14 +65,22 @@ function writing(state: EditorState, value: Picker, person: MentionPerson, spell
     const place = placeOfSpace(state, value);
     const space = state.doc.sliceString(place, place + 1) === " " ? "" : " ";
     const { effect, annotation } = pickOf(state, person);
+    const behindName = at + 1 + spelling.length + (place - to);
+    const changes = state.changes([
+        { from: at, to, insert: `@${spelling}` },
+        { from: place, insert: space },
+    ]);
     return state.update({
-        changes: [
-            { from: at, to, insert: `@${spelling}` },
-            { from: place, insert: space },
-        ],
+        changes,
         // Behind the space: the one this writes, or the one that is there.
-        selection: { anchor: at + 1 + spelling.length + (place - to) + 1 },
-        effects: [effect, finish.of(null)],
+        selection: { anchor: behindName + 1 },
+        effects: [
+            effect,
+            finish.of(null),
+            spaceWritten(behindName),
+            // Bold text goes on behind a name as it does behind any other word.
+            ...goOnFormatting(state, changes.apply(state.doc).toString(), behindName + 1),
+        ],
         // One pick, one step back, and the name that was typed is there again.
         annotations: [annotation, isolateHistory.of("full")],
         userEvent: "input.complete",

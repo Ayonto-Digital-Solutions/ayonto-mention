@@ -378,6 +378,84 @@
   <data name="Editor_PasteFailed" xml:space="preserve">
     <value>Der kopierte Inhalt ließ sich nicht umwandeln. Eingefügt wurde nur sein reiner Text, soweit vorhanden.</value>
   </data>
+  <data name="Editor_FormatNotPossible" xml:space="preserve">
+    <value>Diese Formatierung ist an dieser Stelle nicht möglich.</value>
+  </data>
+  <data name="Editor_Toolbar" xml:space="preserve">
+    <value>Formatierung</value>
+  </data>
+  <data name="Editor_ControlKey" xml:space="preserve">
+    <value>Strg</value>
+  </data>
+  <data name="Editor_Heading" xml:space="preserve">
+    <value>Überschrift {0}</value>
+  </data>
+  <data name="Editor_Bold" xml:space="preserve">
+    <value>Fett</value>
+  </data>
+  <data name="Editor_Italic" xml:space="preserve">
+    <value>Kursiv</value>
+  </data>
+  <data name="Editor_Strikethrough" xml:space="preserve">
+    <value>Durchgestrichen</value>
+  </data>
+  <data name="Editor_Highlight" xml:space="preserve">
+    <value>Markiert</value>
+  </data>
+  <data name="Editor_Code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="Editor_BoldLetter" xml:space="preserve">
+    <value>F</value>
+  </data>
+  <data name="Editor_ItalicLetter" xml:space="preserve">
+    <value>K</value>
+  </data>
+  <data name="Editor_BulletList" xml:space="preserve">
+    <value>Aufzählung</value>
+  </data>
+  <data name="Editor_OrderedList" xml:space="preserve">
+    <value>Nummerierung</value>
+  </data>
+  <data name="Editor_TaskList" xml:space="preserve">
+    <value>Aufgabenliste</value>
+  </data>
+  <data name="Editor_Quote" xml:space="preserve">
+    <value>Zitat</value>
+  </data>
+  <data name="Editor_Rule" xml:space="preserve">
+    <value>Trennlinie</value>
+  </data>
+  <data name="Editor_Undo" xml:space="preserve">
+    <value>Rückgängig</value>
+  </data>
+  <data name="Editor_Redo" xml:space="preserve">
+    <value>Wiederholen</value>
+  </data>
+  <data name="Editor_Link" xml:space="preserve">
+    <value>Link</value>
+  </data>
+  <data name="Editor_LinkEdit" xml:space="preserve">
+    <value>Link bearbeiten</value>
+  </data>
+  <data name="Editor_LinkText" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="Editor_LinkAddress" xml:space="preserve">
+    <value>Adresse</value>
+  </data>
+  <data name="Editor_LinkApply" xml:space="preserve">
+    <value>Übernehmen</value>
+  </data>
+  <data name="Editor_LinkRemove" xml:space="preserve">
+    <value>Link entfernen</value>
+  </data>
+  <data name="Editor_LinkCancel" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="Editor_LinkRefused" xml:space="preserve">
+    <value>Auf diese Adresse kann nicht verlinkt werden. Erlaubt sind Web- und E-Mail-Adressen.</value>
+  </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
     <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
   </data>

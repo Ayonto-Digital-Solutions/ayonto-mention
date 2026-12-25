@@ -50,6 +50,16 @@ describe("an @ in a field with formatting", () => {
         "```\na\n```\n\n¦@",
         "Text[^1] ¦@\n\n[^1]: Note",
         "Text[^1]\n\n[^1]: ¦@",
+        // Signs that format nothing yet: whoever writes them by hand is not done.
+        "**¦@",
+        "a ~~¦@",
+        "a ==¦@",
+        "a *¦@",
+        "**¦@Dana **",
+        "a \\*¦@",
+        "\\**¦@",
+        "(*¦@",
+        "**Bitte ~~¦@",
     ])("opens: %j", (marked) => {
         expect(opens(marked)).toBe(true);
     });
@@ -62,18 +72,10 @@ describe("an @ in a field with formatting", () => {
         "-¦@",
         "a_¦@",
         "@¦@",
-        // Signs that format nothing are characters of the text.
-        "**¦@",
-        "a ~~¦@",
-        "a ==¦@",
-        "a *¦@",
-        "**¦@Dana **",
         "x**¦@",
         "x**¦@Dana**",
         "**x**¦@",
         "**x¦@Dana**",
-        "a \\*¦@",
-        "\\**¦@",
         "a *b*¦@",
         "`npm`¦@",
         "`¦@example`",
@@ -100,14 +102,14 @@ describe("an @ in a field with formatting", () => {
 });
 
 describe("an @ in a field without formatting", () => {
-    it.each(["¦@", "a ¦@", "`npm ¦@example`", "```\n¦@Dana\n```", "[Profil](¦@dana)", "a ›¦@", "a >¦@", "    ¦@"])(
+    it.each(["¦@", "a ¦@", "`npm ¦@example`", "```\n¦@Dana\n```", "[Profil](¦@dana)", "a ›¦@", "a >¦@", "    ¦@", "**¦@", "a ~~¦@"])(
         "opens: %j",
         (marked) => {
             expect(opens(marked, false)).toBe(true);
         },
     );
 
-    it.each(["x¦@", "**¦@", "a ~~¦@", "|¦@", "email¦@Dana"])("does not open: %j", (marked) => {
+    it.each(["x¦@", "x**¦@", "|¦@", "email¦@Dana"])("does not open: %j", (marked) => {
         expect(opens(marked, false)).toBe(false);
     });
 });
@@ -126,6 +128,7 @@ describe("what is asked for", () => {
         ["Hallo @Da¦", "Da"],
         ["@Dana Wi¦nter", "Dana Wi"],
         ["**@Da¦**", "Da"],
+        ["**@Da¦", "Da"],
         ["@Dana_W¦", "Dana_W"],
         ["erste Zeile\n@Da¦", "Da"],
         ["@O'Br¦", "O'Br"],
@@ -143,7 +146,7 @@ describe("what is asked for", () => {
         "| @Dana |¦",
         "`@Da¦`",
         "x@Da¦",
-        "**@Da¦",
+        "x**@Da¦",
         `@${"x".repeat(41)}¦`,
     ])("%j asks for nobody", (marked) => {
         expect(query(marked)).toBeNull();

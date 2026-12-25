@@ -487,6 +487,8 @@ describe("the tables of the control against contract.json with the additions of 
             opensJudgedBy: "plainText",
             opensAfter: ["textStart", "whiteSpace", "openingBracket"],
             openingBrackets: ["(", "[", "{", ">", "\u203a"],
+            lookedPast: ["*", "_", "~", "="],
+            lookedPastAtMost: 8,
             notIn: ["code", "codeBlock", "linkTarget"],
             nameEndsBefore: ["textEnd", "whiteSpace", "punctuation"],
             punctuation: [",", ".", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", '"'],

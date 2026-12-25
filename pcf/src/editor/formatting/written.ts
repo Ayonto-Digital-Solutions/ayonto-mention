@@ -1,0 +1,201 @@
+/**
+ * A document as the formatting commands look at it: its Markdown and the tree
+ * of it, whether it is what the editor holds or what a command would make of it.
+ */
+import type { ChangeSet, EditorState } from "@codemirror/state";
+import type { SyntaxNode, Tree } from "@lezer/common";
+
+import { readMarkdown } from "../../domain/plainText";
+import { hintOf } from "../treeReading";
+import type { Slice } from "../treeReading";
+import { markdownLanguage } from "../language";
+import { wholeTree } from "../mentions/trigger";
+
+export interface Span {
+    readonly from: number;
+    readonly to: number;
+}
+
+/** One stretch of a document replaced by another text. */
+export interface Edit extends Span {
+    readonly insert: string;
+}
+
+export interface Written {
+    readonly text: string;
+    readonly tree: Tree;
+}
+
+/** What the editor holds. */
+export function writtenIn(state: EditorState): Written {
+    return { text: state.doc.toString(), tree: wholeTree(state) };
+}
+
+/** So many texts are kept as they were read. One key tries a few, and asks for each of them again and again. */
+const KEPT = 16;
+
+function kept<Result>(read: (text: string) => Result): (text: string) => Result {
+    const last = new Map<string, Result>();
+    return (text) => {
+        const known = last.get(text);
+        if (known !== undefined) {
+            return known;
+        }
+        const result = read(text);
+        const [oldest] = last.keys();
+        if (last.size >= KEPT && oldest !== undefined) {
+            last.delete(oldest);
+        }
+        last.set(text, result);
+        return result;
+    };
+}
+
+/** A text the editor does not hold, or not yet. */
+export const readAs: (text: string) => Written = kept((text) => ({ text, tree: markdownLanguage.parser.parse(text) }));
+
+/** What a reader sees of a text, and whether it is read as Markdown. */
+const shownOf = kept((text) => {
+    const { projection } = readMarkdown(text);
+    return { isFormatted: projection !== null, text: projection?.text ?? text };
+});
+
+/** Whether a text is still read as Markdown. One that is too long is plain text to everybody. */
+export function staysFormatted(text: string): boolean {
+    return shownOf(text).isFormatted;
+}
+
+export function signsIn(text: string): number {
+    return text.replace(/[^*_~=`]/g, "").length;
+}
+
+/** How many signs a reader sees, because they format nothing. */
+export function signsShown({ text }: Written): number {
+    return signsIn(shownOf(text).text);
+}
+
+export function sliceOf({ text }: Written): Slice {
+    return (from, to) => text.slice(from, to);
+}
+
+/** The line a position stands in, without its line break. */
+export function lineAround(text: string, position: number): Span {
+    const end = text.indexOf("\n", position);
+    return { from: position === 0 ? 0 : text.lastIndexOf("\n", position - 1) + 1, to: end === -1 ? text.length : end };
+}
+
+export function isBlank(char: string): boolean {
+    return char === " " || char === "\t";
+}
+
+/** Blocks whose content is running text. The parser never puts one into another. */
+function holdsText(name: string): boolean {
+    return (
+        name === "Paragraph" ||
+        name === "Task" ||
+        name === "TableCell" ||
+        name === "FootnoteDefinition" ||
+        name.startsWith("ATXHeading") ||
+        name.startsWith("SetextHeading")
+    );
+}
+
+/** What stands in such a block and is no text of it. */
+const BLOCK_MARKS: ReadonlySet<string> = new Set(["HeaderMark", "QuoteMark", "TaskMarker", "FootnoteLabel"]);
+
+/** A stretch of running text on one line, without the blanks around it. */
+export interface Segment extends Span {
+    /** The block it belongs to. */
+    readonly block: SyntaxNode;
+}
+
+/** The text of a block on one line: without its marks, without the blanks at either end. */
+function textOnLine(written: Written, block: SyntaxNode, line: Span): Span | null {
+    const { text } = written;
+    let from = Math.max(line.from, block.from);
+    let to = Math.min(line.to, block.to);
+    for (let child = block.firstChild; child !== null; child = child.nextSibling) {
+        if (child.to <= line.from || child.from > line.to) {
+            continue;
+        }
+        if (child.name === "HardBreak") {
+            to = Math.min(to, child.from);
+        } else if (BLOCK_MARKS.has(child.name)) {
+            if (text.slice(from, child.from).trim() === "") {
+                from = child.to;
+            } else {
+                to = Math.min(to, child.from);
+            }
+        }
+    }
+    const quote = block.parent;
+    const hint = quote?.name === "Blockquote" ? hintOf(quote, sliceOf(written)) : null;
+    if (hint !== null && hint.markerFrom >= line.from && hint.markerTo <= line.to) {
+        // The word that makes the quote a hint is markup.
+        from = Math.max(from, hint.markerTo);
+    }
+    return trimmed(text, { from, to });
+}
+
+/**
+ * Backslashes at the end of a line that broke it, and are characters now that
+ * the next line is a block of its own.
+ */
+export function lostBreaks(before: Written, changes: ChangeSet, after: Written): readonly Edit[] {
+    const lost: Edit[] = [];
+    before.tree.iterate({
+        enter({ name, from }) {
+            if (name !== "HardBreak" || before.text.charAt(from) !== "\\") {
+                return;
+            }
+            const at = changes.mapPos(from, 1);
+            const isThere = changes.mapPos(from + 1, -1) === at + 1;
+            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak") {
+                lost.push({ from: at, to: at + 1, insert: "" });
+            }
+        },
+    });
+    return lost;
+}
+
+/** A stretch without the white space at its ends, or null when nothing is left. */
+export function trimmed(text: string, { from, to }: Span): Span | null {
+    let start = from;
+    let end = to;
+    while (start < end && /\s/.test(text.charAt(start))) {
+        start++;
+    }
+    while (end > start && /\s/.test(text.charAt(end - 1))) {
+        end--;
+    }
+    return start < end ? { from: start, to: end } : null;
+}
+
+/** The running text within a stretch of the document, line by line. Code blocks, HTML and rules have none. */
+export function segmentsIn(written: Written, { from, to }: Span): readonly Segment[] {
+    const { text, tree } = written;
+    const found: Segment[] = [];
+    tree.iterate({
+        from,
+        to,
+        enter({ name, from: start, to: end, node }) {
+            if (!holdsText(name)) {
+                return true;
+            }
+            for (let at = Math.max(start, lineAround(text, from).from); at <= Math.min(end, to); ) {
+                const line = lineAround(text, at);
+                const inside = textOnLine(written, node, line);
+                const part =
+                    inside === null
+                        ? null
+                        : trimmed(text, { from: Math.max(inside.from, from), to: Math.min(inside.to, to) });
+                if (part !== null) {
+                    found.push({ ...part, block: node });
+                }
+                at = line.to + 1;
+            }
+            return false;
+        },
+    });
+    return found;
+}

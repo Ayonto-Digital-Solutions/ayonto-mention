@@ -66,6 +66,7 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/limits.ts`      | The limits the editor itself sets.                                            |
 | `editor/strings.ts`     | The words the field shows, with English defaults.                             |
 | `editor/theme.ts`       | The look, from Fluent tokens only.                                            |
+| `editor/formatting/`    | What the buttons and keys do to the Markdown: `inline.ts`, `blocks.ts`, `link.ts`, `enter.ts` and `typing.ts`. `characters.ts` keeps characters that look like signs, `unmeant.ts` finds formatting that would come out of them though nobody means it, `masks.ts` remembers which backslashes the editor wrote for that, and `mending.ts` writes signs again that lost their hold. `tools.ts` puts them together and tells the toolbar what holds at the caret. |
 | `editor/mentions/`      | The picker of people, as one addition to the editor (`mentionPicker.ts`).     |
 
 Rules that hold throughout, each with a test that fails when it is broken:
@@ -109,6 +110,10 @@ Rules that hold throughout, each with a test that fails when it is broken:
 - **An addition costs no text.** The picker is handed to the editor as an
   addition. When it fails, the editor goes on without it and with what was
   typed, its history included.
+- **A button writes what the parser reads.** Every formatting is worked out on the
+  syntax tree and read back before it is written. Where the result would not read
+  as asked, nothing changes and a notice says so. Signs somebody wrote by hand are
+  left as they are.
 - **One editor for one kind of field.** An editor is built with formatting or
   without. Only the first answer of the tool says which it is, so a field that
   turns out to be the other one gets another editor (`hooks/useEditorBuild.ts`),
@@ -135,6 +140,7 @@ It knows neither Dataverse nor the controller.
 | `editor/mentions/pick.ts`     | Writes the person into the text, or says why not.                       |
 | `editor/mentions/tracking.ts` | Who stands in the text, after every change, and telling the control.    |
 | `editor/mentions/open.ts`     | Shows the names, and opens a person on the act that opens a link.       |
+| `editor/mentions/closing.ts`  | Signs typed right behind a pick go in front of its space.               |
 | `editor/mentions/deletion.ts` | Deletes a name as a whole.                                              |
 | `editor/mentions/emphasis.ts` | The bold, italic, struck and marked text and code around a name.        |
 | `editor/mentions/theme.ts`    | The look, from Fluent tokens only.                                      |
@@ -150,7 +156,9 @@ The rules, each with a test that fails when it is broken:
   is gone. `testvectors/mention-text.json` holds the cases.
 - **An "@" opens where a name would be found.** The start of the text, white
   space or an opening bracket has to be in front of it in the plain text, not in
-  the Markdown. In a field with formatting it asks for nobody in code and in the
+  the Markdown. Signs of formatting in between are looked past, there and behind
+  the name: whoever writes `**@Dana**` by hand gets to the "@" before anything is
+  bold. In a field with formatting it asks for nobody in code and in the
   address of a link.
 - **Only typing asks for people.** A caret that comes by, a paste and a step back
   in the history do not. Nothing is looked up before the first character, one
@@ -206,7 +214,8 @@ field listens to it through `hooks/useFieldView.ts`: an answer of the table
 comes when the framework has no reason to draw anything. Content is replaced
 only when the controller counts up its `revision`, and never by an older
 Markdown than what the user typed. While a field is read for the first time it
-is its plain text, with the switch of the modes in place but out of use.
+is its plain text, with the switch of the modes and the buttons in place but out
+of use.
 
 **Finding out about a save.** The framework does not say. A second after the
 form drew the field the last time, and only while a save would bring something

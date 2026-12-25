@@ -10,12 +10,16 @@ import type { EditorChange, EditorContent, EditorMode, PlainReason } from "../ed
 import { columnRemaining, editorNotice, fieldReading, plainField, setFocused } from "../editor/fieldState";
 import type { EditorNotice, LinkOpener } from "../editor/fieldState";
 import { LENGTH_WARNING_SHARE } from "../editor/limits";
+import type { LinkDraft } from "../editor/formatting/link";
+import { NO_TOOLS, linkAsked, sameTools, toolsOf } from "../editor/formatting/tools";
+import type { Tools } from "../editor/formatting/tools";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
 import { createEditorState, hasAdditions, reconfigure, withoutAdditions } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
 import { contentTakenUp, isSameContent, isSameText, selectionIn } from "../editor/takeOver";
+import { FormattingToolbar } from "./FormattingToolbar";
 
 /** What the editor says about its field, beyond the text. */
 export interface FieldStatus {
@@ -229,6 +233,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
 
     const [status, setStatus] = React.useState<FieldStatus>(NO_STATUS);
     const [notice, setNotice] = React.useState<EditorNotice | null>(null);
+    const [tools, setTools] = React.useState<Tools>(NO_TOOLS);
+    const shownTools = React.useRef<Tools>(NO_TOOLS);
+    /** The link the fields below the buttons are open for. It is about the text as it is, and goes with the next change. */
+    const [link, setLink] = React.useState<LinkDraft | null>(null);
 
     const { masked } = props;
 
@@ -243,6 +251,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             setStatus((previous) => (sameStatus(previous, next) ? previous : next));
             latest.current.props.onStatus?.(next);
         };
+        const showTools = (state: EditorState): void => {
+            const next = formatting ? toolsOf(state) : NO_TOOLS;
+            if (!sameTools(shownTools.current, next)) {
+                shownTools.current = next;
+                setTools(next);
+            }
+        };
 
         const listeners = [
             latest.current.props.seat ?? [],
@@ -250,12 +265,21 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             // here may answer at once: with new content, with another mode.
             EditorView.updateListener.of((update) => {
                 let told: EditorNotice | null = null;
+                let asked: LinkDraft | null = null;
                 for (const transaction of update.transactions) {
                     for (const effect of transaction.effects) {
                         if (effect.is(editorNotice)) {
                             told = effect.value;
+                        } else if (effect.is(linkAsked)) {
+                            asked = effect.value;
                         }
                     }
+                }
+                if (update.docChanged || asked !== null) {
+                    setLink(asked);
+                }
+                if (update.transactions.length > 0) {
+                    showTools(update.state);
                 }
                 if (update.docChanged || told !== null) {
                     // A notice is about one change and goes with the next one.
@@ -346,10 +370,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             );
             shown.current = { setup: current.setup, revision: current.props.revision };
             setNotice(null);
+            setLink(null);
             report(editor.state);
+            showTools(editor.state);
             return true;
         };
         report(editor.state);
+        showTools(editor.state);
 
         return () => {
             // First, because an editor that is taken away gives up the focus on
@@ -366,14 +393,22 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     // listens around this editor hears of it when the content that waited is
     // in place, and asks the field what it holds after that. A listener of the
     // editor's own would come last, behind all of them.
-    const handleBlur = React.useCallback((): void => {
-        if (shown.current === null) {
+    const root = React.useRef<HTMLDivElement | null>(null);
+    const handleBlur = React.useCallback((event: React.FocusEvent<HTMLDivElement>): void => {
+        const next = event.relatedTarget;
+        // The buttons and the fields for a link belong to the text.
+        if (shown.current === null || (next instanceof Node && root.current?.contains(next) === true)) {
             return;
         }
         if (shown.current.revision !== latest.current.props.revision) {
             adopt.current?.(false);
         }
         latest.current.props.onBlur?.();
+    }, []);
+
+    const currentEditor = React.useCallback(() => view.current, []);
+    const closeLink = React.useCallback((): void => {
+        setLink(null);
     }, []);
 
     // Brings the view in line with what was handed in. After every render:
@@ -388,7 +423,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             // under their hands: what it shows is what the caller holds. The
             // lock may come with the content, in one and the same render.
             const locks = setup.readOnly || setup.mode === "read";
-            const isEdited = editor.hasFocus && !locks && !isLocked(editor.state);
+            const isWritten = editor.hasFocus || (link !== null && root.current?.contains(document.activeElement) === true);
+            const isEdited = isWritten && !locks && !isLocked(editor.state);
             if (adopt.current?.(isEdited) === true) {
                 return;
             }
@@ -402,6 +438,17 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         }
         shown.current = { ...current, setup: next };
     });
+
+    const reason = status.plain;
+    // Out of use while the field is still being read, so that nothing jumps.
+    const hasToolbar =
+        formatting && !masked && !props.readOnly && mode !== "read" && (reason === null || reason === "loading");
+    React.useEffect(() => {
+        if (!hasToolbar) {
+            // Not to come back with the buttons, and take the focus from wherever it is by then.
+            setLink(null);
+        }
+    }, [hasToolbar]);
 
     // A column the host will not let this user read shows nothing of its value:
     // not in the field, not in the page, not in any attribute. No editor exists
@@ -418,12 +465,20 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
 
     const rows = (props.minRows ?? DEFAULT_FIELD_ROWS).toString();
     const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${tokens.spacingVerticalSNudge} * 2 + 2px)`;
-    const reason = status.plain;
     const plainNotices = status.dropped ? strings.droppedNotices : strings.plainNotices;
 
     return (
-        <div className={styles.root}>
-            <div className={styles.editor} data-ayonto-editor={mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
+        <div className={styles.root} onBlur={handleBlur} ref={root}>
+            {hasToolbar ? (
+                <FormattingToolbar
+                    editor={currentEditor}
+                    link={link}
+                    onLinkClosed={closeLink}
+                    strings={strings.toolbar}
+                    tools={tools}
+                />
+            ) : null}
+            <div className={styles.editor} data-ayonto-editor={mode} ref={host} style={{ minHeight }} />
             {keysHint === "" ? null : (
                 <span className={styles.srOnly} id={hintId}>
                     {keysHint}

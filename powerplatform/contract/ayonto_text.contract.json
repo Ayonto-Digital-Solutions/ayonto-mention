@@ -1196,6 +1196,13 @@
         ">",
         "\u203a"
       ],
+      "lookedPast": [
+        "*",
+        "_",
+        "~",
+        "="
+      ],
+      "lookedPastAtMost": 8,
       "notIn": [
         "code",
         "codeBlock",

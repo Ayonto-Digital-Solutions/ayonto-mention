@@ -9,7 +9,7 @@ contract, so that a case and the contract cannot say two things.
 
 Three things it takes from the case, because working them out needs a Markdown
 parser: `where` a place in a Markdown text is, what stands `before` it in the
-plain text, and which `plainText` a `markdown` has. The tests of the control
+plain text once marks of formatting are looked past, and which `plainText` a `markdown` has. The tests of the control
 check them.
 """
 
@@ -57,6 +57,22 @@ def heading_capitals(text: str) -> str:
     return "".join(character.upper() for character in text)
 
 
+def before_marks(rules: dict, text: str, index: int) -> str:
+    """What stands before a place, past the marks of formatting in between. At the start of the text it is empty."""
+    lowest = max(0, index - rules["lookedPastAtMost"])
+    while index > lowest and text[index - 1] in rules["lookedPast"]:
+        index -= 1
+    return text[index - 1] if index else ""
+
+
+def behind_marks(rules: dict, text: str, index: int) -> str:
+    """What stands behind a place, past the marks of formatting in between. At the end of the text it is empty."""
+    highest = index + rules["lookedPastAtMost"]
+    while index < highest and text[index : index + 1] in rules["lookedPast"]:
+        index += 1
+    return text[index : index + 1]
+
+
 def opens_behind(rules: dict, before: str) -> bool:
     """Whether a mention may begin behind this character of the plain text. At the start of the text it is empty."""
     allowed = {
@@ -69,7 +85,7 @@ def opens_behind(rules: dict, before: str) -> bool:
 
 def opens(rules: dict, text: str, index: int) -> bool:
     """Whether the "@" at this place of a plain text stands where a mention may begin."""
-    return text[index : index + 1] == "@" and opens_behind(rules, text[index - 1] if index else "")
+    return text[index : index + 1] == "@" and opens_behind(rules, before_marks(rules, text, index))
 
 
 def same_name(rules: dict, one: str, other: str) -> bool:
@@ -79,7 +95,7 @@ def same_name(rules: dict, one: str, other: str) -> bool:
 
 def ends(rules: dict, text: str, index: int) -> bool:
     """Whether a name may end in front of this place."""
-    behind = text[index : index + 1]
+    behind = behind_marks(rules, text, index)
     allowed = {
         "textEnd": behind == "",
         "whiteSpace": behind != "" and behind in WHITE_SPACE,
@@ -181,7 +197,7 @@ def case_problems(rules: dict, case: dict) -> list[str]:
         if not case["formatting"] and case["where"] != "text":
             return ["without formatting everything is text"]
         index = at_unit(case["text"], case["at"])
-        in_text = case["text"][index - 1] if index else ""
+        in_text = before_marks(rules, case["text"], index)
         if not isinstance(case["before"], str) or len(case["before"]) > 1:
             return ["what stands before it is one character, or nothing"]
         if not case["formatting"] and case["before"] != in_text:
@@ -223,11 +239,22 @@ def vector_problems(contract: dict, document: dict) -> list[str]:
         for mention in case["expected"]["mentions"]:
             end = at_unit(case["plainText"], mention["end"])
             behind.add(case["plainText"][end : end + 1])
+    plain = [case for case in by_rule["opens"] if not case["formatting"]]
     wanted = {
         "opens at the start of a text": "" in before,
         "opens behind white space": bool(before & set(WHITE_SPACE)),
         **{f"opens behind {sign}": sign in before for sign in rules["openingBrackets"]},
-        **{f"reads a name before {sign}": sign in behind for sign in rules["punctuation"]},
+        **{f"reads a name before {sign}": sign in behind for sign in [*rules["punctuation"], *rules["lookedPast"]]},
+        **{
+            f"opens past {sign}": any(sign + "@" in case["text"] and case["expected"]["opens"] for case in by_rule["opens"])
+            for sign in rules["lookedPast"]
+        },
+        **{
+            f"shows where looking past marks ends, where it says {opened}": any(
+                case_problems({**rules, "lookedPastAtMost": rules["lookedPastAtMost"] + by}, case) for case in plain
+            )
+            for opened, by in ((True, -1), (False, 1))
+        },
         "reads a name at the end of a text": "" in behind,
         **{f"does not open in {place}": any(case["where"] == place for case in by_rule["opens"]) for place in rules["notIn"]},
         "opens without formatting where it would not with it": any(

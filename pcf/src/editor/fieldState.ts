@@ -4,7 +4,7 @@
  * has to tell whoever shows it.
  */
 import { invertedEffects } from "@codemirror/commands";
-import { Facet, StateEffect, StateField } from "@codemirror/state";
+import { Annotation, Facet, StateEffect, StateField } from "@codemirror/state";
 import type { EditorState, Extension, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
@@ -124,7 +124,15 @@ export function columnRemaining(state: EditorState): number | null {
 }
 
 /** What the editor did instead of what was asked, for a notice to say so. */
-export type EditorNotice = "paste-too-large" | "paste-over-limit" | "paste-failed" | "column-full";
+export type EditorNotice =
+    | "paste-too-large"
+    | "paste-over-limit"
+    | "paste-failed"
+    | "column-full"
+    | "format-not-possible";
+
+/** Says that text brings its formatting along and was placed with it. Nothing in it is to be made a character. */
+export const bringsFormatting = Annotation.define<boolean>();
 
 /** Travels with the transaction the notice is about. */
 export const editorNotice = StateEffect.define<EditorNotice>();

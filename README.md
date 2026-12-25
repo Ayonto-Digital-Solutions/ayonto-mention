@@ -7,8 +7,8 @@
 Ayonto Mention turns an ordinary text column on a model-driven Power Apps form
 into a field in which you can
 
-- **format text** with headings, lists, tables and links, and see it formatted
-  while you type,
+- **format text** with headings, lists and links, by button or as Markdown, and see
+  it formatted while you type,
 - **mention people** with `@`, who are then told in the app or by e-mail.
 
 Both can be switched on or off for each column. The column itself always holds
@@ -16,7 +16,7 @@ plain, readable text, so views, flows, Excel and "Export to PDF" show what was
 written and no markup. Everything else is kept in a table of the tool's own
 managed solution. Your tables get no extra column, no plug-in step and no row.
 
-![The field in the view "Edit": a heading, a sentence with bold text, a list with a link, and two tasks, one of them ticked](docs/images/field-edit.png)
+![The field in the view "Edit": the buttons for formatting, and below them a heading, a sentence with bold text, a list with a link, and two tasks, one of them ticked](docs/images/field-edit.png)
 
 ![The same field after "@da" was typed: a list below it offers four invented people, each with name and e-mail address](docs/images/field-mention.png)
 
@@ -83,10 +83,17 @@ strikethrough, lists, tasks, quotes, code, links, tables. The field has three vi
 **Edit** with the live preview, **Source** and **Read**. Pasting from Word, Outlook
 and web pages keeps the formatting and drops everything else.
 
+Above the text are buttons for what is used most: three headings, bold, italic,
+strikethrough, highlight and code, the three kinds of lists, quotes, links, a
+horizontal line, undo and redo. Ctrl+B, Ctrl+I and Ctrl+K work as well, and Enter
+goes on with a list. Formatting a mention formats the whole name, and the person
+stays mentioned. Tables are written as Markdown or pasted; there is no button for
+them yet.
+
 **Mentions** begin with `@` at the start of the text or after a blank, a line break
-or an opening bracket. The list shows people with an active account that the author may
-read. You cannot mention yourself. In the text stands `@` and the name and nothing
-else, also in the column.
+or an opening bracket. Up to eight signs of formatting may stand between, and behind
+the name as well, as in `**@Name**`. The list shows people with an active account that the author may read. You cannot mention
+yourself. In the text stands `@` and the name and nothing else, also in the column.
 
 All of it is set on the setup page, under **Columns**:
 
@@ -191,6 +198,7 @@ not prove how Dataverse behaves.
 | Import, roles, plug-in steps, key; storing formatted text | seen once, with 2.0.0.0 in one development environment |
 | Setup page | not seen yet |
 | Mentions and their delivery | not seen yet |
+| Buttons for formatting (2.2) | not seen yet |
 
 What only an environment can show is in the
 [checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Most of its points are still open.
@@ -273,9 +281,10 @@ Solution source is generated or exported, never written by hand.
 
 1. **2.0** — formatted text and the tool's table, and the setup page with 2.0.1
 2. **2.1** — mentions, told in the app and by e-mail; formatting can be switched off
-3. Teams, with a release of its own
-4. Toolbar, inserting tables and images, templates, a view of the history of mentions
-5. Replacing the older mention control, and taking over its history
+3. **2.2** — buttons for formatting, and mentions right next to it
+4. Teams, with a release of its own
+5. Inserting tables and images, templates, a view of the history of mentions
+6. Replacing the older mention control, and taking over its history
 
 No release date is promised. What a release contains is said in its
 [notes](https://github.com/Ayonto-Digital-Solutions/ayonto-mention/releases).

@@ -50,7 +50,8 @@ Die Begründungen im Einzelnen stehen im Datenvertrag, §13.
 |---|---|
 | Teams-Solution | eigenes Release nach 2.1 |
 | Verlauf der Erwähnungen ansehen, ablaufen lassen, Liste je Feld | M3 |
-| Bilder, Vorlagen, Tabellen einfügen, vollständige Toolbar | M3 |
+| Werkzeugleiste für die gängigen Formatierungen | 2.2 |
+| Bilder, Vorlagen, Tabellen einfügen | M3 |
 | Ablösung von PCF-mention samt Verlauf | M4 |
 
 ## 4. Was nur eine Umgebung zeigt

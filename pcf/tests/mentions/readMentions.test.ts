@@ -22,13 +22,13 @@ function plainTextOf(markdown: string): string {
 }
 
 describe("where a mention begins", () => {
-    it.each(["", " ", "\t", "\n", "\u00a0", "(", "[", "{", ">", "\u203a"])("reads a name behind %j", (before) => {
+    it.each(["", " ", "\t", "\n", "\u00a0", "(", "[", "{", ">", "\u203a", "*", " **", "(~~"])("reads a name behind %j", (before) => {
         expect(readMentions(`${before}@Dana`, [dana])).toEqual([
             { start: before.length, end: before.length + 5, person: dana },
         ]);
     });
 
-    it.each(["x@Dana", "email@Dana", ".@Dana", "-@Dana", "_@Dana", "/@Dana", ")@Dana", '"@Dana', "\u2039@Dana", "@@Dana"])(
+    it.each(["x@Dana", "email@Dana", ".@Dana", "-@Dana", "x_@Dana", "/@Dana", ")@Dana", '"@Dana', "\u2039@Dana", "@@Dana"])(
         "reads nobody in %j",
         (text) => {
             expect(readMentions(text, [dana])).toEqual([]);
@@ -37,14 +37,14 @@ describe("where a mention begins", () => {
 });
 
 describe("where a mention ends", () => {
-    it.each(["", " ", "\n", "\r\n", "\t", ",", ".", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", '"'])(
+    it.each(["", " ", "\n", "\r\n", "\t", ",", ".", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", '"', "*", "** ", "_."])(
         "reads a name in front of %j",
         (behind) => {
             expect(read(`@Dana${behind}`, [dana])).toEqual([["@Dana", "id-dana"]]);
         },
     );
 
-    it.each(["s", "2", "_", "-Winter", "'s", "/", "*", "@example.com", "\u00fc", "\u203a"])(
+    it.each(["s", "2", "_x", "-Winter", "'s", "/", "*x", "@example.com", "\u00fc", "\u203a"])(
         "reads nobody whose name goes on with %j",
         (behind) => {
             expect(readMentions(`@Dana${behind}`, [dana])).toEqual([]);
