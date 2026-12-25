@@ -641,6 +641,9 @@
     "saved.on": "Eingeschaltet: {column}",
     "saved.off": "Ausgeschaltet: {column}",
     "saved.changed": "Geändert: {column}",
+    "saved.waiting.one": "Noch nicht gespeichert: 1 andere Änderung an diesem Feld. Sie wartet unter „Felder“.",
+    "saved.waiting.many": "Noch nicht gespeichert: {count} andere Änderungen an diesem Feld. Sie warten unter „Felder“.",
+    "saved.together": "Noch nichts gespeichert. Zum Einschalten gehört auch, was hier schon wartet. Prüfe es und speichere.",
     "saved.invalid": "Noch nichts gespeichert. Berichtige zuerst:",
     "saved.invalid.line": "{column}, {setting}: {problem}",
     "saved.failed": "Nicht gespeichert: {column}. {reason}",
@@ -1368,6 +1371,9 @@
     "saved.on": "Switched on: {column}",
     "saved.off": "Switched off: {column}",
     "saved.changed": "Changed: {column}",
+    "saved.waiting.one": "Not saved yet: 1 other change to this field. It is waiting in “Fields”.",
+    "saved.waiting.many": "Not saved yet: {count} other changes to this field. They are waiting in “Fields”.",
+    "saved.together": "Nothing saved yet. Switching the field on also needs what is already waiting here. Check it and save.",
     "saved.invalid": "Nothing saved yet. Correct this first:",
     "saved.invalid.line": "{column}, {setting}: {problem}",
     "saved.failed": "Not saved: {column}. {reason}",
@@ -2482,7 +2488,7 @@
    */
   /** @typedef {{text: Message, todo: Message}} Plain */
   /** @typedef {"overview" | "columns" | "forms" | "access" | "help"} Area */
-  /** @typedef {{kind: "good" | "warning" | "bad" | "info", text: Message, lines?: Message[]}} Notice */
+  /** `stays`: still there after „Start“ moved on to the next step, because it says more than the step does. @typedef {{kind: "good" | "warning" | "bad" | "info", text: Message, lines?: Message[], stays?: boolean}} Notice */
   /** @typedef {{logical: string, label: string, reason: TextKey | null}} ColumnInfo */
   /** @typedef {{logical: string, label: string, primaryId: string, columns: ColumnInfo[]}} TableInfo */
   /** @typedef {{id: string, name: string, type: number, xml: string, places: Place[] | null, customizable: boolean, layer: "open" | "managed" | "unknown"}} FormInfo */
@@ -3623,16 +3629,37 @@
     return settings ?? (version === 0 ? {} : null);
   }
 
+  /** What waits to be saved for a column. @param {string} table @param {string} field @returns {Map<string, unknown>} */
+  function waitingFor(table, field) {
+    return state.changes.get(keyOf(table, field))?.values ?? new Map();
+  }
+
+  /** What was saved, or decided otherwise, waits no more; the rest goes on waiting. @param {string} table @param {string} field @param {string[]} paths */
+  function noLongerWaiting(table, field, paths) {
+    const key = keyOf(table, field);
+    const change = state.changes.get(key);
+    if (!change) {
+      return;
+    }
+    const values = new Map([...change.values].filter(([path]) => !paths.includes(path)));
+    if (values.size > 0) {
+      // Against the state as it is now: what the page itself just saved is nobody else's change.
+      state.changes.set(key, { ...change, values, seen: stateOfColumn(table, field) });
+    } else {
+      state.changes.delete(key);
+    }
+  }
+
   /** The settings of a column as they are and as they should become. @param {string} table @param {string} field @returns {Effect} */
-  function effectOf(table, field) {
+  function effectOf(table, field, values = waitingFor(table, field)) {
     const known = stateOfColumn(table, field);
     const before = (known && settingsOf(known)) ?? {};
-    return { table, before, after: withValues(before, state.changes.get(keyOf(table, field))?.values ?? new Map()), isNew: known?.version === 0 };
+    return { table, before, after: withValues(before, values), isNew: known?.version === 0 };
   }
 
   /** What has to be corrected before a column can be saved. @param {string} table @param {string} field @returns {{path: string, problem: Message}[]} */
-  function problemsOf(table, field) {
-    const { after } = effectOf(table, field);
+  function problemsOf(table, field, values = waitingFor(table, field)) {
+    const { after } = effectOf(table, field, values);
     return EDITABLE.flatMap((path) => {
       const problem = problemOf(path, valueAt(after, path), after);
       return problem ? [{ path, problem }] : [];
@@ -3814,7 +3841,7 @@
 
   /** Leads to the first value that has to be corrected, and names all of them. Answers whether there are any. @param {Change[]} changes */
   function showProblems(changes) {
-    const problems = changes.flatMap(({ table, field }) => problemsOf(table, field).map((problem) => ({ table, field, ...problem })));
+    const problems = changes.flatMap(({ table, field, values }) => problemsOf(table, field, values).map((problem) => ({ table, field, ...problem })));
     if (problems.length === 0) {
       return false;
     }
@@ -3831,7 +3858,7 @@
 
   /**
    * Saves what is wished for, after a question.
-   * @param {Change} [only] this column alone. Others may still be waiting in „Felder“ for somebody to finish them.
+   * @param {Change} [only] exactly these values of one column. Whatever else waits, for it or for others, stays in „Felder“.
    * @returns {Promise<boolean>} whether the person said yes
    */
   async function saveColumns(only) {
@@ -3840,7 +3867,7 @@
     if (showProblems(changes)) {
       return false;
     }
-    const effects = changes.map(({ table, field }) => effectOf(table, field));
+    const effects = changes.map(({ table, field, values }) => effectOf(table, field, values));
     const known = changes.map(({ table, field }) => stateOfColumn(table, field));
     await lookBeforeSaving(area, effects);
     const [first] = changes;
@@ -3885,15 +3912,22 @@
               : { outcome: "conflict", was: known[index], now: start };
           reports.push(reportOf(column, values.has("enabled") ? (values.get("enabled") ? "saved.on" : "saved.off") : "saved.changed", saved));
           if (saved.outcome === "uncertain") {
-            state.changes.set(key, { table, field, values, seen: null });
+            state.changes.set(key, { table, field, values: new Map([...waitingFor(table, field), ...values]), seen: null });
           } else if (saved.outcome !== "conflict") {
-            state.changes.delete(key);
+            noLongerWaiting(table, field, [...values.keys()]);
           }
         } catch (error) {
           reports.push({ good: false, lines: [/** @type {Message} */ ({ key: "saved.failed", values: { column, reason: reasonOf(error) } })] });
         }
       }
-      tellReports(area, reports);
+      // „Start“ saves a part of what may wait for its column. The page says how much is left.
+      const left = only ? waitingFor(only.table, only.field).size : 0;
+      if (left > 0) {
+        /** @type {Message} */
+        const waiting = left === 1 ? { key: "saved.waiting.one" } : { key: "saved.waiting.many", values: { count: left } };
+        reports.push({ good: true, lines: [waiting] });
+      }
+      tellReports(area, reports, left > 0);
     });
     await recheck();
     return true;
@@ -3905,10 +3939,10 @@
     return settings !== null && [...values].every(([path, value]) => isSame(valueAt(settings, path), value));
   }
 
-  /** @param {Area} area @param {{good: boolean, lines: Message[]}[]} reports */
-  function tellReports(area, reports) {
+  /** @param {Area} area @param {{good: boolean, lines: Message[]}[]} reports @param {boolean} [stays] */
+  function tellReports(area, reports, stays = false) {
     const good = reports.every((report) => report.good);
-    tell(area, { kind: good ? "good" : "warning", text: { key: good ? "saved.all" : "saved.some" }, lines: reports.flatMap(({ lines }) => lines) });
+    tell(area, { kind: good ? "good" : "warning", text: { key: good ? "saved.all" : "saved.some" }, lines: reports.flatMap(({ lines }) => lines), stays });
   }
 
   /** What hangs on the columns: two of the checks, and whether anybody has used them. */
@@ -4417,7 +4451,7 @@
       return;
     }
     // The step itself says that it is done.
-    state.notices.overview = [];
+    state.notices.overview = state.notices.overview.filter(({ stays }) => stays);
     draw();
     focusNextStep();
   }
@@ -4427,31 +4461,37 @@
     byId(isAllDone() || !next ? "start-title" : `stage-${next}-title`).focus();
   }
 
-  /** Switches on the column that was picked, and touches no other wish. */
+  /**
+   * Switches on the column that was picked. Only the three things the step shows are saved: whatever else
+   * waits for the same column was not part of the question, so it goes on waiting in „Felder“.
+   */
   async function switchFieldOn() {
     const { table, field } = state.picked;
-    const key = keyOf(table, field);
-    const before = state.changes.get(key);
-    wish(table, field, "enabled", true);
-    wish(table, field, "markdown.enabled", state.picked["markdown.enabled"]);
-    wish(table, field, "mentions.enabled", state.picked["mentions.enabled"]);
-    const wanted = state.changes.get(key);
-    if (wanted && problemsOf(table, field).length > 0) {
-      // Something that was stored long ago stands in the way, and only „Felder“ can put it right.
-      openColumn(table, field);
-      showProblems([wanted]);
+    const known = stateOfColumn(table, field);
+    if (!known) {
       return;
     }
-    if (wanted && !(await saveColumns(wanted))) {
-      if (before) {
-        state.changes.set(key, before);
-      } else {
-        state.changes.delete(key);
+    /** @type {[string, boolean][]} */
+    const shownHere = [["enabled", true], ["markdown.enabled", state.picked["markdown.enabled"]], ["mentions.enabled", state.picked["mentions.enabled"]]];
+    const stored = settingsOf(known) ?? {};
+    const values = new Map(shownHere.filter(([path, value]) => !isSameValue(path, valueAt(stored, path), value)));
+    if (values.size > 0 && problemsOf(table, field, values).length > 0) {
+      // Something that was stored long ago stands in the way, and only „Felder“ can put it right.
+      for (const [path, value] of shownHere) {
+        wish(table, field, path, value);
       }
-      draw();
+      openColumn(table, field);
+      if (!showProblems([{ table, field, values: waitingFor(table, field), seen: known }])) {
+        // What puts it right already waits there, so everything is saved in one go.
+        tell("columns", { kind: "info", text: { key: "saved.together" } });
+      }
+      return;
+    }
+    if (values.size > 0 && !(await saveColumns({ table, field, values, seen: known }))) {
       return;
     }
     if (stateOfColumn(table, field)?.enabled) {
+      noLongerWaiting(table, field, shownHere.map(([path]) => path));
       Object.assign(state, { adding: false, guided: { table, field } });
       state.picked = { ...state.picked, table: "", field: "" };
     }

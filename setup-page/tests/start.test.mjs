@@ -1,7 +1,7 @@
 /** „Start“: one next step at every stage, from the import to the first field that works. */
 import { form, FORM, formXml, id, mailbox, MANAGER, QUEUE, TEAM, USER, wrong } from "../mock/example.mjs";
 import { AREAS } from "./areas.mjs";
-import { dialog, expect, expectSaved, notice, saves, settled, test, written } from "./fixture.mjs";
+import { dialog, expect, expectChanges, expectSaved, notice, saves, settled, test, written } from "./fixture.mjs";
 
 const STAGES = ["installation", "field", "team", "form", "trial"];
 const stage = (page, name) => page.locator(`#stage-${name}`);
@@ -193,6 +193,57 @@ test.describe("step 2, the field", () => {
     await expect(page.locator("#column-contact-description"), "the other wish still waits").toContainText("wird eingeschaltet");
     await page.locator("#columns-discard").click();
     await expectSaved(page);
+  });
+
+  test("saves only the three values it shows: the rest of the same field stays in „Felder“, and the page says how much", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
+    const page = await open("fields");
+    await page.locator("#column-account-description-switch").click();
+    await page.locator("#setting-mentions-email-enabled").click();
+    await page.locator("#setting-mentions-email-senderQueueId").selectOption(QUEUE.support);
+    await page.locator("#settings-more-head").click();
+    await page.locator("#setting-mentions-maxPerInitiatorPerHour").fill("500");
+    await expectChanges(page, 4);
+
+    await page.locator("#tab-overview").click();
+    await pickField(page);
+    await page.locator("#start-on").click();
+    await confirm(page);
+    const [saved, ...more] = saves(dataverse).map(({ ayonto_data }) => JSON.parse(ayonto_data));
+    expect(more).toEqual([]);
+    expect(saved).toMatchObject({ enabled: true, mentions: { enabled: true, email: { enabled: false }, maxPerInitiatorPerHour: 30 } });
+    await expect(notice(page)).toContainText("Noch nicht gespeichert: 3 andere Änderungen an diesem Feld. Sie warten unter „Felder“.");
+    await expect(page.locator("#stage-team-title"), "the next step all the same").toBeFocused();
+
+    // What waited can be saved as it is: the page's own save in between is nobody else's change.
+    await page.locator("#tab-columns").click();
+    await expectChanges(page, 3);
+    await page.locator("#columns-save").click();
+    await confirm(page);
+    await expectSaved(page);
+    expect(dataverse.stored("account", "description").settings).toMatchObject({
+      enabled: true,
+      mentions: { maxPerInitiatorPerHour: 500, email: { enabled: true, senderQueueId: QUEUE.support } },
+    });
+  });
+
+  test("what is stored cannot be saved, and what puts it right already waits: the page leads there and says so", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true, email: { enabled: true } } });
+    const page = await open("fields");
+    await page.locator("#column-account-description-switch").click();
+    await page.locator("#setting-mentions-email-senderQueueId").selectOption(QUEUE.support);
+    await page.locator("#tab-overview").click();
+    await pickField(page);
+    await page.locator("#start-on").click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator("#panel-columns")).toBeVisible();
+    await expect(notice(page)).toContainText("Noch nichts gespeichert. Zum Einschalten gehört auch, was hier schon wartet.");
+    expect(saves(dataverse)).toEqual([]);
+    await page.locator("#columns-save").click();
+    await confirm(page);
+    expect(dataverse.stored("account", "description").settings).toMatchObject({ enabled: true, mentions: { email: { senderQueueId: QUEUE.support } } });
   });
 
   test("neither formatting nor mentions: the page says so instead of offering a button without effect", async ({ open, dataverse }) => {
