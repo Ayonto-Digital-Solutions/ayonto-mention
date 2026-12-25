@@ -159,14 +159,17 @@ const useStyles = makeStyles({
     },
     /** Its room is there before somebody writes: a form must not move when they click into the field or out of it. */
     footerInUse: {
-        borderTop: "1px solid transparent",
         minHeight: tokens.lineHeightBase200,
         paddingBlockEnd: "10px",
-        paddingBlockStart: "8px",
+        // With the room of the line that is not there yet. One without a colour would be seen with forced colours.
+        paddingBlockStart: "9px",
         paddingInline: tokens.spacingHorizontalL,
     },
     footerInSight: {
         borderTopColor: tokens.colorNeutralStroke3,
+        borderTopStyle: "solid",
+        borderTopWidth: "1px",
+        paddingBlockStart: "8px",
     },
     whileWriting: {
         visibility: "hidden",
@@ -531,6 +534,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const writingHint = mode === "source" ? strings.signsHint : mentionsPeople ? strings.mentionHint : null;
     const hint = isLockedField ? strings.readOnlyHint : writingHint;
     const counter = isLockedField || status.remaining === null ? null : strings.charactersLeft(status.remaining);
+    const hasFooter = hint !== null || counter !== null || messages.length > 0;
     const isInSight = isWriting || isLockedField || messages.length > 0;
     const atRest = !isWriting && !isLockedField && styles.whileWriting;
 
@@ -563,8 +567,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             <div
                 className={mergeClasses(
                     styles.footer,
-                    (hint !== null || counter !== null || messages.length > 0) && styles.footerInUse,
-                    isInSight && styles.footerInSight,
+                    hasFooter && styles.footerInUse,
+                    hasFooter && isInSight && styles.footerInSight,
                 )}
             >
                 <div aria-live="polite" className={styles.messages} role="status">

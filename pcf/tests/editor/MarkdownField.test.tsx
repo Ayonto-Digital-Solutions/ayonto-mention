@@ -11,6 +11,9 @@ import { MAX_TEXT_LENGTH } from "../../src/domain/plainText";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
 import { editorMode } from "../../src/editor/fieldState";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
+import { withoutKeyborgNoise } from "./support";
+
+withoutKeyborgNoise();
 
 let container: HTMLDivElement;
 let changes: EditorChange[];
@@ -105,6 +108,31 @@ describe("reading and writing", () => {
 
         expect(editor().contentDOM.textContent).toBe(atRest);
     });
+});
+
+it("keeps the room of the line below the text free without drawing it, and takes no more once somebody writes", () => {
+    const look = (): { line: string; room: number } => {
+        const footer = container.querySelector('[data-ayonto-editor] ~ div > [role="status"]')?.parentElement;
+        if (footer == null) {
+            throw new Error("there is nothing below the text");
+        }
+        const style = window.getComputedStyle(footer);
+        return {
+            line: style.borderTopStyle,
+            room: (parseFloat(style.borderTopWidth) || 0) + parseFloat(style.getPropertyValue("padding-block-start")),
+        };
+    };
+    render({ columnLimit: 4000 });
+    const atRest = look();
+    // A line without a colour would have one for whoever has the colours forced.
+    expect(atRest.line).not.toBe("solid");
+    act(() => {
+        editor().focus();
+    });
+    const written = look();
+    expect(written.line).toBe("solid");
+    expect(written.room).toBe(atRest.room);
+    expect(written.room).toBe(9);
 });
 
 describe("the switch for the signs of the text", () => {

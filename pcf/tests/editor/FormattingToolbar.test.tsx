@@ -9,6 +9,9 @@ import type { MarkdownFieldProps } from "../../src/components/MarkdownField";
 import type { EditorChange } from "../../src/editor/content";
 import { openLinkFields } from "../../src/editor/formatting/tools";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
+import { withoutKeyborgNoise } from "./support";
+
+withoutKeyborgNoise();
 
 const { toolbar } = DEFAULT_MARKDOWN_FIELD_STRINGS;
 

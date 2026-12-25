@@ -276,3 +276,26 @@ export function press(view: EditorView, key: string, modifiers: KeyboardEventIni
     settle(view);
     return event.defaultPrevented;
 }
+
+/**
+ * Keeps one known line out of the error console, and lets every other through.
+ *
+ * Fluent as this package locks it brings two copies of keyborg: one for its
+ * focus outline, one inside tabster. They keep their entries under the same
+ * name on the window without knowing each other's, so in a development build
+ * a field with buttons that is taken off the page reports an instance
+ * "disposed incorrectly". Nothing is wrong with the field, and the control gets Fluent
+ * from the platform, not from this lockfile.
+ */
+export function withoutKeyborgNoise(): void {
+    beforeEach(() => {
+        const original = console.error.bind(console);
+        jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+            const [first] = args;
+            if (typeof first === "string" && /^Keyborg instance \S+ is being disposed incorrectly\.$/.test(first)) {
+                return;
+            }
+            original(...args);
+        });
+    });
+}

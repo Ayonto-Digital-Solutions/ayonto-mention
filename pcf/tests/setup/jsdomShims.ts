@@ -36,6 +36,9 @@ function noRectangles(): DOMRectList {
     const none: DOMRect[] = [];
     return Object.assign(none, { item: (): DOMRect | null => null });
 }
-const rangePrototype = Range.prototype as Partial<Range>;
-rangePrototype.getClientRects ??= noRectangles;
-rangePrototype.getBoundingClientRect ??= (): DOMRect => new DOMRect(0, 0, 0, 0);
+// A test that runs without a page has no ranges either.
+if (typeof Range !== "undefined") {
+    const rangePrototype = Range.prototype as Partial<Range>;
+    rangePrototype.getClientRects ??= noRectangles;
+    rangePrototype.getBoundingClientRect ??= (): DOMRect => new DOMRect(0, 0, 0, 0);
+}

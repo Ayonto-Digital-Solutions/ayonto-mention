@@ -27,6 +27,7 @@ import {
     useControlStage,
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
+import { withoutKeyborgNoise } from "./editor/support";
 import { resourceValue } from "./support/resources";
 import {
     FIELD_OVERSIZE,
@@ -43,6 +44,8 @@ import {
  * The control on a form whose fields are kept in the tool table: when it asks
  * for what, what it reports, and what the field shows for every answer.
  */
+
+withoutKeyborgNoise();
 useControlStage();
 
 /** The form of a record whose field has formatting. */

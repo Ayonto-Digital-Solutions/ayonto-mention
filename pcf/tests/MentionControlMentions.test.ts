@@ -35,7 +35,7 @@ import {
     write,
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
-import { saidBy } from "./editor/support";
+import { saidBy, withoutKeyborgNoise } from "./editor/support";
 import { resourceValue } from "./support/resources";
 import {
     DANA,
@@ -55,6 +55,8 @@ import {
  * table are told, and who is registered. All of it holds in a field with
  * formatting and in one without.
  */
+
+withoutKeyborgNoise();
 useControlStage();
 
 const FIELD: FakeField = { recordTable: "account", recordId: RECORD_A, sourceField: "description" };

@@ -94,3 +94,9 @@ and in one without.
 
 - CodeMirror measures text through `Range.getClientRects`, which jsdom does not
   implement; `setup/jsdomShims.ts` supplies empty rectangles.
+- The lockfile holds two versions of `keyborg`, one for `tabster` and one for
+  `@fluentui/react-tabster`. Unmounting a field with buttons logs
+  "Keyborg instance … is being disposed incorrectly" in the development build.
+  `withoutKeyborgNoise()` drops exactly that line and lets every other error
+  through. The platform supplies Fluent at run time, so the bundle is not
+  affected.
