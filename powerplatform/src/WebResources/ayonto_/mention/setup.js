@@ -136,13 +136,18 @@
   const SENDER = "mentions.email.senderQueueId";
   const APP = "mentions.appId";
   const SHARE = "mentions.share.enabled";
+  /** Whether people may add images. It counts only together with formatting. */
+  const IMAGES = "images.enabled";
+  /** Microsoft's table of the rich text editor, where the control keeps every image. */
+  const IMAGE_TABLE = "msdyn_richtextfile";
   /** What tells a person that somebody mentioned them. Teams follows with a release of its own. */
   const CHANNELS = ["mentions.inApp.enabled", "mentions.email.enabled"];
   /** The switches in the list of columns, the main switch first. */
   const SWITCHES = /** @type {const} */ (["enabled", "markdown.enabled", "mentions.enabled"]);
   /**
    * The settings of a column, in the sections the page shows them in. What is missing here on purpose:
-   * Teams and the retention, which do nothing yet, and images and templates.
+   * Teams and the retention, which do nothing yet, the limits for images, which Microsoft's table
+   * sets itself, and templates.
    */
   const SECTIONS = /** @type {const} */ ([
     { toggle: "mentions.inApp.enabled", fields: ["mentions.inApp.title", "mentions.inApp.body", "mentions.inApp.expiryDays"] },
@@ -156,7 +161,7 @@
   /** The texts that need more than one line. */
   const LONG_TEXTS = ["mentions.inApp.body", "mentions.email.body"];
   /** Everything a person can change here. No other setting is ever touched. */
-  const EDITABLE = [...SWITCHES, ...SECTIONS.flatMap(({ toggle, fields }) => [...(toggle ? [toggle] : []), ...fields])];
+  const EDITABLE = [...SWITCHES, IMAGES, ...SECTIONS.flatMap(({ toggle, fields }) => [...(toggle ? [toggle] : []), ...fields])];
   const CONTROL = "ayonto_Ayonto.AyontoMentionControl";
   /** Where forms are designed. A page of an environment cannot name its own one there without guessing. */
   const POWER_APPS = "https://make.powerapps.com/";
@@ -474,6 +479,8 @@
     "card.can": "Kann",
     "card.both": "Formatieren und erwähnen",
     "card.formats": "Formatieren",
+    "card.formats.images": "Formatieren und Bilder einfügen",
+    "card.both.images": "Formatieren, Bilder einfügen und erwähnen",
     "card.mentions": "Erwähnen",
     "card.told": "Nachricht",
     "card.told.app": "In der App",
@@ -527,6 +534,7 @@
       "Formatierung auszuschalten löscht zunächst nichts: Ein Text, den niemand ändert, hat seine Formatierung nach dem Wiedereinschalten zurück. Wird er in der Zwischenzeit geändert, kann sie für den ganzen Text verloren gehen: sofort, wenn im alten oder neuen Text jemand erwähnt ist, sonst frühestens nach {days} Tagen.",
     "columns.save.nobodyTold": "Nachrichten in der App und per E-Mail sind aus. So erfährt niemand von einer Erwähnung.",
     "columns.save.notifies": "Ab dann bekommen echte Personen eine Nachricht, sobald jemand sie erwähnt.",
+    "columns.save.images": "Wer die Tabelle „{table}“ lesen darf, kann jedes eingefügte Bild öffnen, auch ohne Zugriff auf den Datensatz.",
     "columns.search": "Feld suchen …",
     "columns.switchSetting": "{setting} für {column}",
     "columns.who": "Nur Systemadministratoren und wer die Rolle „Ayonto Text – Verwaltung“ hat, können Felder einrichten.",
@@ -580,7 +588,7 @@
     "setting.mentions.cooldownMinutes": "Pause bis zur nächsten Nachricht (Minuten)",
     "setting.mentions.maxRecipientsPerField": "Erwähnte Personen je Feld",
     "setting.mentions.retentionDays": "Aufbewahrung (Tage)",
-    "setting.images.enabled": "Bilder",
+    "setting.images.enabled": "Bilder einfügen",
     "setting.images.maxBytes": "Größte Bilddatei (Bytes)",
     "setting.images.maxPerField": "Bilder je Feld",
     "setting.images.allowedHosts": "Erlaubte Bildquellen",
@@ -601,6 +609,10 @@
     "settings.inApp": "In der App",
     "settings.email": "Per E-Mail",
     "settings.about.mentions": "Wer erwähnt wird, erfährt davon.",
+    "settings.about.images": "PNG, JPG und GIF bis 10 MB. Wer in dieser Umgebung die Tabelle „{table}“ lesen darf, kann jedes Bild öffnen.",
+    "settings.images.needsFormat": "Geht nur zusammen mit „Text formatieren“.",
+    "settings.images.noTable": "In dieser Umgebung fehlt die Tabelle „{table}“. Bilder lassen sich dann nicht einfügen.",
+    "images.table": "Rich-Text-Anhang",
     "settings.about.inApp": "Als Nachricht unter der Glocke.",
     "settings.about.email": "Kommt von einer Warteschlange (gemeinsames Postfach).",
     "settings.about.share": "Wer ihn bisher nicht öffnen darf, bekommt Lesezugriff.",
@@ -866,6 +878,11 @@
     "help.list.2": "Ein @ mitten im Wort öffnet keine Liste. Setze ein Leerzeichen davor.",
     "help.marks": "Lesen, Bearbeiten und die Formatzeichen",
     "help.marks.text": "Lesen und Bearbeiten geschieht im selben Feld. Klicke hinein und schreibe los. Wer die Formatzeichen sehen will, klickt in der Leiste auf „Formatzeichen zeigen“.",
+    "help.images": "Bilder im Text",
+    "help.images.text": "Mit „Bilder einfügen“ unter „Felder“ sind PNG, JPG und GIF bis 10 MB erlaubt. Jedes Bild liegt in der Tabelle „{table}“ (msdyn_richtextfile). Wer sie lesen darf, kann jedes Bild öffnen, auch ohne Zugriff auf den Datensatz.",
+    "help.images.name": "Im gewöhnlichen Text steht dafür „[Bild: Dateiname (Kennung)]“. Mit der Kennung findest du das Bild in der Tabelle.",
+    "help.images.kept": "Ein eingefügtes Bild bleibt gespeichert, auch wenn du es wieder aus dem Text nimmst oder Ayonto Mention entfernst.",
+    "help.images.photos": "Fotos werden unverändert abgelegt, samt Aufnahmeort, wenn das Telefon ihn speichert.",
     "help.text": "Was steht im gewöhnlichen Text?",
     "help.text.text": "Im Datensatz bleibt immer reiner Text, auch beim Drucken und beim PDF-Export. Die Formatierung liegt getrennt davon.",
     "help.next": "Einstellungen in die nächste Umgebung bringen",
@@ -935,7 +952,7 @@
     "uninstall.own": "Eigenes auf der Tabelle ayonto_text entfernen",
     "uninstall.own.text": "Eigene Ansichten, Flows oder Berichte halten die Deinstallation sonst auf.",
     "uninstall.solution": "Lösung löschen",
-    "uninstall.solution.text": "Erst, wenn alles darüber erledigt ist. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und der gespeicherten Formatierung. Der reine Text in deinen Feldern bleibt.",
+    "uninstall.solution.text": "Erst, wenn alles darüber erledigt ist. Das löscht auch die Tabelle ayonto_text mit allen Einstellungen, Vorlagen und der gespeicherten Formatierung. Der reine Text in deinen Feldern bleibt. Eingefügte Bilder bleiben in der Tabelle „{table}“.",
     "help.codes": "Fehlercodes",
 
     "reason.code": "{text} ({code})",
@@ -1236,6 +1253,8 @@
     "card.can": "Can",
     "card.both": "Format and mention",
     "card.formats": "Format",
+    "card.formats.images": "Format and add images",
+    "card.both.images": "Format, add images and mention",
     "card.mentions": "Mention",
     "card.told": "Message",
     "card.told.app": "In the app",
@@ -1289,6 +1308,7 @@
       "Switching formatting off deletes nothing at first: a text nobody changes has its formatting back once it is switched on again. If a text is changed in the meantime, the formatting of the whole text can be lost: at once if the old or the new text mentions somebody, otherwise after {days} days at the earliest.",
     "columns.save.nobodyTold": "Messages in the app and by e-mail are off. So nobody hears about a mention.",
     "columns.save.notifies": "From then on, real people get a message as soon as somebody mentions them.",
+    "columns.save.images": "Anyone who may read the table “{table}” can open every added image, even without access to the record.",
     "columns.search": "Find a field …",
     "columns.switchSetting": "{setting} for {column}",
     "columns.who": "Only system administrators and whoever has the role “Ayonto Text – Verwaltung” can set up fields.",
@@ -1342,7 +1362,7 @@
     "setting.mentions.cooldownMinutes": "Pause before the next message (minutes)",
     "setting.mentions.maxRecipientsPerField": "Mentioned people per field",
     "setting.mentions.retentionDays": "Retention (days)",
-    "setting.images.enabled": "Images",
+    "setting.images.enabled": "Add images",
     "setting.images.maxBytes": "Largest image file (bytes)",
     "setting.images.maxPerField": "Images per field",
     "setting.images.allowedHosts": "Allowed image sources",
@@ -1363,6 +1383,10 @@
     "settings.inApp": "In the app",
     "settings.email": "By e-mail",
     "settings.about.mentions": "Whoever is mentioned learns about it.",
+    "settings.about.images": "PNG, JPG and GIF up to 10 MB. Anyone who may read the table “{table}” in this environment can open every image.",
+    "settings.images.needsFormat": "Works only together with “Format text”.",
+    "settings.images.noTable": "This environment lacks the table “{table}”. Images cannot be added without it.",
+    "images.table": "Rich Text Attachment",
     "settings.about.inApp": "As a message under the bell.",
     "settings.about.email": "Comes from a queue (a shared mailbox).",
     "settings.about.share": "Whoever may not open it so far gets read access.",
@@ -1628,6 +1652,11 @@
     "help.list.2": "An @ in the middle of a word opens no list. Put a space before it.",
     "help.marks": "Reading, editing and the formatting marks",
     "help.marks.text": "Reading and editing happen in the same field. Click into it and start writing. Whoever wants to see the formatting marks clicks “Show formatting marks” in the toolbar.",
+    "help.images": "Images in the text",
+    "help.images.text": "With “Add images” under “Fields”, PNG, JPG and GIF up to 10 MB are allowed. Every image is kept in the table “{table}” (msdyn_richtextfile). Anyone who may read it can open every image, even without access to the record.",
+    "help.images.name": "In its place the ordinary text holds “[Bild: file name (identifier)]”. The identifier finds the image in the table.",
+    "help.images.kept": "An added image stays stored, even when you take it out of the text again or remove Ayonto Mention.",
+    "help.images.photos": "Photos are stored as they are, including the place they were taken if the phone records it.",
     "help.text": "What does the ordinary text hold?",
     "help.text.text": "The record always keeps plain text, in print and in a PDF export too. The formatting is stored apart from it.",
     "help.next": "Bring the settings to the next environment",
@@ -1697,7 +1726,7 @@
     "uninstall.own": "Remove your own things on the table ayonto_text",
     "uninstall.own.text": "Your own views, flows or reports hold up the uninstallation otherwise.",
     "uninstall.solution": "Delete the solution",
-    "uninstall.solution.text": "Only once everything above is done. This also deletes the table ayonto_text with all settings, templates and the stored formatting. The plain text in your fields stays.",
+    "uninstall.solution.text": "Only once everything above is done. This also deletes the table ayonto_text with all settings, templates and the stored formatting. The plain text in your fields stays. Added images stay in the table “{table}”.",
     "help.codes": "Error codes",
 
     "reason.code": "{text} ({code})",
@@ -2653,6 +2682,8 @@
     otherSenders: new Map(),
     /** The tables a share of a record goes on to, by the table of the record. Read when a column gives read access. @type {Map<string, Loaded<string[]>>} */
     children: new Map(),
+    /** Microsoft's table for images. Read when a column is shown. @type {Loaded<{exists: boolean, label: string}>} */
+    imageTable: nothing(),
     /** The text a placeholder goes into: the one that had the focus last. @type {string} */
     textField: "mentions.inApp.title",
     /** @type {Loaded<{logical: string, label: string}[]>} */
@@ -3488,6 +3519,27 @@
     state.senders = nothing();
     state.otherSenders.clear();
     state.children.clear();
+    state.imageTable = nothing();
+  }
+
+  /** Whether Microsoft's table for images is there, and what it is called here. Reading that takes no right of its own. */
+  function loadImageTable() {
+    return fill(state.imageTable, async () => {
+      try {
+        const found = await call("GET", query(`EntityDefinitions(LogicalName=${quoted(IMAGE_TABLE)})`, { $select: "LogicalName,DisplayName" }));
+        return { exists: true, label: String(found.DisplayName?.UserLocalizedLabel?.Label ?? "") };
+      } catch (error) {
+        if (error instanceof CallError && error.status === 404) {
+          return { exists: false, label: "" };
+        }
+        throw error;
+      }
+    });
+  }
+
+  /** What the environment calls that table, or the name Microsoft gives it. */
+  function imageTableName() {
+    return state.imageTable.value?.label || textOf("images.table");
   }
 
   /** What only the settings of a column need, and only once e-mail or read access is on. @param {string} table @param {string} field @param {boolean} [again] */
@@ -3682,6 +3734,10 @@
     } else {
       values.set(path, value);
     }
+    // Without formatting the switch for images is locked. A wish to switch it on would be stuck there.
+    if (path === "markdown.enabled" && value !== true && values.get(IMAGES) === true) {
+      values.delete(IMAGES);
+    }
     if (known && values.size > 0) {
       state.changes.set(key, { table, field, values, seen: change ? change.seen : known });
     } else {
@@ -3748,6 +3804,11 @@
     });
   }
 
+  /** @param {Record<string, unknown>} settings whether people can add images with them */
+  function takesImages(settings) {
+    return ["enabled", "markdown.enabled", IMAGES].every((path) => valueAt(settings, path) === true);
+  }
+
   /** @param {Record<string, unknown>} settings whether a column with them registers mentions */
   function mentions(settings) {
     return valueAt(settings, "enabled") === true && valueAt(settings, "mentions.enabled") === true;
@@ -3781,6 +3842,7 @@
     return [
       ...when(switchedOff("enabled"), { key: "columns.save.offNote" }),
       ...when((effect) => !effect.isNew && switchedOff("markdown.enabled")(effect), { key: "columns.save.formattingOff", values: { days: CONTRACT.staleVersionDays } }),
+      ...when(({ before, after }) => !takesImages(before) && takesImages(after), { key: "columns.save.images", values: { table: imageTableName() } }),
       ...when(({ before, after }) => !notifies(before) && notifies(after), { key: "columns.save.notifies" }),
       ...when(({ before, after }) => mentions(after) && !notifies(after) && (!mentions(before) || notifies(before)), { key: "columns.save.nobodyTold" }),
       ...[...new Set(effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER))))].flatMap(senderWarningOf),
@@ -3804,8 +3866,10 @@
     const ids = effects.filter(({ after }) => mails(after)).map(({ after }) => String(valueAt(after, SENDER)));
     const tables = [...new Set(effects.filter(gives).map(({ table }) => table))];
     const [sendersOpen, childrenOpen] = [ids.some((id) => stateOfSender(id)?.light === "loading"), tables.some((table) => state.children.get(table)?.status !== "ready")];
-    if (sendersOpen || childrenOpen) {
-      await busyWith(area, { key: "busy.checking" }, () => Promise.all([sendersOpen && lookUpSenders(ids), ...tables.map((table) => loadChildren(table))]));
+    const namesImages = effects.some(({ before, after }) => !takesImages(before) && takesImages(after));
+    const tableOpen = namesImages && state.imageTable.status !== "ready";
+    if (sendersOpen || childrenOpen || tableOpen) {
+      await busyWith(area, { key: "busy.checking" }, () => Promise.all([sendersOpen && lookUpSenders(ids), tableOpen && loadImageTable(), ...tables.map((table) => loadChildren(table))]));
     }
   }
 
@@ -3821,7 +3885,9 @@
    * @param {Effect} effect @returns {Message[]}
    */
   function outcomeOf({ after, isNew }) {
-    const functions = SWITCHES.slice(1).filter((path) => valueAt(after, path) === true);
+    const [, formatting, mentioning] = SWITCHES;
+    const offered = /** @type {const} */ ([formatting, IMAGES, mentioning]);
+    const functions = offered.filter((path) => (path === IMAGES ? takesImages(after) : valueAt(after, path) === true));
     /** @type {Message[]} */
     const lines = [{ key: "start.willBeOn", values: { functions: functions.map((path) => textOf(`setting.${path}`)).join(", ") } }];
     const way = wayOfTelling(after);
@@ -6108,7 +6174,11 @@
         return "light.unknown";
       }
       const formats = valueAt(settings, "markdown.enabled") === true;
-      return mentions(settings) ? (formats ? "card.both" : "card.mentions") : "card.formats";
+      const images = takesImages(settings);
+      if (!mentions(settings)) {
+        return images ? "card.formats.images" : "card.formats";
+      }
+      return images ? "card.both.images" : formats ? "card.both" : "card.mentions";
     };
     /** @returns {TextKey} */
     const told = () => {
@@ -6424,6 +6494,9 @@
         loadChildren(table);
       }
     }
+    if (settingsOf(known) && state.imageTable.status === "idle") {
+      loadImageTable();
+    }
     const panel = keep("settings", [table, field, labelOfColumn(table, field), labelOfTable(table), settingsOf(known) !== null], () => buildSettings(table, field, settingsOf(known) !== null));
     refreshSettings(panel, table, field);
     return [panel];
@@ -6493,6 +6566,9 @@
           { class: "card" },
           el("h2", {}, { key: "settings.what" }),
           choice(switchFor("markdown.enabled", `${id}-markdown`), nameOfSetting("markdown.enabled"), { key: "start.about.markdown" }),
+          choice(switchFor(IMAGES), nameOfSetting(IMAGES), { key: "settings.about.images", values: { table: imageTableName() } }),
+          // Why the switch is locked, or why it will not help.
+          el("p", { id: "settings-images-why", class: "hint is-below", role: "status" }),
           choice(switchFor("mentions.enabled", `${id}-mentions`), nameOfSetting("mentions.enabled"), { key: "settings.about.mentions" }),
         ),
       isReadable &&
@@ -6684,6 +6760,19 @@
       shown.className = `setting-note is-${problem ? "bad" : "warning"}`;
       shown.textContent = doubt ? say(doubt) : "";
     }
+
+    const formats = valueAt(after, "markdown.enabled") === true;
+    const images = /** @type {HTMLInputElement} */ (inside(settingId(IMAGES)));
+    images.disabled = locked || !formats;
+    images.setAttribute("aria-describedby", `${images.id}-about settings-images-why`);
+    inside(`${images.id}-about`).textContent = say({ key: "settings.about.images", values: { table: imageTableName() } });
+    const table404 = state.imageTable.status === "ready" && state.imageTable.value?.exists === false;
+    const why = [
+      ...(!formats && !locked ? [textOf("settings.images.needsFormat")] : []),
+      ...(table404 ? [say({ key: "settings.images.noTable", values: { table: imageTableName() } })] : []),
+    ];
+    inside("settings-images-why").textContent = why.join(" ");
+    inside("settings-images-why").hidden = why.length === 0;
 
     inside("settings-nobody").textContent = !inApp && !email ? textOf("settings.nobodyTold") : "";
     const children = inside("settings-children");
@@ -7131,6 +7220,11 @@
       ["message", "help.message", [steps(["trial.app", "help.message.2", "help.message.3"])]],
       ["list", "help.list", [el("ul", {}, reason("help.list.1", "columns", "help.toFields"), el("li", {}, { key: "help.list.2" }))]],
       ["marks", "help.marks", [line("help.marks.text")]],
+      [
+        "images",
+        "help.images",
+        [el("p", {}, ...rich({ key: "help.images.text", values: { table: imageTableName() } })), line("help.images.name"), line("help.images.kept"), line("help.images.photos")],
+      ],
       ["text", "help.text", [line("help.text.text")]],
       ["next", "help.next", [steps(["help.next.1", "help.next.2", "help.next.3", "help.next.4"]), line("help.next.why")]],
       ["uninstall", "help.uninstall", drawUninstall()],
@@ -7216,7 +7310,7 @@
         }),
         drawCarriers(item),
         item("own", { key: "uninstall.own" }, "neutral", line({ key: "uninstall.own.text" })),
-        item("solution", { key: "uninstall.solution" }, "neutral", line({ key: "uninstall.solution.text" })),
+        item("solution", { key: "uninstall.solution" }, "neutral", line({ key: "uninstall.solution.text", values: { table: imageTableName() } })),
       ),
     ];
   }

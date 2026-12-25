@@ -60,6 +60,8 @@ export class Dataverse {
   constructor(environment) {
     /** Everything the environment has. Tests change it freely. */
     Object.assign(this, environment);
+    /** What the environment calls Microsoft's table for images; null where it has none. */
+    this.richTextFiles = "Rich-Text-Anhang";
     this.rows = new Map((environment.rows ?? []).map((row) => [row.ayonto_textid, row]));
     /** Every call as it came in: `POST ayonto_texts`. */
     this.calls = [];
@@ -370,6 +372,10 @@ export class Dataverse {
     const [, name, rest] = /^EntityDefinitions\(LogicalName='([a-z0-9_]+)'\)(.*)$/.exec(path) ?? [];
     if (!name) {
       throw badRequest(`Resource not found for the segment '${path}'.`);
+    }
+    // Microsoft's table for images in rich text. It is asked for by name and stays out of the list of tables here.
+    if (name === "msdyn_richtextfile" && !rest && this.richTextFiles !== null) {
+      return ok(pick({ LogicalName: name, DisplayName: label(this.richTextFiles) }, METADATA.table));
     }
     const table = this.tables.find(({ LogicalName }) => LogicalName === name);
     if (!table) {

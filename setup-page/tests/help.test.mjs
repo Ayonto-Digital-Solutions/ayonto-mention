@@ -14,7 +14,7 @@ async function unfold(page, name) {
 
 test("everything is there and folded away, uninstalling and the error codes last", async ({ open }) => {
   const page = await open("help");
-  expect(await shown(page)).toEqual(["plain", "message", "list", "marks", "text", "next", "uninstall", "codes"]);
+  expect(await shown(page)).toEqual(["plain", "message", "list", "marks", "images", "text", "next", "uninstall", "codes"]);
   await expect(page.locator("#panel-help"), "the control has no tabs of its own any more").not.toContainText(/Reiter|„(Bearbeiten|Quelle|Lesen)“/);
 });
 
@@ -49,7 +49,7 @@ test.describe("the search", () => {
     await page.locator("#help-search").fill("pdf");
     await expect.poll(() => shown(page)).toEqual(["text"]);
     await page.locator("#help-search").fill("");
-    await expect(page.locator(".topics > details")).toHaveCount(8);
+    await expect(page.locator(".topics > details")).toHaveCount(9);
   });
 
   test("finds an error code, and shows it at once", async ({ open }) => {

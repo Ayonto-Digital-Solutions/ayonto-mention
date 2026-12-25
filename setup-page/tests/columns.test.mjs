@@ -214,7 +214,7 @@ test.describe("somebody else was faster", () => {
     await flip(page);
     expect(saves(dataverse)).toHaveLength(1);
     await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
-    await expect(notice(page)).toContainText("Bilder: aus → an");
+    await expect(notice(page)).toContainText("Bilder einfügen: aus → an");
     await expect(notice(page)).toContainText("Erlaubte Bildquellen: 1 (example.com) → leer");
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 2, settings: { enabled: true } });
   });
