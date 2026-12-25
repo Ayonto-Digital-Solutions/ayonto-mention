@@ -124,7 +124,12 @@ export function columnRemaining(state: EditorState): number | null {
 }
 
 /** What the editor did instead of what was asked, for a notice to say so. */
-export type EditorNotice = "paste-too-large" | "paste-over-limit" | "paste-failed" | "column-full";
+export type EditorNotice =
+    | "paste-too-large"
+    | "paste-over-limit"
+    | "paste-failed"
+    | "column-full"
+    | "format-not-possible";
 
 /** Travels with the transaction the notice is about. */
 export const editorNotice = StateEffect.define<EditorNotice>();

@@ -434,7 +434,7 @@ UTF-16 code units. White space is the list given for `url-policy.json` above.
 | `at` | The position of the `@` |
 | `formatting` | Whether the column works with formatting |
 | `where` | What a Markdown parser finds there: `text`, `code`, `codeBlock` or `linkTarget`. Without formatting it is always `text` |
-| `before` | The character that stands before the `@` in the plain text, which decides. It can have two UTF-16 units. Empty at the start of the text. Marks of formatting are not in the plain text; marks that format nothing are |
+| `before` | The character that stands before the `@` in the plain text, which decides. It can have two UTF-16 units. Empty at the start of the text. Marks of formatting are not in the plain text, and those that format nothing are looked past, up to `lookedPastAtMost` of them |
 | `expected.opens` | `true` or `false` |
 
 `rule` is `reads`: who is mentioned in a plain text.

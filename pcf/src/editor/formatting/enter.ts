@@ -1,0 +1,184 @@
+/**
+ * What Enter and Backspace do in lists and quotes: the next line goes on with
+ * the list, and an empty item ends it, as in every text program.
+ */
+import type { EditorState, TransactionSpec } from "@codemirror/state";
+import type { Command } from "@codemirror/view";
+
+import { editorMode, fieldReading } from "../fieldState";
+import { isLocked } from "../lock";
+import { formatBlocks, renumbered } from "./blocks";
+import { applied } from "./inline";
+import { TEXT, behindQuotes, innermost, itemStartingOn, linesOf } from "./lines";
+import type { Item, Line, ListKind } from "./lines";
+import { readAs, writtenIn } from "./written";
+import type { Edit, Span, Written } from "./written";
+
+export function canFormat(state: EditorState): boolean {
+    return !isLocked(state) && state.facet(editorMode) !== "read" && state.field(fieldReading).kind === "formatted";
+}
+
+/** A change on its way to the editor: what is written, and where the caret goes. */
+interface Step {
+    readonly edits: readonly Edit[];
+    /** Where the caret stands in the text the edits lead to. */
+    readonly caret: number;
+}
+
+/** The sign of the item behind another one. */
+function nextSign(text: string, { kind, mark }: Item): string {
+    const sign = text.slice(mark.from, mark.to);
+    const number = /^\d+/.exec(sign)?.[0];
+    const next = number === undefined ? sign : `${(Number(number) + 1).toString()}${sign.slice(number.length)}`;
+    return kind === "task" ? `${next} [ ] ` : `${next} `;
+}
+
+/**
+ * What a line starts with that goes on where another one stands: the signs of
+ * the quotes, the indent, and the sign of the next item where it goes on with
+ * one.
+ */
+function startOf(text: string, lines: readonly Line[], line: Line, item: Item | null): string {
+    let start = "";
+    const quote = (to: number): void => {
+        const missing = to - (start.match(/>/g)?.length ?? 0);
+        start += "> ".repeat(Math.max(0, missing));
+    };
+    let column = 0;
+    for (const held of line.items.slice(0, line.held)) {
+        if (held === item) {
+            break;
+        }
+        quote(held.quotes);
+        start += " ".repeat(Math.max(0, held.column - column));
+        ({ column } = held);
+    }
+    quote(item === null ? line.quotes : item.quotes);
+    const first = item === null ? undefined : lines[item.first];
+    if (item === null || first === undefined) {
+        return start;
+    }
+    // Just as far in as the item it follows.
+    const indent = item.mark.from - behindQuotes(text, first, item.quotes);
+    return `${start}${" ".repeat(Math.max(0, indent - column))}${nextSign(text, item)}`;
+}
+
+/** Whether nothing is written in an item but its sign. */
+function isEmptyItem(line: Line, item: Item): boolean {
+    return item.first === item.last && item.textFrom >= line.to;
+}
+
+/** Ends a list or a quote on an empty line: one level further out, or out of all of them. */
+function leaving(text: string, lines: readonly Line[], line: Line, item: Item | null): Step {
+    const outer = item === null ? null : (line.items[line.items.indexOf(item) - 1] ?? null);
+    const above = lines[line.index - 1];
+    const below = lines[line.index + 1];
+    if (outer !== null && outer.quotes === item?.quotes) {
+        const start = startOf(text, lines, line, outer);
+        return { edits: [{ from: line.from, to: line.to, insert: start }], caret: line.from + start.length };
+    }
+    const quotes = item === null ? line.quotes - 1 : item.quotes;
+    const start = "> ".repeat(Math.max(0, quotes));
+    // Text right below would still belong to what is left, and what follows to it.
+    const isBelowText = above !== undefined && text.slice(behindQuotes(text, above, quotes), above.to).trim() !== "";
+    const isAboveText = below !== undefined && text.slice(behindQuotes(text, below, quotes), below.to).trim() !== "";
+    const gap = `${start.trimEnd()}\n`;
+    const before = isBelowText ? gap : "";
+    const behind = isAboveText ? `\n${start.trimEnd()}` : "";
+    return {
+        edits: [{ from: line.from, to: line.to, insert: before + start + behind }],
+        caret: line.from + before.length + start.length,
+    };
+}
+
+function entered({ text, tree }: Written, { from, to }: Span): Step | null {
+    const lines = linesOf({ text, tree });
+    const line = lines.find((candidate) => candidate.from <= from && from <= candidate.to);
+    if (line === undefined || to > line.to || (line.content !== TEXT && line.content !== "")) {
+        return null;
+    }
+    const item = innermost(line);
+    // A quote inside of an item goes on by itself.
+    const listed = item?.quotes === line.quotes ? item : null;
+    if (listed === null && line.quotes === 0) {
+        return null;
+    }
+    if (from === to) {
+        const own = itemStartingOn(line);
+        const isEmpty =
+            listed === null
+                ? line.quoteMarks.length > 0 && text.slice(behindQuotes(text, line, line.quotes), line.to).trim() === ""
+                : own === listed && isEmptyItem(line, own);
+        if (isEmpty) {
+            return leaving(text, lines, line, listed);
+        }
+    }
+    const own = itemStartingOn(line);
+    if (own === null ? from < behindQuotes(text, line, line.quotes) : from < own.textFrom) {
+        // In front of the text there is nothing to go on with.
+        return null;
+    }
+    const blanksBefore = /[ \t]*$/.exec(text.slice(own?.textFrom ?? line.from, from))?.[0].length ?? 0;
+    const blanksBehind = /^[ \t]*/.exec(text.slice(to, line.to))?.[0].length ?? 0;
+    const start = `\n${startOf(text, lines, line, listed)}`;
+    const cut = from - blanksBefore;
+    return { edits: [{ from: cut, to: to + blanksBehind, insert: start }], caret: cut + start.length };
+}
+
+/** Goes on with the list or the quote the caret stands in. */
+export const continueBlock: Command = (view) => {
+    const { state } = view;
+    if (!canFormat(state) || state.selection.ranges.length > 1) {
+        return false;
+    }
+    const written = writtenIn(state);
+    const step = entered(written, state.selection.main);
+    if (step === null) {
+        return false;
+    }
+    const { changes, after } = applied(written.text, step.edits);
+    const counted = renumbered(readAs(after), { from: step.caret, to: step.caret });
+    const spec: TransactionSpec = {
+        changes: changes.compose(counted.changes),
+        selection: { anchor: counted.changes.mapPos(step.caret, 1) },
+        userEvent: "input",
+        scrollIntoView: true,
+    };
+    view.dispatch(spec);
+    return true;
+};
+
+/** Takes the sign of a heading or an item off when Backspace is pressed right behind it. */
+export const removeSign: Command = (view) => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    if (!canFormat(state) || state.facet(editorMode) === "source" || !main.empty || ranges.length > 1) {
+        return false;
+    }
+    const written = writtenIn(state);
+    const line = linesOf(written).find(({ from, to }) => from <= main.head && main.head <= to);
+    if (line === undefined) {
+        return false;
+    }
+    const item = itemStartingOn(line);
+    const [sign] = line.headingMarks;
+    const level = /^h([1-3])$/.exec(line.content)?.[1];
+    const behindSign = sign !== undefined && level !== undefined && written.text.slice(sign.to, main.head).trim() === "";
+    let changes = null;
+    if (sign !== undefined && behindSign && main.head > sign.to) {
+        changes = formatBlocks(written, main, { block: "heading", level: Number(level) as 1 | 2 | 3 });
+    } else if (item?.textFrom === main.head) {
+        const kind: ListKind = item.kind;
+        changes = formatBlocks(written, main, { block: "list", kind });
+    }
+    if (changes === null) {
+        return false;
+    }
+    view.dispatch({
+        changes,
+        selection: { anchor: changes.mapPos(main.head, 1) },
+        userEvent: "input.format",
+        scrollIntoView: true,
+    });
+    return true;
+};

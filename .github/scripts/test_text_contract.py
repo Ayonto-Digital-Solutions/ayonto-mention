@@ -480,6 +480,9 @@ CLIENT_MENTIONS = {
     "opensAfter": ["textStart", "whiteSpace", "openingBracket"],
     # The last one is how the plain text writes the ">" before it.
     "openingBrackets": ["(", "[", "{", ">", "\u203a"],
+    # Whoever writes the marks of bold text by hand gets to the name before there is anything bold.
+    "lookedPast": ["*", "_", "~", "="],
+    "lookedPastAtMost": 8,
     "notIn": ["code", "codeBlock", "linkTarget"],
     "nameEndsBefore": ["textEnd", "whiteSpace", "punctuation"],
     "punctuation": [",", ".", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", '"'],

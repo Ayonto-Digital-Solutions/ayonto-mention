@@ -31,6 +31,8 @@ import {
 } from "./fieldState";
 import type { LinkOpener, PlainField, PreviewStrings } from "./fieldState";
 import { markdownLanguage } from "./language";
+import { formattingKeymap } from "./formatting/tools";
+import { formattedTyping } from "./formatting/typing";
 import { lock } from "./lock";
 import { pasteHandling } from "./paste";
 import { preview } from "./preview";
@@ -71,9 +73,12 @@ const formatted: Extension = [markdownLanguage, preview];
 
 /** The keys and the pasting of a field that has formatting, or had, or may get it. */
 const markdownField: Extension = [
-    keymap.of([...editorKeymap, ...defaultKeymap, ...historyKeymap]),
+    keymap.of([...editorKeymap, ...formattingKeymap, ...defaultKeymap, ...historyKeymap]),
     pasteHandling,
     linkClicks,
+    // Asked behind what takes a mention away as a whole, which can delete more
+    // than the key did, and in front of the limit of the column.
+    Prec.high(formattedTyping),
 ];
 
 const formattingSlot = new Compartment();

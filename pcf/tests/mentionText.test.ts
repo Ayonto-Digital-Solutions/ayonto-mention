@@ -1,5 +1,6 @@
 import {
     MAX_QUERY_LENGTH,
+    endsMention,
     findMentionTrigger,
     opensMention,
     readsAsMentionSpan,
@@ -16,10 +17,33 @@ describe("where a mention may open", () => {
         expect(opensMention(`a${before}@Dana`, 2)).toBe(false);
     });
 
+    it.each(["*", "**", "***", "_", "__", "~~", "==", "**_", "~~**"])("looks past %j in front of it", (signs) => {
+        expect(opensMention(`${signs}@Dana`, signs.length)).toBe(true);
+        expect(opensMention(`a (${signs}@Dana`, signs.length + 3)).toBe(true);
+        expect(opensMention(`a${signs}@Dana`, signs.length + 1)).toBe(false);
+        expect(opensMention(`a.${signs}@Dana`, signs.length + 2)).toBe(false);
+    });
+
+    it("does not look past a long row of signs", () => {
+        expect(opensMention(`${"*".repeat(8)}@Dana`, 8)).toBe(true);
+        expect(opensMention(`${"*".repeat(9)}@Dana`, 9)).toBe(false);
+        expect(opensMention(`${"_".repeat(100_000)}@Dana`, 100_000)).toBe(false);
+    });
+
     it("is at the start of the text, and nowhere without an @", () => {
         expect(opensMention("@Dana", 0)).toBe(true);
         expect(opensMention("Dana", 0)).toBe(false);
         expect(opensMention("", 0)).toBe(false);
+    });
+});
+
+describe("where a mention may end", () => {
+    it.each(["", " ", ",", "*", "**", "**, bitte", "_ ", "==.", "~~)"])("is in front of %j", (behind) => {
+        expect(endsMention(`@Dana${behind}`, 5)).toBe(true);
+    });
+
+    it.each(["x", "-Winter", "'s", "*x", "_w", "**Winter**", "********* "])("is not in front of %j", (behind) => {
+        expect(endsMention(`@Dana${behind}`, 5)).toBe(false);
     });
 });
 
@@ -31,9 +55,9 @@ describe("findMentionTrigger, told where a mention may open", () => {
             return answer;
         };
 
-        // The asterisks would keep it from opening, were the text itself asked.
-        expect(findMentionTrigger("@a **@Dana", 10)).toBeNull();
-        expect(findMentionTrigger("@a **@Dana", 10, opens(true))).toEqual({ start: 5, end: 10, query: "Dana" });
+        // The code around it would keep it from opening, were the text itself asked.
+        expect(findMentionTrigger("@a.`@Dana", 9)).toBeNull();
+        expect(findMentionTrigger("@a.``@Dana", 10, opens(true))).toEqual({ start: 5, end: 10, query: "Dana" });
         expect(findMentionTrigger("@a @Dana", 8, opens(false))).toBeNull();
         expect(asked).toEqual([5, 3]);
     });

@@ -14,9 +14,7 @@ import { EditorState, Transaction } from "@codemirror/state";
 import type { ChangeSpec, TransactionSpec } from "@codemirror/state";
 
 import { withFollowingSpace } from "../../domain/mentionText";
-import { markdownLanguage } from "../language";
-import { emphasisAt, emphasisIn } from "./emphasis";
-import type { Emphasis } from "./emphasis";
+import { emphasisAt } from "./emphasis";
 import { mentions } from "./tracking";
 
 interface Stretch {
@@ -28,54 +26,21 @@ interface Stretch {
 const BLANK = /^[^\S\n]$/;
 
 /**
- * Adds the signs that would format nothing any more once the stretches are gone:
- * a line break next to a sign ends what it began. What makes a sign one is
- * decided by the parser, so it is asked. What stood between the signs stays,
- * without its formatting.
- */
-function withStrandedSigns(
-    state: EditorState,
-    stretches: readonly Stretch[],
-    around: readonly Emphasis[],
-): readonly Stretch[] {
-    const gone = [...stretches];
-    const left = [...around];
-    while (left.length > 0) {
-        const changes = state.changes(gone);
-        const tree = markdownLanguage.parser.parse(changes.apply(state.doc).toString());
-        // The innermost: the signs of one can be what keeps those around it from being any.
-        const stranded = left.findIndex((emphasis) => {
-            const from = changes.mapPos(emphasis.from, 1);
-            const to = changes.mapPos(emphasis.to, -1);
-            return !emphasisIn(tree, from, to).some((other) => other.from === from && other.to === to);
-        });
-        const [emphasis] = stranded === -1 ? [] : left.splice(stranded, 1);
-        if (emphasis === undefined) {
-            break;
-        }
-        gone.push(
-            { from: emphasis.from, to: emphasis.insideFrom },
-            { from: emphasis.insideTo, to: emphasis.to },
-        );
-    }
-    return gone;
-}
-
-/**
  * What goes with a mention, so that no sign of its formatting is left behind as
  * a character: the signs around a name that was all there was between them, and
  * the blanks that would come to stand next to one. "**@Dana thanks**" leaves
  * "**thanks**", because "** thanks**" is not bold.
  *
  * A name that is only partly bold takes the signs of that part along. What is
- * left of the bold text is plain then.
+ * left of the bold text is plain then. Signs that a line break comes to stand
+ * next to are put right behind this, as with everything else that is deleted
+ * (`formatting/typing.ts`).
  */
 function deletionOf(state: EditorState, mention: Stretch): readonly Stretch[] {
     const { doc } = state;
     const isBlank = (at: number): boolean => at >= 0 && BLANK.test(doc.sliceString(at, at + 1));
     let { from, to } = mention;
     const others: Stretch[] = [];
-    const around: Emphasis[] = [];
 
     for (const emphasis of emphasisAt(state, mention.from, mention.to)) {
         const { insideFrom, insideTo } = emphasis;
@@ -99,13 +64,11 @@ function deletionOf(state: EditorState, mention: Stretch): readonly Stretch[] {
             others.push({ from: insideTo, to: emphasis.to });
         } else if (from <= insideTo && insideTo < to) {
             others.push({ from: emphasis.from, to: insideFrom });
-        } else {
-            around.push(emphasis);
         }
     }
 
     const { start, end } = withFollowingSpace(doc.toString(), { start: from, end: to });
-    return withStrandedSigns(state, [{ from: start, to: end }, ...others], around);
+    return [{ from: start, to: end }, ...others];
 }
 
 /** The one stretch a change deletes, or null for a change that does anything else. */

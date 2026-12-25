@@ -10,6 +10,7 @@ import { keymap } from "@codemirror/view";
 import type { Command, KeyBinding } from "@codemirror/view";
 
 import type { MentionSetup } from "../../domain/mentionTypes";
+import { closingSigns } from "./closing";
 import { mentionConfig } from "./config";
 import { wholeDeletion } from "./deletion";
 import { peopleList } from "./list";
@@ -71,6 +72,7 @@ export function mentionPicker(setup: MentionSetup): Extension {
         tracking,
         opening,
         wholeDeletion,
+        closingSigns,
         picker,
         lookup,
         peopleList,

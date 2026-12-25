@@ -134,7 +134,7 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 
 - Markdown: CommonMark und GFM, dazu Fußnoten, Hinweisblöcke und Markierung.
 - Bedienung:
-  - Toolbar, Tabellen-Raster, Suchen/Ersetzen, Vorlagen, Kopieren, HTML-Download.
+  - Werkzeugleiste (ab 2.2), Tabellen-Raster, Suchen/Ersetzen, Vorlagen, Kopieren, HTML-Download.
   - Einfügen aus Word und Outlook.
   - Modi Bearbeiten, Quelltext und Lesen.
 - Darstellung: Syntaxhervorhebung, Hell, Dunkel und Hoher Kontrast, Deutsch und Englisch, Tastatur und Screenreader.
@@ -147,7 +147,8 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 | M0 | Basis grün: SDK-Fix und PRs. Lokale Werkzeugkette ohne Zielumgebung (§10) |
 | M1 | `ayonto_text`, Anfrage-Plug-in, Editor-Kern, Klartext mit Positionszuordnung, Entwurf und Übernahme, Änderungen von außen, Schreibschutz |
 | M2 (2.1) | Erwähnungen, Zustellung per In-App und E-Mail, Grenzen, Freigaben samt „Freigaben zurücknehmen“, Formatierung je Spalte abschaltbar. Teams danach als eigenes Release |
-| M3 | Toolbar komplett, Tabellen, Bilder, Vorlagen, Barrierefreiheit, Verlauf der Erwähnungen, Ausbau der Verwaltungsseite |
+| 2.2 | Werkzeugleiste für die gängigen Formatierungen, Erwähnungen direkt neben Formatierzeichen. Aus M3 vorgezogen |
+| M3 | Tabellen, Bilder, Vorlagen, Barrierefreiheit, Verlauf der Erwähnungen, Ausbau der Verwaltungsseite |
 | M4 | Ablösung von PCF-mention, Übernahme des Erwähnungsverlaufs aus `ayonto_mention`, neues Zuhause für GroupDetailList |
 
 ## 10. Entwicklung ohne Zielumgebung

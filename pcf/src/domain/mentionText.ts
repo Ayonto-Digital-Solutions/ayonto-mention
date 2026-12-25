@@ -19,24 +19,44 @@ const MENTION_BOUNDARY = /[\s([{>\u203a]/;
 const MENTION_END = /[\s,.;:!?()[\]{}"]/;
 
 /**
+ * Signs people write formatting with. Whoever writes "**@Dana**" by hand gets to
+ * the "@" and to the end of the name before there is anything bold, so signs
+ * that stand in the text next to a name are looked past.
+ */
+const FORMAT_SIGN = /[*_~=]/;
+
+/** More signs than this in a row are no formatting anybody writes. */
+const MAX_SIGNS = 8;
+
+/**
  * True when an "@" at this index could have opened a mention.
  *
  * The one rule: it stands at the beginning of the text, or behind whitespace or
- * an opening bracket. That is what keeps the "@" of an e-mail address from
- * reading as a mention of the domain behind it.
+ * an opening bracket, with or without signs of formatting in between. That is
+ * what keeps the "@" of an e-mail address from reading as a mention of the
+ * domain behind it.
  */
 export function opensMention(text: string, at: number): boolean {
     if (text[at] !== "@") {
         return false;
     }
-    const previous = at > 0 ? text[at - 1] : undefined;
-    return previous === undefined || MENTION_BOUNDARY.test(previous);
+    let before = at - 1;
+    while (before >= Math.max(0, at - MAX_SIGNS) && FORMAT_SIGN.test(text.charAt(before))) {
+        before--;
+    }
+    return before < 0 || MENTION_BOUNDARY.test(text.charAt(before));
 }
 
-/** True when a mention may end just before this index — a boundary, or the end. */
+/**
+ * True when a mention may end just before this index: at a boundary or the end,
+ * with or without signs of formatting in front of it.
+ */
 export function endsMention(text: string, at: number): boolean {
-    const following = text[at];
-    return following === undefined || MENTION_END.test(following);
+    let behind = at;
+    while (behind < Math.min(text.length, at + MAX_SIGNS) && FORMAT_SIGN.test(text.charAt(behind))) {
+        behind++;
+    }
+    return behind >= text.length || MENTION_END.test(text.charAt(behind));
 }
 
 /**
@@ -51,8 +71,8 @@ export function endsMention(text: string, at: number): boolean {
  *
  * The control reads no such payload any more. The server does, and holds it to a
  * copy of this rule, `server/Ayonto.Mention.Ingest/Text/MentionSpans.cs`. The
- * tests of both sides go through the same cases. Only "\u203a" is not in the copy:
- * no text of 1.x was written with it.
+ * tests of both sides go through the same cases. "\u203a" and the signs of
+ * formatting are not in the copy: no text of 1.x was written with them.
  *
  * `"@Alex Rivera"` in `"@Alex RiveraX"` fails here, and is meant to: drawing the
  * first twelve characters as a person would show a name the text does not have.

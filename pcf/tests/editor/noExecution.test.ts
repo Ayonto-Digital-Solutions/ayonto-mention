@@ -117,7 +117,8 @@ describe("the editor's own source", () => {
             .filter((file) => /\breadMarkdown\(/.test(fs.readFileSync(file, "utf8")))
             .map((file) => path.basename(file));
 
-        expect(callers).toEqual(["content.ts"]);
+        // The commands that write signs compare the text before and after with it, and show nothing of what they read.
+        expect(callers).toEqual(["content.ts", "inline.ts", "typing.ts"]);
     });
 
     it("parses with the one parser, in one place, and brings no Markdown language of another make", () => {
@@ -142,7 +143,8 @@ describe("the editor's own source", () => {
         // By `readPaste`, which says why there is no Markdown. `pasteToMarkdown` does not.
         expect(holding(/\breadPaste\(/)).toEqual(["paste.ts"]);
         expect(holding(/\bpasteToMarkdown\(/)).toEqual([]);
-        expect(holding(/domain\/paste\//)).toEqual([]);
+        // Escaping reads nothing.
+        expect(holding(/domain\/paste\/(?!escape")/)).toEqual([]);
         // The HTML goes from the clipboard into that call and nowhere else.
         expect(pasting.match(/getData\("text\/html"\)/g)).toHaveLength(1);
         expect([...pasting.matchAll(/\breadPaste\(([^)]*)\)/g)].map((match) => match[1])).toEqual(["html"]);

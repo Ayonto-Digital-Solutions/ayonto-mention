@@ -188,8 +188,13 @@ describe("what was copied, pasted into a field with formatting", () => {
     });
 
     it("is back where it was cut", async () => {
-        const { view } = await copyTo("a **fett** b", [4, 8], 4, "cut");
+        const { view } = field("a **fett** b");
+        select(view, 4, 8);
+        const data = await take(view, "cut");
 
+        // No signs without anything between them, and no word without its formatting.
+        expect(docOf(view)).toBe("a  b");
+        paste(view, data);
         expect(docOf(view)).toBe("a **fett** b");
     });
 

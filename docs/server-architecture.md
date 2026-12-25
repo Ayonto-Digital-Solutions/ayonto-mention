@@ -118,7 +118,7 @@ and reusing another product's table is not the target.
 
 ### Two version numbers, and they are not the same number
 
-The Dataverse solution and the release carry **`2.1.0.0`**. The last version a real
+The Dataverse solution and the release carry **`2.2.0.0`**. The last version a real
 environment imported is `2.0.0.0`. *"A solution's version
 has the following format: major.minor.build.revision"*, and the article's own
 example of a small update on top of `3.1.5.7` is `3.1.5.8`
@@ -130,7 +130,7 @@ Semantic Versioning"*
 ([control element](https://learn.microsoft.com/en-us/power-apps/developer/component-framework/manifest-schema-reference/control)),
 which is three-part `MAJOR.MINOR.PATCH`.
 
-Both are correct; they are simply not the same thing. The component is at `2.1.0`,
+Both are correct; they are simply not the same thing. The component is at `2.2.0`,
 and a revision of the solution alone leaves it there.
 
 ### One event row means one recipient in one episode

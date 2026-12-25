@@ -6,8 +6,8 @@ Zuerst in eine Entwicklungsumgebung, dann Test, dann Produktion.
 
 > **Was erprobt ist:** Version 2.0.0.0 ist in einer Entwicklungsumgebung importiert, als Update einer
 > Vorversion. Schritte und Schlüssel waren danach aktiv, und ein Feld speicherte Fettschrift,
-> Liste und Link. Einrichtungsseite, Erwähnungen und Zustellung sind gegen eine nachgebaute
-> Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1 und die
+> Liste und Link. Einrichtungsseite, Erwähnungen, Zustellung und die Schaltflächen zum Formatieren sind gegen eine nachgebaute
+> Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1 und 2.2 und die
 > Deinstallation. Was nur eine Umgebung zeigt, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
 >
 > **Bis Punkt 9.3 der Prüfliste bestanden ist, gilt deshalb:** nur in Entwicklungsumgebungen
@@ -104,10 +104,10 @@ Anleitung, der oberste Rahmen der Seite ausgewählt sein (meist „top“):
 })();
 ```
 
-So sieht es mit 2.1 aus, wenn alles stimmt. Mit 2.0 sind es fünf Schritte, ohne `delivery`:
+So sieht es mit 2.2 aus, wenn alles stimmt. Mit 2.0 sind es fünf Schritte, ohne `delivery`:
 
 ```
-Version: 2.1.0.0
+Version: 2.2.0.0
 Schritte: 6, davon aktiv 6 (deleteProtection 10, delivery 40 asynchron, guard 10, processing 20, result 40, writeProtection 10)
 Schlüssel: ayonto_text_ak_key Active
 Rollen: Ayonto Text – Benutzer 1, Ayonto Text – Verwaltung 1
@@ -299,7 +299,8 @@ genau diese zwei Werte und veröffentlicht die Tabelle. Dabei gilt:
 
 ## 5. Kurz prüfen
 
-1. Datensatz öffnen, Text mit Fettschrift, einer Liste und einem Link schreiben, speichern.
+1. Datensatz öffnen, Text mit Fettschrift, einer Liste und einem Link schreiben, speichern. Ab 2.2 stehen die
+   Schaltflächen dafür über dem Text.
 2. Neu laden: Die Formatierung ist noch da.
 3. Die Spalte in einer Ansicht ansehen: reiner Text, keine Sternchen.
 4. „Als PDF exportieren“: derselbe reine Text.
@@ -310,6 +311,7 @@ Zeigt sich etwas anderes:
 
 - **Einfaches Textfeld ohne Umschalter für die Ansichten:** Die Spalte ist noch nicht eingeschaltet (Schritt 3),
   ihre Formatierung ist ausgeschaltet, oder der Tabellenname am Steuerelement nennt eine andere Tabelle (Schritt 4).
+- **Keine Schaltflächen über dem Text:** Das Feld ist gesperrt, steht auf „Lesen“ oder hat keine Formatierung.
 - **„Dieses Feld ist nicht vollständig eingerichtet“:** Datensatz-ID oder Tabellenname stimmt nicht. Häufig ist der
   Spaltenname als fester Wert eingetragen, statt an die Spalte zu binden (Schritt 4). Die Einrichtungsseite
   zeigt unter „Formulare“, welcher Wert falsch ist.
@@ -414,8 +416,8 @@ Probiere es zuerst in der Entwicklungsumgebung aus.
 Zeigt sich etwas anderes:
 
 - **`@` bietet keine Liste an:** Erwähnungen sind für die Spalte aus, oder davor steht ein Zeichen, nach dem sich die Liste
-  nicht öffnet. Sie öffnet sich am Textanfang, nach Leerraum und nach einer öffnenden Klammer, nie in Code oder in
-  einem Linkziel.
+  nicht öffnet. Sie öffnet sich am Textanfang, nach Leerraum und nach einer öffnenden Klammer, auch mit
+  Formatierzeichen dazwischen (`**@`), nie in Code oder in einem Linkziel.
 - **Ein Hinweis am Feld nennt jemanden, der nicht benachrichtigt wird:** Das Plug-in hat die Erwähnung nicht angenommen. Den Grund
   nennt der Hinweis. Steht dort gleich nach dem ersten Speichern eines neuen Datensatzes „Die Benachrichtigung konnte nicht
   eingerichtet werden“, hat ein Plug-in oder eine Geschäftsregel den Text beim Speichern geändert. Das Feld kann dann nicht
@@ -495,6 +497,10 @@ schon auf `true`. In 2.0 blieb das ohne Wirkung, mit 2.1 gilt es sofort, ebenso 
 unter „Spalten“) und suche nach `mentions`. Soll eine Spalte noch keine Erwähnungen haben, stelle `mentions.enabled` in der
 Datei auf `false` und lies sie vor dem Import wieder ein. Soll sie welche haben, sieh dir vor einer Freigabe
 [die Beziehungen](#freigaben-erst-die-beziehungen-ansehen) an, und trage für E-Mails nach dem Import einen Absender ein.
+
+**Auf 2.2:** Das neue Paket importieren wie in Schritt 1. Rollen, Spalten, Einstellungen und Formulare bleiben, wie sie
+sind; Plug-in und Tabelle sind dieselben wie in 2.1. Formulare, die beim Import offen waren, danach neu laden. In jeder
+Spalte mit Formatierung stehen dann die Schaltflächen über dem Text.
 
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 

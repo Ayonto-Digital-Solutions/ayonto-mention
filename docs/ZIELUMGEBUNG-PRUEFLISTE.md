@@ -30,7 +30,8 @@ diese Punkte, damit keiner davon stillschweigend als geprüft gilt.
   als Probe-Paket mit einer Warnung.
 
 **Spalte „Ab“:** `P2` ist mit dem Paket aus diesem Stand prüfbar. `M1`, `M2`, `M3`
-brauchen das Plug-in bzw. die Teile des jeweiligen Meilensteins.
+brauchen das Plug-in bzw. die Teile des jeweiligen Meilensteins. Eine Versionsnummer
+nennt das Paket, ab dem ein Punkt prüfbar ist.
 
 ## P2 – Tabelle `ayonto_text`, Rollen, Schlüssel
 
@@ -346,6 +347,17 @@ Grundlage: Vertrag §6.14 und §10.5.
 | 15.9 | M2 | Auf einen erwähnten Namen klicken, im Lesemodus und beim Bearbeiten mit Strg oder Cmd, einmal mit ungespeicherten Eingaben im Formular. Dasselbe in der mobilen App und in Teams. | Das Formular der Person öffnet sich. Bei ungespeicherten Eingaben fragt die App nach oder speichert, wie bei jedem anderen Wechsel. | Gehen Eingaben ohne Nachfrage verloren: kein Release, dann in einem neuen Fenster öffnen. Öffnet sich nichts: Client notieren. | |
 | 15.10 | M2 | Eine Spalte mit formatiertem Text, in dem jemand erwähnt ist: Formatierung ausschalten, den Text ändern, speichern, Formatierung wieder einschalten. Dasselbe, ohne den Text zu ändern. | Der geänderte Text ist reiner Text, der unveränderte hat seine Formatierung zurück. So steht es in der Anleitung. | Weicht es ab: Anleitung und README berichtigen. | |
 | 15.11 | M2 | `mentions.cooldownMinutes` auf 1 setzen. Jemanden wählen, 10 s warten, den Namen löschen, speichern. Nach zwei Minuten dieselbe Person noch einmal wählen und speichern. | Die Person bekommt zwei Nachrichten, eine je Auswahl. | Bleibt die zweite aus, hält das Plug-in die erste Erwähnung noch für offen: Vertrag §10.1. | |
+
+### 16. Schaltflächen zum Formatieren (2.2)
+
+| Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
+|---|---|---|---|---|---|
+| 16.1 | 2.2 | Paket 2.2 als Update über 2.1 oder 2.0 importieren, ein Formular mit einer eingeschalteten Spalte neu laden. | Über dem Text stehen die Schaltflächen. In „Lesen“, in einem gesperrten Feld und in einer Spalte ohne Formatierung fehlen sie. | Fehlen sie überall: Version nach Schritt 1 der Anleitung nachsehen. | |
+| 16.2 | 2.2 | Jede Schaltfläche einmal mit und einmal ohne markierten Text drücken, speichern, neu laden. Die Spalte in einer Ansicht ansehen. | Die Formatierung ist nach dem Neuladen da, in der Spalte steht reiner Text. | Schaltfläche und geschriebenes Markdown notieren. | |
+| 16.3 | 2.2 | Strg+B, Strg+I und Strg+K im Feld drücken, in Edge und Chrome, unter Windows und macOS. | Fett, kursiv und die Eingabe für einen Link. Weder Browser noch App tun etwas anderes. | Tastenkürzel, Browser und was geschah notieren. | |
+| 16.4 | 2.2 | Mit eingeschalteten Erwähnungen: Fett drücken, `@` tippen, jemanden wählen, Fett drücken, weiterschreiben. Dasselbe mit `**@` und `**` von Hand. Speichern. | Die Auswahl öffnet sich, der Name steht fett da, der Text dahinter nicht. Die Person bekommt genau eine Nachricht. | Eingabe und Markdown notieren. | |
+| 16.5 | 2.2 | Dieselben Schritte in der mobilen App und auf einem Tablet, mit der Bildschirmtastatur von iOS und Android. | Der Druck auf eine Schaltfläche lässt die Tastatur offen, und das nächste Wort ist formatiert. Kein Buchstabe fehlt. | Fehlt oder verdoppelt sich ein Wort: Client und Tastatur notieren, kein Release. | |
+| 16.6 | 2.2 | Ein schmales Formular, 400 % Vergrößerung und hoher Kontrast. | Die Schaltflächen brechen um, keine fehlt. Gedrückte sind zu erkennen. | Bild ohne Inhalte notieren. | |
 
 ## Einrichtungsseite (ab Lösung 2.0.1.0)
 

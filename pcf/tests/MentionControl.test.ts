@@ -888,7 +888,9 @@ describe("the strings the editor ships", () => {
         "Editor_OtherVersionNotice", "Editor_OutsidePartlyNotice", "Editor_OutsideReplacedNotice", "Editor_NotStoredNotice", "Editor_NotStoredAnyMoreNotice", "Editor_NotStoredLockedNotice", "Editor_OfflineLockedNotice", "Editor_CharactersLeft",
         "Editor_Modes", "Editor_ModeEdit", "Editor_ModeSource", "Editor_ModeRead",
         "Editor_PlainTooLong", "Editor_PlainUnreadable", "Editor_PlainLimit", "Editor_PlainError", "Editor_NearLimit", "Editor_ColumnFull",
-        "Editor_DroppedTooLong", "Editor_DroppedFormatting",
+        "Editor_DroppedTooLong", "Editor_DroppedFormatting", "Editor_FormatNotPossible",
+        "Editor_Toolbar", "Editor_ControlKey", "Editor_Heading", "Editor_Bold", "Editor_Italic", "Editor_Strikethrough", "Editor_Highlight", "Editor_Code", "Editor_BoldLetter", "Editor_ItalicLetter",
+        "Editor_BulletList", "Editor_OrderedList", "Editor_TaskList", "Editor_Quote", "Editor_Rule", "Editor_Undo", "Editor_Redo", "Editor_Link", "Editor_LinkText", "Editor_LinkAddress", "Editor_LinkApply", "Editor_LinkRemove", "Editor_LinkCancel", "Editor_LinkRefused",
         "Editor_PasteTooLarge", "Editor_PasteOverLimit", "Editor_PasteFailed", "Editor_KeyboardHint",
         "Editor_Image", "Editor_ImageNoText", "Editor_LinkBlocked", "Editor_OpenLinkHint", "Editor_Task",
         "Editor_HintNote", "Editor_HintTip", "Editor_HintImportant", "Editor_HintWarning", "Editor_HintCaution",
@@ -923,7 +925,7 @@ describe("the strings the editor ships", () => {
     });
 
     it("keep the placeholder in the strings that take a value", () => {
-        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne", "Editor_OpenPerson", "Editor_OpenPersonHint"]) {
+        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne", "Editor_OpenPerson", "Editor_OpenPersonHint", "Editor_Heading"]) {
             expect(english.get(key)).toContain("{0}");
             expect(german.get(key)).toContain("{0}");
         }
@@ -940,7 +942,9 @@ describe("the strings the editor ships", () => {
     });
 
     it("are translated, not copied", () => {
-        for (const key of editorKeys.filter((name) => !["Editor_MaskedValue", "Editor_Task"].includes(name))) {
+        // These are the same word in both.
+        const shared = ["Editor_MaskedValue", "Editor_Task", "Editor_Code", "Editor_Link", "Editor_LinkText"];
+        for (const key of editorKeys.filter((name) => !shared.includes(name))) {
             expect({ key, same: english.get(key) === german.get(key) }).toEqual({ key, same: false });
         }
     });

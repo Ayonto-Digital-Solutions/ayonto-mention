@@ -378,6 +378,81 @@
   <data name="Editor_PasteFailed" xml:space="preserve">
     <value>The copied content could not be converted. Only its plain text was pasted, if it has any.</value>
   </data>
+  <data name="Editor_FormatNotPossible" xml:space="preserve">
+    <value>This formatting is not possible at this place.</value>
+  </data>
+  <data name="Editor_Toolbar" xml:space="preserve">
+    <value>Formatting</value>
+  </data>
+  <data name="Editor_ControlKey" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="Editor_Heading" xml:space="preserve">
+    <value>Heading {0}</value>
+  </data>
+  <data name="Editor_Bold" xml:space="preserve">
+    <value>Bold</value>
+  </data>
+  <data name="Editor_Italic" xml:space="preserve">
+    <value>Italic</value>
+  </data>
+  <data name="Editor_Strikethrough" xml:space="preserve">
+    <value>Strikethrough</value>
+  </data>
+  <data name="Editor_Highlight" xml:space="preserve">
+    <value>Highlight</value>
+  </data>
+  <data name="Editor_Code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="Editor_BoldLetter" xml:space="preserve">
+    <value>B</value>
+  </data>
+  <data name="Editor_ItalicLetter" xml:space="preserve">
+    <value>I</value>
+  </data>
+  <data name="Editor_BulletList" xml:space="preserve">
+    <value>Bulleted list</value>
+  </data>
+  <data name="Editor_OrderedList" xml:space="preserve">
+    <value>Numbered list</value>
+  </data>
+  <data name="Editor_TaskList" xml:space="preserve">
+    <value>Task list</value>
+  </data>
+  <data name="Editor_Quote" xml:space="preserve">
+    <value>Quote</value>
+  </data>
+  <data name="Editor_Rule" xml:space="preserve">
+    <value>Horizontal line</value>
+  </data>
+  <data name="Editor_Undo" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="Editor_Redo" xml:space="preserve">
+    <value>Redo</value>
+  </data>
+  <data name="Editor_Link" xml:space="preserve">
+    <value>Link</value>
+  </data>
+  <data name="Editor_LinkText" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="Editor_LinkAddress" xml:space="preserve">
+    <value>Address</value>
+  </data>
+  <data name="Editor_LinkApply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="Editor_LinkRemove" xml:space="preserve">
+    <value>Remove link</value>
+  </data>
+  <data name="Editor_LinkCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Editor_LinkRefused" xml:space="preserve">
+    <value>This address cannot be linked to. Allowed are web addresses and email addresses.</value>
+  </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
     <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the caret or ticks the task on its line.</value>
   </data>

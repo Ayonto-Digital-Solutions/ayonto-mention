@@ -61,8 +61,9 @@ it(
             const user = USERS[Math.floor(next() * USERS.length)] ?? DANA;
             const field = new Field(text, {});
             field.caret(Math.min(caret, field.view.state.doc.length));
-            const at = field.head;
             field.type("@Da");
+            // Typing puts signs right that lose their hold, so the place is asked for behind it.
+            const at = field.head - "@Da".length;
             await field.pause();
             if (field.search.asked.length > 0) {
                 const typed = field.doc;
