@@ -12,7 +12,7 @@ import type { Command, EditorView, KeyBinding } from "@codemirror/view";
 
 import { editorNotice } from "../fieldState";
 import { mentions } from "../mentions/tracking";
-import { formatBlocks, isBlockOn } from "./blocks";
+import { formatBlocks, isBlockOn, withoutLostBreaks } from "./blocks";
 import type { BlockCommand } from "./blocks";
 import { canFormat, continueBlock, removeSign } from "./enter";
 import { INLINE_KINDS, applied, formatInline, hasFormat } from "./inline";
@@ -22,7 +22,7 @@ import type { Line, ListKind } from "./lines";
 import { addressOf, linkDraft, withoutLink, writeLink } from "./link";
 import type { LinkDraft } from "./link";
 import { choose, kindsAtCaret } from "./typing";
-import { segmentsIn, writtenIn } from "./written";
+import { segmentsIn, staysFormatted, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 /** What the buttons show. */
@@ -50,7 +50,8 @@ export const NO_TOOLS: Tools = {
     canRedo: false,
 };
 
-const LETTER = /[\p{L}\p{N}_]/u;
+/** An accent can be a character of its own behind the letter it belongs to. */
+const LETTER = /[\p{L}\p{M}\p{N}_]/u;
 
 /** The word the caret stands in. At either end of a word it stands in none. */
 function wordAt(text: string, at: number): Span | null {
@@ -179,9 +180,14 @@ export const insertRule: Command = (view) => {
     const behind = isBlank(below) ? "" : "\n";
     const from = isBlank(end) ? end.from : end.to;
     const edit: Edit = { from, to: end.to, insert: start + behind };
+    const { changes, after } = withoutLostBreaks(written, applied(written.text, [edit]).changes);
+    if (!staysFormatted(after)) {
+        // The field would become plain text over it.
+        return refuse(view);
+    }
     view.dispatch({
-        changes: applied(written.text, [edit]).changes,
-        selection: { anchor: from + edit.insert.length + (isBlank(below) ? 1 : 0) },
+        changes,
+        selection: { anchor: changes.mapPos(edit.to, 1) + (isBlank(below) ? 1 : 0) },
         userEvent: "input.format",
         scrollIntoView: true,
     });

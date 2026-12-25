@@ -77,7 +77,7 @@ function writing(state: EditorState, value: Picker, person: MentionPerson, spell
         effects: [
             effect,
             finish.of(null),
-            ...(space === "" ? [] : [spaceWritten(behindName)]),
+            spaceWritten(behindName),
             // Bold text goes on behind a name as it does behind any other word.
             ...goOnFormatting(state, changes.apply(state.doc).toString(), behindName + 1),
         ],

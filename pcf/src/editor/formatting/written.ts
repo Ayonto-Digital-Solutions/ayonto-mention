@@ -2,9 +2,10 @@
  * A document as the formatting commands look at it: its Markdown and the tree
  * of it, whether it is what the editor holds or what a command would make of it.
  */
-import type { EditorState } from "@codemirror/state";
+import type { ChangeSet, EditorState } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
+import { readMarkdown } from "../../domain/plainText";
 import { hintOf } from "../treeReading";
 import type { Slice } from "../treeReading";
 import { markdownLanguage } from "../language";
@@ -33,6 +34,20 @@ export function writtenIn(state: EditorState): Written {
 /** A text the editor does not hold, or not yet. */
 export function readAs(text: string): Written {
     return { text, tree: markdownLanguage.parser.parse(text) };
+}
+
+/** Whether a text is still read as Markdown. One that is too long is plain text to everybody. */
+export function staysFormatted(text: string): boolean {
+    return readMarkdown(text).projection !== null;
+}
+
+export function signsIn(text: string): number {
+    return text.replace(/[^*_~=`]/g, "").length;
+}
+
+/** How many signs a reader sees, because they format nothing. */
+export function signsShown({ text }: Written): number {
+    return signsIn(readMarkdown(text).projection?.text ?? text);
 }
 
 export function sliceOf({ text }: Written): Slice {
@@ -96,6 +111,27 @@ function textOnLine(written: Written, block: SyntaxNode, line: Span): Span | nul
         from = Math.max(from, hint.markerTo);
     }
     return trimmed(text, { from, to });
+}
+
+/**
+ * Backslashes at the end of a line that broke it, and are characters now that
+ * the next line is a block of its own.
+ */
+export function lostBreaks(before: Written, changes: ChangeSet, after: Written): readonly Edit[] {
+    const lost: Edit[] = [];
+    before.tree.iterate({
+        enter({ name, from }) {
+            if (name !== "HardBreak" || before.text.charAt(from) !== "\\") {
+                return;
+            }
+            const at = changes.mapPos(from, 1);
+            const isThere = changes.mapPos(from + 1, -1) === at + 1;
+            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak") {
+                lost.push({ from: at, to: at + 1, insert: "" });
+            }
+        },
+    });
+    return lost;
 }
 
 /** A stretch without the white space at its ends, or null when nothing is left. */

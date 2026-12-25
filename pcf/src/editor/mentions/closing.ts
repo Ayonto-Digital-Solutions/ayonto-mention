@@ -22,7 +22,7 @@ interface WrittenSpace {
 
 const setSpace = StateEffect.define<WrittenSpace>();
 
-/** Says where a pick wrote its space. */
+/** Says where the space is that a pick wrote, or found there. */
 export function spaceWritten(at: number): StateEffect<unknown> {
     return setSpace.of({ at, isClosed: false });
 }
@@ -41,11 +41,19 @@ const writtenSpace = StateField.define<WrittenSpace | null>({
 
 const SIGNS = /^[*_~=]+$/;
 
-/** Whether signs close something at a place of the text, by themselves or with one more like the last to come. */
+/**
+ * Whether signs close something at a place of the text, by themselves or with
+ * one more like the last to come. Not what a sign right behind a letter would
+ * open: the asterisk of "Kolleg*innen" is none.
+ */
 function closesThere(text: string, at: number, signs: string): boolean {
     return [signs, signs + signs.slice(-1)].some((written) => {
         const tree = markdownLanguage.parser.parse(text.slice(0, at) + written + text.slice(at));
-        return Array.from(written).every((_sign, index) => tree.resolveInner(at + index, 1).name.endsWith("Mark"));
+        return Array.from(written).every((_sign, index) => {
+            const { name, parent } = tree.resolveInner(at + index, 1);
+            const inFront = text.slice(0, parent?.from ?? 0).replace(/[*_~=]+$/, "");
+            return name.endsWith("Mark") && !/[\p{L}\p{M}\p{N}]$/u.test(inFront);
+        });
     });
 }
 

@@ -4,7 +4,7 @@ import type { Command, EditorView } from "@codemirror/view";
 
 import { editorNotice } from "../../../src/editor/fieldState";
 import type { EditorNotice } from "../../../src/editor/fieldState";
-import { addressOf } from "../../../src/editor/formatting/link";
+import { addressOf, linkDraft } from "../../../src/editor/formatting/link";
 import type { LinkDraft } from "../../../src/editor/formatting/link";
 import {
     NO_TOOLS,
@@ -17,6 +17,7 @@ import {
     toggleInline,
     toolsOf,
 } from "../../../src/editor/formatting/tools";
+import { writtenIn } from "../../../src/editor/formatting/written";
 import { caretAt, docOf, mount, press, unmountAll } from "../support";
 import type { SetupOverrides } from "../support";
 
@@ -70,6 +71,78 @@ function draftAt(view: EditorView): LinkDraft {
 }
 
 const bold = toggleInline("strong");
+
+describe("a button pressed twice", () => {
+    test.each<[string, Command, string]>([
+        ["code on two lines", toggleInline("code"), "‖eins\nzwei‖"],
+        ["code on part of a line", toggleInline("code"), "a ‖b‖ c"],
+        ["bold on two lines", bold, "‖eins\nzwei‖"],
+        ["a quote on a list, from one of its items", toggleBlock({ block: "quote" }), "- eins\n- zw‖ei\n- drei"],
+        ["a quote on a list with a quote in it", toggleBlock({ block: "quote" }), "> a\n\n- b‖\n- c"],
+        ["code in a heading", toggleInline("code"), "# Gro‖ße Straße"],
+        ["code in a heading with a line below it", toggleInline("code"), "Gro‖ße Straße\n==="],
+    ])("takes back what it did: %s", (_name, command, source) => {
+        const view = at(source);
+        command(view);
+        expect(docOf(view)).not.toBe(source.replace(/‖/g, ""));
+        command(view);
+        expect(docOf(view)).toBe(source.replace(/‖/g, ""));
+    });
+
+    test("code that is selected with its signs is taken off", () => {
+        const view = at("eins ‖`zwei`‖ drei");
+        expect([...toolsOf(view.state).inline]).toEqual(["code"]);
+        toggleInline("code")(view);
+        expect(docOf(view)).toBe("eins zwei drei");
+    });
+
+    test("a quote in an item is taken off that item alone", () => {
+        const view = at("- > a‖\n- b");
+        toggleBlock({ block: "quote" })(view);
+        expect(docOf(view)).toBe("- a\n- b");
+    });
+});
+
+test("code in a heading keeps its small letters", () => {
+    const view = at("# Gro‖ße Straße");
+    toggleInline("code")(view);
+    expect(docOf(view)).toBe("# `Große` Straße");
+});
+
+test("a word with an accent of its own is formatted as a whole", () => {
+    const view = at("Am‖e\u0301lie");
+    bold(view);
+    expect(docOf(view)).toBe("**Ame\u0301lie**");
+});
+
+describe("a rule", () => {
+    test("leaves no backslash behind in the line above it", () => {
+        const view = at("Mil‖ch\\\nBrot");
+        insertRule(view);
+        expect(docOf(view)).not.toContain("\\");
+    });
+
+    test.each<[string, Command]>([
+        ["a rule", insertRule],
+        ["bold", bold],
+        ["a heading", toggleBlock({ block: "heading", level: 3 })],
+        ["a list", toggleBlock({ block: "list", kind: "task" })],
+        ["a quote", toggleBlock({ block: "quote" })],
+        [
+            "a link",
+            (view) => {
+                const draft = linkDraft(writtenIn(view.state), view.state.selection.main);
+                return draft !== null && finishLink(view, draft, draft.text, "https://example.com");
+            },
+        ],
+    ])("%s is not put into a field it would make plain text of", (_name, command) => {
+        const view = at(`==a== ${"b".repeat(9_992)}‖b`);
+        command(view);
+        expect(docOf(view)).toHaveLength(9_999);
+        expect(notices).toEqual(["format-not-possible"]);
+        expect(toolsOf(view.state).enabled).toBe(true);
+    });
+});
 
 describe("a button on text", () => {
     test.each<[string, Command, string, string]>([

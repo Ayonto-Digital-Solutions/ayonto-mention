@@ -8,7 +8,7 @@ import type { Command } from "@codemirror/view";
 import { editorMode, fieldReading } from "../fieldState";
 import { isLocked } from "../lock";
 import { formatBlocks, renumbered } from "./blocks";
-import { applied } from "./inline";
+import { applied, inFrontOfSigns } from "./inline";
 import { TEXT, behindQuotes, innermost, itemStartingOn, linesOf } from "./lines";
 import type { Item, Line, ListKind } from "./lines";
 import { readAs, writtenIn } from "./written";
@@ -162,12 +162,14 @@ export const removeSign: Command = (view) => {
     }
     const item = itemStartingOn(line);
     const [sign] = line.headingMarks;
+    // The signs of formatted text are not what stands in front of it.
+    const head = inFrontOfSigns(written, main.head);
     const level = /^h([1-3])$/.exec(line.content)?.[1];
-    const behindSign = sign !== undefined && level !== undefined && written.text.slice(sign.to, main.head).trim() === "";
+    const behindSign = sign !== undefined && level !== undefined && written.text.slice(sign.to, head).trim() === "";
     let changes = null;
-    if (sign !== undefined && behindSign && main.head > sign.to) {
+    if (sign !== undefined && behindSign && head > sign.to) {
         changes = formatBlocks(written, main, { block: "heading", level: Number(level) as 1 | 2 | 3 });
-    } else if (item?.textFrom === main.head) {
+    } else if (item?.textFrom === head) {
         const kind: ListKind = item.kind;
         changes = formatBlocks(written, main, { block: "list", kind });
     }

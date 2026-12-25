@@ -13,7 +13,7 @@ import { toPlainText } from "../../domain/plainText";
 import { decideLink } from "../links";
 import { collectDefinitions, isBareUrl, linkParts } from "../treeReading";
 import { applied, kindOf } from "./inline";
-import { readAs, segmentsIn, sliceOf } from "./written";
+import { readAs, segmentsIn, sliceOf, staysFormatted } from "./written";
 import type { Span, Written } from "./written";
 
 /** A link that is there, or the text one can be made of. */
@@ -146,6 +146,9 @@ export function writeLink(written: Written, draft: LinkDraft, text: string, addr
     for (const label of labels) {
         const insert = `[${label}](${escapeDestination(url)})`;
         const { changes, after } = applied(written.text, [{ from: draft.from, to: draft.to, insert }]);
+        if (!staysFormatted(after)) {
+            return null;
+        }
         const made = linkAround(readAs(after), { from: draft.from, to: draft.from + insert.length });
         if (made?.isLink === true && addressOf(made.address) === url && made.from === draft.from && made.label === label) {
             return changes;

@@ -26,7 +26,7 @@ import {
     widthOf,
 } from "./lines";
 import type { Item, Line, LineContent, ListKind } from "./lines";
-import { readAs } from "./written";
+import { lostBreaks, readAs, staysFormatted } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 export type HeadingLevel = 1 | 2 | 3;
@@ -88,7 +88,9 @@ function lineTargets(text: string, lines: readonly Line[], selection: Span, comm
 function quoteTargets(lines: readonly Line[], selection: Span): readonly Line[] {
     const found = new Set<number>();
     for (const line of touchedLines(lines, selection)) {
-        const list = line.quotes === 0 ? line.items[0]?.list : undefined;
+        // A list goes in and out as one, unless the quote is in one of its items.
+        const [outer] = line.items;
+        const list = outer?.quotes === line.quotes ? outer.list : undefined;
         if (list !== undefined) {
             lines.filter(({ items }) => items[0]?.list === list).forEach(({ index }) => found.add(index));
         }
@@ -428,6 +430,16 @@ export function renumbered(written: Written, stretch: Span): { readonly changes:
     return applied(text, edits);
 }
 
+/** A change to lines, and with it the backslashes gone that would be read as characters behind it. */
+export function withoutLostBreaks(
+    written: Written,
+    changes: ChangeSet,
+): { readonly changes: ChangeSet; readonly after: string } {
+    const after = changes.apply(Text.of(written.text.split("\n"))).toString();
+    const lost = applied(after, lostBreaks(written, changes, readAs(after)));
+    return { changes: changes.compose(lost.changes), after: lost.after };
+}
+
 /**
  * The change a command makes to the lines of a selection, or null where it
  * cannot be made: in code, in a table.
@@ -444,16 +456,16 @@ export function formatBlocks(written: Written, selection: Span, command: BlockCo
         targets = lineTargets(text, lines, selection, command);
         plan = planLines(text, lines, targets, command);
     }
-    const changes = plan.edits.length === 0 ? null : carriedOut(text, lines, plan);
+    const made = plan.edits.length === 0 ? null : carriedOut(text, lines, plan);
     const first = targets[0];
     const last = targets[targets.length - 1];
-    if (changes === null || first === undefined || last === undefined) {
+    if (made === null || first === undefined || last === undefined) {
         return null;
     }
-    const after = readAs(changes.apply(Text.of(text.split("\n"))).toString());
+    const { changes, after } = withoutLostBreaks(written, made);
     // The items below the last one count on from it.
     const stretch = { from: changes.mapPos(first.from, -1), to: changes.mapPos(last.to, 1) };
-    const counted = renumbered(after, stretch);
+    const counted = renumbered(readAs(after), stretch);
     const all = changes.compose(counted.changes);
-    return all.empty ? null : all;
+    return all.empty || !staysFormatted(counted.after) ? null : all;
 }

@@ -118,7 +118,7 @@ describe("the editor's own source", () => {
             .map((file) => path.basename(file));
 
         // The commands that write signs compare the text before and after with it, and show nothing of what they read.
-        expect(callers).toEqual(["content.ts", "inline.ts", "typing.ts"]);
+        expect(callers).toEqual(["content.ts", "inline.ts", "written.ts"]);
     });
 
     it("parses with the one parser, in one place, and brings no Markdown language of another make", () => {

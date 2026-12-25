@@ -148,6 +148,14 @@ describe("a button pressed on somebody who is mentioned", () => {
         expect(field.names).toEqual(["Dana", "Erika Muster"]);
     });
 
+    test.each(BLOCKS)("keeps everybody on lines a backslash holds together, as %j", (block) => {
+        const field = new Field("@Dana\\\n@Erika Muster\\\n@Dana Winter", { people });
+        field.select(0, field.doc.length);
+        toggleBlock(block)(field.view);
+        expect(field.names).toEqual(expect.arrayContaining(["Dana", "Erika Muster", "Dana Winter"]));
+        expect(plainText(field.view)).not.toContain("\\");
+    });
+
     test("a link can be made of somebody, and taken off again", () => {
         const field = new Field("Hallo @Dana Winter, bitte", { people });
         field.caretBehind("@Da");
@@ -259,6 +267,28 @@ describe("formatting written by hand around a pick", () => {
         press(another.view, "Enter");
         another.type("**  bitte");
         expect(another.doc).toBe("**@Dana**  bitte");
+    });
+
+    test.each(["Liebe Kolleg*innen, ", "5*3 m "])("a sign behind %sdoes not close what is none", async (front) => {
+        const field = new Field("");
+        field.type(front);
+        await field.ask("@Da", [DANA]);
+        press(field.view, "Enter");
+        field.type("*bitte* **wichtig**");
+        expect(field.doc).toBe(`${front}@Dana *bitte* **wichtig**`);
+        expect(field.names).toEqual(["Dana"]);
+    });
+
+    test.each(["*", "**", "~~", "=="])("%s closes in front of the space that was there already", async (sign) => {
+        const field = new Field("Hallo  bitte");
+        field.caret(6);
+        field.type(sign);
+        await field.ask("@Da", [DANA]);
+        press(field.view, "Enter");
+        field.type(sign);
+        expect(field.doc).toBe(`Hallo ${sign}@Dana${sign} bitte`);
+        expect(field.head).toBe(field.doc.length - "bitte".length);
+        expect(field.names).toEqual(["Dana"]);
     });
 
     test("a sign that closes nothing stays where it is typed", async () => {

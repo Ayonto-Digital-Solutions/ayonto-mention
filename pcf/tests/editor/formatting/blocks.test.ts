@@ -36,6 +36,13 @@ test.each<[string, BlockCommand, string, string]>([
     ["starts one on an empty line", H1, "a\n\n‖", "a\n\n# "],
     ["leaves blank lines alone", H1, "‖a\n\nb‖", "# a\n\n# b"],
     ["keeps the quote it stands in", H1, "> a‖", "> # a"],
+    // A line that ends in a backslash goes on with the next one, until that is a block of its own.
+    ["makes items of lines a backslash holds together", BULLET, "‖Milch\\\nBrot\\\nEier‖", "- Milch\n- Brot\n- Eier"],
+    ["makes headings of them", H1, "‖Milch\\\nBrot‖", "# Milch\n# Brot"],
+    ["takes one of them out", BULLET, "Milch\\\nBr‖ot\\\nEier", "Milch\n- Brot\n\nEier"],
+    ["quotes one of them", QUOTE, "Milch\\\nBr‖ot\\\nEier", "Milch\n> Brot\n\nEier"],
+    ["quotes all of them, and they still hold together", QUOTE, "‖Milch\\\nBrot‖", "> Milch\\\n> Brot"],
+    ["keeps a backslash that is a character", BULLET, "‖C:\\\\\nD:‖", "- C:\\\\\n- D:"],
     // Lists
     ["makes an item of every line", BULLET, "‖a\nb‖", "- a\n- b"],
     ["puts what follows behind a blank line", BULLET, "a\nb‖\nc", "a\n- b\n\nc"],

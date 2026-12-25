@@ -14,6 +14,7 @@
  * punctuation in the middle of a word they are asterisks and nothing else, which
  * is why a stretch is tried once more without the punctuation at its ends.
  */
+import { ChangeSet, Text } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 
 import { PUNCTUATION } from "../../domain/markdownSyntax";
@@ -23,7 +24,6 @@ import type { PlainTextProjection } from "../../domain/plainText";
 import { escapePlainText } from "../../domain/plainTextEscape";
 import type { EscapeStrength } from "../../domain/plainTextEscape";
 import { collectDefinitions, linkParts } from "../treeReading";
-import { ChangeSet } from "@codemirror/state";
 import { lineAround, readAs, segmentsIn, sliceOf, trimmed } from "./written";
 import type { Edit, Segment, Span, Written } from "./written";
 
@@ -47,7 +47,7 @@ export const SIGNS: Readonly<Record<Exclude<InlineKind, "code">, string>> = {
     highlight: "==",
 };
 
-const FORMAT_MARKS: ReadonlySet<string> = new Set(["EmphasisMark", "StrikethroughMark", "HighlightMark"]);
+const FORMAT_MARKS: ReadonlySet<string> = new Set(["EmphasisMark", "StrikethroughMark", "HighlightMark", "CodeMark"]);
 
 /** What is formatted as a whole or not at all. */
 const WHOLE: ReadonlySet<string> = new Set([
@@ -83,6 +83,18 @@ export function kindOf(name: string): InlineKind | null {
 export function insideOf(node: SyntaxNode): Span | null {
     const { firstChild: open, lastChild: close } = node;
     return open === null || close === null || open.from === close.from ? null : { from: open.to, to: close.from };
+}
+
+/** Where the signs start that open formatting right in front of a place, or the place itself when none do. */
+export function inFrontOfSigns({ tree }: Written, at: number): number {
+    let place = at;
+    for (;;) {
+        const { name, from, to, parent } = tree.resolveInner(place, -1);
+        if (!name.endsWith("Mark") || to !== place || parent?.from !== from || kindOf(parent.name) === null) {
+            return place;
+        }
+        place = from;
+    }
 }
 
 /** One document, and what is asked about it again and again. */
@@ -489,11 +501,46 @@ function isExactly(
     });
 }
 
+/** First headings within a stretch made second ones. */
+function withoutCapitals(written: Written, stretch: Span): ChangeSet {
+    const blocks = new Map(segmentsIn(written, stretch).map(({ block }) => [block.from, block]));
+    const edits = [...blocks.values()].flatMap((block): readonly Edit[] => {
+        const mark = block.getChild("HeaderMark");
+        if (mark === null || !block.name.endsWith("Heading1")) {
+            return [];
+        }
+        return block.name.startsWith("ATX")
+            ? [{ from: mark.to, to: mark.to, insert: "#" }]
+            : [{ from: mark.from, to: mark.to, insert: "-".repeat(mark.to - mark.from) }];
+    });
+    return applied(written.text, edits).changes;
+}
+
+/**
+ * Puts code into a first heading or takes it out. In the plain text such a
+ * heading is all capitals and the code in it is not, so that the two cannot be
+ * compared. In a second heading they can, and the change is the same.
+ */
+function formatCode(written: Written, stretch: Span, on: boolean): ChangeSet | null {
+    const lowered = withoutCapitals(written, stretch);
+    if (lowered.empty) {
+        return formatRead(written, stretch, "code", on);
+    }
+    const doc = Text.of(written.text.split("\n"));
+    const there = { from: lowered.mapPos(stretch.from, 1), to: lowered.mapPos(stretch.to, 1) };
+    const changes = formatRead(readAs(lowered.apply(doc).toString()), there, "code", on);
+    return changes?.map(lowered.invert(doc)) ?? null;
+}
+
 /**
  * The change that puts a formatting on a stretch of the document or takes it
  * off; null where that cannot be written in Markdown, or there is no text.
  */
 export function formatInline(written: Written, stretch: Span, kind: InlineKind, on: boolean): ChangeSet | null {
+    return kind === "code" ? formatCode(written, stretch, on) : formatRead(written, stretch, kind, on);
+}
+
+function formatRead(written: Written, stretch: Span, kind: InlineKind, on: boolean): ChangeSet | null {
     const { text } = written;
     const { projection } = readMarkdown(text);
     if (projection === null) {
