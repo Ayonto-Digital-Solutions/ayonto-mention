@@ -4021,8 +4021,11 @@
           reports.push({ good: false, lines: [/** @type {Message} */ ({ key: "saved.failed", values: { column, reason: reasonOf(error) } })] });
         }
       }
-      // „Start“ saves a part of what may wait for its column. The page says how much is left.
-      const left = only ? waitingFor(only.table, only.field).size : 0;
+      // „Start“ saves a part of what may wait for its column. The page says how much of the rest is left.
+      // The three values its question showed are not the rest: what was wished for them is answered now,
+      // or waits on only because nobody knows what came of the try.
+      const shownAtStart = /** @type {readonly string[]} */ (SWITCHES);
+      const left = only ? [...waitingFor(only.table, only.field).keys()].filter((path) => !shownAtStart.includes(path)).length : 0;
       if (left > 0) {
         /** @type {Message} */
         const waiting = left === 1 ? { key: "saved.waiting.one" } : { key: "saved.waiting.many", values: { count: left } };
