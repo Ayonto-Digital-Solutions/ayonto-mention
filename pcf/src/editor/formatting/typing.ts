@@ -647,8 +647,11 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
     const remembered = startState.field(chosen);
     const head = asked.newSelection.main.head;
     const asWritten = changeOf(asked, all.some(({ text }) => text.includes("\n")));
-    const there = kindsAt(asWritten.before, startState.selection.main.head);
-    const wanted = remembered?.kinds ?? there;
+    const { main } = startState.selection;
+    const there = kindsAt(asWritten.before, main.head);
+    // What is selected and taken out leaves behind the formatting that all of it had. With it, it can be put back as it was.
+    const left = main.empty ? there : new Set(INLINE_KINDS.filter((kind) => hasFormat(asWritten.before, main, kind)));
+    const wanted = remembered?.kinds ?? left;
     const [only] = all;
     // At the caret, or in front of the space that a pick wrote.
     const isInFront = only !== undefined && /^[*_~=]* $/.test(asWritten.after.text.slice(only.to, head));

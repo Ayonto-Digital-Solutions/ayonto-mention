@@ -3,7 +3,7 @@ import { undo } from "@codemirror/commands";
 
 import { toPlainText } from "../../../src/domain/plainText";
 import { MARKDOWN_TYPE } from "../../../src/editor/clipboard";
-import { docOf, mount, paste, unmountAll } from "../support";
+import { docOf, mount, paste, take, unmountAll } from "../support";
 import { act, afterOne, fieldAt, marked } from "./keys";
 
 afterEach(unmountAll);
@@ -53,6 +53,57 @@ describe("pasting what was copied with its formatting", () => {
         ["the start of a heading, with another one", "‖# Ti‖tel\nText", "# Neu", "# Neu‖tel\nText"],
     ])("over %s", (_what, before, markdown, expected) => {
         expect(pasted(before, markdown)).toBe(expected);
+    });
+});
+
+describe("where code was chosen for what comes next", () => {
+    test.each([
+        ["bold text", "**neu**", "a `neu‖`"],
+        ["a link", "[neu](https://example.org/)", "a `neu (https://example.org/)‖`"],
+        ["two lines of a list", "- x\n- **y**", "a • x\n• y‖"],
+    ])("what is pasted is nothing but text: %s", (_what, markdown, expected) => {
+        const view = fieldAt("a ‖");
+        act(view, "!code");
+        paste(view, { "text/plain": toPlainText(markdown), [MARKDOWN_TYPE]: markdown });
+        expect(marked(view)).toBe(expected);
+    });
+
+    test("so it is when it comes from a page", () => {
+        const view = fieldAt("a ‖");
+        act(view, "!code");
+        paste(view, { "text/plain": "neu x", "text/html": "<p><b>neu</b> x</p>" });
+        expect(marked(view)).toBe("a `neu x‖`");
+    });
+});
+
+describe("what is cut and pasted again at once", () => {
+    test.each([
+        "‖Bitte **sofort‖** melden",
+        "‖ab*cd‖*",
+        "‖ab~~cd‖~~ ef",
+        "‖Siehe `x‖`",
+        "`‖x` und `y‖`",
+        "**‖x** und **y‖**",
+        "**‖x** und *y‖*",
+        "**‖Bitte‖** sofort",
+        "a `b ‖c‖ d`",
+        "- [ ] ‖Bitte ==sofort‖==",
+    ])("is what it was: %j", async (text) => {
+        const view = fieldAt(text);
+        paste(view, await take(view, "cut"));
+        expect(docOf(view)).toBe(docOf(fieldAt(text)));
+    });
+
+    test.each([
+        ["goes on in the formatting all of it had", "a **b ‖c‖ d**", "a **b x‖ d**"],
+        ["also at its end", "a **‖b‖** c", "a **x‖** c"],
+        ["is plain where only a part of it had one", "a ‖b **c‖** d", "a x‖ d"],
+        ["is plain where that was at the start", "a **‖b** c‖ d", "a x‖ d"],
+    ])("what is typed in its place %s", async (_how, before, expected) => {
+        const view = fieldAt(before);
+        await take(view, "cut");
+        act(view, "'x");
+        expect(marked(view)).toBe(expected);
     });
 });
 

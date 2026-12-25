@@ -49,7 +49,7 @@ import { bringsFormatting, editorNotice, fieldReader, fieldReading, isSettled } 
 import type { EditorNotice } from "./fieldState";
 import { textWithImages } from "./images/textWithImages";
 import { markdownLanguage } from "./language";
-import { settledOn, takenOut } from "./formatting/typing";
+import { kindsAtCaret, settledOn, takenOut } from "./formatting/typing";
 import { betweenLinks, inFrontOfFormatting } from "./linkPaste";
 import { countOn, heldByEntry, isBehindMark, placedInEntry, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
@@ -695,7 +695,11 @@ function paste(event: ClipboardEvent, view: EditorView, literal = false): boolea
         event.preventDefault();
         return true;
     }
-    const inCode = (): boolean => insideCode(syntaxTree(view.state), view.state.selection.main.from, view.state.selection.main.to);
+    // Code is nothing but code, whether it is there already or chosen for what comes next.
+    const inCode = (): boolean => {
+        const { main } = view.state.selection;
+        return insideCode(syntaxTree(view.state), main.from, main.to) || kindsAtCaret(view.state).has("code");
+    };
     const carried = view.state.field(fieldReading).kind === "formatted" ? carriedBy(clipboard) : null;
     if (carried !== null && !inCode()) {
         event.preventDefault();
