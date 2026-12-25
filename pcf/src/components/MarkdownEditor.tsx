@@ -76,7 +76,7 @@ export interface MarkdownEditorProps {
     readonly onShowSigns?: ((shows: boolean) => void) | undefined;
     /**
      * False for a field that is plain text on purpose: every character stays the
-     * one it is, there is nothing to switch, and nothing is said about formatting
+     * one it is, there are no buttons, and nothing is said about formatting
      * that is missing. Hand it the text of the column (`plainContent`); Markdown
      * would show as it is written. True when left out.
      *
@@ -105,6 +105,11 @@ export interface MarkdownEditorProps {
     readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
     readonly readOnly: boolean;
+    /**
+     * True when the caller says why the field cannot be changed right now. "You
+     * can only read this" next to that would sound like a right that is missing.
+     */
+    readonly isLockTold?: boolean | undefined;
     /** True for a field whose value the user may not read. Nothing of it reaches the page. */
     readonly masked: boolean;
     /** The accessible name of the field. */
@@ -159,14 +164,17 @@ const useStyles = makeStyles({
     },
     /** Its room is there before somebody writes: a form must not move when they click into the field or out of it. */
     footerInUse: {
-        borderTop: "1px solid transparent",
         minHeight: tokens.lineHeightBase200,
         paddingBlockEnd: "10px",
-        paddingBlockStart: "8px",
+        // With the room of the line that is not there yet. One without a colour would be seen with forced colours.
+        paddingBlockStart: "9px",
         paddingInline: tokens.spacingHorizontalL,
     },
     footerInSight: {
         borderTopColor: tokens.colorNeutralStroke3,
+        borderTopStyle: "solid",
+        borderTopWidth: "1px",
+        paddingBlockStart: "8px",
     },
     whileWriting: {
         visibility: "hidden",
@@ -249,7 +257,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         readOnly: props.readOnly,
         columnLimit: props.columnLimit ?? null,
         label: props.label,
-        placeholder: strings.placeholder,
+        // Nobody is asked to write where nothing can be written.
+        placeholder: props.readOnly || mode === "read" ? "" : strings.placeholder,
         describedBy: keysHint === "" ? null : hintId,
         strings: strings.preview,
         openLink: props.openLink ?? null,
@@ -451,10 +460,6 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const handleFocus = React.useCallback((): void => {
         setInside(true);
     }, []);
-    // Whether anybody can be mentioned changes with the connection, and is asked, not told.
-    React.useEffect(() => {
-        setMentionsPeople(view.current !== null && canMention(view.current.state));
-    });
 
     const currentEditor = React.useCallback(() => view.current, []);
     const showSigns = React.useCallback((shows: boolean): void => {
@@ -492,6 +497,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         shown.current = { ...current, setup: next };
     });
 
+    // Whether anybody can be mentioned changes with the connection, and is asked,
+    // not told. Behind the one above, which may have unlocked the field just now.
+    React.useEffect(() => {
+        setMentionsPeople(view.current !== null && canMention(view.current.state));
+    });
+
     const reason = status.plain;
     // Out of use while the field is still being read, so that nothing jumps.
     const hasToolbar =
@@ -527,8 +538,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const isLockedField = props.readOnly || mode === "read";
     const isWriting = isInside && !isLockedField;
     const writingHint = mode === "source" ? strings.signsHint : mentionsPeople ? strings.mentionHint : null;
-    const hint = isLockedField ? strings.readOnlyHint : writingHint;
+    const lockHint = props.isLockTold === true ? null : strings.readOnlyHint;
+    const hint = isLockedField ? lockHint : writingHint;
     const counter = isLockedField || status.remaining === null ? null : strings.charactersLeft(status.remaining);
+    const hasFooter = hint !== null || counter !== null || messages.length > 0;
     const isInSight = isWriting || isLockedField || messages.length > 0;
     const atRest = !isWriting && !isLockedField && styles.whileWriting;
 
@@ -561,8 +574,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             <div
                 className={mergeClasses(
                     styles.footer,
-                    (hint !== null || counter !== null || messages.length > 0) && styles.footerInUse,
-                    isInSight && styles.footerInSight,
+                    hasFooter && styles.footerInUse,
+                    hasFooter && isInSight && styles.footerInSight,
                 )}
             >
                 <div aria-live="polite" className={styles.messages} role="status">

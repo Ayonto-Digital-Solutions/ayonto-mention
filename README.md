@@ -16,9 +16,9 @@ plain, readable text, so views, flows, Excel and "Export to PDF" show what was
 written and no markup. Everything else is kept in a table of the tool's own
 managed solution. Your tables get no extra column, no plug-in step and no row.
 
-![The field in the view "Edit": the buttons for formatting, and below them a heading, a sentence with bold text, a list with a link, and two tasks, one of them ticked](docs/images/field-edit.png)
+![A field while somebody writes in it: a toolbar with Text style, bold, italic, highlight, the three lists, Mention, link, More, undo, redo and the button that shows the formatting marks; below it a heading, a sentence with bold text, a list with a link, two tasks with one ticked, and a person named as a pill with their initials](docs/images/field-edit.png)
 
-![The same field after "@da" was typed: a list below it offers four invented people, each with name and e-mail address](docs/images/field-mention.png)
+![The same field after "@" was typed: a list below it offers three invented people, each with their initials in a circle, name, job title and e-mail address](docs/images/field-mention.png)
 
 ## Installation
 
@@ -31,16 +31,19 @@ test users only, until point 9.3 of the
    [latest release](https://github.com/Ayonto-Digital-Solutions/ayonto-mention/releases/latest)
    and import it as a solution.
 2. **Open the setup page** at
-   `https://<environment>/WebResources/ayonto_/mention/setup.html`. Under
-   **Overview** every plug-in step and the key have to be active before you go on.
-3. **Assign the roles** under **Access**: "Ayonto Text – Benutzer" to everyone who
-   uses the field, "Ayonto Text – Verwaltung" to whoever sets columns up.
-4. **Switch the column on** under **Columns**. The switch for mentions is next to it, and
-   the name of the column opens everything else that can be set.
-5. **Put the control on the form** in the form designer, and publish. **Forms** on
-   the setup page then says whether the control is set up right.
+   `https://<environment>/WebResources/ayonto_/mention/setup.html`. It opens on
+   **Start**, which leads through five steps and always shows the next one. The first is
+   the installation itself: every plug-in step and the key have to be active.
+3. **Switch a text field on**: table, column, and whether it formats text, mentions
+   people or both.
+4. **Give your team access** ("Ayonto Text – Benutzer" to everyone who uses the field,
+   "Ayonto Text – Verwaltung" to whoever sets columns up). The same is under **Access**.
+5. **Put the control on the form** in the form designer with the two values the page
+   shows, publish, and let the page check the form. **Forms** says for every form
+   whether the control is set up right.
+6. **Try it**: write, mention somebody, save.
 
-![The setup page of an invented development environment, area Overview: a list of the checks of the installation, each with its result](docs/images/setup-overview.png)
+![The setup page of an invented development environment, area Start: five steps, the first done, the second open with the choice of table and text field, the switches for formatting and mentions, and a preview of the field](docs/images/setup-overview.png)
 
 The guide has every step in full, with what to do when something looks different, in
 German: **[`docs/INSTALLATION-2.0.de.md`](docs/INSTALLATION-2.0.de.md)**. It also
@@ -68,7 +71,7 @@ Two switches decide, once the column is switched on at all:
 
 | Formatting | Mentions | The field is |
 |---|---|---|
-| on | off | formatted text. This is what a column starts with |
+| on | off | formatted text. This is what a column has if nothing else is saved |
 | on | on | formatted text with mentions |
 | off | on | plain text with mentions |
 | off | off | a simple text field |
@@ -79,25 +82,31 @@ lose its formatting for good: at once where the text mentions somebody, and afte
 seven days at the earliest everywhere else.
 
 **Formatting** is CommonMark and GitHub Flavored Markdown: headings, bold, italic,
-strikethrough, lists, tasks, quotes, code, links, tables. The field has three views,
-**Edit** with the live preview, **Source** and **Read**. Pasting from Word, Outlook
-and web pages keeps the formatting and drops everything else.
+strikethrough, lists, tasks, quotes, code, links, tables. Reading and writing are one
+field: click into it to write, and as long as nobody does, it reads like a finished
+text. The signs that the buttons write stay out of sight; the button `</>` shows them,
+and the text again. Signs that only a hand writes, such as a code fence, show in the
+line with the caret, and tables and HTML are always shown as written. Pasting from
+Word, Outlook and web pages keeps the formatting and drops everything else.
 
-Above the text are buttons for what is used most: three headings, bold, italic,
-strikethrough, highlight and code, the three kinds of lists, quotes, links, a
-horizontal line, undo and redo. Ctrl+B, Ctrl+I and Ctrl+K work as well, and Enter
-goes on with a list. Formatting a mention formats the whole name, and the person
-stays mentioned. Tables are written as Markdown or pasted; there is no button for
-them yet.
+Above the text is a toolbar: **Text style** (normal text and three headings), bold,
+italic and highlight, bulleted, numbered and checklist, **Mention** (where mentions are
+on), link, **More** (strikethrough, quote, horizontal line, code), undo, redo and `</>`.
+In a narrower field the buttons lose their words and undo and redo move under **More**;
+in a very narrow one, as on a phone, there are fewer still. A field that is locked or
+only read shows no toolbar. Ctrl+B, Ctrl+I and Ctrl+K work as well, and Enter goes on
+with a list. Formatting a mention formats the whole name, and the person stays
+mentioned. Tables are written as Markdown or pasted; there is no button for them yet.
 
 **Mentions** begin with `@` at the start of the text or after a blank, a line break
 or an opening bracket. Up to eight signs of formatting may stand between, and behind
 the name as well, as in `**@Name**`. The list shows people with an active account that the author may read. You cannot mention
-yourself. In the text stands `@` and the name and nothing else, also in the column.
+yourself. The field shows a mentioned person as a pill with their initials; in the text
+stands `@` and the name and nothing else, also in the column.
 
-All of it is set on the setup page, under **Columns**:
+All of it is set on the setup page, under **Fields**:
 
-![The setup page of an invented development environment, area Columns: the switches of one column, and below them its texts for the app and for the e-mail, with the queue that sends it and the state of its mailbox](docs/images/setup-column.png)
+![The setup page of an invented development environment, area Fields: one field picked from the list on the left, its two switches, how a mentioned person is told, with the queue that sends the e-mail and the state of its mailbox, and a preview of what arrives](docs/images/setup-column.png)
 
 What each setting does is described in the
 [guide](docs/INSTALLATION-2.0.de.md#6-erwähnungen-einschalten) and, for doing it by
@@ -178,6 +187,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **The `@` picker is back with 2.1.** 2.0 did not have it. It has to be switched on for
   each column, together with how people are told: the settings of 1.x on the form no
   longer count.
+- From 2.2.1 a mentioned person is shown as a pill with their initials again, as in 1.x.
 - Mentions saved with 1.x stay in the text as the names they are. Nobody is told about
   them again.
 - The companion column of 1.x is no longer read or written. It can stay where it is. A
@@ -198,7 +208,7 @@ not prove how Dataverse behaves.
 | Import, roles, plug-in steps, key; storing formatted text | seen once, with 2.0.0.0 in one development environment |
 | Setup page | not seen yet |
 | Mentions and their delivery | not seen yet |
-| Buttons for formatting (2.2) | not seen yet |
+| The field and its toolbar (2.2 and 2.2.1) | not seen yet |
 
 What only an environment can show is in the
 [checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Most of its points are still open.
@@ -281,7 +291,8 @@ Solution source is generated or exported, never written by hand.
 
 1. **2.0** — formatted text and the tool's table, and the setup page with 2.0.1
 2. **2.1** — mentions, told in the app and by e-mail; formatting can be switched off
-3. **2.2** — buttons for formatting, and mentions right next to it
+3. **2.2** — buttons for formatting, and mentions right next to it; 2.2.1 — a setup page
+   that leads step by step, and one field for reading and writing
 4. Teams, with a release of its own
 5. Inserting tables and images, templates, a view of the history of mentions
 6. Replacing the older mention control, and taking over its history

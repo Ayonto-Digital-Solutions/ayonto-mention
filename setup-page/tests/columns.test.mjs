@@ -2,14 +2,20 @@
 import { contract, contractOf20 } from "../mock/contract.mjs";
 import { SYSTEM } from "../mock/dataverse.mjs";
 import { id, MANAGER, TEMPLATE, USER } from "../mock/example.mjs";
-import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
+import { dialog, expect, expectChanges, expectSaved, notice, pickTable, saves, settled, showColumn, test } from "./fixture.mjs";
 
-const DESCRIPTION = "Beschreibung (account · description)";
+const DESCRIPTION = "Beschreibung (Firma)";
 const toggle = (page, column = "account-description") => page.locator(`#column-${column}-switch`);
-const pick = (page, table = "Firma · account") => page.locator("#columns-table").fill(table);
+const pick = async (page, table = "Firma", column = "account-description") => {
+  await pickTable(page, table);
+  await showColumn(page, column);
+};
 
-/** Clicks the switch, saves and confirms. */
+/** Clicks the switch of the column that is shown, or of another one, saves and confirms. */
 async function flip(page, column) {
+  if (column) {
+    await showColumn(page, column);
+  }
   await toggle(page, column).click();
   await page.locator("#columns-save").click();
   await page.locator("#dialog-confirm").click();
@@ -32,11 +38,13 @@ const OWN = {
 
 test("the first switch-on sends complete settings and no version", async ({ open, dataverse }) => {
   const page = await open("columns");
-  await expect(page.locator("#panel-columns")).toContainText("Noch ist keine Spalte eingerichtet. Wähle oben eine Tabelle.");
+  await expect(page.locator("#panel-columns")).toContainText("Noch ist kein Feld eingerichtet.");
+  await expect(toggle(page), "nothing is picked, so there is nothing to switch").toHaveCount(0);
+  await expectSaved(page);
   await pick(page);
   await expect(toggle(page)).not.toBeChecked();
   await toggle(page).click();
-  await expect(page.locator("#changes")).toHaveText("1 Änderung");
+  await expectChanges(page, 1);
   await expect(page.locator("#column-account-description")).toContainText("wird eingeschaltet");
   expect(saves(dataverse), "a click alone saves nothing").toEqual([]);
 
@@ -53,8 +61,8 @@ test("the first switch-on sends complete settings and no version", async ({ open
   expect(JSON.parse(save.ayonto_data)).toEqual(dataverse.complete({ enabled: true }));
   expect(dataverse.stored("account", "description")).toEqual({ version: 1, settings: dataverse.complete({ enabled: true }) });
   await expect(toggle(page)).toBeChecked();
-  await expect(page.locator("#changes")).toHaveText("0 Änderungen");
-  await expect(page.locator("#columns-save")).toBeDisabled();
+  await expectSaved(page);
+  await expect(notice(page), "the focus does not get lost with the button").toBeFocused();
 });
 
 test("switching off keeps every setting and every template", async ({ open, dataverse }) => {
@@ -99,8 +107,8 @@ test.describe("settings that 2.0 has stored", () => {
     stored20(dataverse, OWN);
     const page = await open("columns");
     dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 30 } });
-    await flip(page);
-    await expect(notice(page).locator("li")).toHaveText([/Jemand anderes hat die Einstellungen inzwischen geändert:$/, "Wartezeit vor der Benachrichtigung (Sekunden): 12 → 30"]);
+    await flip(page, "account-description");
+    await expect(notice(page).locator("li")).toHaveText([/Jemand anderes hat die Einstellungen inzwischen geändert:$/, "Wartezeit vor der Nachricht (Sekunden): 12 → 30"]);
   });
 
   test("e-mail without a sender: switching off works, and switching on says what is missing", async ({ open, dataverse }) => {
@@ -149,9 +157,9 @@ test("saying no, by button or by Escape, changes nothing and keeps the choice", 
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator("#columns-save")).toBeFocused();
-  await expect(page.locator("#changes")).toHaveText("1 Änderung");
+  await expectChanges(page, 1);
   await page.locator("#columns-discard").click();
-  await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+  await expectSaved(page);
   await expect(toggle(page)).not.toBeChecked();
   expect(saves(dataverse)).toEqual([]);
 });
@@ -160,6 +168,7 @@ test("several columns are saved one after the other in one go", async ({ open, d
   const page = await open("columns");
   await pick(page);
   await toggle(page).click();
+  await showColumn(page, "account-name");
   await toggle(page, "account-name").click();
   await page.locator("#columns-save").click();
   await page.locator("#dialog-confirm").click();
@@ -178,10 +187,10 @@ test.describe("somebody else was faster", () => {
     dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 30 }, templates: [...OWN.templates, { id: TEMPLATE.note, name: "Notiz", markdown: "x" }] });
     await flip(page);
     await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`);
-    await expect(notice(page)).toContainText("Wartezeit vor der Benachrichtigung (Sekunden): 12 → 30");
+    await expect(notice(page)).toContainText("Wartezeit vor der Nachricht (Sekunden): 12 → 30");
     await expect(notice(page)).toContainText("Vorlagen: 1 (Protokoll) → 2 (Protokoll, Notiz)");
     expect(saves(dataverse)).toEqual([]);
-    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await expectChanges(page, 1);
     await page.locator("#columns-save").click();
     await page.locator("#dialog-confirm").click();
     await expect(notice(page)).toContainText(`Ausgeschaltet: ${DESCRIPTION}`);
@@ -195,7 +204,7 @@ test.describe("somebody else was faster", () => {
     dataverse.store("account", "description", { ...OWN, mentions: { inApp: { title: `${long} neu` } }, templates: [{ ...OWN.templates[0], markdown: "# Anders" }] });
     await flip(page);
     await expect(notice(page)).toContainText("Vorlagen: 1 (Protokoll) → 1 (Protokoll), Inhalt geändert: Protokoll");
-    await expect(notice(page)).toContainText(/Titel in der App: „…a+ alt“ → „…a+ neu“/);
+    await expect(notice(page)).toContainText(/Überschrift der Nachricht: „…a+ alt“ → „…a+ neu“/);
   });
 
   test("between the look and the save: the plug-in refuses, and the change is shown", async ({ open, dataverse }) => {
@@ -215,8 +224,8 @@ test.describe("somebody else was faster", () => {
     const page = await open("columns");
     dataverse.store("account", "description", { ...OWN, enabled: false });
     await flip(page);
-    await expect(notice(page)).toContainText("Spalte: an → aus");
-    await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+    await expect(notice(page)).toContainText("Feld: an → aus");
+    await expectSaved(page);
     await expect(toggle(page)).not.toBeChecked();
   });
 
@@ -251,8 +260,8 @@ test.describe("somebody else was faster", () => {
     });
     await flip(page);
     await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
-    await expect(notice(page)).toContainText("Spalte: an → aus");
-    await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+    await expect(notice(page)).toContainText("Feld: an → aus");
+    await expectSaved(page);
   });
 
   test("the same, but the own save never arrived: it is not said to have replaced anything", async ({ open, dataverse }) => {
@@ -368,7 +377,7 @@ test.describe("an answer that never comes", () => {
     });
     await flip(page);
     await expect(notice(page)).toContainText(`Unklar: ${DESCRIPTION}. Dataverse hat nicht geantwortet.`);
-    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await expectChanges(page, 1);
   });
 
   test.describe("and later Dataverse is back", () => {
@@ -390,7 +399,7 @@ test.describe("an answer that never comes", () => {
       await saveIntoSilence(page, dataverse, "lose");
       await page.locator("#columns-again").click();
       await settled(page);
-      await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+      await expectSaved(page);
       await expect(toggle(page)).not.toBeChecked();
       await expect(page.locator("#column-account-description")).not.toContainText("wird ausgeschaltet");
       expect(dataverse.stored("account", "description").version, "saved once").toBe(2);
@@ -403,7 +412,7 @@ test.describe("an answer that never comes", () => {
       dataverse.store("account", "description", { ...OWN, images: { enabled: true, allowedHosts: [] } });
       await page.locator("#columns-again").click();
       await settled(page);
-      await expect(page.locator("#changes")).toHaveText("1 Änderung");
+      await expectChanges(page, 1);
       await expect(page.locator("#column-account-description")).toContainText("wird ausgeschaltet");
       await page.locator("#columns-save").click();
       await page.locator("#dialog-confirm").click();
@@ -420,7 +429,7 @@ test.describe("an answer that never comes", () => {
       dataverse.next(/^GET ayonto_texts$/, { status: 500 });
       await page.locator("#columns-again").click();
       await settled(page);
-      await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+      await expectSaved(page);
       await expect(toggle(page)).toBeChecked();
     });
 
@@ -432,7 +441,7 @@ test.describe("an answer that never comes", () => {
       await page.locator("#columns-save").click();
       await page.locator("#dialog-confirm").click();
       await expect(notice(page)).toContainText(`Ausgeschaltet: ${DESCRIPTION}`);
-      await expect(page.locator("#changes")).toHaveText("0 Änderungen");
+      await expectSaved(page);
       expect(dataverse.stored("account", "description").version, "what is there already is not saved again").toBe(2);
     });
   });
@@ -445,7 +454,7 @@ test.describe("the plug-in refuses", () => {
     await expect(toggle(page)).toBeEnabled();
     dataverse.tables[0].columns[0].Format = "RichText";
     await flip(page);
-    await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Diese Spalte ist nicht geeignet, etwa wegen Rich-Text oder Spaltensicherheit. (COLUMN_NOT_SUPPORTED)`);
+    await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Dieses Feld ist nicht geeignet, etwa weil es schon einen eigenen Editor hat oder besonders geschützt ist. (COLUMN_NOT_SUPPORTED)`);
     expect(dataverse.stored("account", "description")).toBeNull();
   });
 
@@ -467,7 +476,7 @@ test.describe("the plug-in refuses", () => {
     dataverse.steps.find(({ name }) => name === "processing").statecode = 1;
     await flip(page);
     await expect(notice(page)).toContainText("Das Plug-in hat auf die Anfrage nicht geantwortet.");
-    await expect(page.locator("#panel-columns")).toContainText("Alle Knöpfe zum Schreiben sind gesperrt.");
+    await expect(page.locator("#panel-columns")).toContainText("Gerade lässt sich nichts ändern, weil mit der Installation etwas nicht stimmt.");
     await expect(toggle(page)).toBeDisabled();
   });
 
@@ -483,12 +492,14 @@ test.describe("the plug-in refuses", () => {
   test("what comes after the column that showed it is named as not tried", async ({ open, dataverse }) => {
     const page = await open("columns");
     await pick(page);
+    await showColumn(page, "account-name");
     await toggle(page, "account-name").click();
+    await showColumn(page);
     dataverse.steps.find(({ name }) => name === "processing").statecode = 1;
     await flip(page);
     await expect(notice(page).locator("li")).toHaveCount(2);
     await expect(notice(page).locator("li").last()).toContainText("Nicht versucht: ");
-    await expect(page.locator("#changes")).toHaveText("2 Änderungen");
+    await expectChanges(page, 2);
   });
 
   test("a key that broke after the page was opened locks as well", async ({ open, dataverse }) => {
@@ -497,7 +508,9 @@ test.describe("the plug-in refuses", () => {
     dataverse.keyStatus = "Failed";
     await flip(page);
     await expect(notice(page)).toContainText("(KEY_INDEX_INACTIVE)");
-    await expect(page.locator("#panel-columns")).toContainText("Der Schlüssel der Tabelle ist nicht bereit.");
+    await expect(page.locator("#panel-columns")).toContainText("Gerade lässt sich nichts ändern, weil mit der Installation etwas nicht stimmt.");
+    await page.locator("#lock-start").click();
+    await expect(page.locator("#stage-installation")).toHaveAttribute("aria-current", "step");
   });
 
   test("a passing error of the plug-in is tried once more", async ({ open, dataverse }) => {
@@ -510,23 +523,23 @@ test.describe("the plug-in refuses", () => {
 });
 
 test.describe("which columns can be switched", () => {
-  test("unsuitable ones are grey and say why", async ({ open }) => {
+  test("unsuitable ones say why, and there is nothing to press", async ({ open }) => {
     const page = await open("columns");
-    await pick(page);
-    await expect(page.locator("#column-account-example_rich")).toContainText("nicht geeignet: Rich-Text");
-    await expect(toggle(page, "account-example_rich")).toBeDisabled();
-    await expect(page.locator("#column-account-example_secured")).toContainText("nicht geeignet: Spaltensicherheit");
-    await expect(toggle(page, "account-example_secured")).toBeDisabled();
-    await expect(page.locator("#panel-columns tbody tr"), "no helper column, nothing unreadable").toHaveCount(4);
-    await pick(page, "Virtuelle Tabelle · example_virtual");
-    await expect(page.locator("#panel-columns tbody")).toContainText("nicht geeignet: virtuelle Tabelle");
+    await pickTable(page);
+    await expect(page.locator("#column-account-example_rich")).toContainText("nicht geeignet: hat schon einen eigenen Editor");
+    await expect(page.locator("#column-account-example_rich button")).toHaveCount(0);
+    await expect(page.locator("#column-account-example_secured")).toContainText("nicht geeignet: ist besonders geschützt");
+    await expect(page.locator("#column-account-example_secured button")).toHaveCount(0);
+    await expect(page.locator("#fields > li"), "no helper column, nothing unreadable").toHaveCount(4);
+    await pickTable(page, "Virtuelle Tabelle");
+    await expect(page.locator("#fields")).toContainText("nicht geeignet: virtuelle Tabelle");
   });
 
   test("a table without its audit columns is refused too", async ({ open, dataverse }) => {
     dataverse.tables[1].others = ["contactid", "createdon"];
     const page = await open("columns");
-    await pick(page, "Kontakt · contact");
-    await expect(page.locator("#column-contact-description")).toContainText("Der Tabelle fehlen Spalten wie „Erstellt von“");
+    await pickTable(page, "Kontakt");
+    await expect(page.locator("#column-contact-description")).toContainText("nicht geeignet: der Tabelle fehlen Angaben wie „Erstellt von“");
   });
 
   test("an unsuitable column that is on can be switched off", async ({ open, dataverse }) => {
@@ -541,19 +554,30 @@ test.describe("which columns can be switched", () => {
   test("a column that no longer exists can be switched off", async ({ open, dataverse }) => {
     dataverse.store("account", "example_gone", { enabled: true });
     const page = await open("columns");
-    await expect(page.locator("#column-account-example_gone")).toContainText("Die Spalte gibt es hier nicht mehr");
+    await expect(page.locator("#column-account-example_gone")).toContainText("nicht geeignet: das Feld gibt es hier nicht mehr");
     await flip(page, "account-example_gone");
     expect(dataverse.stored("account", "example_gone").settings.enabled).toBe(false);
   });
 
   test("the table list leaves out what nobody can use, and finds names typed by hand", async ({ open }) => {
     const page = await open("columns");
+    await page.locator("#fields-more-head").click();
     await expect(page.locator("#columns-table-list option")).toHaveCount(3);
     await page.locator("#columns-table").pressSequentially("account");
-    await expect(toggle(page), "the name may go on").toHaveCount(0);
+    await expect(page.locator("#fields"), "the name may go on").toHaveCount(0);
     await page.keyboard.press("Enter");
-    await expect(toggle(page)).toBeVisible();
-    await expect(page.locator("#columns-table")).toHaveValue("Firma · account");
+    await expect(page.locator("#column-account-description")).toBeVisible();
+    await expect(page.locator("#columns-table")).toHaveValue("Firma");
+  });
+
+  test("two tables of the same name are told apart by their logical names", async ({ open, dataverse }) => {
+    dataverse.tables[1].label = "Firma";
+    const page = await open("columns");
+    await expect(page.locator("#columns-table-list option")).toHaveCount(3);
+    const names = await page.locator("#columns-table-list option").evaluateAll((options) => options.map(({ value }) => value));
+    expect(names).toEqual(expect.arrayContaining(["Firma · account", "Firma · contact"]));
+    await pickTable(page, "Firma · contact");
+    await expect(page.locator("#column-contact-description")).toBeVisible();
   });
 
   test("a table typed before the list has arrived is not lost", async ({ open, page, context }) => {
@@ -564,26 +588,27 @@ test.describe("which columns can be switched", () => {
       await route.fallback();
     });
     const opened = open("columns");
-    await page.locator("#columns-table").fill("Firma · account");
+    await page.locator("#fields-more-head").click();
+    await page.locator("#columns-table").fill("Firma");
     arrive();
     await opened;
-    await expect(toggle(page)).toBeVisible();
+    await expect(page.locator("#column-account-description")).toBeVisible();
   });
 
-  test("search and filter", async ({ open, dataverse }) => {
+  test("search, and the way back to the own fields", async ({ open, dataverse }) => {
     dataverse.store("account", "description", { enabled: true });
     const page = await open("columns");
-    await pick(page);
-    const rows = page.locator("#panel-columns tbody tr");
+    await pickTable(page);
+    const rows = page.locator("#fields > li");
+    await expect(rows).toHaveCount(4);
     await page.locator("#columns-search").pressSequentially("firmen");
     await expect(rows).toHaveCount(1);
     await expect(page.locator("#columns-search")).toBeFocused();
     await page.locator("#columns-search").fill("");
-    await page.locator("#columns-enabled").click();
+    await expect(rows).toHaveCount(4);
+    await page.locator("#fields-own").click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText("Beschreibung");
-    await page.locator("#columns-all").click();
-    await expect(rows).toHaveCount(4);
   });
 });
 
@@ -592,12 +617,13 @@ test.describe("rights", () => {
     dataverse.store("account", "description", { enabled: true });
     dataverse.me.privileges = { ...MANAGER };
     const page = await open("columns");
-    await expect(page.locator("#panel-columns")).toContainText("Die Liste aller eingeschalteten Spalten sehen nur Systemadministratoren. Wähle Tabelle und Spalte direkt.");
-    await expect(page.locator("#panel-columns tbody")).toHaveText("Wähle oben eine Tabelle.");
-    await pick(page);
-    await expect(page.locator("#column-account-description")).toContainText("unbekannt");
-    await expect(toggle(page)).toBeDisabled();
-    await page.locator("#column-account-description-ask").click();
+    await expect(page.locator("#panel-columns")).toContainText("Die Liste aller eingeschalteten Felder sehen nur Systemadministratoren. Wähle Tabelle und Feld selbst.");
+    await expect(page.locator("#fields-empty")).toHaveText("Wähle unten eine Tabelle.");
+    await expect(page.locator("#columns-table"), "the only way there is open already").toBeVisible();
+    await pickTable(page);
+    await expect(page.locator("#column-account-description")).toContainText("Stand unbekannt");
+    await expect(toggle(page), "what is not known cannot be switched").toHaveCount(0);
+    await showColumn(page);
     await expect(toggle(page)).toBeChecked();
     await flip(page);
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 2, settings: { enabled: false } });
@@ -608,8 +634,7 @@ test.describe("rights", () => {
     dataverse.me.privileges = { ...USER };
     const page = await open("columns");
     await pick(page);
-    await page.locator("#column-account-description-ask").click();
-    await expect(page.locator("#panel-columns")).toContainText("Nur lesen. Spalten schaltet, wer die Rolle „Ayonto Text – Verwaltung“ hat oder Systemadministrator ist.");
+    await expect(page.locator("#panel-columns")).toContainText("Nur lesen. Nur Systemadministratoren und wer die Rolle „Ayonto Text – Verwaltung“ hat, können Felder einrichten.");
     await expect(toggle(page)).toBeChecked();
     await expect(toggle(page)).toBeDisabled();
     await expect(page.locator("#settings-open")).toBeDisabled();
@@ -641,6 +666,7 @@ test("reading again shows what somebody else has saved since", async ({ open, da
   await page.locator("#columns-again").click();
   await settled(page);
   await expect(toggle(page)).not.toBeChecked();
+  await showColumn(page, "contact-description");
   await expect(toggle(page, "contact-description")).toBeChecked();
   expect(saves(dataverse)).toEqual([]);
 });
@@ -649,7 +675,7 @@ test("a list that cannot be read has its own reason, and is not called a matter 
   dataverse.store("account", "description", OWN);
   dataverse.next(/^GET ayonto_texts$/, { status: 500, message: "SQL timeout" });
   const page = await open("columns");
-  await expect(page.locator("#panel-columns")).toContainText("Die Liste der eingeschalteten Spalten ließ sich nicht lesen, sie ist unvollständig oder veraltet.");
+  await expect(page.locator("#panel-columns")).toContainText("Die Liste der eingeschalteten Felder ließ sich nicht lesen, sie ist unvollständig oder veraltet.");
   await expect(page.locator("#panel-columns")).toContainText("SQL timeout");
   await expect(page.locator("#panel-columns")).not.toContainText("sehen nur Systemadministratoren");
   await page.locator("#columns-again").click();
@@ -667,7 +693,7 @@ test("rows that only pretend to be settings are not believed", async ({ open, da
     dataverse.rows.set(id(6, number), { ...genuine, ...more, ayonto_textid: id(6, number), ayonto_key: `s|planted|${number}`, ayonto_sourcefield: "name" });
   }
   const page = await open("columns");
-  await expect(page.locator("#panel-columns tbody tr")).toHaveCount(1);
+  await expect(page.locator("#fields > li")).toHaveCount(1);
   await expect(page.locator("#column-account-name")).toHaveCount(0);
 });
 
@@ -679,18 +705,18 @@ test("names from the environment are text, whatever they look like", async ({ op
   dataverse.forms[0].name = hostile;
   dataverse.teams[0].name = hostile;
   dataverse.users[0].fullname = hostile;
-  dataverse.store("account", "description", { enabled: true, mentions: { inApp: { title: hostile } } });
+  dataverse.store("account", "description", { enabled: true, mentions: { enabled: true, inApp: { title: hostile } } });
   const page = await open("columns");
   await expect(page.locator("#environment")).toHaveText(hostile);
   await expect(page.locator("#column-account-description")).toContainText(hostile);
-  dataverse.store("account", "description", { enabled: true });
+  dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
   await flip(page);
   await expect(notice(page)).toContainText(`„${hostile}“ → Standardtext`);
   await page.locator("#columns-discard").click();
-  await page.locator("#column-account-description-open").click();
+  await page.locator("#settings-texts-head").click();
   await page.locator("#setting-mentions-inApp-body").fill(hostile);
   await expect(page.locator("#settings")).toContainText(hostile);
-  await page.locator("#settings-save").click();
+  await page.locator("#columns-save").click();
   await expect(dialog(page)).toContainText(`Standardtext → „${hostile}“`);
   await expect(page.locator("img, b")).toHaveCount(0);
   await page.locator("#dialog-cancel").click();
@@ -711,14 +737,19 @@ test("a complete round with the keyboard only", async ({ open, dataverse }) => {
     await expect(until).toBeFocused();
   };
   await page.locator("#tab-columns").focus();
+  await press("Tab", page.locator("#fields-more-head"));
+  await page.keyboard.press("Enter");
   await press("Tab", page.locator("#columns-table"));
   await page.keyboard.type("account");
   await page.keyboard.press("Enter");
-  await expect(toggle(page)).toBeVisible();
+  await expect(page.locator("#column-account-description")).toBeVisible();
+  await press("Shift+Tab", page.locator("#column-account-description-open"));
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#settings-title"), "what was picked is where the reading goes on").toBeFocused();
   await press("Tab", toggle(page));
   await page.keyboard.press("Space");
   await expect(toggle(page)).toBeFocused();
-  await press("Shift+Tab", page.locator("#columns-save"));
+  await press("Tab", page.locator("#columns-save"));
   await page.keyboard.press("Enter");
   await expect(page.locator("#dialog-cancel"), "Enter by mistake does not save").toBeFocused();
   await press("Tab", page.locator("#dialog-confirm"));

@@ -386,7 +386,7 @@ describe("what is reported", () => {
 
 describe("what the field shows", () => {
     describe("while it is read for the first time", () => {
-        it("is its text, with the switch in its place but out of use, and no notice", async () => {
+        it("is its text, with the buttons in their place but out of use, and no notice", async () => {
             stored("**Hallo** <Welt>", "Hallo <Welt>");
             begin({ ...FORM, value: "Hallo <Welt>" });
 

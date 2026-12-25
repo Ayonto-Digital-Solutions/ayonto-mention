@@ -1,13 +1,16 @@
-/** The overview: a light for every part of the installation, and what to do about it. */
+/** The technical check at the end of „Start“: a light for every part of the installation, and what to do about it. */
 import { contract } from "../mock/contract.mjs";
 import { environment, form, FORM, formXml, id, MANAGER, right, USER, wrong } from "../mock/example.mjs";
-import { expect, light, settled, test } from "./fixture.mjs";
+import { checkAgain, expect, light, pickTable, settled, showColumn, test } from "./fixture.mjs";
 
 const said = async (page, name, color, state, todo) => {
   await expect(light(page, name)).toHaveAttribute("data-light", color);
   await expect(light(page, name).locator("td").nth(0)).toContainText(state);
   await expect(light(page, name).locator("td").nth(1)).toHaveText(todo);
 };
+
+/** What the page says where something would be changed, as long as the installation is broken. */
+const LOCKED = "Gerade lässt sich nichts ändern, weil mit der Installation etwas nicht stimmt.";
 
 test("a complete installation is green all over", async ({ open, dataverse }) => {
   dataverse.store("account", "description", { enabled: true });
@@ -23,8 +26,8 @@ test("a complete installation is green all over", async ({ open, dataverse }) =>
 test("a fresh installation has nothing red, and says what comes later", async ({ open, dataverse }) => {
   dataverse.cleanup.lastRunOn = null;
   const page = await open();
-  await said(page, "cleanup", "neutral", "Noch nicht nötig, es ist keine Spalte eingeschaltet.", "–");
-  await said(page, "forms", "neutral", "Noch ist keine Spalte eingeschaltet.", "–");
+  await said(page, "cleanup", "neutral", "Noch nicht nötig, es ist kein Feld eingeschaltet.", "–");
+  await said(page, "forms", "neutral", "Noch ist kein Feld eingeschaltet.", "–");
   expect(dataverse.calls.filter(({ method }) => method !== "GET")).toEqual([]);
 });
 
@@ -66,7 +69,8 @@ test("a step at another stage or in another mode is red, says where it belongs, 
     "Stelle im Plug-in Registration Tool ein: processing: PreOperation, Synchronous; result: PostOperation, Synchronous.",
   );
   await expect(light(page, "cleanup"), "the page does not ask the plug-in first").toHaveAttribute("data-light", "unknown");
-  await expect(page.getByText("Mindestens ein Plug-in-Schritt fehlt, ist inaktiv oder falsch eingestellt.").first()).toBeVisible();
+  await expect(light(page, "cleanup")).toContainText("Mindestens ein Plug-in-Schritt fehlt, ist inaktiv oder falsch eingestellt.");
+  await expect(page.locator("#stage-installation"), "the same without the words of a developer").toContainText("Ein Teil von Ayonto Mention fehlt oder ist ausgeschaltet.");
   await expectLocked(page);
 });
 
@@ -84,8 +88,8 @@ test.describe("the step that delivers mentions", () => {
       const page = await open();
       await said(page, "steps", "bad", `${state} Erwähnungen werden nicht zugestellt. Die Formatierung arbeitet weiter.`, todo);
       await said(page, "cleanup", "good", "Letzter Lauf vor 6 Stunden", "–");
-      await expect(page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.")).toHaveCount(0);
       await page.locator("#tab-columns").click();
+      await expect(page.getByText(LOCKED)).toHaveCount(0);
       await page.locator("#column-account-description-switch").click();
       await page.locator("#columns-save").click();
       await page.locator("#dialog-confirm").click();
@@ -126,8 +130,7 @@ test("a key that is not ready is red and locks, until it is ready", async ({ ope
 
   dataverse.keyStatus = "Active";
   await page.locator("#tab-overview").click();
-  await page.getByRole("button", { name: "Neu prüfen" }).click();
-  await settled(page);
+  await checkAgain(page);
   await said(page, "key", "good", "Active", "–");
   await page.locator("#tab-columns").click();
   await expect(page.locator("#column-account-description-switch")).toBeEnabled();
@@ -138,7 +141,7 @@ test("a key that failed or is missing has its own way out", async ({ open, datav
   const page = await open();
   await said(page, "key", "bad", "ayonto_text_ak_key: Failed", "Aktiviere den Schlüssel in Power Apps bei der Tabelle ayonto_text unter „Schlüssel“ neu.");
   dataverse.keyStatus = null;
-  await page.getByRole("button", { name: "Neu prüfen" }).click();
+  await checkAgain(page);
   await said(page, "key", "bad", "ayonto_text_ak_key fehlt.", "Importiere die Lösung AyontoMention noch einmal.");
 });
 
@@ -148,8 +151,9 @@ test("roles: missing is red, without inheritance is a hint", async ({ open, data
   const page = await open();
   await expect(light(page, "roles")).toHaveAttribute("data-light", "warning");
   await expect(light(page, "roles")).toContainText("Die Mitgliedsvererbung ist aus.");
+  await expect(light(page, "roles")).toContainText("Power Platform Admin Center");
   dataverse.roles = dataverse.roles.filter(({ name }) => name !== user.name);
-  await page.getByRole("button", { name: "Neu prüfen" }).click();
+  await checkAgain(page);
   await said(page, "roles", "bad", `Es fehlt: ${user.name}`, "Importiere die Lösung AyontoMention noch einmal.");
 });
 
@@ -181,8 +185,8 @@ test.describe("clean-up", () => {
     dataverse.store("account", "description", { enabled: true });
     dataverse.me.privileges = { ...USER };
     const page = await open("columns");
-    await page.locator("#columns-table").fill("Firma · account");
-    await page.locator("#column-account-description-ask").click();
+    await pickTable(page);
+    await showColumn(page);
     await expect(page.locator("#column-account-description")).toContainText("eingeschaltet");
     await page.locator("#tab-overview").click();
     await said(page, "cleanup", "neutral", "Letzter Lauf vor 6 Stunden. Ob das Aufräumen überfällig ist, sieht nur die Verwaltung.", "–");
@@ -198,14 +202,15 @@ test("wrong forms are red and lead to the forms", async ({ open, dataverse }) =>
   ];
   const page = await open();
   await said(page, "forms", "bad", "2 von 3 falsch eingestellt", "Zu den Formularen");
-  await page.getByRole("link", { name: "Zu den Formularen" }).click();
+  await page.locator("#checks-head").click();
+  await page.locator("#checks").getByRole("link", { name: "Zu den Formularen" }).click();
   await expect(page.locator("#panel-forms")).toBeVisible();
   await expect(page.locator("#tab-forms")).toBeFocused();
 });
 
 test("a column on no form is a hint", async ({ open, dataverse }) => {
   dataverse.store("contact", "description", { enabled: true });
-  await said(await open(), "forms", "warning", "Eingeschaltete Spalten ohne Formular: 1", "Zu den Formularen");
+  await said(await open(), "forms", "warning", "Eingeschaltete Felder ohne Formular: 1", "Zu den Formularen");
 });
 
 test("what somebody may not read is not checkable, never red, and locks nothing", async ({ open, dataverse }) => {
@@ -220,8 +225,8 @@ test("what somebody may not read is not checkable, never red, and locks nothing"
   }
   await expect(light(page, "steps")).toContainText("Dir fehlt das Recht dafür.");
   await page.locator("#tab-columns").click();
-  await page.locator("#columns-table").fill("Firma · account");
-  await page.locator("#column-account-description-ask").click();
+  await pickTable(page);
+  await showColumn(page);
   await expect(page.locator("#column-account-description-switch")).toBeEnabled();
   await expect(page.locator("#column-account-description-switch")).toBeChecked();
 });
@@ -233,7 +238,8 @@ test("an empty answer where nothing at all is visible proves nothing, and locks 
   for (const name of ["steps", "roles"]) {
     await expect(light(page, name)).toHaveAttribute("data-light", "unknown");
   }
-  await expect(page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.")).toHaveCount(0);
+  await page.locator("#tab-columns").click();
+  await expect(page.getByText(LOCKED)).toHaveCount(0);
 });
 
 test("no step of the solution among those of others is a proof", async ({ open, dataverse }) => {
@@ -261,26 +267,30 @@ test("a long answer comes in pages, and the page reads all of them", async ({ op
   const page = await open();
   await said(page, "steps", "good", "6 von 6 aktiv", "–");
   await page.locator("#tab-columns").click();
-  await expect(page.locator("#panel-columns tbody tr")).toHaveCount(3);
+  await expect(page.locator("#fields > li")).toHaveCount(3);
 });
 
 /** Nothing on the page that would write can be pressed. */
 async function expectLocked(page, roles = true) {
-  const locked = page.getByText("Alle Knöpfe zum Schreiben sind gesperrt.");
-  await expect(locked).toBeVisible();
+  await expect(page.locator("#start-title")).toHaveText("Mit der Installation stimmt etwas nicht.");
+  await expect(page.locator("[aria-current=step]")).toHaveAttribute("id", "stage-installation");
+  await expect(page.locator("#panel-overview button:visible"), "nothing but looking again").toHaveText(["Jetzt prüfen"]);
+  const locked = page.getByText(LOCKED);
   await page.locator("#tab-columns").click();
-  await page.locator("#columns-table").fill("Firma · account");
-  await settled(page);
-  await expect(locked.last()).toBeVisible();
+  await pickTable(page);
+  await showColumn(page);
+  await expect(locked).toBeVisible();
   await expect(page.locator("#column-account-description-switch")).toBeDisabled();
   await expect(page.locator("#settings-open")).toBeDisabled();
   await page.locator("#tab-forms").click();
   await settled(page);
+  await expect(locked).toBeVisible();
   for (const button of await page.locator("#panel-forms [id^=repair]").all()) {
     await expect(button).toBeDisabled();
   }
   await page.locator("#tab-access").click();
   await settled(page);
+  await expect(locked).toBeVisible();
   if (roles) {
     await expect(page.locator("#panel-access [role=switch]").first()).toBeVisible();
   }

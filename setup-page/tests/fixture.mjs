@@ -86,6 +86,35 @@ export async function settled(page) {
   await expect(page.locator("#main")).toHaveAttribute("aria-busy", "false");
 }
 
+/** Asks for everything once more, at the button below the technical check on „Start“. */
+export async function checkAgain(page) {
+  if (await page.locator("#checks:not([open])").count()) {
+    await page.locator("#checks-head").click();
+  }
+  await page.locator("#overview-again").click();
+  await settled(page);
+}
+
+/** Shows the columns of a table in „Felder“, whatever is folded in there. */
+export async function pickTable(page, table = "Firma") {
+  if (await page.locator("#fields-more:not([open])").count()) {
+    await page.locator("#fields-more-head").click();
+  }
+  await page.locator("#columns-table").fill(table);
+}
+
+/** Picks a column out of the list in „Felder“, so that its switches and settings are shown beside it. */
+export async function showColumn(page, column = "account-description") {
+  await page.locator(`#column-${column}-open`).click();
+  await settled(page);
+}
+
+/** Nothing waits to be saved. The bar with its buttons is there only as long as something does. */
+export const expectSaved = (page) => expect(page.locator("#columns-bar")).toBeHidden();
+
+/** So many settings wait to be saved. */
+export const expectChanges = (page, count) => expect(page.locator("#changes")).toHaveText(`Noch nicht gespeichert · ${count === 1 ? "1 Änderung" : `${count} Änderungen`}`);
+
 export const light = (page, name) => page.locator(`#check-${name}`);
 export const dialog = (page) => page.getByRole("dialog");
 export const notice = (page) => page.locator("section:not([hidden]) > .note").first();

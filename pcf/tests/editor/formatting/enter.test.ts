@@ -93,12 +93,24 @@ describe("Backspace right behind a sign", () => {
         ["takes an item out of its list", "- ‖eins", "‖eins"],
         ["takes a task off", "- [ ] ‖eins", "‖eins"],
         ["takes a number off", "1. ‖eins", "‖eins"],
+        ["leaves a number in the text of a task text", "- [ ] ‖2. eins", "‖2\\. eins"],
+        ["leaves a sign in the text of a task text", "- [ ] ‖# eins", "‖\\# eins"],
+        ["and below another item", "- a\n- [ ] ‖- eins", "- a\n\n‖\\- eins"],
+        ["and asterisks that would be a rule", "- [ ] ‖***", "‖\\***"],
     ])("%s", (_name, before, after) => {
         const view = at(before);
         press(view, "Backspace");
         expect(marked(view)).toBe(after);
         undo(view);
         expect(docOf(view)).toBe(before.replace("‖", ""));
+    });
+
+    test("puts the caret where the text goes on, with no backslash to be seen", () => {
+        const view = at("- [ ] ‖# eins");
+        press(view, "Backspace");
+        view.dispatch(view.state.replaceSelection("x"), { userEvent: "input.type" });
+        expect(marked(view)).toBe("x‖\\# eins");
+        expect(view.contentDOM.textContent).toBe("x# eins");
     });
 
     test("deletes one character in the source", () => {

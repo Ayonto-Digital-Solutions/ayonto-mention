@@ -1,8 +1,11 @@
 /** Opening somebody who is mentioned: when, by what, and what a name says about it. */
+import { Prec, StateEffect } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+
 import { reconfigure } from "../../src/editor/setup";
 import { openPersonAt } from "../../src/editor/mentions/open";
-import { focus, press, setupFor, unmountAll } from "../editor/support";
-import { DANA, ERIKA, Field, STRINGS, flush, personOf } from "./support";
+import { focus, press, saidBy, setupFor, unmountAll } from "../editor/support";
+import { DANA, DANA_WINTER, ERIKA, Field, STRINGS, flush, personOf } from "./support";
 import type { FieldOptions } from "./support";
 
 beforeEach(() => {
@@ -27,9 +30,9 @@ function titles(field: Field): readonly (string | null)[] {
     return names(field).map((name) => name.getAttribute("title"));
 }
 
-/** Clicks on the innermost element of the first name, or on the one given. Returns whether the browser was kept from acting on it. */
+/** Clicks on the first name, or on the element given. Returns whether the browser was kept from acting on it. */
 function click(field: Field, modifiers: MouseEventInit = {}, element?: Element | null): boolean {
-    const target = element ?? [...(names(field)[0]?.querySelectorAll("*") ?? [])].pop() ?? names(field)[0];
+    const target = element ?? names(field)[0];
     if (target === undefined) {
         throw new Error("no name is shown");
     }
@@ -75,6 +78,20 @@ describe.each([
         expect(pressed.defaultPrevented).toBe(true);
         expect(field.view.hasFocus).toBe(false);
         expect(field.opened).toEqual([personOf(DANA)]);
+    });
+
+    it("opens the person on the round sign as on the name", async () => {
+        const field = fieldOf({ mode: "read" });
+        click(field, {}, field.view.contentDOM.querySelector(".cm-ay-avatar"));
+        expect(field.opened).toEqual([personOf(DANA)]);
+
+        const written = fieldOf();
+        await focus(written.view);
+        const writtenSign = written.view.contentDOM.querySelector(".cm-ay-avatar");
+        click(written, {}, writtenSign);
+        expect(written.opened).toEqual([]);
+        click(written, { ctrlKey: true }, writtenSign);
+        expect(written.opened).toEqual([personOf(DANA)]);
     });
 
     it("leaves a plain click to the caret while editing", async () => {
@@ -147,7 +164,7 @@ describe.each([
         const field = fieldOf({ mode, setup: { open: null } });
         expect(field.shown).toEqual([`@${DANA.name}`, `@${ERIKA.name}`]);
         expect(titles(field)).toEqual([null, null]);
-        expect(names(field).map((name) => name.className)).toEqual(["cm-ay-mention", "cm-ay-mention"]);
+        expect(names(field).map((name) => name.classList.contains("cm-ay-mention-opens"))).toEqual([false, false]);
 
         click(field, { ctrlKey: true });
         field.caret(text.indexOf("ana"));
@@ -189,7 +206,7 @@ describe.each([
 describe("a name in a field with formatting", () => {
     it("opens from every piece of it", () => {
         const field = new Field("Hallo @Da**na** und", { mode: "read", people: PEOPLE });
-        expect(field.view.contentDOM.textContent).toContain("Hallo @Dana und");
+        expect(saidBy(field.view.contentDOM)).toContain("Hallo @Dana und");
         expect(titles(field).every((title) => title === READING)).toBe(true);
 
         const pieces = names(field).flatMap((name) => [name, ...name.querySelectorAll("*")]);
@@ -229,6 +246,31 @@ describe("a name in a field with formatting", () => {
             expect(links).toEqual([address, address]);
             expect(field.opened).toEqual([]);
         });
+
+        it("opens the link on the round sign as well, and only on a click that is meant to", async () => {
+            const links: string[] = [];
+            const field = new Field(markdown, { people: PEOPLE, openLink: (url) => links.push(url) });
+            const sign = (): Element | null => field.view.contentDOM.querySelector(".cm-ay-avatar");
+            const pressed = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+            sign()?.dispatchEvent(pressed);
+            expect(pressed.defaultPrevented).toBe(true);
+            click(field, {}, sign());
+            expect(links).toEqual([address]);
+
+            await focus(field.view);
+            click(field, {}, sign());
+            expect(links).toEqual([address]);
+            click(field, { ctrlKey: true }, sign());
+            expect(links).toEqual([address, address]);
+            expect(field.opened).toEqual([]);
+
+            // The middle button is one way more to open a link, and none to open a person.
+            const middle = { bubbles: true, cancelable: true, button: 1 };
+            sign()?.dispatchEvent(new MouseEvent("auxclick", middle));
+            expect(links).toHaveLength(2);
+            sign()?.dispatchEvent(new MouseEvent("auxclick", { ...middle, ctrlKey: true }));
+            expect(links).toHaveLength(3);
+        });
     });
 
     it("opens nobody in a link that is not opened: it says so, and nothing else", () => {
@@ -237,7 +279,22 @@ describe("a name in a field with formatting", () => {
         expect(titles(field)).toEqual([null]);
 
         click(field);
+        click(field, {}, field.view.contentDOM.querySelector(".cm-ay-avatar"));
         expect(field.opened).toEqual([]);
+    });
+
+    it.each([
+        ["whose address is not allowed", "Siehe [@Dana](javascript:alert(1))"],
+        ["that begins later in the name", "Siehe @Dana [Winter](https://example.com/)"],
+    ])("leaves a press on the sign to the editor in a link %s", (_which, markdown) => {
+        const field = new Field(markdown, { people: [personOf(DANA), personOf(DANA_WINTER)] });
+        const pressed = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, detail: 1 });
+        const own = jest.fn(() => true);
+        field.view.dispatch({
+            effects: StateEffect.appendConfig.of(Prec.lowest(EditorView.domEventHandlers({ mousedown: own }))),
+        });
+        field.view.contentDOM.querySelector(".cm-ay-avatar")?.dispatchEvent(pressed);
+        expect(own).toHaveBeenCalledTimes(1);
     });
 
     it.each([

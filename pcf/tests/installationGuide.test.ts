@@ -238,7 +238,7 @@ describe("the script that takes a column in", () => {
 describe("the script that looks at the import", () => {
     const steps = STEPS.map(({ name, stage, mode }) => ({ name: `Ayonto Mention: ${name}`, stage, mode: mode === "asynchronous" ? 1 : 0, statecode: 0 }));
     const answers: Record<string, readonly Row[]> = {
-        solutions: [{ version: "2.2.0.0" }],
+        solutions: [{ version: "2.2.1.0" }],
         sdkmessageprocessingsteps: steps,
         "EntityDefinitions(LogicalName='ayonto_text')/Keys": [{ LogicalName: "ayonto_text_ak_key", EntityKeyIndexStatus: "Active" }],
         roles: ["Benutzer", "Verwaltung", "Benutzer"].map((role) => ({ name: `Ayonto Text – ${role}`, isinherited: 1 })),

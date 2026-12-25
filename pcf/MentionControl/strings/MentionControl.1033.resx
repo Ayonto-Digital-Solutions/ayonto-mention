@@ -262,7 +262,7 @@
     <value>Ctrl+click (Mac: Cmd+click) opens {0}</value>
   </data>
   <data name="Editor_OpenPersonKeys" xml:space="preserve">
-    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the mentioned person at the caret.</value>
+    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the mentioned person at the cursor.</value>
   </data>
   <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
     <value>Mentions are not available right now. The text is saved as usual.</value>
@@ -337,10 +337,10 @@
     <value>This text is too long to be formatted (limit: {0} characters). It is edited as plain text.</value>
   </data>
   <data name="Editor_PlainUnreadable" xml:space="preserve">
-    <value>This text is nested too deeply to be formatted. It is edited as plain text.</value>
+    <value>This text is too nested to be shown with its formatting. It is edited as plain text.</value>
   </data>
   <data name="Editor_PlainLimit" xml:space="preserve">
-    <value>This text could not be prepared for formatting. It is edited as plain text.</value>
+    <value>This text cannot be shown with its formatting. It is edited as plain text.</value>
   </data>
   <data name="Editor_PlainError" xml:space="preserve">
     <value>This text could not be read. It is edited as plain text.</value>
@@ -368,6 +368,12 @@
   </data>
   <data name="Editor_FormatNotPossible" xml:space="preserve">
     <value>This formatting is not possible at this place.</value>
+  </data>
+  <data name="Editor_FormatInCode" xml:space="preserve">
+    <value>This formatting is not possible in code.</value>
+  </data>
+  <data name="Editor_FormatInTable" xml:space="preserve">
+    <value>This formatting is not possible in a table.</value>
   </data>
   <data name="Editor_Toolbar" xml:space="preserve">
     <value>Formatting</value>
@@ -420,14 +426,17 @@
   <data name="Editor_MentionNotPossible" xml:space="preserve">
     <value>Nobody can be mentioned at this place.</value>
   </data>
+  <data name="Editor_MentionInCode" xml:space="preserve">
+    <value>Nobody can be mentioned in code.</value>
+  </data>
   <data name="Editor_ShowSigns" xml:space="preserve">
-    <value>Show Markdown characters</value>
+    <value>Show formatting marks</value>
   </data>
   <data name="Editor_FooterMention" xml:space="preserve">
     <value>Type @ to mention a person.</value>
   </data>
   <data name="Editor_FooterSigns" xml:space="preserve">
-    <value>The same text, with its Markdown characters visible.</value>
+    <value>The same text, with its formatting marks visible.</value>
   </data>
   <data name="Editor_FooterReadOnly" xml:space="preserve">
     <value>You can only read this field.</value>
@@ -499,7 +508,7 @@
     <value>This address cannot be linked to. Allowed are web addresses and email addresses.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
-    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the caret or ticks the task on its line.</value>
+    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the cursor or ticks the task on its line.</value>
   </data>
   <data name="Editor_Image" xml:space="preserve">
     <value>Image: {0}</value>

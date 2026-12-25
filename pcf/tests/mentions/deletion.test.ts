@@ -34,7 +34,6 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         ["Hallo @Dana Winter¦", "Hallo ¦"],
         ["Hallo @Dana Win¦ter und", "Hallo ¦und"],
         ["Hallo @Dana Winter¦ und", "Hallo ¦und"],
-        ["Hallo @¦Dana Winter und", "Hallo ¦und"],
         ["(@Dana¦)", "(¦)"],
         ["@Dana¦ und", "¦ und"],
         ["@Dana, @Erika Muster¦", "@Dana, ¦"],

@@ -220,6 +220,21 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = (props) => {
     }, [canOpen]);
 
     const hasFocus = (): boolean => root.current?.contains(root.current.ownerDocument.activeElement) === true;
+    // When the buttons are taken away or go out of use, whoever was on one of them is in the text again. The browser
+    // would let go of the focus without a word, and the field would never hear that it was left.
+    React.useLayoutEffect(() => {
+        if (!tools.enabled && hasFocus()) {
+            editor()?.focus();
+        }
+    }, [editor, tools.enabled]);
+    React.useLayoutEffect(() => {
+        const bar = root.current;
+        return () => {
+            if (bar?.contains(bar.ownerDocument.activeElement) === true) {
+                editor()?.focus();
+            }
+        };
+    }, [editor]);
     const toggleMenu = (which: Menu) => (): void => {
         if (!hasFocus()) {
             // The menu is about the text: whoever chooses from it is in the field.
