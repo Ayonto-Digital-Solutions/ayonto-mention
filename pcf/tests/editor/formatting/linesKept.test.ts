@@ -55,6 +55,58 @@ describe("a backslash that stands for a line break goes with it", () => {
     });
 });
 
+describe("no text becomes a heading by what happens below it", () => {
+    test.each([
+        ["an item loses its last letter", "Einkauf\n- M‖", "Backspace", "Einkauf\n\n- ‖"],
+        ["an item loses its last word", "Einkauf\n- Milch‖", "Ctrl+Backspace", "Einkauf\n\n- ‖"],
+        ["an item gets an empty one above", "Einkauf\n- ‖M", "Enter", "Einkauf\n\n- \n- ‖M"],
+        ["an item below a numbered one", "1. a\n- b‖", "Backspace", "1. a\n\n- ‖"],
+        ["in a quote", "> Einkauf\n> - M‖", "Backspace", "> Einkauf\n>\n> - ‖"],
+        ["an item is begun by hand", "Text\n-‖", "' ", "Text\n\n- ‖"],
+        ["the blank line in front of a rule is deleted", "a‖\n\n---", "Delete", "a‖\n***"],
+        ["and from behind", "a\n‖\n---", "Backspace", "a‖\n***"],
+        ["text is typed right above a rule", "a\n\n‖\n---\nb", "'x", "a\n\nx‖\n***\nb"],
+        ["an item with a heading gets an empty one above", "- eins\n- # ‖T", "Enter", "- eins\n- \n- # ‖T"],
+        ["and right below text", "Text\n- # ‖T", "Enter", "Text\n\n- \n- # ‖T"],
+    ])("%s", (_what, before, key, expected) => {
+        expect(afterOne(before, key)).toBe(expected);
+    });
+
+    test("an item among others is left as it is", () => {
+        expect(after("- a\n- b‖", "Backspace")).toBe("- a\n- ‖");
+        expect(after("- a\n  - b‖", "Backspace")).toBe("- a\n  - ‖");
+    });
+
+    test("a heading written with a line below it stays one", () => {
+        expect(after("Titel‖\n---", "'x")).toBe("Titelx‖\n---");
+        expect(after("Text\n-‖", "'-", "'-")).toBe("Text\n---‖");
+    });
+
+    test("in the source nothing is put in between", () => {
+        const view = fieldAt("Einkauf\n- M‖", { mode: "source" });
+        act(view, "Backspace");
+        expect(docOf(view)).toBe("Einkauf\n- ");
+    });
+
+    test("a word that is written, made an item and deleted again", () => {
+        expect(after("Einkauf‖", "Enter", "'M", "!list", "Backspace", "'x")).toBe("Einkauf\n\n- x‖");
+    });
+});
+
+describe("whole lines", () => {
+    test.each([
+        ["# Titel\nText", "‖# Titel\n‖Text", "# N‖\nText"],
+        ["- eins\n- zwei", "‖- eins\n‖- zwei", "- N‖\n- zwei"],
+        ["two of three items", "‖- eins\n- zwei\n‖- drei", "- N‖\n- drei"],
+    ])("typed over, as three clicks select them, leave the next one alone: %s", (_what, before, expected) => {
+        expect(afterOne(before, "'N")).toBe(expected);
+    });
+
+    test("deleted go with their line break", () => {
+        expect(afterOne("‖- eins\n‖- zwei", "Delete")).toBe("- ‖zwei");
+    });
+});
+
 test("Backspace takes the box of an empty task in a quote off as a whole, whatever stands below", () => {
     expect(afterOne("> - [ ] ‖\ny", "Backspace")).toBe("> ‖\ny");
     expect(afterOne("> - [ ] ‖\n> y", "Backspace")).toBe("> ‖\n> y");

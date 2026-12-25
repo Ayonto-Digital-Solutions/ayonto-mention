@@ -133,6 +133,10 @@ function besideStart(asked: Transaction): TransactionSpec | null {
     }
     const lastStart = startOfText(written, to);
     const isInSigns = to <= lastStart;
+    if (from <= start && isInSigns && !/^$|^\n|\n$/.test(insert)) {
+        // Three clicks select a line together with its line break. What is typed then takes the place of its text.
+        return changedInstead(asked, { from: Math.max(from, start), to: last.from - 1 }, insert);
+    }
     if (from === first.from && isInSigns) {
         // Whole lines, up to the start of another one. That one stays what it is.
         const signs = insert === "" || insert.endsWith("\n") ? "" : written.text.slice(last.from, lastStart);
@@ -243,6 +247,29 @@ function arrow(towards: "left" | "right"): Command {
     };
 }
 
+/** The same with Shift: what the key adds to the selection, or takes from it, is something that is shown. */
+function selecting(towards: "left" | "right"): Command {
+    return (view) => {
+        const { state } = view;
+        if (!hasUnseenSigns(state) || state.selection.ranges.length > 1) {
+            return false;
+        }
+        const { anchor, head } = state.selection.main;
+        const isForward = leadsForward(view, towards);
+        const next = pastEdge(state, head, isForward);
+        if (next !== null) {
+            view.dispatch({ selection: { anchor, head: next }, scrollIntoView: true, userEvent: "select" });
+            return true;
+        }
+        const start = startOfText(writtenIn(state), head);
+        const place = pastUnseen(state, isForward ? Math.max(head, start) : head, isForward);
+        if (place !== head) {
+            view.dispatch({ selection: { anchor, head: place } });
+        }
+        return false;
+    };
+}
+
 const backwards: Command = (view) => {
     if (removeSign(view)) {
         return true;
@@ -342,8 +369,8 @@ export const unseenKeymap: readonly KeyBinding[] = [
     { key: "Delete", run: forwards },
     { key: "Mod-Delete", mac: "Alt-Delete", run: oneOf(forwards, deleteWord(true)) },
     { mac: "Mod-Delete", run: forwards },
-    { key: "ArrowLeft", run: arrow("left") },
-    { key: "ArrowRight", run: arrow("right") },
-    { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: arrow("left") },
-    { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: arrow("right") },
+    { key: "ArrowLeft", run: arrow("left"), shift: selecting("left") },
+    { key: "ArrowRight", run: arrow("right"), shift: selecting("right") },
+    { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: arrow("left"), shift: selecting("left") },
+    { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: arrow("right"), shift: selecting("right") },
 ];

@@ -20,8 +20,10 @@ import { codeSpan } from "../../domain/paste/escape";
 import { bringsFormatting, editorMode, fieldReading, readingAfter } from "../fieldState";
 import { isLocked } from "../lock";
 import { asCharacter, settledInFront, signWaiting, signsInWords, startOfWritten } from "./characters";
+import { withoutHeadings } from "./blocks";
 import { INLINE_KINDS, applied, hasFormat, insideOf, kindOf, kindsAt } from "./inline";
 import type { InlineKind } from "./inline";
+import type { Line } from "./lines";
 import { masked, maskedCharacters, masksOf } from "./masks";
 import { LINE_START, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
 import type { Change, Course, Reached } from "./mending";
@@ -910,7 +912,8 @@ function startsFormatted({ startState }: Transaction): boolean {
 /**
  * What a key does, and what the lines around it need then. With a line break
  * the backslash goes that stood for it: where the next line is a block of its
- * own now, or is not there any more, a reader would see it.
+ * own now, or is not there any more, a reader would see it. And no text becomes
+ * a heading by what the line below has left.
  */
 function withLinesKept(asked: Transaction, done: Transaction | readonly TransactionSpec[]): Transaction | readonly TransactionSpec[] {
     const { startState, newDoc, changes } = asked;
@@ -924,9 +927,12 @@ function withLinesKept(asked: Transaction, done: Transaction | readonly Transact
     const before = writtenIn(startState);
     const made = further?.changes instanceof ChangeSet ? further.changes : ChangeSet.empty(newDoc.length);
     const total = changes.compose(made);
-    const text = textAfter(newDoc.toString(), made);
-    const kept = applied(text, lostBreaks(before, total, readAs(text)));
-    return kept.changes.empty || !staysFormatted(kept.after) ? done : [...specs, { changes: kept.changes, sequential: true }];
+    const unbroken = applied(textAfter(newDoc.toString(), made), lostBreaks(before, total, readAs(textAfter(newDoc.toString(), made))));
+    // A hyphen and a blank typed below a text begin a list, before there is anything in it.
+    const isBegun = ({ isUnderline }: Line): boolean => isUnderline && event === "input.type" && typedBy(asked).every(({ text }) => text === " ");
+    const kept = applied(unbroken.after, withoutHeadings(before, total.compose(unbroken.changes), readAs(unbroken.after), isBegun));
+    const all = unbroken.changes.compose(kept.changes);
+    return all.empty || !staysFormatted(kept.after) ? done : [...specs, { changes: all, sequential: true }];
 }
 
 const typing = EditorState.transactionFilter.of((asked) => {

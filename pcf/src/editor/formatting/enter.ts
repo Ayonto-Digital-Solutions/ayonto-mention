@@ -134,7 +134,9 @@ function aboveHeading(written: Written, { from, to }: Span): Step | null {
         return null;
     }
     const start = written.text.slice(line.from, sign.from);
-    return { edits: [{ from: line.from, to: line.from, insert: `${start.trimEnd()}\n` }], caret: from + start.trimEnd().length + 1 };
+    // The sign of an item is one only with a blank behind it.
+    const above = itemStartingOn(line) === null ? start.trimEnd() : start;
+    return { edits: [{ from: line.from, to: line.from, insert: `${above}\n` }], caret: from + above.length + 1 };
 }
 
 /** Goes on with the list or the quote the caret stands in. */
