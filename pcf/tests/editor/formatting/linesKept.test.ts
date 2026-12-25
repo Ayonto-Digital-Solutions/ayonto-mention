@@ -1,4 +1,8 @@
 /** What a line is, and what it stays, when a key does something to it or to the line next to it. */
+import { undo } from "@codemirror/commands";
+
+import { MAX_TEXT_LENGTH } from "../../../src/domain/plainText";
+import { fieldReading } from "../../../src/editor/fieldState";
 import { docOf, unmountAll } from "../support";
 import { act, after, afterOne, fieldAt, marked, seen } from "./keys";
 
@@ -53,6 +57,19 @@ describe("a backslash that stands for a line break goes with it", () => {
         act(view, "Backspace");
         expect(docOf(view)).toBe("Milch\\\n");
     });
+});
+
+test("a text that becomes too long for its formatting keeps every line break", () => {
+    const start = `eins\\\nzwei **drei**\n${"x".repeat(MAX_TEXT_LENGTH - 24)}`;
+    for (const key of ["'x", "§xy", "Enter"]) {
+        const view = fieldAt(`${start}‖${"y".repeat(MAX_TEXT_LENGTH - start.length)}`);
+        expect(view.state.doc).toHaveLength(MAX_TEXT_LENGTH);
+        act(view, key);
+        expect(view.state.field(fieldReading).kind).toBe("plain");
+        expect(docOf(view).startsWith("eins\nzwei drei\n")).toBe(true);
+        undo(view);
+        expect(docOf(view).startsWith("eins\\\nzwei **drei**\n")).toBe(true);
+    }
 });
 
 describe("no text becomes a heading by what happens below it", () => {

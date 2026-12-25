@@ -932,7 +932,12 @@ function withLinesKept(asked: Transaction, done: Transaction | readonly Transact
     const before = writtenIn(startState);
     const made = further?.changes instanceof ChangeSet ? further.changes : ChangeSet.empty(newDoc.length);
     const total = changes.compose(made);
-    const unbroken = applied(textAfter(newDoc.toString(), made), lostBreaks(before, total, readAs(textAfter(newDoc.toString(), made))));
+    const text = textAfter(newDoc.toString(), made);
+    if (!staysFormatted(text)) {
+        // It becomes plain text. Nothing is read in it any more, and no line break in it is lost.
+        return done;
+    }
+    const unbroken = applied(text, lostBreaks(before, total, readAs(text)));
     // A hyphen and a blank typed below a text begin a list, before there is anything in it.
     const isBegun = ({ isUnderline }: Line): boolean => isUnderline && event === "input.type" && typedBy(asked).every(({ text }) => text === " ");
     const kept = applied(unbroken.after, withoutHeadings(before, total.compose(unbroken.changes), readAs(unbroken.after), isBegun));
