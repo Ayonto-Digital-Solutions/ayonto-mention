@@ -10,8 +10,8 @@ import { setTextStyle, toggleBlock, toggleInline } from "../../../src/editor/for
 import { mount, paste, press, settle } from "../support";
 import type { SetupOverrides } from "../support";
 
-/** The address in "[text](…)", so that a line of a table stays readable. */
-export const ADDRESS = "https://example.com/";
+/** The address in "[text](…)", so that a line of a table stays readable. It has what could be signs in it, as many do. */
+export const ADDRESS = "https://example.com/a_b?id=5&x=*y*";
 
 function withAddress(text: string): string {
     return text.replace(/\(…\)/g, `(${ADDRESS})`);

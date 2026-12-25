@@ -127,3 +127,41 @@ test("in the source a link is made of characters like any other", () => {
         expect(docOf(view)).toBe(expected);
     }
 });
+
+describe("what is in the address makes no difference", () => {
+    const PLAIN = "https://example.com/";
+    const ADDRESSES = [
+        "https://example.com/?id=5",
+        "https://example.com/a_b",
+        "https://example.com/?x=*y*",
+        "https://example.com/?x=**y**&z=~~a~~",
+        "https://example.com/?a==b==c",
+        "https://example.com/a_(b)",
+        "<https://example.com/a b_c=d>",
+        'https://example.com/a_b "A *title* with a=b"',
+    ];
+    const run = (address: string, before: string, steps: readonly string[]): readonly string[] => {
+        const view = fieldAt(before.split("(A)").join(`(${address})`));
+        steps.forEach((step) => {
+            act(view, step);
+        });
+        return [marked(view), ...seen(view)].map((text) => text.split(`(${address})`).join("(A)"));
+    };
+
+    test.each([
+        ["- a [Pr‖eis](A) b", "Enter"],
+        ["**[t‖er](A)** x", "Enter"],
+        ["- *a [`t‖er`](A) b* x", "Enter"],
+        ["a [T‖](A) b", "Backspace"],
+        ["[a‖b](A) c‖", "Backspace"],
+        ["**x [a‖b](A) c‖** d", "'z"],
+        ["a [tag](A) ‖b", "Ctrl+Backspace"],
+        ["- [‖tag](A)", "Backspace"],
+        ["**[a‖b](A) c**", "§x\n\ny"],
+        ["a [b‖c](A) d", "Enter", "!list"],
+        ["a [‖bc‖](A) d", "!bold", "!code"],
+    ])("%s and %s", (before, ...steps) => {
+        const expected = run(PLAIN, before, steps);
+        expect(ADDRESSES.map((address) => run(address, before, steps))).toEqual(ADDRESSES.map(() => expected));
+    });
+});

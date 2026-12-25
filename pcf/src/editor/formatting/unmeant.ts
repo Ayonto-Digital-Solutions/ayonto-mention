@@ -207,16 +207,24 @@ export function signsInside(text: string): readonly number[] {
     });
 }
 
+/** Whether a character is one of the address of a link, or of its title, that stands behind the text and is not shown. */
+function isInAddress({ tree }: Written, at: number): boolean {
+    const node = tree.resolveInner(at, 1);
+    const link = node.parent;
+    const labelEnd = link !== null && /^(?:Link|Image)$/.test(link.name) ? link.getChildren("LinkMark")[1] : undefined;
+    return /^(?:URL|LinkTitle)$/.test(node.name) && labelEnd !== undefined && labelEnd.to <= node.from;
+}
+
 /**
  * Whether every sign in the middle of a word or in brackets that was a character
  * is still one, and stands where it stood. Those right at a place are left out: somebody is
- * writing there.
+ * writing there. So are those in the address of a link, which goes along with its text or goes with it.
  */
 export function keepsWords(before: Written, changes: ChangeSet, after: Written, at: number): boolean {
     const isCharacterIn = ({ tree }: Written, place: number): boolean => !tree.resolveInner(place, 1).name.endsWith("Mark");
     const isThere = (place: number): boolean => /^[*_~=\\]*$/.test(before.text.slice(Math.min(place, at), Math.max(place, at)));
     return signsInside(before.text)
-        .filter((place) => !isThere(place) && isCharacterIn(before, place))
+        .filter((place) => !isThere(place) && !isInAddress(before, place) && isCharacterIn(before, place))
         .every((place) => {
             const there = changes.mapPos(place, 1, MapMode.TrackAfter);
             const isEntity = after.text.startsWith(EQUALS, changes.mapPos(place, -1));

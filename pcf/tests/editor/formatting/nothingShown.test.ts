@@ -24,8 +24,8 @@ afterEach(() => {
 
 /** Letters that stand in the text of a link, each with the address it belongs to. Nothing else has them. */
 const LINKED: Readonly<Record<string, string>> = {
-    ö: "https://example.com/",
-    ß: "https://example.com/",
+    ö: "https://example.com/a_b?id=5&x=*y*",
+    ß: "https://example.com/a_b?id=5&x=*y*",
     ü: "https://example.org/b",
     ä: "https://example.org/b",
 };
@@ -42,9 +42,9 @@ const PIECES = [
     "`qr`",
     "**m *n* o**",
     "***p***",
-    "[öß](https://example.com/)",
+    "[öß](https://example.com/a_b?id=5&x=*y*)",
     "[ü **ä**](https://example.org/b)",
-    "**[ö](https://example.com/) e**",
+    "**[ö](https://example.com/a_b?id=5&x=*y*) e**",
 ];
 const NAMED = ["@Dana Winter", "**@Erika Muster**"];
 
