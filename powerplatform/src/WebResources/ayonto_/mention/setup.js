@@ -403,8 +403,12 @@
     "stage.failed": "nicht gelesen",
     "start.ready": "Schon fertig",
     "start.readyButTeam": "Wartet nur noch auf ein Team",
+    "start.readyButSetting": "Wartet nur noch auf eine Einstellung",
     "start.elsewhere": "Fast fertig. Jetzt ist jemand anderes dran.",
     "start.elsewhere.lead": "Unten steht, was noch fehlt.",
+    "start.setting": "Fast fertig. Eine Einstellung fehlt noch.",
+    "start.setting.lead": "Wie du sie umstellst, steht unten.",
+    "start.setting.still": "Die Einstellung ist noch nicht umgestellt.",
     "stage.waiting": "wartet auf jemand anderen",
     "team.ask": "Dir fehlt das Recht dafür. Bitte jemanden, der in dieser Umgebung Sicherheitsrollen vergeben darf, ein Team zu berechtigen.",
     "team.ask.goOn": "Mach inzwischen mit Schritt 4 weiter.",
@@ -1161,8 +1165,12 @@
     "stage.failed": "not read",
     "start.ready": "Already finished",
     "start.readyButTeam": "Only waiting for a team",
+    "start.readyButSetting": "Only waiting for a setting",
     "start.elsewhere": "Almost done. Now it is somebody else's turn.",
     "start.elsewhere.lead": "What is still missing is listed below.",
+    "start.setting": "Almost done. One setting is still missing.",
+    "start.setting.lead": "Below it says how to change it.",
+    "start.setting.still": "The setting has not been changed yet.",
     "stage.waiting": "waiting for somebody else",
     "team.ask": "You lack the right for this. Ask somebody who may assign security roles in this environment to give a team access.",
     "team.ask.goOn": "Go on with step 4 meanwhile.",
@@ -4537,6 +4545,11 @@
     return slot.value ? "done" : state.rights.list === "yes" ? "open" : state.rights.list === "no" ? "unknown" : "failed";
   }
 
+  /** A team's role reaches its members only where both roles hand it on. Until then no column is finished. */
+  function isNotInherited() {
+    return [state.checks.roles.text].flat()[0].key === "roles.notInherited";
+  }
+
   /** Step 3 as far as this person can do something about it. @returns {StageState} */
   function teamStep() {
     const found = stateOfTeam();
@@ -5440,7 +5453,7 @@
       ...notesOf("overview"),
       drawStages(column, stages, next),
       column && waiting.length > 0 ? el("p", { id: "start-waiting", class: "muted" }, { key: "start.waiting", values: { columns: namesOf(waiting) } }) : null,
-      ...(finished.length > 0 ? [el("h2", {}, { key: teamStep() === "waiting" ? "start.readyButTeam" : "start.ready" }), ...finished.map(drawFinishedColumn)] : []),
+      ...(finished.length > 0 ? [el("h2", {}, { key: teamStep() === "waiting" ? "start.readyButTeam" : isNotInherited() ? "start.readyButSetting" : "start.ready" }), ...finished.map(drawFinishedColumn)] : []),
       drawChecks(),
     ];
   }
@@ -6022,23 +6035,34 @@
     /** @type {Message} */
     const almost = points.length === 1 ? { key: "start.almost.one" } : { key: "start.almost.many", values: { count: points.length } };
     const waiting = teamStep() === "waiting";
+    // Where nobody can be given access yet, that comes first: the setting only matters once a team has it.
+    const unset = !waiting && isNotInherited();
     /** @type {Message} */
     const lead = waiting
       ? { key: "start.elsewhere.lead" }
-      : points.length > 0
-        ? { key: "start.almost.lead" }
-        : columns.length === 1 && teams.length === 1
-          ? { key: "start.done.team", values: { team: teams[0].name, field: labelOfColumn(first.table, first.field) } }
-          : { key: "start.done.all" };
+      : unset
+        ? { key: "start.setting.lead" }
+        : points.length > 0
+          ? { key: "start.almost.lead" }
+          : columns.length === 1 && teams.length === 1
+            ? { key: "start.done.team", values: { team: teams[0].name, field: labelOfColumn(first.table, first.field) } }
+            : { key: "start.done.all" };
     /** @type {[StageName, TextKey][]} */
     const who = [["team", "access.who"], ["form", "forms.who"]];
     const elsewhere = who.filter(([name]) => points.includes(name));
     return [
-      headOf("start-title", waiting ? { key: "start.elsewhere" } : points.length > 0 ? almost : done, lead),
+      headOf("start-title", waiting ? { key: "start.elsewhere" } : unset ? { key: "start.setting" } : points.length > 0 ? almost : done, lead),
       ...notesOf("overview"),
       waiting ? el("div", { class: "card open-points", id: "start-missing" }, ...askForTeam(false)) : null,
       idleNote(),
-      hints.length > 0 || stateOfInstallation() === "unknown" ? el("div", { class: "card open-points", id: "start-hints" }, ...drawInstallation().filter((part) => part !== null)) : null,
+      hints.length > 0 || stateOfInstallation() === "unknown"
+        ? el(
+            "div",
+            { class: "card open-points", id: "start-hints" },
+            ...drawInstallation().filter((part) => part !== null),
+            unset ? el("div", { class: "bar" }, button("start-setting-check", { key: "button.checkNow" }, lookForSetting, { primary: true, disabled: state.busy !== null })) : null,
+          )
+        : null,
       elsewhere.length > 0 || untried
         ? el(
             "div",
@@ -6051,11 +6075,22 @@
       el(
         "div",
         { class: "bar" },
-        state.rights.settings === "no" ? null : button("start-more", { key: "button.another" }, startAdding, { primary: true }),
+        state.rights.settings === "no" ? null : button("start-more", { key: "button.another" }, startAdding, { primary: !unset }),
         button("start-download", { key: "button.downloadNext" }, downloadSettings, { disabled: columnsForFile().length === 0 || state.busy !== null }),
       ),
       drawChecks(),
     ];
+  }
+
+  /** Reads the two roles again, after somebody changed them in the admin center. */
+  async function lookForSetting() {
+    await busyWith("overview", { key: "busy.checking" }, async () => {
+      await check("roles", checkRoles);
+      if (isNotInherited()) {
+        tell("overview", { kind: "warning", text: { key: "start.setting.still" } });
+      }
+    });
+    goOn("overview");
   }
 
   /** What a column can do, who may use it and where. @param {ColumnState} column */
@@ -6092,8 +6127,8 @@
       el(
         "div",
         { class: "finished-head" },
-        teamStep() === "waiting" || unseenOf([column]).length > 0
-          ? el("span", { class: "stage-dot is-unseen", "aria-hidden": "true" }, teamStep() === "waiting" ? "…" : "?")
+        teamStep() === "waiting" || isNotInherited() || unseenOf([column]).length > 0
+          ? el("span", { class: "stage-dot is-unseen", "aria-hidden": "true" }, teamStep() === "waiting" ? "…" : isNotInherited() ? "!" : "?")
           : el("span", { class: "stage-dot", "aria-hidden": "true" }, icon(14, ["M2.5 7.5l3 3 6-7"])),
         el("div", {}, el("h2", {}, name), el("p", { class: "muted" }, { key: "card.table", values: { table: labelOfTable(table) } })),
         button(`finished-${table}-${field}-change`, { key: "button.change" }, () => openColumn(table, field), { name: say({ key: "card.change", values: { column: nameOf(table, field) } }) }),

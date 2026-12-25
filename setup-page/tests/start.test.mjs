@@ -702,6 +702,50 @@ test.describe("finished", () => {
     dataverse.formatted();
   });
 
+  const inherit = (dataverse, value) => dataverse.roles.forEach((role) => (role.isinherited = value));
+
+  test("member's privilege inheritance is off: no tick, no „ab sofort“, and the one next step is that setting", async ({ open, dataverse }) => {
+    inherit(dataverse, 0);
+    const page = await open("start");
+    await expect(title(page)).toHaveText("Fast fertig. Eine Einstellung fehlt noch.");
+    await expect(page.locator("#panel-overview")).not.toContainText("ab sofort");
+    await expect(finished(page).locator(".stage-dot")).toHaveText("!");
+    await expect(page.locator("#start-hints")).toContainText("Rechtevererbung des Mitglieds");
+    await expect(page.locator("#panel-overview button.is-primary:visible")).toHaveAttribute("id", "start-setting-check");
+
+    await page.locator("#start-setting-check").click();
+    await settled(page);
+    await expect(notice(page)).toContainText("Die Einstellung ist noch nicht umgestellt.");
+
+    inherit(dataverse, 1);
+    await page.locator("#start-setting-check").click();
+    await settled(page);
+    await expect(title(page)).toHaveText("Fertig. Das Feld ist eingerichtet.");
+    await expect(title(page)).toBeFocused();
+    await expect(finished(page).locator(".stage-dot")).not.toHaveText("!");
+    await expect(page.locator("#panel-overview")).toContainText("ab sofort");
+    await expect(page.locator("#start-hints")).toHaveCount(0);
+  });
+
+  test("without that setting a field is not listed as finished while another one is set up", async ({ open, dataverse }) => {
+    inherit(dataverse, 0);
+    const page = await open("start");
+    await page.locator("#start-more").click();
+    await expect(page.locator("#panel-overview")).toContainText("Wartet nur noch auf eine Einstellung");
+    await expect(page.locator("#panel-overview")).not.toContainText("Schon fertig");
+    await expect(finished(page).locator(".stage-dot")).toHaveText("!");
+  });
+
+  test("without that setting and without a team it is still somebody else's turn first", async ({ open, dataverse }) => {
+    inherit(dataverse, 0);
+    for (const role of dataverse.roles) role.teams = [];
+    delete dataverse.me.privileges.prvAssignRole;
+    const page = await open("start");
+    await expect(title(page)).toHaveText("Fast fertig. Jetzt ist jemand anderes dran.");
+    await expect(finished(page).locator(".stage-dot")).toHaveText("…");
+    await expect(page.locator("#start-setting-check")).toHaveCount(0);
+  });
+
   test("another field begins at step 2, and can be called off", async ({ open, dataverse }) => {
     const page = await open("start");
     await page.locator("#start-more").click();
