@@ -9,9 +9,10 @@ into a field in which you can
 
 - **format text** with headings, lists and links, by button or as Markdown, and see
   it formatted while you type,
-- **mention people** with `@`, who are then told in the app or by e-mail.
+- **mention people** with `@`, who are then told in the app or by e-mail,
+- **add images** to the text.
 
-Both can be switched on or off for each column. The column itself always holds
+Each can be switched on or off for each column; images are off at first. The column itself always holds
 plain, readable text, so views, flows, Excel and "Export to PDF" show what was
 written and no markup. Everything else is kept in a table of the tool's own
 managed solution. Your tables get no extra column, no plug-in step and no row.
@@ -67,7 +68,7 @@ message says is a setting of the column.
 
 ## What a column can do
 
-Two switches decide, once the column is switched on at all:
+Two switches decide what the field is, once the column is switched on at all:
 
 | Formatting | Mentions | The field is |
 |---|---|---|
@@ -91,12 +92,20 @@ Word, Outlook and web pages keeps the formatting and drops everything else.
 
 Above the text is a toolbar: **Text style** (normal text and three headings), bold,
 italic and highlight, bulleted, numbered and checklist, **Mention** (where mentions are
-on), link, **More** (strikethrough, quote, horizontal line, code), undo, redo and `</>`.
+on), link, image (where images are on), **More** (strikethrough, quote, horizontal line,
+code), undo, redo and `</>`.
 In a narrower field the buttons lose their words and undo and redo move under **More**;
 in a very narrow one, as on a phone, there are fewer still. A field that is locked or
 only read shows no toolbar. Ctrl+B, Ctrl+I and Ctrl+K work as well, and Enter goes on
 with a list. Formatting a mention formats the whole name, and the person stays
 mentioned. Tables are written as Markdown or pasted; there is no button for them yet.
+
+**Images** can be added where **Add images** is switched on for the column and the text
+has formatting: PNG, JPG and GIF up to 10 MB, by button, from the clipboard or by
+dragging them into the field. They are kept in `msdyn_richtextfile`, the table the rich
+text editor of the platform uses, and the column names each as
+`[Bild: file name (identifier)]`, in every language. Switching the images off again
+takes none away: what stands in a text still shows.
 
 **Mentions** begin with `@` at the start of the text or after a blank, a line break
 or an opening bracket. Up to eight signs of formatting may stand between, and behind
@@ -160,7 +169,14 @@ Opening a record tells nobody.
 ## Privacy and security
 
 - **Nothing leaves the environment** except the e-mails you switch on. The control
-  calls no third party and loads nothing from elsewhere; images show as a placeholder.
+  calls no third party and loads nothing from outside the environment; an image at any
+  other address shows as a placeholder.
+- **Whoever may read `msdyn_richtextfile` can open every added image**, without access
+  to the record. An image is stored as its file is, so a photo keeps what the file says
+  about it, such as the place it was taken. It stays there when it is taken out of the
+  text, when the record is deleted and when the solution is removed. Adding and seeing
+  images takes the person's own rights on that table; the roles of this solution give
+  none.
 - **The tool's table trusts nobody.** The control only files requests. A plug-in checks
   each one with the rights of the person who asks and refuses every other write.
   Through the field nobody gets a formatted text of a record they may not read, and
@@ -208,7 +224,7 @@ not prove how Dataverse behaves.
 | Import, roles, plug-in steps, key; storing formatted text | seen once, with 2.0.0.0 in one development environment |
 | Setup page | not seen yet |
 | Mentions and their delivery | not seen yet |
-| The field and its toolbar (2.2 and 2.2.1) | not seen yet |
+| The field, its toolbar and images (2.2 and 2.2.1) | not seen yet |
 
 What only an environment can show is in the
 [checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Most of its points are still open.
@@ -292,9 +308,9 @@ Solution source is generated or exported, never written by hand.
 1. **2.0** — formatted text and the tool's table, and the setup page with 2.0.1
 2. **2.1** — mentions, told in the app and by e-mail; formatting can be switched off
 3. **2.2** — buttons for formatting, and mentions right next to it; 2.2.1 — a setup page
-   that leads step by step, and one field for reading and writing
+   that leads step by step, one field for reading and writing, and images
 4. Teams, with a release of its own
-5. Inserting tables and images, templates, a view of the history of mentions
+5. Buttons for tables, templates, a view of the history of mentions
 6. Replacing the older mention control, and taking over its history
 
 No release date is promised. What a release contains is said in its

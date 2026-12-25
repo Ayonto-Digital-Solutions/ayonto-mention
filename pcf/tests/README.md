@@ -21,6 +21,7 @@ No test depends on the clock.
 | `MentionControlFeatures.test.ts` | Formatting and mentions, each on or off: which editor the field gets, and what is kept when it gets another one. |
 | `MentionControlMentions.test.ts` | Picking people through the whole control: one registration for one pick, none for a name that is gone, locked and masked fields, and the text when the picker or the search fails. |
 | `MentionControlNotTold.test.ts` | Who will not hear of being mentioned, and why; mentions that drop out. |
+| `MentionControlImages.test.ts` | Images through the whole control: whether they can be added, by which record they are kept, and what is said about them. |
 | `MentionControlNotices.test.ts` | What the field says about its formatting, and when it stops saying so. |
 | `paste*.test.ts`             | What pasted HTML becomes, how the pasted document is read, what is kept from the parser, and the rules the source of the conversion keeps. |
 | `controlIdentity.test.ts`    | The name in the manifest, and the properties of 1.1.0.3: all there, unchanged, nothing new required. |
@@ -28,6 +29,7 @@ No test depends on the clock.
 | `thirdPartyNotices.test.ts`  | `THIRD-PARTY-NOTICES.md` names every package that can be in the bundle, with its copyright. |
 | `editor/`                    | The Markdown editor.                                                  |
 | `mentions/`                  | Mentions in the editor.                                               |
+| `images/`                    | Images in the editor and in the tool that keeps them.                 |
 | `text/`                      | The connection to the tool table: requests, reactions, the controller of a field, and the scenarios shared with the plug-in. |
 | `support/`                   | Helpers shared by tests. Nothing here is a test.                      |
 | `setup/`                     | What jsdom lacks, added before the tests run.                         |
@@ -89,6 +91,18 @@ and in one without.
 | `start.test.ts`            | The button that begins to mention somebody, and when there is somebody to mention. |
 | `component.test.tsx`       | The picker in the React component: a new text, a new directory, locks and masking. |
 | `support.ts`               | A field with mentions, and a search that answers when the test says so.    |
+
+### `images/`
+
+| File                     | What it proves                                                               |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `editor.test.ts`         | Files on their way, images in the text, and how both behave next to what somebody writes. |
+| `besideText.test.ts`     | An image next to links, bold text and people, in lists, tasks, quotes and headings: it is whole or gone. |
+| `component.test.tsx`     | The window for choosing files, and what the field hands on.                  |
+| `richTextFiles.test.ts`  | Storing an image, giving up an upload, and an image added before its record is saved. |
+| `replaced.test.ts`       | Another image in the same row: the text does not notice.                     |
+| `pictureElement.test.ts` | The address of an image and the element that shows it.                       |
+| `support.ts`             | Files, words, and a service that is told what to answer.                     |
 
 ## Notes on jsdom
 

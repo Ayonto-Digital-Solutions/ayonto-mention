@@ -64,7 +64,7 @@ Verbesserungen gegenüber PCF-mention:
 | Code | unverändert, eingerückt |
 | Tabelle | Zellen mit Tabs getrennt |
 | Link | „Text (URL)“ |
-| Bild | „[Bild: Alt-Text]“ |
+| Bild | eigene „[Bild: Dateiname (GUID)]“, andere „[Bild: Alt-Text]“ |
 | Fußnote | „[1]“ und eine Liste am Ende |
 | `<` und `>` | werden zu `‹` und `›`, sonst entfernt der PDF-Export Text. Das Markdown behält das Original. |
 

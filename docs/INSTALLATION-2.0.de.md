@@ -6,9 +6,9 @@ Zuerst in eine Entwicklungsumgebung, dann Test, dann Produktion.
 
 > **Was erprobt ist:** Version 2.0.0.0 ist in einer Entwicklungsumgebung importiert, als Update einer
 > Vorversion. Schritte und Schlüssel waren danach aktiv, und ein Feld speicherte Fettschrift,
-> Liste und Link. Einrichtungsseite, Textfeld mit Leiste, Erwähnungen und Zustellung sind gegen eine
-> nachgebaute Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1, 2.2 und
-> 2.2.1 und die Deinstallation. Was nur eine Umgebung zeigt, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
+> Liste und Link. Einrichtungsseite, Textfeld mit Leiste, Bilder, Erwähnungen und Zustellung sind gegen
+> eine nachgebaute Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1, 2.2
+> und 2.2.1 und die Deinstallation. Was nur eine Umgebung zeigt, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
 >
 > **Bis Punkt 9.3 der Prüfliste bestanden ist, gilt deshalb:** nur in Entwicklungsumgebungen
 > importieren und die Rollen nur Testbenutzern geben.
@@ -130,7 +130,8 @@ Unter **Start**, Schritt 2 „Textfeld einschalten“: Tabelle und Textfeld wäh
 **Personen mit @ erwähnen** festlegen, was das Feld können soll (mindestens eines davon), dann
 **Einschalten …**. Die Frage davor nennt, was eingeschaltet wird und wie eine erwähnte Person davon
 erfährt. Schritt 2 speichert nur diese Werte; was für dasselbe Feld unter **Felder** noch offen ist, bleibt
-dort, und die Seite sagt, wie viel es ist. Weitere Felder richtest du mit **Weiteres Feld einrichten** ein. Dafür brauchst du die
+dort, und die Seite sagt, wie viel es ist. Bilder schaltest du nicht hier ein, sondern unter **Felder**
+([Bilder im Text](#bilder-im-text)). Weitere Felder richtest du mit **Weiteres Feld einrichten** ein. Dafür brauchst du die
 Rolle „Ayonto Text – Verwaltung“ oder Systemadministrator-Rechte ([Abschnitt 3](#3-team-berechtigen)).
 
 Nur geeignete Spalten lassen sich einschalten. Beim Ausschalten bleiben Einstellungen, Vorlagen
@@ -171,13 +172,17 @@ keine Erwähnungen; Spalten aus 2.0 arbeiten nach dem Update genauso weiter.
 | nein | ja | reiner Text mit Erwähnungen |
 | nein | nein | ein einfaches Textfeld |
 
+Ab 2.2.1 kommen **Bilder** (`images.enabled`) dazu: zuerst aus, und nur zusammen mit Formatierung
+([Bilder im Text](#bilder-im-text)).
+
 Formatierung auszuschalten löscht zunächst nichts: Ein Text, den niemand ändert, hat seine Formatierung nach dem
 Wiedereinschalten zurück. Wird er in der Zwischenzeit geändert, kann sie für den ganzen Text verloren gehen: sofort, wenn im
 alten oder neuen Text jemand erwähnt ist, sonst frühestens nach sieben Tagen. Schalte sie also nicht zur Probe aus.
 
 ### Einstellungen ändern
 
-Unter **Felder** das Feld wählen. Oben steht „Was soll das Feld können?“ mit den zwei Schaltern. Sind
+Unter **Felder** das Feld wählen. Oben steht „Was soll das Feld können?“ mit den Schaltern
+**Text formatieren**, **Bilder einfügen** (ab 2.2.1) und **Personen mit @ erwähnen**. Sind
 Erwähnungen aus, ist das alles. Sind sie an, folgt „Wie erfährt die Person davon?“ mit **In der App**,
 **Per E-Mail** (mit Absender) und **Datensatz lesen lassen**. Eigene Texte stehen unter **Texte anpassen**,
 Grenzen unter **Weitere Einstellungen**. Vor dem Speichern zeigt die Seite jede Änderung und fragt nach.
@@ -203,6 +208,35 @@ In der Datei steht je Spalte ein Block. Gekürzt:
 Lehnt das Plug-in mit `SETTINGS_INVALID` ab, ist ein Name falsch geschrieben, ein Wert nicht
 erlaubt, oder der Absender fehlt, obwohl E-Mail an ist. Ohne die Seite geht es von Hand:
 [`powerplatform/README.md`](../powerplatform/README.md#sending-a-request-by-hand), „Sending a request by hand“.
+
+### Bilder im Text
+
+**Ab 2.2.1.** Unter **Felder** das Feld wählen und **Bilder einfügen** einschalten; die Seite fragt vorher nach.
+Der Schalter ist zuerst aus und geht nur zusammen mit **Text formatieren**. Danach fügst du PNG, JPG und GIF
+bis 10 MB ein: mit dem Knopf **Bild** in der Leiste (auf dem Telefon unter „Mehr“), aus der Zwischenablage oder
+durch Hineinziehen, höchstens 10 auf einmal. Andere Formate, etwa HEIC, SVG oder PDF, nimmt das Feld nicht an.
+
+Jedes Bild ist eine Zeile der Tabelle „Rich-Text-Anhang“ (`msdyn_richtextfile`), in der auch der
+Rich-Text-Editor der Plattform seine Bilder ablegt. Im gewöhnlichen Text, in Ansichten, im PDF und im Export
+steht dafür `[Bild: Dateiname (Kennung)]`, auch in einer englischen Umgebung.
+
+Vor dem Einschalten solltest du wissen:
+
+- **Wer die Tabelle lesen darf, kann jedes Bild öffnen, auch ohne Zugriff auf den Datensatz.** Für
+  vertrauliche Bilder ist das Feld nicht geeignet.
+- Zum Einfügen braucht eine Person das Recht, in dieser Tabelle Zeilen anzulegen und zu lesen, zum Ansehen
+  das Recht zu lesen. Die Rollen von Ayonto Mention geben beides nicht.
+- **Bilder bleiben gespeichert**, wenn du sie aus dem Text nimmst, den Datensatz löschst oder Ayonto Mention
+  entfernst. Die Kennung im Text ist die der Zeile: Damit findest du ein Bild in der Tabelle und kannst es
+  dort löschen. Bricht ein Hochladen ab, löscht das Feld die eben angelegte Zeile, wenn die Person das darf.
+- Fotos werden unverändert abgelegt, auch mit dem Aufnahmeort, wenn das Telefon ihn speichert.
+- Die Zeile nennt den Datensatz (`msdyn_parentid`) erst, wenn dessen Speichern feststeht. In seltenen Fällen
+  bleibt das Feld leer; das Bild ist trotzdem da.
+- Schaltest du Bilder wieder aus, bleiben die vorhandenen im Text zu sehen. Nur neue lassen sich nicht mehr
+  einfügen.
+- Fehlt die Tabelle in der Umgebung, sagt die Seite das beim Schalter.
+- Ziehen kannst du ein Bild nur, wenn es markiert ist. Wird ein Text länger als 10.000 Zeichen, wird das Feld
+  wie bisher ganz zu Text, auch die Bilder stehen dann als `[Bild: …]` da.
 
 ### Notweg ohne die Seite
 
@@ -345,7 +379,7 @@ Genauer prüfen:
 
 1. Datensatz öffnen und ins Feld klicken. Darüber steht die Leiste: zuerst die Textart („Normaler Text“
    oder eine von drei Überschriften), dann **F** (fett), **K** (kursiv), Markieren, Liste, nummerierte Liste, Checkliste,
-   „@ Erwähnen“ (mit Erwähnungen), Link, „Mehr“ (Durchstreichen, Zitat, Trennlinie, Code), Rückgängig,
+   „@ Erwähnen“ (mit Erwähnungen), Link, Bild (mit Bildern), „Mehr“ (Durchstreichen, Zitat, Trennlinie, Code), Rückgängig,
    Wiederholen und rechts `</>` („Formatzeichen zeigen“). In einem schmaleren Feld stehen die Knöpfe
    ohne Beschriftung und Rückgängig und Wiederholen unter „Mehr“; in einem sehr schmalen, etwa auf dem
    Telefon, sind es noch weniger. Was fehlt, steht unter „Mehr“.
@@ -563,6 +597,7 @@ Spalte mit Formatierung stehen dann die Schaltflächen über dem Text.
 bleiben, wie sie sind. Formulare, die beim Import offen waren, danach neu laden. Neu sind die Einrichtungsseite
 und das Textfeld: Aus den Ansichten „Bearbeiten“, „Quelltext“ und „Lesen“ ist ein Feld geworden, die
 Formatzeichen zeigt der Knopf `</>`. Erwähnte Personen stehen wieder als Pille mit Initialen im Text.
+[Bilder](#bilder-im-text) sind in jedem Feld aus, bis du sie einschaltest.
 
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 
@@ -695,7 +730,8 @@ aktiv sein.
 ### Was danach bleibt
 
 Die Tabelle geht mit allen Zeilen, die Einrichtungsseite ebenso. Der reine Text in den Spalten
-des Kunden bleibt, ebenso zugestellte E-Mails in den Postfächern. Benachrichtigungen in der App verschwinden mit ihrem Ablauf.
+des Kunden bleibt, ebenso zugestellte E-Mails in den Postfächern und eingefügte Bilder in der Tabelle
+„Rich-Text-Anhang“ (`msdyn_richtextfile`). Benachrichtigungen in der App verschwinden mit ihrem Ablauf.
 Ist auch PCF-mention (`AyontoPcfControls`) installiert, enthalten beide Lösungen die Tabelle
 `ayonto_mention`. Was beim Entfernen einer der beiden mit ihr geschieht, ist nicht erprobt:
 zuerst in der Entwicklungsumgebung ausprobieren.
