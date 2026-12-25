@@ -60,6 +60,16 @@ test.each([
     expect(after(before, "Shift+Home", "Shift+Home", "'N")).toBe(expected);
 });
 
+test.each([
+    ["# ‖Titel", "Shift+ArrowLeft"],
+    ["**‖ab**", "Shift+ArrowLeft"],
+    ["- [ ] ‖ab", "Shift+ArrowLeft"],
+    ["**ab‖**", "Shift+ArrowRight"],
+    ["[ab‖](…)", "Shift+ArrowRight"],
+])("at either end of the text there is nothing left to select: %j and %s", (before, key) => {
+    expect(after(before, key)).toBe(before);
+});
+
 test("with the signs shown Shift and Home select the whole line", () => {
     const view = fieldAt("- eins‖", { mode: "source" });
     act(view, "Shift+Home");

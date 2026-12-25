@@ -1,6 +1,7 @@
 /**
  * What a button or a paste writes around a text is never seen, whatever keys
- * follow, and no address is lost while there is text of its link. Asked of
+ * follow, no address is lost while there is text of its link, and no letter
+ * goes that no key was to delete. Asked of
  * texts as buttons make them, with random keys pressed in them. Whoever was
  * mentioned still is, or is gone with the whole name.
  */
@@ -121,6 +122,28 @@ function lostLetters(view: EditorView): readonly string[] {
     });
 }
 
+/** The letters whose address is nowhere in the text any more. In code it is read as text, but it is there. */
+function goneAddresses(text: string): readonly string[] {
+    return Object.entries(LINKED).flatMap(([letter, address]) => (text.includes(letter) && !text.includes(address) ? [letter] : []));
+}
+
+/** All letters of a text that are neither in an address nor in the box of a task, in no order. */
+function lettersOf(text: string): string {
+    const bare = text.replace(/\[x\] /g, "").replace(/\]\(https?:[^)\s]*\)/g, "]");
+    return Array.from(bare.replace(/[^\p{L}]/gu, "")).sort().join("");
+}
+
+/** What a step puts into a text without taking any out of it, or null when it deletes something. */
+function addedBy(name: string, view: EditorView): string | null {
+    if (/^(?:Arrow|Shift\+Arrow|caret|selection)/.test(name) || (name.startsWith("!") && name !== "!undo")) {
+        return "";
+    }
+    if (!view.state.selection.main.empty) {
+        return null;
+    }
+    return name === "Enter" ? "" : /^['§]/.test(name) ? name.slice(1) : null;
+}
+
 /** What is wrong with a field, or null. */
 function wrongWith(field: Field): string | null {
     const raw = seen(field.view).find((line) => RAW.test(line));
@@ -156,8 +179,15 @@ test.each([
             const course = [marked(view)];
             for (let count = 0; count < 12; count++) {
                 const name = pick(random, STEPS);
+                const added = addedBy(name, view);
+                const letters = added === null ? null : lettersOf(field.doc + added);
                 step(view, name, random);
                 course.push(`${name}: ${marked(view)}`);
+                const gone = goneAddresses(field.doc);
+                if (gone.length > 0 || (letters !== null && lettersOf(field.doc) !== letters)) {
+                    failed.push([...course, gone.length > 0 ? `no address for ${gone.join("")}` : "lost letters"]);
+                    break;
+                }
                 if (INDENTED.test(field.doc)) {
                     break;
                 }

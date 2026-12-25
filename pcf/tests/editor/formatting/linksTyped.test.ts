@@ -39,6 +39,51 @@ describe("Enter", () => {
     });
 });
 
+describe("what makes code or HTML of a link leaves it as it is", () => {
+    test.each([
+        ["a fourth blank in front of it", "   ‖[Preis](…) mehr", "' ", "    ‖[Preis](…) mehr"],
+        ["a fourth blank in front of bold text", "   ‖**Preis** mehr", "' ", "    ‖**Preis** mehr"],
+        ["the third backtick above a link over two lines", "``‖\n\na [Preis\nliste](…) b", "'`", "```‖\n\na [Preis\nliste](…) b"],
+        ["the third tilde above it", "~~‖\n\na [Preis\nliste](…) b", "'~", "~~~‖\n\na [Preis\nliste](…) b"],
+        ["a comment that begins above it", "<!-‖\na [Preis\nliste](…) b", "'-", "<!--‖\na [Preis\nliste](…) b"],
+        ["a fence that is no longer closed", "```\nx\n```‖\n\na [Preis\nliste](…) b", "Backspace", "```\nx\n``‖\n\na [Preis\nliste](…) b"],
+        ["the third backtick above bold text over two lines", "``‖\n\na **b\nc** d", "'`", "```‖\n\na **b\nc** d"],
+        ["the third backtick above a line break", "``‖\n\na\\\nb", "'`", "```‖\n\na\\\nb"],
+    ])("%s", (_what, before, key, expected) => {
+        expect(afterOne(before, key)).toBe(expected);
+    });
+
+    test("and so does what is pasted in front of it", () => {
+        expect(after("a ‖[Preis](…) mehr", "§x\n\n    ")).toBe("a x\n\n    ‖[Preis](…) mehr");
+    });
+
+    test("and it is a link again once the code is closed", () => {
+        const view = fieldAt("``‖\n\na [Preis\nliste](…) b");
+        act(view, "'`");
+        act(view, "Enter");
+        act(view, "'`");
+        act(view, "'`");
+        act(view, "'`");
+        expect(marked(view)).toBe("```\n```‖\n\na [Preis\nliste](…) b");
+        expect(seen(view).slice(-2)).toEqual(["a Preis", "liste b"]);
+    });
+});
+
+describe("signs that would make something else of a link", () => {
+    test.each([
+        ["an exclamation mark in front of it", "Hallo‖[Preis](…)", "'!", "Hallo\\!‖[Preis](…)", "Hallo!Preis"],
+        ["one in front of a link in bold text", "a **‖[tag](…)**", "'!", "a **\\!‖[tag](…)**", "a !tag"],
+        ["one that comes to stand there", "a !‖x[tag](…)", "Delete", "a \\!‖[tag](…)", "a !tag"],
+        ["one that is a character already", "a \\!‖x[tag](…)", "Delete", "a \\!‖[tag](…)", "a !tag"],
+        ["a caret at the start of its text", "[‖tag](…)", "'^", "[\\^‖tag](…)", "^tag"],
+    ])("%s", (_what, before, key, expected, shown) => {
+        const view = fieldAt(before);
+        act(view, key);
+        expect(marked(view)).toBe(expected);
+        expect(seen(view)).toEqual([shown]);
+    });
+});
+
 describe("a link without any text left goes with its address", () => {
     test.each([
         ["[t](…)‖", "Backspace", "‖"],
@@ -81,6 +126,10 @@ describe("a selection over the edge of a link", () => {
         ["all of it with bold around it, typed over", "- ‖**[Preis](…)**‖", "'Neu", "- **[Neu‖](…)**"],
         ["all of it, pasted over", "Siehe ‖[Preis](…)‖ dazu", "§Neu", "Siehe [Neu‖](…) dazu"],
         ["all of it, with another link pasted over it", "a ‖[b](…)‖ c", "§[Neu](https://example.org/)", "a [Neu](https://example.org/)‖ c"],
+        ["its text, with an address pasted over it", "a [‖b‖](…) c", "§https://example.org/neu", "a https://example.org/neu‖ c"],
+        ["all of it, with an address pasted over it", "a ‖[b](…)‖ c", "§www.example.org", "a www.example.org‖ c"],
+        ["its text, with a mail address pasted over it", "a [‖b‖](…) c", "§kontakt@example.org", "a kontakt@example.org‖ c"],
+        ["its text, with the name of a file pasted over it", "a [‖b‖](…) c", "§Preis.pdf", "a [Preis.pdf‖](…) c"],
         ["it and a letter next to it, typed over", "a‖ [b](…)‖ c", "'z", "az‖ c"],
         ["it and another one, typed over", "a ‖[b](…) [c](…)‖ d", "'z", "a z‖ d"],
         ["all there is in the field, typed over", "‖[Preis](…)‖", "'z", "z‖"],

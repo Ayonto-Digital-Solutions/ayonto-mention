@@ -14,7 +14,7 @@ import { applied, formatInline, insideOf, kindOf } from "./inline";
 import type { InlineKind } from "./inline";
 import { endOfLink, guardedLabel, wrappedBy, wrappedIn } from "./wrapped";
 import type { WrapKind } from "./wrapped";
-import { lineAround, readAs, segmentsIn, trimmed } from "./written";
+import { isAsWritten, lineAround, readAs, segmentsIn, trimmed } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 /** Several changes, one after the other, and the document they lead to. */
@@ -195,13 +195,13 @@ export function brokenBy({ changes, before, after, inSource, breaksLine, isSelec
             const isReached =
                 changes.touchesRange(from, to) !== false ||
                 (reach === "inside" && to <= reachedTo) ||
-                (zone !== null && from <= zone.to && to >= zone.from) ||
-                // What goes on over a line break is cut where the next line becomes a block of its own, wherever that comes from.
-                own.includes("\n");
-            if (!isReached || (isLink && inSource)) {
+                (zone !== null && from <= zone.to && to >= zone.from);
+            // What goes on over a line break is cut where the next line becomes a block of its own, wherever that comes from.
+            const isFarOff = !isReached && !inSource && own.includes("\n");
+            if ((!isReached && !isFarOff) || (isLink && inSource)) {
                 return;
             }
-            reachedTo = Math.max(reachedTo, to);
+            reachedTo = isReached ? Math.max(reachedTo, to) : reachedTo;
             const hits = deleted.filter((range) => range.from < to && range.to > from);
             const hitsOpen = hits.some((range) => range.from < inside.from);
             const hitsClose = hits.some((range) => range.to > inside.to);
@@ -215,6 +215,10 @@ export function brokenBy({ changes, before, after, inSource, breaksLine, isSelec
                 ...leftOf(changes, { from: inside.to, to }),
             ];
             const text = after.text.slice(start, end);
+            if (text !== "" && isAsWritten(after, start)) {
+                // Code now, or HTML. It is read as it stands there, and may be text again with the next key.
+                return;
+            }
             // Code goes on over a line break, unless what is around it does not.
             const isAround = (outer: Reached): boolean =>
                 outer.kind !== "link" && outer.inside.from <= start && end <= outer.inside.to;
@@ -222,6 +226,9 @@ export function brokenBy({ changes, before, after, inSource, breaksLine, isSelec
             const breaks = breaksLine && (isLink ? breaksAtEnd(text) : isCut || /^[ \t]*\n|\n[ \t]*$/.test(text));
             const isEmpty = text === "" || (text.trim() === "" && own.trim() !== "");
             const holds = isLink ? isLinkText(after, { from: start, to: end }) : signs.every((sign) => isSign(after, sign));
+            if (isFarOff && holds) {
+                return;
+            }
             const broken = hitsOpen || hitsClose || breaks || isEmpty || !holds;
             isBroken = isBroken || broken;
             // Code that is whole is left alone, unless it could meet other code now.
@@ -245,6 +252,9 @@ export function brokenBy({ changes, before, after, inSource, breaksLine, isSelec
     });
     return isBroken ? found : [];
 }
+
+/** Signs may stand between a link and what is in front of it, though never more than a few. */
+const FAR_IN_FRONT = 20;
 
 /** What a line of a quote or a list starts with. It is in nobody's formatting. */
 export const LINE_START = /^[ \t]*(?:>[ \t]?)*[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/;
@@ -342,6 +352,16 @@ function uncrossed(pieces: readonly Piece[]): readonly Piece[] {
         );
 }
 
+/** A backslash for an exclamation mark right in front of a link, whose bracket stands there already or not yet. It would make a picture of it. */
+function guardInFront(text: string, from: number): readonly Edit[] {
+    const row = /(\\*)![[*_~=]*$/.exec(text.slice(Math.max(0, from - FAR_IN_FRONT), from));
+    if (row === null || (row[1]?.length ?? 0) % 2 === 1) {
+        return [];
+    }
+    const at = from - row[0].length + (row[1]?.length ?? 0);
+    return [{ from: at - from, to: at - from, insert: "\\" }];
+}
+
 /**
  * The signs of pieces, in the order they are written: what was opened last is
  * closed first. On request with backslashes for what would end the text of a
@@ -352,7 +372,7 @@ function writtenAround(text: string, pieces: readonly Piece[], isGuarded: boolea
     const signs = opened.flatMap(({ from, to, kind, sign, end }, index) => [
         { from, to: from, insert: sign, order: index },
         { from: to, to, insert: end, order: -opened.length - index },
-        ...(isGuarded && kind === "link" ? guardedLabel(text.slice(from, to)) : []).map((guard) => ({
+        ...(isGuarded && kind === "link" ? [...guardedLabel(text.slice(from, to)), ...guardInFront(text, from)] : []).map((guard) => ({
             from: from + guard.from,
             to: from + guard.to,
             insert: guard.insert,

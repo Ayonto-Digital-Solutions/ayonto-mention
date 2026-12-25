@@ -11,6 +11,7 @@ import { formatBlocks, renumbered } from "./blocks";
 import { applied } from "./inline";
 import { TEXT, behindQuotes, innermost, itemStartingOn, linesOf } from "./lines";
 import type { Item, Line, ListKind } from "./lines";
+import { masked } from "./masks";
 import { inFrontOfSigns } from "./wrapped";
 import { readAs, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
@@ -139,6 +140,29 @@ function aboveHeading(written: Written, { from, to }: Span): Step | null {
     return { edits: [{ from: line.from, to: line.from, insert: `${above}\n` }], caret: from + above.length + 1 };
 }
 
+/**
+ * Whether a line that ends here ends with a backslash that is a character, as
+ * the path of a folder does. In front of a line break it would be read as a
+ * sign, and nobody would see it any more.
+ */
+function endsWithBackslash({ text, tree }: Written, at: number): boolean {
+    const row = /\\*$/.exec(text.slice(0, at))?.[0].length ?? 0;
+    return row % 2 === 1 && !/Code|HTML|Comment|URL|HardBreak/.test(tree.resolveInner(at, -1).name);
+}
+
+/** A line break behind such a backslash, with another one that makes it a character. */
+function keepingBackslash(written: Written, step: Step): Step {
+    const [first, ...others] = step.edits;
+    return first !== undefined && first.insert.startsWith("\n") && endsWithBackslash(written, first.from)
+        ? { edits: [{ ...first, insert: `\\${first.insert}` }, ...others], caret: step.caret + 1 }
+        : step;
+}
+
+/** A line break in running text, where the key would write no more than that. */
+function plainBreak(written: Written, { from, to }: Span): Step | null {
+    return endsWithBackslash(written, from) ? { edits: [{ from, to, insert: "\n" }], caret: from + 1 } : null;
+}
+
 /** Goes on with the list or the quote the caret stands in. */
 export const continueBlock: Command = (view) => {
     const { state } = view;
@@ -147,10 +171,12 @@ export const continueBlock: Command = (view) => {
     }
     const written = writtenIn(state);
     const isSeen = state.facet(editorMode) === "source";
-    const step = entered(written, state.selection.main) ?? (isSeen ? null : aboveHeading(written, state.selection.main));
-    if (step === null) {
+    const { main } = state.selection;
+    const asked = entered(written, main) ?? (isSeen ? null : (aboveHeading(written, main) ?? plainBreak(written, main)));
+    if (asked === null) {
         return false;
     }
+    const step = isSeen ? asked : keepingBackslash(written, asked);
     const { changes, after } = applied(written.text, step.edits);
     const counted = renumbered(readAs(after), { from: step.caret, to: step.caret });
     const spec: TransactionSpec = {
@@ -158,6 +184,7 @@ export const continueBlock: Command = (view) => {
         selection: { anchor: counted.changes.mapPos(step.caret, 1) },
         userEvent: "input",
         scrollIntoView: true,
+        ...(step === asked ? {} : { effects: masked([(step.edits[0]?.from ?? 0) + 1]) }),
     };
     view.dispatch(spec);
     return true;
