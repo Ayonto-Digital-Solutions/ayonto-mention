@@ -631,7 +631,7 @@ Zeilen lesen darf, bekommt für die ersten vier Schritte meist nur „nicht prü
 **Vorher die Einstellungen herunterladen** ([so geht es](#2-ein-textfeld-einschalten)), falls sie noch einmal
 gebraucht werden: Schritt 1 ändert sie, und am Ende sind sie gelöscht. Danach:
 
-![Die Einrichtungsseite einer erfundenen Umgebung, Bereich Hilfe mit aufgeklapptem „Ayonto Mention entfernen“: die ersten fünf Schritte vor dem Deinstallieren. Zwei sind erledigt, 37 Lesezugriffe sind noch zurückzunehmen, und das Abschließen der E-Mails ist bis dahin gesperrt](images/setup-uninstall.png)
+![Die Einrichtungsseite einer erfundenen Umgebung, Bereich Hilfe mit aufgeklapptem „Ayonto Mention entfernen“: die sieben Schritte vor dem Deinstallieren. Zwei sind erledigt, 37 Lesezugriffe sind noch zurückzunehmen, und das Abschließen der E-Mails ist bis dahin gesperrt](images/setup-uninstall.png)
 
 1. **Erwähnungen in allen Feldern ausschalten.** „Jetzt prüfen“ zeigt, wo sie noch an sind; ein Knopf schaltet sie überall aus.
    Die Formatierung bleibt.

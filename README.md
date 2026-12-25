@@ -115,7 +115,7 @@ stands `@` and the name and nothing else, also in the column.
 
 All of it is set on the setup page, under **Fields**:
 
-![The setup page of an invented development environment, area Fields: one field picked from the list on the left, its two switches, how a mentioned person is told, with the queue that sends the e-mail and the state of its mailbox, and a preview of what arrives](docs/images/setup-column.png)
+![The setup page of an invented development environment, area Fields: one field picked from the list on the left, its three switches for formatting, images and mentions, how a mentioned person is told, with the queue that sends the e-mail and the state of its mailbox, and a preview of what arrives](docs/images/setup-column.png)
 
 What each setting does is described in the
 [guide](docs/INSTALLATION-2.0.de.md#6-erwähnungen-einschalten) and, for doing it by
