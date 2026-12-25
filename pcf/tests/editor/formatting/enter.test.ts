@@ -105,6 +105,24 @@ describe("Backspace right behind a sign", () => {
         expect(docOf(view)).toBe(before.replace("‖", ""));
     });
 
+    test.each([
+        ["a list", "> - a\n> - b‖", "> - a\n> - b\n>\n‖"],
+        ["the middle of a list", "> - a‖\n> - b", "> - a\n>\n‖\n>\n> - b"],
+        ["tasks", "> - [ ] a‖", "> - [ ] a\n>\n‖"],
+        ["text", "> a\n>\n> ‖", "> a\n>\n‖"],
+    ])("takes only the empty line out of a quote, behind %s", (_what, start, left) => {
+        const view = at(start);
+        if (!start.endsWith(" ‖")) {
+            // The first makes an item, the second ends the list and stays in the quote.
+            press(view, "Enter");
+            press(view, "Enter");
+        }
+        press(view, "Backspace");
+        expect(marked(view)).toBe(left);
+        view.dispatch(view.state.replaceSelection("x"), { userEvent: "input.type" });
+        expect(marked(view)).toBe(left.replace("‖", "x‖"));
+    });
+
     test("puts the caret where the text goes on, with no backslash to be seen", () => {
         const view = at("- [ ] ‖# eins");
         press(view, "Backspace");

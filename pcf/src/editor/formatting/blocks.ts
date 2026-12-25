@@ -93,12 +93,14 @@ function lineTargets(text: string, lines: readonly Line[], selection: Span, comm
 }
 
 /** The lines a quote is put on or taken off: those touched, and all of a block that cannot be cut. */
-function quoteTargets(lines: readonly Line[], selection: Span): readonly Line[] {
+function quoteTargets(text: string, lines: readonly Line[], selection: Span): readonly Line[] {
     const found = new Set<number>();
     for (const line of touchedLines(lines, selection)) {
+        // An empty line leaves a quote by itself.
+        const isAlone = isBlankLine(text, line);
         // A list goes in and out as one, unless the quote is in one of its items.
         const [outer] = line.items;
-        const list = outer?.quotes === line.quotes ? outer.list : undefined;
+        const list = outer?.quotes === line.quotes && !isAlone ? outer.list : undefined;
         if (list !== undefined) {
             // With the blank lines between its items, or it would be a quote for each of them.
             const of = lines.filter(({ items }) => items[0]?.list === list).map(({ index }) => index);
@@ -106,7 +108,9 @@ function quoteTargets(lines: readonly Line[], selection: Span): readonly Line[] 
                 found.add(index);
             }
         }
-        const { first, last } = line.hint ?? line.block;
+        // So it does in a hint, as long as that has a text above it.
+        const above = isAlone && line.hint !== null ? lines.slice(line.hint.first + 1, line.index) : [];
+        const { first, last } = (above.some((other) => !isBlankLine(text, other)) ? null : line.hint) ?? line.block;
         for (let index = first; index <= last; index++) {
             found.add(index);
         }
@@ -386,7 +390,9 @@ function firstWrong(
             index++;
         }
         const is = now[index];
-        if (is === undefined || (content === "" && is.content === "" && lists.length === 0)) {
+        // Which item an empty line belongs to, nobody sees.
+        const isEmpty = lists.length === 0 || [line, is].every((one) => one !== undefined && itemStartingOn(one) === null);
+        if (is === undefined || (content === "" && is.content === "" && isEmpty)) {
             continue;
         }
         const isSame =
@@ -544,7 +550,7 @@ function withLines(written: Written, selection: Span, command: BlockCommand): Ch
     let plan: Plan;
     let targets: readonly Line[];
     if (command.block === "quote") {
-        targets = quoteTargets(lines, selection);
+        targets = quoteTargets(written.text, lines, selection);
         plan = planQuote(text, targets, !isBlockOn(written, selection, command));
     } else {
         targets = lineTargets(text, lines, selection, command);

@@ -90,6 +90,12 @@ test.each<[string, BlockCommand, string, string]>([
     ["takes the quote off", QUOTE, "> a‖", "a"],
     ["takes it off one line", QUOTE, "> a\n> b‖\n> c", "> a\n\nb\n> c"],
     ["takes a hint off with its word", QUOTE, "> [!NOTE]\n> a‖", "a"],
+    ["takes a list out of it as a whole", QUOTE, "> - a‖\n>\n> - b", "- a\n\n- b"],
+    ["takes only the empty line behind a list out of it", QUOTE, "> - a\n> - b\n>\n> ‖", "> - a\n> - b\n>\n"],
+    ["and only the one between two items", QUOTE, "> - a\n>\n> ‖\n>\n> - b", "> - a\n>\n\n>\n> - b"],
+    ["takes only the empty line out of a hint", QUOTE, "> [!NOTE]\n> a\n> ‖", "> [!NOTE]\n> a\n"],
+    ["and the hint where there is nothing in it", QUOTE, "> [!NOTE]\n> ‖", ""],
+    ["takes code out of it with its empty lines", QUOTE, "> ```\n> a\n> ‖\n> ```", "```\na\n\n```"],
     ["starts one on an empty line", QUOTE, "‖", "> "],
 ])("%s", (_name, command, source, expected) => {
     expect(run(source, command)).toBe(expected);
