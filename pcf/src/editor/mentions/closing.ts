@@ -12,6 +12,8 @@ import { EditorState, StateEffect, StateField, Transaction } from "@codemirror/s
 import type { Extension, TransactionSpec } from "@codemirror/state";
 
 import { fieldReading } from "../fieldState";
+import { begunInFront, endsWord } from "../formatting/characters";
+import { masksOf } from "../formatting/masks";
 import { markdownLanguage } from "../language";
 
 interface WrittenSpace {
@@ -20,7 +22,10 @@ interface WrittenSpace {
     readonly isClosed: boolean;
 }
 
-const setSpace = StateEffect.define<WrittenSpace>();
+const setSpace = StateEffect.define<WrittenSpace>({
+    // Behind a change of its own an effect is mapped through none.
+    map: (value, changes) => (changes.empty ? value : { ...value, at: changes.mapPos(value.at, 1) }),
+});
 
 /** Says where the space is that a pick wrote, or found there. */
 export function spaceWritten(at: number): StateEffect<unknown> {
@@ -43,18 +48,29 @@ const SIGNS = /^[*_~=]+$/;
 
 /**
  * Whether signs close something at a place of the text, by themselves or with
- * one more like the last to come. Not what a sign right behind a letter would
- * open: the asterisk of "Kolleg*innen" is none.
+ * one more like the last to come. Not what a sign in a word would begin: the
+ * asterisk of "Kolleg*innen" is none.
  */
 function closesThere(text: string, at: number, signs: string): boolean {
     return [signs, signs + signs.slice(-1)].some((written) => {
         const tree = markdownLanguage.parser.parse(text.slice(0, at) + written + text.slice(at));
         return Array.from(written).every((_sign, index) => {
             const { name, parent } = tree.resolveInner(at + index, 1);
-            const inFront = text.slice(0, parent?.from ?? 0).replace(/[*_~=]+$/, "");
-            return name.endsWith("Mark") && !/[\p{L}\p{M}\p{N}]$/u.test(inFront);
+            return name.endsWith("Mark") && !endsWord(text.slice(0, parent?.from ?? 0));
         });
     });
+}
+
+/** The place in front of all signs that end formatting at a place, or behind the last of them that is like another. */
+function inFrontOfEnds(text: string, at: number, except?: string): number {
+    const tree = markdownLanguage.parser.parse(text);
+    const isEnd = (place: number): boolean =>
+        text.charAt(place) !== except && /^(?:Emphasis|Strikethrough|Highlight)Mark$/.test(tree.resolveInner(place, 1).name);
+    let place = at;
+    while (place > 0 && isEnd(place - 1)) {
+        place--;
+    }
+    return place;
 }
 
 function inFrontOfSpace(asked: Transaction): TransactionSpec {
@@ -74,13 +90,24 @@ function inFrontOfSpace(asked: Transaction): TransactionSpec {
     if (space.isClosed && signs === " ") {
         return { selection: { anchor: space.at + 1 }, scrollIntoView: true };
     }
-    if (!SIGNS.test(signs) || !closesThere(startState.doc.toString(), space.at, signs)) {
+    const text = startState.doc.toString();
+    if (!SIGNS.test(signs)) {
+        return asked;
+    }
+    // In text that is formatted with a button, what was begun by hand ends in front of the signs of that. What else it
+    // takes to end it is up to the filter behind this one.
+    const inside = inFrontOfEnds(text, space.at);
+    const isBegun = signs.length === 1 && begunInFront(text, signs, inside, masksOf(startState)) !== null;
+    const at = isBegun
+        ? inside
+        : [space.at, inFrontOfEnds(text, space.at, signs.charAt(0))].find((place) => closesThere(text, place, signs));
+    if (at === undefined) {
         return asked;
     }
     const place = space.at + signs.length;
     const userEvent = asked.annotation(Transaction.userEvent);
     return {
-        changes: { from: space.at, insert: signs },
+        changes: { from: at, insert: signs },
         selection: { anchor: place + 1 },
         effects: [...asked.effects, setSpace.of({ at: place, isClosed: true })],
         scrollIntoView: true,

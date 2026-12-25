@@ -291,6 +291,38 @@ describe("formatting written by hand around a pick", () => {
         expect(field.names).toEqual(["Dana"]);
     });
 
+    test.each([
+        ["Einkauf", "strong", "(@Da", "Einkauf(**@Dana** "],
+        ["Einkauf", "highlight", "[@Da", "Einkauf[==@Dana== "],
+        ["Einkauf ", "strong", "(@Da", "Einkauf **(@Dana** "],
+        ["Hallo ", "strong", "*@Da", "Hallo **\\*@Dana** "],
+        ["Hallo ", "emphasis", "**@Da", "Hallo *\\*\\*@Dana* "],
+        ["", "strong", "Hallo *@Da", "**Hallo \\*@Dana** "],
+    ] as const)("behind %j and the button %s, %s finds somebody", async (front, kind, typed, written) => {
+        const field = new Field("");
+        field.type(front);
+        toggleInline(kind)(field.view);
+        await field.ask(typed, [DANA]);
+        press(field.view, "Enter");
+        expect(field.doc).toBe(written);
+        expect(field.names).toEqual(["Dana"]);
+    });
+
+    test.each([
+        ["strong", "*", "**Hallo *@Dana* weiter**"],
+        ["emphasis", "**", "*Hallo **@Dana** weiter*"],
+        ["highlight", "**", "==Hallo **@Dana** weiter=="],
+        ["strong", "~~", "**Hallo ~~@Dana~~ weiter**"],
+    ] as const)("in text formatted with the button %s, %s around somebody works by hand", async (kind, sign, written) => {
+        const field = new Field("");
+        toggleInline(kind)(field.view);
+        await field.ask(`Hallo ${sign}@Da`, [DANA]);
+        press(field.view, "Enter");
+        field.type(`${sign} weiter`);
+        expect(field.doc).toBe(written);
+        expect(field.names).toEqual(["Dana"]);
+    });
+
     test("a sign that closes nothing stays where it is typed", async () => {
         const field = new Field("");
         await field.ask("@Da", [DANA]);

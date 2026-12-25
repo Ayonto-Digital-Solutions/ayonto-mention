@@ -26,6 +26,7 @@ import {
     widthOf,
 } from "./lines";
 import type { Item, Line, LineContent, ListKind } from "./lines";
+import { onEachLine, textAfter } from "./mending";
 import { lostBreaks, readAs, staysFormatted } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -92,7 +93,11 @@ function quoteTargets(lines: readonly Line[], selection: Span): readonly Line[] 
         const [outer] = line.items;
         const list = outer?.quotes === line.quotes ? outer.list : undefined;
         if (list !== undefined) {
-            lines.filter(({ items }) => items[0]?.list === list).forEach(({ index }) => found.add(index));
+            // With the blank lines between its items, or it would be a quote for each of them.
+            const of = lines.filter(({ items }) => items[0]?.list === list).map(({ index }) => index);
+            for (let index = Math.min(...of); index <= Math.max(...of); index++) {
+                found.add(index);
+            }
         }
         const { first, last } = line.hint ?? line.block;
         for (let index = first; index <= last; index++) {
@@ -295,7 +300,8 @@ function planQuote(text: string, targets: readonly Line[], on: boolean): Plan {
     const edits: Edit[] = [];
     const wanted = new Map<number, Wanted | null>();
     for (const line of targets) {
-        const lists = line.items.map(({ kind }) => kind);
+        // A blank line between two items is in the list in a quote, and in none outside of it.
+        const lists = isBlankLine(text, line) ? [] : line.items.map(({ kind }) => kind);
         const marker = line.hint?.marker;
         if (on) {
             if (line.quotes === 0) {
@@ -445,6 +451,24 @@ export function withoutLostBreaks(
  * cannot be made: in code, in a table.
  */
 export function formatBlocks(written: Written, selection: Span, command: BlockCommand): ChangeSet | null {
+    const touched = touchedLines(linesOf(written), selection);
+    const [first] = touched;
+    const last = touched[touched.length - 1];
+    if (command.block === "quote" || first === undefined || last === undefined) {
+        return withLines(written, selection, command);
+    }
+    // Formatting that goes on over several lines is written around each of them first.
+    const alone = onEachLine(written, { from: first.from, to: last.to });
+    if (alone === null) {
+        return withLines(written, selection, command);
+    }
+    const from = alone.mapPos(selection.from, 1);
+    const there = { from, to: Math.max(from, alone.mapPos(selection.to, -1)) };
+    const changes = withLines(readAs(textAfter(written.text, alone)), there, command);
+    return changes === null ? null : alone.compose(changes);
+}
+
+function withLines(written: Written, selection: Span, command: BlockCommand): ChangeSet | null {
     const { text } = written;
     const lines = linesOf(written);
     let plan: Plan;

@@ -149,10 +149,22 @@ class Reading {
 }
 
 /**
+ * Where signs go that have the choice, because there are only signs between two
+ * places: around those, or further in.
+ */
+type Side = "outside" | "inside";
+
+/**
  * Cuts a stretch so that signs around each piece cross nothing: what it covers
  * is taken in whole, what it only begins or ends in is entered.
  */
-function piecesOf(reading: Reading, stretch: Span, inlines: readonly Inline[], kind: InlineKind): readonly Span[] {
+function piecesOf(
+    reading: Reading,
+    stretch: Span,
+    inlines: readonly Inline[],
+    kind: InlineKind,
+    side: Side = "inside",
+): readonly Span[] {
     const pieces: Span[] = [];
     const add = (from: number, to: number): void => {
         const piece = from < to ? trimmed(reading.written.text, { from, to }) : null;
@@ -165,7 +177,13 @@ function piecesOf(reading: Reading, stretch: Span, inlines: readonly Inline[], k
         if (inline.to <= from || inline.from >= to) {
             continue;
         }
-        if (inline.whole || (from <= inline.insideFrom && to >= inline.insideTo)) {
+        const { text } = reading.written;
+        const isAll =
+            (from <= inline.insideFrom && to >= inline.insideTo) ||
+            (side === "outside" &&
+                showsNothing(text, inline.node, inline.insideFrom, from) &&
+                showsNothing(text, inline.node, to, inline.insideTo));
+        if (inline.whole || isAll) {
             from = Math.min(from, inline.from);
             to = Math.max(to, inline.to);
             continue;
@@ -173,7 +191,7 @@ function piecesOf(reading: Reading, stretch: Span, inlines: readonly Inline[], k
         add(from, inline.from);
         const inside = { from: Math.max(from, inline.insideFrom), to: Math.min(to, inline.insideTo) };
         if (inside.from < inside.to) {
-            pieces.push(...piecesOf(reading, inside, reading.within(inline.node, kind), kind));
+            pieces.push(...piecesOf(reading, inside, reading.within(inline.node, kind), kind, side));
         }
         from = inline.to;
     }
@@ -289,7 +307,12 @@ function without(signs: readonly Span[]): readonly Edit[] {
 }
 
 /** Puts a formatting on the segments of one block, joined with what has it already next to them. */
-function putOn(reading: Reading, segments: readonly Segment[], kind: Exclude<InlineKind, "code">): readonly Edit[] {
+function putOn(
+    reading: Reading,
+    segments: readonly Segment[],
+    kind: Exclude<InlineKind, "code">,
+    side: Side,
+): readonly Edit[] {
     const [first] = segments;
     if (first === undefined) {
         return [];
@@ -316,7 +339,7 @@ function putOn(reading: Reading, segments: readonly Segment[], kind: Exclude<Inl
         stretches = [...stretches.filter((stretch) => !joined.includes(stretch)), whole];
     }
     const inlines = reading.within(block, kind);
-    const pieces = stretches.flatMap((stretch) => piecesOf(reading, stretch, inlines, kind));
+    const pieces = stretches.flatMap((stretch) => piecesOf(reading, stretch, inlines, kind, side));
     return [...without(taken), ...signsAround(pieces, SIGNS[kind])];
 }
 
@@ -392,7 +415,10 @@ function waysFor(reading: Reading, segments: readonly Segment[], kind: InlineKin
                   segments.flatMap((segment) => takeCodeOff(reading, segment, strength)),
               );
     }
-    return [byBlock(segments).flatMap((group) => (on ? putOn(reading, group, kind) : takeOff(reading, group, kind)))];
+    const groups = byBlock(segments);
+    return on
+        ? (["outside", "inside"] as const).map((side) => groups.flatMap((group) => putOn(reading, group, kind, side)))
+        : [groups.flatMap((group) => takeOff(reading, group, kind))];
 }
 
 /** A segment that has all of an address, a code span or a character reference it has a part of. */

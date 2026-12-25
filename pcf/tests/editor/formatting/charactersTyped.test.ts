@@ -9,9 +9,11 @@ import { deleteCharBackward, undo } from "@codemirror/commands";
 import { toPlainText } from "../../../src/domain/plainText";
 import type { InlineKind } from "../../../src/editor/formatting/inline";
 import { toggleInline, toolsOf } from "../../../src/editor/formatting/tools";
+import { choose } from "../../../src/editor/formatting/typing";
+import { writtenIn } from "../../../src/editor/formatting/written";
 import { LOOP_TIMEOUT_MS, seededRandom } from "../../support/randomText";
 import type { SetupOverrides } from "../support";
-import { caretAt, docOf, mount, press, unmountAll } from "../support";
+import { caretAt, docOf, focus, mount, press, unmountAll } from "../support";
 
 afterEach(() => {
     unmountAll();
@@ -185,6 +187,268 @@ test(
     },
     LOOP_TIMEOUT_MS,
 );
+
+describe("text that has a backslash of its own", () => {
+    test.each([
+        ["\\*Pflichtfeld‖", ", Preis*", "*Pflichtfeld, Preis*"],
+        ["(\\*) Pflichtfeld‖", ", Preis*", "(*) Pflichtfeld, Preis*"],
+        ["Preis \\*netto, zzgl. MwSt‖", " / Kolleg*innen", "Preis *netto, zzgl. MwSt / Kolleg*innen"],
+        ["\\_a‖", " b_", "_a b_"],
+        ["‖", "\\*nicht kursiv*", "*nicht kursiv*"],
+        ["**\\*Pflicht ‖x**", "Preis* ", "*Pflicht Preis* x"],
+    ])("keeps it: %s and %s", (before, text, reader) => {
+        const view = at(before);
+        type(view, text);
+        expect(plain(view)).toBe(reader);
+    });
+});
+
+describe("a sign in code", () => {
+    test.each([
+        ["`a*b*c`", "a*b*c"],
+        ["Formel `2*3*4` und", "Formel 2*3*4 und"],
+        ["`if a==b and c==d`", "if a==b and c==d"],
+        ["`a_b_c` und `C:\\x`", "a_b_c und C:\\x"],
+    ])("is as it is typed, by hand: %s", (text, reader) => {
+        for (const kinds of [[], ["strong"], ["emphasis"], ["highlight"]] as const) {
+            const view = at("‖");
+            kinds.forEach((kind) => toggleInline(kind)(view));
+            type(view, text);
+            expect({ kinds, reader: plain(view) }).toEqual({ kinds, reader });
+        }
+    });
+
+    test.each<[InlineKind, string]>([
+        ["strong", "a*b"],
+        ["highlight", "a==b"],
+        ["emphasis", "ab_ und *c*"],
+        ["strikethrough", "a~~b"],
+        ["strong", "C:\\"],
+    ])("is as it is typed, with the buttons for code and %s: %s", (kind, text) => {
+        const view = at("‖");
+        toggleInline(kind)(view);
+        toggleInline("code")(view);
+        type(view, text);
+        expect(plain(view)).toBe(text);
+        expect(toolsOf(view.state).inline).toEqual(new Set([kind, "code"]));
+    });
+});
+
+describe("the button for code, pressed again", () => {
+    test.each([
+        ["behind a word", "ab", "xy", "`ab`xy"],
+        ["behind a blank", "ab ", "xy z", "`ab` xy z"],
+        ["in front of a sign", "ab", "*x*", "`ab`*x*"],
+        ["in front of code written by hand", "a*b ", "`x*y`", "`a*b` `x*y`"],
+    ])("ends the code and leaves it one, %s", (_name, code, text, after) => {
+        const view = at("‖");
+        toggleInline("code")(view);
+        type(view, code);
+        toggleInline("code")(view);
+        type(view, text);
+        expect(docOf(view)).toBe(after);
+    });
+
+    test("ends it in text that goes on bold, and together with that", () => {
+        for (const [isBoth, after] of [[false, "**`ab` *x* y**"], [true, "**`ab`** *x* y"]] as const) {
+            const view = at("‖");
+            toggleInline("strong")(view);
+            toggleInline("code")(view);
+            type(view, "ab ");
+            toggleInline("code")(view);
+            if (isBoth) {
+                toggleInline("strong")(view);
+            }
+            type(view, "*x* y");
+            expect(docOf(view)).toBe(after);
+        }
+    });
+
+    test("in the middle of code leaves both parts of it code", () => {
+        const view = at("`abc ‖def`");
+        view.dispatch({ effects: choose(writtenIn(view.state), 5, new Set()) });
+        type(view, "x ");
+        expect(plain(view)).toBe("abc x def");
+        expect(docOf(view)).toBe("`abc` x `def`");
+    });
+});
+
+describe("an asterisk in the middle of a word further in front", () => {
+    test.each<[readonly InlineKind[], string, string]>([
+        [["emphasis", "highlight"], "`ab`", "K*i ab"],
+        [["strong"], "3*4*5", "K*i 3*4*5"],
+        [["strikethrough", "emphasis", "highlight"], "(**k**)", "K*i (k)"],
+        [["emphasis"], "(a+b)*(c+d)", "K*i (a+b)*(c+d)"],
+    ])("stays when text with the buttons %j is typed: %s", (kinds, text, reader) => {
+        const view = at("‖");
+        type(view, "K*i ");
+        kinds.forEach((kind) => toggleInline(kind)(view));
+        type(view, text);
+        expect(plain(view)).toBe(reader);
+        expect(toolsOf(view.state).inline).toEqual(new Set(kinds));
+    });
+});
+
+test("text with three formattings goes on behind a blank as one", () => {
+    const view = at("‖");
+    for (const kind of ["highlight", "emphasis", "strikethrough"] as const) {
+        toggleInline(kind)(view);
+    }
+    type(view, "**zwei Worte** hier");
+    expect(plain(view)).toBe("zwei Worte hier");
+    expect(docOf(view)).toMatch(/^[*~=]{5}\*\*zwei Worte\*\* hier[*~=]{5}$/);
+});
+
+describe("formatting written by hand behind text that was formatted with a button", () => {
+    test.each<[InlineKind, string, string]>([
+        ["emphasis", "a **f** g", "*a **f** g*"],
+        ["emphasis", "Liebe **alle** gern", "*Liebe **alle** gern*"],
+        ["emphasis", "a (**b**) c", "*a (**b**) c*"],
+        ["strong", "a *k* g", "**a *k* g**"],
+        ["strong", "*k* g", "***k* g**"],
+        ["strong", "a ~~w~~ ==h== g", "**a ~~w~~ ==h== g**"],
+        ["highlight", "a **f** g", "==a **f** g=="],
+    ])("%s, then %s", (kind, text, written) => {
+        const view = at("‖");
+        toggleInline(kind)(view);
+        type(view, text);
+        expect(docOf(view)).toBe(written);
+    });
+
+    test.each([
+        ["*a‖*", " **f** g", "*a **f** g‖*"],
+        ["**a‖**", " *k* g", "**a *k* g‖**"],
+    ])("%s goes on with %s", (before, text, after) => {
+        const view = at(before);
+        type(view, text);
+        expect(marked(view)).toBe(after);
+    });
+});
+
+describe("an address in formatted text", () => {
+    test.each<[InlineKind, string]>([
+        ["strikethrough", "https://x.de/~max/x"],
+        ["highlight", "https://x.de/?a=1&b=2"],
+        ["strong", "https://x.de/a_b_c?d=e"],
+        ["emphasis", "https://x.de/a_b_c"],
+    ])("stays what it is: %s %s", (kind, text) => {
+        const view = at("‖");
+        toggleInline(kind)(view);
+        type(view, `siehe ${text} bitte`);
+        expect(plain(view)).toBe(`siehe ${text} bitte`);
+        expect(docOf(view)).toContain(text);
+    });
+});
+
+describe("an equals sign at the end of highlighted text", () => {
+    test.each([
+        ["Delete in front of it", (view: EditorView): void => {
+            press(view, "ArrowLeft");
+            press(view, "Delete");
+        }, "==x‖=="],
+        ["Backspace behind it", (view: EditorView): void => {
+            press(view, "Backspace");
+        }, "==x‖=="],
+        ["the character in front of it", (view: EditorView): void => {
+            press(view, "ArrowLeft");
+            press(view, "Backspace");
+            type(view, "y");
+        }, "==y‖&#61;=="],
+    ])("is one character: %s", (_name, keys, after) => {
+        const view = at("==x‖==");
+        type(view, "=");
+        keys(view);
+        expect(marked(view)).toBe(after);
+    });
+
+    test("is shown as one, on the line of the caret too, and in the source as it is written", async () => {
+        const view = at("==x‖==");
+        await focus(view);
+        type(view, "=");
+        expect(view.contentDOM.querySelector(".cm-line")?.textContent).toBe("==x===");
+        unmountAll();
+        const source = at("==x&#61;==‖", { mode: "source" });
+        expect(source.contentDOM.querySelector(".cm-line")?.textContent).toBe("==x&#61;==");
+        source.dispatch({ selection: { anchor: 8 } });
+        press(source, "ArrowLeft");
+        press(source, "Backspace");
+        expect(marked(source)).toBe("==x&#6‖;==");
+    });
+});
+
+describe("an asterisk behind what a word or a sum ends with", () => {
+    test.each([
+        "(a+b)*(c+d)*(e+f)",
+        "5€*3*2",
+        "10%*20*3",
+        "Preis: 5,-*, Menge: 3,-*",
+        "Frist 1.1.*, Ende 2.2.*",
+        '"Kolleg"*innen, Freund*innen',
+        "„Kolleg“*innen, Freund*innen",
+        "*Pflichtfeld für Kolleg*innen",
+        "*Pflichtfeld für Kolleg*innen und Freund*innen",
+        "3*4*5 m², 2*(3+4)*5",
+        "(*) Pflichtfeld, (*) auch",
+        "Pflichtfeld*, Preis* und Ort*",
+    ])("is a character: %s", (text) => {
+        for (const kinds of [[], ["strong"], ["emphasis"]] as const) {
+            const view = at("‖");
+            kinds.forEach((kind) => toggleInline(kind)(view));
+            type(view, text);
+            expect({ kinds, reader: plain(view) }).toEqual({ kinds, reader: text });
+        }
+    });
+
+    test.each([
+        ["*kursiv*, **fett** und ***beides***.", "kursiv, fett und beides."],
+        ['"*kursiv*" („**fett**“) [*a*]', '"kursiv" („fett“) [a]'],
+        ["Wichtig:*bitte* und/*oder*", "Wichtig:bitte und/oder"],
+        ["~~weg~~ ==wichtig== _kursiv_", "weg wichtig kursiv"],
+        ["**Haus**tür", "Haustür"],
+        ["*a **b** c* **d *e* f**", "a b c d e f"],
+    ])("begins formatting by hand where a word begins: %s", (text, reader) => {
+        const view = at("‖");
+        type(view, text);
+        expect(docOf(view)).toBe(text);
+        expect(plain(view)).toBe(reader);
+    });
+});
+
+describe("a character that takes the place of a selection", () => {
+    test("is written as one", () => {
+        const view = at("Kolleg*innen und FreundI‖nnen");
+        view.dispatch({ selection: { anchor: 23, head: 24 } });
+        type(view, "*i");
+        expect(plain(view)).toBe("Kolleg*innen und Freund*innen");
+        const bold = at("**Cx‖**");
+        bold.dispatch({ selection: { anchor: 3, head: 4 } });
+        type(bold, "\\");
+        expect(plain(bold)).toBe("C\\");
+    });
+});
+
+describe("a key that deletes", () => {
+    test.each([
+        ["Delete", "Kolleg*innen und Freund‖\\*innen", "Kolleg*innen und Freund‖innen"],
+        ["Backspace", "Kolleg*innen und Freund\\*‖innen", "Kolleg*innen und Freund‖innen"],
+        ["Backspace", "a\\\n**‖b**", "a**‖b**"],
+        ["Backspace", "a\\\n‖b", "a‖b"],
+        ["Backspace", "a\\\\\n‖b", "a\\\\‖b"],
+    ])("takes a backslash along with what it belongs to: %s in %j", (key, before, after) => {
+        const view = at(before);
+        press(view, key);
+        expect(marked(view)).toBe(after);
+    });
+});
+
+test("a character that would need more room than there is does not make plain text of the field", () => {
+    for (const [end, char] of [["**", "\\"], ["**", "*"]] as const) {
+        const view = at(`**${"b".repeat(9_995)}‖${end}`);
+        type(view, char);
+        expect(docOf(view)).toHaveLength(10_000);
+        expect(toolsOf(view.state).enabled).toBe(true);
+    }
+});
 
 describe("a formatting that was chosen", () => {
     test.each([

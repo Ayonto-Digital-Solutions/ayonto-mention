@@ -43,6 +43,13 @@ test.each<[string, BlockCommand, string, string]>([
     ["quotes one of them", QUOTE, "Milch\\\nBr‖ot\\\nEier", "Milch\n> Brot\n\nEier"],
     ["quotes all of them, and they still hold together", QUOTE, "‖Milch\\\nBrot‖", "> Milch\\\n> Brot"],
     ["keeps a backslash that is a character", BULLET, "‖C:\\\\\nD:‖", "- C:\\\\\n- D:"],
+    // Formatting over several lines is written around each of them.
+    ["makes items of bold lines", BULLET, "‖**eins\nzwei**‖", "- **eins**\n- **zwei**"],
+    ["makes items of bold lines that hold together", BULLET, "‖**eins\\\n*zwei\\\ndrei***‖", "- **eins**\n- ***zwei***\n- ***drei***"],
+    ["makes a heading of one bold line", H1, "**eins\nzw‖ei**", "**eins**\n# **zwei**"],
+    ["makes items of lines of code", BULLET, "‖`eins\nzwei`‖", "- `eins`\n- `zwei`"],
+    ["quotes a list with blank lines as one", QUOTE, "- a\n\n- b‖", "> - a\n>\n> - b"],
+    ["takes that back", QUOTE, "> - a\n>\n> - b‖", "- a\n\n- b"],
     // Lists
     ["makes an item of every line", BULLET, "‖a\nb‖", "- a\n- b"],
     ["puts what follows behind a blank line", BULLET, "a\nb‖\nc", "a\n- b\n\nc"],

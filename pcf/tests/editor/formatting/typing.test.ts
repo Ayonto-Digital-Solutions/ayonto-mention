@@ -3,6 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import { deleteCharBackward, insertNewlineAndIndent, undo } from "@codemirror/commands";
 
 import { toPlainText } from "../../../src/domain/plainText";
+import { INLINE_KINDS } from "../../../src/editor/formatting/inline";
 import type { InlineKind } from "../../../src/editor/formatting/inline";
 import { choose, kindsAtCaret } from "../../../src/editor/formatting/typing";
 import { writtenIn } from "../../../src/editor/formatting/written";
@@ -217,6 +218,58 @@ test("one step back undoes the letter together with its formatting", () => {
 describe("typing, deleting and pressing buttons at random", () => {
     const KEYS = ["a", "b", "c", "ä", "x", " ", " ", ",", ".", "!", "(", ")", "\n"];
     const KINDS: readonly InlineKind[] = ["strong", "emphasis", "strikethrough", "highlight"];
+
+    /** What people type, and what a reader sees of it. */
+    const WORDS: readonly (readonly [typed: string, reader: string])[] = [
+        ["Wort", "Wort"],
+        ["Kolleg*innen", "Kolleg*innen"],
+        ["3*4*5", "3*4*5"],
+        ["5€*3*2,", "5€*3*2,"],
+        ["(a+b)*(c+d)", "(a+b)*(c+d)"],
+        ["a==b", "a==b"],
+        ["x=", "x="],
+        ["a_b_c", "a_b_c"],
+        ["C:\\x", "C:\\x"],
+        ["https://x.de/a_b?c=d", "https://x.de/a_b?c=d"],
+        ["*kursiv*", "kursiv"],
+        ["(*kursiv*)", "(kursiv)"],
+        ["**fett**", "fett"],
+        ["~~weg~~", "weg"],
+        ["==gelb==", "gelb"],
+        ["`a*b==c`", "a*b==c"],
+    ];
+
+    /** Whether a word is written with the signs of a formatting it would get anyway. */
+    function isTwice(typed: string, kinds: ReadonlySet<InlineKind>): boolean {
+        const signs = { strong: /^\*\*/, emphasis: /^\(?\*\w/, strikethrough: /^~~/, highlight: /^==/, code: /`/ };
+        return [...kinds].some((kind) => signs[kind].test(typed));
+    }
+
+    test("words, signs written by hand and buttons go together", () => {
+        const next = numbers(25);
+        for (let round = 0; round < 500; round++) {
+            const view = at("‖");
+            const steps: string[] = [];
+            let reader = "";
+            for (let step = 2 + next(4); step > 0; step--) {
+                if (next(2) === 0) {
+                    const kind = INLINE_KINDS[next(INLINE_KINDS.length)] ?? "strong";
+                    press(view, kind);
+                    steps.push(`<${kind}>`);
+                }
+                const kinds = kindsAtCaret(view.state);
+                const [typed, read] = WORDS[next(WORDS.length)] ?? ["Wort", "Wort"];
+                if (!isTwice(typed, kinds)) {
+                    type(view, `${typed} `);
+                    steps.push(typed);
+                    reader += `${kinds.has("code") ? typed : read} `;
+                }
+            }
+            const markdown = view.state.doc.toString();
+            expect({ steps, markdown, reader: toPlainText(markdown).trimEnd() }).toEqual({ steps, markdown, reader: reader.trimEnd() });
+            unmountAll();
+        }
+    });
 
     /** The same numbers each time, from 0 up to a limit. */
     function numbers(seed: number): (below: number) => number {

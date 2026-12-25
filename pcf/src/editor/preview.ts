@@ -24,6 +24,7 @@ import { toggleTaskAt } from "./commands";
 import type { EditorMode } from "./content";
 import { editorMode, focused, previewStrings } from "./fieldState";
 import type { PreviewStrings } from "./fieldState";
+import { EQUALS } from "./formatting/masks";
 import { decideLink, normalizeLabel } from "./links";
 import { isLocked } from "./lock";
 import { autolinkTarget, collectDefinitions, collectFootnotes, hintOf, isBareUrl, linkParts, taskBoxBehind } from "./treeReading";
@@ -333,9 +334,10 @@ export function buildPreview(state: EditorState): DecorationSet {
                 const character = decodeCharacterReference(slice(from, to));
                 if (character === null) {
                     // Not a reference the editor decodes: it stays as typed.
-                } else if (shown(from, to)) {
+                } else if (shown(from, to) && (source || slice(from, to) !== EQUALS)) {
                     style(from, to, "cm-ay-mark");
                 } else {
+                    // An equals sign is written like that by typing it, and nobody is to see how.
                     replace(from, to, new CharacterWidget(character));
                 }
                 return false;

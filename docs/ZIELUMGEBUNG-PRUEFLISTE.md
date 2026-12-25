@@ -360,7 +360,7 @@ Grundlage: Vertrag §6.14 und §10.5.
 | 16.6 | 2.2 | Ein schmales Formular, 400 % Vergrößerung und hoher Kontrast. | Die Schaltflächen brechen um, keine fehlt. Gedrückte sind zu erkennen. | Bild ohne Inhalte notieren. | |
 | 16.7 | 2.2 | Die Leiste nur mit der Tastatur bedienen, dann mit einem Bildschirmleser (NVDA, VoiceOver): mit Umschalt+Tab in die Leiste, mit den Pfeiltasten weiter, Enter. | Jede Schaltfläche hat einen Namen, gedrückte werden als gedrückt vorgelesen, und danach steht die Schreibmarke wieder im Text. | Ausgabe des Bildschirmlesers notieren. | |
 | 16.8 | 2.2 | Das Feld in einer Schnellerfassung oder einem Dialog: Strg+K drücken, dann Escape. | Nur die Zeile für den Link schließt sich, der Dialog bleibt offen. | Schließt sich der Dialog: Client notieren. | |
-| 16.9 | 2.2 | `Kolleg*innen und Freund*innen` tippen, einmal so und einmal mit gedrücktem Fett, je Zeile eine Person mit `@` dahinter. Auch mit der Bildschirmtastatur. Speichern und die Spalte in einer Ansicht ansehen. | Alle Sternchen stehen in der Spalte, nichts ist ungewollt kursiv, und beide Personen bekommen genau eine Nachricht. | Eingabe, Markdown und Klartext notieren. | |
+| 16.9 | 2.2 | `Kolleg*innen und Freund*innen` und `3*4*5` tippen, einmal so und einmal mit gedrücktem Fett, je Zeile eine Person mit `@` dahinter. Auch mit der Bildschirmtastatur. Speichern und die Spalte in einer Ansicht ansehen. | Alle Sternchen stehen in der Spalte, nichts ist ungewollt kursiv, und beide Personen bekommen genau eine Nachricht. | Eingabe, Markdown und Klartext notieren. | |
 
 ## Einrichtungsseite (ab Lösung 2.0.1.0)
 

@@ -11,16 +11,19 @@
  * at the end of it goes behind the signs, and the next word is joined to the
  * text in front of the blank. A person who types never sees any of this.
  */
-import { StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
-import type { ChangeSet, Extension, Text, TransactionSpec } from "@codemirror/state";
+import { ChangeSet, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
+import type { Extension, Text, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 
 import { editorMode, fieldReading, readingAfter } from "../fieldState";
 import { isLocked } from "../lock";
-import { asCharacter, startOfWritten } from "./characters";
-import { INLINE_KINDS, applied, formatInline, hasFormat, inFrontOfSigns, insideOf, kindOf, kindsAt } from "./inline";
+import { asCharacter, signsInWords, startOfWritten, wordGoingOn } from "./characters";
+import { INLINE_KINDS, applied, hasFormat, inFrontOfSigns, insideOf, kindOf, kindsAt } from "./inline";
 import type { InlineKind } from "./inline";
+import { masked, maskedCharacters, masksOf } from "./masks";
+import { LINE_START, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
+import type { Change, Course, Reached } from "./mending";
 import { lineAround, readAs, signsIn, signsShown, staysFormatted, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -93,291 +96,8 @@ export function goOnFormatting(state: EditorState, after: string, at: number): r
     return [choose(readAs(after), at, kindsAtCaret(state))];
 }
 
-/** Several changes, one after the other, and the document they lead to. */
-interface Course {
-    readonly written: Written;
-    readonly changes: ChangeSet | null;
-}
-
-function follow(course: Course, next: ChangeSet, after: Written): Course {
-    return { written: after, changes: course.changes === null ? next : course.changes.compose(next) };
-}
-
-function edited(course: Course, edits: readonly Edit[]): Course {
-    const { changes, after } = applied(course.written.text, edits);
-    return changes.empty ? course : follow(course, changes, readAs(after));
-}
-
-function formatted(course: Course, stretch: Span, kind: InlineKind, on: boolean): Course {
-    const changes = formatInline(course.written, stretch, kind, on);
-    if (changes === null) {
-        return course;
-    }
-    return follow(course, changes, readAs(textAfter(course.written.text, changes)));
-}
-
-function textAfter(text: string, changes: ChangeSet): string {
-    let after = "";
-    let at = 0;
-    changes.iterChanges((from, to, _fromAfter, _toAfter, inserted) => {
-        after += text.slice(at, from) + inserted.toString();
-        at = to;
-    }, true);
-    return after + text.slice(at);
-}
-
-/** A stretch of the document a course started from, as it is now. */
-function now({ changes }: Course, { from, to }: Span): Span {
-    if (changes === null) {
-        return { from, to };
-    }
-    const start = changes.mapPos(from, 1);
-    return { from: start, to: Math.max(start, changes.mapPos(to, -1)) };
-}
-
-/** Formatted text a change reaches into, as it is behind that change. */
-interface Reached {
-    readonly kind: InlineKind;
-    readonly sign: string;
-    /** What is left of its signs. */
-    readonly signs: readonly Span[];
-    readonly inside: Span;
-    /** False when only its signs were deleted: then it is the formatting that was meant. */
-    readonly kept: boolean;
-}
-
-/** A change to a text, and what it is asked about it. */
-interface Change {
-    readonly changes: ChangeSet;
-    readonly before: Written;
-    readonly after: Written;
-    readonly inSource: boolean;
-    /** Whether a line break is written. */
-    readonly breaksLine: boolean;
-}
-
-/** Which formatted text is looked at: what a change touches, also what is inside of that, or what is next to it. */
-type Reach = "touched" | "inside" | "beside";
-
 /** Signs a person writes formatting with by hand. Whoever types one of them is not helped along. */
 const WRITTEN_BY_HAND = /[*_~=`[\]\\<]/;
-
-/** Whether a sign is still one, and not a character of the text. */
-function isSign({ tree }: Written, { from, to }: Span): boolean {
-    for (let at = from; at < to; at++) {
-        if (!tree.resolveInner(at, 1).name.endsWith("Mark")) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/**
- * What a change left of a sign. Text typed into the middle of one, which the
- * caret can stand in where several end together, is no part of it.
- */
-function leftOf(changes: ChangeSet, { from, to }: Span): readonly Span[] {
-    const left: Span[] = [];
-    for (let at = from; at < to; at++) {
-        const start = changes.mapPos(at, 1);
-        const end = changes.mapPos(at + 1, -1);
-        const last = left[left.length - 1];
-        if (start >= end) {
-            continue;
-        }
-        if (last?.to === start) {
-            left[left.length - 1] = { from: last.from, to: end };
-        } else {
-            left.push({ from: start, to: end });
-        }
-    }
-    return left;
-}
-
-/** From where to where formatted text stands wall to wall around a change. */
-function wallToWall({ tree }: Written, changes: ChangeSet): Span {
-    let from = Infinity;
-    let to = 0;
-    changes.iterChangedRanges((start, end) => {
-        from = Math.min(from, start);
-        to = Math.max(to, end);
-    }, true);
-    for (let grown = true; grown; ) {
-        const zone = { from, to };
-        tree.iterate({
-            ...zone,
-            enter(node) {
-                if (kindOf(node.name) !== null) {
-                    from = Math.min(from, node.from);
-                    to = Math.max(to, node.to);
-                }
-            },
-        });
-        grown = from < zone.from || to > zone.to;
-    }
-    return { from, to };
-}
-
-/**
- * The formatted text next to a change or around it, when some of it is none any
- * more or would lose its hold with the next line break; otherwise nothing.
- *
- * All of it, because one hangs on the other: a blank that goes behind the signs
- * of italic text stands in front of those of the bold text around it then.
- *
- * Whoever deletes from the middle of a bold word to behind it deletes one of
- * its signs along the way and means the letters. In the source the signs are
- * what is edited, and there they are left as they are.
- *
- * On request with more than the change reaches: what is inside of that, or what
- * stands wall to wall with it.
- */
-function brokenBy({ changes, before, after, inSource, breaksLine }: Change, reach: Reach = "touched"): readonly Reached[] {
-    const zone = reach === "beside" ? wallToWall(before, changes) : null;
-    const deleted: Span[] = [];
-    changes.iterChangedRanges((from, to) => {
-        if (from < to) {
-            deleted.push({ from, to });
-        }
-    }, true);
-    const found: Reached[] = [];
-    let isBroken = false;
-    let reachedTo = -1;
-    before.tree.iterate({
-        enter({ name, from, to, node }) {
-            const kind = kindOf(name);
-            const inside = kind === null ? null : insideOf(node);
-            const isReached =
-                changes.touchesRange(from, to) !== false ||
-                (reach === "inside" && to <= reachedTo) ||
-                (zone !== null && from <= zone.to && to >= zone.from);
-            if (kind === null || inside === null || !isReached) {
-                return;
-            }
-            reachedTo = Math.max(reachedTo, to);
-            const hits = deleted.filter((range) => range.from < to && range.to > from);
-            const hitsOpen = hits.some((range) => range.from < inside.from);
-            const hitsClose = hits.some((range) => range.to > inside.to);
-            if ((hitsOpen && hitsClose && changes.touchesRange(from, to) === "cover") || (inSource && (hitsOpen || hitsClose))) {
-                return;
-            }
-            const start = changes.mapPos(inside.from, hitsOpen ? 1 : -1);
-            const end = Math.max(start, changes.mapPos(inside.to, 1));
-            const signs = [
-                ...leftOf(changes, { from, to: inside.from }),
-                ...leftOf(changes, { from: inside.to, to }),
-            ];
-            const text = after.text.slice(start, end);
-            const breaks = breaksLine && (kind === "code" ? /\n[ \t]*$/.test(text) : text.includes("\n"));
-            const broken = hitsOpen || hitsClose || breaks || text === "" || !signs.every((sign) => isSign(after, sign));
-            isBroken = isBroken || broken;
-            if (broken || kind !== "code") {
-                const isMeant = hits.some((range) => range.from >= from && range.to <= inside.from) ||
-                    hits.some((range) => range.from >= inside.to && range.to <= to);
-                const sign = before.text.slice(from, inside.from);
-                found.push({ kind, sign, signs, inside: { from: start, to: end }, kept: !isMeant });
-            }
-        },
-    });
-    return isBroken ? found : [];
-}
-
-/** What a line of a quote or a list starts with. It is in nobody's formatting. */
-const LINE_START = /^[ \t]*(?:>[ \t]?)*[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/;
-
-/** One line of formatted text, and the signs around it. */
-interface Piece extends Span {
-    readonly kind: InlineKind;
-    readonly sign: string;
-}
-
-/**
- * Where formatted text is once its signs are taken for nothing: line by line,
- * without the blanks at either end, and in one piece where two pieces have only
- * such signs or blanks between them.
- */
-function piecesWithout(text: string, reached: readonly Reached[]): readonly Piece[] {
-    const nothing = new Set<number>();
-    for (const { from, to } of reached.flatMap(({ signs }) => signs)) {
-        for (let at = from; at < to; at++) {
-            nothing.add(at);
-        }
-    }
-    const isNothing = (at: number): boolean => nothing.has(at) || /\s/.test(text.charAt(at));
-    const pieces: Piece[] = [];
-    for (const { kind, sign, inside } of reached.filter(({ kept }) => kept)) {
-        for (let at = inside.from; at <= inside.to; ) {
-            const line = lineAround(text, at);
-            let from = at === line.from && at > inside.from ? at + (LINE_START.exec(text.slice(at, line.to))?.[0].length ?? 0) : at;
-            let to = Math.min(line.to, inside.to);
-            while (from < to && isNothing(from)) {
-                from++;
-            }
-            while (to > from && isNothing(to - 1)) {
-                to--;
-            }
-            const last = pieces.filter((piece) => piece.kind === kind).pop();
-            const between = last === undefined ? [] : Array.from({ length: Math.max(0, from - last.to) }, (_, index) => last.to + index);
-            if (from < to) {
-                if (last !== undefined && from >= last.to && between.every((place) => isNothing(place) && text.charAt(place) !== "\n")) {
-                    pieces.splice(pieces.indexOf(last), 1);
-                    from = last.from;
-                }
-                pieces.push({ kind, sign, from, to });
-            }
-            at = line.to + 1;
-        }
-    }
-    return pieces;
-}
-
-/** The signs of pieces, in the order they are written: what was opened last is closed first. */
-function writtenAround(pieces: readonly Piece[]): readonly Edit[] {
-    const opened = [...pieces].sort((left, right) => left.from - right.from || right.to - left.to);
-    const signs = opened.flatMap(({ from, to, sign }, index) => [
-        { from, to: from, insert: sign, order: index },
-        { from: to, to, insert: sign, order: -opened.length - index },
-    ]);
-    return signs.sort((left, right) => left.from - right.from || left.order - right.order);
-}
-
-/** The document with other signs around the same text, or null where one of them would be a character of it. */
-function rewritten(course: Course, reached: readonly Reached[]): Course | null {
-    const { text } = course.written;
-    const old = reached.flatMap(({ signs }) => signs).map(({ from, to }): Edit => ({ from, to, insert: "" }));
-    const next = edited(course, [...old, ...writtenAround(piecesWithout(text, reached))]);
-    let holds = true;
-    next.changes?.iterChanges((_from, _to, from, to) => {
-        holds = holds && isSign(next.written, { from, to });
-    }, true);
-    return holds && next !== course ? next : null;
-}
-
-/** The document without the signs of some formatted text. */
-function withoutSigns(course: Course, reached: readonly Reached[]): Course {
-    return edited(
-        course,
-        reached.flatMap(({ signs }) => signs).map(({ from, to }): Edit => ({ from, to, insert: "" })),
-    );
-}
-
-/** Puts signs that lost their hold where they have one: around the text of each line, or nowhere. */
-function mended(course: Course, reached: readonly Reached[]): Course {
-    if (reached.length === 0) {
-        return course;
-    }
-    const moved = rewritten(course, reached);
-    if (moved !== null) {
-        return moved;
-    }
-    // Next to punctuation a sign can only stand further in. That is found out
-    // the way a button does it: from a text that does not have the formatting.
-    let current = withoutSigns(course, reached);
-    for (const { kind, inside } of reached.filter(({ kept }) => kept).reverse()) {
-        current = formatted(current, now(current, inside), kind, true);
-    }
-    return current;
-}
 
 /** Text a transaction wrote, and where it is. */
 interface Typed extends Span {
@@ -403,7 +123,8 @@ function withKinds(course: Course, stretch: Span, kinds: ReadonlySet<InlineKind>
     const put = inOrder.filter((kind) => kinds.has(kind) && !has.has(kind));
     let current = course;
     for (const kind of INLINE_KINDS.filter((other) => has.has(other) && !kinds.has(other))) {
-        current = formatted(current, now(current, stretch), kind, false);
+        const there = now(current, stretch);
+        current = kind === "code" ? edited(current, signsOutOfCode(current.written, there)) : formatted(current, there, kind, false);
     }
     // Each is joined with what has it already in front of the stretch, as far as
     // the others let it. The first ones have to be asked again behind the last.
@@ -507,31 +228,42 @@ function isWhole({ changes, before, after }: Change, reached: readonly Reached[]
     );
 }
 
+/** From where on a line break in front of a place is written: a backslash at the end of the line is part of it. */
+function startOfBreak({ text, tree }: Written, at: number): number {
+    return at > 1 && text.charAt(at - 2) === "\\" && tree.resolveInner(at - 2, 1).name === "HardBreak" ? at - 2 : at - 1;
+}
+
 /**
- * What Backspace deletes where the character in front of the caret is not what
- * is meant. In front of the first letter of a line that starts formatted it is
- * the line break, as it is where nothing is formatted: whoever pressed Enter in
- * the middle of a bold word takes that back with it. And a character written
- * with a backslash goes together with that.
+ * What a key deletes where the character next to the caret is not what is
+ * meant. For Backspace in front of the first letter of a line that starts
+ * formatted it is the line break, as it is where nothing is formatted: whoever
+ * pressed Enter in the middle of a bold word takes that back with it. And a
+ * character or a line break written with a backslash goes together with that.
  */
 function otherDeletion(asked: Transaction): Transaction | null {
     const { startState } = asked;
     const { empty, head } = startState.selection.main;
-    if (!asked.isUserEvent("delete.backward") || !empty || startState.facet(editorMode) === "source") {
+    const isForward = asked.isUserEvent("delete.forward");
+    if (!(isForward || asked.isUserEvent("delete.backward")) || !empty || startState.facet(editorMode) === "source") {
         return null;
     }
     const written = writtenIn(startState);
+    const isOne = asked.newDoc.length === written.text.length - 1;
     const { from } = lineAround(written.text, head);
     let isOnLine = true;
     asked.changes.iterChangedRanges((start) => {
         isOnLine = isOnLine && start >= from;
     });
-    const start = startOfWritten(written, head);
+    const start = startOfWritten(written, isForward ? head + 2 : head);
     let deleted: Span;
-    if (start !== null && asked.newDoc.length === written.text.length - 1) {
-        deleted = { from: start, to: head };
+    if (isOne && start !== null && (!isForward || start === head)) {
+        deleted = { from: start, to: start + 2 };
+    } else if (isForward) {
+        return null;
     } else if (isOnLine && from > 0 && from < head && inFrontOfSigns(written, head) === from) {
-        deleted = { from: from - 1, to: from };
+        deleted = { from: startOfBreak(written, from), to: from };
+    } else if (isOne && from > 0 && from === head && startOfBreak(written, from) < from - 1) {
+        deleted = { from: from - 2, to: from };
     } else {
         return null;
     }
@@ -543,12 +275,120 @@ function otherDeletion(asked: Transaction): Transaction | null {
     });
 }
 
+/**
+ * The text without a character that was typed, and nothing else than that: a
+ * selection it replaced is gone. Null when that held more than plain letters.
+ */
+function withoutTyped({ changes, before, after }: Change, { from, to }: Typed): Written | null {
+    let isPlain = true;
+    changes.iterChangedRanges((start, end) => {
+        isPlain = isPlain && !/[*_~=`\\\n]/.test(before.text.slice(start, end));
+    }, true);
+    if (!isPlain) {
+        return null;
+    }
+    const text = after.text.slice(0, from) + after.text.slice(to);
+    return text === before.text ? before : readAs(text);
+}
+
 /** A character that looks like a sign of the text it is typed into, written so that it is none. */
-function correctedCharacter({ before, after }: Change, typed: Typed): TransactionSpec | null {
-    const written = asCharacter({ before, after, char: typed.text, at: typed.from });
-    return written === null
-        ? null
-        : { changes: written.changes, selection: { anchor: written.caret }, effects: setChosen.of(null), sequential: true };
+function correctedCharacter(asked: Transaction, change: Change, typed: Typed): TransactionSpec | null {
+    const { startState, newSelection } = asked;
+    const before = withoutTyped(change, typed);
+    if (before === null) {
+        return null;
+    }
+    const { at, typed: typedBefore } = masksOf(startState);
+    const place = (position: number): number => asked.changes.mapPos(position, 1);
+    const masks = {
+        at: at.map(place).map((position) => (position > typed.from ? position - 1 : position)),
+        typed: startState.selection.main.empty ? typedBefore : null,
+    };
+    const { head } = newSelection.main;
+    const remembered = startState.field(chosen);
+    const character = { before, after: change.after, char: typed.text, at: typed.from, masks };
+    // What is chosen is settled with the text behind the caret. Only what the sign just before was is not.
+    const written = remembered === null || head !== typed.to ? asCharacter(character) : wordGoingOn(character);
+    const text = written === null ? "" : textAfter(change.after.text, written.changes);
+    if (written === null || !staysFormatted(text)) {
+        return null;
+    }
+    // It stays behind the space a pick wrote, when the character went in front of that.
+    const caret = head === typed.to ? written.caret : written.changes.mapPos(head, 1);
+    return {
+        changes: written.changes,
+        selection: { anchor: caret },
+        effects: [choose(readAs(text), caret, remembered?.kinds ?? written.kinds), masked(written.masked)],
+        sequential: true,
+    };
+}
+
+/** Signs written by hand right in front of what is typed, which would begin something in text that is formatted. */
+function openingSigns({ before, after: { text } }: Change, typed: Typed, from: number): readonly Edit[] {
+    const signs: Edit[] = [];
+    if (/[*_~=`\\\s]/.test(typed.text)) {
+        return signs;
+    }
+    // One that is a sign already has its end, and one with a backslash is a character.
+    const isOpen = (at: number): boolean =>
+        /[*_~=]/.test(text.charAt(at)) && !/^(?:Emphasis|Strikethrough|Highlight)Mark$|^Escape$/.test(before.tree.resolveInner(at, 1).name);
+    for (let at = typed.from - 1; at >= from && isOpen(at); at--) {
+        signs.unshift({ from: at, to: at, insert: "\\" });
+    }
+    return signs;
+}
+
+/** A change with something else changed, too, and what that is in the document the change led to. */
+interface Further {
+    readonly change: Change;
+    readonly made: ChangeSet;
+}
+
+/** The change with more changed behind it. */
+function furtherChanged({ change, made }: Further, edits: readonly Edit[]): Further {
+    const { changes, after } = applied(change.after.text, edits);
+    return changes.empty
+        ? { change, made }
+        : { change: { ...change, changes: change.changes.compose(changes), after: readAs(after) }, made: made.compose(changes) };
+}
+
+/**
+ * The change with the code it is typed into ended first, or cut in two. Whoever
+ * turns code off and types a backtick begins code with it, and does not end any.
+ */
+function behindCode(change: Change, { from, to }: Span): Further {
+    const { before, after } = change;
+    const edits = signsOutOfCode(before, { from, to: from });
+    const [front, behind] = edits;
+    if (front !== undefined && behind !== undefined && behind.insert !== "") {
+        // Only with what is typed in between are the two parts of it code.
+        const length = to - from;
+        const both = applied(after.text, [front, { ...behind, from: behind.from + length, to: behind.to + length }]);
+        const written = readAs(both.after);
+        const none = ChangeSet.empty(both.after.length);
+        return { change: { ...change, before: written, changes: none, after: written }, made: both.changes };
+    }
+    const cut = applied(before.text, edits);
+    const isCut = { ...change, changes: cut.changes, after: readAs(cut.after) };
+    // A blank at the end of the code is at the end of the bold text around it now, and has to be behind that, too.
+    const around = brokenBy(isCut).filter(({ kind }) => kind !== "code");
+    const { written, changes } = mended({ written: isCut.after, changes: cut.changes }, around);
+    const made = (changes ?? cut.changes).map(change.changes, true);
+    const typed = change.changes.map(changes ?? cut.changes);
+    return { change: { ...change, before: written, changes: typed, after: readAs(textAfter(after.text, made)) }, made };
+}
+
+/**
+ * Right behind a word, a bracket or another sign like that cannot be formatted,
+ * but what comes behind it can. The "@" of a person can, or nobody could be
+ * chosen behind it.
+ */
+function waitsForMore(text: string, from: number, to: number): boolean {
+    const typed = text.slice(from, to);
+    return (
+        /^[^\p{L}\p{N}]*[^\p{L}\p{N}\s][^\p{L}\p{N}]*$/u.test(typed) &&
+        (!typed.includes("@") || (typed.startsWith("@") && /[\p{L}\p{N}]$/u.test(text.slice(0, from))))
+    );
 }
 
 function withFormatting(asked: Transaction): Transaction | readonly TransactionSpec[] {
@@ -570,73 +410,164 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
         // It becomes plain text, and that is settled elsewhere.
         return asked;
     }
-    const all = typedBy(asked).map((typed): Typed => ({ ...typed, text: bare(typed.text) }));
+    const all = typedBy(asked).map((written): Typed => ({ ...written, text: bare(written.text) }));
     const remembered = startState.field(chosen);
-    const caret = asked.newSelection.main.head;
-    const typed = all.find(({ to }) => to === caret) ?? null;
-    const change: Change = {
+    const head = asked.newSelection.main.head;
+    const asWritten: Change = {
         changes: asked.changes,
         before: writtenIn(startState),
         after: readAs(asked.newDoc.toString()),
         inSource: startState.facet(editorMode) === "source",
         breaksLine: all.some(({ text }) => text.includes("\n")),
     };
-    const { before, after, breaksLine } = change;
-    const isOneCharacter = typed?.text.length === 1 && asked.newDoc.length === startState.doc.length + 1;
-    const corrected = remembered === null && isOneCharacter && !change.inSource ? correctedCharacter(change, typed) : null;
+    const there = kindsAt(asWritten.before, startState.selection.main.head);
+    const wanted = remembered?.kinds ?? there;
+    const [only] = all;
+    // At the caret, or in front of the space that a pick wrote.
+    const isInFront = only !== undefined && /^[*_~=]* $/.test(asWritten.after.text.slice(only.to, head));
+    const isSingle = only !== undefined && all.length === 1 && only.text.length === 1 && only.to - only.from === 1;
+    const isLooked = isSingle && !asWritten.inSource && (isInFront || only.to === head);
+    const corrected = isLooked ? correctedCharacter(asked, asWritten, only) : null;
     if (corrected !== null) {
         return [asked, corrected];
+    }
+    if (isInFront) {
+        // It ends what was begun by hand, and what a button began goes on.
+        return [asked, { effects: choose(asWritten.after, head, wanted), sequential: true }];
     }
     if (remembered === null && all.some(({ text }) => WRITTEN_BY_HAND.test(text))) {
         return asked;
     }
+
+    const typedLast = all.find(({ to }) => to === head) ?? null;
+    // What an input method wrote just before, or what could not be formatted yet, waited for this.
+    const waitedFrom = remembered === null ? head : asked.changes.mapPos(remembered.from, -1);
+    const isPlain = wanted.size === 0 && there.size === 0;
+    const opening =
+        typedLast === null || remembered === null || isPlain || wanted.has("code") || asWritten.inSource
+            ? []
+            : openingSigns(asWritten, typedLast, waitedFrom);
+    const isOutOfCode =
+        typedLast !== null &&
+        isSingle &&
+        remembered !== null &&
+        !wanted.has("code") &&
+        startState.selection.main.empty &&
+        there.has("code");
+    const start: Further = isOutOfCode
+        ? behindCode(asWritten, typedLast)
+        : { change: asWritten, made: ChangeSet.empty(asWritten.after.text.length) };
+    const typing = { head, waitedFrom, typed: typedLast, isChosen: remembered !== null, wanted };
+    const settled = settledTyping(furtherChanged(start, opening), typing, all);
+    if (settled === null) {
+        return asked;
+    }
+    if ((settled.isAsWanted && settled.shown >= signsShown(asWritten.before)) || asWritten.inSource) {
+        return [asked, settled.spec];
+    }
+    // A character of the text became one of the signs, or could have. In the middle of a word it is never meant to.
+    const signs = signsInWords(asWritten.before, startState.selection.main.head);
+    const inWords = signs.map(({ insert, ...at }): Edit => {
+        const from = start.made.mapPos(asked.changes.mapPos(at.from, 1), 1);
+        return { from, to: from, insert };
+    });
+    const moved = opening.map(({ from, to, insert }) => ({ from: start.made.mapPos(from, 1), to: start.made.mapPos(to, 1), insert }));
+    const kept = inWords.length === 0 ? null : settledTyping(furtherChanged(start, [...inWords, ...moved]), typing, all);
+    const isBetter = kept !== null && (settled.isAsWanted ? kept.shown > settled.shown : kept.isAsWanted);
+    return [asked, isBetter ? kept.spec : settled.spec];
+}
+
+/** What is typed, and what it is to look like. */
+interface Typing {
+    /** Where the caret stands behind what was typed. */
+    readonly head: number;
+    /** From where on text waits for its formatting. */
+    readonly waitedFrom: number;
+    readonly typed: Typed | null;
+    readonly isChosen: boolean;
+    readonly wanted: ReadonlySet<InlineKind>;
+}
+
+/** How a text is left behind a key. */
+interface Settled {
+    readonly spec: TransactionSpec;
+    /** How many signs a reader sees in it. */
+    readonly shown: number;
+    /** Whether what was typed got the formatting that was chosen for it. */
+    readonly isAsWanted: boolean;
+}
+
+/** What is left to change behind a key, or null when everything is as it should be. */
+function settledTyping(
+    { change, made }: Further,
+    { head, waitedFrom, typed: asTyped, isChosen, wanted }: Typing,
+    all: readonly Typed[],
+): Settled | null {
+    const caret = made.mapPos(head, -1);
+    const typed = asTyped === null ? null : { ...asTyped, from: made.mapPos(asTyped.from, 1), to: caret };
+    // Not in front of the signs that end code there.
+    const waiting = typed !== null && waitedFrom === asTyped?.from ? typed.from : made.mapPos(waitedFrom, -1);
+    const { before, after, breaksLine } = change;
     const reached = brokenBy(change, "beside");
-    const wanted = remembered?.kinds ?? kindsAt(before, startState.selection.main.head);
     // Where signs meet, those that are left can be read in another order.
     const isSame = typed !== null || sameKinds(wanted, kindsAt(after, caret));
-    if (remembered === null && reached.length === 0 && isSame) {
-        return asked;
+    if (!isChosen && reached.length === 0 && isSame) {
+        return null;
     }
     const allowed = signsShown(before) + all.reduce((count, { text }) => count + signsIn(text), 0);
-    if (remembered === null && typed !== null && !breaksLine && isWhole(change, reached, allowed)) {
-        return asked;
+    if (!isChosen && typed !== null && !breaksLine && isWhole(change, reached, allowed)) {
+        return null;
     }
 
-    // With what an input method wrote just before, or what could not be formatted yet, which waited for this.
-    const waiting = remembered === null ? caret : asked.changes.mapPos(remembered.from, -1);
     const isBlank = typed?.text.trim() === "";
-    const stretch =
-        typed !== null && remembered !== null && !isBlank ? { from: Math.min(typed.from, waiting), to: typed.to } : null;
-    const { written, changes } = mendedBest(change, allowed, (course) =>
-        stretch === null ? course : withKinds(course, stretch, wanted),
-    );
-    if (changes !== null && (!writesOnlySigns(after.text, changes) || !staysFormatted(written.text))) {
+    const stretch = typed !== null && isChosen && !isBlank ? { from: Math.min(typed.from, waiting), to: typed.to } : null;
+    const { written, changes } = mendedBest(change, allowed, (course) => {
+        if (stretch === null || typed === null) {
+            return course;
+        }
+        const whole = withKinds(course, stretch, wanted);
+        const isAlone = typed.text === "@" && !sameKinds(wanted, kindsAt(whole.written, now(whole, typed).to));
+        return isAlone ? withKinds(course, typed, wanted) : whole;
+    });
+    if (!staysFormatted(written.text) || (changes !== null && !writesOnlySigns(after.text, changes))) {
         // Signs that would not fit any more are not worth the formatting of the whole field.
-        return asked;
+        return null;
     }
     // Behind a letter the caret stays with it, in front of the sign that closes.
     const behind = changes?.mapPos(caret, isBlank ? 1 : -1) ?? caret;
-    const place = typed === null && remembered !== null ? insideAgain(written, behind, wanted) : behind;
+    const place = typed === null && isChosen ? insideAgain(written, behind, wanted) : behind;
     // Nobody writes code from one line to the next.
     const kinds = breaksLine ? new Set([...wanted].filter((kind) => kind !== "code")) : wanted;
     const from = changes?.mapPos(waiting, -1) ?? waiting;
-    // Right behind a word a bracket cannot be bold, but what comes behind the bracket can.
-    const isWaiting = !breaksLine && from < place && /^[^\p{L}\p{N}]*[^\p{L}\p{N}\s][^\p{L}\p{N}]*$/u.test(written.text.slice(from, place));
+    const isWaiting = !breaksLine && from < place && waitsForMore(written.text, from, place);
     // A blank is typed in no formatting and forgets none. Neither does deleting what had it.
     const goesOn = typed === null || isBlank;
     let next = goesOn ? choose(written, place, kinds) : setChosen.of(null);
     if (isWaiting && !sameKinds(kinds, kindsAt(written, place))) {
         next = setChosen.of({ kinds, from, to: place });
     }
-    return [
-        asked,
-        {
-            ...(changes === null ? {} : { changes }),
+    const total = changes === null ? made : made.compose(changes);
+    return {
+        spec: {
+            ...(total.empty ? {} : { changes: total }),
             selection: { anchor: place },
-            effects: next,
+            effects: [next, masked(backslashesIn(total))],
             sequential: true,
         },
-    ];
+        shown: signsShown(written),
+        isAsWanted: stretch === null || sameKinds(wanted, kindsAt(written, place)),
+    };
+}
+
+/** The characters changes put a backslash in front of, in the document they lead to. */
+function backslashesIn(changes: ChangeSet): readonly number[] {
+    const places: number[] = [];
+    changes.iterChanges((_from, _to, from, _toAfter, inserted) => {
+        for (const { index } of inserted.toString().matchAll(/\\/g)) {
+            places.push(from + index + 1);
+        }
+    }, true);
+    return places;
 }
 
 const typing = EditorState.transactionFilter.of((asked) => {
@@ -727,4 +658,4 @@ const composing = EditorView.domEventHandlers({
 });
 
 /** What a field with formatting needs so that a formatting can be typed. */
-export const formattedTyping: Extension = [chosen, composed, typing, composing];
+export const formattedTyping: Extension = [chosen, maskedCharacters, composed, typing, composing];
