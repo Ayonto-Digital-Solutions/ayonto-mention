@@ -11,19 +11,21 @@
  * at the end of it goes behind the signs, and the next word is joined to the
  * text in front of the blank. A person who types never sees any of this.
  */
-import { ChangeSet, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
+import { ChangeSet, MapMode, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
 import type { Extension, Text, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 
-import { editorMode, fieldReading, readingAfter } from "../fieldState";
+import { codeSpan } from "../../domain/paste/escape";
+import { bringsFormatting, editorMode, fieldReading, readingAfter } from "../fieldState";
 import { isLocked } from "../lock";
-import { asCharacter, signsInWords, startOfWritten, wordGoingOn } from "./characters";
+import { asCharacter, settledInFront, signWaiting, signsInWords, startOfWritten } from "./characters";
 import { INLINE_KINDS, applied, hasFormat, inFrontOfSigns, insideOf, kindOf, kindsAt } from "./inline";
 import type { InlineKind } from "./inline";
 import { masked, maskedCharacters, masksOf } from "./masks";
 import { LINE_START, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
 import type { Change, Course, Reached } from "./mending";
+import { goesFurther, isEscaped, keepsWords, signsInside, unmeantIn, withoutUnmeant } from "./unmeant";
 import { lineAround, readAs, signsIn, signsShown, staysFormatted, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -222,10 +224,9 @@ function isWhole({ changes, before, after }: Change, reached: readonly Reached[]
         onlyGrew = onlyGrew && from === to;
     }, true);
     const shown = signsShown(after);
-    return (
-        onlyGrew &&
-        (shown < signsShown(before) || (shown <= allowed && reached.every(({ kind, inside }) => hasFormat(after, inside, kind))))
-    );
+    const isKept = ({ kind, inside }: Reached): boolean =>
+        hasFormat(after, inside, kind) && !goesFurther(before, changes, after, inside.to, kind);
+    return onlyGrew && (shown < signsShown(before) || (shown <= allowed && reached.every(isKept)));
 }
 
 /** From where on a line break in front of a place is written: a backslash at the end of the line is part of it. */
@@ -275,6 +276,82 @@ function otherDeletion(asked: Transaction): Transaction | null {
     });
 }
 
+/** So many signs at most are written with one that is typed: those of every formatting, on both sides. */
+const MOST_SIGNS = 24;
+
+/** A sign that was typed with the last key, and what there was before it. */
+interface LastSign {
+    /** From where to where it is written. */
+    readonly from: number;
+    readonly to: number;
+    readonly back: ChangeSet;
+    readonly caret: number;
+    readonly masks: readonly number[];
+    readonly kinds: ReadonlySet<InlineKind>;
+}
+
+/**
+ * The sign typed with the last key. It may have ended something, or found its
+ * other half in a character further on, and Backspace takes all of that back.
+ */
+const lastSign = StateField.define<LastSign | null>({
+    create: () => null,
+    update(value, transaction) {
+        const { startState, changes, newSelection, docChanged } = transaction;
+        if (!docChanged) {
+            return transaction.selection === undefined || newSelection.main.head === value?.to ? value : null;
+        }
+        const { empty, head: caret } = startState.selection.main;
+        const { head: to } = newSelection.main;
+        const from = changes.mapPos(caret, -1);
+        const isSign = transaction.isUserEvent("input.type") && !transaction.isUserEvent("input.type.compose") && empty;
+        // With a button pressed it comes with signs around it.
+        if (!isSign || to - from > MOST_SIGNS || !/^[*_~=`\\ ]*[*_~=`]$/.test(transaction.newDoc.sliceString(from, to))) {
+            return null;
+        }
+        return { from, to, back: changes.invert(startState.doc), caret, masks: masksOf(startState).at, kinds: kindsAtCaret(startState) };
+    },
+});
+
+/** The sign that a key takes back, because it was typed with the key before. */
+function takenBack(asked: Transaction): LastSign | null {
+    const { startState } = asked;
+    const last = startState.field(lastSign, false) ?? null;
+    const { empty, head } = startState.selection.main;
+    if (last === null || !empty || head !== last.to || !asked.isUserEvent("delete.backward") || startState.facet(editorMode) === "source") {
+        return null;
+    }
+    let isOnly = true;
+    asked.changes.iterChangedRanges((from, to) => {
+        isOnly = isOnly && from >= last.from && to <= last.to;
+    });
+    return isOnly ? last : null;
+}
+
+/** Whether a key only takes back the sign that was typed with the key before. Then nothing else goes with it. */
+export function takesSignBack(asked: Transaction): boolean {
+    return takenBack(asked) !== null;
+}
+
+/** Backspace right behind a sign that was just typed: the text is what it was before. */
+function signTakenBack(asked: Transaction): Transaction | null {
+    const { startState } = asked;
+    const last = takenBack(asked);
+    if (last === null) {
+        return null;
+    }
+    const text = last.back.apply(startState.doc).toString();
+    return startState.update({
+        changes: last.back,
+        selection: { anchor: last.caret },
+        effects: [choose(readAs(text), last.caret, last.kinds), masked(last.masks)],
+        userEvent: "delete.backward",
+        scrollIntoView: true,
+        // This is what the key does. Looked at again it would be taken back once more, and so on.
+        filter: false,
+    });
+}
+
 /**
  * The text without a character that was typed, and nothing else than that: a
  * selection it replaced is gone. Null when that held more than plain letters.
@@ -307,20 +384,145 @@ function correctedCharacter(asked: Transaction, change: Change, typed: Typed): T
     const { head } = newSelection.main;
     const remembered = startState.field(chosen);
     const character = { before, after: change.after, char: typed.text, at: typed.from, masks };
-    // What is chosen is settled with the text behind the caret. Only what the sign just before was is not.
-    const written = remembered === null || head !== typed.to ? asCharacter(character) : wordGoingOn(character);
+    // What is chosen is settled with the text behind the caret. Only what the sign just before was is not,
+    // and a sign that something behind it would take for its other half.
+    const isWaiting = remembered !== null && head === typed.to && /[*_~=`]/.test(typed.text) && !remembered.kinds.has("code");
+    const whenChosen = isWaiting ? signWaiting : settledInFront;
+    const written = remembered === null || head !== typed.to ? asCharacter(character) : whenChosen(character);
     const text = written === null ? "" : textAfter(change.after.text, written.changes);
     if (written === null || !staysFormatted(text)) {
         return null;
     }
     // It stays behind the space a pick wrote, when the character went in front of that.
     const caret = head === typed.to ? written.caret : written.changes.mapPos(head, 1);
+    const next = isWaiting
+        ? setChosen.of({ kinds: remembered.kinds, from: written.changes.mapPos(asked.changes.mapPos(remembered.from, -1), -1), to: caret })
+        : choose(readAs(text), caret, remembered?.kinds ?? written.kinds ?? kindsAt(readAs(text), caret));
     return {
         changes: written.changes,
         selection: { anchor: caret },
-        effects: [choose(readAs(text), caret, remembered?.kinds ?? written.kinds), masked(written.masked)],
+        effects: [next, masked(written.masked)],
         sequential: true,
     };
+}
+
+/** Whether text that is put in as it is loses signs in the middle of its words, or takes some from the text around it. */
+function losesWords(asked: Transaction, { before, after, changes }: Change): boolean {
+    let isAnyLost = !keepsWords(before, changes, after, asked.startState.selection.main.head);
+    changes.iterChangedRanges((_from, _to, from, to) => {
+        const signs = signsWithin(after, { from, to });
+        isAnyLost = isAnyLost || signs.some((sign) => after.tree.resolveInner(sign.from, 1).name.endsWith("Mark"));
+    });
+    return isAnyLost;
+}
+
+/** Whether text that is put in as it is ends formatting around it. */
+function endsOthers({ before, changes, after }: Change): boolean {
+    return unmeantIn(before, changes, after, null).some(({ isCut }) => isCut);
+}
+
+/**
+ * The signs of a copy that are characters in it. Those that may have been put
+ * there to end what it goes into, and to go on with it, are left out: at its
+ * start, but for the asterisk of a word or one behind a blank, and behind a
+ * blank at its end.
+ */
+function strayIn({ changes, newDoc }: Transaction): readonly number[] {
+    const stray: number[] = [];
+    changes.iterChanges((_from, _to, from, _toAfter, inserted) => {
+        const { text, tree } = readAs(inserted.toString());
+        for (const { index, 0: row } of text.matchAll(/[*_~=]+/g)) {
+            const around = newDoc.sliceString(Math.max(0, from - 1), from) + text.charAt(row.length);
+            const isEnd = index === 0 && from > 0 && !/^(?:\s|[\p{L}\p{N}]{2}$)/u.test(around);
+            const isAtEdge = isEnd || (index + row.length === text.length && /\s/.test(text.charAt(index - 1)));
+            for (let at = index; !isAtEdge && at < index + row.length; at++) {
+                if (!/Mark$|^(?:Escape|URL|InlineCode|CodeText)$/.test(tree.resolveInner(at, 1).name)) {
+                    stray.push(from + at);
+                }
+            }
+        }
+    }, true);
+    return stray;
+}
+
+/** A copy that brings its formatting along. Its signs are meant, but for those that were characters where it comes from. */
+function asCopied(asked: Transaction, { after, inSource }: Change): Transaction | readonly TransactionSpec[] {
+    const isSign = ({ tree }: Written, at: number): boolean => tree.resolveInner(at, 1).name.endsWith("Mark");
+    const stray = strayIn(asked);
+    if (inSource || !stray.some((at) => isSign(after, at))) {
+        return asked;
+    }
+    const { changes, after: text } = applied(
+        after.text,
+        stray.map((at) => ({ from: at, to: at, insert: "\\" })),
+    );
+    const isSettled = staysFormatted(text) && stray.every((at) => isEscaped(readAs(text), changes.mapPos(at, 1)));
+    return isSettled ? [asked, { changes, effects: masked(backslashesIn(changes)), sequential: true }] : asked;
+}
+
+/** All signs in the words that came with a change written as characters, where there are too many to look at one by one. */
+function asWords({ changes }: Transaction, before: Written, after: Written, edits: readonly Edit[]): readonly Edit[] | null {
+    const all: Edit[] = [];
+    changes.iterChangedRanges((_from, _to, from, to) => {
+        all.push(...signsWithin(after, { from, to }));
+    });
+    return withoutUnmeant(before, changes, after.text, null, [...edits, ...all]);
+}
+
+/**
+ * A change with the formatting taken out of it that nobody means. Joining two
+ * lines brings the asterisks of "Kolleg*innen" and "Freund*innen" together, and
+ * so does a word that comes in one piece from a keyboard that suggests it.
+ */
+function asMeant(
+    asked: Transaction,
+    { before, after, changes, inSource }: Change,
+): Transaction | readonly TransactionSpec[] {
+    const visible = visibleMasks(asked, after);
+    const edits = inSource ? null : (withoutUnmeant(before, changes, after.text, null, visible) ?? asWords(asked, before, after, visible));
+    if (edits === null || edits.length === 0) {
+        return asked;
+    }
+    const { changes: made, after: text } = applied(after.text, edits);
+    return staysFormatted(text) ? [asked, { changes: made, effects: masked(backslashesIn(made)), sequential: true }] : asked;
+}
+
+/** The backslashes of this editor that a reader would see now, because they are in an address or in code. */
+function visibleMasks(asked: Transaction, { text, tree }: Written): readonly Edit[] {
+    return masksOf(asked.startState).at.flatMap((at) => {
+        const place = asked.changes.mapPos(at, 1, MapMode.TrackAfter);
+        const isVisible = place !== null && text.charAt(place - 1) === "\\" && tree.resolveInner(place - 1, 1).name !== "Escape";
+        return isVisible ? [{ from: place - 1, to: place, insert: "" }] : [];
+    });
+}
+
+/** Signs in the middle of the words of a text that comes in one piece, but not in an address or in code. */
+function signsWithin({ text, tree }: Written, { from, to }: Span): readonly Edit[] {
+    return signsInside(text.slice(from, to))
+        .map((at) => from + at)
+        .filter((at) => text.charAt(at) !== "_" && !/^(?:URL|InlineCode|CodeText|Escape)$/.test(tree.resolveInner(at, 1).name))
+        .map((at) => ({ from: at, to: at, insert: "\\" }));
+}
+
+function isInTable({ tree }: Written, at: number): boolean {
+    let node: SyntaxNode | null = tree.resolveInner(at, -1);
+    while (node !== null && node.name !== "Table") {
+        node = node.parent;
+    }
+    return node !== null;
+}
+
+/** Text that comes in one piece as code, whatever is in it. */
+function aroundPiece({ from, text }: Typed): readonly Edit[] {
+    const code = text.trimEnd();
+    const span = codeSpan(code, false);
+    const width = (span.length - code.length) / 2;
+    return code === ""
+        ? []
+        : [
+              { from, to: from, insert: span.slice(0, width) },
+              { from: from + code.length, to: from + code.length, insert: span.slice(-width) },
+          ];
 }
 
 /** Signs written by hand right in front of what is typed, which would begin something in text that is formatted. */
@@ -391,6 +593,17 @@ function waitsForMore(text: string, from: number, to: number): boolean {
     );
 }
 
+function changeOf(asked: Transaction, breaksLine: boolean): Change {
+    const { startState, changes, newDoc } = asked;
+    return {
+        changes,
+        before: writtenIn(startState),
+        after: readAs(newDoc.toString()),
+        inSource: startState.facet(editorMode) === "source",
+        breaksLine,
+    };
+}
+
 function withFormatting(asked: Transaction): Transaction | readonly TransactionSpec[] {
     const { startState } = asked;
     const event = asked.annotation(Transaction.userEvent);
@@ -400,9 +613,18 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
     // Text that was cut out of bold text and is put back there is bold again.
     const isPastedIn = event === "input.paste" && startState.field(chosen) !== null;
     if (!isByHand(event) && !(isPastedIn && typedBy(asked).every(({ text }) => !text.includes("\n")))) {
-        return asked;
+        if (!/^(?:input\.paste|input\.drop|move\.drop)$/.test(event ?? "") || readingAfter(asked).kind !== "formatted") {
+            return asked;
+        }
+        const change = changeOf(asked, false);
+        if (asked.annotation(bringsFormatting) === true) {
+            return asCopied(asked, change);
+        }
+        // Where it goes right into the signs of something, there is no telling what is meant.
+        const isClear = losesWords(asked, change) || endsOthers(change) || brokenBy(change).length === 0;
+        return isClear ? asMeant(asked, change) : asked;
     }
-    const other = otherDeletion(asked);
+    const other = signTakenBack(asked) ?? otherDeletion(asked);
     if (other !== null) {
         return other;
     }
@@ -413,13 +635,7 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
     const all = typedBy(asked).map((written): Typed => ({ ...written, text: bare(written.text) }));
     const remembered = startState.field(chosen);
     const head = asked.newSelection.main.head;
-    const asWritten: Change = {
-        changes: asked.changes,
-        before: writtenIn(startState),
-        after: readAs(asked.newDoc.toString()),
-        inSource: startState.facet(editorMode) === "source",
-        breaksLine: all.some(({ text }) => text.includes("\n")),
-    };
+    const asWritten = changeOf(asked, all.some(({ text }) => text.includes("\n")));
     const there = kindsAt(asWritten.before, startState.selection.main.head);
     const wanted = remembered?.kinds ?? there;
     const [only] = all;
@@ -435,11 +651,18 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
         // It ends what was begun by hand, and what a button began goes on.
         return [asked, { effects: choose(asWritten.after, head, wanted), sequential: true }];
     }
-    if (remembered === null && all.some(({ text }) => WRITTEN_BY_HAND.test(text))) {
-        return asked;
+    // Behind an equals sign bold text cannot end in front of a letter, as little as behind a colon.
+    const isBroken = isLooked && !asWritten.inSource && brokenBy(asWritten).length > 0;
+    if (remembered === null && !isBroken && all.some(({ text }) => WRITTEN_BY_HAND.test(text))) {
+        return isLooked ? asked : asMeant(asked, asWritten);
     }
 
     const typedLast = all.find(({ to }) => to === head) ?? null;
+    // Lines that are joined may have nothing to mend, and signs that must not find each other.
+    const joined = typedLast === null && remembered === null && brokenBy(asWritten, "beside").length === 0 ? asMeant(asked, asWritten) : asked;
+    if (joined !== asked) {
+        return joined;
+    }
     // What an input method wrote just before, or what could not be formatted yet, waited for this.
     const waitedFrom = remembered === null ? head : asked.changes.mapPos(remembered.from, -1);
     const isPlain = wanted.size === 0 && there.size === 0;
@@ -447,6 +670,17 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
         typedLast === null || remembered === null || isPlain || wanted.has("code") || asWritten.inSource
             ? []
             : openingSigns(asWritten, typedLast, waitedFrom);
+    // Text that comes in one piece, as from a keyboard that suggests words. Its signs are looked at one by one otherwise.
+    // So is a sign that is to be code: it must not be taken for one of the text around it.
+    const isPiece =
+        typedLast !== null &&
+        remembered !== null &&
+        !asWritten.inSource &&
+        (typedLast.text.length > 1 || (wanted.has("code") && /[*_~=]/.test(typedLast.text)));
+    // Code goes neither from one line to the next nor from one cell to the next.
+    const isApart = typedLast !== null && (typedLast.text.includes("\n") || (typedLast.text.includes("|") && isInTable(asWritten.after, head)));
+    const asCode = !isPiece || there.has("code") || isApart ? [] : aroundPiece(typedLast);
+    const inTyped = isPiece ? (wanted.has("code") ? asCode : signsWithin(asWritten.after, typedLast)) : [];
     const isOutOfCode =
         typedLast !== null &&
         isSingle &&
@@ -458,9 +692,9 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
         ? behindCode(asWritten, typedLast)
         : { change: asWritten, made: ChangeSet.empty(asWritten.after.text.length) };
     const typing = { head, waitedFrom, typed: typedLast, isChosen: remembered !== null, wanted };
-    const settled = settledTyping(furtherChanged(start, opening), typing, all);
+    const settled = settledTyping(furtherChanged(start, [...opening, ...inTyped]), typing, all);
     if (settled === null) {
-        return asked;
+        return isLooked ? asked : asMeant(asked, asWritten);
     }
     if ((settled.isAsWanted && settled.shown >= signsShown(asWritten.before)) || asWritten.inSource) {
         return [asked, settled.spec];
@@ -471,7 +705,7 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
         const from = start.made.mapPos(asked.changes.mapPos(at.from, 1), 1);
         return { from, to: from, insert };
     });
-    const moved = opening.map(({ from, to, insert }) => ({ from: start.made.mapPos(from, 1), to: start.made.mapPos(to, 1), insert }));
+    const moved = [...opening, ...inTyped].map(({ from, to, insert }) => ({ from: start.made.mapPos(from, 1), to: start.made.mapPos(to, 1), insert }));
     const kept = inWords.length === 0 ? null : settledTyping(furtherChanged(start, [...inWords, ...moved]), typing, all);
     const isBetter = kept !== null && (settled.isAsWanted ? kept.shown > settled.shown : kept.isAsWanted);
     return [asked, isBetter ? kept.spec : settled.spec];
@@ -520,7 +754,9 @@ function settledTyping(
     }
 
     const isBlank = typed?.text.trim() === "";
-    const stretch = typed !== null && isChosen && !isBlank ? { from: Math.min(typed.from, waiting), to: typed.to } : null;
+    // A blank behind a word that came in one piece is none of it.
+    const end = asTyped === null ? caret : Math.min(caret, made.mapPos(asTyped.from + asTyped.text.trimEnd().length, -1));
+    const stretch = typed !== null && isChosen && !isBlank ? { from: Math.min(typed.from, waiting), to: end } : null;
     const { written, changes } = mendedBest(change, allowed, (course) => {
         if (stretch === null || typed === null) {
             return course;
@@ -541,7 +777,7 @@ function settledTyping(
     const from = changes?.mapPos(waiting, -1) ?? waiting;
     const isWaiting = !breaksLine && from < place && waitsForMore(written.text, from, place);
     // A blank is typed in no formatting and forgets none. Neither does deleting what had it.
-    const goesOn = typed === null || isBlank;
+    const goesOn = typed === null || /\s$/.test(typed.text);
     let next = goesOn ? choose(written, place, kinds) : setChosen.of(null);
     if (isWaiting && !sameKinds(kinds, kindsAt(written, place))) {
         next = setChosen.of({ kinds, from, to: place });
@@ -555,8 +791,18 @@ function settledTyping(
             sequential: true,
         },
         shown: signsShown(written),
-        isAsWanted: stretch === null || sameKinds(wanted, kindsAt(written, place)),
+        isAsWanted: (stretch === null || sameKinds(wanted, kindsAt(written, place))) && !isUnmeant(change, total, changes, written),
     };
+}
+
+/** Whether a sign of the text, and none that was written now, begins formatting nobody means. */
+function isUnmeant(change: Change, total: ChangeSet, changes: ChangeSet | null, written: Written): boolean {
+    const own: Span[] = [];
+    total.iterChangedRanges((_from, _to, from, to) => {
+        own.push({ from, to });
+    });
+    const all = changes === null ? change.changes : change.changes.compose(changes);
+    return !change.inSource && unmeantIn(change.before, all, written, null, own).length > 0;
 }
 
 /** The characters changes put a backslash in front of, in the document they lead to. */
@@ -570,9 +816,48 @@ function backslashesIn(changes: ChangeSet): readonly number[] {
     return places;
 }
 
+/**
+ * What a key does, if no character in the middle of a word gets lost over it.
+ * Whatever is tried for the sake of formatting, "Kolleg*innen" stays what it is.
+ */
+function keepingWords(asked: Transaction, done: Transaction | readonly TransactionSpec[]): Transaction | readonly TransactionSpec[] {
+    const { startState, newDoc, changes, newSelection } = asked;
+    const [, further] = done instanceof Transaction ? [] : done;
+    if (!asked.docChanged || !(further?.changes instanceof ChangeSet)) {
+        return done;
+    }
+    const before = writtenIn(startState);
+    const { head } = startState.selection.main;
+    const plain = newDoc.toString();
+    const isKept = (made: ChangeSet, after: Written): boolean => keepsWords(before, changes.compose(made), after, head);
+    if (isKept(further.changes, readAs(textAfter(plain, further.changes)))) {
+        return done;
+    }
+    const { changes: made, after } = applied(plain, withoutUnmeant(before, changes, plain, null, []) ?? []);
+    const written = readAs(after);
+    if (!isKept(made, written) || !staysFormatted(after)) {
+        return done;
+    }
+    const caret = made.mapPos(newSelection.main.head, 1);
+    return [
+        asked,
+        {
+            changes: made,
+            selection: { anchor: caret },
+            effects: [choose(written, caret, kindsAtCaret(startState)), masked(backslashesIn(made))],
+            sequential: true,
+        },
+    ];
+}
+
+function startsFormatted({ startState }: Transaction): boolean {
+    return startState.field(fieldReading).kind === "formatted" && startState.facet(editorMode) !== "source";
+}
+
 const typing = EditorState.transactionFilter.of((asked) => {
     try {
-        return withFormatting(asked);
+        const done = withFormatting(asked);
+        return startsFormatted(asked) ? keepingWords(asked, done) : done;
     } catch {
         // The key does what it does anywhere else.
         return asked;
@@ -626,6 +911,9 @@ function settle(view: EditorView): void {
         });
         const change = { ...since, before, after, inSource: state.facet(editorMode) === "source", breaksLine: false };
         course = mendedBest(change, signsShown(before) + signsIn(typed), (made) => made);
+        const total = course.changes === null ? since.changes : since.changes.compose(course.changes);
+        const signs = change.inSource ? null : withoutUnmeant(before, total, course.written.text, null, []);
+        course = edited(course, signs ?? []);
     }
     if (value !== null && value.from < value.to) {
         course = withKinds(course, now(course, value), value.kinds);
@@ -638,7 +926,11 @@ function settle(view: EditorView): void {
     const kinds = isBehindBlank ? (value ?? since)?.kinds : undefined;
     view.dispatch({
         ...(changes === null || !isSound ? {} : { changes, selection: { anchor: place } }),
-        effects: [settled.of(null), kinds === undefined ? setChosen.of(null) : choose(isSound ? written : after, place, kinds)],
+        effects: [
+            settled.of(null),
+            masked(changes === null || !isSound ? [] : backslashesIn(changes)),
+            kinds === undefined ? setChosen.of(null) : choose(isSound ? written : after, place, kinds),
+        ],
         userEvent: "input.format",
     });
 }
@@ -658,4 +950,4 @@ const composing = EditorView.domEventHandlers({
 });
 
 /** What a field with formatting needs so that a formatting can be typed. */
-export const formattedTyping: Extension = [chosen, maskedCharacters, composed, typing, composing];
+export const formattedTyping: Extension = [chosen, maskedCharacters, lastSign, composed, typing, composing];

@@ -78,6 +78,17 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(marked(field)).toBe("Hallo @Dana Winte¦ und");
     });
 
+    it.each(["*@Dana Winter¦", "**@Dana Winter*¦", "Hallo **@Dana Winter¦"])("keeps the name when a sign typed behind it is taken back: %s", (before) => {
+        const field = at(before, formatting);
+        field.type("*");
+        press(field.view, "Backspace");
+        expect(marked(field)).toBe(before);
+        expect(field.names).toEqual(["Dana Winter"]);
+        press(field.view, "Backspace");
+        undo(field.view);
+        expect(marked(field)).toBe(before);
+    });
+
     it("takes the whole name when a word of it is deleted", () => {
         const field = at("Hallo @Dana Winter¦", formatting);
         deleteGroupBackward(field.view);

@@ -352,3 +352,14 @@ describe("pasted content", () => {
         expect((window as unknown as { pwned?: unknown }).pwned).toBeUndefined();
     });
 });
+
+/**
+ * A pattern that looks behind stops a browser that does not know it from
+ * loading the whole control, as Safari did up to 16.3. No build step replaces it.
+ */
+test("no pattern looks behind", () => {
+    const LOOKS_BEHIND = /\(\?<[=!]/;
+    expect(LOOKS_BEHIND.test("/(?<=a)b/")).toBe(true);
+    const found = [...all("src"), ...all("MentionControl")].filter((file) => LOOKS_BEHIND.test(fs.readFileSync(file, "utf8")));
+    expect(found).toEqual([]);
+});

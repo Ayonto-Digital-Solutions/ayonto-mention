@@ -27,7 +27,7 @@ import {
 } from "./lines";
 import type { Item, Line, LineContent, ListKind } from "./lines";
 import { onEachLine, textAfter } from "./mending";
-import { lostBreaks, readAs, staysFormatted } from "./written";
+import { lostBreaks, readAs, signsShown, staysFormatted } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 export type HeadingLevel = 1 | 2 | 3;
@@ -454,8 +454,15 @@ export function formatBlocks(written: Written, selection: Span, command: BlockCo
     const touched = touchedLines(linesOf(written), selection);
     const [first] = touched;
     const last = touched[touched.length - 1];
-    if (command.block === "quote" || first === undefined || last === undefined) {
+    if (first === undefined || last === undefined) {
         return withLines(written, selection, command);
+    }
+    if (command.block === "quote") {
+        // A quote goes around whole paragraphs mostly, and what is bold over two lines of one stays that.
+        const quoted = withLines(written, selection, command);
+        if (quoted === null || signsShown(readAs(textAfter(written.text, quoted))) <= signsShown(written)) {
+            return quoted;
+        }
     }
     // Formatting that goes on over several lines is written around each of them first.
     const alone = onEachLine(written, { from: first.from, to: last.to });

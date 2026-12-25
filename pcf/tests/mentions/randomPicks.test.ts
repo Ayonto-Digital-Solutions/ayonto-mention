@@ -52,7 +52,7 @@ it(
     "mentions whoever is picked, wherever people are offered",
     async () => {
         const seen = { offered: 0, moved: 0 };
-        for (let seed = 1; seed <= 1500; seed++) {
+        for (let seed = 1; seed <= 2000; seed++) {
             const next = seededRandom(seed);
             const drafted = seed % 4 === 0 ? randomMarkdown(next) : randomSigns(next);
             const stroke = drafted.indexOf("¦");

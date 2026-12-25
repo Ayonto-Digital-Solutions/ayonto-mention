@@ -12,8 +12,10 @@ import { EditorState, StateEffect, StateField, Transaction } from "@codemirror/s
 import type { Extension, TransactionSpec } from "@codemirror/state";
 
 import { fieldReading } from "../fieldState";
-import { begunInFront, endsWord } from "../formatting/characters";
+import { begunInFront } from "../formatting/characters";
 import { masksOf } from "../formatting/masks";
+import { endsWord } from "../formatting/unmeant";
+import { writtenIn } from "../formatting/written";
 import { markdownLanguage } from "../language";
 
 interface WrittenSpace {
@@ -97,7 +99,7 @@ function inFrontOfSpace(asked: Transaction): TransactionSpec {
     // In text that is formatted with a button, what was begun by hand ends in front of the signs of that. What else it
     // takes to end it is up to the filter behind this one.
     const inside = inFrontOfEnds(text, space.at);
-    const isBegun = signs.length === 1 && begunInFront(text, signs, inside, masksOf(startState)) !== null;
+    const isBegun = signs.length === 1 && begunInFront(writtenIn(startState), signs, inside, masksOf(startState)) !== null;
     const at = isBegun
         ? inside
         : [space.at, inFrontOfEnds(text, space.at, signs.charAt(0))].find((place) => closesThere(text, place, signs));

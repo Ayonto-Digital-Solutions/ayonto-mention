@@ -66,7 +66,7 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/limits.ts`      | The limits the editor itself sets.                                            |
 | `editor/strings.ts`     | The words the field shows, with English defaults.                             |
 | `editor/theme.ts`       | The look, from Fluent tokens only.                                            |
-| `editor/formatting/`    | What the buttons and keys do to the Markdown: `inline.ts`, `blocks.ts`, `link.ts`, `enter.ts` and `typing.ts`. `characters.ts` keeps characters that look like signs, `masks.ts` remembers which backslashes the editor wrote for that, and `mending.ts` writes signs again that lost their hold. `tools.ts` puts them together and tells the toolbar what holds at the caret. |
+| `editor/formatting/`    | What the buttons and keys do to the Markdown: `inline.ts`, `blocks.ts`, `link.ts`, `enter.ts` and `typing.ts`. `characters.ts` keeps characters that look like signs, `unmeant.ts` finds formatting that would come out of them though nobody means it, `masks.ts` remembers which backslashes the editor wrote for that, and `mending.ts` writes signs again that lost their hold. `tools.ts` puts them together and tells the toolbar what holds at the caret. |
 | `editor/mentions/`      | The picker of people, as one addition to the editor (`mentionPicker.ts`).     |
 
 Rules that hold throughout, each with a test that fails when it is broken:

@@ -6,11 +6,13 @@
  * before is part of it. "\*Mandatory" is what a column says with an asterisk,
  * and no asterisk typed further behind makes italics of it.
  */
+import { invertedEffects } from "@codemirror/commands";
 import { MapMode, RangeSet, RangeValue, StateEffect, StateField } from "@codemirror/state";
-import type { ChangeDesc, EditorState, Extension, Text, Transaction } from "@codemirror/state";
+import type { ChangeDesc, EditorState, Extension, Range, Text, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { editorMode } from "../fieldState";
+import { writtenIn } from "./written";
 
 /**
  * An equals sign in front of those that end highlighted text. The parser reads
@@ -21,7 +23,7 @@ export const EQUALS = "&#61;";
 export interface Masks {
     /** Where the characters stand, not their backslashes. */
     readonly at: readonly number[];
-    /** An asterisk typed with the last key, or null. */
+    /** A sign of formatting typed with the last key, or null. */
     readonly typed: number | null;
 }
 
@@ -42,17 +44,17 @@ export function masked(at: readonly number[]): StateEffect<unknown> {
 }
 
 function isMasked(doc: Text, at: number): boolean {
-    return at > 0 && /^\\[*_~=\\]$/.test(doc.sliceString(at - 1, at + 1));
+    return at > 0 && /^\\[*_~=`\\]$/.test(doc.sliceString(at - 1, at + 1));
 }
 
-function typedAsterisk(transaction: Transaction): number | null {
+function typedSign(transaction: Transaction): number | null {
     let text = "";
     let place = 0;
     transaction.changes.iterChanges((_from, _to, from, _toAfter, inserted) => {
         text += inserted.toString();
         place = inserted.length > 0 ? from : place;
     });
-    return text === "*" && transaction.isUserEvent("input") ? place : null;
+    return /^[*_~=]$/.test(text) && transaction.isUserEvent("input") ? place : null;
 }
 
 const masks = StateField.define<Masks>({
@@ -65,7 +67,7 @@ const masks = StateField.define<Masks>({
         const all = new Set([...mapped(value.at, transaction.changes), ...written]);
         return {
             at: [...all].filter((at) => isMasked(transaction.newDoc, at)),
-            typed: typedAsterisk(transaction),
+            typed: typedSign(transaction),
         };
     },
 });
@@ -74,22 +76,42 @@ export function masksOf(state: EditorState): Masks {
     return state.field(masks, false) ?? NONE;
 }
 
+/** Taken back and done again, a backslash is still one of this editor. */
+const maskedAgain = invertedEffects.of(({ docChanged, startState }) => {
+    const { at } = masksOf(startState);
+    return docChanged && at.length > 0 ? [masked(at)] : [];
+});
+
 class One extends RangeValue {}
 const ONE = new One();
 
-/**
- * The caret goes past an equals sign written as a reference like past any
- * character, and one key deletes it. In the source it is what it is written as.
- */
-const equalsSigns = StateField.define<RangeSet<One>>({
-    create: ({ doc }) => equalsIn(doc),
-    update: (value, { docChanged, newDoc }) => (docChanged ? equalsIn(newDoc) : value),
-    provide: (field) =>
-        EditorView.atomicRanges.of(({ state }) => (state.facet(editorMode) === "source" ? RangeSet.empty : state.field(field))),
-});
-
-function equalsIn(doc: Text): RangeSet<One> {
-    return RangeSet.of(Array.from(doc.toString().matchAll(/&#61;/g), ({ index }) => ONE.range(index, index + EQUALS.length)));
+/** Characters written with more than one: with a backslash, or an equals sign as a reference. */
+function writtenLonger(state: EditorState): RangeSet<One> {
+    const found: Range<One>[] = [];
+    const { text, tree } = writtenIn(state);
+    tree.iterate({
+        enter({ name, from, to }) {
+            if (name === "Escape" || (name === "Entity" && text.slice(from, to) === EQUALS)) {
+                found.push(ONE.range(from, to));
+            }
+        },
+    });
+    return RangeSet.of(found);
 }
 
-export const maskedCharacters: Extension = [masks, equalsSigns];
+const longer = new WeakMap<EditorState, RangeSet<One>>();
+
+/**
+ * The caret goes past such a character like past any other, and one key deletes
+ * it. In the source it is what it is written as.
+ */
+const oneCharacter = EditorView.atomicRanges.of(({ state }) => {
+    if (state.facet(editorMode) === "source") {
+        return RangeSet.empty;
+    }
+    const known = longer.get(state) ?? writtenLonger(state);
+    longer.set(state, known);
+    return known;
+});
+
+export const maskedCharacters: Extension = [masks, maskedAgain, oneCharacter];

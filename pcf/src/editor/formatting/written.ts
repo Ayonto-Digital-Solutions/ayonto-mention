@@ -31,14 +31,38 @@ export function writtenIn(state: EditorState): Written {
     return { text: state.doc.toString(), tree: wholeTree(state) };
 }
 
-/** A text the editor does not hold, or not yet. */
-export function readAs(text: string): Written {
-    return { text, tree: markdownLanguage.parser.parse(text) };
+/** So many texts are kept as they were read. One key tries a few, and asks for each of them again and again. */
+const KEPT = 16;
+
+function kept<Result>(read: (text: string) => Result): (text: string) => Result {
+    const last = new Map<string, Result>();
+    return (text) => {
+        const known = last.get(text);
+        if (known !== undefined) {
+            return known;
+        }
+        const result = read(text);
+        const [oldest] = last.keys();
+        if (last.size >= KEPT && oldest !== undefined) {
+            last.delete(oldest);
+        }
+        last.set(text, result);
+        return result;
+    };
 }
+
+/** A text the editor does not hold, or not yet. */
+export const readAs: (text: string) => Written = kept((text) => ({ text, tree: markdownLanguage.parser.parse(text) }));
+
+/** What a reader sees of a text, and whether it is read as Markdown. */
+const shownOf = kept((text) => {
+    const { projection } = readMarkdown(text);
+    return { isFormatted: projection !== null, text: projection?.text ?? text };
+});
 
 /** Whether a text is still read as Markdown. One that is too long is plain text to everybody. */
 export function staysFormatted(text: string): boolean {
-    return readMarkdown(text).projection !== null;
+    return shownOf(text).isFormatted;
 }
 
 export function signsIn(text: string): number {
@@ -47,7 +71,7 @@ export function signsIn(text: string): number {
 
 /** How many signs a reader sees, because they format nothing. */
 export function signsShown({ text }: Written): number {
-    return signsIn(readMarkdown(text).projection?.text ?? text);
+    return signsIn(shownOf(text).text);
 }
 
 export function sliceOf({ text }: Written): Slice {

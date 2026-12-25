@@ -78,6 +78,8 @@ test.each<[string, BlockCommand, string, string]>([
     ["quotes several with the blank lines between them", QUOTE, "‖a\n\nb‖", "> a\n>\n> b"],
     ["quotes a list as a whole", QUOTE, "- a\n- b‖", "> - a\n> - b"],
     ["quotes a block of code as a whole", QUOTE, "```\na‖\n```", "> ```\n> a\n> ```"],
+    ["quotes one line of bold text that goes on over two", QUOTE, "**eins\nzwei‖**", "**eins**\n> **zwei**"],
+    ["quotes both lines of it, and it stays in one piece", QUOTE, "‖**eins\nzwei**‖", "> **eins\n> zwei**"],
     ["takes the quote off", QUOTE, "> a‖", "a"],
     ["takes it off one line", QUOTE, "> a\n> b‖\n> c", "> a\n\nb\n> c"],
     ["takes a hint off with its word", QUOTE, "> [!NOTE]\n> a‖", "a"],

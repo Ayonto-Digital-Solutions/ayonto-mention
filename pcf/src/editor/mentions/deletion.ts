@@ -14,6 +14,7 @@ import { EditorState, Transaction } from "@codemirror/state";
 import type { ChangeSpec, TransactionSpec } from "@codemirror/state";
 
 import { withFollowingSpace } from "../../domain/mentionText";
+import { takesSignBack } from "../formatting/typing";
 import { emphasisAt } from "./emphasis";
 import { mentions } from "./tracking";
 
@@ -110,7 +111,7 @@ function reachOf(state: EditorState, { from, to }: Stretch): Stretch {
 
 /** What becomes of a change: the same one, or the deletion of every mention it takes a part of. */
 function withWholeMentions(asked: Transaction): TransactionSpec {
-    if (!asked.docChanged) {
+    if (!asked.docChanged || takesSignBack(asked)) {
         return asked;
     }
     const { startState } = asked;
