@@ -757,28 +757,28 @@
     },
     {
       "name": "internal image reference",
-      "html": "<p><img src=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Chart\"></p>",
-      "markdown": "![Chart](ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08)"
+      "html": "<p><img src=\"ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e\" alt=\"Chart\"></p>",
+      "markdown": "![Chart](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)"
     },
     {
       "name": "internal image reference in a link",
-      "html": "<p><a href=\"https://example.com/\"><img src=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Chart\"></a></p>",
-      "markdown": "[![Chart](ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08)](https://example.com/)"
+      "html": "<p><a href=\"https://example.com/\"><img src=\"ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e\" alt=\"Chart\"></a></p>",
+      "markdown": "[![Chart](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)](https://example.com/)"
     },
     {
       "name": "internal image reference in upper case is its alternative text",
       "note": "The reference has one spelling. Another one is not brought into form, it is refused.",
-      "html": "<p><img src=\"ayonto-image:9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08\" alt=\"Chart\"></p>",
+      "html": "<p><img src=\"ayonto-image:0F8FAD5B-D9CB-469F-A165-70867728950E\" alt=\"Chart\"></p>",
       "markdown": "Chart"
     },
     {
-      "name": "internal image reference in the form of a GUID is its alternative text",
-      "html": "<p><img src=\"ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e\" alt=\"Chart\"></p>",
+      "name": "internal image reference in the form of a hash is its alternative text",
+      "html": "<p><img src=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Chart\"></p>",
       "markdown": "Chart"
     },
     {
       "name": "internal image reference with something behind it is its alternative text",
-      "html": "<p><img src=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png\" alt=\"Chart\"></p>",
+      "html": "<p><img src=\"ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e.png\" alt=\"Chart\"></p>",
       "markdown": "Chart"
     },
     {
@@ -788,7 +788,7 @@
     },
     {
       "name": "internal image reference as the address of a link is refused",
-      "html": "<p><a href=\"ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\">Chart</a></p>",
+      "html": "<p><a href=\"ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e\">Chart</a></p>",
       "markdown": "Chart"
     },
     {

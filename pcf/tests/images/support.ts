@@ -86,7 +86,7 @@ export class ServiceByHand implements ImageService {
 export const imageId = (number: number): string => `00000000-0000-4000-8000-${number.toString(16).padStart(12, "0")}`;
 
 /** How the text refers to it. */
-export const reference = (name: string, number: number): string => `![${name}](ayonto-richtextfile:${imageId(number)})`;
+export const reference = (name: string, number: number): string => `![${name}](ayonto-image:${imageId(number)})`;
 
 /** Lets promises that are settled run what waits for them. */
 export async function turns(): Promise<void> {

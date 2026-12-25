@@ -597,45 +597,45 @@
     {
       "name": "image-of-the-environment",
       "rule": "image",
-      "markdown": "![Besuch.jpg](ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e)",
+      "markdown": "![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)",
       "plainText": "[Bild: Besuch.jpg (0f8fad5b-d9cb-469f-a165-70867728950e)]",
       "segments": [
         ["mark", 0, 7, 0, 2],
         ["text", 7, 17, 2, 12],
-        ["mark", 17, 19, 12, 34],
-        ["text", 19, 55, 34, 70],
-        ["mark", 55, 57, 70, 71]
+        ["mark", 17, 19, 12, 27],
+        ["text", 19, 55, 27, 63],
+        ["mark", 55, 57, 63, 64]
       ]
     },
     {
       "name": "image-of-the-environment-without-alt",
       "rule": "image",
-      "markdown": "![](ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e)",
+      "markdown": "![](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)",
       "plainText": "[Bild (0f8fad5b-d9cb-469f-a165-70867728950e)]"
     },
     {
       "name": "image-of-the-environment-in-a-heading",
       "rule": "image",
-      "markdown": "# ![Besuch.jpg](ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e)",
+      "markdown": "# ![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)",
       "plainText": "[Bild: BESUCH.JPG (0f8fad5b-d9cb-469f-a165-70867728950e)]"
     },
     {
       "name": "image-of-the-environment-with-a-title",
       "rule": "image",
-      "markdown": "![Besuch.jpg](ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e \"Titel\")",
+      "markdown": "![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e \"Titel\")",
       "plainText": "[Bild: Besuch.jpg]"
     },
     {
       "name": "image-of-the-environment-with-an-identifier-in-capitals",
       "rule": "image",
-      "markdown": "![Besuch.jpg](ayonto-richtextfile:0F8FAD5B-D9CB-469F-A165-70867728950E)",
+      "markdown": "![Besuch.jpg](ayonto-image:0F8FAD5B-D9CB-469F-A165-70867728950E)",
       "plainText": "[Bild: Besuch.jpg]"
     },
     {
       "name": "image-of-the-environment-as-a-link",
       "rule": "link",
-      "markdown": "[Besuch.jpg](ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e)",
-      "plainText": "Besuch.jpg (ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e)"
+      "markdown": "[Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)",
+      "plainText": "Besuch.jpg (ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)"
     },
     {
       "name": "footnote",

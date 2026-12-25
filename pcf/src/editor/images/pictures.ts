@@ -12,7 +12,7 @@ import type { EditorState, Extension, Range } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
 
-import { IMAGE_SCHEME } from "../../domain/imageTarget";
+import { IMAGE_SCHEME } from "../../domain/urlPolicy";
 import { editorMode, fieldReading } from "../fieldState";
 import { imageConfig } from "./config";
 import type { ImageSetup } from "./config";

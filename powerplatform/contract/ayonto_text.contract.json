@@ -4646,8 +4646,8 @@
       "name": "richTextFile",
       "entry": {
         "since": "2.2.1.0",
-        "scheme": "ayonto-richtextfile:",
-        "pattern": "^ayonto-richtextfile:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "scheme": "ayonto-image:",
+        "pattern": "^ayonto-image:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
         "table": "msdyn_richtextfile",
         "columns": {
           "image": "msdyn_imageblob",
@@ -4669,7 +4669,6 @@
         "deletedWithReference": false,
         "deletedOnUninstall": false,
         "notUsed": [
-          "imageReference/scheme",
           "imageReference/pattern",
           "imageReference/idColumn",
           "rowKinds/image",

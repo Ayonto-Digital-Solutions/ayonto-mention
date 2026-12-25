@@ -646,8 +646,8 @@ IMAGE_REFERENCE = {"scheme": "ayonto-image:", "pattern": "^ayonto-image:[0-9a-f]
 #: Images as they are kept since 2.2.1.0: in the table the platform's own editor keeps its images in.
 RICH_TEXT_FILE = {
     "since": "2.2.1.0",
-    "scheme": "ayonto-richtextfile:",
-    "pattern": "^ayonto-richtextfile:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    "scheme": "ayonto-image:",
+    "pattern": "^ayonto-image:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     "table": "msdyn_richtextfile",
     "columns": {
         "image": "msdyn_imageblob",
@@ -1767,7 +1767,7 @@ def internal_problems(contract: dict) -> list[str]:
         except KeyError:
             say(f"images in the platform's table: {path} is said to be unused, and the contract has none")
     about_images = (
-        [f"imageReference/{key}" for key in reference]
+        [f"imageReference/{key}" for key, value in reference.items() if rich_text_file.get(key) != value]
         + [f"rowKinds/{kind['name']}" for kind in contract["rowKinds"] if kind["name"] == "image"]
         + [f"requestKinds/{kind['name']}" for kind in contract["requestKinds"] if kind["name"].startswith("image.")]
         + [
@@ -4206,7 +4206,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ),
             "images in the platform's table: they are": lambda c: c["imageReference"]["richTextFile"].update(maxBytes=737280),
             "images in the platform's table: the pattern takes": lambda c: c["imageReference"]["richTextFile"].update(
-                pattern="^ayonto-richtextfile:[0-9a-fA-F-]{36}$"
+                pattern="^ayonto-image:[0-9a-fA-F-]{36}$"
             ),
             "images in the platform's table: the switch is no setting": lambda c: c["imageReference"]["richTextFile"].update(
                 switch="images.on"
@@ -4252,7 +4252,7 @@ class EveryKindOfMistakeIsReported(unittest.TestCase):
             ("cleanup overdue", "| `withoutSettingsRow` | `false` |", "| `withoutSettingsRow` | `true` |"),
             ("settingsread norow", "| `version` | `0` | Der Zähler ohne Zeile.", "| `version` | `1` | Der Zähler ohne Zeile."),
             ("plaintext counted", "| `unit` | `utf16CodeUnits` |", "| `unit` | `characters` |"),
-            ("imagereference", "| `scheme` | `ayonto-image:` |", "| `scheme` | `image:` |"),
+            ("imagereference", "| `idColumn` | `ayonto_contenthash` |", "| `idColumn` | `ayonto_key` |"),
             ("imagereference richtextfile", "| `deletedOnUninstall` | `false` |", "| `deletedOnUninstall` | `true` |"),
             ("imagereference richtextfile", "| `maxBytes` | `10485760` |", "| `maxBytes` | `737280` |"),
             ("servicerows", "| `usageWrittenWhen` | `growth` |", "| `usageWrittenWhen` | `always` |"),

@@ -322,7 +322,7 @@ Eine Zeile je Bilddatei und Feld. Dieselbe Datei wird je Feld nur einmal abgeleg
 | `ayonto_draftid` | nein | Neuer, noch nicht gespeicherter Datensatz. |
 | `ayonto_expireson` | nein | Leer, solange die gültige Fassung auf das Bild verweist. Sonst Zeitpunkt + 24 h (§8). |
 
-**Bildverweis (nicht verwendet).** So hätte das Markdown auf ein Bild der Tool-Tabelle verwiesen. Die Form steht in `contract.json` (`imageReference`). Die URL-Prüfung kennt sie weiter; der Editor schreibt sie nicht und zeigt dazu kein Bild:
+**Bildverweis auf die Tool-Tabelle (nicht verwendet).** So hätte das Markdown auf ein Bild der Tool-Tabelle verwiesen. Die Form steht in `contract.json` (`imageReference`). Geschrieben hat sie nie jemand. Geblieben ist nur das Schema; dahinter steht heute eine andere Id (unten), und die URL-Prüfung lehnt die Form mit 64 Hex-Zeichen ab:
 
 <!-- contract:imagereference -->
 | Regel | Wert | Bedeutung |
@@ -334,7 +334,7 @@ Eine Zeile je Bilddatei und Feld. Dieselbe Datei wird je Feld nur einmal abgeleg
 **Bilder in der Tabelle von Microsoft (ab 2.2.1).** Ein Bild im Text ist eine Zeile in `msdyn_richtextfile`. In diese Tabelle legt auch der Rich-Text-Editor von Microsoft seine Bilder. Sie gehört nicht zu dieser Lösung; ohne sie gibt es keine Bilder. Im Markdown steht nur der Verweis:
 
 ```
-![Besuch.jpg](ayonto-richtextfile:0f8fad5b-d9cb-469f-a165-70867728950e)
+![Besuch.jpg](ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)
 ```
 
 Im Klartext der Host-Spalte stehen Name und Id der Zeile, damit sich das Bild auch von dort aus finden lässt. So lesen es Ansichten, Export, PDF und Suche:
@@ -347,12 +347,12 @@ Im Klartext der Host-Spalte stehen Name und Id der Zeile, damit sich das Bild au
 | Regel | Wert | Bedeutung |
 |---|---|---|
 | `since` | `2.2.1.0` | Ab dieser Version schreibt und zeigt das Control solche Verweise. Ein älteres Control zeigt an ihrer Stelle den Namen des Bilds. |
-| `scheme` | `ayonto-richtextfile:` | So beginnt der Verweis. |
-| `pattern` | `^ayonto-richtextfile:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | Der ganze Verweis: das Schema und die Id der Zeile, klein geschrieben, mit Bindestrichen, ohne Klammern. Eine andere Schreibweise gilt nicht. |
+| `scheme` | `ayonto-image:` | So beginnt der Verweis. Er sagt nicht, wo das Bild liegt. |
+| `pattern` | `^ayonto-image:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | Der ganze Verweis: das Schema und die Id der Zeile, klein geschrieben, mit Bindestrichen, ohne Klammern. Eine andere Schreibweise gilt nicht. Der Verweis hängt allein an der Id, nie an Größe, Bildart oder Prüfsumme der Datei. |
 | `table` | `msdyn_richtextfile` | Die Tabelle. |
 | `columns.image` | `msdyn_imageblob` | Das Bild, beim Anlegen als Base64. Es ist die primäre Bildspalte der Tabelle; nur deshalb geht das in einem Schritt. |
 | `columns.name` | `msdyn_name` | Der Dateiname, ohne Steuerzeichen und auf die Länge der Spalte gekürzt. Er steht auch im Text. |
-| `columns.parentId` | `msdyn_parentid` | Der Datensatz. Bleibt leer, solange er nicht gespeichert ist. |
+| `columns.parentId` | `msdyn_parentid` | Der Datensatz. Ist er noch nicht gespeichert, bleibt die Spalte leer, und das Control trägt ihn nach dem ersten Speichern nach. |
 | `columns.parentEntity` | `msdyn_parententityname` | Seine Tabelle. |
 | `columns.parentColumn` | `msdyn_parententity_fieldname` | Die Host-Spalte. |
 | `textColumnLength` | `100` | So viele Zeichen fassen die vier Textspalten. Ist die Angabe zum Datensatz länger, bleibt ihre Spalte leer. |
@@ -363,11 +363,11 @@ Im Klartext der Host-Spalte stehen Name und Id der Zeile, damit sich das Bild au
 | `writtenBy` | `control` | Das Control legt die Zeile selbst an, über `context.webAPI` und mit den Rechten der Person. Das Plug-in ist nicht beteiligt und liest keine Verweise. |
 | `deletedWithReference` | `false` | Wer ein Bild aus dem Text nimmt, löscht die Zeile nicht. |
 | `deletedOnUninstall` | `false` | Nach der Deinstallation bleiben die Zeilen. |
-| `notUsed` | `imageReference/scheme`, `imageReference/pattern`, `imageReference/idColumn`, `rowKinds/image`, `requestKinds/image.upload`, `requestKinds/image.read`, `settings/images.maxBytes`, `settings/images.maxPerField`, `settings/images.allowedHosts`, `limits/imageMaxBytes`, `limits/unboundImagesPerUser`, `limits/unboundImageTtlHours` | Diese Teile des Vertrags galten Bildern in `ayonto_text`. Sie bleiben, und nichts richtet sich nach ihnen. |
+| `notUsed` | `imageReference/pattern`, `imageReference/idColumn`, `rowKinds/image`, `requestKinds/image.upload`, `requestKinds/image.read`, `settings/images.maxBytes`, `settings/images.maxPerField`, `settings/images.allowedHosts`, `limits/imageMaxBytes`, `limits/unboundImagesPerUser`, `limits/unboundImageTtlHours` | Diese Teile des Vertrags galten Bildern in `ayonto_text`. Sie bleiben, und nichts richtet sich nach ihnen. |
 
 - **Rechte:** Es gelten die Rechte der Person an `msdyn_richtextfile`, wie beim Editor von Microsoft. Die Rollen dieser Lösung geben keine. Wer den Text lesen darf, aber nicht die Zeile, sieht an der Stelle des Bilds den Namen und den Grund.
-- **Die Datei bleibt, wie sie ist.** Das Control verkleinert und wandelt nichts um. Ein Ablauf der Umgebung darf das Bild in seiner Zeile ersetzen; der Verweis bleibt derselbe.
-- **Eine Ausnahme beim Löschen:** Wird das Hochladen abgebrochen oder passt das Bild am Ende nicht in den Text, versucht das Control, die eben angelegte Zeile wieder zu löschen. Auf sie hat noch kein Text verwiesen.
+- **Die Datei bleibt, wie sie ist.** Das Control verkleinert und wandelt nichts um. Ein Ablauf der Umgebung darf das Bild in seiner Zeile ersetzen, auch durch ein kleineres oder eines anderer Art. Verweis und Klartext bleiben dieselben, auch der Dateiname. Das Control hält keine Fassung des Bilds fest: Gezeigt wird, was die Adresse beim Öffnen des Datensatzes liefert.
+- **Eine Ausnahme beim Löschen:** Kommt nach einem Abbruch, nach Ablauf der Zeit oder weil das Bild am Ende nicht in den Text passt, kein Verweis zustande, versucht das Control, die eben selbst angelegte Zeile wieder zu löschen. Auf sie hat noch kein Text verwiesen.
 
 ### 5.6 Anfrage (`request`)
 
@@ -2392,7 +2392,7 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
 - **Absender der E-Mail (ab M2):** `mentions.email.senderQueueId` ist leer oder eine UUID, klein geschrieben und ohne Klammern; alles andere ist `SETTINGS_INVALID`. Sind die Spalte, ihre Erwähnungen und deren E-Mail eingeschaltet, darf sie nicht leer sein. Beim Lesen einer gespeicherten Zeile gilt diese zweite Regel nicht: Eine Zeile aus 2.0 mit eingeschalteter E-Mail und ohne Absender bleibt lesbar, und die Zustellung scheitert dann mit `SENDER_MISSING` (§10.2). Der Wert geht nur an die Verwaltung.
 - **Obergrenzen werden nie gesenkt.** Eine gespeicherte Zeile, die das Plug-in nicht lesen kann – ein Wert über dem Max, ein unbekanntes Feld –, zählt wie die Vorgaben. Damit ist die Spalte ausgeschaltet. Ein kleineres Max schaltete also beim Update Spalten ab. Deshalb bleibt etwa `mentions.inApp.body` bei 1000, obwohl die Zustellung auf 500 kürzt.
 - **Vorlagen:** `{"id": "<UUID>", "name": "…", "markdown": "…"}`. `name` hat 1 bis 100 UTF-16-Einheiten. `markdown` ist höchstens so lang wie die Längengrenze (§9.1), gezählt wie sie: nach dem Angleichen der Zeilenenden (§11). Vorlagen gehen an jeden Rolleninhaber (§6.8, `settings.read`) und dürfen nichts Vertrauliches enthalten.
-- **Bild-Hosts:** Hostnamen klein geschrieben, ohne Schema, Port und Pfad. Je Eintrag 1 bis 253 Zeichen aus `a` bis `z`, `0` bis `9`, `-` und `.` (`allowedHostMaxLength`); internationale Namen stehen in ihrer ASCII-Form. Alles andere ist `SETTINGS_INVALID`. Externe Bilder werden nur über `https` geladen.
+- **Bild-Hosts:** Hostnamen klein geschrieben, ohne Schema, Port und Pfad. Je Eintrag 1 bis 253 Zeichen aus `a` bis `z`, `0` bis `9`, `-` und `.` (`allowedHostMaxLength`); internationale Namen stehen in ihrer ASCII-Form. Alles andere ist `SETTINGS_INVALID`. Die Liste ist nicht verwendet (§5.5): Externe Bilder lädt das Control nicht.
 - Unbekannte Felder führen zu `SETTINGS_INVALID`. Ebenso ein Name, der im selben Objekt doppelt vorkommt, ein Name mit einem Punkt – `{"mentions.enabled": true}` ist nicht die verschachtelte Form – und JSON, das tiefer verschachtelt ist, als das Plug-in liest. Keiner dieser Fälle ist `PROTOCOL_FIELDS`: Der Schreibweise nach sind es JSON-Objekte (§6.4).
 
 **Was `settings.read` liefert.** Die Teile des Ergebnisses und woher ihre Werte kommen (§6.8). Der Vertrag führt sie unter `resultParts` der Anfrageart:
@@ -2439,7 +2439,7 @@ Sie stehen als JSON-Objekt in `ayonto_data` der Einstellungszeile. Ein Punkt im 
   - **Je Feld** ist die Grenze ein Schutz, keine genaue Zahl: Zwei Anmeldungen zugleich können sie um eine überschreiten. Dieselbe Person entsteht auch dann nur einmal; dafür sorgt der Schlüssel.
   - **Die Sperrfrist** ist ebenso wenig genau. Melden zwei Anfragen dieselbe Person im selben Moment in zwei Spalten eines Datensatzes an, sieht keine die Erwähnung der anderen, und die Person bekommt zwei Nachrichten. Das wird hingenommen.
   - **Beim Stundenwechsel** kann die Zählung einmal neu beginnen: Wartet eine Anfrage von kurz vor der vollen Stunde auf eine von danach, findet sie die neue Stunde vor, beginnt bei 0 und schreibt die alte zurück. Die nächste Anfrage beginnt dann wieder bei 0. Auch das wird hingenommen.
-- **Bilder:** Größe und Anzahl je Feld sind begrenzt. Erlaubt sind PNG, JPEG, GIF und WebP. Den Typ erkennt das Plug-in an den Bytes, nicht an einer Angabe des Controls.
+- **Bilder in `ayonto_text` (nicht verwendet, §5.5):** Größe und Anzahl je Feld sind begrenzt. Erlaubt sind PNG, JPEG, GIF und WebP. Den Typ erkennt das Plug-in an den Bytes, nicht an einer Angabe des Controls.
 - **Nachrichten** enthalten keinen Auszug aus dem Text.
 - **Freigabe** erhält die erwähnte Person nur, wenn der Auslöser den Datensatz selbst teilen darf, beim Anmelden und noch einmal bei der Zustellung (§10.2).
 
@@ -2977,7 +2977,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F87 | Festlegung | **Eine fehlende Aktivität und ein Entwurf zählen erst nach 24 h als gescheitert. Neben einer E-Mail mit Ausgang wird nichts mehr zugestellt (§10.2).** | Vorher kann der erste Lauf noch arbeiten. Und nach einem Abbruch weiß niemand, ob die Benachrichtigung schon hinausging. |
 | F88 | Festlegung | **Ob eine offene Episode vorbei ist, deren Person in keiner Fassung stand, entscheidet die nächste Anmeldung am Feldzustand und am Alter der Episode, nicht die Übernahme (§10.1).** | Sonst bliebe eine spätere Erwähnung ohne Nachricht und ohne Hinweis. Die Übernahme sieht nicht, ob der Name gelöscht oder eben erst gewählt wurde, und verwürfe im zweiten Fall eine Nachricht, die noch hinaus soll. |
 | F89 | Festlegung | **Formatierzeichen zwischen einer Grenze und dem Namen zählen nicht, ab 2.2 (§10.5).** | Wer `**@Dana**` von Hand schreibt, ist beim `@`, bevor etwas fett ist. Ohne die Regel öffnete sich dort keine Auswahl, und beim Löschen eines Sternchens fiele die Person still aus dem Verzeichnis. Das Plug-in liest keine Namen im Text und ist nicht betroffen. |
-| F90 | Widerspruch | **Bilder liegen ab 2.2.1 in `msdyn_richtextfile` und nicht in `ayonto_text`; F12 gilt damit nicht mehr. Das Markdown verweist mit `ayonto-richtextfile:<imageId>` (§5.5).** | Festlegung des Auftraggebers. Die Tabelle fasst Bilder bis 10 MB, und was die Umgebung mit ihren Bildern tut, gilt auch für diese. Der Browser zeigt sie ohne Umweg über das Plug-in. Dafür gelten die Rechte an dieser Tabelle und nicht die am Datensatz. |
+| F90 | Widerspruch | **Bilder liegen ab 2.2.1 in `msdyn_richtextfile` und nicht in `ayonto_text`; F12 gilt damit nicht mehr. Das Markdown verweist mit `ayonto-image:<imageId>`; die Bild-Id ist die GUID der Zeile (§5.5).** | Festlegung des Auftraggebers. Die Tabelle fasst Bilder bis 10 MB, und was die Umgebung mit ihren Bildern tut, gilt auch für diese. Der Browser zeigt sie ohne Umweg über das Plug-in. Dafür gelten die Rechte an dieser Tabelle und nicht die am Datensatz. |
 
 ## 14. Offene Punkte
 

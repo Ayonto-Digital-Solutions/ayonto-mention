@@ -185,7 +185,7 @@ export function bareLinks(markdown: string): string[] {
  * nothing to the URL check. Null when there is nothing to object to.
  */
 export function browserObjection(address: string): string | null {
-    if (/^ayonto-image:[0-9a-f]{64}$/.test(address)) {
+    if (/^ayonto-image:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(address)) {
         return null;
     }
     let parsed: URL;

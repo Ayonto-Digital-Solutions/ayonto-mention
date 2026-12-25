@@ -355,7 +355,7 @@ describe("where an image can stand", () => {
         }
         settle(view);
         expect(pictures(view)).toHaveLength(1);
-        expect(seen(view)).not.toContain("ayonto-richtextfile");
+        expect(seen(view)).not.toContain("ayonto-image");
     });
 
     it.each<[string, string, number]>([
@@ -545,7 +545,7 @@ describe("an image in the text", () => {
     });
 
     it("is called what its file is called, whatever signs that has", () => {
-        const { view } = stage(`![a \\[1\\] \\*b\\* &amp; c.png](ayonto-richtextfile:${imageId(1)})`);
+        const { view } = stage(`![a \\[1\\] \\*b\\* &amp; c.png](ayonto-image:${imageId(1)})`);
 
         expect(view.dom.querySelector<HTMLImageElement>(".cm-ay-picture img")?.alt).toBe("a [1] *b* & c.png");
     });
@@ -555,19 +555,19 @@ describe("an image in the text", () => {
         ["an address of this page", `![a](/api/data/v9.2/msdyn_richtextfiles(${imageId(1)})/msdyn_imageblob/$value)`],
         ["a script", "![a](javascript:alert(1))"],
         ["an image in the text itself", "![a](data:image/png;base64,iVBORw0KGgo=)"],
-        ["the scheme that is not used", `![a](ayonto-image:${"0f".repeat(32)})`],
-        ["an identifier in capitals", `![a](ayonto-richtextfile:${"0F8FAD5B-D9CB-469F-A165-70867728950E"})`],
-        ["more behind the identifier", `![a](ayonto-richtextfile:${imageId(1)}/../../systemusers)`],
-        ["another record in the address", `![a](ayonto-richtextfile:${imageId(1)}\\)/x)`],
-        ["a title", `![a](ayonto-richtextfile:${imageId(1)} "Titel")`],
-        ["angle brackets", `![a](<ayonto-richtextfile:${imageId(1)}>)`],
-        ["a blank", `![a]( ayonto-richtextfile:${imageId(1)})`],
-        ["a character reference", `![a](&#97;yonto-richtextfile:${imageId(1)})`],
-        ["a definition", `![a][b]\n\n[b]: ayonto-richtextfile:${imageId(1)}`],
-        ["a link", `[a](ayonto-richtextfile:${imageId(1)})`],
+        ["a hash behind the scheme", `![a](ayonto-image:${"0f".repeat(32)})`],
+        ["an identifier in capitals", `![a](ayonto-image:${"0F8FAD5B-D9CB-469F-A165-70867728950E"})`],
+        ["more behind the identifier", `![a](ayonto-image:${imageId(1)}/../../systemusers)`],
+        ["another record in the address", `![a](ayonto-image:${imageId(1)}\\)/x)`],
+        ["a title", `![a](ayonto-image:${imageId(1)} "Titel")`],
+        ["angle brackets", `![a](<ayonto-image:${imageId(1)}>)`],
+        ["a blank", `![a]( ayonto-image:${imageId(1)})`],
+        ["a character reference", `![a](&#97;yonto-image:${imageId(1)})`],
+        ["a definition", `![a][b]\n\n[b]: ayonto-image:${imageId(1)}`],
+        ["a link", `[a](ayonto-image:${imageId(1)})`],
         ["code", `\`${reference("a", 1)}\``],
         ["a block of code", `\`\`\`\n${reference("a", 1)}\n\`\`\``],
-        ["HTML", `<img src="ayonto-richtextfile:${imageId(1)}">`],
+        ["HTML", `<img src="ayonto-image:${imageId(1)}">`],
     ])("is loaded for nothing else: %s", (_what, markdown) => {
         const { view, service } = stage(`${markdown}\n\nText`);
 

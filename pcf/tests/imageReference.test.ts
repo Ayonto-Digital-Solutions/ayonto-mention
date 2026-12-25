@@ -9,15 +9,15 @@ const HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
 describe("the image a destination refers to", () => {
     it("is the one behind the scheme", () => {
-        expect(imageIdIn(`ayonto-richtextfile:${ID}`)).toBe(ID);
+        expect(imageIdIn(`ayonto-image:${ID}`)).toBe(ID);
     });
 
     // The vectors hold every other spelling; here is that nothing else counts as one of ours.
     it.each([
-        ["an identifier in capitals", `ayonto-richtextfile:${ID.toUpperCase()}`],
-        ["a way out of the address", `ayonto-richtextfile:${ID})/$value`],
+        ["an identifier in capitals", `ayonto-image:${ID.toUpperCase()}`],
+        ["a way out of the address", `ayonto-image:${ID})/$value`],
         ["an identifier alone", ID],
-        ["the scheme that is not used", `ayonto-image:${HASH}`],
+        ["the hash of a file", `ayonto-image:${HASH}`],
         ["an address elsewhere", "https://example.com/a.png"],
         ["an address of this page", `/api/data/v9.2/msdyn_richtextfiles(${ID})/msdyn_imageblob/$value`],
         ["an image in the text itself", "data:image/png;base64,iVBORw0KGgo="],
@@ -30,20 +30,20 @@ describe("the image a destination refers to", () => {
 
 describe("what stands behind the name of an image", () => {
     it("names it in the one spelling there is", () => {
-        expect(imageIdBehind(`](ayonto-richtextfile:${ID})`)).toBe(ID);
+        expect(imageIdBehind(`](ayonto-image:${ID})`)).toBe(ID);
     });
 
     it.each([
-        ["a title", `](ayonto-richtextfile:${ID} "Titel")`],
-        ["angle brackets", `](<ayonto-richtextfile:${ID}>)`],
-        ["a blank in front", `]( ayonto-richtextfile:${ID})`],
-        ["a blank behind", `](ayonto-richtextfile:${ID} )`],
-        ["a line break", `](\nayonto-richtextfile:${ID})`],
-        ["an identifier in capitals", `](ayonto-richtextfile:${ID.toUpperCase()})`],
-        ["a scheme in capitals", `](AYONTO-RICHTEXTFILE:${ID})`],
+        ["a title", `](ayonto-image:${ID} "Titel")`],
+        ["angle brackets", `](<ayonto-image:${ID}>)`],
+        ["a blank in front", `]( ayonto-image:${ID})`],
+        ["a blank behind", `](ayonto-image:${ID} )`],
+        ["a line break", `](\nayonto-image:${ID})`],
+        ["an identifier in capitals", `](ayonto-image:${ID.toUpperCase()})`],
+        ["a scheme in capitals", `](AYONTO-IMAGE:${ID})`],
         ["a label", "][r]"],
         ["another address", "](a.png)"],
-        ["no identifier", "](ayonto-richtextfile:)"],
+        ["no identifier", "](ayonto-image:)"],
         ["nothing", ""],
     ])("is nothing of ours with %s, and the column names no identifier", (_what, written) => {
         expect(imageIdBehind(written)).toBeNull();
@@ -55,7 +55,7 @@ describe("the Markdown of an image", () => {
     it("has one spelling, and the column shows the name and the identifier", () => {
         const markdown = imageMarkdown("Besuch.jpg", ID);
 
-        expect(markdown).toBe(`![Besuch.jpg](ayonto-richtextfile:${ID})`);
+        expect(markdown).toBe(`![Besuch.jpg](ayonto-image:${ID})`);
         expect(toPlainText(markdown ?? "")).toBe(`[Bild: Besuch.jpg (${ID})]`);
     });
 
@@ -63,7 +63,7 @@ describe("the Markdown of an image", () => {
         const text = toPlainText(`Vorher ${imageMarkdown("a.png", ID) ?? ""} nachher`);
 
         expect(text).toBe(`Vorher [Bild: a.png (${ID})] nachher`);
-        expect(text).not.toContain("ayonto-richtextfile");
+        expect(text).not.toContain("ayonto-image");
     });
 
     it("is not written for what is no identifier", () => {
@@ -93,7 +93,7 @@ describe("the Markdown of an image", () => {
 
         expect(toPlainText(markdown)).toBe(`[Bild: ${canonicalPlainText(name)} (${ID})]`);
         expect(projectMarkdown(markdown).links).toEqual([]);
-        expect(markdown.endsWith(`](ayonto-richtextfile:${ID})`)).toBe(true);
+        expect(markdown.endsWith(`](ayonto-image:${ID})`)).toBe(true);
     });
 
     it("reads back as its name for whatever a file is called", () => {

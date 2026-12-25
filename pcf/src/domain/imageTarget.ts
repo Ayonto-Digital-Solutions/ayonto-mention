@@ -5,11 +5,7 @@
  * to answer the same: an image that shows is one the column names by its
  * identifier, and the other way round.
  */
-import { checkUrl } from "./urlPolicy";
-import type { ImageScheme } from "./urlPolicy";
-
-/** The scheme of the references this product writes and shows. */
-export const IMAGE_SCHEME: ImageScheme = "ayonto-richtextfile";
+import { IMAGE_SCHEME, checkUrl } from "./urlPolicy";
 
 /**
  * The identifier of the image a destination refers to, or null for any other
@@ -18,7 +14,7 @@ export const IMAGE_SCHEME: ImageScheme = "ayonto-richtextfile";
  */
 export function imageIdIn(destination: string): string | null {
     const decision = checkUrl(destination, "image");
-    return decision.allowed && decision.scheme === IMAGE_SCHEME ? (decision.imageId ?? null) : null;
+    return decision.allowed ? (decision.imageId ?? null) : null;
 }
 
 /**
