@@ -151,6 +151,7 @@ test("roles: missing is red, without inheritance is a hint", async ({ open, data
   const page = await open();
   await expect(light(page, "roles")).toHaveAttribute("data-light", "warning");
   await expect(light(page, "roles")).toContainText("Die Mitgliedsvererbung ist aus.");
+  await expect(light(page, "roles")).toContainText("Power Platform Admin Center");
   dataverse.roles = dataverse.roles.filter(({ name }) => name !== user.name);
   await checkAgain(page);
   await said(page, "roles", "bad", `Es fehlt: ${user.name}`, "Importiere die Lösung AyontoMention noch einmal.");

@@ -160,7 +160,7 @@ test("what does not fit this environment says so and cannot be chosen", async ({
   ]));
   await expect(row(page, "example_gone-description")).toContainText("Diese Tabelle gibt es hier nicht.");
   await expect(row(page, "account-example_gone")).toContainText("Dieses Feld gibt es hier nicht.");
-  await expect(row(page, "account-example_rich")).toContainText("nicht geeignet: Rich-Text");
+  await expect(row(page, "account-example_rich")).toContainText("nicht geeignet: hat schon einen eigenen Editor");
   await expect(page.locator("#panel-columns tbody input:enabled")).toHaveCount(0);
   await page.locator("#import-cancel").click();
   await expect(page.locator("#fields-add")).toBeVisible();

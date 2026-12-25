@@ -35,6 +35,19 @@ test("every form of a table is listed with what it has", async ({ open }) => {
   await expect(values.locator("dd")).toHaveText(["name", "gebunden an name"]);
 });
 
+test("a field that is on a form keeps its instructions, with the values to copy", async ({ open }) => {
+  const page = await open("forms");
+  const more = page.locator("#forms-guide-account-description");
+  await expect(more.locator("summary")).toHaveText("„Beschreibung (Firma)“ auf ein weiteres Formular setzen");
+  await expect(more.locator("ol"), "folded until somebody wants it").toBeHidden();
+  await more.locator("summary").click();
+  await expect(more.locator("ol.guide")).toBeVisible();
+  await expect(more.locator(".value code")).toHaveText(["accountid", "account"]);
+  await expect(more.locator("ol.guide")).toContainText("„An Tabellenspalte binden“ wählen und diese Spalte suchen");
+  await expect(more.locator("ol.guide")).toContainText("im Feld „Statischer Wert“ eintippen");
+  await expect(page.locator("#forms-guide-account-description-head")).toBeVisible();
+});
+
 test("a form that comes only from a managed solution is not changed here", async ({ open }) => {
   const page = await open("forms");
   await expect(row(page, FORM.sales)).toContainText("nur aus verwalteter Lösung");
@@ -248,7 +261,7 @@ test.describe("when the page does not offer to change a form", () => {
   test("the person may not customize", async ({ open, dataverse }) => {
     delete dataverse.me.privileges.prvWriteSystemForm;
     const page = await open("forms");
-    await expect(page.locator("#panel-forms")).toContainText("Nur lesen. Formulare ändert, wer Anpassungen vornehmen darf");
+    await expect(page.locator("#panel-forms")).toContainText("Nur lesen. Nur wer Anpassungen vornehmen darf, etwa mit der Rolle „Systemanpasser“, kann Formulare ändern.");
     await expect(repair(page)).toBeDisabled();
   });
 

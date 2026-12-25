@@ -454,7 +454,7 @@ test.describe("the plug-in refuses", () => {
     await expect(toggle(page)).toBeEnabled();
     dataverse.tables[0].columns[0].Format = "RichText";
     await flip(page);
-    await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Dieses Feld ist nicht geeignet, etwa wegen Rich-Text oder Feldsicherheit. (COLUMN_NOT_SUPPORTED)`);
+    await expect(notice(page)).toContainText(`Nicht gespeichert: ${DESCRIPTION}. Dieses Feld ist nicht geeignet, etwa weil es schon einen eigenen Editor hat oder besonders geschützt ist. (COLUMN_NOT_SUPPORTED)`);
     expect(dataverse.stored("account", "description")).toBeNull();
   });
 
@@ -526,9 +526,9 @@ test.describe("which columns can be switched", () => {
   test("unsuitable ones say why, and there is nothing to press", async ({ open }) => {
     const page = await open("columns");
     await pickTable(page);
-    await expect(page.locator("#column-account-example_rich")).toContainText("nicht geeignet: Rich-Text");
+    await expect(page.locator("#column-account-example_rich")).toContainText("nicht geeignet: hat schon einen eigenen Editor");
     await expect(page.locator("#column-account-example_rich button")).toHaveCount(0);
-    await expect(page.locator("#column-account-example_secured")).toContainText("nicht geeignet: Feldsicherheit");
+    await expect(page.locator("#column-account-example_secured")).toContainText("nicht geeignet: ist besonders geschützt");
     await expect(page.locator("#column-account-example_secured button")).toHaveCount(0);
     await expect(page.locator("#fields > li"), "no helper column, nothing unreadable").toHaveCount(4);
     await pickTable(page, "Virtuelle Tabelle");
@@ -634,7 +634,7 @@ test.describe("rights", () => {
     dataverse.me.privileges = { ...USER };
     const page = await open("columns");
     await pick(page);
-    await expect(page.locator("#panel-columns")).toContainText("Nur lesen. Felder richtet ein, wer dazu berechtigt ist (Rolle „Ayonto Text – Verwaltung“) oder Systemadministrator ist.");
+    await expect(page.locator("#panel-columns")).toContainText("Nur lesen. Nur Systemadministratoren und wer die Rolle „Ayonto Text – Verwaltung“ hat, können Felder einrichten.");
     await expect(toggle(page)).toBeChecked();
     await expect(toggle(page)).toBeDisabled();
     await expect(page.locator("#settings-open")).toBeDisabled();
