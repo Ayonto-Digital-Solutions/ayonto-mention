@@ -5,7 +5,10 @@
 import type { ChangeSet, EditorState } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
-import { readMarkdown } from "../../domain/plainText";
+import { plainOffsetAt, readMarkdown } from "../../domain/plainText";
+import type { PlainTextProjection } from "../../domain/plainText";
+import { IMAGE_SCHEME } from "../../domain/urlPolicy";
+import { ownImage } from "../images/ownImage";
 import { hintOf } from "../treeReading";
 import type { Slice } from "../treeReading";
 import { markdownLanguage } from "../language";
@@ -54,15 +57,34 @@ function kept<Result>(read: (text: string) => Result): (text: string) => Result 
 /** A text the editor does not hold, or not yet. */
 export const readAs: (text: string) => Written = kept((text) => ({ text, tree: markdownLanguage.parser.parse(text) }));
 
+/** How many signs there are in what the column says for the images of a text. */
+function signsInImages(text: string, projection: PlainTextProjection): number {
+    let count = 0;
+    if (text.includes(`${IMAGE_SCHEME}:`)) {
+        readAs(text).tree.iterate({
+            enter: ({ node, from, to }) => {
+                if (ownImage(node, (start, end) => text.slice(start, end)) !== null) {
+                    count += signsIn(projection.text.slice(plainOffsetAt(projection, from, "after"), plainOffsetAt(projection, to, "before")));
+                }
+            },
+        });
+    }
+    return count;
+}
+
 /**
  * How many signs a reader sees of a text, and whether it is read as Markdown.
  * The address of a link stands behind its text there, once for each part of a
- * link that was divided. What is in it is no sign.
+ * link that was divided. What is in it is no sign, and neither is what is in
+ * the name of an image.
  */
 const shownOf = kept((text) => {
     const { projection } = readMarkdown(text);
-    const inAddresses = projection?.links.reduce((count, { shown, target }) => count + (shown === "both" ? signsIn(target) : 0), 0);
-    return { isFormatted: projection !== null, signs: signsIn(projection?.text ?? text) - (inAddresses ?? 0) };
+    if (projection === null) {
+        return { isFormatted: false, signs: signsIn(text) };
+    }
+    const inAddresses = projection.links.reduce((count, { shown, target }) => count + (shown === "both" ? signsIn(target) : 0), 0);
+    return { isFormatted: true, signs: signsIn(projection.text) - inAddresses - signsInImages(text, projection) };
 });
 
 /** Whether a text is still read as Markdown. One that is too long is plain text to everybody. */

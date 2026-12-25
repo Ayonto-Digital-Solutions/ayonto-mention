@@ -384,6 +384,11 @@ function pastWord(state: EditorState, isForward: boolean): number | null {
         }
         const atom = atomAt(state, start, isForward);
         const next = atom === null ? line.from + findClusterBreak(text, start - line.from, isForward) : isForward ? atom.to : atom.from;
+        if (atom !== null && text.startsWith("![", atom.from - line.from)) {
+            // An image is no part of the word it stands next to, and goes for itself.
+            place = category === null ? next : place;
+            break;
+        }
         // Of a character with a backslash only the character is shown.
         const shown = text.slice(Math.min(start, next) - line.from, Math.max(start, next) - line.from).replace(/^\\(?=.)/, "");
         const is = categorize(shown);
