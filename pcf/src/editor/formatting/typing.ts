@@ -313,6 +313,11 @@ const lastSign = StateField.define<LastSign | null>({
     },
 });
 
+/** Whether a sign was typed with the last key, so that Backspace takes it back and nothing else. */
+export function signJustTyped(state: EditorState): boolean {
+    return state.selection.main.head === state.field(lastSign, false)?.to;
+}
+
 /** The sign that a key takes back, because it was typed with the key before. */
 function takenBack(asked: Transaction): LastSign | null {
     const { startState } = asked;
@@ -323,7 +328,8 @@ function takenBack(asked: Transaction): LastSign | null {
     }
     let isOnly = true;
     asked.changes.iterChangedRanges((from, to) => {
-        isOnly = isOnly && from >= last.from && to <= last.to;
+        // The other half of a sign goes with it: nobody sees where one ends.
+        isOnly = isOnly && to <= last.to && (from >= last.from || /^[*~=`]+$/.test(startState.doc.sliceString(from, to)));
     });
     return isOnly ? last : null;
 }

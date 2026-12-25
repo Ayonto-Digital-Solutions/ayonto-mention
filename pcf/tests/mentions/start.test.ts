@@ -1,0 +1,132 @@
+/** The button that begins to mention somebody. */
+import { EditorView } from "@codemirror/view";
+
+import { editorNotice } from "../../src/editor/fieldState";
+import type { EditorNotice } from "../../src/editor/fieldState";
+import { startMention } from "../../src/editor/mentions/start";
+import { focus, press, unmountAll } from "../editor/support";
+import { DANA, Field, STRINGS, personOf } from "./support";
+import type { FieldOptions } from "./support";
+
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+
+afterEach(() => {
+    unmountAll();
+    jest.useRealTimers();
+});
+
+describe.each([
+    ["with formatting", true],
+    ["without formatting", false],
+])("the button in a field %s", (_kind, formatting) => {
+    const fieldOf = (text: string, options: FieldOptions = {}): Field => new Field(text, { formatting, ...options });
+
+    it.each([
+        ["an empty field", "", 0, "@"],
+        ["behind a blank", "Hallo ", 6, "Hallo @"],
+        ["behind a word, with a blank between", "Hallo", 5, "Hallo @"],
+        ["in front of a word", "Hallo Welt", 6, "Hallo @Welt"],
+    ])("writes the sign, and says what to type: %s", async (_where, text, caret, after) => {
+        const field = fieldOf(text);
+        await focus(field.view);
+        field.caret(caret);
+
+        expect(startMention(field.view)).toBe(true);
+
+        expect(field.doc).toBe(after);
+        expect(field.head).toBe(after.indexOf("@") + 1);
+        expect(field.status).toBe(STRINGS.who);
+        expect(field.spoken).toBe(STRINGS.who);
+        await field.pause();
+        expect(field.search.asked).toEqual([]);
+    });
+
+    it("goes on like an @ that was typed", async () => {
+        const field = fieldOf("Hallo");
+        await focus(field.view);
+        startMention(field.view);
+
+        await field.ask("Da", [DANA]);
+        press(field.view, "Enter");
+
+        expect(field.doc).toBe("Hallo @Dana ");
+        expect(field.shown).toEqual(["@Dana"]);
+    });
+
+    it("writes behind what is selected, and never over it", async () => {
+        const field = fieldOf("Hallo Welt");
+        await focus(field.view);
+        field.select(0, 5);
+
+        startMention(field.view);
+
+        expect(field.doc).toBe("Hallo @ Welt");
+    });
+
+    it("writes at the end of a text nobody has been in", () => {
+        const field = fieldOf("Hallo Welt");
+        field.caret(0);
+
+        startMention(field.view);
+
+        expect(field.doc).toBe("Hallo Welt @");
+    });
+
+    it("writes no second one, and asks again where Escape put it away", async () => {
+        const field = fieldOf("");
+        await focus(field.view);
+        startMention(field.view);
+        startMention(field.view);
+        expect(field.doc).toBe("@");
+
+        press(field.view, "Escape");
+        expect(field.box).toBeNull();
+        startMention(field.view);
+
+        expect(field.doc).toBe("@");
+        expect(field.status).toBe(STRINGS.who);
+    });
+
+    it("does nothing where nobody can be mentioned", () => {
+        for (const options of [{ setup: { enabled: () => false } }, { readOnly: true }, { mode: "read" }] satisfies FieldOptions[]) {
+            const field = fieldOf("Hallo", options);
+            expect(startMention(field.view)).toBe(false);
+            expect(field.doc).toBe("Hallo");
+        }
+    });
+
+    it("is taken back in one step", async () => {
+        const field = fieldOf("Hallo", { people: [personOf(DANA)] });
+        await focus(field.view);
+        startMention(field.view);
+
+        press(field.view, "z", { ctrlKey: true });
+
+        expect(field.doc).toBe("Hallo");
+    });
+});
+
+it("says so where a mention cannot stand, and writes nothing", async () => {
+    const notices: EditorNotice[] = [];
+    const field = new Field("`Code`");
+    const heard = EditorView.updateListener.of(({ transactions }) => {
+        transactions.forEach(({ effects }) => {
+            effects.forEach((effect) => {
+                if (effect.is(editorNotice)) {
+                    notices.push(effect.value);
+                }
+            });
+        });
+    });
+    const { StateEffect } = await import("@codemirror/state");
+    field.view.dispatch({ effects: StateEffect.appendConfig.of(heard) });
+    await focus(field.view);
+    field.caret(3);
+
+    startMention(field.view);
+
+    expect(field.doc).toBe("`Code`");
+    expect(notices).toEqual(["mention-not-possible"]);
+});

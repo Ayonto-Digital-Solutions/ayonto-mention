@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Text, makeStyles, mergeClasses, shorthands, tokens } from "@fluentui/react-components";
 import { Transaction } from "@codemirror/state";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -14,10 +14,12 @@ import type { LinkDraft } from "../editor/formatting/link";
 import { NO_TOOLS, linkAsked, sameTools, toolsOf } from "../editor/formatting/tools";
 import type { Tools } from "../editor/formatting/tools";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
+import { canMention } from "../editor/mentions/config";
 import { createEditorState, hasAdditions, reconfigure, withoutAdditions } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
+import { TEXT_PADDING } from "../editor/theme";
 import { contentTakenUp, isSameContent, isSameText, selectionIn } from "../editor/takeOver";
 import { FormattingToolbar } from "./FormattingToolbar";
 
@@ -70,6 +72,8 @@ export interface MarkdownEditorProps {
     readonly revision: number;
     /** How a field with formatting is shown. A field without has one way, and this is not looked at. */
     readonly mode: EditorMode;
+    /** Told when the person wants to see the signs the text is written with, or no longer. Without it nothing changes. */
+    readonly onShowSigns?: ((shows: boolean) => void) | undefined;
     /**
      * False for a field that is plain text on purpose: every character stays the
      * one it is, there is nothing to switch, and nothing is said about formatting
@@ -120,12 +124,28 @@ export interface MarkdownEditorProps {
 }
 
 const useStyles = makeStyles({
+    /** One box around the buttons, the text and what is said about it. */
     root: {
+        backgroundColor: tokens.colorNeutralBackground1,
+        border: `1px solid ${tokens.colorNeutralStroke1}`,
+        borderRadius: tokens.borderRadiusXLarge,
+        boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
         minWidth: 0,
-        rowGap: tokens.spacingVerticalXS,
         width: "100%",
+    },
+    writing: {
+        ...shorthands.borderColor(tokens.colorBrandStroke1),
+        boxShadow: `0 0 0 1px ${tokens.colorBrandStroke1}`,
+        "@media (forced-colors: active)": {
+            outlineColor: "Highlight",
+            outlineStyle: "solid",
+            outlineWidth: "2px",
+        },
+    },
+    locked: {
+        backgroundColor: tokens.colorNeutralBackground2,
     },
     editor: {
         minWidth: 0,
@@ -133,9 +153,23 @@ const useStyles = makeStyles({
     },
     footer: {
         alignItems: "baseline",
-        columnGap: tokens.spacingHorizontalS,
+        color: tokens.colorNeutralForeground3,
         display: "flex",
         flexWrap: "wrap",
+    },
+    /** Its room is there before somebody writes: a form must not move when they click into the field or out of it. */
+    footerInUse: {
+        borderTop: "1px solid transparent",
+        minHeight: tokens.lineHeightBase200,
+        paddingBlockEnd: "10px",
+        paddingBlockStart: "8px",
+        paddingInline: tokens.spacingHorizontalL,
+    },
+    footerInSight: {
+        borderTopColor: tokens.colorNeutralStroke3,
+    },
+    whileWriting: {
+        visibility: "hidden",
     },
     messages: {
         display: "flex",
@@ -145,13 +179,16 @@ const useStyles = makeStyles({
     message: {
         color: tokens.colorNeutralForeground2,
     },
+    /** The line for messages is there without any, so the gap is not one between all of them. */
     counter: {
-        color: tokens.colorNeutralForeground3,
         marginInlineStart: "auto",
+        paddingInlineStart: tokens.spacingHorizontalL,
     },
     masked: {
         color: tokens.colorNeutralForeground3,
         display: "block",
+        paddingBlock: TEXT_PADDING,
+        paddingInline: tokens.spacingHorizontalL,
     },
     /** Read by a screen reader, seen by nobody. */
     srOnly: {
@@ -237,6 +274,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const shownTools = React.useRef<Tools>(NO_TOOLS);
     /** The link the fields below the buttons are open for. It is about the text as it is, and goes with the next change. */
     const [link, setLink] = React.useState<LinkDraft | null>(null);
+    /** Whether somebody is in the field: in its text, on its buttons or in the fields for a link. */
+    const [isInside, setInside] = React.useState(false);
+    const [mentionsPeople, setMentionsPeople] = React.useState(false);
 
     const { masked } = props;
 
@@ -386,6 +426,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             shown.current = null;
             adopt.current = null;
             editor.destroy();
+            setInside(false);
         };
     }, [masked]);
 
@@ -400,13 +441,25 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         if (shown.current === null || (next instanceof Node && root.current?.contains(next) === true)) {
             return;
         }
+        setInside(false);
         if (shown.current.revision !== latest.current.props.revision) {
             adopt.current?.(false);
         }
         latest.current.props.onBlur?.();
     }, []);
 
+    const handleFocus = React.useCallback((): void => {
+        setInside(true);
+    }, []);
+    // Whether anybody can be mentioned changes with the connection, and is asked, not told.
+    React.useEffect(() => {
+        setMentionsPeople(view.current !== null && canMention(view.current.state));
+    });
+
     const currentEditor = React.useCallback(() => view.current, []);
+    const showSigns = React.useCallback((shows: boolean): void => {
+        latest.current.props.onShowSigns?.(shows);
+    }, []);
     const closeLink = React.useCallback((): void => {
         setLink(null);
     }, []);
@@ -455,7 +508,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     // while the field is masked.
     if (masked) {
         return (
-            <div className={styles.root}>
+            <div className={mergeClasses(styles.root, styles.locked)}>
                 <Text aria-label={props.label} className={styles.masked} role="img" size={300}>
                     {strings.maskedValue}
                 </Text>
@@ -464,16 +517,37 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     }
 
     const rows = (props.minRows ?? DEFAULT_FIELD_ROWS).toString();
-    const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${tokens.spacingVerticalSNudge} * 2 + 2px)`;
+    const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${TEXT_PADDING} * 2)`;
     const plainNotices = status.dropped ? strings.droppedNotices : strings.plainNotices;
+    const messages = [
+        !formatting || reason === null || !isTold(reason) ? null : plainNotices[reason],
+        reason === null && status.nearLimit ? strings.nearLimit : null,
+        notice === null ? null : strings.notices[notice],
+    ].filter((message): message is string => message !== null);
+    const isLockedField = props.readOnly || mode === "read";
+    const isWriting = isInside && !isLockedField;
+    const writingHint = mode === "source" ? strings.signsHint : mentionsPeople ? strings.mentionHint : null;
+    const hint = isLockedField ? strings.readOnlyHint : writingHint;
+    const counter = isLockedField || status.remaining === null ? null : strings.charactersLeft(status.remaining);
+    const isInSight = isWriting || isLockedField || messages.length > 0;
+    const atRest = !isWriting && !isLockedField && styles.whileWriting;
 
     return (
-        <div className={styles.root} onBlur={handleBlur} ref={root}>
+        <div
+            className={mergeClasses(styles.root, isWriting && styles.writing, isLockedField && styles.locked)}
+            onBlur={handleBlur}
+            onFocus={handleFocus}
+            ref={root}
+        >
             {hasToolbar ? (
                 <FormattingToolbar
+                    canMention={mentionsPeople}
                     editor={currentEditor}
+                    isWriting={isWriting}
                     link={link}
                     onLinkClosed={closeLink}
+                    onShowSigns={showSigns}
+                    showsSigns={mode === "source"}
                     strings={strings.toolbar}
                     tools={tools}
                 />
@@ -484,27 +558,28 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
                     {keysHint}
                 </span>
             )}
-            <div className={styles.footer}>
+            <div
+                className={mergeClasses(
+                    styles.footer,
+                    (hint !== null || counter !== null || messages.length > 0) && styles.footerInUse,
+                    isInSight && styles.footerInSight,
+                )}
+            >
                 <div aria-live="polite" className={styles.messages} role="status">
-                    {!formatting || reason === null || !isTold(reason) ? null : (
-                        <Text className={styles.message} size={200}>
-                            {plainNotices[reason]}
+                    {messages.map((message) => (
+                        <Text className={styles.message} key={message} size={200}>
+                            {message}
                         </Text>
-                    )}
-                    {reason === null && status.nearLimit ? (
-                        <Text className={styles.message} size={200}>
-                            {strings.nearLimit}
-                        </Text>
-                    ) : null}
-                    {notice === null ? null : (
-                        <Text className={styles.message} size={200}>
-                            {strings.notices[notice]}
-                        </Text>
-                    )}
+                    ))}
                 </div>
-                {status.remaining === null ? null : (
-                    <Text className={styles.counter} size={200}>
-                        {strings.charactersLeft(status.remaining)}
+                {hint === null || messages.length > 0 ? null : (
+                    <Text className={mergeClasses(atRest)} size={200}>
+                        {hint}
+                    </Text>
+                )}
+                {counter === null ? null : (
+                    <Text className={mergeClasses(styles.counter, atRest)} size={200}>
+                        {counter}
                     </Text>
                 )}
             </div>

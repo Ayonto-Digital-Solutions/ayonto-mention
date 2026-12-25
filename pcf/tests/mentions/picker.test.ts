@@ -60,13 +60,30 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.head).toBe("Hallo @Dana ".length);
     });
 
-    it("looks nobody up before the first character behind the @", async () => {
+    it("looks nobody up before the first character behind the @, and says that a name is to be typed", async () => {
         const field = new Field("", { formatting });
         field.type("@");
         await field.pause();
 
         expect(field.search.asked).toEqual([]);
+        expect(field.status).toBe(STRINGS.who);
+        expect(field.list).toBeNull();
+        expect(field.attribute("aria-haspopup")).toBeNull();
+
+        field.type(" ");
         expect(field.box).toBeNull();
+    });
+
+    it("leaves Enter to the text while there is only the @, and has Escape put away what it says", async () => {
+        const field = new Field("", { formatting });
+        field.type("@");
+
+        expect(press(field.view, "Escape")).toBe(true);
+        expect(field.box).toBeNull();
+        press(field.view, "Enter");
+        expect(field.doc.split("\n").length).toBeGreaterThan(1);
+        await field.pause();
+        expect(field.search.asked).toEqual([]);
     });
 
     it("waits until the typing settles, and asks for what stands there then", async () => {

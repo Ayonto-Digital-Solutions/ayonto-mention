@@ -36,6 +36,7 @@ export function personOf({ name, id }: UserSuggestion): MentionPerson {
 
 export const STRINGS: MentionStrings = {
     people: "Personen",
+    who: "Wen erwähnen?",
     searching: "Suche läuft",
     noMatches: "Niemand gefunden",
     searchFailed: "Suche fehlgeschlagen",

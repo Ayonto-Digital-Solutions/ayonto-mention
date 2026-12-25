@@ -13,8 +13,8 @@ import type { Command, EditorView, KeyBinding } from "@codemirror/view";
 import { editorNotice } from "../fieldState";
 import { mentions } from "../mentions/tracking";
 import { formatBlocks, isBlockOn, withoutLostBreaks } from "./blocks";
-import type { BlockCommand } from "./blocks";
-import { canFormat, continueBlock, removeSign } from "./enter";
+import type { BlockCommand, HeadingLevel } from "./blocks";
+import { canFormat } from "./enter";
 import { INLINE_KINDS, applied, formatInline, hasFormat } from "./inline";
 import type { InlineKind } from "./inline";
 import { innermost, linesOf, touchedLines } from "./lines";
@@ -150,6 +150,32 @@ export function toggleBlock(command: BlockCommand): Command {
         const changes = formatBlocks(writtenIn(state), state.selection.main, command);
         return changes === null ? refuse(view) : make(view, changes);
     };
+}
+
+/**
+ * Makes the touched lines headings of a level, or text for 0. Chosen from a list
+ * of what a line can be, what it is already changes nothing.
+ */
+export function setTextStyle(level: 0 | HeadingLevel): Command {
+    return (view) => {
+        const { state } = view;
+        if (!canFormat(state)) {
+            return false;
+        }
+        const command: BlockCommand = level === 0 ? { block: "text" } : { block: "heading", level };
+        const written = writtenIn(state);
+        const { main } = state.selection;
+        const isThere = level === 0 ? !touchesHeading(written, main) : isBlockOn(written, main, command);
+        if (isThere) {
+            return true;
+        }
+        const changes = formatBlocks(written, main, command);
+        return changes === null ? refuse(view) : make(view, changes);
+    };
+}
+
+function touchesHeading(written: Written, stretch: Span): boolean {
+    return touchedLines(linesOf(written), stretch).some(({ content }) => /^h[1-6]$/.test(content));
 }
 
 /** Puts a rule below the caret's line, or below the block that line cannot be taken out of. */
@@ -292,6 +318,4 @@ export const formattingKeymap: readonly KeyBinding[] = [
     { key: "Mod-b", run: toggleInline("strong"), preventDefault: true },
     { key: "Mod-i", run: toggleInline("emphasis"), preventDefault: true },
     { key: "Mod-k", run: openLinkFields, preventDefault: true },
-    { key: "Enter", run: continueBlock },
-    { key: "Backspace", run: removeSign },
 ];

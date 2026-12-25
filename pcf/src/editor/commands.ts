@@ -11,7 +11,7 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Command, KeyBinding } from "@codemirror/view";
 
-import { editorMode, fieldReading, linkOpener } from "./fieldState";
+import { editorMode, fieldReading, isReading, linkOpener } from "./fieldState";
 import { isLocked } from "./lock";
 import { allowedAddressAt, taskMarkerAt, taskMarkerOnLine } from "./treeReading";
 
@@ -83,12 +83,21 @@ export const editorKeymap: readonly KeyBinding[] = [
 ];
 
 /**
- * Whether a click on something that can be opened is meant to open it. For
- * reading, any is. While editing, a click puts the caret into the text like
- * anywhere else, and opening takes Ctrl or Cmd with it.
+ * Whether a click on something that can be opened is meant to open it. In a
+ * text that is read, any is. In one that is written, a click puts the caret into
+ * the text like anywhere else, and opening takes Ctrl or Cmd with it.
  */
 export function isDeliberateClick(event: MouseEvent, state: EditorState): boolean {
-    return state.facet(editorMode) === "read" || event.ctrlKey || event.metaKey;
+    return isReading(state) || event.ctrlKey || event.metaKey;
+}
+
+/**
+ * Whether a press has to be kept from the editor, because the click it begins
+ * opens something. It would put the caret there, and the text would be one that
+ * is written by the time the click comes. A press with Shift selects.
+ */
+export function isPressToOpen(event: MouseEvent, state: EditorState): boolean {
+    return event.button === 0 && !event.shiftKey && isReading(state);
 }
 
 function linkAnchor(target: EventTarget | null): Element | null {
@@ -111,6 +120,7 @@ function linkClick(event: MouseEvent, view: EditorView): boolean {
 }
 
 export const linkClicks = EditorView.domEventHandlers({
+    mousedown: (event, view) => linkAnchor(event.target) !== null && isPressToOpen(event, view.state),
     click: linkClick,
     // The middle button: without this the browser would open what the page
     // says the link is, past the check and past the one place that opens.

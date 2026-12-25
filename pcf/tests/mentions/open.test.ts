@@ -1,7 +1,7 @@
 /** Opening somebody who is mentioned: when, by what, and what a name says about it. */
 import { reconfigure } from "../../src/editor/setup";
 import { openPersonAt } from "../../src/editor/mentions/open";
-import { press, setupFor, unmountAll } from "../editor/support";
+import { focus, press, setupFor, unmountAll } from "../editor/support";
 import { DANA, ERIKA, Field, STRINGS, flush, personOf } from "./support";
 import type { FieldOptions } from "./support";
 
@@ -64,16 +64,31 @@ describe.each([
         expect(field.doc).toBe(text);
     });
 
-    it("leaves a plain click to the caret while editing", () => {
+    it("opens the person on a click in a field nobody is in, and says so", () => {
         const field = fieldOf();
+        expect(titles(field)[0]).toBe(READING);
+        const pressed = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+        names(field)[0]?.dispatchEvent(pressed);
+
+        click(field);
+
+        expect(pressed.defaultPrevented).toBe(true);
+        expect(field.view.hasFocus).toBe(false);
+        expect(field.opened).toEqual([personOf(DANA)]);
+    });
+
+    it("leaves a plain click to the caret while editing", async () => {
+        const field = fieldOf();
+        await focus(field.view);
         click(field);
         click(field, { shiftKey: true });
         click(field, { altKey: true });
         expect(field.opened).toEqual([]);
     });
 
-    it.each(["ctrlKey", "metaKey"] as const)("opens the person on a click with %s while editing, and says so", (modifier) => {
+    it.each(["ctrlKey", "metaKey"] as const)("opens the person on a click with %s while editing, and says so", async (modifier) => {
         const field = fieldOf();
+        await focus(field.view);
         expect(titles(field)[0]).toBe(EDITING);
 
         click(field, { [modifier]: true });
@@ -148,6 +163,7 @@ describe.each([
 
     it("opens whoever was just picked", async () => {
         const field = fieldOf({ people: [] }, "");
+        await focus(field.view);
         field.type("@Da");
         jest.advanceTimersByTime(250);
         await flush();
@@ -229,8 +245,9 @@ describe("a name in a field with formatting", () => {
         ["text in front of a link", "@Dana, [hier](https://example.com/)"],
         ["text behind a link", "[hier](https://example.com/) @Dana"],
         ["a task", "- [ ] @Dana"],
-    ])("opens in %s", (_where, markdown) => {
+    ])("opens in %s", async (_where, markdown) => {
         const field = new Field(markdown, { people: PEOPLE });
+        await focus(field.view);
         expect(titles(field)).toEqual([EDITING]);
 
         field.caret(markdown.indexOf("ana"));

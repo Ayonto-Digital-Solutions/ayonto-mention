@@ -13,6 +13,7 @@ import {
     linkAsked,
     openLinkFields,
     removeLink,
+    setTextStyle,
     toggleBlock,
     toggleInline,
     toolsOf,
@@ -100,6 +101,41 @@ describe("a button pressed twice", () => {
         const view = at("- > a‖\n- b");
         toggleBlock({ block: "quote" })(view);
         expect(docOf(view)).toBe("- a\n- b");
+    });
+});
+
+describe("a text style", () => {
+    test.each<[string, 0 | 1 | 2 | 3, string, string]>([
+        ["a heading of a line", 1, "Te‖xt", "# Text"],
+        ["another level", 3, "# Te‖xt", "### Text"],
+        ["text of a heading", 0, "## Te‖xt", "Text"],
+        ["one level of several", 2, "‖# a\n\n### b‖", "## a\n\n## b"],
+    ])("makes %s", (_name, level, source, after) => {
+        const view = at(source);
+        setTextStyle(level)(view);
+        expect(docOf(view)).toBe(after);
+        expect(notices).toEqual([]);
+        undo(view);
+        expect(docOf(view)).toBe(source.replace(/‖/g, ""));
+    });
+
+    test.each<[string, 0 | 1 | 2 | 3, string]>([
+        ["a heading that is one", 2, "## Te‖xt"],
+        ["text that is text", 0, "Te‖xt"],
+        ["an item, which is no heading", 0, "- Te‖xt"],
+        ["nothing", 0, "‖"],
+    ])("leaves %s alone, and there is nothing to undo", (_name, level, source) => {
+        const view = at(source);
+        expect(setTextStyle(level)(view)).toBe(true);
+        expect(docOf(view)).toBe(source.replace(/‖/g, ""));
+        expect(undo(view)).toBe(false);
+        expect(notices).toEqual([]);
+    });
+
+    test("is not set in a field that must not change", () => {
+        const view = at("## Te‖xt", { readOnly: true });
+        expect(setTextStyle(0)(view)).toBe(false);
+        expect(docOf(view)).toBe("## Text");
     });
 });
 

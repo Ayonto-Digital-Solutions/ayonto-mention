@@ -157,25 +157,25 @@
     <value>Email notifications</value>
   </data>
   <data name="EmailEnabled_Desc_Key" xml:space="preserve">
-    <value>No longer used, without effect. What counts is mentions.email.enabled in the settings of the column, on the setup page under Columns.</value>
+    <value>No longer used, without effect. What counts is mentions.email.enabled in the settings of the column, on the setup page under Fields.</value>
   </data>
   <data name="EmailSubject_Display_Key" xml:space="preserve">
     <value>Email subject</value>
   </data>
   <data name="EmailSubject_Desc_Key" xml:space="preserve">
-    <value>No longer used, without effect. What counts is mentions.email.subject in the settings of the column, on the setup page under Columns.</value>
+    <value>No longer used, without effect. What counts is mentions.email.subject in the settings of the column, on the setup page under Fields.</value>
   </data>
   <data name="EmailBody_Display_Key" xml:space="preserve">
     <value>Email message</value>
   </data>
   <data name="EmailBody_Desc_Key" xml:space="preserve">
-    <value>No longer used, without effect. What counts is mentions.email.body in the settings of the column, on the setup page under Columns.</value>
+    <value>No longer used, without effect. What counts is mentions.email.body in the settings of the column, on the setup page under Fields.</value>
   </data>
   <data name="EmailLinkText_Display_Key" xml:space="preserve">
     <value>Email link text</value>
   </data>
   <data name="EmailLinkText_Desc_Key" xml:space="preserve">
-    <value>No longer used, without effect. What counts is mentions.email.linkText in the settings of the column, on the setup page under Columns.</value>
+    <value>No longer used, without effect. What counts is mentions.email.linkText in the settings of the column, on the setup page under Fields.</value>
   </data>
   <data name="TeamsEnabled_Display_Key" xml:space="preserve">
     <value>Teams notifications</value>
@@ -205,19 +205,19 @@
     <value>In-app notifications</value>
   </data>
   <data name="InAppEnabled_Desc_Key" xml:space="preserve">
-    <value>No longer used, without effect. What counts is mentions.inApp.enabled in the settings of the column, on the setup page under Columns.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.enabled in the settings of the column, on the setup page under Fields.</value>
   </data>
   <data name="InAppTitle_Display_Key" xml:space="preserve">
     <value>In-app title</value>
   </data>
   <data name="InAppTitle_Desc_Key" xml:space="preserve">
-    <value>No longer used, without effect. What counts is mentions.inApp.title in the settings of the column, on the setup page under Columns.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.title in the settings of the column, on the setup page under Fields.</value>
   </data>
   <data name="InAppBody_Display_Key" xml:space="preserve">
     <value>In-app message</value>
   </data>
   <data name="InAppBody_Desc_Key" xml:space="preserve">
-    <value>No longer used, without effect. What counts is mentions.inApp.body in the settings of the column, on the setup page under Columns.</value>
+    <value>No longer used, without effect. What counts is mentions.inApp.body in the settings of the column, on the setup page under Fields.</value>
   </data>
   <data name="InAppLinkText_Display_Key" xml:space="preserve">
     <value>In-app link text</value>
@@ -333,18 +333,6 @@
   <data name="Editor_MaskedValue" xml:space="preserve">
     <value>* * * * *</value>
   </data>
-  <data name="Editor_Modes" xml:space="preserve">
-    <value>View</value>
-  </data>
-  <data name="Editor_ModeEdit" xml:space="preserve">
-    <value>Edit</value>
-  </data>
-  <data name="Editor_ModeSource" xml:space="preserve">
-    <value>Source</value>
-  </data>
-  <data name="Editor_ModeRead" xml:space="preserve">
-    <value>Read</value>
-  </data>
   <data name="Editor_PlainTooLong" xml:space="preserve">
     <value>This text is too long to be formatted (limit: {0} characters). It is edited as plain text.</value>
   </data>
@@ -387,8 +375,62 @@
   <data name="Editor_ControlKey" xml:space="preserve">
     <value>Ctrl</value>
   </data>
-  <data name="Editor_Heading" xml:space="preserve">
-    <value>Heading {0}</value>
+  <data name="Editor_TextStyle" xml:space="preserve">
+    <value>Text style</value>
+  </data>
+  <data name="Editor_TextStyleHint" xml:space="preserve">
+    <value>Heading or normal text</value>
+  </data>
+  <data name="Editor_StyleText" xml:space="preserve">
+    <value>Normal text</value>
+  </data>
+  <data name="Editor_StyleHeadingLarge" xml:space="preserve">
+    <value>Large heading</value>
+  </data>
+  <data name="Editor_StyleHeading" xml:space="preserve">
+    <value>Heading</value>
+  </data>
+  <data name="Editor_StyleHeadingSmall" xml:space="preserve">
+    <value>Small heading</value>
+  </data>
+  <data name="Editor_GroupFont" xml:space="preserve">
+    <value>Font</value>
+  </data>
+  <data name="Editor_GroupLists" xml:space="preserve">
+    <value>Lists</value>
+  </data>
+  <data name="Editor_GroupInsert" xml:space="preserve">
+    <value>Insert</value>
+  </data>
+  <data name="Editor_GroupHistory" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="Editor_More" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="Editor_Mention" xml:space="preserve">
+    <value>Mention</value>
+  </data>
+  <data name="Editor_MentionHint" xml:space="preserve">
+    <value>Mention a person (type @)</value>
+  </data>
+  <data name="Editor_MentionWho" xml:space="preserve">
+    <value>Who do you want to mention? Type a name.</value>
+  </data>
+  <data name="Editor_MentionNotPossible" xml:space="preserve">
+    <value>Nobody can be mentioned at this place.</value>
+  </data>
+  <data name="Editor_ShowSigns" xml:space="preserve">
+    <value>Show Markdown characters</value>
+  </data>
+  <data name="Editor_FooterMention" xml:space="preserve">
+    <value>Type @ to mention a person.</value>
+  </data>
+  <data name="Editor_FooterSigns" xml:space="preserve">
+    <value>The same text, with its Markdown characters visible.</value>
+  </data>
+  <data name="Editor_FooterReadOnly" xml:space="preserve">
+    <value>You can only read this field.</value>
   </data>
   <data name="Editor_Bold" xml:space="preserve">
     <value>Bold</value>
@@ -418,7 +460,7 @@
     <value>Numbered list</value>
   </data>
   <data name="Editor_TaskList" xml:space="preserve">
-    <value>Task list</value>
+    <value>Checklist</value>
   </data>
   <data name="Editor_Quote" xml:space="preserve">
     <value>Quote</value>

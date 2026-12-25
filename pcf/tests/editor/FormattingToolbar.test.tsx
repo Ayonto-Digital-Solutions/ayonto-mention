@@ -117,37 +117,76 @@ function key(target: Element | undefined, name: string): KeyboardEvent {
     return event;
 }
 
+/** Opens a menu, and says what is in it. */
+function open(name: string): string[] {
+    click(name);
+    // Without the pictures: one of them is drawn with digits.
+    return items().map((one) => [...one.childNodes].filter((node) => node.nodeName !== "svg").map((node) => node.textContent).join(""));
+}
+
+const menu = (): HTMLElement | null => container.querySelector('[aria-expanded="true"] + [role="group"]');
+const items = (): HTMLButtonElement[] => [...(menu()?.querySelectorAll("button") ?? [])];
+
+/** What is under "More" is reached through it. */
+function clickAnywhere(name: string): void {
+    if (["Strikethrough", "Quote", "Horizontal line", "Code"].includes(name)) {
+        click("More");
+    }
+    click(name);
+}
+
+/** Whether a button shows that it is on. */
+function isPressed(name: string): string | null {
+    const isInMenu = ["Strikethrough", "Quote", "Code"].includes(name);
+    if (isInMenu) {
+        click("More");
+    }
+    const pressed = button(name).getAttribute("aria-pressed");
+    if (isInMenu) {
+        click("More");
+    }
+    return pressed;
+}
+
 describe("the buttons", () => {
-    it("are all there, each with a name and a hint", () => {
+    it("are all there, each with a name, and with words that say it to everybody", () => {
         render("Text");
 
         expect(bar()?.getAttribute("aria-label")).toBe(toolbar.label);
         expect(buttons().map((one) => one.getAttribute("aria-label"))).toEqual([
-            "Heading 1",
-            "Heading 2",
-            "Heading 3",
+            "Text style: Normal text",
             "Bold (Ctrl+B)",
             "Italic (Ctrl+I)",
-            "Strikethrough",
             "Highlight",
-            "Code",
             "Bulleted list",
             "Numbered list",
-            "Task list",
-            "Quote",
+            "Checklist",
             "Link (Ctrl+K)",
-            "Horizontal line",
-            "Undo",
-            "Redo",
+            "More",
+            "Undo (Ctrl+Z)",
+            "Redo (Ctrl+Y)",
+            "Show Markdown characters",
         ]);
-        for (const one of buttons()) {
-            expect(one.title).toBe(one.getAttribute("aria-label"));
+        for (const one of buttons().slice(1)) {
+            expect(one.dataset.tip).toBe(one.getAttribute("aria-label"));
             expect(one.type).toBe("button");
         }
     });
 
+    it("stand in groups with a name", () => {
+        render("Text");
+        expect([...(bar()?.querySelectorAll('[role="group"]') ?? [])].map((one) => one.getAttribute("aria-label"))).toEqual([
+            "Text style",
+            "Font",
+            "Lists",
+            "Insert",
+            "More",
+            "History",
+            "Show Markdown characters",
+        ]);
+    });
+
     it.each<[string, string]>([
-        ["Heading 2", "## Text"],
         ["Bold", "**Text**"],
         ["Italic", "*Text*"],
         ["Strikethrough", "~~Text~~"],
@@ -155,21 +194,34 @@ describe("the buttons", () => {
         ["Code", "`Text`"],
         ["Bulleted list", "- Text"],
         ["Numbered list", "1. Text"],
-        ["Task list", "- [ ] Text"],
+        ["Checklist", "- [ ] Text"],
         ["Quote", "> Text"],
     ])("%s writes %s, shows it, and takes it off again", (name, expected) => {
         render("Text");
         select(0, 4);
-        expect(button(name).getAttribute("aria-pressed")).toBe("false");
+        expect(isPressed(name)).toBe("false");
 
-        click(name);
+        clickAnywhere(name);
         expect(text()).toBe(expected);
-        expect(button(name).getAttribute("aria-pressed")).toBe("true");
+        expect(isPressed(name)).toBe("true");
         expect(changes[changes.length - 1]).toMatchObject({ markdown: expected });
 
-        click(name);
+        clickAnywhere(name);
         expect(text()).toBe("Text");
-        expect(button(name).getAttribute("aria-pressed")).toBe("false");
+        expect(isPressed(name)).toBe("false");
+    });
+
+    it("show what is on at the caret only while somebody is in the field", () => {
+        render("**Text**");
+        expect(button("Bold").getAttribute("aria-pressed")).toBe("false");
+
+        select(4);
+        expect(button("Bold").getAttribute("aria-pressed")).toBe("true");
+
+        act(() => {
+            editor().contentDOM.blur();
+        });
+        expect(button("Bold").getAttribute("aria-pressed")).toBe("false");
     });
 
     it("leave the focus in the text, and the field is not left", () => {
@@ -206,19 +258,14 @@ describe("the buttons", () => {
         expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-not-possible"]);
     });
 
-    it("are there for editing and for the source, and not for reading", () => {
+    it("are there with the signs shown, too", () => {
         render("Text");
-        const tab = (name: string): void => {
-            act(() => {
-                [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find((one) => one.textContent?.startsWith(name))?.click();
-            });
-        };
-        tab(DEFAULT_MARKDOWN_FIELD_STRINGS.modeNames.source);
-        expect(bar()).not.toBeNull();
-        tab(DEFAULT_MARKDOWN_FIELD_STRINGS.modeNames.read);
-        expect(bar()).toBeNull();
-        tab(DEFAULT_MARKDOWN_FIELD_STRINGS.modeNames.edit);
-        expect(bar()).not.toBeNull();
+        click("Show Markdown characters");
+        expect(button("Show Markdown characters").getAttribute("aria-pressed")).toBe("true");
+        select(0, 4);
+        click("Bold");
+        expect(text()).toBe("**Text**");
+        expect(editor().contentDOM.textContent).toBe("**Text**");
     });
 
     it.each<[string, Partial<MarkdownFieldProps>]>([
@@ -234,6 +281,257 @@ describe("the buttons", () => {
         render("Text", { content: { kind: "plain", text: "Text", reason: "loading" } });
         expect(buttons().length).toBeGreaterThan(0);
         expect(buttons().every((one) => one.disabled)).toBe(true);
+    });
+});
+
+describe("the text style", () => {
+    const current = (): string | null => button("Text style: Normal text").textContent;
+
+    it("is chosen from a list that names it and shows which one it is", () => {
+        render("Text");
+        select(0, 4);
+        expect(current()).toBe("Normal text");
+
+        expect(open("Text style: Normal text")).toEqual(["Normal text", "Large heading", "Heading", "Small heading"]);
+        expect(items().map((one) => one.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
+
+        click("Heading");
+        expect(text()).toBe("## Text");
+        expect(menu()).toBeNull();
+        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(blurs).toBe(0);
+        expect(button("Text style: Heading").getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it.each<[string, string, string]>([
+        ["Text", "Large heading", "# Text"],
+        ["Text", "Small heading", "### Text"],
+        ["## Text", "Small heading", "### Text"],
+        ["## Text", "Normal text", "Text"],
+        ["#### Text", "Normal text", "Text"],
+        ["Text\n====", "Normal text", "Text"],
+        // Chosen once more, it stays: this is no switch.
+        ["## Text", "Heading", "## Text"],
+        ["Text", "Normal text", "Text"],
+        ["- Text", "Normal text", "- Text"],
+        ["> ## Text", "Normal text", "> Text"],
+    ])("makes %j, as %s, %j", (before, name, after) => {
+        render(before);
+        select(before.indexOf("Text") + 1);
+        act(() => {
+            container.querySelector<HTMLElement>('[aria-label^="Text style:"]')?.click();
+        });
+        click(name);
+        expect(text()).toBe(after);
+        expect(container.textContent).not.toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-not-possible"]);
+    });
+
+    it("turns all lines that are selected into text, and leaves those alone that are", () => {
+        render("# Eins\n\nZwei\n\n### Drei\n\n- Vier");
+        select(0, text().length);
+        open("Text style: Normal text");
+        click("Normal text");
+        expect(text()).toBe("Eins\n\nZwei\n\nDrei\n\n- Vier");
+    });
+
+    it("says of a deeper heading what it looks like", () => {
+        render("##### Text");
+        select(8);
+        expect(button("Text style: Small heading").textContent).toBe("Small heading");
+    });
+});
+
+describe("a menu", () => {
+    it("holds what is used less, by name", () => {
+        render("Text");
+        select(0);
+        expect(open("More")).toEqual(["Strikethrough", "Quote", "Horizontal line", "Code"]);
+        expect(button("More").getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("is a part of the field: opening it leaves the focus in the text, or puts it there", () => {
+        render("Text");
+        open("More");
+        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(menu()).not.toBeNull();
+        expect(blurs).toBe(0);
+        expect(container.contains(menu())).toBe(true);
+    });
+
+    it("closes on its button, and when the other one is opened", () => {
+        render("Text");
+        select(0);
+        open("More");
+        open("Text style: Normal text");
+        expect(container.querySelectorAll('[aria-expanded="true"]')).toHaveLength(1);
+        click("Text style: Normal text");
+        expect(menu()).toBeNull();
+    });
+
+    it("closes on Escape in the text, and nothing else hears of it", () => {
+        render("Text");
+        select(0);
+        open("More");
+        let heard = 0;
+        container.addEventListener("keydown", () => {
+            heard++;
+        });
+
+        const event = key(editor().contentDOM, "Escape");
+
+        expect([heard, event.defaultPrevented]).toEqual([0, true]);
+        expect(menu()).toBeNull();
+        expect(document.activeElement).toBe(editor().contentDOM);
+        key(editor().contentDOM, "Escape");
+        expect(heard).toBe(1);
+    });
+
+    it("gives the focus back to its button when the keyboard was in it", () => {
+        render("Text");
+        act(() => {
+            button("More").focus();
+        });
+        open("More");
+        act(() => {
+            items()[1]?.focus();
+        });
+        expect(menu()).not.toBeNull();
+
+        key(items()[1], "Escape");
+
+        expect(menu()).toBeNull();
+        expect(document.activeElement).toBe(button("More"));
+        expect(blurs).toBe(0);
+    });
+
+    it("closes when somebody writes on, presses elsewhere, or leaves", () => {
+        render("Text");
+        select(0);
+
+        open("More");
+        key(editor().contentDOM, "x");
+        expect(menu()).toBeNull();
+
+        open("More");
+        act(() => {
+            editor().contentDOM.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        });
+        expect(menu()).toBeNull();
+
+        open("More");
+        act(() => {
+            editor().contentDOM.blur();
+        });
+        expect(menu()).toBeNull();
+        expect(blurs).toBe(1);
+    });
+
+    it("leaves the keys to an input method that is composing", () => {
+        render("Text");
+        select(0);
+        open("More");
+        const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: true });
+        act(() => {
+            editor().contentDOM.dispatchEvent(event);
+        });
+        expect(event.defaultPrevented).toBe(false);
+        expect(menu()).not.toBeNull();
+    });
+
+    it("listens to the page no longer than it is open", () => {
+        render("Text");
+        select(0);
+        const added = jest.spyOn(document, "addEventListener");
+        const removed = jest.spyOn(document, "removeEventListener");
+        const own = (spy: jest.SpyInstance): unknown[] =>
+            spy.mock.calls.filter(([type]) => ["mousedown", "keydown", "focusin"].includes(type as string)).map(([, listener]) => listener as unknown);
+        open("More");
+        const listeners = own(added);
+        expect(listeners.length).toBeGreaterThanOrEqual(3);
+        click("More");
+        expect(own(removed)).toEqual(expect.arrayContaining(listeners));
+    });
+});
+
+describe("a field that is not wide", () => {
+    const observers: (() => void)[] = [];
+    let width: number;
+
+    beforeEach(() => {
+        observers.length = 0;
+        jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+        jest.spyOn(window, "ResizeObserver").mockImplementation(
+            (callback) =>
+                ({
+                    observe: () => {
+                        observers.push(() => {
+                            callback([], {} as ResizeObserver);
+                        });
+                    },
+                    unobserve: () => undefined,
+                    disconnect: () => undefined,
+                }),
+        );
+    });
+
+    const names = (): (string | null)[] => buttons().map((one) => one.getAttribute("aria-label"));
+
+    it("has no words on its buttons, and what does not fit under More", () => {
+        width = 500;
+        render("Text");
+        select(0);
+        expect(button("Text style: Normal text").textContent).toBe("Aa");
+        expect(names()).not.toContain("Undo (Ctrl+Z)");
+        expect(names()).toContain("Show Markdown characters");
+        expect(open("More")).toEqual(["Strikethrough", "Quote", "Horizontal line", "Code", "Undo", "Redo"]);
+    });
+
+    it("has only the most needed ones on a phone, and every other one under More", () => {
+        width = 340;
+        render("Text");
+        select(0, 4);
+        expect(names()).toEqual(["Text style: Normal text", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Bulleted list", "More"]);
+        expect(open("More")).toEqual([
+            "Highlight",
+            "Numbered list",
+            "Checklist",
+            "Link",
+            "Strikethrough",
+            "Quote",
+            "Horizontal line",
+            "Code",
+            "Undo",
+            "Redo",
+            "Show Markdown characters",
+        ]);
+
+        click("Link");
+        expect(menu()).toBeNull();
+        expect(fields()).toHaveLength(2);
+        expect(document.activeElement).toBe(fields()[1]);
+    });
+
+    it("keeps the way back from the signs in sight on a phone", () => {
+        width = 340;
+        render("Text");
+        select(0);
+        open("More");
+        click("Show Markdown characters");
+        expect(names()).toContain("Show Markdown characters");
+        expect(button("Show Markdown characters").getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("changes with the width of the field", () => {
+        width = 340;
+        render("Text");
+        expect(names()).toHaveLength(5);
+        width = 900;
+        act(() => {
+            observers.forEach((tell) => {
+                tell();
+            });
+        });
+        expect(names()).toHaveLength(12);
     });
 });
 

@@ -2,7 +2,7 @@
  * The state of the picker: what is asked for, what came back, and which person
  * is the active one.
  *
- * Only typing opens it. The caret moving onto an "@", content that arrives, a
+ * Only typing opens it, and the button that types the "@". The caret moving onto an "@", content that arrives, a
  * step back in the history: none of these asks for anybody. A name that stands
  * in the text as a mention is not asked for again when its sentence goes on.
  *
@@ -48,10 +48,17 @@ export const setRefusal = StateEffect.define<MentionRefusal>();
 export const dismiss = StateEffect.define<null>();
 /** Ends the asking: somebody was written into the text, or nobody can be any more. */
 export const finish = StateEffect.define<null>();
+/** Asks for whom the caret is behind the "@" of, as typing that does. */
+export const askHere = StateEffect.define<null>();
 
 /** What is being looked up or shown, or null when nothing is: before the first character behind the "@", too. */
 export function openQuery(value: Picker | null): string | null {
     return value === null || value.dismissed || value.query === null || value.query === "" ? null : value.query;
+}
+
+/** Whether there is something to be seen under the "@": people, or what to do to get them. */
+export function isShown(value: Picker | null): boolean {
+    return value !== null && !value.dismissed && value.query !== null;
 }
 
 /** The people that can be picked now. */
@@ -104,6 +111,11 @@ export const picker = StateField.define<Picker | null>({
         }
         if (transaction.docChanged || transaction.selection !== undefined) {
             next = follow(value, transaction);
+        }
+        if (transaction.effects.some((effect) => effect.is(askHere))) {
+            const { state } = transaction;
+            const found = state.selection.main.empty ? triggerAt(state, state.selection.main.head) : null;
+            next = found === null ? null : asked(found.start, found.end, found.query, null);
         }
         if (next === null || !canMention(transaction.state)) {
             return null;

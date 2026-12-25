@@ -677,11 +677,11 @@ describe("the field around an editor without formatting", () => {
 
         const gone = watcher.takeRecords().flatMap(({ removedNodes }) => [...removedNodes]);
         watcher.disconnect();
-        expect(gone.filter((node) => node instanceof Element && node.matches('[role="tablist"]'))).toEqual([]);
+        expect(gone.filter((node) => node instanceof Element && node.matches('[role="toolbar"]'))).toEqual([]);
     });
 
-    it.each(["source", "read"] as const)("is edited, whatever mode is asked for: %s", (mode) => {
-        renderField(plainContent("**a**", "unformatted"), { mode });
+    it("is edited", () => {
+        renderField(plainContent("**a**", "unformatted"));
 
         type("b");
 
@@ -702,12 +702,12 @@ describe("the field around an editor without formatting", () => {
         expect(editor().dom.getAttribute("data-addition")).toBe("eins");
     });
 
-    it("keeps its switch when formatting is turned off later", () => {
+    it("keeps its buttons when formatting is turned off later", () => {
         renderField({ kind: "markdown", markdown: "**a**" }, { formatting: true });
 
         renderField({ kind: "markdown", markdown: "**a**" }, { formatting: false });
 
-        expect(container.querySelector('[role="tablist"]')).not.toBeNull();
+        expect(container.querySelector('[role="toolbar"]')).not.toBeNull();
         expect(container.querySelector(".cm-ay-strong")?.textContent).toBe("a");
     });
 });

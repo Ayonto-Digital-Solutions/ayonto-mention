@@ -365,7 +365,7 @@ describe("an equals sign at the end of highlighted text", () => {
         const view = at("==x‖==");
         await focus(view);
         type(view, "=");
-        expect(view.contentDOM.querySelector(".cm-line")?.textContent).toBe("==x===");
+        expect(view.contentDOM.querySelector(".cm-line")?.textContent).toBe("x=");
         unmountAll();
         const source = at("==x&#61;==‖", { mode: "source" });
         expect(source.contentDOM.querySelector(".cm-line")?.textContent).toBe("==x&#61;==");
@@ -512,8 +512,8 @@ describe("a line break in formatted text", () => {
     test.each([
         ["## **‖fett**", "**‖fett**"],
         ["- **‖fett**", "**‖fett**"],
-        ["**‖fett**", "‖fett"],
-        ["a **‖fett**", "a ‖fett"],
+        ["**‖fett**", "**‖fett**"],
+        ["a **‖fett**", "a‖**fett**"],
     ])("Backspace in front of the first letter of %s", (before, after) => {
         const view = at(before);
         press(view, "Backspace");

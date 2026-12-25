@@ -1,6 +1,6 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
-import { Simulate, act } from "react-dom/test-utils";
+import { act } from "react-dom/test-utils";
 import { webDarkTheme, webLightTheme } from "@fluentui/react-components";
 import type { Theme } from "@fluentui/react-components";
 import { EditorView } from "@codemirror/view";
@@ -64,195 +64,142 @@ function editor(): EditorView {
     return view;
 }
 
-function tabs(): HTMLElement[] {
-    return [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
-}
+const bar = (): HTMLElement | null => container.querySelector('[role="toolbar"]');
+const barButtons = (): HTMLButtonElement[] => [...(bar()?.querySelectorAll("button") ?? [])];
 
-/**
- * What a tab is called. Fluent keeps a second copy of the text in a tab that
- * is not selected, to hold the width the bold text will need; that copy is not
- * visible, and no part of the name.
- */
-function nameOf(element: Element): string {
-    return [...element.children]
-        .filter((child) => window.getComputedStyle(child).visibility !== "hidden")
-        .map((child) => child.textContent ?? "")
-        .join("");
-}
-
-function tabNames(): string[] {
-    return tabs().map(nameOf);
-}
-
-function tab(name: string): HTMLElement {
-    const found = tabs().find((element) => nameOf(element) === name);
+/** The switch that shows the signs the text is written with. */
+function signs(): HTMLButtonElement {
+    const found = barButtons().find((one) => one.getAttribute("aria-label") === DEFAULT_MARKDOWN_FIELD_STRINGS.toolbar.showSigns);
     if (found === undefined) {
-        throw new Error(`there is no tab named ${name}`);
+        throw new Error("there is no switch for the signs");
     }
     return found;
 }
 
-function selectedTab(): string | null {
-    const selected = tabs().find((element) => element.getAttribute("aria-selected") === "true");
-    return selected === undefined ? null : nameOf(selected);
-}
-
-function choose(name: string): void {
+function press(button: HTMLButtonElement): void {
     act(() => {
-        Simulate.click(tab(name));
+        button.click();
     });
 }
 
-describe("the switch between the modes", () => {
-    it("is a list of tabs with a name of its own", () => {
-        render();
-
-        const list = container.querySelector('[role="tablist"]');
-
-        expect(list?.getAttribute("aria-label")).toBe(DEFAULT_MARKDOWN_FIELD_STRINGS.modes);
-        expect(tabNames()).toEqual(["Edit", "Source", "Read"]);
+async function enter(): Promise<void> {
+    await act(async () => {
+        editor().focus();
+        // The editor tells itself of its focus a moment later.
+        await new Promise((resolve) => setTimeout(resolve, 20));
     });
+}
 
-    it("starts with editing", () => {
+describe("reading and writing", () => {
+    it("are one field, without a switch between them", () => {
         render();
 
-        expect(selectedTab()).toBe("Edit");
+        expect(container.querySelector('[role="tablist"]')).toBeNull();
         expect(editor().state.facet(editorMode)).toBe("edit");
+        expect(editor().contentDOM.getAttribute("contenteditable")).toBe("true");
     });
 
-    it.each([
-        ["Source", "source", "true"],
-        ["Read", "read", "false"],
-        ["Edit", "edit", "true"],
-    ] as const)("changes the editor to %s", (name, mode, editable) => {
+    it("show the same text: nobody sees a sign appear when they click into it", async () => {
         render();
-        choose("Source");
+        const atRest = editor().contentDOM.textContent;
+        expect(atRest).toBe("TitelEin fetter Satz.");
 
-        choose(name);
+        await enter();
 
-        expect(selectedTab()).toBe(name);
-        expect(editor().state.facet(editorMode)).toBe(mode);
-        expect(editor().contentDOM.getAttribute("contenteditable")).toBe(editable);
+        expect(editor().contentDOM.textContent).toBe(atRest);
+    });
+});
+
+describe("the switch for the signs of the text", () => {
+    it("shows them all, and hides them again", () => {
+        render();
+        expect(signs().getAttribute("aria-pressed")).toBe("false");
+
+        press(signs());
+        expect(signs().getAttribute("aria-pressed")).toBe("true");
+        expect(editor().state.facet(editorMode)).toBe("source");
+        expect(editor().contentDOM.textContent).toBe("# TitelEin **fetter** Satz.");
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.signsHint);
+
+        press(signs());
+        expect(signs().getAttribute("aria-pressed")).toBe("false");
+        expect(editor().state.facet(editorMode)).toBe("edit");
+        expect(container.textContent).not.toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.signsHint);
     });
 
-    it("keeps the text, and the editor, through every mode", () => {
+    it("keeps the text, and the editor, and gives the focus to the text", () => {
         render();
         const view = editor();
         act(() => {
             view.dispatch({ changes: { from: view.state.doc.length, insert: " Mehr." }, userEvent: "input.type" });
         });
 
-        choose("Source");
-        choose("Read");
-        choose("Edit");
+        press(signs());
+        press(signs());
 
         expect(editor()).toBe(view);
         expect(view.state.doc.toString()).toBe("# Titel\n\nEin **fetter** Satz. Mehr.");
         expect(changes).toHaveLength(1);
-    });
-
-    it("can be worked with the keyboard: its tabs are buttons in one group the arrow keys move through", () => {
-        render();
-        choose("Source");
-
-        // Fluent hands the arrow keys to tabster, which reads what it is to do from this attribute:
-        // the list is one stop for the Tab key, entered at the selected tab, and the arrows move in it.
-        const group = container.querySelector('[role="tablist"]')?.getAttribute("data-tabster") ?? "";
-        const entered = tabs().filter((element) => element.getAttribute("data-tabster")?.includes('"isDefault":true'));
-
-        expect(tabs().every((element) => element.tagName === "BUTTON" && !element.hasAttribute("disabled"))).toBe(true);
-        expect(group).toContain('"mover"');
-        expect(entered.map(nameOf)).toEqual(["Source"]);
-    });
-
-    it("uses the names it was given", () => {
-        render({
-            strings: {
-                ...DEFAULT_MARKDOWN_FIELD_STRINGS,
-                modes: "Ansicht",
-                modeNames: { edit: "Bearbeiten", source: "Quelltext", read: "Lesen" },
-            },
-        });
-
-        expect(container.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Ansicht");
-        expect(tabNames()).toEqual(["Bearbeiten", "Quelltext", "Lesen"]);
-    });
-
-    it("starts where it is told to, and goes where it is told to later", () => {
-        render({ mode: "source" });
-        expect(selectedTab()).toBe("Source");
-
-        choose("Read");
-        expect(selectedTab()).toBe("Read");
-
-        render({ mode: "edit" });
-        expect(selectedTab()).toBe("Edit");
-
-        render({ mode: "source" });
-        expect(selectedTab()).toBe("Source");
-        expect(editor().state.facet(editorMode)).toBe("source");
+        expect(document.activeElement).toBe(view.contentDOM);
+        expect(blurs).toBe(0);
     });
 
     it("stays where the person put it when the field is drawn again", () => {
         render();
-        choose("Source");
+        press(signs());
 
         render({ label: "Other" });
         render({ revision: 2, content: markdown("neu") });
 
-        expect(selectedTab()).toBe("Source");
+        expect(signs().getAttribute("aria-pressed")).toBe("true");
         expect(editor().state.facet(editorMode)).toBe("source");
     });
 });
 
 describe("a field that must not change", () => {
-    it("offers no editing, and is shown for reading", () => {
+    it("has no buttons, is shown for reading, and says so", () => {
         render({ readOnly: true });
 
-        expect(tabNames()).toEqual(["Source", "Read"]);
-        expect(selectedTab()).toBe("Read");
+        expect(bar()).toBeNull();
         expect(editor().state.readOnly).toBe(true);
         expect(editor().state.facet(editorMode)).toBe("read");
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
     });
 
-    it("can still be looked at as source, and stays locked there", () => {
-        render({ readOnly: true });
-
-        choose("Source");
-
-        expect(editor().state.facet(editorMode)).toBe("source");
-        expect(editor().state.readOnly).toBe(true);
-        expect(editor().contentDOM.getAttribute("contenteditable")).toBe("false");
-    });
-
-    it("is edited again, where it was left, once it may change", () => {
+    it("does not show the signs either: there would be no way back", () => {
         render();
+        press(signs());
+
         render({ readOnly: true });
-        expect(selectedTab()).toBe("Read");
+        expect(editor().state.facet(editorMode)).toBe("read");
+        expect(editor().contentDOM.getAttribute("contenteditable")).toBe("false");
 
         render({ readOnly: false });
-
-        expect(selectedTab()).toBe("Edit");
+        expect(editor().state.facet(editorMode)).toBe("source");
         expect(editor().state.readOnly).toBe(false);
+        expect(container.textContent).not.toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
     });
 });
 
 describe("a field without formatting", () => {
-    it("has no switch: there is one way to show plain text", () => {
+    it("has no buttons for it", () => {
         render({ content: { kind: "plain", text: "reiner Text", reason: "too-long" } });
 
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        expect(bar()).toBeNull();
         expect(editor().state.facet(editorMode)).toBe("edit");
         expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.plainNotices["too-long"]);
     });
 
-    it("loses the switch when it loses its formatting, and is edited whatever was chosen", () => {
+    it("loses the buttons when it loses its formatting, and is edited whatever was chosen", () => {
         render({ content: markdown("a".repeat(MAX_TEXT_LENGTH)) });
-        choose("Read");
+        press(signs());
+        act(() => {
+            editor().contentDOM.blur();
+        });
 
         render({ content: markdown("a".repeat(MAX_TEXT_LENGTH + 1)), revision: 2 });
 
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        expect(bar()).toBeNull();
         expect(editor().state.facet(editorMode)).toBe("edit");
         expect(editor().state.readOnly).toBe(false);
     });
@@ -265,10 +212,10 @@ describe("a field without formatting", () => {
 });
 
 describe("a field whose value may not be read", () => {
-    it("has no switch and no editor", () => {
+    it("has no buttons and no editor", () => {
         render({ masked: true });
 
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        expect(bar()).toBeNull();
         expect(container.querySelector(".cm-editor")).toBeNull();
         expect(container.innerHTML).not.toContain("Titel");
         expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.maskedValue);
@@ -286,26 +233,26 @@ describe("a field that is still being read", () => {
         expect([...container.querySelectorAll('[role="status"]')].map((place) => place.textContent)).toEqual(["", ""]);
     });
 
-    it("keeps the switch in its place, out of use", () => {
+    it("keeps the buttons in their place, out of use", () => {
         render({ content: loading });
 
-        expect(tabNames()).toEqual(["Edit", "Source", "Read"]);
-        expect(tabs().every((element) => element.hasAttribute("disabled"))).toBe(true);
-        choose("Read");
+        expect(barButtons().length).toBeGreaterThan(0);
+        expect(barButtons().every((one) => one.disabled)).toBe(true);
+        press(signs());
         expect(editor().state.facet(editorMode)).toBe("edit");
 
         render({ content: markdown("**fett**"), revision: 2 });
 
-        expect(tabs().some((element) => element.hasAttribute("disabled"))).toBe(false);
-        expect(selectedTab()).toBe("Edit");
+        expect(signs().disabled).toBe(false);
+        expect(signs().getAttribute("aria-pressed")).toBe("false");
     });
 
-    it("has no switch any more once it turns out to have no formatting, and says nothing of its own about it", () => {
+    it("has no buttons any more once it turns out to have no formatting, and says nothing of its own about it", () => {
         render({ content: loading });
 
         render({ content: { kind: "plain", text: "**reiner** Text", reason: "unformatted" }, revision: 2 });
 
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        expect(bar()).toBeNull();
         expect([...container.querySelectorAll('[role="status"]')].map((place) => place.textContent)).toEqual(["", ""]);
     });
 });
@@ -427,11 +374,11 @@ describe("leaving the field", () => {
         expect(changes).toEqual([]);
     });
 
-    it("is not reported when the focus moves between the text and the switch", () => {
+    it("is not reported when the focus moves between the text and a button", () => {
         render();
 
-        leave(editor().contentDOM, tab("Source"));
-        leave(tab("Source"), editor().contentDOM);
+        leave(editor().contentDOM, signs());
+        leave(signs(), editor().contentDOM);
 
         expect(blurs).toBe(0);
     });

@@ -2,7 +2,7 @@ import type { EditorView } from "@codemirror/view";
 
 import { readMarkdown } from "../../src/domain/plainText";
 import { checkUrl } from "../../src/domain/urlPolicy";
-import { openLinkAt } from "../../src/editor/commands";
+import { isPressToOpen, openLinkAt } from "../../src/editor/commands";
 import type { EditorMode } from "../../src/editor/content";
 import { bareTarget, decideLink, linkTarget } from "../../src/editor/links";
 import {
@@ -382,8 +382,9 @@ describe("the middle button on a link", () => {
         expect(opened).toEqual(["https://example.com/a"]);
     });
 
-    it("opens nothing while editing, and is still not left to the browser", () => {
+    it("opens nothing while editing, and is still not left to the browser", async () => {
         const { view, opened } = mountRecording(text);
+        await focus(view);
 
         expect(middleClick(link(view))).toBe(true);
         expect(opened).toEqual([]);
@@ -434,8 +435,9 @@ describe("a click on what is drawn in place of characters, inside a link", () =>
         expect(opened).toEqual(["https://example.com/a", "https://example.com/a"]);
     });
 
-    it.each(drawnInLinks)("opens nothing while editing, and is still not left to the browser: %s", (_what, markdown, selector) => {
+    it.each(drawnInLinks)("opens nothing while editing, and is still not left to the browser: %s", async (_what, markdown, selector) => {
         const { view, opened } = mountRecording(`Zeile\n\n${markdown}`);
+        await focus(view);
 
         expect(click(drawnIn(view, selector))).toBe(true);
         expect(middleClick(drawnIn(view, selector))).toBe(true);
@@ -524,8 +526,38 @@ describe("opening a link", () => {
         expect(prevented).toBe(true);
     });
 
-    it("does not happen on a plain click while editing, and the browser does not follow it either", () => {
+    it("happens on a click in a field nobody is in, and the click does not put anybody there", () => {
         const { view, opened } = mountRecording(text);
+        expect(link(view).title).toBe("https://example.com/a");
+        const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+        link(view).dispatchEvent(press);
+
+        const prevented = click(link(view));
+
+        expect([press.defaultPrevented, prevented]).toEqual([true, true]);
+        expect(opened).toEqual(["https://example.com/a"]);
+        expect(view.hasFocus).toBe(false);
+        expect(view.state.selection.main.head).toBe(0);
+    });
+
+    it("keeps a press from the editor only where the click it begins opens something", async () => {
+        const { view } = mountRecording(text);
+        const isKept = (more: MouseEventInit = {}, state = view.state): boolean =>
+            isPressToOpen(new MouseEvent("mousedown", { button: 0, ...more }), state);
+
+        expect(isKept()).toBe(true);
+        // One that selects, and the other buttons.
+        expect([isKept({ shiftKey: true }), isKept({ button: 1 }), isKept({ button: 2 })]).toEqual([false, false, false]);
+        expect(isKept({}, stateFor(text, { mode: "source" }))).toBe(false);
+        expect(isKept({}, stateFor(text, { mode: "read" }))).toBe(true);
+        await focus(view);
+        expect(isKept()).toBe(false);
+    });
+
+    it("does not happen on a plain click while editing, and the browser does not follow it either", async () => {
+        const { view, opened } = mountRecording(text);
+        await focus(view);
+        expect(link(view).title).toContain("https://example.com/a\n");
 
         const prevented = click(link(view));
 
@@ -533,8 +565,9 @@ describe("opening a link", () => {
         expect(prevented).toBe(true);
     });
 
-    it.each([["ctrlKey"], ["metaKey"]] as const)("happens on a click with %s while editing", (modifier) => {
+    it.each([["ctrlKey"], ["metaKey"]] as const)("happens on a click with %s while editing", async (modifier) => {
         const { view, opened } = mountRecording(text);
+        await focus(view);
 
         const prevented = click(link(view), { [modifier]: true });
 

@@ -17,7 +17,7 @@ import { peopleList } from "./list";
 import { lookup } from "./lookup";
 import { openAtCaret, opening } from "./open";
 import { pickPerson } from "./pick";
-import { dismiss, offered, openQuery, picker, setActive } from "./pickerState";
+import { dismiss, isShown, offered, picker, setActive } from "./pickerState";
 import { mentionTheme } from "./theme";
 import { tracking } from "./tracking";
 
@@ -40,7 +40,7 @@ const pickActive: Command = (view) => {
 };
 
 const close: Command = (view) => {
-    if (openQuery(view.state.field(picker)) === null) {
+    if (!isShown(view.state.field(picker))) {
         return false;
     }
     view.dispatch({ effects: dismiss.of(null) });

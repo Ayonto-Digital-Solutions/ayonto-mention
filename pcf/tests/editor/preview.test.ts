@@ -33,50 +33,61 @@ describe("markup while editing", () => {
         expect(hidden(view.state)).toEqual(["# ", "**", "**", "*", "*"]);
     });
 
-    it("shows on the line the caret is in, and stays hidden on the others", async () => {
+    it("stays hidden on the line somebody writes on: nobody has to know the signs", async () => {
         const view = mount(text);
         await focus(view);
 
         caretAt(view, text.indexOf("fetter"));
-
         expect(view.state.field(focused)).toBe(true);
-        expect(hidden(view.state)).toEqual(["# ", "*", "*"]);
-        expect(styled(view.state, "cm-ay-mark")).toEqual(["**", "**"]);
-    });
-
-    it("follows the caret to another line", async () => {
-        const view = mount(text);
-        await focus(view);
-        caretAt(view, text.indexOf("fetter"));
-
-        caretAt(view, 3);
-
-        expect(hidden(view.state)).toEqual(["**", "**", "*", "*"]);
-        expect(styled(view.state, "cm-ay-mark")).toEqual(["# "]);
-    });
-
-    it("shows on every line a selection touches", async () => {
-        const view = mount(text);
-        await focus(view);
+        expect(hidden(view.state)).toEqual(["# ", "**", "**", "*", "*"]);
 
         view.dispatch({ selection: { anchor: 3, head: text.indexOf("fetter") } });
-
-        expect(hidden(view.state)).toEqual(["*", "*"]);
-    });
-
-    it("is hidden again when the field is left", async () => {
-        const view = mount(text);
-        await focus(view);
-        caretAt(view, 3);
-        expect(hidden(view.state)).not.toContain("# ");
-
-        await blur(view);
-
-        expect(view.state.field(focused)).toBe(false);
         expect(hidden(view.state)).toEqual(["# ", "**", "**", "*", "*"]);
+        expect(styled(view.state, "cm-ay-mark")).toEqual([]);
+        expect(view.contentDOM.textContent).toBe("TitelEin fetter Satz.Und noch einer.");
     });
 
-    it("keeps the style of what it marks while the markup shows", async () => {
+    it.each([
+        ["a heading", "## Titel", "Titel"],
+        ["an item", "- Punkt", "• Punkt"],
+        ["a numbered item", "1. Punkt", "1. Punkt"],
+        ["a task", "- [ ] Aufgabe", " Aufgabe"],
+        ["a quote", "> Zitat", "Zitat"],
+        ["formatted text", "**a** *b* ~~c~~ ==d== `e`", "a b c d e"],
+        ["a link", "[Text](https://example.com/)", "Text"],
+        ["a character with a backslash", "3 \\* 4", "3 * 4"],
+        ["a character reference", "a &lt; b", "a < b"],
+    ])("shows none of the signs a button writes, on the line of the caret either: %s", async (_what, markdown, shown) => {
+        const view = mount(markdown);
+        await focus(view);
+        caretAt(view, markdown.length);
+        expect(view.contentDOM.textContent).toBe(shown);
+    });
+
+    it.each([
+        ["a fence", "```\ncode\n```", 1, "```codex"],
+        ["the line under a heading", "Titel\n===", 8, "Titel===x"],
+        ["an address between brackets", "<https://example.com>", 3, "<https://example.com>x"],
+    ])("shows what only a hand writes on the line of the caret, and nowhere else: %s", async (_what, markdown, at, shown) => {
+        const view = mount(`${markdown}\n\nx`);
+        await focus(view);
+        caretAt(view, at);
+        expect(view.contentDOM.textContent).toBe(shown);
+        caretAt(view, markdown.length + 2);
+        expect(styled(view.state, "cm-ay-mark")).toEqual([]);
+    });
+
+    it.each([["#"], ["-"], [">"], ["##"]])("shows %s until there is a blank behind it: it may be the start of something else", async (sign) => {
+        const view = mount(sign);
+        await focus(view);
+        caretAt(view, sign.length);
+        expect(view.contentDOM.textContent).toBe(sign);
+
+        view.dispatch({ changes: { from: sign.length, insert: " " }, selection: { anchor: sign.length + 1 }, userEvent: "input.type" });
+        expect(view.contentDOM.textContent).not.toContain(sign);
+    });
+
+    it("keeps the style of what it marks", async () => {
         const view = mount(text);
         await focus(view);
         caretAt(view, text.indexOf("fetter"));
@@ -442,13 +453,13 @@ describe("a character reference", () => {
         expect(hidden(state)).toEqual([]);
     });
 
-    it("is written out again on the line being edited", async () => {
+    it("is one character on the line being edited, too", async () => {
         const view = mount("a &lt; b");
         await focus(view);
         caretAt(view, 0);
 
-        expect(widgets(view.state, "CharacterWidget")).toEqual([]);
-        expect(styled(view.state, "cm-ay-mark")).toEqual(["&lt;"]);
+        expect(widgets(view.state, "CharacterWidget")).toHaveLength(1);
+        expect(view.contentDOM.textContent).toBe("a < b");
     });
 });
 

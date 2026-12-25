@@ -109,6 +109,8 @@ export interface MentionChange {
 export interface MentionStrings {
     /** The accessible name of the list of people. */
     readonly people: string;
+    /** Shown behind an "@" as long as nothing is typed: whom to mention, and that the name is typed. */
+    readonly who: string;
     /** Shown while people are being looked up. */
     readonly searching: string;
     /** Shown when nobody matches. */

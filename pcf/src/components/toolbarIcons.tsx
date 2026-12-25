@@ -43,7 +43,7 @@ export const ICONS = {
             <path d="M6.2 12.8L4 15h3.6l1-1.2M3.5 17.3h13" />
         </>,
     ),
-    code: icon(<path d="M7 5.5L2.8 10 7 14.5M13 5.5l4.2 4.5-4.2 4.5" />),
+    code: icon(<path d="M4 6.5L7 10l-3 3.5M9.5 14.5h6.5" />),
     bullet: icon(
         <>
             {LINES}
@@ -85,6 +85,15 @@ export const ICONS = {
             <path d="M6 5.5h8M6 14.5h8" opacity="0.5" />
         </>,
     ),
+    more: icon(
+        <g fill="currentColor" stroke="none">
+            <circle cx="4.5" cy="10" r="1.4" />
+            <circle cx="10" cy="10" r="1.4" />
+            <circle cx="15.5" cy="10" r="1.4" />
+        </g>,
+    ),
+    open: icon(<path d="M7 8.5l3 3 3-3" />),
+    signs: icon(<path d="M6.5 5.5L2.5 10l4 4.5M13.5 5.5l4 4.5-4 4.5M11.5 4l-3 12" />),
     undo: icon(<path d="M7 4.5L3.5 8 7 11.5M3.8 8H12a4 4 0 0 1 0 8H8" />),
     redo: icon(<path d="M13 4.5L16.5 8 13 11.5M16.2 8H8a4 4 0 0 0 0 8h4" />),
 } as const;

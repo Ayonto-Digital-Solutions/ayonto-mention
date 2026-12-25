@@ -1,7 +1,8 @@
 /**
- * Shows the names of the people who are mentioned, and opens a person on a
- * deliberate act: the one that opens a link. For reading that is a click, while
- * editing a click with Ctrl or Cmd, and from the keyboard Ctrl+Enter or
+ * Shows the people who are mentioned, each with a round sign in place of the
+ * "@", and opens a person on a
+ * deliberate act: the one that opens a link. In a text that is read that is a
+ * click, in one that is written a click with Ctrl or Cmd, and from the keyboard Ctrl+Enter or
  * Cmd+Enter with the caret in the name. In the source mode nothing opens.
  *
  * Where a link has a part of the name, the click and the key are the link's,
@@ -10,19 +11,50 @@
  * What opening is, the control says. Without a way to, a name does not offer it.
  */
 import type { EditorState, Extension } from "@codemirror/state";
-import { Decoration, EditorView } from "@codemirror/view";
+import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import type { Command, DecorationSet } from "@codemirror/view";
 
 import type { MentionPerson } from "../../domain/mentionTypes";
-import { isDeliberateClick } from "../commands";
-import { editorMode, fieldReading } from "../fieldState";
+import { isDeliberateClick, isPressToOpen } from "../commands";
+import { editorMode, fieldReading, focused, isReading } from "../fieldState";
 import { isLinkWithin } from "../treeReading";
+import { avatarOf } from "./avatar";
 import { mentionConfig } from "./config";
 import { mentions } from "./tracking";
 import type { MentionSpan } from "./tracking";
 import { wholeTree } from "./trigger";
 
 const NAME = "cm-ay-mention";
+/** A name that says that it can be opened. */
+const OPENS = "cm-ay-mention-opens";
+
+/** Stands in place of the "@" a name is written with. */
+class AvatarWidget extends WidgetType {
+    constructor(private readonly name: string) {
+        super();
+    }
+
+    override eq(other: AvatarWidget): boolean {
+        return other.name === this.name;
+    }
+
+    override toDOM(): HTMLElement {
+        const avatar = avatarOf(this.name);
+        // Read out as what is written there, which tells a person who is mentioned from a name.
+        avatar.setAttribute("role", "img");
+        avatar.setAttribute("aria-label", "@");
+        return avatar;
+    }
+
+    /** A click on it is one on the name. */
+    override ignoreEvent(): boolean {
+        return false;
+    }
+}
+
+function nameAt(target: EventTarget | null, className: string): Element | null {
+    return target instanceof Element ? target.closest(`.${className}`) : null;
+}
 
 /** What opens a person in this state, or null when nothing does. */
 function openerOf(state: EditorState): ((person: MentionPerson) => void) | null {
@@ -38,15 +70,20 @@ function isInLink(state: EditorState, { from, to }: MentionSpan): boolean {
 
 function drawn(state: EditorState): DecorationSet {
     const strings = openerOf(state) === null ? undefined : state.facet(mentionConfig)?.setup.strings;
-    const title = state.facet(editorMode) === "read" ? strings?.openPerson : strings?.openPersonHint;
+    const title = isReading(state) ? strings?.openPerson : strings?.openPersonHint;
+    const hasSigns = state.facet(editorMode) === "source";
     return Decoration.set(
-        state.field(mentions).spans.map((span) => {
+        state.field(mentions).spans.flatMap((span) => {
             const mark =
                 title === undefined || isInLink(state, span)
                     ? { class: NAME }
-                    : { class: `${NAME} cm-ay-mention-opens`, attributes: { title: title(span.person.name) } };
-            return Decoration.mark(mark).range(span.from, span.to);
+                    : { class: `${NAME} ${OPENS}`, attributes: { title: title(span.person.name) } };
+            // Around the sign as well, which starts where it does.
+            const name = Decoration.mark({ ...mark, inclusiveStart: true }).range(span.from, span.to);
+            const sign = Decoration.replace({ widget: new AvatarWidget(span.person.name) }).range(span.from, span.from + 1);
+            return hasSigns ? [name] : [name, sign];
         }),
+        true,
     );
 }
 
@@ -67,10 +104,11 @@ export const openAtCaret: Command = (view) => openPersonAt(view, view.state.sele
 
 /** Shows the names, and opens one on a click that is meant to. */
 export const opening: Extension = [
-    EditorView.decorations.compute([mentions, editorMode], drawn),
+    EditorView.decorations.compute([mentions, editorMode, focused], drawn),
     EditorView.domEventHandlers({
+        mousedown: (event, view) => nameAt(event.target, OPENS) !== null && isPressToOpen(event, view.state),
         click(event, view) {
-            const name = event.target instanceof Element ? event.target.closest(`.${NAME}`) : null;
+            const name = nameAt(event.target, NAME);
             return name !== null && isDeliberateClick(event, view.state) && openPersonAt(view, view.posAtDOM(name));
         },
     }),

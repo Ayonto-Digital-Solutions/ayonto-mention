@@ -48,10 +48,30 @@ describe("Enter", () => {
         expect(docOf(view)).toBe(before.replace(/‖/g, ""));
     });
 
-    test.each(["Text‖", "# Titel‖", "```\n- a‖\n```", "‖- eins"])("does what it always did in %j", (before) => {
+    test.each(["Text‖", "# Titel‖", "```\n- a‖\n```"])("does what it always did in %j", (before) => {
         const view = at(before);
         press(view, "Enter");
         expect(marked(view)).toBe(before.replace("‖", "\n‖"));
+    });
+
+    test.each([
+        // Nobody sees that there is a sign in front of the caret.
+        ["‖- eins", "- \n- ‖eins"],
+        ["‖# Titel", "\n# ‖Titel"],
+        ["## ‖Titel", "\n## ‖Titel"],
+        ["## **‖Titel**", "\n## **‖Titel**"],
+        ["> # ‖Titel", ">\n> # ‖Titel"],
+        ["## Ti‖tel", "## Ti\n‖tel"],
+    ])("in front of the text puts an empty line above it: %j becomes %j", (before, after) => {
+        const view = at(before);
+        press(view, "Enter");
+        expect(marked(view)).toBe(after);
+    });
+
+    test("is a line break in front of a sign that is shown", () => {
+        const view = at("‖- eins", { mode: "source" });
+        press(view, "Enter");
+        expect(marked(view)).toBe("\n‖- eins");
     });
 
     test("does nothing in a field for reading", () => {

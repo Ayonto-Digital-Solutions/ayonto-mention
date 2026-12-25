@@ -17,9 +17,35 @@ const oneLine = {
 
 export const mentionTheme = EditorView.theme({
     ".cm-ay-mention": {
+        backgroundColor: tokens.colorBrandBackground2,
+        borderRadius: tokens.borderRadiusCircular,
+        // A long name that goes on on the next line is round there, too.
+        boxDecorationBreak: "clone",
         color: tokens.colorBrandForegroundLink,
         fontWeight: tokens.fontWeightSemibold,
+        padding: `1px ${tokens.spacingHorizontalS}`,
     },
+    ".cm-ay-avatar": {
+        alignItems: "center",
+        borderRadius: tokens.borderRadiusCircular,
+        boxSizing: "border-box",
+        display: "inline-flex",
+        flexShrink: 0,
+        fontWeight: tokens.fontWeightSemibold,
+        justifyContent: "center",
+        lineHeight: 1,
+        verticalAlign: "text-bottom",
+    },
+    ".cm-ay-avatar::before": { content: "attr(data-initials)" },
+    // As high as the line it stands in, in a heading as well.
+    ".cm-ay-mention .cm-ay-avatar": {
+        height: "1.2em",
+        marginInlineEnd: "0.3em",
+        // Close to the edge, which is as round.
+        marginInlineStart: `calc(2px - ${tokens.spacingHorizontalS})`,
+        width: "1.2em",
+    },
+    ".cm-ay-mention .cm-ay-avatar::before": { fontSize: "0.55em" },
     ".cm-ay-mention-opens": { cursor: "pointer" },
     ".cm-tooltip.cm-ay-people": {
         backgroundColor: tokens.colorNeutralBackground1,
@@ -42,9 +68,11 @@ export const mentionTheme = EditorView.theme({
         overflowY: "auto",
     },
     ".cm-ay-person": {
+        alignItems: "center",
         borderRadius: tokens.borderRadiusSmall,
+        columnGap: tokens.spacingHorizontalS,
         cursor: "pointer",
-        display: "block",
+        display: "flex",
         padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalS}`,
     },
     ".cm-ay-person:hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
@@ -53,6 +81,12 @@ export const mentionTheme = EditorView.theme({
         outline: `${tokens.strokeWidthThin} solid ${tokens.colorStrokeFocus2}`,
         outlineOffset: "-1px",
     },
+    ".cm-ay-person .cm-ay-avatar": {
+        fontSize: tokens.fontSizeBase200,
+        height: "28px",
+        width: "28px",
+    },
+    ".cm-ay-person-text": { flexGrow: 1, minWidth: 0 },
     ".cm-ay-person-name": oneLine,
     ".cm-ay-person-details": {
         ...oneLine,
@@ -69,6 +103,7 @@ export const mentionTheme = EditorView.theme({
     },
     "@media (forced-colors: active)": {
         ".cm-ay-mention": { textDecorationLine: "underline" },
+        ".cm-ay-avatar": { border: "1px solid" },
         ".cm-ay-person[aria-selected=true]": {
             backgroundColor: "Highlight",
             color: "HighlightText",

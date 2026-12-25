@@ -692,6 +692,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const text = (id: string): string => resources.getString(id);
         return {
             people: text("Editor_People"),
+            who: text("Editor_MentionWho"),
             searching: text("Editor_Searching"),
             noMatches: text("Editor_NoResults"),
             searchFailed: text("Editor_LookupFailed"),
@@ -724,12 +725,6 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const strings: MarkdownFieldStrings = (this.strings ??= {
             placeholder: text("Editor_Placeholder"),
             maskedValue: text("Editor_MaskedValue"),
-            modes: text("Editor_Modes"),
-            modeNames: {
-                edit: text("Editor_ModeEdit"),
-                source: text("Editor_ModeSource"),
-                read: text("Editor_ModeRead"),
-            },
             plainNotices: {
                 "too-long": interpolate(text("Editor_PlainTooLong"), limit),
                 unreadable: text("Editor_PlainUnreadable"),
@@ -745,6 +740,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             nearLimit: interpolate(text("Editor_NearLimit"), limit),
             charactersLeft: (remaining: number) =>
                 interpolate(text("Editor_CharactersLeft"), formatting.formatInteger(remaining)),
+            mentionHint: text("Editor_FooterMention"),
+            signsHint: text("Editor_FooterSigns"),
+            readOnlyHint: text("Editor_FooterReadOnly"),
             fieldNotices: {
                 offline: text("Editor_OfflineNotice"),
                 "offline-locked": text("Editor_OfflineLockedNotice"),
@@ -773,12 +771,30 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 "paste-failed": text("Editor_PasteFailed"),
                 "column-full": text("Editor_ColumnFull"),
                 "format-not-possible": text("Editor_FormatNotPossible"),
+                "mention-not-possible": text("Editor_MentionNotPossible"),
             },
             keyboardHint: text("Editor_KeyboardHint"),
             toolbar: {
                 label: text("Editor_Toolbar"),
                 controlKey: text("Editor_ControlKey"),
-                heading: (level: number) => interpolate(text("Editor_Heading"), level.toString()),
+                textStyle: text("Editor_TextStyle"),
+                textStyleHint: text("Editor_TextStyleHint"),
+                textStyles: {
+                    0: text("Editor_StyleText"),
+                    1: text("Editor_StyleHeadingLarge"),
+                    2: text("Editor_StyleHeading"),
+                    3: text("Editor_StyleHeadingSmall"),
+                },
+                groups: {
+                    font: text("Editor_GroupFont"),
+                    lists: text("Editor_GroupLists"),
+                    insert: text("Editor_GroupInsert"),
+                    history: text("Editor_GroupHistory"),
+                },
+                more: text("Editor_More"),
+                mention: text("Editor_Mention"),
+                mentionHint: text("Editor_MentionHint"),
+                showSigns: text("Editor_ShowSigns"),
                 inline: {
                     strong: text("Editor_Bold"),
                     emphasis: text("Editor_Italic"),

@@ -16,8 +16,6 @@ import type { PlainTextProjection, ReadingFailure } from "../domain/plainText";
  */
 export type EditorMode = "edit" | "source" | "read";
 
-export const EDITOR_MODES: readonly EditorMode[] = ["edit", "source", "read"];
-
 /**
  * Why a field is edited as plain text, without formatting.
  *

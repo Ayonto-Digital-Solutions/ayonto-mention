@@ -692,10 +692,10 @@ export function fieldNotices(): string[] {
 }
 
 /** The switch between the modes: in use, there but out of use, or not there. */
-export function modeSwitch(): "in use" | "out of use" | "none" {
-    const tabs = [...stage.container.querySelectorAll('[role="tab"]')];
-    if (tabs.length === 0) {
+export function formattingBar(): "in use" | "out of use" | "none" {
+    const buttons = [...stage.container.querySelectorAll('[role="toolbar"] button')];
+    if (buttons.length === 0) {
         return "none";
     }
-    return tabs.every((tab) => tab.hasAttribute("disabled")) ? "out of use" : "in use";
+    return buttons.every((button) => button.hasAttribute("disabled")) ? "out of use" : "in use";
 }

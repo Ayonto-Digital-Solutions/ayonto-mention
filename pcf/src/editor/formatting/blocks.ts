@@ -33,6 +33,8 @@ import type { Edit, Span, Written } from "./written";
 export type HeadingLevel = 1 | 2 | 3;
 export type LineCommand =
     | { readonly block: "heading"; readonly level: HeadingLevel }
+    /** Text that is no heading. It is only ever put there, and not taken off again. */
+    | { readonly block: "text" }
     | { readonly block: "list"; readonly kind: ListKind };
 export type BlockCommand = LineCommand | { readonly block: "quote" };
 
@@ -58,7 +60,11 @@ function isBlankLine(text: string, line: Span): boolean {
     return sliceAt(text, line).replace(/>/g, "").trim() === "";
 }
 
-/** The lines a command for headings or lists is about. */
+function isHeadingLine({ content }: Line): boolean {
+    return content !== TEXT && content !== "";
+}
+
+/** The lines a command for headings, text or lists is about. */
 function lineTargets(text: string, lines: readonly Line[], selection: Span, command: LineCommand): readonly Line[] {
     const touched = touchedLines(lines, selection);
     const found = new Set<Line>();
@@ -82,7 +88,8 @@ function lineTargets(text: string, lines: readonly Line[], selection: Span, comm
             }
         }
     }
-    return [...found].sort((left, right) => left.index - right.index);
+    const all = [...found].sort((left, right) => left.index - right.index);
+    return command.block === "text" ? all.filter(isHeadingLine) : all;
 }
 
 /** The lines a quote is put on or taken off: those touched, and all of a block that cannot be cut. */
@@ -114,6 +121,8 @@ function areAll(targets: readonly Line[], command: BlockCommand): boolean {
     switch (command.block) {
         case "heading":
             return targets.every(({ content }) => content === `h${command.level.toString()}`);
+        case "text":
+            return !targets.some(isHeadingLine);
         case "list":
             return targets.every((line) => innermost(line)?.kind === command.kind);
         case "quote":
@@ -206,7 +215,7 @@ function bulletNear(text: string, lines: readonly Line[], line: Line): string {
 
 /** What one line becomes, and its item with it. */
 function planLines(text: string, lines: readonly Line[], targets: readonly Line[], command: LineCommand): Plan {
-    const on = !areAll(targets, command);
+    const on = command.block !== "text" && !areAll(targets, command);
     const edits: Edit[] = [];
     const wanted = new Map<number, Wanted | null>();
     /** What becomes of the items that change: one of another kind, or none. */
@@ -214,13 +223,13 @@ function planLines(text: string, lines: readonly Line[], targets: readonly Line[
 
     for (const line of targets) {
         const item = itemStartingOn(line);
-        const isHeading = line.content !== TEXT && line.content !== "";
+        const isHeading = isHeadingLine(line);
         const span = textOf(text, line);
         const raw = sliceAt(text, span);
-        if (command.block === "heading") {
+        if (command.block !== "list") {
             // An item that holds a heading goes on holding one, or its text.
             const from = item !== null && !isHeading ? item.mark.from : (line.headingMarks[0]?.from ?? span.from);
-            edits.push({ from, to: span.from, insert: on ? `${"#".repeat(command.level)} ` : "" });
+            edits.push({ from, to: span.from, insert: on && command.block === "heading" ? `${"#".repeat(command.level)} ` : "" });
             edits.push(...difference(span.from, raw, on || isHeading ? guarded(raw, on) : raw));
             edits.push({ from: span.to, to: line.to, insert: "" });
             if (item !== null && !isHeading) {
@@ -270,7 +279,7 @@ function planLines(text: string, lines: readonly Line[], targets: readonly Line[
         }
         const plain = sliceAt(text, textOf(text, line)).trim() === "" ? "" : TEXT;
         const made = command.block === "heading" && on ? `h${command.level.toString()}` : plain;
-        const isMade = isTarget && (command.block === "heading" || on);
+        const isMade = isTarget && (command.block !== "list" || on);
         wanted.set(line.index, { content: isMade ? made : line.content, lists, quotes: line.quotes });
     }
     return { edits: [...edits, ...countedDown(text, lines, becomes)], wanted };

@@ -15,10 +15,11 @@ import type { Tooltip, TooltipView } from "@codemirror/view";
 
 import type { MentionStrings } from "../../domain/mentionTypes";
 import type { UserSuggestion } from "../../domain/userSearch";
+import { avatarOf } from "./avatar";
 import { mentionConfig } from "./config";
 import type { MentionConfig } from "./config";
 import { pickPerson } from "./pick";
-import { offered, openQuery, picker } from "./pickerState";
+import { isShown, offered, picker } from "./pickerState";
 import type { Picker } from "./pickerState";
 
 function optionId(listId: string, index: number): string {
@@ -41,11 +42,15 @@ function optionFor(view: EditorView, user: UserSuggestion, id: string, index: nu
     const option = span("cm-ay-person");
     option.id = id;
     option.setAttribute("role", "option");
-    option.append(span("cm-ay-person-name", user.name));
+    const avatar = avatarOf(user.name);
+    avatar.setAttribute("aria-hidden", "true");
+    const text = span("cm-ay-person-text");
+    text.append(span("cm-ay-person-name", user.name));
     const details = detailsOf(user);
     if (details !== "") {
-        option.append(span("cm-ay-person-details", details));
+        text.append(span("cm-ay-person-details", details));
     }
+    option.append(avatar, text);
     option.addEventListener("mousedown", (event) => {
         if (event.button === 0) {
             pickPerson(view, index);
@@ -55,9 +60,12 @@ function optionFor(view: EditorView, user: UserSuggestion, id: string, index: nu
 }
 
 /** The line under the people, or in place of them. */
-function statusOf({ answer, refusal }: Picker, strings: MentionStrings): string {
+function statusOf({ query, answer, refusal }: Picker, strings: MentionStrings): string {
     if (refusal !== null) {
         return strings.refusals[refusal];
+    }
+    if (query === "") {
+        return strings.who;
     }
     if (answer === null) {
         return strings.searching;
@@ -148,7 +156,7 @@ function createList(view: EditorView): TooltipView {
 
 function tooltipFor(state: EditorState): Tooltip | null {
     const value = state.field(picker);
-    return value === null || openQuery(value) === null ? null : { pos: value.at, create: createList };
+    return value !== null && isShown(value) ? { pos: value.at, create: createList } : null;
 }
 
 /** What the text field says about the list while people are offered. */

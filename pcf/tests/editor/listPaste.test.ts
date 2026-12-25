@@ -428,7 +428,8 @@ describe("random lists at random places of random lists", () => {
                 const context = { doc, at, html, markdown };
                 if (notices.length > 0) {
                     // Then the clipboard's text is there, and nothing else changed.
-                    expect({ ...context, notices, markdown }).toEqual({ ...context, notices: ["paste-failed"], markdown: `${doc.slice(0, at)}nur Text${doc.slice(at)}` });
+                    // The caret is not in front of what a line starts with, wherever it was put.
+                    expect({ ...context, notices, rest: markdown.replace("nur Text", "") }).toEqual({ ...context, notices: ["paste-failed"], rest: doc });
                     continue;
                 }
                 joined++;

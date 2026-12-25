@@ -483,10 +483,11 @@ describe("a copy of several paragraphs that goes into the text of an entry", () 
         expect(column(view)).toBe("• alphaeins\n\n  zwei\n   beta\n  ◦ unter");
     });
 
-    it("is no part of an entry in front of its mark", () => {
+    it("is a part of the entry when it goes in at its start", () => {
         const { view } = into("|- alpha\n- beta", { "text/plain": "eins\n\nzwei\n\n", [MARKDOWN_TYPE]: "eins\n\nzwei\n\n" });
 
-        expect(docOf(view)).toBe("eins\n\nzwei\n\n- alpha\n- beta");
+        // The caret cannot stand in front of a mark nobody sees, so the copy goes into the entry.
+        expect(docOf(view)).toBe("- eins\n\n  zwei\n\n  alpha\n- beta");
     });
 
     it("leaves a copy that has entries of its own to go on in the list", () => {

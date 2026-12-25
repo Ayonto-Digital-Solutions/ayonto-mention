@@ -125,6 +125,17 @@ function entered({ text, tree }: Written, { from, to }: Span): Step | null {
     return { edits: [{ from: cut, to: to + blanksBehind, insert: start }], caret: cut + start.length };
 }
 
+/** Puts an empty line above a heading, which stays one: the caret is in front of its text, and nobody sees that it is behind a sign. */
+function aboveHeading(written: Written, { from, to }: Span): Step | null {
+    const line = linesOf(written).find((candidate) => candidate.from <= from && from <= candidate.to);
+    const [sign] = line?.headingMarks ?? [];
+    if (line === undefined || sign === undefined || from !== to || from < sign.to || written.text.slice(sign.to, inFrontOfSigns(written, from)).trim() !== "") {
+        return null;
+    }
+    const start = written.text.slice(line.from, sign.from);
+    return { edits: [{ from: line.from, to: line.from, insert: `${start.trimEnd()}\n` }], caret: from + start.trimEnd().length + 1 };
+}
+
 /** Goes on with the list or the quote the caret stands in. */
 export const continueBlock: Command = (view) => {
     const { state } = view;
@@ -132,7 +143,8 @@ export const continueBlock: Command = (view) => {
         return false;
     }
     const written = writtenIn(state);
-    const step = entered(written, state.selection.main);
+    const isSeen = state.facet(editorMode) === "source";
+    const step = entered(written, state.selection.main) ?? (isSeen ? null : aboveHeading(written, state.selection.main));
     if (step === null) {
         return false;
     }
@@ -148,7 +160,7 @@ export const continueBlock: Command = (view) => {
     return true;
 };
 
-/** Takes the sign of a heading or an item off when Backspace is pressed right behind it. */
+/** Takes the sign of a heading, an item or a quote off when Backspace is pressed right behind it. */
 export const removeSign: Command = (view) => {
     const { state } = view;
     const { main, ranges } = state.selection;
@@ -164,14 +176,14 @@ export const removeSign: Command = (view) => {
     const [sign] = line.headingMarks;
     // The signs of formatted text are not what stands in front of it.
     const head = inFrontOfSigns(written, main.head);
-    const level = /^h([1-3])$/.exec(line.content)?.[1];
-    const behindSign = sign !== undefined && level !== undefined && written.text.slice(sign.to, head).trim() === "";
     let changes = null;
-    if (sign !== undefined && behindSign && head > sign.to) {
-        changes = formatBlocks(written, main, { block: "heading", level: Number(level) as 1 | 2 | 3 });
+    if (sign !== undefined && head > sign.to && written.text.slice(sign.to, head).trim() === "") {
+        changes = formatBlocks(written, main, { block: "text" });
     } else if (item?.textFrom === head) {
         const kind: ListKind = item.kind;
         changes = formatBlocks(written, main, { block: "list", kind });
+    } else if (line.quoteMarks.length > 0 && head === behindQuotes(written.text, line, line.quotes)) {
+        changes = formatBlocks(written, main, { block: "quote" });
     }
     if (changes === null) {
         return false;

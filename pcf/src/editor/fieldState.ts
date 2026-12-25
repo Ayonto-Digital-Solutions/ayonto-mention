@@ -101,6 +101,15 @@ export const focused = StateField.define<boolean>({
 
 export const focusTracking = [focused, EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing))];
 
+/**
+ * Whether the text is being read and not written: where it cannot be changed,
+ * and as long as nobody is in it. What can be opened then opens on a click.
+ */
+export function isReading(state: EditorState): boolean {
+    const mode = state.facet(editorMode);
+    return mode === "read" || (mode === "edit" && !state.field(focused));
+}
+
 /** The longest plain text the bound column takes, or null when it sets no limit. */
 export const columnLimit = Facet.define<number | null, number | null>({ combine: first<number | null>(null) });
 
@@ -129,7 +138,8 @@ export type EditorNotice =
     | "paste-over-limit"
     | "paste-failed"
     | "column-full"
-    | "format-not-possible";
+    | "format-not-possible"
+    | "mention-not-possible";
 
 /** Says that text brings its formatting along and was placed with it. Nothing in it is to be made a character. */
 export const bringsFormatting = Annotation.define<boolean>();

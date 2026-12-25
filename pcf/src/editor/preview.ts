@@ -3,9 +3,12 @@
  * view for reading are the same decorations, hidden or shown.
  *
  * Everything is drawn from the syntax tree of the one Markdown parser. In the
- * source mode markup is dimmed and nothing is hidden. While editing, markup is
- * hidden except on the lines the selection touches; for reading it is hidden
- * everywhere. A field that is plain text has no preview at all.
+ * source mode markup is dimmed and nothing is hidden. Everywhere else the signs
+ * of whatever a button writes are hidden, also while somebody writes: who does
+ * not know Markdown is never to see any. What only a hand writes, a fence or a
+ * picture, has no button to change it with, so its signs show on the lines the
+ * selection touches. For reading they are hidden as well. A field that is plain
+ * text has no preview at all.
  *
  * Nothing here loads or runs anything a document holds. An image is words in a
  * box, an address becomes a link only when `checkUrl` allows it and then only
@@ -22,9 +25,8 @@ import { decodeCharacterReference } from "../domain/plainText";
 import type { UrlDecision } from "../domain/urlPolicy";
 import { toggleTaskAt } from "./commands";
 import type { EditorMode } from "./content";
-import { editorMode, focused, previewStrings } from "./fieldState";
+import { editorMode, focused, isReading, previewStrings } from "./fieldState";
 import type { PreviewStrings } from "./fieldState";
-import { EQUALS } from "./formatting/masks";
 import { decideLink, normalizeLabel } from "./links";
 import { isLocked } from "./lock";
 import { autolinkTarget, collectDefinitions, collectFootnotes, hintOf, isBareUrl, linkParts, taskBoxBehind } from "./treeReading";
@@ -46,7 +48,7 @@ interface Span {
 
 /**
  * The lines being edited: those the selection touches, while the editor has
- * the focus and is in the editing mode. Markup shows on these and nowhere else.
+ * the focus and is in the editing mode. Markup written by hand shows on these.
  */
 function activeLines(state: EditorState): readonly Span[] {
     if (state.facet(editorMode) !== "edit" || !state.field(focused)) {
@@ -81,8 +83,12 @@ const INLINE_STYLES: ReadonlyMap<string, string> = new Map([
     ["CodeInfo", "cm-ay-codeinfo"],
 ]);
 
-/** Markup that is hidden where it is not being edited, and dimmed where it is. */
-const MARKS: ReadonlySet<string> = new Set(["EmphasisMark", "StrikethroughMark", "HighlightMark", "CodeMark"]);
+const MARKS: ReadonlySet<string> = new Set(["EmphasisMark", "StrikethroughMark", "HighlightMark"]);
+
+/** Signs that are not shown. */
+const UNSEEN = Decoration.replace({});
+/** A character with the backslash in front of it: one thing for the caret, though only the backslash is not shown. */
+const ESCAPED = Decoration.replace({});
 
 /** Text that is shown as it is written and never interpreted: HTML, and what a link label is defined as. */
 const AS_WRITTEN: ReadonlyMap<string, string> = new Map([
@@ -115,7 +121,7 @@ function alternativeText(written: string): string {
  * from this page. Not allowed, it is text that says so. The editor opens
  * nothing on a click by itself; see `links` in the commands.
  */
-function linkDecoration(decision: UrlDecision, mode: EditorMode, strings: PreviewStrings): Decoration {
+function linkDecoration(decision: UrlDecision, mode: EditorMode, opensOnClick: boolean, strings: PreviewStrings): Decoration {
     if (!decision.allowed) {
         return Decoration.mark({ class: "cm-ay-link-blocked", attributes: { title: strings.linkBlocked } });
     }
@@ -129,7 +135,7 @@ function linkDecoration(decision: UrlDecision, mode: EditorMode, strings: Previe
             href: decision.url,
             rel: "noopener noreferrer",
             target: "_blank",
-            title: mode === "edit" ? `${decision.url}\n${strings.openLinkHint}` : decision.url,
+            title: opensOnClick ? decision.url : `${decision.url}\n${strings.openLinkHint}`,
         },
     });
 }
@@ -138,11 +144,17 @@ function toggleTask(view: EditorView, box: HTMLElement): void {
     toggleTaskAt(view, view.posAtDOM(box));
 }
 
+/** What is drawn, and what the caret does not go into. */
+interface Drawing {
+    readonly drawn: DecorationSet;
+    readonly atoms: DecorationSet;
+}
+
 /**
  * Builds the decorations of a state from its syntax tree. Only a field with
  * formatting has a tree; the state of any other does not hold the preview.
  */
-export function buildPreview(state: EditorState): DecorationSet {
+function draw(state: EditorState): Drawing {
     const mode = state.facet(editorMode);
     const strings = state.facet(previewStrings);
     const { doc } = state;
@@ -154,8 +166,10 @@ export function buildPreview(state: EditorState): DecorationSet {
     const active = activeLines(state);
     const source = mode === "source";
     const canToggle = mode === "edit" && !isLocked(state);
+    const opensOnClick = isReading(state);
 
     const ranges: Range<Decoration>[] = [];
+    const atoms: Range<Decoration>[] = [];
     /** The lists a node stands in, innermost last. */
     const lists: string[] = [];
     /** The links whose text is being drawn. A link never stands inside another. */
@@ -163,7 +177,7 @@ export function buildPreview(state: EditorState): DecorationSet {
     const hintMarkers = new Map<number, Hint>();
     let tableDepth = 0;
 
-    /** True where markup shows: in the source mode, in a table, on a line being edited. */
+    /** True where markup written by hand shows: in the source mode, in a table, on a line being edited. */
     const shown = (from: number, to: number): boolean => source || tableDepth > 0 || touches(active, from, to);
     /** True where even a table shows no markup: outside the source mode, off the lines being edited. */
     const settled = (from: number, to: number): boolean => !source && !touches(active, from, to);
@@ -175,14 +189,33 @@ export function buildPreview(state: EditorState): DecorationSet {
     };
     const replace = (from: number, to: number, widget?: WidgetType): void => {
         if (to > from) {
-            ranges.push(Decoration.replace(widget === undefined ? {} : { widget }).range(from, to));
+            const range = (widget === undefined ? UNSEEN : Decoration.replace({ widget })).range(from, to);
+            ranges.push(range);
+            atoms.push(range);
         }
     };
+    /** Signs a button writes. */
     const markup = (from: number, to: number): void => {
+        if (source || tableDepth > 0) {
+            style(from, to, "cm-ay-mark");
+        } else {
+            replace(from, to);
+        }
+    };
+    /** Signs only a hand writes, or that may still become something else. */
+    const markupByHand = (from: number, to: number): void => {
         if (shown(from, to)) {
             style(from, to, "cm-ay-mark");
         } else {
             replace(from, to);
+        }
+    };
+    /** A sign at the start of a line. Until there is a blank behind it, it may be the first character of something else: "-5". */
+    const startSign = (from: number, to: number, end: number): void => {
+        if (end > to) {
+            markup(from, end);
+        } else {
+            markupByHand(from, end);
         }
     };
     const lines = (from: number, to: number, className: string): void => {
@@ -210,7 +243,7 @@ export function buildPreview(state: EditorState): DecorationSet {
             style(from, to, inlineStyle);
             return true;
         }
-        if (MARKS.has(name)) {
+        if (MARKS.has(name) || (name === "CodeMark" && node.node.parent?.name === "InlineCode")) {
             markup(from, to);
             return false;
         }
@@ -221,17 +254,20 @@ export function buildPreview(state: EditorState): DecorationSet {
         }
 
         switch (name) {
+            case "CodeMark":
+                markupByHand(from, to);
+                return false;
             case "HeaderMark": {
                 const heading = node.node.parent;
                 if (heading?.name.startsWith("ATXHeading") !== true) {
                     // The line under a setext heading.
-                    markup(from, to);
+                    markupByHand(from, to);
                 } else if (from === heading.from) {
                     let end = to;
-                    while (end < heading.to && isBlank(end)) {
+                    while (isBlank(end)) {
                         end++;
                     }
-                    markup(from, end);
+                    startSign(from, to, end);
                 } else {
                     let start = from;
                     while (start > heading.from && isBlank(start - 1)) {
@@ -250,7 +286,7 @@ export function buildPreview(state: EditorState): DecorationSet {
                 return true;
             }
             case "QuoteMark":
-                markup(from, isBlank(to) ? to + 1 : to);
+                startSign(from, to, isBlank(to) ? to + 1 : to);
                 return false;
             case "FencedCode":
             case "CodeBlock":
@@ -284,7 +320,7 @@ export function buildPreview(state: EditorState): DecorationSet {
                     markup(from, box.from);
                 } else if (item?.parent?.name !== "BulletList") {
                     style(from, to, "cm-ay-list-number");
-                } else if (shown(from, to)) {
+                } else if (source || tableDepth > 0 || (!isBlank(to) && shown(from, to))) {
                     style(from, to, "cm-ay-mark");
                 } else {
                     replace(from, to, new BulletWidget(lists.length > 1));
@@ -292,7 +328,7 @@ export function buildPreview(state: EditorState): DecorationSet {
                 return false;
             }
             case "TaskMarker":
-                if (shown(from, to)) {
+                if (source || tableDepth > 0) {
                     style(from, to, "cm-ay-mark");
                 } else {
                     const done = /[xX]/.test(slice(from + 1, to - 1));
@@ -321,6 +357,10 @@ export function buildPreview(state: EditorState): DecorationSet {
             case "Escape":
                 if (tableDepth === 0) {
                     markup(from, from + 1);
+                    if (!source) {
+                        atoms.pop();
+                        atoms.push(ESCAPED.range(from, to));
+                    }
                 } else if (slice(from, to) === "\\|" && settled(from, to)) {
                     replace(from, to, new PipeWidget());
                 }
@@ -334,10 +374,10 @@ export function buildPreview(state: EditorState): DecorationSet {
                 const character = decodeCharacterReference(slice(from, to));
                 if (character === null) {
                     // Not a reference the editor decodes: it stays as typed.
-                } else if (shown(from, to) && (source || slice(from, to) !== EQUALS)) {
+                } else if (source || tableDepth > 0) {
                     style(from, to, "cm-ay-mark");
                 } else {
-                    // An equals sign is written like that by typing it, and nobody is to see how.
+                    // One character, for the caret as well. Typing can write one like that.
                     replace(from, to, new CharacterWidget(character));
                 }
                 return false;
@@ -360,7 +400,7 @@ export function buildPreview(state: EditorState): DecorationSet {
                 markup(from, parts.textFrom);
                 markup(parts.tailFrom, to);
                 ranges.push(
-                    linkDecoration(decideLink(parts.target), mode, strings).range(parts.textFrom, parts.textTo),
+                    linkDecoration(decideLink(parts.target), mode, opensOnClick, strings).range(parts.textFrom, parts.textTo),
                 );
                 openLinks.push(from);
                 return true;
@@ -385,10 +425,10 @@ export function buildPreview(state: EditorState): DecorationSet {
                     return false;
                 }
                 for (const mark of node.node.getChildren("LinkMark")) {
-                    markup(mark.from, mark.to);
+                    markupByHand(mark.from, mark.to);
                 }
                 if (openLinks.length === 0) {
-                    ranges.push(linkDecoration(decideLink(target), mode, strings).range(url.from, url.to));
+                    ranges.push(linkDecoration(decideLink(target), mode, opensOnClick, strings).range(url.from, url.to));
                 }
                 return false;
             }
@@ -398,7 +438,7 @@ export function buildPreview(state: EditorState): DecorationSet {
                 const target = isBareUrl(node.node) && openLinks.length === 0 ? autolinkTarget(node.node, slice) : null;
                 const decision = target === null ? null : decideLink(target);
                 if (decision?.allowed === true) {
-                    ranges.push(linkDecoration(decision, mode, strings).range(from, to));
+                    ranges.push(linkDecoration(decision, mode, opensOnClick, strings).range(from, to));
                 }
                 return false;
             }
@@ -407,17 +447,17 @@ export function buildPreview(state: EditorState): DecorationSet {
                 if (!footnotes.has(normalizeLabel(slice(from + 2, to - 1)))) {
                     return false;
                 }
-                markup(from, from + 2);
+                markupByHand(from, from + 2);
                 style(from + 2, to - 1, "cm-ay-footnote-ref");
-                markup(to - 1, to);
+                markupByHand(to - 1, to);
                 return false;
             case "FootnoteDefinition":
                 lines(from, to, "cm-ay-footnote-def");
                 return true;
             case "FootnoteLabel":
-                markup(from, from + 2);
+                markupByHand(from, from + 2);
                 style(from + 2, to - 2, "cm-ay-footnote-label");
-                markup(to - 2, to);
+                markupByHand(to - 2, to);
                 return false;
             default:
                 return true;
@@ -435,7 +475,7 @@ export function buildPreview(state: EditorState): DecorationSet {
     };
 
     tree.iterate({ enter, leave });
-    return Decoration.set(ranges, true);
+    return { drawn: Decoration.set(ranges, true), atoms: Decoration.set(atoms, true) };
 }
 
 /**
@@ -443,9 +483,9 @@ export function buildPreview(state: EditorState): DecorationSet {
  * drawn is part of the state, so a test can ask for it without a browser, and
  * a stretch may be replaced across a line break.
  */
-const previewDecorations = StateField.define<DecorationSet>({
-    create: buildPreview,
-    update(decorations, transaction) {
+const drawing = StateField.define<Drawing>({
+    create: draw,
+    update(value, transaction) {
         const before = transaction.startState;
         const after = transaction.state;
         const stale =
@@ -454,15 +494,38 @@ const previewDecorations = StateField.define<DecorationSet>({
             syntaxTree(before) !== syntaxTree(after) ||
             before.field(focused) !== after.field(focused) ||
             !sameSpans(activeLines(before), activeLines(after));
-        return stale ? buildPreview(after) : decorations;
+        return stale ? draw(after) : value;
     },
-    provide: (field) => EditorView.decorations.from(field),
+    provide: (field) => [
+        EditorView.decorations.from(field, ({ drawn }) => drawn),
+        EditorView.atomicRanges.from(field, ({ atoms }) => () => atoms),
+    ],
 });
 
 /** The preview: everything a field with formatting shows beyond its characters. */
-export const preview = [previewDecorations];
+export const preview = [drawing];
 
 /** What the preview of a state draws; nothing for a field without formatting, which has no preview. */
 export function previewOf(state: EditorState): DecorationSet {
-    return state.field(previewDecorations, false) ?? Decoration.none;
+    return state.field(drawing, false)?.drawn ?? Decoration.none;
+}
+
+/**
+ * Where the caret comes to stand when it goes over all signs next to it that
+ * nobody sees. Without that a key would seem to do nothing, or take a sign.
+ */
+export function pastUnseen(state: EditorState, at: number, isForward: boolean): number {
+    const atoms = state.field(drawing, false)?.atoms ?? Decoration.none;
+    for (let place = at; ; ) {
+        let next = place;
+        atoms.between(place, place, (from, to, value) => {
+            if (value === UNSEEN && (isForward ? to > place : from < place)) {
+                next = isForward ? to : from;
+            }
+        });
+        if (next === place) {
+            return place;
+        }
+        place = next;
+    }
 }
