@@ -2,9 +2,10 @@
  * The state of the picker: what is asked for, what came back, and which person
  * is the active one.
  *
- * Only typing opens it, and the button that types the "@". The caret moving onto an "@", content that arrives, a
- * step back in the history: none of these asks for anybody. A name that stands
- * in the text as a mention is not asked for again when its sentence goes on.
+ * Only typing opens it, and the button that types the "@". The caret moving
+ * onto an "@", content that arrives, a step back in the history: none of these
+ * asks for anybody. A name that stands in the text as a mention is not asked
+ * for again when its sentence goes on.
  *
  * It is closed by whatever ends the asking: the caret leaving the name, the
  * focus leaving the field, the field being locked, mentions being turned off.

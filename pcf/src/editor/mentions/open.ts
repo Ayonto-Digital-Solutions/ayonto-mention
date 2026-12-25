@@ -15,8 +15,9 @@ import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import type { Command, DecorationSet } from "@codemirror/view";
 
 import type { MentionPerson } from "../../domain/mentionTypes";
-import { isDeliberateClick, isPressToOpen } from "../commands";
+import { isDeliberateClick, isPressToOpen, openLinkAt } from "../commands";
 import { editorMode, fieldReading, focused, isReading } from "../fieldState";
+import { pastUnseen } from "../preview";
 import { isLinkWithin } from "../treeReading";
 import { avatarOf } from "./avatar";
 import { mentionConfig } from "./config";
@@ -27,6 +28,8 @@ import { wholeTree } from "./trigger";
 const NAME = "cm-ay-mention";
 /** A name that says that it can be opened. */
 const OPENS = "cm-ay-mention-opens";
+/** Holds the round sign of a name. */
+const SIGN = "cm-ay-mention-sign";
 
 /** Stands in place of the "@" a name is written with. */
 class AvatarWidget extends WidgetType {
@@ -43,7 +46,10 @@ class AvatarWidget extends WidgetType {
         // Read out as what is written there, which tells a person who is mentioned from a name.
         avatar.setAttribute("role", "img");
         avatar.setAttribute("aria-label", "@");
-        return avatar;
+        const sign = document.createElement("span");
+        sign.className = SIGN;
+        sign.append(avatar);
+        return sign;
     }
 
     /** A click on it is one on the name. */
@@ -100,6 +106,22 @@ export function openPersonAt(view: EditorView, position: number): boolean {
     return true;
 }
 
+/**
+ * Where the link is that a click on the sign of a name means, or null when it
+ * means none. The sign is drawn next to the element of the link and not in it,
+ * and would be the one place of the name where a click does nothing.
+ */
+function linkBehindSign(target: EventTarget | null, view: EditorView): number | null {
+    const sign = nameAt(target, SIGN);
+    if (sign === null) {
+        return null;
+    }
+    const { state } = view;
+    const place = view.posAtDOM(sign);
+    const span = state.field(mentions).spans.find(({ from, to }) => from <= place && place < to);
+    return span !== undefined && isInLink(state, span) ? pastUnseen(state, span.at + 1, true) : null;
+}
+
 /** The keyboard's way to it. Where there is nobody to open, the key goes on to the editor. */
 export const openAtCaret: Command = (view) => openPersonAt(view, view.state.selection.main.head);
 
@@ -107,10 +129,16 @@ export const openAtCaret: Command = (view) => openPersonAt(view, view.state.sele
 export const opening: Extension = [
     EditorView.decorations.compute([mentions, editorMode, focused], drawn),
     EditorView.domEventHandlers({
-        mousedown: (event, view) => nameAt(event.target, OPENS) !== null && isPressToOpen(event, view.state),
+        mousedown: (event, view) =>
+            (nameAt(event.target, OPENS) !== null || linkBehindSign(event.target, view) !== null) &&
+            isPressToOpen(event, view.state),
         click(event, view) {
             const name = nameAt(event.target, NAME);
-            return name !== null && isDeliberateClick(event, view.state) && openPersonAt(view, view.posAtDOM(name));
+            if (name === null || !isDeliberateClick(event, view.state)) {
+                return false;
+            }
+            const link = linkBehindSign(event.target, view);
+            return link === null ? openPersonAt(view, view.posAtDOM(name)) : openLinkAt(view, link);
         },
     }),
 ];

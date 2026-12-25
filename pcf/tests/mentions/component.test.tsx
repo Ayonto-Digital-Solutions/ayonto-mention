@@ -11,9 +11,11 @@ import { MarkdownEditor } from "../../src/components/MarkdownEditor";
 import type { MarkdownEditorProps } from "../../src/components/MarkdownEditor";
 import type { MentionChange, MentionDirectory } from "../../src/domain/mentionTypes";
 import type { UserSuggestion } from "../../src/domain/userSearch";
+import { plainContent } from "../../src/editor/content";
 import type { EditorContent } from "../../src/editor/content";
 import { LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
 import { mentionPicker } from "../../src/editor/mentions/mentionPicker";
+import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
 import { press, saidBy } from "../editor/support";
 import { DANA, DANA_WINTER, ERIKA, ManualSearch, OTHER_DANA_WINTER, STRINGS, flush, personOf } from "./support";
 
@@ -200,4 +202,12 @@ it.each([
     render({ readOnly: false, masked: false });
     expect(box()).toBeNull();
     expect(search.asked).toEqual(["Da"]);
+});
+
+it("says that people can be mentioned as soon as a field without formatting is unlocked", () => {
+    const { mentionHint } = DEFAULT_MARKDOWN_FIELD_STRINGS;
+    render({ content: plainContent("Hallo", "unformatted"), formatting: false, readOnly: true });
+    expect(container.textContent).not.toContain(mentionHint);
+    render({ readOnly: false });
+    expect(container.textContent).toContain(mentionHint);
 });

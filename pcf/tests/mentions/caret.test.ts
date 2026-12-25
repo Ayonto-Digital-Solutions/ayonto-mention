@@ -1,8 +1,10 @@
 /** Where the caret stands at a name with its round sign: in front of the sign or in the name, and never between the two. */
-import { cursorCharLeft, cursorCharRight, cursorGroupRight, selectCharRight } from "@codemirror/commands";
+import { cursorCharLeft, cursorCharRight, selectCharRight } from "@codemirror/commands";
 import { EditorSelection } from "@codemirror/state";
 
-import { press, unmountAll } from "../editor/support";
+import * as preview from "../../src/editor/preview";
+import { reconfigure } from "../../src/editor/setup";
+import { press, setupFor, unmountAll } from "../editor/support";
 import { DANA, DANA_WINTER, Field, personOf } from "./support";
 
 beforeEach(() => {
@@ -10,6 +12,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    jest.restoreAllMocks();
     unmountAll();
     jest.useRealTimers();
 });
@@ -33,15 +36,25 @@ function click(field: Field, position: number): void {
     field.view.dispatch({ selection: { anchor: position }, userEvent: "select.pointer" });
 }
 
+/** A finger on a screen: the browser puts the caret there, and the editor sees where it has come to be. */
+function tap(field: Field, position: number): void {
+    field.view.dispatch({ selection: { anchor: position }, userEvent: "select" });
+}
+
 describe.each([
     ["with formatting", true],
     ["without formatting", false],
 ] as const)("a field %s", (_kind, formatting) => {
     it("puts the caret in front of the sign on a click behind it, wherever it was before", () => {
-        for (const before of ["¦Hallo @Dana und", "Hallo @Dana und¦", "Hallo @Da¦na und"]) {
-            const field = at(before, formatting);
-            click(field, 7);
-            expect(marked(field)).toBe("Hallo ¦@Dana und");
+        for (const before of ["¦Hallo @Dana und", "Hallo @Dana und¦", "Hallo @Da¦na und", "Hallo ¦@Dana und"]) {
+            for (const put of [click, tap]) {
+                const field = at(before, formatting);
+                // Moving the mouse while it is pressed asks for the same place again and again.
+                for (let time = 0; time < 3; time++) {
+                    put(field, 7);
+                    expect(marked(field)).toBe("Hallo ¦@Dana und");
+                }
+            }
         }
     });
 
@@ -66,15 +79,25 @@ describe.each([
         }
     });
 
-    it("comes to the end of the text by words, and stops nowhere", () => {
+    it("goes by words, the sign with the first one", () => {
         const field = at("¦Hallo @Dana Winter und", formatting);
-        const places: string[] = [];
-        for (let step = 0; step < 10 && field.head < field.doc.length; step++) {
-            cursorGroupRight(field.view);
-            places.push(marked(field));
-        }
-        expect(places.at(-1)).toBe("Hallo @Dana Winter und¦");
-        expect(places).not.toContain("Hallo @¦Dana Winter und");
+        const goOn = (key: string): string => {
+            press(field.view, key, { ctrlKey: true });
+            return marked(field);
+        };
+        expect(Array.from({ length: 5 }, () => goOn("ArrowRight"))).toEqual([
+            "Hallo¦ @Dana Winter und",
+            "Hallo ¦@Dana Winter und",
+            "Hallo @Dana¦ Winter und",
+            "Hallo @Dana Winter¦ und",
+            "Hallo @Dana Winter und¦",
+        ]);
+        expect(Array.from({ length: 4 }, () => goOn("ArrowLeft"))).toEqual([
+            "Hallo @Dana Winter ¦und",
+            "Hallo @Dana ¦Winter und",
+            "Hallo ¦@Dana Winter und",
+            "¦Hallo @Dana Winter und",
+        ]);
     });
 
     it("goes behind a name of one letter", () => {
@@ -89,12 +112,82 @@ describe.each([
         expect(marked(field)).toBe("@E\u0301¦lodie");
     });
 
+    it("stands on the side of the sign, and keeps the column of a key up or down", () => {
+        const field = at("Hallo @Dana und¦", formatting);
+        field.view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(7, -1, undefined, 42)]) });
+        expect(marked(field)).toBe("Hallo ¦@Dana und");
+        expect(field.view.state.selection.main).toMatchObject({ assoc: 1, goalColumn: 42 });
+        cursorCharRight(field.view);
+        expect(field.view.state.selection.main).toMatchObject({ head: 8, assoc: -1 });
+    });
+
     it("leaves a selection as it is", () => {
         const field = at("Hallo ¦@Dana und", formatting);
         selectCharRight(field.view);
         expect(field.view.state.selection.main).toMatchObject({ from: 6, to: 7 });
         field.view.dispatch({ selection: EditorSelection.range(0, 7), userEvent: "select.pointer" });
         expect(field.view.state.selection.main).toMatchObject({ from: 0, to: 7 });
+    });
+
+    it("goes on into the name with an arrow when the sign alone was selected", () => {
+        const field = at("Hallo ¦@Dana und", formatting);
+        selectCharRight(field.view);
+        cursorCharRight(field.view);
+        expect(marked(field)).toBe("Hallo @D¦ana und");
+
+        field.select(6, 7);
+        cursorCharLeft(field.view);
+        expect(marked(field)).toBe("Hallo ¦@Dana und");
+    });
+
+    it.each([
+        ["at the start of the text", "@Dana und", 0],
+        ["at the start of a line", "eins\n@Dana und", 5],
+        ["right behind another", "@Dana Winter @Dana und", 13],
+        ["in an entry of a list", "- @Dana", 2],
+        ["in a quote", "> @Dana", 2],
+        ["in a heading", "# @Dana", 2],
+    ])("stands in front of a sign %s, and goes on from there", (_where, text, sign) => {
+        const field = new Field(text, { formatting, people: PEOPLE });
+        click(field, sign + 1);
+        expect(field.head).toBe(sign);
+        cursorCharRight(field.view);
+        expect(field.head).toBe(sign + 2);
+        cursorCharLeft(field.view);
+        expect(field.head).toBe(sign);
+    });
+
+    it("does so in a name that is written from right to left", () => {
+        const field = new Field("@أحمد مثال", { formatting, people: [{ name: "أحمد مثال", userId: DANA.id }] });
+        expect(field.names).toEqual(["أحمد مثال"]);
+        click(field, 1);
+        expect(field.head).toBe(0);
+        field.type("a ");
+        expect(field.names).toEqual(["أحمد مثال"]);
+    });
+
+    it("is in front of a sign that comes to be by deleting next to it", () => {
+        const field = at("Hallo @ ¦Dana und", formatting);
+        expect(field.shown).toEqual([]);
+        press(field.view, "Backspace");
+        expect(field.shown).toEqual(["@Dana"]);
+        expect(marked(field)).toBe("Hallo ¦@Dana und");
+    });
+
+    it("is in front of a sign that comes to be because the person is known now", () => {
+        const field = at("Hallo @¦Dana und", formatting, []);
+        field.takeUp(PEOPLE);
+        expect(field.shown).toEqual(["@Dana"]);
+        expect(marked(field)).toBe("Hallo ¦@Dana und");
+    });
+
+    it("stays behind the @ while people are asked for, also when a letter is taken back", async () => {
+        const field = at("Hallo ¦Dana und", formatting);
+        await field.ask("@D", [DANA_WINTER]);
+        expect(field.box).not.toBeNull();
+        press(field.view, "Backspace");
+        expect(marked(field)).toBe("Hallo @¦Dana und");
+        expect(field.box).not.toBeNull();
     });
 
     it("leaves the caret behind an @ that names nobody", () => {
@@ -134,6 +227,12 @@ describe("a field with formatting", () => {
         }
     });
 
+    it("stands in front of a sign in code", () => {
+        const field = at("`@Dana` und¦");
+        click(field, 2);
+        expect(marked(field)).toBe("`¦@Dana` und");
+    });
+
     it("goes over a bracket the name starts with", () => {
         const field = at("¦@\\[IT\\] Dana", true, [{ name: "[IT] Dana", userId: DANA.id }]);
         expect(field.names).toEqual(["[IT] Dana"]);
@@ -149,9 +248,33 @@ describe("a field with formatting", () => {
         expect(marked(field)).toBe("Hallo **¦@Dana** und");
     });
 
-    it("lets the caret stand behind the @ where that is shown", () => {
+    it("goes by words from bold text into a name in it, and where the @ is shown stops behind that", () => {
+        const field = at("Hallo ¦**@Dana Winter** und");
+        press(field.view, "ArrowRight", { ctrlKey: true });
+        expect(marked(field)).toBe("Hallo **@Dana¦ Winter** und");
+
+        const source = new Field("@Dana und", { mode: "source", people: PEOPLE });
+        source.caret(0);
+        press(source.view, "ArrowRight", { ctrlKey: true });
+        expect(marked(source)).toBe("@¦Dana und");
+    });
+
+    it("lets the caret stand behind the @ where that is shown, and not any longer", () => {
         const field = new Field("Hallo @Dana und", { mode: "source", people: PEOPLE });
         click(field, 7);
+        expect(marked(field)).toBe("Hallo @¦Dana und");
+
+        const before = setupFor(field.doc, { mode: "source" });
+        field.view.dispatch({ effects: reconfigure(before, { ...before, mode: "edit" }) });
+        expect(marked(field)).toBe("Hallo ¦@Dana und");
+    });
+
+    it("goes on with the key when the place cannot be found out", () => {
+        const field = at("Hallo ¦@Dana und");
+        jest.spyOn(preview, "pastUnseen").mockImplementation(() => {
+            throw new Error("not to be had");
+        });
+        cursorCharRight(field.view);
         expect(marked(field)).toBe("Hallo @¦Dana und");
     });
 });

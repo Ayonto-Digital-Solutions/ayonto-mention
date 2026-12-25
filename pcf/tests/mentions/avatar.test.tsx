@@ -152,6 +152,14 @@ describe.each(KINDS)("a name in a field %s", (_kind, formatting) => {
         expect(signs(field).every((sign) => sign.closest(".cm-ay-mention") !== null)).toBe(true);
     });
 
+    it("has letters that are for the eye alone, and is held together with the name", () => {
+        const field = fieldOf("Hallo @Dana");
+        const rules = [...document.querySelectorAll("style")].map((style) => style.textContent).join("\n");
+        expect(rules).toMatch(/\.cm-ay-avatar\[data-initials\]::before \{content: attr\(data-initials\) \/ "";\}/);
+        expect(rules).toMatch(/\.cm-ay-mention-sign::after \{content: "\\2060";\}/);
+        expect(signs(field)[0]?.parentElement?.className).toBe("cm-ay-mention-sign");
+    });
+
     it("has none for an @ that names nobody", () => {
         const field = fieldOf("Hallo @Niemand, dana@example.com, @");
         expect(signs(field)).toEqual([]);
@@ -181,6 +189,23 @@ describe.each(KINDS)("a name in a field %s", (_kind, formatting) => {
         expect(field.names).toEqual([]);
         expect(signs(field)).toEqual([]);
     });
+});
+
+it("is the same in the list of people, where the name alone is read out", async () => {
+    jest.useFakeTimers();
+    try {
+        const field = new Field("");
+        await field.ask("@Da", [DANA_WINTER]);
+        const [offered] = [...field.view.dom.querySelectorAll<HTMLElement>("[role=option] .cm-ay-avatar")];
+        expect(offered?.getAttribute("aria-hidden")).toBe("true");
+        press(field.view, "Enter");
+        const [written] = signs(field);
+        expect(written?.getAttribute("style")).toBe(offered?.getAttribute("style"));
+        expect(written?.getAttribute("data-initials")).toBe("DW");
+        expect(offered?.getAttribute("data-initials")).toBe("DW");
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 describe("a name in a field with formatting", () => {

@@ -152,7 +152,7 @@ const places = EditorState.transactionFilter.of((asked) => {
         return asked;
     }
     const caret = EditorSelection.cursor(place, main.assoc, main.bidiLevel ?? undefined, main.goalColumn);
-    return [asked, { selection: caret, sequential: true }];
+    return [asked, { selection: EditorSelection.create([caret]), sequential: true }];
 });
 
 export const unseenSigns: Extension = [changes, Prec.highest(places)];

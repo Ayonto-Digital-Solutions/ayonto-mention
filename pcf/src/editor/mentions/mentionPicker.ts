@@ -10,7 +10,7 @@ import { keymap } from "@codemirror/view";
 import type { Command, KeyBinding } from "@codemirror/view";
 
 import type { MentionSetup } from "../../domain/mentionTypes";
-import { besideSign } from "./caret";
+import { besideSign, wordBeside } from "./caret";
 import { closingSigns } from "./closing";
 import { mentionConfig } from "./config";
 import { wholeDeletion } from "./deletion";
@@ -61,6 +61,8 @@ const keys: readonly KeyBinding[] = [
     // The form around the field closes on Escape, too. One press closes one thing.
     { key: "Escape", run: unlessComposing(close), stopPropagation: true },
     { key: "Mod-Enter", run: unlessComposing(openAtCaret) },
+    { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: unlessComposing(wordBeside("left")) },
+    { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: unlessComposing(wordBeside("right")) },
 ];
 
 let count = 0;

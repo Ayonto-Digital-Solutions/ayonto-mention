@@ -451,10 +451,6 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const handleFocus = React.useCallback((): void => {
         setInside(true);
     }, []);
-    // Whether anybody can be mentioned changes with the connection, and is asked, not told.
-    React.useEffect(() => {
-        setMentionsPeople(view.current !== null && canMention(view.current.state));
-    });
 
     const currentEditor = React.useCallback(() => view.current, []);
     const showSigns = React.useCallback((shows: boolean): void => {
@@ -490,6 +486,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             editor.dispatch({ effects });
         }
         shown.current = { ...current, setup: next };
+    });
+
+    // Whether anybody can be mentioned changes with the connection, and is asked,
+    // not told. Behind the one above, which may have unlocked the field just now.
+    React.useEffect(() => {
+        setMentionsPeople(view.current !== null && canMention(view.current.state));
     });
 
     const reason = status.plain;

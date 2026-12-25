@@ -27,9 +27,9 @@ function titles(field: Field): readonly (string | null)[] {
     return names(field).map((name) => name.getAttribute("title"));
 }
 
-/** Clicks on the innermost element of the first name, or on the one given. Returns whether the browser was kept from acting on it. */
+/** Clicks on the first name, or on the element given. Returns whether the browser was kept from acting on it. */
 function click(field: Field, modifiers: MouseEventInit = {}, element?: Element | null): boolean {
-    const target = element ?? [...(names(field)[0]?.querySelectorAll("*") ?? [])].pop() ?? names(field)[0];
+    const target = element ?? names(field)[0];
     if (target === undefined) {
         throw new Error("no name is shown");
     }
@@ -243,6 +243,24 @@ describe("a name in a field with formatting", () => {
             expect(links).toEqual([address, address]);
             expect(field.opened).toEqual([]);
         });
+
+        it("opens the link on the round sign as well, and only on a click that is meant to", async () => {
+            const links: string[] = [];
+            const field = new Field(markdown, { people: PEOPLE, openLink: (url) => links.push(url) });
+            const sign = (): Element | null => field.view.contentDOM.querySelector(".cm-ay-avatar");
+            const pressed = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+            sign()?.dispatchEvent(pressed);
+            expect(pressed.defaultPrevented).toBe(true);
+            click(field, {}, sign());
+            expect(links).toEqual([address]);
+
+            await focus(field.view);
+            click(field, {}, sign());
+            expect(links).toEqual([address]);
+            click(field, { ctrlKey: true }, sign());
+            expect(links).toEqual([address, address]);
+            expect(field.opened).toEqual([]);
+        });
     });
 
     it("opens nobody in a link that is not opened: it says so, and nothing else", () => {
@@ -251,6 +269,7 @@ describe("a name in a field with formatting", () => {
         expect(titles(field)).toEqual([null]);
 
         click(field);
+        click(field, {}, field.view.contentDOM.querySelector(".cm-ay-avatar"));
         expect(field.opened).toEqual([]);
     });
 

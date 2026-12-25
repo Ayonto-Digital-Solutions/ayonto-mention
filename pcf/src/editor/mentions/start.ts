@@ -29,10 +29,11 @@ export const startMention: Command = (view) => {
     // the caret stands at the start, where nobody put it.
     const isUntouched = !state.field(focused) && main.empty && main.head === 0;
     const at = isUntouched ? state.doc.length : main.to;
-    for (const gap of ["", " "]) {
+    // Against a word in front of it, and against a name behind it that it would make a mention of.
+    for (const [before, after] of [["", ""], [" ", ""], ["", " "], [" ", " "]] as const) {
         const transaction = state.update({
-            changes: { from: at, insert: `${gap}@` },
-            selection: { anchor: at + gap.length + 1 },
+            changes: { from: at, insert: `${before}@${after}` },
+            selection: { anchor: at + before.length + 1 },
             effects: said,
             scrollIntoView: true,
             userEvent: "input.type",

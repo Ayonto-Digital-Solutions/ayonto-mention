@@ -44,6 +44,22 @@ describe.each([
         expect(field.search.asked).toEqual([]);
     });
 
+    it("asks for people in front of a name that is known, too, and makes no mention of that", async () => {
+        const people = [personOf(DANA)];
+        for (const [text, after] of [["Hallo ¦Dana", "Hallo @ Dana"], ["Hallo¦Dana", "Hallo @ Dana"]] as const) {
+            const field = fieldOf(text.replace("¦", ""), { people });
+            await focus(field.view);
+            field.caret(text.indexOf("¦"));
+
+            expect(startMention(field.view)).toBe(true);
+
+            expect(field.doc).toBe(after);
+            expect(field.head).toBe(7);
+            expect(field.status).toBe(STRINGS.who);
+            expect(field.shown).toEqual([]);
+        }
+    });
+
     it("goes on like an @ that was typed", async () => {
         const field = fieldOf("Hallo");
         await focus(field.view);
