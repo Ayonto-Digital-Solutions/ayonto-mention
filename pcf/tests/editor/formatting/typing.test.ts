@@ -8,6 +8,7 @@ import type { InlineKind } from "../../../src/editor/formatting/inline";
 import { choose, kindsAtCaret } from "../../../src/editor/formatting/typing";
 import { writtenIn } from "../../../src/editor/formatting/written";
 import { mount, unmountAll } from "../support";
+import { afterOne } from "./keys";
 
 afterEach(unmountAll);
 
@@ -140,6 +141,16 @@ test("deleting the last letter leaves no signs behind, and the next one is forma
     expect(shown(view)).toBe("a ‖");
     type(view, "y");
     expect(shown(view)).toBe("a **y‖**");
+});
+
+test("signs with nothing between them go, also where they are read as something else", () => {
+    for (const [before, key, expected] of [
+        ["1. ~~a‖~~", "Backspace", "1. ‖"],
+        ["***‖a‖*** b", "'x", "***x‖*** b"],
+        ["Text\n==‖a‖==", "'=", "Text\n=‖"],
+    ] as const) {
+        expect(afterOne(before, key)).toBe(expected);
+    }
 });
 
 test("deleting back to a blank keeps the word in front of it bold", () => {

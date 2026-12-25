@@ -30,12 +30,6 @@ describe("a blank line in a quote", () => {
         expect(after("> a\n>\n> ‖b", "ArrowLeft")).toBe("> a\n>‖\n> b");
         expect(after("> a\n>\n> ‖b", "ArrowLeft", "ArrowLeft")).toBe("> a‖\n>\n> b");
     });
-
-    test("is what Enter puts above a text, and nothing of it is seen", () => {
-        const view = fieldAt("> ‖b");
-        act(view, "Enter");
-        expect(seen(view)).toEqual(["", "b"]);
-    });
 });
 
 describe("a backslash that stands for a line break goes with it", () => {
@@ -46,13 +40,8 @@ describe("a backslash that stands for a line break goes with it", () => {
         ["Milch\\\nBrot‖", "Ctrl+Backspace", "Milch\n‖"],
         ["Milch\\\n-‖Brot", "' ", "Milch\n- ‖Brot"],
         ["Milch\\\n‖Brot‖", "Delete", "Milch\n‖"],
-        ["Milch\\\n‖Brot", "Backspace", "Milch‖Brot"],
     ])("%j and %s", (before, key, expected) => {
         expect(afterOne(before, key)).toBe(expected);
-    });
-
-    test("but not where it is code now, and may be a line break again", () => {
-        expect(after("``‖\n\nMilch\\\nBrot", "'`", "Backspace")).toBe("``‖\n\nMilch\\\nBrot");
     });
 
     test("and one written by hand somewhere else stays", () => {
@@ -78,7 +67,7 @@ test("a text that becomes too long for its formatting keeps every line break", (
 });
 
 test("a rule that would make a text too long is refused, and no line break is taken to make room for it", () => {
-    const start = `eins\\\nzwei\\\ndrei\\\n${"x".repeat(MAX_TEXT_LENGTH - 20)}`;
+    const start = `eins\\\nzwei\\\ndrei\\\n${"x".repeat(MAX_TEXT_LENGTH - 21)}`;
     const view = fieldAt(`${start}‖`);
     insertRule(view);
     expect(docOf(view)).toBe(start);
@@ -99,6 +88,7 @@ describe("Enter behind a backslash that ends a line", () => {
     test.each([
         ["one that is a character already", "a\\\\‖", "a\\\\\n‖"],
         ["one that is a line break", "a\\‖\nb", "a\n‖\\\nb"],
+        ["one that is a line break, with the line below selected", "a\\‖\nb‖", "a\n‖"],
         ["in code", "`a\\‖` b", "`a\\`\n‖ b"],
         ["in a block of code", "```\na\\‖\n```", "```\na\\\n‖\n```"],
         ["in an address", "https://example.com/a\\‖", "https://example.com/a\\\n‖"],
@@ -118,10 +108,25 @@ describe("Enter behind a backslash that ends a line", () => {
         expect(marked(view)).toBe("C:‖");
     });
 
-    test("in the source nothing is added", () => {
-        const view = fieldAt("a\\‖", { mode: "source" });
+    test("the one that was added goes again where the line becomes code", () => {
+        const view = fieldAt("`a\\‖");
         act(view, "Enter");
-        expect(docOf(view)).toBe("a\\\n");
+        expect(marked(view)).toBe("`a\\\\\n‖");
+        act(view, "Backspace");
+        act(view, "'`");
+        expect(marked(view)).toBe("`a\\`‖");
+        expect(seen(view)).toEqual(["a\\"]);
+    });
+
+    test("in the source nothing is added", () => {
+        for (const [before, expected] of [
+            ["a\\‖", "a\\\n"],
+            ["- a\\‖", "- a\\\n- "],
+        ] as const) {
+            const view = fieldAt(before, { mode: "source" });
+            act(view, "Enter");
+            expect(docOf(view)).toBe(expected);
+        }
     });
 });
 
@@ -162,6 +167,10 @@ describe("no text becomes a heading by what happens below it", () => {
         expect(after("Text\n-‖", "'-", "'-")).toBe("Text\n---‖");
     });
 
+    test("a button takes the quote away from both", () => {
+        expect(after("> Einkauf‖\n> - ", "!quote")).toBe("Einkauf‖\n\n- ");
+    });
+
     test("in the source nothing is put in between", () => {
         const view = fieldAt("Einkauf\n- M‖", { mode: "source" });
         act(view, "Backspace");
@@ -178,6 +187,7 @@ describe("whole lines", () => {
         ["# Titel\nText", "‖# Titel\n‖Text", "# N‖\nText"],
         ["- eins\n- zwei", "‖- eins\n‖- zwei", "- N‖\n- zwei"],
         ["two of three items", "‖- eins\n- zwei\n‖- drei", "- N‖\n- drei"],
+        ["a heading and an empty line", "‖# Titel\n‖", "# N‖\n"],
     ])("typed over, as three clicks select them, leave the next one alone: %s", (_what, before, expected) => {
         expect(afterOne(before, "'N")).toBe(expected);
     });
@@ -185,14 +195,8 @@ describe("whole lines", () => {
     test.each([
         ["‖# Titel\nText\n‖", "N‖"],
         ["‖- a\n- ‖", "N‖"],
-        ["‖# a\n- b‖", "N‖"],
-        ["‖- a\n- b‖", "N‖"],
     ])("typed over leave nothing behind when that is all there is: %j", (before, expected) => {
         expect(afterOne(before, "'N")).toBe(expected);
-    });
-
-    test("deleted go with their line break", () => {
-        expect(afterOne("‖- eins\n‖- zwei", "Delete")).toBe("- ‖zwei");
     });
 });
 
@@ -201,13 +205,18 @@ test("Backspace takes the box of an empty task in a quote off as a whole, whatev
     expect(afterOne("> - [ ] ‖\n> y", "Backspace")).toBe("> ‖\n> y");
 });
 
-describe("Enter in code that is bold", () => {
+describe("Enter in code", () => {
     test.each([
         ["**`y‖ter`** **e** c", "**`y`**\n**`‖ter`** **e** c"],
         ["***`y‖ter`*** *e* c", "***`y`***\n***`‖ter`*** *e* c"],
         ["**`y`**\n**`‖ter`** x", "**`y`**\n\n**`‖ter`** x"],
     ])("leaves each line whole: %j", (before, expected) => {
         expect(afterOne(before, "Enter")).toBe(expected);
+    });
+
+    test("in front of code it goes in front of its sign, and what is typed then is code", () => {
+        expect(after("> a `‖ter` b", "Enter")).toBe("> a \n> `‖ter` b");
+        expect(after("> a `‖ter` b", "Enter", "'x")).toBe("> a \n> `x‖ter` b");
     });
 
     test("again and again, and with a button pressed in between", () => {

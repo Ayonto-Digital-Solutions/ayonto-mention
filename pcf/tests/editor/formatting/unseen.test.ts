@@ -267,3 +267,14 @@ test("whatever stands there, one key changes one character that is shown, and no
     expect(failed).toEqual([]);
     expect(tried).toBeGreaterThan(800);
 });
+
+test("in plain text every backslash is a character of its own", () => {
+    const text = "\\\\server\\*x";
+    const view = mount("", { content: { kind: "plain", text, reason: "limit" } });
+    view.dispatch({ selection: { anchor: 2 } });
+    press(view, "Backspace");
+    expect(docOf(view)).toBe("\\server\\*x");
+    view.dispatch({ selection: { anchor: view.state.doc.length - 1 } });
+    press(view, "Backspace");
+    expect(docOf(view)).toBe("\\server\\x");
+});

@@ -184,7 +184,7 @@ export const continueBlock: Command = (view) => {
         selection: { anchor: counted.changes.mapPos(step.caret, 1) },
         userEvent: "input",
         scrollIntoView: true,
-        ...(step === asked ? {} : { effects: masked([(step.edits[0]?.from ?? 0) + 1]) }),
+        ...(step === asked ? {} : { effects: masked([step.edits[0]?.from ?? 0]) }),
     };
     view.dispatch(spec);
     return true;

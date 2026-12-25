@@ -204,14 +204,22 @@ function changedInstead(asked: Transaction): Transaction | TransactionSpec {
         selection: { anchor: from + insert.length },
         effects: asked.effects,
         scrollIntoView: true,
+        ...(asked.annotation(bringsFormatting) === true ? { annotations: bringsFormatting.of(true) } : {}),
         ...(userEvent === undefined ? {} : { userEvent }),
     };
 }
 
-/** What a person does to the text by hand. What brings its own formatting along has found its place already. */
+/** Whether a text is one paragraph, and neither several nor a list, a heading or anything else with a place of its own. */
+function isWords(text: string): boolean {
+    const { firstChild } = readAs(text).tree.topNode;
+    return firstChild?.name === "Paragraph" && firstChild.nextSibling === null;
+}
+
+/** What a person does to the text by hand. Copied paragraphs, lists and headings have found their place already. */
 function isByHand(asked: Transaction): boolean {
     const event = asked.annotation(Transaction.userEvent) ?? "";
-    return /^(?:delete(?:\..+)?|input|input\.type|input\.paste|input\.drop)$/.test(event) && asked.annotation(bringsFormatting) !== true;
+    const isPlaced = asked.annotation(bringsFormatting) === true && !isWords(onlyChange(asked)?.insert ?? "");
+    return /^(?:delete(?:\..+)?|input|input\.type|input\.paste|input\.drop)$/.test(event) && !isPlaced;
 }
 
 /** Asked before anything looks at what a change does to the formatting. */

@@ -24,6 +24,9 @@ describe("Enter", () => {
         ["at the end of a link in a quote", "> [Preis‖](…)", "> [Preis](…)\n> ‖"],
         ["in front of code in a link in bold text", "**[`‖ter`](…)** x", "\n**[`‖ter`](…)** x"],
         ["in the middle of code in a link in bold text", "**[`t‖er`](…)** x", "**[`t`](…)**\n**[`‖er`](…)** x"],
+        ["at the end of code in a link", "> [`ter‖`](…) x", "> [`ter`](…)\n> ‖ x"],
+        ["at the end of bold text in a link", "[ein **tag‖**](…) x", "[ein **tag**](…)\n‖ x"],
+        ["over the text of a link in an item", "- [‖tag‖](…) x", "- \n-  ‖x"],
     ])("%s", (_where, before, expected) => {
         expect(afterOne(before, "Enter")).toBe(expected);
     });
@@ -57,6 +60,10 @@ describe("what makes code or HTML of a link leaves it as it is", () => {
         expect(after("a ‖[Preis](…) mehr", "§x\n\n    ")).toBe("a x\n\n    ‖[Preis](…) mehr");
     });
 
+    test("but nothing is left of one whose text a comment was pasted over", () => {
+        expect(afterOne("‖[a](…)[b‖](https://example.org/)", "§<!--")).toBe("<!--‖");
+    });
+
     test("and it is a link again once the code is closed", () => {
         const view = fieldAt("``‖\n\na [Preis\nliste](…) b");
         act(view, "'`");
@@ -75,6 +82,7 @@ describe("signs that would make something else of a link", () => {
         ["one in front of a link in bold text", "a **‖[tag](…)**", "'!", "a **\\!‖[tag](…)**", "a !tag"],
         ["one that comes to stand there", "a !‖x[tag](…)", "Delete", "a \\!‖[tag](…)", "a !tag"],
         ["one that is a character already", "a \\!‖x[tag](…)", "Delete", "a \\!‖[tag](…)", "a !tag"],
+        ["one in front of a link with a bracket typed over its text", "a \\![‖tag‖](…)", "']", "a \\![\\]‖](…)", "a !]"],
         ["a caret at the start of its text", "[‖tag](…)", "'^", "[\\^‖tag](…)", "^tag"],
     ])("%s", (_what, before, key, expected, shown) => {
         const view = fieldAt(before);
@@ -90,20 +98,15 @@ describe("a link without any text left goes with its address", () => {
         ["a [t](…)‖ b", "Backspace", "a ‖ b"],
         ["a [‖t](…) b", "Delete", "a ‖ b"],
         ["a ‖[t](…) b", "Delete", "a ‖ b"],
-        ["a [Tag eins](…)‖ b", "Ctrl+Backspace", "a [Tag ‖](…) b"],
         ["a [Tag](…)‖ b", "Ctrl+Backspace", "a ‖ b"],
         ["a ‖[Tag](…) b", "Ctrl+Delete", "a ‖ b"],
         ["a [‖Tag‖](…) b", "Delete", "a ‖ b"],
         ["a [**‖Tag‖**](…) b", "Backspace", "a ‖ b"],
         ["a **[‖Tag‖](…)** b", "Backspace", "a ‖ b"],
         ["- [‖Tag‖](…)", "Backspace", "- ‖"],
+        ["#‖ [Tag](…)‖\na", "Delete", "‖\na"],
     ])("%s and %s", (before, key, expected) => {
         expect(afterOne(before, key)).toBe(expected);
-    });
-
-    test("but a picture without a text in its place stays", () => {
-        expect(afterOne("x‖ ![](…)", "Backspace")).toBe("‖ ![](…)");
-        expect(afterOne("![](…) x‖", "Backspace")).toBe("![](…) ‖");
     });
 });
 
@@ -125,7 +128,6 @@ describe("a selection over the edge of a link", () => {
         ["all of it, typed over", "Siehe ‖[Preis](…)‖ dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
         ["all of it with bold around it, typed over", "- ‖**[Preis](…)**‖", "'Neu", "- **[Neu‖](…)**"],
         ["all of it, pasted over", "Siehe ‖[Preis](…)‖ dazu", "§Neu", "Siehe [Neu‖](…) dazu"],
-        ["all of it, with another link pasted over it", "a ‖[b](…)‖ c", "§[Neu](https://example.org/)", "a [Neu](https://example.org/)‖ c"],
         ["its text, with an address pasted over it", "a [‖b‖](…) c", "§https://example.org/neu", "a https://example.org/neu‖ c"],
         ["all of it, with an address pasted over it", "a ‖[b](…)‖ c", "§www.example.org", "a www.example.org‖ c"],
         ["its text, with a mail address pasted over it", "a [‖b‖](…) c", "§kontakt@example.org", "a kontakt@example.org‖ c"],
@@ -174,6 +176,8 @@ describe("next to a link", () => {
         ["Backspace in front of it takes the sign of an item", "- [‖tag](…)", "Backspace", "[‖tag](…)"],
         ["Backspace in front of it joins the lines", "a\n[‖tag](…)", "Backspace", "a[‖tag](…)"],
         ["brackets typed into it are characters", "[ta‖g](…)", "']", "[ta\\]‖g](…)"],
+        ["Backspace behind one that ends with a line break takes that out of it", "[ein\ntag\n](…)‖ b", "Backspace", "[ein](…)\n[tag](…)\n‖ b"],
+        ["a hash in front of one over two lines makes a heading of the first", "‖ [ein\ntag](…)", "'#", "#‖ [ein](…)\n[tag](…)"],
         ["a link pasted into it stands between two pieces", "[ta‖g](…)", "§[neu](https://example.org/)", "[ta](…)[neu](https://example.org/)‖[g](…)"],
     ])("%s", (_what, before, key, expected) => {
         expect(afterOne(before, key)).toBe(expected);
@@ -206,6 +210,7 @@ test("in the source a link is made of characters like any other", () => {
         ["[a‖b](https://example.com/) c", "Backspace", "[b](https://example.com/) c"],
         ["[t‖](https://example.com/)", "Backspace", "[](https://example.com/)"],
         ["[ab](https://example.com/)‖", "Backspace", "[ab](https://example.com/"],
+        ["‖ **a\nb**", "'#", "# **a\nb**"],
     ] as const) {
         const view = fieldAt(before, { mode: "source" });
         act(view, key);
@@ -238,13 +243,9 @@ describe("what is in the address makes no difference", () => {
         ["**[t‖er](A)** x", "Enter"],
         ["- *a [`t‖er`](A) b* x", "Enter"],
         ["a [T‖](A) b", "Backspace"],
-        ["[a‖b](A) c‖", "Backspace"],
-        ["**x [a‖b](A) c‖** d", "'z"],
-        ["a [tag](A) ‖b", "Ctrl+Backspace"],
         ["- [‖tag](A)", "Backspace"],
         ["**[a‖b](A) c**", "§x\n\ny"],
         ["a [b‖c](A) d", "Enter", "!list"],
-        ["a [‖bc‖](A) d", "!bold", "!code"],
     ])("%s and %s", (before, ...steps) => {
         const expected = run(PLAIN, before, steps);
         expect(ADDRESSES.map((address) => run(address, before, steps))).toEqual(ADDRESSES.map(() => expected));

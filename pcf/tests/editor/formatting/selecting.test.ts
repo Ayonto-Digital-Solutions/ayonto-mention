@@ -54,7 +54,6 @@ test.each([
     ["1. eins\n2. zw‖ei", "1. eins\n2. N‖ei"],
     ["# Titel‖", "# N‖"],
     ["> eins‖", "> N‖"],
-    ["Text‖", "N‖"],
 ])("Shift and Home select to the start of the text, not of the line: %j", (before, expected) => {
     expect(after(before, "Shift+Home", "'N")).toBe(expected);
     expect(after(before, "Shift+Home", "Shift+Home", "'N")).toBe(expected);

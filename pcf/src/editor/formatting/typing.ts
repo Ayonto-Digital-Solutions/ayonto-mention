@@ -201,34 +201,6 @@ function writesOnlySigns(before: Written, text: string, changes: ChangeSet): boo
     return only;
 }
 
-/** Whether there is more in a stretch than signs of formatting, of lists and of quotes. */
-function hasWords(text: string): boolean {
-    return text.split("\n").some((line) => /[^\s*_~=`]/.test(line.replace(LINE_START, "")));
-}
-
-/** Whether the address of a link is gone though some of its text is left. Whoever deletes a link deletes its text. */
-function losesAddress({ before, changes: asked, after }: Change, changes: ChangeSet): boolean {
-    let [deleted, inserted] = ["", ""];
-    changes.iterChanges((from, to, _from, _to, insert) => {
-        deleted += `${after.text.slice(from, to)}\n`;
-        inserted += `${insert.toString()}\n`;
-    });
-    if (!deleted.includes("]")) {
-        return false;
-    }
-    const left = new Map<string, number>();
-    for (const { kind, inside, to } of wrappedIn(before, { from: 0, to: before.text.length })) {
-        const address = before.text.slice(inside.to + 1, to);
-        const text = after.text.slice(asked.mapPos(inside.from, 1), Math.max(asked.mapPos(inside.from, 1), asked.mapPos(inside.to, -1)));
-        if (kind === "link" && address !== "" && deleted.includes(address)) {
-            left.set(address, (left.get(address) ?? 0) + (hasWords(text) ? 1 : 0));
-        }
-    }
-    const count = (text: string, part: string): number => text.split(part).length - 1;
-    const written = textAfter(after.text, changes);
-    return [...left].some(([address, links]) => count(inserted, address) < count(deleted, address) && count(written, address) < links);
-}
-
 /**
  * A text in which formatting lost its hold, mended as well as it can be: the
  * first way that shows a reader no more signs than there may be.
@@ -837,7 +809,7 @@ function settledTyping(
         const isAlone = typed.text === "@" && !sameKinds(wanted, kindsAt(whole.written, now(whole, typed).to));
         return isAlone ? withKinds(course, typed, wanted) : whole;
     });
-    if (!staysFormatted(written.text) || (changes !== null && (!writesOnlySigns(before, after.text, changes) || losesAddress(change, changes)))) {
+    if (!staysFormatted(written.text) || (changes !== null && !writesOnlySigns(before, after.text, changes))) {
         // Signs that would not fit any more are not worth the formatting of the whole field.
         return null;
     }
@@ -946,10 +918,6 @@ function withLinesKept(asked: Transaction, done: Transaction | readonly Transact
     const made = further?.changes instanceof ChangeSet ? further.changes : ChangeSet.empty(newDoc.length);
     const total = changes.compose(made);
     const text = textAfter(newDoc.toString(), made);
-    if (!staysFormatted(text)) {
-        // It becomes plain text. Nothing is read in it any more, and no line break in it is lost.
-        return done;
-    }
     const unbroken = applied(text, lostBreaks(before, total, readAs(text)));
     // A hyphen and a blank typed below a text begin a list, before there is anything in it.
     const isBegun = ({ isUnderline }: Line): boolean => isUnderline && event === "input.type" && typedBy(asked).every(({ text }) => text === " ");
@@ -976,13 +944,10 @@ export function takenOut(state: EditorState, { from, to }: Span): ChangeSet {
     const asked = state.update({ changes: { from, to }, userEvent: "delete.selection", filter: false });
     const done = settledChange(asked);
     const { changes } = done instanceof Transaction ? done : state.update({ filter: false }, ...done);
-    // Signs that were written again where they had been are no change, and nothing that is put next to them is.
+    // What changes in one stretch is one change. Several steps led to it, and nothing can be put in between them.
     const edits: Edit[] = [];
     changes.iterChanges((start, end, _from, _to, inserted) => {
-        const insert = inserted.toString();
-        if (insert !== state.sliceDoc(start, end)) {
-            edits.push({ from: start, to: end, insert });
-        }
+        edits.push({ from: start, to: end, insert: inserted.toString() });
     });
     return state.changes(edits);
 }
