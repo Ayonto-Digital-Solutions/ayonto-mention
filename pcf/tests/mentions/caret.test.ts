@@ -240,6 +240,15 @@ describe("a field with formatting", () => {
         expect(marked(field)).toBe("@\\[¦IT\\] Dana");
     });
 
+    it("goes over a character that is written as a reference in one step", () => {
+        const field = at("Hallo ¦@&amp;Co und", true, [{ name: "&Co", userId: DANA.id }]);
+        press(field.view, "ArrowRight");
+        expect(marked(field)).toBe("Hallo @&amp;¦Co und");
+        press(field.view, "ArrowLeft");
+        press(field.view, "ArrowLeft");
+        expect(marked(field)).toBe("Hallo¦ @&amp;Co und");
+    });
+
     it("comes from bold text into a name in it", () => {
         const field = at("Hallo ¦**@Dana** und");
         press(field.view, "ArrowRight");

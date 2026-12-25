@@ -11,6 +11,7 @@
  * "@" in front of a name that is known goes on behind it, and is asked whom to
  * mention with the next letter.
  */
+import { syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState, findClusterBreak } from "@codemirror/state";
 import type { Transaction, TransactionSpec } from "@codemirror/state";
 import { Direction } from "@codemirror/view";
@@ -22,8 +23,15 @@ import { contentTakenUp } from "../takeOver";
 import { isShown, picker } from "./pickerState";
 import { mentions } from "./tracking";
 
-/** The place behind the first letter from a place on. A backslash in front of a character shows nothing. */
+/**
+ * The place behind the first letter from a place on. A backslash in front of a
+ * character shows nothing, and a character can be written as a reference to it.
+ */
 function behindLetter(state: EditorState, place: number): number {
+    const node = syntaxTree(state).resolveInner(place, 1);
+    if (node.name === "Entity" && node.from === place) {
+        return node.to;
+    }
     const { from, text } = state.doc.lineAt(place);
     const letter = place - from + (text.charAt(place - from) === "\\" ? 1 : 0);
     return from + findClusterBreak(text, letter);
