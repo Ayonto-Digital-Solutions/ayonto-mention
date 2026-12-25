@@ -15,7 +15,7 @@
        For the same reason nothing is ever taken away here: a property that was
        in a version somebody imported stays, by its name, its type and its
        usage. What is no longer used becomes optional and hidden. -->
-  <control namespace="Ayonto" constructor="AyontoMentionControl" version="2.2.0" display-name-key="MentionControl_Display_Key" description-key="MentionControl_Desc_Key" control-type="virtual" >
+  <control namespace="Ayonto" constructor="AyontoMentionControl" version="2.2.1" display-name-key="MentionControl_Display_Key" description-key="MentionControl_Desc_Key" control-type="virtual" >
     <!-- This control calls no third-party service. It loads nothing from
          anywhere: an image in the text is not fetched, and a link is opened
          only when the person using the field asks for it. -->

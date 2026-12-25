@@ -6,16 +6,16 @@ Zuerst in eine Entwicklungsumgebung, dann Test, dann Produktion.
 
 > **Was erprobt ist:** Version 2.0.0.0 ist in einer Entwicklungsumgebung importiert, als Update einer
 > Vorversion. Schritte und Schlüssel waren danach aktiv, und ein Feld speicherte Fettschrift,
-> Liste und Link. Einrichtungsseite, Erwähnungen, Zustellung und die Schaltflächen zum Formatieren sind gegen eine nachgebaute
-> Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1 und 2.2 und die
-> Deinstallation. Was nur eine Umgebung zeigt, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
+> Liste und Link. Einrichtungsseite, Textfeld mit Leiste, Erwähnungen und Zustellung sind gegen eine
+> nachgebaute Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1, 2.2 und
+> 2.2.1 und die Deinstallation. Was nur eine Umgebung zeigt, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
 >
 > **Bis Punkt 9.3 der Prüfliste bestanden ist, gilt deshalb:** nur in Entwicklungsumgebungen
 > importieren und die Rollen nur Testbenutzern geben.
 
-**Inhalt:** [Importieren](#1-importieren) · [Rollen](#2-rollen-zuweisen) ·
-[Spalte einschalten](#3-eine-spalte-einschalten) · [Formular](#4-das-steuerelement-auf-das-formular-setzen) ·
-[Prüfen](#5-kurz-prüfen) · [Erwähnungen](#6-erwähnungen-einschalten) ·
+**Inhalt:** [Importieren](#1-importieren) · [Textfeld einschalten](#2-ein-textfeld-einschalten) ·
+[Team berechtigen](#3-team-berechtigen) · [Formular](#4-das-feld-auf-das-formular-setzen) ·
+[Ausprobieren](#5-ausprobieren) · [Erwähnungen](#6-erwähnungen-einschalten) ·
 [Update und Rückweg](#update-von-20-und-der-weg-zurück) · [Wechsel von 1.x](#wechsel-von-1x) ·
 [Deinstallieren](#deinstallieren)
 
@@ -53,7 +53,14 @@ https://<umgebung>/WebResources/ayonto_/mention/setup.html
 `<umgebung>` ist die Adresse, unter der auch die App läuft. Oben steht, in welcher Umgebung
 du bist; Produktion ist rot. Das Öffnen ändert keine Einstellung, und jede Änderung fragt vorher nach.
 
-Unter **Übersicht** muss nach dem Import grün sein:
+Die Seite hat die Bereiche **Start**, **Felder**, **Formulare**, **Zugriff** und **Hilfe**. Unter **Start**
+stehen fünf Schritte, und offen ist immer nur der nächste: Installation, Textfeld einschalten, Team
+berechtigen, Feld auf das Formular setzen, Ausprobieren. Die Abschnitte 1 bis 5 dieser Anleitung zählen genauso.
+Den Stand liest die Seite jedes Mal aus der Umgebung; im Browser merkt sie sich nichts.
+
+Schritt 1 „Installation“ ist eine Zeile mit „Alles in Ordnung“, wenn alles stimmt; bei Gelb oder Rot
+klappt er auf. Rot hält an, Gelb ist ein Hinweis. Die einzelnen Prüfpunkte stehen unten unter
+**Technische Prüfung ansehen**. Nach dem Import müssen diese grün sein:
 
 | Zeile | Was dahinter steht |
 |---|---|
@@ -107,56 +114,41 @@ Anleitung, der oberste Rahmen der Seite ausgewählt sein (meist „top“):
 So sieht es mit 2.2 aus, wenn alles stimmt. Mit 2.0 sind es fünf Schritte, ohne `delivery`:
 
 ```
-Version: 2.2.0.0
+Version: 2.2.1.0
 Schritte: 6, davon aktiv 6 (deleteProtection 10, delivery 40 asynchron, guard 10, processing 20, result 40, writeProtection 10)
 Schlüssel: ayonto_text_ak_key Active
 Rollen: Ayonto Text – Benutzer 1, Ayonto Text – Verwaltung 1
 ```
 
-## 2. Rollen zuweisen
+## 2. Ein Textfeld einschalten
 
-Auf der Seite unter **Zugriff**: Teams umschalten. Zuerst stehen dort nur Teams, die schon eine
-Rolle haben; die anderen zeigt „Alle Teams“. Personen mit einer direkt zugewiesenen
-Rolle zeigt die Seite nur an; ihnen gibt man Rollen im Power Platform Admin Center.
+Das Feld arbeitet nur in Textspalten, die eingeschaltet sind; die Einrichtungsseite nennt eine solche
+Spalte ein **Feld**. Geeignet sind ein- und mehrzeilige Textspalten ohne Rich-Text-Format und ohne
+Spaltensicherheit.
 
-| Wer | Rolle |
-|---|---|
-| Alle, die das Feld benutzen | Ayonto Text – Benutzer |
-| Wer Spalten einschaltet und einstellt | Ayonto Text – Verwaltung (enthält die Rechte der ersten) |
+Unter **Start**, Schritt 2 „Textfeld einschalten“: Tabelle und Textfeld wählen, mit **Text formatieren** und
+**Personen mit @ erwähnen** festlegen, was das Feld können soll (mindestens eines davon), dann
+**Einschalten …**. Weitere Felder richtest du mit **Weiteres Feld einrichten** ein. Dafür brauchst du die
+Rolle „Ayonto Text – Verwaltung“ oder Systemadministrator-Rechte ([Abschnitt 3](#3-team-berechtigen)).
 
-Ohne die Rolle bleibt das Feld ein gewöhnliches Textfeld: Der Text wird gespeichert,
-die Formatierung nicht. Systemadministratoren und Rollen mit umgebungsweitem Leserecht
-auf `ayonto_text` sehen alle Zeilen; anderen Rollen kein Recht an der Tabelle geben.
-Rollen mit `prvBypassCustomBusinessLogic` oder `prvBypassCustomPlugins` umgehen den Schutz der
-Tabelle: festhalten, welche das sind, und die Rechte nicht weiter vergeben.
-Was sonst noch zu beachten ist, etwa bei Hierarchiesicherheit, steht in
-[`powerplatform/README.md`](../powerplatform/README.md#notes-for-administrators), „Notes for administrators“.
-
-**Papierkorb der Umgebung:** Das Paket sperrt das Wiederherstellen gelöschter
-Zeilen noch nicht. Zeilen von `ayonto_text` dort nicht wiederherstellen.
-
-## 3. Eine Spalte einschalten
-
-Das Feld arbeitet nur in Spalten, die eingeschaltet sind. Geeignet sind ein- und
-mehrzeilige Textspalten ohne Rich-Text-Format und ohne Spaltensicherheit.
-
-Auf der Seite unter **Spalten**: Tabelle wählen, Spalte umschalten, speichern. Ungeeignete
-Spalten sind grau, mit dem Grund daneben. Beim Ausschalten bleiben Einstellungen, Vorlagen
+Nur geeignete Spalten lassen sich einschalten. Beim Ausschalten bleiben Einstellungen, Vorlagen
 und Texte erhalten. Hat jemand die Einstellungen inzwischen geändert, speichert die Seite
 nicht, sondern zeigt die fremde Änderung. Eine Ausnahme: Richten zwei Personen dieselbe
 Spalte im selben Moment zum ersten Mal ein, gilt die spätere Speicherung, und die Seite sagt es.
 
 Die Liste aller eingeschalteten Spalten sieht nur, wer alle Zeilen von `ayonto_text` lesen
 darf, etwa ein Systemadministrator. Mit der Rolle „Verwaltung“ allein sagt die Seite das und
-lässt dich eine Spalte direkt auswählen; vor dem Umschalten dort „Stand lesen“ anklicken.
+lässt dich eine Spalte direkt auswählen.
 
 **Eine Spalte nachträglich schützen:** erst ausschalten, dann die Spaltensicherheit einschalten, dann
 aufräumen. Sonst bleiben Kopien ihres Texts in `ayonto_text`. Wie das geht, steht in
 [`powerplatform/README.md`](../powerplatform/README.md#notes-for-administrators), „Protecting a column later“.
 
-**In die nächste Umgebung übertragen:** Einstellungen wandern nicht mit der Lösung. In der
-Entwicklungsumgebung „Einstellungen herunterladen“, in der nächsten Umgebung „Aus Datei
-einlesen …“. Eine Vorschau zeigt je Spalte, was sich ändert; gespeichert wird erst danach.
+**In die nächste Umgebung übertragen:** Einstellungen wandern nicht mit der Lösung. Ist in der
+Entwicklungsumgebung alles eingerichtet, gibt es unter **Start** „Für die nächste Umgebung herunterladen“.
+In der nächsten Umgebung wählst du bei Schritt 2 **Aus anderer Umgebung übernehmen …** und die Datei;
+die Seite führt dafür in den Bereich **Felder** und danach zurück zu **Start**. Eine Vorschau zeigt je
+Spalte, was sich ändert; gespeichert wird erst danach.
 
 - **Die Datei muss vollständig sein.** Lade sie als Systemadministrator herunter. Die Seite zählt danach die
   Spalten in der Datei auf; auch ausgeschaltete gehören dazu, wenn sie Einstellungen haben. Mit der Rolle
@@ -167,8 +159,8 @@ einlesen …“. Eine Vorschau zeigt je Spalte, was sich ändert; gespeichert wi
 
 ### Was eine Spalte kann
 
-Ab 2.1 entscheiden zwei Schalter. Eine neue Spalte beginnt mit Formatierung und ohne Erwähnungen;
-Spalten aus 2.0 arbeiten nach dem Update genauso weiter.
+Ab 2.1 entscheiden zwei Schalter. Ist nichts anderes gespeichert, hat eine Spalte Formatierung und
+keine Erwähnungen; Spalten aus 2.0 arbeiten nach dem Update genauso weiter.
 
 | Formatierung (`markdown.enabled`) | Erwähnungen (`mentions.enabled`) | Das Feld ist |
 |---|---|---|
@@ -183,12 +175,14 @@ alten oder neuen Text jemand erwähnt ist, sonst frühestens nach sieben Tagen. 
 
 ### Einstellungen ändern
 
-Ab 2.1 auf der Seite unter **Spalten**: Formatierung und Erwähnungen haben je Spalte einen Schalter. Ein Klick
-auf den Namen der Spalte öffnet alles Weitere: Benachrichtigung, E-Mail, Lesezugriff, Grenzen. „Speichern …“ zeigt
-vorher jede Änderung. Ist die Spalte selbst aus, sind ihre Einstellungen gesperrt, bleiben aber erhalten.
+Unter **Felder** das Feld wählen. Oben steht „Was soll das Feld können?“ mit den zwei Schaltern. Sind
+Erwähnungen aus, ist das alles. Sind sie an, folgt „Wie erfährt die Person davon?“ mit **In der App**,
+**Per E-Mail** (mit Absender) und **Datensatz lesen lassen**. Eigene Texte stehen unter **Texte anpassen**,
+Grenzen unter **Weitere Einstellungen**. Vor dem Speichern zeigt die Seite jede Änderung und fragt nach.
 
-Es geht auch über die Datei, etwa für viele Spalten auf einmal: „Einstellungen herunterladen“, in einem Texteditor
-ändern, „Aus Datei einlesen …“, Vorschau prüfen, übernehmen. Ist eine Spalte nicht angehakt, steht der Grund daneben.
+Es geht auch über die Datei, etwa für viele Spalten auf einmal: die Einstellungen herunterladen, in einem
+Texteditor ändern, wieder einlesen, die Vorschau prüfen, übernehmen. Ist eine Spalte nicht angehakt, steht der
+Grund daneben.
 
 In der Datei steht je Spalte ein Block. Gekürzt:
 
@@ -264,16 +258,42 @@ einfügen und Tabelle und Spalte anpassen (logische Namen, klein geschrieben):
 | … `PROTOCOL_FIELDS` | Tabelle oder Spalte ist kein logischer Name, etwa wegen eines Großbuchstabens. |
 | … `KEY_INDEX_INACTIVE` | Der Schlüssel aus Schritt 1 ist noch nicht aktiv. Warten und wiederholen. |
 | … Das Plug-in ist nicht aktiv | Zurück zu Schritt 1. |
-| … eine Meldung über fehlende Rechte | Dem Benutzer fehlen beide Rollen (Schritt 2). |
+| … eine Meldung über fehlende Rechte | Dem Benutzer fehlen beide Rollen (Schritt 3). |
 
-## 4. Das Steuerelement auf das Formular setzen
+## 3. Team berechtigen
 
-Im Formulardesigner bei der Textspalte das Steuerelement „Ayonto Mention“ hinzufügen
-und einstellen:
+Ohne Rolle bleibt das Feld ein gewöhnliches Textfeld: Der Text wird gespeichert, die Formatierung nicht.
+Deshalb kommt das Team **vor** dem Formular. Auf der Seite unter **Start**, Schritt 3 „Team berechtigen“,
+oder unter **Zugriff**: Teams die Rollen geben. Hat noch kein Team eine, stehen dort gleich alle Teams.
+Personen mit einer direkt zugewiesenen Rolle zeigt die Seite nur an; ihnen gibt man Rollen im Power
+Platform Admin Center. Die Rollen gelten für alle eingeschalteten Felder, nicht je Feld.
+
+| Wer | Rolle | Auf der Seite |
+|---|---|---|
+| Alle, die das Feld benutzen | Ayonto Text – Benutzer | Felder benutzen |
+| Wer Spalten einschaltet und einstellt | Ayonto Text – Verwaltung (enthält die Rechte der ersten) | Felder einrichten |
+
+Ist eine Spalte an, aber niemand hat eine der beiden Rollen, weist die Seite darauf hin; Teams ohne
+Mitglieder und deaktivierte Personen zählen dabei nicht. Systemadministratoren arbeiten auch ohne die Rolle.
+
+Systemadministratoren und Rollen mit umgebungsweitem Leserecht
+auf `ayonto_text` sehen alle Zeilen; anderen Rollen kein Recht an der Tabelle geben.
+Rollen mit `prvBypassCustomBusinessLogic` oder `prvBypassCustomPlugins` umgehen den Schutz der
+Tabelle: festhalten, welche das sind, und die Rechte nicht weiter vergeben.
+Was sonst noch zu beachten ist, etwa bei Hierarchiesicherheit, steht in
+[`powerplatform/README.md`](../powerplatform/README.md#notes-for-administrators), „Notes for administrators“.
+
+**Papierkorb der Umgebung:** Das Paket sperrt das Wiederherstellen gelöschter
+Zeilen noch nicht. Zeilen von `ayonto_text` dort nicht wiederherstellen.
+
+## 4. Das Feld auf das Formular setzen
+
+Auf der Seite zeigt **Start**, Schritt 4, den Weg und die zwei Werte zum Kopieren. Im Formulardesigner
+bei der Textspalte das Steuerelement „Ayonto Mention“ hinzufügen und einstellen:
 
 | Eigenschaft | So | Nicht so |
 |---|---|---|
-| Textspalte | die Spalte aus Schritt 3 | |
+| Textspalte | die Spalte aus Schritt 2 | |
 | Datensatz-ID | **an eine Tabellenspalte binden**, und zwar an den Primärschlüssel, etwa `accountid` | nicht an die Namensspalte, etwa `name`, und kein fester Wert |
 | Tabellenname | **fester Wert**: der logische Name der Tabelle, etwa `account` | nicht an eine Spalte binden, und nicht der Anzeigename |
 | Mindesthöhe in Zeilen | nach Bedarf, Vorgabe 3 | |
@@ -283,12 +303,19 @@ kommt sie aus einer Spalte. Der **Tabellenname** ist immer derselbe, also wird e
 
 Die übrigen Eigenschaften (E-Mail, Teams, In-App) stammen aus 1.x, haben keine Wirkung mehr und sind seit 2.1 ausgeblendet.
 Ob und wie eine erwähnte Person benachrichtigt wird, steht in den Einstellungen der Spalte ([Abschnitt 6](#6-erwähnungen-einschalten)).
-Die Beschriftungen folgen der Sprache, die du in Power Apps eingestellt hast. Speichern und veröffentlichen.
+Die Beschriftungen folgen der Sprache, die du in Power Apps eingestellt hast. Speichern und veröffentlichen,
+dann auf der Seite **Fertig, jetzt prüfen**: Sie liest das Formular neu und sagt, ob nur noch das
+Veröffentlichen fehlt.
+
+**Kommt das Formular mit eurer Lösung** (Test und Produktion), setzt du das Steuerelement in der
+Entwicklungsumgebung auf das Formular, exportierst dort die Lösung mit dem Formular und importierst sie
+nach AyontoMention (Abschnitt 1). Von Hand in der Zielumgebung eingestellt, läge die Änderung über der
+Lösung und verdeckte deren nächste Updates.
 
 Auf der Seite unter **Formulare** steht danach für jedes Formular, ob Datensatz-ID und
-Tabellenname richtig eingestellt sind; für Spalten ohne Formular gibt es die beiden Werte
-dort zum Kopieren. Ist ein Formular falsch eingestellt, setzt „Einstellungen korrigieren …“
-genau diese zwei Werte und veröffentlicht die Tabelle. Dabei gilt:
+Tabellenname richtig eingestellt sind; fehlt das Steuerelement noch, führt „Anleitung“ zu den zwei
+Werten. Ist ein Formular falsch eingestellt, setzt **Korrigieren …** genau diese zwei Werte und
+veröffentlicht die Tabelle. Dabei gilt:
 
 - Vorher den Formulardesigner schließen. Sonst überschreibt er die Korrektur beim nächsten Speichern.
 - Veröffentlicht wird die ganze Tabelle, auch andere offene Änderungen an ihr.
@@ -297,21 +324,40 @@ genau diese zwei Werte und veröffentlicht die Tabelle. Dabei gilt:
 - Kann die Seite nicht feststellen, woher das Formular kommt, bleibt der Knopf, mit einer Warnung. In Test und
   Produktion dann nicht korrigieren: Die Änderung läge über der Lösung und verdeckte deren nächste Updates.
 
-## 5. Kurz prüfen
+## 5. Ausprobieren
 
-1. Datensatz öffnen, Text mit Fettschrift, einer Liste und einem Link schreiben, speichern. Ab 2.2 stehen die
-   Schaltflächen dafür über dem Text.
-2. Neu laden: Die Formatierung ist noch da.
-3. Die Spalte in einer Ansicht ansehen: reiner Text, keine Sternchen.
-4. „Als PDF exportieren“: derselbe reine Text.
-5. Mit Strg+S speichern und sofort weitertippen: Nichts geht verloren.
-6. Mit einem Benutzer ohne die Rolle öffnen: Text lesbar und änderbar, mit Hinweis.
+Unter **Start**, Schritt 5: in der App einen Datensatz öffnen, im Feld `@` tippen, eine Person wählen und
+speichern, dann ein Wort fett setzen und speichern. Die Person bekommt eine echte Nachricht, sag ihr kurz
+Bescheid. Vorher im App-Designer unter **Einstellungen → Features** die In-App-Benachrichtigungen
+einschalten ([Abschnitt 6](#in-der-app)). Erledigt ist der Schritt erst, wenn die Seite in der Umgebung
+etwas davon lesen kann; sonst steht dort „bitte selbst prüfen“.
+
+Ist alles eingerichtet, zeigt **Start** je Feld eine Karte: was das Feld kann, wie die Nachricht ankommt,
+welche Teams die Rolle haben und auf welchen Formularen es liegt.
+
+Genauer prüfen:
+
+1. Datensatz öffnen und ins Feld klicken. Darüber steht die Leiste: zuerst die Textart („Normaler Text“
+   oder eine von drei Überschriften), dann **F** (fett), **K** (kursiv), Markieren, Liste, nummerierte Liste, Checkliste,
+   „@ Erwähnen“ (mit Erwähnungen), Link, „Mehr“ (Durchstreichen, Zitat, Trennlinie, Code), Rückgängig,
+   Wiederholen und rechts `</>` („Markdown-Zeichen zeigen“). In einem schmaleren Feld stehen die Knöpfe
+   ohne Beschriftung und Rückgängig und Wiederholen unter „Mehr“; in einem sehr schmalen, etwa auf dem
+   Telefon, sind es noch weniger. Was fehlt, steht unter „Mehr“.
+2. Text mit Fettschrift, einer Liste und einem Link schreiben, speichern. Beim Schreiben sind keine
+   Markdown-Zeichen zu sehen; `</>` zeigt sie und dann wieder den Text.
+3. Aus dem Feld heraus klicken: Der Text steht fertig formatiert da, und Links lassen sich anklicken.
+4. Neu laden: Die Formatierung ist noch da.
+5. Die Spalte in einer Ansicht ansehen: reiner Text, keine Sternchen.
+6. „Als PDF exportieren“: derselbe reine Text.
+7. Mit Strg+S speichern und sofort weitertippen: Nichts geht verloren.
+8. Mit einem Benutzer ohne die Rolle öffnen: Text lesbar und änderbar, mit Hinweis.
 
 Zeigt sich etwas anderes:
 
-- **Einfaches Textfeld ohne Umschalter für die Ansichten:** Die Spalte ist noch nicht eingeschaltet (Schritt 3),
+- **Ein gewöhnliches Textfeld statt Leiste und Formatierung:** Die Spalte ist noch nicht eingeschaltet (Schritt 2),
   ihre Formatierung ist ausgeschaltet, oder der Tabellenname am Steuerelement nennt eine andere Tabelle (Schritt 4).
-- **Keine Schaltflächen über dem Text:** Das Feld ist gesperrt, steht auf „Lesen“ oder hat keine Formatierung.
+- **Keine Leiste, der Text ist aber formatiert:** Das Feld ist gesperrt oder du hast nur Leserecht. Unten steht dann
+  „Dieses Feld kannst du nur lesen.“
 - **„Dieses Feld ist nicht vollständig eingerichtet“:** Datensatz-ID oder Tabellenname stimmt nicht. Häufig ist der
   Spaltenname als fester Wert eingetragen, statt an die Spalte zu binden (Schritt 4). Die Einrichtungsseite
   zeigt unter „Formulare“, welcher Wert falsch ist.
@@ -319,16 +365,18 @@ Zeigt sich etwas anderes:
   aktiv, oder der Schlüssel aus Schritt 1 ist es noch nicht. Danach die Seite neu laden.
 
 Weicht etwas ab, bitte den genauen Wortlaut und den Fehlercode notieren. Was die Codes
-bedeuten, steht auf der Einrichtungsseite unter **Hilfe**.
+bedeuten, steht auf der Einrichtungsseite unter **Hilfe → Fehlercodes**.
 
 ## 6. Erwähnungen einschalten
 
-**Ab 2.1.** Wer `@` tippt, wählt eine Person aus einer Liste. Sie erfährt es in der App oder per E-Mail.
+**Ab 2.1.** Wer `@` tippt, wählt eine Person aus einer Liste, in einem Feld mit Formatierung auch über den
+Knopf „@ Erwähnen“. Im Text steht sie als Pille mit ihren Initialen. Sie erfährt es in der App oder per E-Mail.
 Teams folgt mit einem eigenen Release; die Einstellungen `mentions.teams` bewirken bis dahin nichts, ebenso
 `mentions.retentionDays`.
 
-Auf der Seite unter **Spalten** den Schalter „Erwähnungen“ umlegen und speichern. Ab da werden echte Personen
-benachrichtigt, sobald jemand sie erwähnt. Mehr ist für Benachrichtigungen in der App an der Spalte nicht nötig.
+Eingeschaltet werden sie beim Einrichten (**Start**, Schritt 2, **Personen mit @ erwähnen**) oder später unter
+**Felder** beim Feld. Ab da werden echte Personen benachrichtigt, sobald jemand sie erwähnt. Mehr ist für
+Benachrichtigungen in der App an der Spalte nicht nötig.
 
 ### In der App
 
@@ -347,9 +395,9 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
    auswählen, **E-Mail genehmigen** (englisch „Approve Email“), danach **Postfach testen und aktivieren**
    („Test & Enable Mailbox“). Zum Genehmigen genügt die Rolle Systemadministrator allein womöglich nicht; welche Rechte nötig
    sind, steht bei [Microsoft](https://learn.microsoft.com/power-platform/admin/connect-exchange-online).
-3. Auf der Seite unter **Spalten** auf den Namen der Spalte klicken, „E-Mail“ einschalten und unter „Absender der E-Mail“ die
+3. Auf der Seite unter **Felder** das Feld wählen, **Per E-Mail** einschalten und unter „Absender“ die
    Warteschlange wählen. Ohne Absender lässt sich E-Mail nicht einschalten.
-4. **Neben dem Absender steht, was Dataverse über sein Postfach weiß.** Rot heißt: Sehr wahrscheinlich geht nichts hinaus, etwa
+4. **Beim Absender steht, was Dataverse über sein Postfach weiß.** Rot heißt: Sehr wahrscheinlich geht nichts hinaus, etwa
    weil die Adresse nicht genehmigt ist. Speichern kannst du trotzdem und das Postfach danach in Ordnung bringen.
    „Nicht prüfbar“ heißt meist, dass du das Postfach nicht lesen darfst; ein Systemadministrator sieht es.
 5. **Einmal ausprobieren.** Eine zweite Person erwähnen, die eine E-Mail-Adresse hat, und nachsehen, ob die Nachricht ankommt.
@@ -358,11 +406,12 @@ E-Mail ist zuerst aus. Sie geht von einer **Warteschlange** aus, nie vom Postfac
 
 ### Weitere Einstellungen
 
-Auf der Seite stehen sie mit ihrem deutschen Namen, in der Einstellungsdatei so:
+Auf der Seite stehen die Texte unter **Texte anpassen** und die Grenzen unter **Weitere Einstellungen**.
+In der Einstellungsdatei heißen sie so:
 
 | Einstellung | Vorgabe | Bedeutung |
 |---|---|---|
-| `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt („Wartezeit“), beim Speichern und beim Verlassen des Felds sofort. Wer das Formular danach ohne Speichern schließt, hat sie trotzdem benachrichtigt. 0 bis 60 |
+| `mentions.graceSeconds` | 5 | So viele Sekunden nach der Auswahl wird die Person benachrichtigt, beim Speichern und beim Verlassen des Felds sofort. Wer das Formular danach ohne Speichern schließt, hat sie trotzdem benachrichtigt. 0 bis 60 |
 | `mentions.appId` | leer | ID der App, in der der Link den Datensatz öffnet. Sie steht hinter `appid=` in der Adresszeile der App |
 | `mentions.inApp.enabled` | `true` | Benachrichtigung in der App |
 | `mentions.inApp.title`, `.body` | leer | eigener Titel und Text, höchstens 200 und 1000 Zeichen. Verschickt werden vom Text höchstens 500, der Rest wird abgeschnitten |
@@ -380,7 +429,7 @@ selbst der Name ist oder die Spalte mit dem Namen geschützt ist.
 
 ### Freigaben: erst die Beziehungen ansehen
 
-Mit „Lesezugriff auf den Datensatz geben“ (`mentions.share.enabled`) bekommt eine erwähnte Person Lesezugriff, wenn sie
+Mit **Datensatz lesen lassen** (`mentions.share.enabled`) bekommt eine erwähnte Person Lesezugriff, wenn sie
 den Datensatz noch nicht lesen kann und wer erwähnt ihn teilen darf. **Die Vorgabe ist nein.**
 
 **Bevor du es einschaltest:** Dataverse kann eine Freigabe an untergeordnete Datensätze weitergeben, etwa von einer
@@ -409,7 +458,8 @@ Probiere es zuerst in der Entwicklungsumgebung aus.
 
 ### Prüfen
 
-1. In einem gespeicherten Datensatz `@` tippen, eine zweite Person auswählen, speichern.
+1. In einem gespeicherten Datensatz `@` tippen, eine zweite Person auswählen, speichern. Im Feld steht sie
+   als Pille mit ihren Initialen, in der Spalte als `@` und Name.
 2. Diese Person öffnet die App: Unter der Glocke steht die Benachrichtigung, und ihr Link öffnet den Datensatz.
 3. Den Datensatz neu laden und wieder speichern: Es kommt keine zweite Nachricht.
 
@@ -503,6 +553,11 @@ Datei auf `false` und lies sie vor dem Import wieder ein. Soll sie welche haben,
 sind; Plug-in und Tabelle sind dieselben wie in 2.1. Formulare, die beim Import offen waren, danach neu laden. In jeder
 Spalte mit Formatierung stehen dann die Schaltflächen über dem Text.
 
+**Auf 2.2.1:** Das neue Paket importieren wie in Schritt 1. Tabelle, Plug-in, Rollen, Einstellungen und Daten
+bleiben, wie sie sind. Formulare, die beim Import offen waren, danach neu laden. Neu sind die Einrichtungsseite
+und das Textfeld: Aus den Ansichten „Bearbeiten“, „Quelltext“ und „Lesen“ ist ein Feld geworden, die
+Markdown-Zeichen zeigt der Knopf `</>`. Erwähnte Personen stehen wieder als Pille mit Initialen im Text.
+
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 
 1. **Vorher** alles tun, was auch vor einer Deinstallation nötig ist: [Schritte 1 bis 4](#deinstallieren). 2.0 kann weder
@@ -529,15 +584,15 @@ Spalte mit Formatierung stehen dann die Schaltflächen über dem Text.
 E-Mail bestätigt und gelöscht ist. Freigaben, die vorher niemand zurücknimmt, bleiben für immer: Nach der Deinstallation weiß
 niemand mehr, welche vom Werkzeug stammen.
 
-Ab 2.1 führt die Seite unter **Hilfe → Vor dem Deinstallieren** durch den Ablauf. Öffne sie als Systemadministrator; wer nicht alle
+Die Seite führt unter **Hilfe → „Ayonto Mention entfernen“** durch den Ablauf. Öffne sie als Systemadministrator; wer nicht alle
 Zeilen lesen darf, bekommt für die ersten vier Schritte meist nur „nicht prüfbar“.
 
-**Vorher die Einstellungen herunterladen** (unter „Spalten“), falls sie noch einmal gebraucht werden: Schritt 1 ändert sie, und am
-Ende sind sie gelöscht. Danach:
+**Vorher die Einstellungen herunterladen** ([so geht es](#2-ein-textfeld-einschalten)), falls sie noch einmal
+gebraucht werden: Schritt 1 ändert sie, und am Ende sind sie gelöscht. Danach:
 
-![Die Einrichtungsseite einer erfundenen Umgebung, Bereich Hilfe: die ersten fünf Schritte vor dem Deinstallieren. Zwei sind erledigt, 37 Lesezugriffe sind noch zurückzunehmen, und das Abschließen der E-Mails ist bis dahin gesperrt](images/setup-uninstall.png)
+![Die Einrichtungsseite einer erfundenen Umgebung, Bereich Hilfe mit aufgeklapptem „Ayonto Mention entfernen“: die ersten fünf Schritte vor dem Deinstallieren. Zwei sind erledigt, 37 Lesezugriffe sind noch zurückzunehmen, und das Abschließen der E-Mails ist bis dahin gesperrt](images/setup-uninstall.png)
 
-1. **Erwähnungen in allen Spalten ausschalten.** „Stand lesen“ zeigt, wo sie noch an sind; ein Knopf schaltet sie überall aus.
+1. **Erwähnungen in allen Feldern ausschalten.** „Stand lesen“ zeigt, wo sie noch an sind; ein Knopf schaltet sie überall aus.
    Die Formatierung bleibt.
 2. **Offene Zustellungen abwarten.** Meist dauert das nur einen Moment. Erst wenn etwas länger als einen Tag offen bleibt, „Aufräumen …“:
    Vorher bewirkt es nichts, und danach beginnt eine Stunde lang kein neuer Lauf.

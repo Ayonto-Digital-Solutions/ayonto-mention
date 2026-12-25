@@ -41,7 +41,7 @@ const COLUMN_SETTINGS: readonly string[] = (() => {
 })();
 
 /** The version this component ships under, everywhere it is declared. */
-const CONTROL_VERSION = "2.2.0";
+const CONTROL_VERSION = "2.2.1";
 
 /** Where that version is written down. Every one of them, or the release lies. */
 const VERSION_DECLARATIONS = {
@@ -271,8 +271,8 @@ describe("what a maker reads where they are shown all the same", () => {
         "says that $name does nothing, and where the setting that counts is",
         ({ name, setting }) => {
             expect(described(name)).toEqual([
-                `No longer used, without effect. What counts is ${setting ?? ""} in the settings of the column, on the setup page under Columns.`,
-                `Nicht mehr verwendet, ohne Wirkung. Es gilt ${setting ?? ""} in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.`,
+                `No longer used, without effect. What counts is ${setting ?? ""} in the settings of the column, on the setup page under Fields.`,
+                `Nicht mehr verwendet, ohne Wirkung. Es gilt ${setting ?? ""} in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.`,
             ]);
         },
     );
