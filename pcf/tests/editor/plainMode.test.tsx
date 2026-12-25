@@ -19,9 +19,7 @@ import { contentAfter, plainContent } from "../../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../../src/editor/content";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
 import { LOOP_TIMEOUT_MS, seededRandom } from "../support/randomText";
-import { blur, carrier, focus, mount, paste, press, take, unmountAll, withoutKeyborgNoise } from "./support";
-
-withoutKeyborgNoise();
+import { blur, carrier, focus, mount, paste, press, take, unmountAll } from "./support";
 
 /** Text that Markdown would make something else of. */
 const SIGNS = "# Titel\n\n**fett** und [x](y)\n- [ ] offen\n\\* \\\\ &amp `code` ==a== ~~b~~ 1. eins";

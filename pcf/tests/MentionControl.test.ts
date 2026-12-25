@@ -27,10 +27,7 @@ import {
     type,
     useControlStage,
 } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
 import { readResources, resourceValue } from "./support/resources";
-
-withoutKeyborgNoise();
 useControlStage();
 
 /**
@@ -556,8 +553,7 @@ describe("the record a field belongs to", () => {
 
         expect(editor() === leaving).toBe(false);
         expect(leaving.state.doc.toString()).toBe("Hallo");
-        // Fluent's two copies of keyborg take each other's leave badly in a test build; that line is theirs.
-        expect(failures.mock.calls.filter(([line]) => !String(line).startsWith("Keyborg instance"))).toEqual([]);
+        expect(failures.mock.calls).toEqual([]);
     });
 
     it("does not notify the framework for a change of record", async () => {

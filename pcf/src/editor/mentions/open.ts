@@ -1,9 +1,9 @@
 /**
  * Shows the people who are mentioned, each with a round sign in place of the
- * "@", and opens a person on a
- * deliberate act: the one that opens a link. In a text that is read that is a
- * click, in one that is written a click with Ctrl or Cmd, and from the keyboard Ctrl+Enter or
- * Cmd+Enter with the caret in the name. In the source mode nothing opens.
+ * "@", and opens a person on a deliberate act: the one that opens a link. In a
+ * text that is read that is a click, in one that is written a click with Ctrl
+ * or Cmd, and from the keyboard Ctrl+Enter or Cmd+Enter with the caret in the
+ * name. In the source mode the "@" is shown as it is written, and nothing opens.
  *
  * Where a link has a part of the name, the click and the key are the link's,
  * also when the link is one that is not opened.
@@ -80,7 +80,8 @@ function drawn(state: EditorState): DecorationSet {
                     : { class: `${NAME} ${OPENS}`, attributes: { title: title(span.person.name) } };
             // Around the sign as well, which starts where it does.
             const name = Decoration.mark({ ...mark, inclusiveStart: true }).range(span.from, span.to);
-            const sign = Decoration.replace({ widget: new AvatarWidget(span.person.name) }).range(span.from, span.from + 1);
+            // For the "@", and for the backslash that can stand in front of it.
+            const sign = Decoration.replace({ widget: new AvatarWidget(span.person.name) }).range(span.from, span.at + 1);
             return hasSigns ? [name] : [name, sign];
         }),
         true,

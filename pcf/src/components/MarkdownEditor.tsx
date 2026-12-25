@@ -76,7 +76,7 @@ export interface MarkdownEditorProps {
     readonly onShowSigns?: ((shows: boolean) => void) | undefined;
     /**
      * False for a field that is plain text on purpose: every character stays the
-     * one it is, there is nothing to switch, and nothing is said about formatting
+     * one it is, there are no buttons, and nothing is said about formatting
      * that is missing. Hand it the text of the column (`plainContent`); Markdown
      * would show as it is written. True when left out.
      *

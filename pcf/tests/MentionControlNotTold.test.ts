@@ -19,7 +19,6 @@ import {
     write,
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
 import { readResources, resourceValue } from "./support/resources";
 import { DANA, GRACE_SECONDS, KIM, STORED_TEXT, expectRowsToFollowContract, registeredBy, rejected, settingsWith } from "./text/support/harness";
 
@@ -27,8 +26,6 @@ import { DANA, GRACE_SECONDS, KIM, STORED_TEXT, expectRowsToFollowContract, regi
  * What a field says about mentions: who was picked and will not hear of it,
  * and that nobody can be mentioned in a field that is there for that alone.
  */
-
-withoutKeyborgNoise();
 useControlStage();
 
 const FIELD: FakeField = { recordTable: "account", recordId: RECORD_A, sourceField: "description" };

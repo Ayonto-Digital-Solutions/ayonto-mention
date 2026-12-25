@@ -35,7 +35,7 @@ import {
     write,
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
+import { saidBy } from "./editor/support";
 import { resourceValue } from "./support/resources";
 import {
     DANA,
@@ -55,8 +55,6 @@ import {
  * table are told, and who is registered. All of it holds in a field with
  * formatting and in one without.
  */
-
-withoutKeyborgNoise();
 useControlStage();
 
 const FIELD: FakeField = { recordTable: "account", recordId: RECORD_A, sourceField: "description" };
@@ -85,7 +83,7 @@ function plainTextOf(formatting: boolean, root?: HTMLElement): string {
 
 /** The names that are shown as mentions. */
 function mentioned(root: HTMLElement = stage.container): string[] {
-    return [...root.querySelectorAll(".cm-ay-mention")].map((place) => place.textContent ?? "");
+    return [...root.querySelectorAll(".cm-ay-mention")].map(saidBy);
 }
 
 /** Whom the drafts named, in the order they went out. */
@@ -392,17 +390,25 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         setUp(formatting, NAMED);
         const control = await start({ ...FORM, value: NAMED });
         const wanted = { entityName: "systemuser", entityId: DANA.userId };
-        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPersonHint").replace("{0}", DANA.name));
+        const reading = resourceValue("Editor_OpenPerson").replace("{0}", DANA.name);
 
+        // As long as nobody is in the field it is a text that is read.
+        expect(nameOnPage().title).toBe(reading);
         clickOn(nameOnPage());
-        expect(stage.openedForms).toEqual([]);
-        clickOn(nameOnPage(), { ctrlKey: true });
         expect(stage.openedForms).toEqual([wanted]);
 
-        await host(control, { ...FORM, value: NAMED, disabled: true });
-        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPerson").replace("{0}", DANA.name));
+        await focusEditor();
+        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPersonHint").replace("{0}", DANA.name));
         clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([wanted]);
+        clickOn(nameOnPage(), { ctrlKey: true });
         expect(stage.openedForms).toEqual([wanted, wanted]);
+
+        await blurEditor();
+        await host(control, { ...FORM, value: NAMED, disabled: true });
+        expect(nameOnPage().title).toBe(reading);
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([wanted, wanted, wanted]);
 
         // Nobody is told of it, and nothing is written.
         await pass(LONG);

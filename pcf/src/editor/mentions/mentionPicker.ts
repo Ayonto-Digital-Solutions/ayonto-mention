@@ -10,6 +10,7 @@ import { keymap } from "@codemirror/view";
 import type { Command, KeyBinding } from "@codemirror/view";
 
 import type { MentionSetup } from "../../domain/mentionTypes";
+import { besideSign } from "./caret";
 import { closingSigns } from "./closing";
 import { mentionConfig } from "./config";
 import { wholeDeletion } from "./deletion";
@@ -71,6 +72,7 @@ export function mentionPicker(setup: MentionSetup): Extension {
         mentionConfig.of({ setup, listId: `ayonto-people-${count.toString()}`, lane: { last: Promise.resolve() } }),
         tracking,
         opening,
+        besideSign,
         wholeDeletion,
         closingSigns,
         picker,

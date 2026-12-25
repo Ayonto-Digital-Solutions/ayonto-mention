@@ -11,9 +11,6 @@ import { MAX_TEXT_LENGTH } from "../../src/domain/plainText";
 import type { EditorChange, EditorContent } from "../../src/editor/content";
 import { editorMode } from "../../src/editor/fieldState";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
-import { withoutKeyborgNoise } from "./support";
-
-withoutKeyborgNoise();
 
 let container: HTMLDivElement;
 let changes: EditorChange[];

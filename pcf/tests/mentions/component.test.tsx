@@ -14,7 +14,7 @@ import type { UserSuggestion } from "../../src/domain/userSearch";
 import type { EditorContent } from "../../src/editor/content";
 import { LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
 import { mentionPicker } from "../../src/editor/mentions/mentionPicker";
-import { press } from "../editor/support";
+import { press, saidBy } from "../editor/support";
 import { DANA, DANA_WINTER, ERIKA, ManualSearch, OTHER_DANA_WINTER, STRINGS, flush, personOf } from "./support";
 
 const markdown = (text: string): EditorContent => ({ kind: "markdown", markdown: text });
@@ -101,8 +101,7 @@ async function answer(users: readonly UserSuggestion[]): Promise<void> {
 }
 
 const box = (): Element | null => container.querySelector(".cm-ay-people");
-const shown = (): (string | null)[] =>
-    [...container.querySelectorAll(".cm-ay-mention")].map((element) => element.textContent);
+const shown = (): string[] => [...container.querySelectorAll(".cm-ay-mention")].map(saidBy);
 
 it("writes a pick into the field, and tells of it", async () => {
     render();

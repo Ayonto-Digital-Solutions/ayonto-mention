@@ -691,7 +691,7 @@ export function fieldNotices(): string[] {
     return [...(stage.container.querySelector('[role="status"]')?.children ?? [])].map((notice) => notice.textContent ?? "");
 }
 
-/** The switch between the modes: in use, there but out of use, or not there. */
+/** The buttons above the text: in use, there but out of use, or not there. */
 export function formattingBar(): "in use" | "out of use" | "none" {
     const buttons = [...stage.container.querySelectorAll('[role="toolbar"] button')];
     if (buttons.length === 0) {

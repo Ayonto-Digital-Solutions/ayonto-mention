@@ -27,7 +27,6 @@ import {
     useControlStage,
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
 import { resourceValue } from "./support/resources";
 import {
     FIELD_OVERSIZE,
@@ -44,8 +43,6 @@ import {
  * The control on a form whose fields are kept in the tool table: when it asks
  * for what, what it reports, and what the field shows for every answer.
  */
-
-withoutKeyborgNoise();
 useControlStage();
 
 /** The form of a record whose field has formatting. */
@@ -386,7 +383,7 @@ describe("what is reported", () => {
 
 describe("what the field shows", () => {
     describe("while it is read for the first time", () => {
-        it("is its text, with the switch in its place but out of use, and no notice", async () => {
+        it("is its text, with the buttons in their place but out of use, and no notice", async () => {
             stored("**Hallo** <Welt>", "Hallo <Welt>");
             begin({ ...FORM, value: "Hallo <Welt>" });
 

@@ -5,7 +5,6 @@ import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import type { FakeAnswer } from "../src/services/text/fake/fakeTextWebApi";
 import type { FakeField } from "../src/services/text/fake/fakeTextFields";
 import { Form, RECORD_A, draw, editor, fieldNotices, held, host, formattingBar, pass, stage, start, type, useControlStage } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
 import { readResources, resourceValue } from "./support/resources";
 import { FIELD_WITHHELD, NOT_SENT, OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USER, expectRowsToFollowContract } from "./text/support/harness";
 
@@ -13,8 +12,6 @@ import { FIELD_WITHHELD, NOT_SENT, OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USE
  * What the field says about its formatting: only what the user cannot see and
  * should know, in words that name no code, and no longer than it is true.
  */
-
-withoutKeyborgNoise();
 useControlStage();
 
 const FIELD: FakeField = { recordTable: "account", recordId: RECORD_A, sourceField: "description" };

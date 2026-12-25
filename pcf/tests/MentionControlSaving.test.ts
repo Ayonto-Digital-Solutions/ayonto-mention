@@ -9,15 +9,12 @@ import type { FakeField, FakeVersion } from "../src/services/text/fake/fakeTextF
 import { TextFieldController } from "../src/textfield";
 import type { TextFieldSaved } from "../src/textfield";
 import { Form, RECORD_A, RECORD_B, draw, editor, fieldNotices, fieldProps, host, pass, retype, settle, stage, start, type, useControlStage } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
 import { OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USER, expectRowsToFollowContract } from "./text/support/harness";
 
 /**
  * Saving. Nobody tells the control that the form was saved: these are the
  * courses in which it has to find out, and those in which it must not ask.
  */
-
-withoutKeyborgNoise();
 useControlStage();
 
 const A: FakeField = { recordTable: "account", recordId: RECORD_A, sourceField: "description" };

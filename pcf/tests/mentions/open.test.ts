@@ -1,7 +1,7 @@
 /** Opening somebody who is mentioned: when, by what, and what a name says about it. */
 import { reconfigure } from "../../src/editor/setup";
 import { openPersonAt } from "../../src/editor/mentions/open";
-import { focus, press, setupFor, unmountAll } from "../editor/support";
+import { focus, press, saidBy, setupFor, unmountAll } from "../editor/support";
 import { DANA, ERIKA, Field, STRINGS, flush, personOf } from "./support";
 import type { FieldOptions } from "./support";
 
@@ -75,6 +75,20 @@ describe.each([
         expect(pressed.defaultPrevented).toBe(true);
         expect(field.view.hasFocus).toBe(false);
         expect(field.opened).toEqual([personOf(DANA)]);
+    });
+
+    it("opens the person on the round sign as on the name", async () => {
+        const field = fieldOf({ mode: "read" });
+        click(field, {}, field.view.contentDOM.querySelector(".cm-ay-avatar"));
+        expect(field.opened).toEqual([personOf(DANA)]);
+
+        const written = fieldOf();
+        await focus(written.view);
+        const writtenSign = written.view.contentDOM.querySelector(".cm-ay-avatar");
+        click(written, {}, writtenSign);
+        expect(written.opened).toEqual([]);
+        click(written, { ctrlKey: true }, writtenSign);
+        expect(written.opened).toEqual([personOf(DANA)]);
     });
 
     it("leaves a plain click to the caret while editing", async () => {
@@ -189,7 +203,7 @@ describe.each([
 describe("a name in a field with formatting", () => {
     it("opens from every piece of it", () => {
         const field = new Field("Hallo @Da**na** und", { mode: "read", people: PEOPLE });
-        expect(field.view.contentDOM.textContent).toContain("Hallo @Dana und");
+        expect(saidBy(field.view.contentDOM)).toContain("Hallo @Dana und");
         expect(titles(field).every((title) => title === READING)).toBe(true);
 
         const pieces = names(field).flatMap((name) => [name, ...name.querySelectorAll("*")]);

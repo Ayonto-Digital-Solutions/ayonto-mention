@@ -29,7 +29,6 @@ import {
     useControlStage,
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
 import { resourceValue } from "./support/resources";
 import { DANA, SETTINGS_ENABLED, SETTINGS_NOT_ENABLED, STORED_MARKDOWN, STORED_TEXT, expectRowsToFollowContract, settingsWith } from "./text/support/harness";
 
@@ -37,8 +36,6 @@ import { DANA, SETTINGS_ENABLED, SETTINGS_NOT_ENABLED, STORED_MARKDOWN, STORED_T
  * What a column is set up for: formatting, mentions, both or neither. It is
  * known only once the field was read, and somebody can be typing by then.
  */
-
-withoutKeyborgNoise();
 useControlStage();
 
 const FIELD: FakeField = { recordTable: "account", recordId: RECORD_A, sourceField: "description" };

@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 
 import { editorNotice } from "../../src/editor/fieldState";
 import type { EditorNotice } from "../../src/editor/fieldState";
+import { canMention } from "../../src/editor/mentions/config";
 import { startMention } from "../../src/editor/mentions/start";
 import { focus, press, unmountAll } from "../editor/support";
 import { DANA, Field, STRINGS, personOf } from "./support";
@@ -129,4 +130,29 @@ it("says so where a mention cannot stand, and writes nothing", async () => {
 
     expect(field.doc).toBe("`Code`");
     expect(notices).toEqual(["mention-not-possible"]);
+});
+
+describe("whether there is somebody to mention", () => {
+    const can = (options: FieldOptions = {}): boolean => canMention(new Field("Hallo", options).view.state);
+
+    it("is asked of the host, and never where the text is locked", () => {
+        expect(can()).toBe(true);
+        expect(can({ setup: { enabled: () => false } })).toBe(false);
+        const enabled = jest.fn(() => true);
+        expect(can({ readOnly: true, setup: { enabled } })).toBe(false);
+        expect(can({ mode: "read", setup: { enabled } })).toBe(false);
+        expect(enabled).not.toHaveBeenCalled();
+    });
+
+    it("is no where the host cannot say", () => {
+        const enabled = (): boolean => {
+            throw new Error("not to be had");
+        };
+        const field = new Field("Hallo", { setup: { enabled } });
+        expect(canMention(field.view.state)).toBe(false);
+        expect(startMention(field.view)).toBe(false);
+        field.type(" @Da");
+        expect(field.doc).toBe("Hallo @Da");
+        expect(field.box).toBeNull();
+    });
 });
