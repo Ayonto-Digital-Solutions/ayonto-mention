@@ -3,7 +3,9 @@ import { undo } from "@codemirror/commands";
 
 import { MAX_TEXT_LENGTH } from "../../../src/domain/plainText";
 import { fieldReading } from "../../../src/editor/fieldState";
+import { withoutEmptyItem } from "../../../src/editor/formatting/enter";
 import { insertRule } from "../../../src/editor/formatting/tools";
+import { readAs } from "../../../src/editor/formatting/written";
 import { docOf, unmountAll } from "../support";
 import { act, after, afterOne, fieldAt, marked, seen } from "./keys";
 
@@ -165,6 +167,38 @@ describe("no text becomes a heading by what happens below it", () => {
     test("a heading written with a line below it stays one", () => {
         expect(after("Titel‖\n---", "'x")).toBe("Titelx‖\n---");
         expect(after("Text\n-‖", "'-", "'-")).toBe("Text\n---‖");
+    });
+
+    test.each([
+        ["Einkauf‖\n\n- ", "Einkauf‖\n", "Einkauf‖"],
+        ["Einkauf\n‖\n- ", "Einkauf\n‖", "Einkauf\n‖"],
+        ["**Einkauf‖**\n\n* ", "**Einkauf**‖\n", "**Einkauf**‖"],
+        ["Einkauf‖\n\n1. \n2. b", "Einkauf‖\n\n1. b", "Einkauf‖\n1. b"],
+        ["Einkauf‖\n\n- \n  - b", "Einkauf‖\n\n- b", "Einkauf‖\n- b"],
+        ["> Einkauf‖\n>\n> - ", "> Einkauf‖\n> ", "> Einkauf‖"],
+    ])("Delete in front of an empty item takes the item along, instead of doing nothing: %j", (before, once, twice) => {
+        expect(after(before, "Delete")).toBe(once);
+        expect(after(before, "Ctrl+Delete")).toBe(once);
+        expect(after(before, "Delete", "Delete")).toBe(twice);
+        const view = fieldAt(before);
+        const start = docOf(view);
+        act(view, "Delete");
+        undo(view);
+        expect(docOf(view)).toBe(start);
+    });
+
+    test("Delete takes the empty line and nothing else where the item has a text", () => {
+        expect(after("Einkauf‖\n\n- a", "Delete")).toBe("Einkauf‖\n- a");
+        expect(after("Einkauf‖\n\n\n- ", "Delete")).toBe("Einkauf‖\n\n- ");
+        expect(withoutEmptyItem(readAs("Einkauf\n\n- a"), 7)).toBeNull();
+        expect(withoutEmptyItem(readAs("Einkauf\n\n- "), 7)).not.toBeNull();
+    });
+
+    test("Delete at the end of the text does nothing, and nothing goes wrong", () => {
+        const failed = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        expect(after("- \n\nEinkauf‖", "Delete")).toBe("- \n\nEinkauf‖");
+        expect(failed).not.toHaveBeenCalled();
+        failed.mockRestore();
     });
 
     test("a button takes the quote away from both", () => {

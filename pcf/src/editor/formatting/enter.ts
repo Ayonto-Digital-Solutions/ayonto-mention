@@ -207,6 +207,13 @@ function withoutItem(written: Written, textFrom: number, kind: ListKind): Change
     return bare === null ? null : guard.compose(bare);
 }
 
+/** Makes text of the next item below a place, where nothing is written in that yet. */
+export function withoutEmptyItem(written: Written, at: number): ChangeSet | null {
+    const line = linesOf(written).find((candidate) => candidate.from > at && itemStartingOn(candidate) !== null);
+    const item = line === undefined ? null : itemStartingOn(line);
+    return line !== undefined && item !== null && item.textFrom >= line.to ? withoutItem(written, item.textFrom, item.kind) : null;
+}
+
 /** Takes the sign of a heading, an item or a quote off when Backspace is pressed right behind it. */
 export const removeSign: Command = (view) => {
     const { state } = view;

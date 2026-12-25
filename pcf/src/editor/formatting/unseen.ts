@@ -16,7 +16,7 @@ import type { Command, EditorView, KeyBinding } from "@codemirror/view";
 
 import { bringsFormatting, editorMode, isSettled } from "../fieldState";
 import { atomAt, pastUnseen } from "../preview";
-import { canFormat, continueBlock, removeSign } from "./enter";
+import { canFormat, continueBlock, removeSign, withoutEmptyItem } from "./enter";
 import { itemStartingOn, linesOf } from "./lines";
 import type { Line } from "./lines";
 import { signJustTyped } from "./typing";
@@ -434,6 +434,27 @@ function oneOf(...commands: readonly Command[]): Command {
     return (view) => commands.some((command) => command(view));
 }
 
+/**
+ * Deletes a line break in front of an empty item. Right below a text the sign of
+ * such an item would make a heading of it, so an empty line has to stay in
+ * between, and the key would do nothing: the sign goes along with the line.
+ */
+function joinEmptyItem(view: EditorView): boolean {
+    const { state } = view;
+    const { head } = state.selection.main;
+    const deleting = { changes: { from: head, to: head + 1 }, userEvent: "delete.forward" };
+    if (state.sliceDoc(head, head + 1) !== "\n" || !state.update(deleting).newDoc.eq(state.doc)) {
+        return false;
+    }
+    const bare = withoutEmptyItem(writtenIn(state), head);
+    if (bare === null) {
+        return false;
+    }
+    const joined = state.update({ changes: bare, filter: false }).state.update(deleting);
+    view.dispatch({ ...deleting, changes: bare.compose(joined.changes), annotations: isSettled.of(true), scrollIntoView: true });
+    return true;
+}
+
 const forwards: Command = (view) => {
     const { state } = view;
     if (!isPlainCaret(state)) {
@@ -445,7 +466,7 @@ const forwards: Command = (view) => {
         return true;
     }
     stepOver(view, true);
-    return false;
+    return joinEmptyItem(view);
 };
 
 export const unseenKeymap: readonly KeyBinding[] = [
