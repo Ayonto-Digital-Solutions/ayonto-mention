@@ -47,6 +47,7 @@ import { readField } from "./content";
 import { bringsFormatting, editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
 import { markdownLanguage } from "./language";
+import { takenOut } from "./formatting/typing";
 import { countOn, heldByEntry, isBehindMark, placedInEntry, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
 import { isLocked } from "./lock";
@@ -471,7 +472,7 @@ function moves(event: DragEvent): boolean {
 
 /** Drops what came from an editor at a position. What is moved goes first, and is put into what is left. */
 function dropped(state: EditorState, carried: Carried, at: number, moved: Stretch | null): TransactionSpec {
-    const lifted = state.changes(moved ?? []);
+    const lifted = moved === null ? state.changes([]) : takenOut(state, moved);
     const start = lifted.mapPos(at);
     const rest = state.update({ changes: lifted, selection: { anchor: start }, filter: false }).state;
     const place = safely(() => placedCopy(rest, { ...carried, line: false }));

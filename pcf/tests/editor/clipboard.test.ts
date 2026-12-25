@@ -2,6 +2,7 @@
  * Copying, cutting, dragging and doubling a line: what leaves the editor, and
  * what becomes of it where it arrives.
  */
+import { undo } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import type { ChangeSet } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -535,14 +536,15 @@ describe("an entry that was just begun, right below a paragraph", () => {
         expect(notices).toEqual([]);
     });
 
-    it.each(MARKS)("has its text back when that was cut: %s", async (mark) => {
+    // Without the blank line in front the empty entry would underline the paragraph, or be no entry.
+    it.each(MARKS)("has its text back when that was cut, below a blank line: %s", async (mark) => {
         const doc = `Zutaten:\n${mark} **Mehl**`;
         const { view, notices } = field(doc);
         select(view, doc.indexOf("**"), doc.length);
 
         paste(view, await take(view, "cut"));
 
-        expect(docOf(view)).toBe(doc);
+        expect(docOf(view)).toBe(`Zutaten:\n\n${mark} **Mehl**`);
         expect(notices).toEqual([]);
     });
 
@@ -1041,4 +1043,27 @@ describe("random stretches of random texts", () => {
         },
         LOOP_TIMEOUT_MS,
     );
+});
+
+describe("what is moved with the mouse leaves no sign behind", () => {
+    it.each([
+        ["a bold word", "- **|eins|** zwei\n- ^drei", "-  zwei\n- einsdrei"],
+        ["the text of a link", "a [|tag|](https://example.com/) b\n\n^c", "a  b\n\ntagc"],
+        ["a part of a link", "a [t|ag|](https://example.com/) b\n\n^c", "a [t](https://example.com/) b\n\nagc"],
+        ["a word in code", "`|x|`^ b", "x b"],
+        ["the middle of a bold word", "a **b|c|d**^ e", "a **bd**c e"],
+        ["bold text from its middle on", "|a **b|c**^ d", "**c**a **b** d"],
+        ["into another bold word", "a *|x|* b **c^d** e", "a  b **cxd** e"],
+    ])("%s", (_what, marked, expected) => {
+        const doc = marked.replace(/[|^]/g, "");
+        const bare = marked.replace("^", "");
+        const { view } = field(doc);
+        select(view, bare.indexOf("|"), bare.lastIndexOf("|") - 1);
+
+        drag(view, view, marked.replace(/\|/g, "").indexOf("^"));
+
+        expect(docOf(view)).toBe(expected);
+        undo(view);
+        expect(docOf(view)).toBe(doc);
+    });
 });

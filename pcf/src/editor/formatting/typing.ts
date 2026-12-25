@@ -449,11 +449,16 @@ function endsOthers({ before, changes, after }: Change): boolean {
  * The signs of a copy that are characters in it. Those that may have been put
  * there to end what it goes into, and to go on with it, are left out: at its
  * start, but for the asterisk of a word or one behind a blank, and behind a
- * blank at its end.
+ * blank at its end. So are those that were written again where it was taken
+ * from: what is dropped is what is selected then.
  */
-function strayIn({ changes, newDoc }: Transaction): readonly number[] {
+function strayIn(asked: Transaction): readonly number[] {
+    const { changes, newDoc, newSelection } = asked;
     const stray: number[] = [];
-    changes.iterChanges((_from, _to, from, _toAfter, inserted) => {
+    changes.iterChanges((_from, _to, from, to, inserted) => {
+        if (asked.isUserEvent("move") && (to <= newSelection.main.from || from >= newSelection.main.to)) {
+            return;
+        }
         const { text, tree } = readAs(inserted.toString());
         for (const { index, 0: row } of text.matchAll(/[*_~=]+/g)) {
             const around = newDoc.sliceString(Math.max(0, from - 1), from) + text.charAt(row.length);
@@ -935,7 +940,8 @@ function withLinesKept(asked: Transaction, done: Transaction | readonly Transact
     return all.empty || !staysFormatted(kept.after) ? done : [...specs, { changes: all, sequential: true }];
 }
 
-const typing = EditorState.transactionFilter.of((asked) => {
+/** A change, and what its surroundings need then. */
+function settledChange(asked: Transaction): Transaction | readonly TransactionSpec[] {
     try {
         const done = withFormatting(asked);
         return startsFormatted(asked) ? withLinesKept(asked, keepingWords(asked, done)) : done;
@@ -943,7 +949,25 @@ const typing = EditorState.transactionFilter.of((asked) => {
         // The key does what it does anywhere else.
         return asked;
     }
-});
+}
+
+const typing = EditorState.transactionFilter.of(settledChange);
+
+/** What taking what is selected out of the text comes to, for a step that does more than that: the signs go that are around nothing then. */
+export function takenOut(state: EditorState, { from, to }: Span): ChangeSet {
+    const asked = state.update({ changes: { from, to }, userEvent: "delete.selection", filter: false });
+    const done = settledChange(asked);
+    const { changes } = done instanceof Transaction ? done : state.update({ filter: false }, ...done);
+    // Signs that were written again where they had been are no change, and nothing that is put next to them is.
+    const edits: Edit[] = [];
+    changes.iterChanges((start, end, _from, _to, inserted) => {
+        const insert = inserted.toString();
+        if (insert !== state.sliceDoc(start, end)) {
+            edits.push({ from: start, to: end, insert });
+        }
+    });
+    return state.changes(edits);
+}
 
 /** What an input method has written since it began, and what it began with. */
 interface Composed {
