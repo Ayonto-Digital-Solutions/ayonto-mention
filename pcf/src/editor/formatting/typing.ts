@@ -17,7 +17,7 @@ import { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 
 import { codeSpan } from "../../domain/paste/escape";
-import { bringsFormatting, editorMode, fieldReading, isSettled, readingAfter } from "../fieldState";
+import { bringsFormatting, editorMode, fieldReading, isSettled, keepingApart, readingAfter } from "../fieldState";
 import { isLocked } from "../lock";
 import { asCharacter, settledInFront, signWaiting, signsInWords, startOfWritten } from "./characters";
 import { withoutHeadings } from "./blocks";
@@ -940,7 +940,8 @@ const typing = EditorState.transactionFilter.of(settledChange);
 
 /** A change and what its surroundings need then, for a step that is made of several. */
 export function settledOn(state: EditorState, spec: TransactionSpec): Transaction {
-    const done = settledChange(state.update({ ...spec, filter: false }));
+    const asked = state.facet(keepingApart).reduce((made, apart) => apart(made), state.update({ ...spec, filter: false }));
+    const done = settledChange(asked);
     return done instanceof Transaction ? done : state.update({ filter: false }, ...done);
 }
 

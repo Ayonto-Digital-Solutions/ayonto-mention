@@ -7,7 +7,7 @@ import { EditorView } from "@codemirror/view";
 
 import { setFocused } from "../../../src/editor/fieldState";
 import { setTextStyle, toggleBlock, toggleInline } from "../../../src/editor/formatting/tools";
-import { mount, paste, press, settle } from "../support";
+import { carrier, mount, paste, press, settle } from "../support";
 import type { SetupOverrides } from "../support";
 
 /** The address in "[text](…)", so that a line of a table stays readable. It has what could be signs in it, as many do. */
@@ -71,6 +71,18 @@ export function act(view: EditorView, step: string): void {
         press(view, key, { ctrlKey: step.startsWith("Ctrl+"), shiftKey: step.startsWith("Shift+") });
     }
     settle(view);
+}
+
+/** Drags what is selected to a place. */
+export function dragTo(view: EditorView, at: number, held: MouseEventInit = {}): void {
+    const { transfer } = carrier();
+    jest.spyOn(view, "posAtCoords").mockReturnValue(at);
+    for (const type of ["dragstart", "drop"]) {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0, ...held });
+        Object.defineProperty(event, "dataTransfer", { value: transfer });
+        view.contentDOM.dispatchEvent(event);
+        settle(view);
+    }
 }
 
 /** Where some keys lead from a text. */

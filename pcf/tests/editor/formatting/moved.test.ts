@@ -4,37 +4,24 @@
  * lost, a link keeps its address, and no words get that of another one.
  */
 import { undo } from "@codemirror/commands";
-import type { EditorView } from "@codemirror/view";
 
 import { MARKDOWN_TYPE } from "../../../src/editor/clipboard";
 import { wrappedIn } from "../../../src/editor/formatting/wrapped";
 import { readAs } from "../../../src/editor/formatting/written";
-import { carrier, docOf, paste, settle, take, unmountAll } from "../support";
-import { fieldAt, marked, seen } from "./keys";
+import { docOf, paste, take, unmountAll } from "../support";
+import { dragTo, fieldAt, marked, seen } from "./keys";
 
 afterEach(() => {
     unmountAll();
     jest.restoreAllMocks();
 });
 
-/** Drags what is selected to a place. */
-function drag(view: EditorView, at: number, held: MouseEventInit = {}): void {
-    const { transfer } = carrier();
-    jest.spyOn(view, "posAtCoords").mockReturnValue(at);
-    for (const type of ["dragstart", "drop"]) {
-        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 0, clientY: 0, ...held });
-        Object.defineProperty(event, "dataTransfer", { value: transfer });
-        view.contentDOM.dispatchEvent(event);
-        settle(view);
-    }
-}
-
 /** What becomes of a text when the stretch between the bars is dragged to the place with the "^". One step back, and it is as it was. */
 function dragged(text: string, held: MouseEventInit = {}): string {
     const { head } = fieldAt(text.replace(/‖/g, "").replace("^", "‖")).state.selection.main;
     const view = fieldAt(text.replace("^", ""));
     const start = docOf(view);
-    drag(view, head, held);
+    dragTo(view, head, held);
     const result = marked(view).replace(/‖/g, "");
     undo(view);
     expect(docOf(view)).toBe(start);
@@ -74,7 +61,7 @@ describe("whatever is dragged to wherever it can be dropped", () => {
                         }
                         const start = `${text.slice(0, from)}‖${text.slice(from, to)}‖${text.slice(to)}`;
                         const view = fieldAt(start);
-                        drag(view, at);
+                        dragTo(view, at);
                         const lines = seen(view).join("");
                         const result = docOf(view);
                         undo(view);
