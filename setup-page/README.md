@@ -21,6 +21,7 @@ use the Chromium that Playwright installs.
 | `tests/fixture.mjs` | Serves the page under a strict Content Security Policy and asks after every test whether the page kept to it, called no other host and deleted its request rows |
 | `tests/functions.test.mjs` | Tries the functions that need no page: reading and correcting form XML, comparing settings and versions |
 | `tests/contract.test.mjs` | Holds the constants and error codes in the page against the data contract, and what the model answers too |
+| `tests/start.test.mjs` | „Start“: the five steps from the import to the first field that works, each with one next thing to do. What the page says when something may not be read, taking settings over from a file, and that no area rolls sideways at 320 pixels |
 | `tests/settings.test.mjs` | The switches and the settings of a column: every limit, every warning, and that nothing else is touched |
 | `tests/sender.test.mjs` | The queue that sends the e-mails: choosing it, what its mailbox says, choosing it anew for a file, and that no address leaves the page |
 | `tests/share.test.mjs` | Read access to the record: the tables Dataverse shares along with it, and the tick before it is switched on |

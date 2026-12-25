@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { contractOf20 } from "../mock/contract.mjs";
 import { Dataverse } from "../mock/dataverse.mjs";
 import { environment, id, MANAGER, TEMPLATE } from "../mock/example.mjs";
-import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
+import { dialog, expect, notice, pickTable, saves, settled, showColumn, test } from "./fixture.mjs";
 
 const TEST = "https://contoso-test.example.com";
 const SETTINGS = {
@@ -42,7 +42,7 @@ test("from one environment to the next, everything arrives", async ({ open, data
   expect(download.suggestedFilename()).toBe("ayonto-mention-settings.json");
   const path = testInfo.outputPath("settings.json");
   await download.saveAs(path);
-  await expect(notice(page)).toContainText("Heruntergeladen. Spalten in der Datei: 2");
+  await expect(notice(page)).toContainText("Heruntergeladen. Felder in der Datei: 2");
   const content = JSON.parse(readFileSync(path, "utf8"));
   expect(content).toEqual(
     file([
@@ -55,15 +55,15 @@ test("from one environment to the next, everything arrives", async ({ open, data
   await open("columns", TEST);
   await page.locator("#settings-file").setInputFiles(path);
   await expect(row(page)).toContainText("Neu in dieser Umgebung");
-  await expect(row(page)).toContainText("Wartezeit vor der Benachrichtigung (Sekunden): 5 → 12");
-  await expect(row(page)).toContainText("Spalte: aus → an");
+  await expect(row(page)).toContainText("Wartezeit vor der Nachricht (Sekunden): 5 → 12");
+  await expect(row(page)).toContainText("Feld: aus → an");
   await expect(row(page)).toContainText("Vorlagen: leer → 1 (Protokoll)");
   expect(saves(target), "the preview saves nothing").toEqual([]);
 
   await page.locator("#import-save").click();
   await expect(dialog(page)).toContainText("Du änderst die Produktion: Contoso TEST");
-  await expect(dialog(page)).toContainText("Übernehmen, eingeschaltet: Beschreibung (account · description)");
-  await expect(dialog(page)).toContainText("Übernehmen, ausgeschaltet: Beschreibung (contact · description)");
+  await expect(dialog(page)).toContainText("Übernehmen, eingeschaltet: Beschreibung (Firma)");
+  await expect(dialog(page)).toContainText("Übernehmen, ausgeschaltet: Beschreibung (Kontakt)");
   await page.locator("#dialog-confirm").click();
   await expect(notice(page)).toContainText("Gespeichert.");
   expect(target.stored("account", "description")).toEqual({ version: 1, settings: dataverse.stored("account", "description").settings });
@@ -101,7 +101,7 @@ test("a value the file does not name is shown with the default it will get", asy
   dataverse.store("account", "description", { enabled: true, mentions: { cooldownMinutes: 5 } });
   const page = await open("columns");
   await choose(page, file([{ table: "account", field: "description", settings: { enabled: true } }]));
-  await expect(row(page)).toContainText("Sperrfrist (Minuten): 5 → 60");
+  await expect(row(page)).toContainText("Pause bis zur nächsten Nachricht (Minuten): 5 → 60");
   await takeOver(page);
   expect(dataverse.stored("account", "description").settings).toEqual(dataverse.complete({ enabled: true }));
 });
@@ -116,7 +116,7 @@ test.describe("a file from 2.0", () => {
     await expect(page.locator("#panel-columns")).toContainText("Die Datei stammt aus Version 2.0.1.0 der Lösung. Hier läuft 2.1.0.0.");
     await expect(page.locator("#panel-columns")).not.toContainText("Die Datei stammt aus einer neueren Version.");
     await expect(row(page)).toContainText("Schon gleich");
-    await expect(row(page, "contact-description").locator("li")).toHaveText(["Formatierung: aus → an"]);
+    await expect(row(page, "contact-description").locator("li")).toHaveText(["Text formatieren: aus → an"]);
     await takeOver(page);
     expect(saves(dataverse)).toHaveLength(1);
     expect(dataverse.stored("contact", "description").settings).toEqual(dataverse.complete(SETTINGS));
@@ -159,11 +159,11 @@ test("what does not fit this environment says so and cannot be chosen", async ({
     { table: "account", field: "example_rich", settings: SETTINGS },
   ]));
   await expect(row(page, "example_gone-description")).toContainText("Diese Tabelle gibt es hier nicht.");
-  await expect(row(page, "account-example_gone")).toContainText("Diese Spalte gibt es hier nicht.");
+  await expect(row(page, "account-example_gone")).toContainText("Dieses Feld gibt es hier nicht.");
   await expect(row(page, "account-example_rich")).toContainText("nicht geeignet: Rich-Text");
   await expect(page.locator("#panel-columns tbody input:enabled")).toHaveCount(0);
   await page.locator("#import-cancel").click();
-  await expect(page.locator("#columns-table")).toBeVisible();
+  await expect(page.locator("#fields-add")).toBeVisible();
 });
 
 test("somebody saves between the preview and the confirmation: nothing is overwritten", async ({ open, dataverse }) => {
@@ -173,7 +173,7 @@ test("somebody saves between the preview and the confirmation: nothing is overwr
   dataverse.store("account", "description", { enabled: true, mentions: { graceSeconds: 44 } });
   await takeOver(page);
   await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
-  await expect(notice(page)).toContainText("Wartezeit vor der Benachrichtigung (Sekunden): 5 → 44");
+  await expect(notice(page)).toContainText("Wartezeit vor der Nachricht (Sekunden): 5 → 44");
   expect(dataverse.stored("account", "description")).toMatchObject({ version: 4, settings: { mentions: { graceSeconds: 44 } } });
 });
 
@@ -192,8 +192,8 @@ test("a plug-in that stops in the middle: the columns after it are named as not 
   await choose(page, file([{ table: "account", field: "description", settings: SETTINGS }, { table: "contact", field: "description", settings: SETTINGS }]));
   dataverse.steps.find(({ name }) => name === "processing").statecode = 1;
   await takeOver(page);
-  await expect(notice(page).locator("li").first()).toContainText("Nicht gespeichert: Beschreibung (account · description)");
-  await expect(notice(page).locator("li").last()).toHaveText("Nicht versucht: Beschreibung (contact · description)");
+  await expect(notice(page).locator("li").first()).toContainText("Nicht gespeichert: Beschreibung (Firma)");
+  await expect(notice(page).locator("li").last()).toHaveText("Nicht versucht: Beschreibung (Kontakt)");
 });
 
 test("no file with an old state: where the list cannot be read again, nothing is downloaded", async ({ open, dataverse }) => {
@@ -231,11 +231,11 @@ test("the list failed once and is hidden now: the file holds the columns the pag
   dataverse.me.privileges = { ...MANAGER };
   dataverse.next(/^GET ayonto_texts$/, { status: 500, message: "SQL timeout" });
   const page = await open("columns");
-  await page.locator("#columns-table").fill("Firma · account");
-  await page.locator("#column-account-description-ask").click();
+  await pickTable(page);
+  await showColumn(page);
   await settled(page);
   await page.locator("#settings-download").click();
-  await expect(notice(page)).toContainText("Heruntergeladen. Spalten in der Datei: 1");
+  await expect(notice(page)).toContainText("Heruntergeladen. Felder in der Datei: 1");
 });
 
 test("a file with the fields of a template in another order: the same, and known again when the answer is lost", async ({ open, dataverse }) => {
@@ -255,7 +255,7 @@ test("a file with the fields of a template in another order: the same, and known
   await expect(row(page)).toContainText("Schon gleich");
   dataverse.next(/^DELETE ayonto_texts/, () => dataverse.next(/^GET ayonto_texts\(/, "refuse", 2));
   await takeOver(page);
-  await expect(notice(page)).toContainText("Eingeschaltet: Beschreibung (contact · description)");
+  await expect(notice(page)).toContainText("Eingeschaltet: Beschreibung (Kontakt)");
   expect(saves(dataverse)).toHaveLength(1);
 });
 
@@ -266,7 +266,7 @@ test("files that are none are refused as a whole", async ({ open, dataverse }) =
     ["[]", "Das ist keine Einstellungsdatei von Ayonto Mention."],
     [{ format: "something-else", formatVersion: 1 }, "Das ist keine Einstellungsdatei von Ayonto Mention."],
     [file([], { formatVersion: 2 }), "Die Datei stammt aus einer neueren Version dieser Seite."],
-    [file([]), "Die Datei enthält keine Spalten."],
+    [file([]), "Die Datei enthält keine Felder."],
     [file([{ table: "account')/x", field: "description", settings: SETTINGS }]), "Die Datei ist beschädigt."],
     [file([{ table: "account", field: "description", settings: [] }]), "Die Datei ist beschädigt."],
     [file([{ table: "account", field: "description", settings: {} }, { table: "account", field: "description", settings: {} }]), "Die Datei ist beschädigt."],
@@ -286,12 +286,12 @@ test("without the list, the file holds the columns that were asked for", async (
   dataverse.me.privileges = { ...MANAGER };
   const page = await open("columns");
   await expect(page.locator("#settings-download")).toBeDisabled();
-  await page.locator("#columns-table").fill("Firma · account");
-  await page.locator("#column-account-description-ask").click();
+  await pickTable(page);
+  await showColumn(page);
   const arriving = page.waitForEvent("download");
   await page.locator("#settings-download").click();
   const path = testInfo.outputPath("settings.json");
   await (await arriving).saveAs(path);
   expect(JSON.parse(readFileSync(path, "utf8")).columns.map(({ table }) => table)).toEqual(["account"]);
-  await expect(notice(page).locator("li")).toHaveText(["Beschreibung (account · description)"]);
+  await expect(notice(page).locator("li")).toHaveText(["Beschreibung (Firma)"]);
 });

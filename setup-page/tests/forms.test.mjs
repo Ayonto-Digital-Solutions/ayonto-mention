@@ -24,15 +24,15 @@ test.beforeEach(({ dataverse }) => {
 test("every form of a table is listed with what it has", async ({ open }) => {
   const page = await open("forms");
   await expect(page.locator("#panel-forms tbody tr")).toHaveCount(3);
-  await expect(row(page, FORM.main).locator("th, td")).toHaveText(["FirmaHauptformular · account", "description", "accountid", "account (fest)", "richtig", ""]);
-  await expect(row(page, FORM.compact).locator("th, td")).toHaveText([
-    "Firma kompaktHauptformular · account",
-    "description",
-    "name",
-    "gebunden an name",
-    "falsch",
-    "Einstellungen korrigieren …",
-  ]);
+  await expect(page.locator("#forms-title")).toHaveText("2 Formulare brauchen dich noch");
+  await expect(row(page, FORM.main).locator("th, td")).toHaveText(["FirmaBeschreibung (Firma)", "Richtig eingestellt"]);
+  await expect(row(page, FORM.compact).locator("th")).toHaveText("Firma kompaktBeschreibung (Firma)");
+  await expect(row(page, FORM.compact).locator(".state")).toHaveText(/Zwei Werte stimmen nicht ?Korrigieren …$/);
+  const values = page.locator(`#form-${FORM.compact}-description-values`);
+  await expect(values.locator("dl"), "the values are for whoever wants to know").toBeHidden();
+  await values.locator("summary").click();
+  await expect(values.locator("dt")).toHaveText(["Datensatz-ID", "Tabellenname"]);
+  await expect(values.locator("dd")).toHaveText(["name", "gebunden an name"]);
 });
 
 test("a form that comes only from a managed solution is not changed here", async ({ open }) => {
@@ -58,7 +58,8 @@ test("the correction changes the two values and nothing else, then publishes", a
   expect(written(dataverse)).toEqual([`PATCH systemforms(${FORM.compact})`, "POST PublishXml"]);
   const [oldId, oldTable] = wrong();
   expect(dataverse.forms[1].published).toBe(before.replace(oldId, RIGHT[0]).replace(oldTable, RIGHT[1]));
-  await expect(row(page, FORM.compact)).toContainText("richtig");
+  await expect(row(page, FORM.compact)).toContainText("Richtig eingestellt");
+  await expect(page.locator("#forms-title")).toHaveText("Ein Formular braucht dich noch");
   await page.locator("#tab-overview").click();
   await expect(page.locator("#check-forms")).toContainText("1 von 3 falsch eingestellt");
 });
@@ -70,7 +71,7 @@ test("every form factor counts, and the right ones stay as they are", async ({ o
   const page = await open("forms");
   await expect(row(page, FORM.compact)).toContainText("an 2 von 3 Stellen");
   await repair(page).click();
-  await expect(dialog(page)).toContainText("Das Control steht hier 3-mal, etwa für Web und Smartphone, davon 2-mal falsch. Alles andere bleibt, wie es ist.");
+  await expect(dialog(page)).toContainText("Die Komponente steht hier 3-mal, etwa für Web und Smartphone, davon 2-mal falsch. Alles andere bleibt, wie es ist.");
   await page.locator("#dialog-confirm").click();
   await expect(notice(page)).toContainText("richtig eingestellt und veröffentlicht");
   expect(dataverse.forms[1].published).toBe(formXml({ factors: { 0: RIGHT, 1: RIGHT, 2: RIGHT } }));
@@ -115,7 +116,7 @@ test("a draft from which somebody took the control is neither changed nor publis
   const page = await open("forms");
   await repair(page).click();
   await settled(page);
-  await expect(notice(page)).toContainText("Im gespeicherten Entwurf ist das Control von einer Spalte dieses Formulars entfernt worden. Es wurde nichts geändert.");
+  await expect(notice(page)).toContainText("Im gespeicherten Entwurf ist die Komponente von einem Feld dieses Formulars entfernt worden. Es wurde nichts geändert.");
   await expect(dialog(page)).toHaveCount(0);
   expect(written(dataverse)).toEqual([]);
   expect(dataverse.forms[1].published).toContain(CONTROL);
@@ -129,7 +130,7 @@ test("a draft from which one of two columns was taken is left alone as well", as
   await expect(row(page, FORM.compact, "name")).toBeVisible();
   await repair(page).click();
   await settled(page);
-  await expect(notice(page)).toContainText("von einer Spalte dieses Formulars entfernt worden");
+  await expect(notice(page)).toContainText("von einem Feld dieses Formulars entfernt worden");
   expect(written(dataverse)).toEqual([]);
 });
 
@@ -140,7 +141,7 @@ test("reading again shows a form that was put right in the designer", async ({ o
   await page.locator("#forms-again").click();
   await expect(row(page, FORM.compact)).toHaveAttribute("data-right", "true");
   await page.locator("#tab-overview").click();
-  await expect(page.locator("#check-forms")).toContainText("1");
+  await expect(page.locator("#check-forms")).toContainText("1 von 3 falsch eingestellt");
   expect(written(dataverse)).toEqual([]);
 });
 
@@ -278,23 +279,25 @@ test("two columns on one form are two lines, and one correction puts both right"
   dataverse.forms[0].draft = dataverse.forms[0].published;
   const page = await open("forms");
   await expect(page.locator("#panel-forms tbody tr")).toHaveCount(2);
-  await expect(row(page, FORM.compact, "name")).toContainText("falsch");
+  await expect(row(page, FORM.compact, "name")).toContainText("Zwei Werte stimmen nicht");
   await confirmRepair(page);
   await expect(page.locator("#panel-forms tbody [data-right=true]")).toHaveCount(2);
 });
 
 test("a form that names its column only at the control is matched all the same", async ({ open, dataverse }) => {
   dataverse.forms = [form(FORM.main, "Firma", formXml({ bound: false }))];
-  await expect(row(await open("forms"), FORM.main)).toContainText("richtig");
+  await expect(row(await open("forms"), FORM.main)).toContainText("Richtig eingestellt");
 });
 
-test("a column on no form gets the values to copy", async ({ open, dataverse, context, browserName }) => {
+test("a column on no form is led to the guide, which has the values to copy", async ({ open, dataverse, context, browserName }) => {
   if (browserName === "chromium") {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   }
   dataverse.forms = [];
   const page = await open("forms");
-  await expect(page.locator("#panel-forms")).toContainText("Beschreibung (account · description) sitzt noch auf keinem Formular.");
+  await expect(page.locator("#form-none-account-description")).toContainText("Das Feld sitzt noch auf keinem Formular.");
+  await page.locator("#guide-account-description").click();
+  await expect(page.locator("#stage-form-title")).toBeFocused();
   await page.locator("#copy-account-description-id").click();
   await expect(page.locator("#status")).toHaveText("accountid ist kopiert.");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("accountid");
@@ -305,8 +308,9 @@ test("a column on no form gets the values to copy", async ({ open, dataverse, co
 test("whoever cannot see the list picks a table", async ({ open, dataverse }) => {
   dataverse.me.privileges = { ...MANAGER, prvWriteSystemForm: "Global" };
   const page = await open("forms");
-  await expect(page.locator("#panel-forms")).toContainText("Die Liste aller eingeschalteten Spalten sehen nur Systemadministratoren.");
-  await page.locator("#forms-table").fill("Firma · account");
+  await expect(page.locator("#panel-forms")).toContainText("Die Liste aller eingeschalteten Felder sehen nur Systemadministratoren.");
+  await page.locator("#forms-more-head").click();
+  await page.locator("#forms-table").fill("Firma");
   await expect(page.locator("#panel-forms tbody tr")).toHaveCount(3);
   await expect(repair(page)).toBeEnabled();
 });
@@ -314,7 +318,8 @@ test("whoever cannot see the list picks a table", async ({ open, dataverse }) =>
 test("a control on a column that is off is shown as such", async ({ open, dataverse }) => {
   dataverse.store("account", "description", { enabled: false });
   const page = await open("forms");
-  await expect(page.locator("#panel-forms tbody")).toContainText("Noch ist keine Spalte eingeschaltet.");
-  await page.locator("#forms-table").fill("Firma · account");
-  await expect(row(page, FORM.main)).toContainText("Spalte ist nicht eingeschaltet");
+  await expect(page.locator("#panel-forms tbody")).toContainText("Noch ist kein Feld eingeschaltet.");
+  await page.locator("#forms-more-head").click();
+  await page.locator("#forms-table").fill("Firma");
+  await expect(row(page, FORM.main)).toContainText("Das Feld ist nicht eingeschaltet.");
 });

@@ -11,9 +11,17 @@ const step = (page, name) => page.locator(`#uninstall-${name}-step`);
 const act = (page, name) => page.locator(`#uninstall-${name}`);
 const requests = (dataverse, kind) => dataverse.calls.filter(({ method, body }) => method === "POST" && body?.ayonto_requestkind === contract.requestKinds.find(({ name }) => name === kind).value);
 
+/** Opens the part of the help that is folded away: nobody uninstalls by accident. */
+async function openHelp(open) {
+  const page = await open("help");
+  await expect(page.locator("#uninstall-check")).toBeHidden();
+  await page.locator("#help-uninstall-head").click();
+  return page;
+}
+
 /** Reads the state, as somebody does who comes to uninstall. */
 async function look(open) {
-  const page = await open("help");
+  const page = await openHelp(open);
   await page.locator("#uninstall-check").click();
   await settled(page);
   return page;
@@ -50,10 +58,11 @@ test.describe("the state", () => {
   test("is read when somebody asks for it, and nothing is written", async ({ open, dataverse }) => {
     dataverse.store("account", "description", mentioning);
     dataverse.mention(1, { email: "sending" });
-    const page = await open("help");
+    const page = await openHelp(open);
     await lights(page, ["neutral", "neutral", "neutral", "neutral"]);
     await expect(page.locator("#panel-help .steps button"), "nothing can be done before").toHaveText(["Betroffene Formulare suchen"]);
-    const reads = () => dataverse.calls.filter(({ query }) => query.includes(`ayonto_kind eq ${contract.choices.ayonto_kind.find(({ name }) => name === "mention").value}`)).length;
+    // „Start“ asks for one mention that arrived in a column. Only here they are counted.
+    const reads = () => dataverse.calls.filter(({ query }) => query.includes(`ayonto_kind eq ${contract.choices.ayonto_kind.find(({ name }) => name === "mention").value}`) && !query.includes("ayonto_sourcefield eq")).length;
     expect(reads()).toBe(0);
     await page.locator("#uninstall-check").click();
     await settled(page);
@@ -72,7 +81,7 @@ test.describe("the state", () => {
     many(dataverse, 2, { share: "granted" }, 8);
     many(dataverse, 5, { inApp: "failed", email: "skipped", share: "existing" }, 10);
     const page = await look(open);
-    await expect(step(page, "mentions")).toContainText("In keiner Spalte sind Erwähnungen eingeschaltet.");
+    await expect(step(page, "mentions")).toContainText("In keinem Feld sind Erwähnungen eingeschaltet.");
     await expect(step(page, "deliveries")).toContainText("Offene Zustellungen: 4.");
     await expect(step(page, "shares")).toContainText("Von Erwähnungen vergeben: 2.");
     await expect(step(page, "mails")).toContainText("E-Mails, die auf ihre Bestätigung warten: 3.");
@@ -101,7 +110,7 @@ test.describe("the state", () => {
     await expect(act(page, "mentions")).toBeEnabled();
     for (const name of ["deliveries", "shares", "mails"]) {
       await expect(act(page, name)).toBeDisabled();
-      await expect(step(page, name)).toContainText("Erst, wenn „Erwähnungen in allen Spalten ausschalten“ erledigt ist.");
+      await expect(step(page, name)).toContainText("Erst, wenn „Erwähnungen in allen Feldern ausschalten“ erledigt ist.");
     }
     await carryOut(page, "mentions");
     await expect(act(page, "deliveries")).toBeEnabled();
@@ -111,7 +120,7 @@ test.describe("the state", () => {
 
   test("a delivery that finishes while the page is counting is not missing in both counts", async ({ open, dataverse, page: tab }) => {
     const row = dataverse.rows.get(dataverse.mention(1, { share: "pending" }));
-    const page = await open("help");
+    const page = await openHelp(open);
     await tab.route("**/api/data/v9.2/ayonto_texts?*", async (route) => {
       if (route.request().url().includes("ayonto_inappstatus")) {
         await new Promise((resolve) => setTimeout(resolve, 300));
@@ -184,7 +193,7 @@ test.describe("what cannot be read", () => {
     const page = await look(open);
     await lights(page, ["unknown", "unknown", "unknown", "unknown"]);
     await act(page, "shares").click();
-    await expect(dialog(page)).toContainText("Ob „Erwähnungen in allen Spalten ausschalten“ erledigt ist, war nicht zu prüfen.");
+    await expect(dialog(page)).toContainText("Ob „Erwähnungen in allen Feldern ausschalten“ erledigt ist, war nicht zu prüfen.");
     await expect(dialog(page)).toContainText("Ob „Offene Zustellungen abwarten“ erledigt ist, war nicht zu prüfen.");
     await page.locator("#dialog-confirm").click();
     await settled(page);
@@ -197,7 +206,7 @@ test.describe("what cannot be read", () => {
 
   test("a step before that cannot be checked warns and locks nothing", async ({ open, dataverse }) => {
     dataverse.mention(1, { share: "granted" });
-    const page = await open("help");
+    const page = await openHelp(open);
     const route = dataverse.route.bind(dataverse);
     dataverse.route = (call, url) => {
       if (url.search.includes("ayonto_inappstatus")) {
@@ -230,7 +239,7 @@ test.describe("what cannot be read", () => {
     dataverse.steps.find(({ name }) => name === "delivery").statecode = 1;
     dataverse.mention(1, { email: "sending" });
     const page = await look(open);
-    await expect(step(page, "mails")).toContainText("Der Schritt delivery ist nicht aktiv.");
+    await expect(step(page, "mails")).toContainText("Die Zustellung ist ausgeschaltet.");
     await expect(step(page, "deliveries")).not.toContainText("delivery");
   });
 });
@@ -242,9 +251,9 @@ test.describe("switching mentions off", () => {
     dataverse.store("contact", "description", mentioning);
     dataverse.store("account", "name", { enabled: true });
     const page = await look(open);
-    await expect(step(page, "mentions").locator("p")).toHaveText(["Eingeschaltet: Beschreibung (account · description)", "Eingeschaltet: Beschreibung (contact · description)"]);
+    await expect(step(page, "mentions").locator("p")).toHaveText(["Eingeschaltet: Beschreibung (Firma)", "Eingeschaltet: Beschreibung (Kontakt)"]);
     await act(page, "mentions").click();
-    await expect(dialog(page).locator("li li")).toHaveText(["Erwähnungen: an → aus", "Erwähnungen: an → aus"]);
+    await expect(dialog(page).locator("li li")).toHaveText(["Personen mit @ erwähnen: an → aus", "Personen mit @ erwähnen: an → aus"]);
     await expect(dialog(page)).toContainText("Umgebung: Contoso DEV, Sandbox");
     await page.locator("#dialog-cancel").click();
     await expect(act(page, "mentions"), "a no changes nothing, and the focus is back").toBeFocused();
@@ -253,7 +262,7 @@ test.describe("switching mentions off", () => {
     const before = dataverse.stored("account", "description").settings;
     await carryOut(page, "mentions");
     await expect(notice(page)).toHaveClass(/is-good/);
-    await expect(notice(page).locator("li")).toHaveText(["Erwähnungen ausgeschaltet: Beschreibung (account · description)", "Erwähnungen ausgeschaltet: Beschreibung (contact · description)"]);
+    await expect(notice(page).locator("li")).toHaveText(["Erwähnungen ausgeschaltet: Beschreibung (Firma)", "Erwähnungen ausgeschaltet: Beschreibung (Kontakt)"]);
     await expect(notice(page), "the button is gone, so this is the next thing to read").toBeFocused();
     expect(dataverse.stored("account", "description")).toEqual({ version: 2, settings: { ...before, mentions: { ...before.mentions, enabled: false } } });
     expect(dataverse.stored("contact", "description").settings).toMatchObject({ enabled: true, mentions: { enabled: false } });
@@ -280,7 +289,7 @@ test.describe("switching mentions off", () => {
     release();
     await settled(page);
     await expect(notice(page)).toContainText("Angehalten.");
-    await expect(notice(page).locator("li")).toHaveText(["Erwähnungen ausgeschaltet: Beschreibung (account · description)", /Beschreibung \(contact · description\)/, "Eingeschaltet: Beschreibung (contact · description)"]);
+    await expect(notice(page).locator("li")).toHaveText(["Erwähnungen ausgeschaltet: Beschreibung (Firma)", /Beschreibung \(Kontakt\)/, "Eingeschaltet: Beschreibung (Kontakt)"]);
     expect(saves(dataverse)).toHaveLength(1);
     await page.unroute("**/api/data/v9.2/ayonto_texts");
     await carryOut(page, "mentions");
@@ -296,7 +305,7 @@ test.describe("switching mentions off", () => {
     await page.locator("#dialog-confirm").click();
     await settled(page);
     await expect(notice(page)).toHaveClass(/is-warning/);
-    await expect(notice(page)).toContainText("Nicht in jeder Spalte ausgeschaltet.");
+    await expect(notice(page)).toContainText("Nicht in jedem Feld ausgeschaltet.");
     await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert");
     expect(dataverse.stored("account", "description").settings).toMatchObject({ markdown: { enabled: false }, mentions: { enabled: true } });
     await carryOut(page, "mentions");
@@ -308,7 +317,7 @@ test.describe("switching mentions off", () => {
     dataverse.tables[0].columns.find(({ LogicalName }) => LogicalName === "description").IsSecured = true;
     const page = await look(open);
     await carryOut(page, "mentions");
-    await expect(notice(page)).toContainText("Die Spalte ist nicht mehr geeignet. Schalte sie unter „Spalten“ ganz aus.");
+    await expect(notice(page)).toContainText("Das Feld ist nicht mehr geeignet. Schalte es unter „Felder“ ganz aus.");
   });
 });
 
@@ -350,6 +359,7 @@ test.describe("taking back read access", () => {
     await expect(notice(page).locator("li")).toHaveText(["Zurückgenommen: 50. Behalten, weil jemand sie erweitert hat: 0.", /^Ob der letzte Aufruf noch gewirkt hat, ist nicht bekannt\./, /^Von Erwähnungen vergeben: 20\./]);
     await page.reload();
     await settled(page);
+    await page.locator("#help-uninstall-head").click();
     await page.locator("#uninstall-check").click();
     await settled(page);
     await expect(step(page, "shares")).toContainText("Von Erwähnungen vergeben: 20.");
@@ -472,7 +482,7 @@ test.describe("taking back read access", () => {
     await act(page, "shares").click();
     await settled(page);
     await expect(dialog(page)).toHaveCount(0);
-    await expect(notice(page)).toContainText("Erst, wenn „Erwähnungen in allen Spalten ausschalten“ erledigt ist.");
+    await expect(notice(page)).toContainText("Erst, wenn „Erwähnungen in allen Feldern ausschalten“ erledigt ist.");
     dataverse.store("account", "description", { enabled: true });
     await page.locator("#uninstall-check").click();
     await settled(page);
@@ -577,7 +587,7 @@ test.describe("closing deliveries and e-mails", () => {
     dataverse.cleanup.lastRunOn = dataverse.now;
     dataverse.mention(1, { email: "sending" });
     dataverse.store("account", "description", { enabled: true });
-    const page = await open("help");
+    const page = await openHelp(open);
     await page.clock.setFixedTime(new Date(dataverse.now));
     await page.locator("#uninstall-check").click();
     await settled(page);

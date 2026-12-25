@@ -68,12 +68,23 @@ test("the address remembers the area", async ({ open }) => {
   expect(page.url()).toBe(`${HOST}${PAGE}#help`);
 });
 
+test("the addresses of before 2.2.1 still lead to the same places", async ({ open, page }) => {
+  for (const [address, area, now] of [["overview", "overview", "start"], ["columns", "columns", "fields"], ["start", "overview", "start"], ["fields", "columns", "fields"], ["forms", "forms", "forms"], ["nonsense", "overview", "start"]]) {
+    await page.goto("about:blank");
+    await open(address);
+    await expect(page.locator(`#panel-${area}`), address).toBeVisible();
+    await page.locator("#tab-help").click();
+    await page.locator(`#tab-${area}`).click();
+    expect(page.url(), address).toBe(`${HOST}${PAGE}#${now}`);
+  }
+});
+
 test("the language can be switched everywhere", async ({ open }) => {
   const page = await open();
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
   await page.getByRole("button", { name: "EN", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.locator("#tab-columns")).toHaveText("Columns");
+  await expect(page.locator("#tab-columns")).toHaveText("Fields");
   await expect(page.locator("#check-steps")).toContainText("6 of 6 active");
   await page.getByRole("button", { name: "DE", exact: true }).click();
   await expect(page.locator("#check-steps")).toContainText("6 von 6 aktiv");
@@ -83,6 +94,7 @@ test.describe("a browser in another language", () => {
   test.use({ locale: "fr-FR" });
   test("starts in English", async ({ open }) => {
     const page = await open();
-    await expect(page.locator("#tab-overview")).toHaveText("Overview");
+    await expect(page.locator("#tab-overview")).toHaveText("Start");
+    await expect(page.locator("#start-title")).toHaveText("3 more steps, and your first field is ready.");
   });
 });
