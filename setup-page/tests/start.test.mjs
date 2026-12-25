@@ -195,6 +195,70 @@ test.describe("step 2, the field", () => {
     await expectSaved(page);
   });
 
+  test("a wish for one of the three values is answered by the question, and nothing is said to be left", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
+    const page = await open("fields");
+    await page.locator("#column-account-description-switch").click();
+    await page.getByRole("switch", { name: "Text formatieren" }).click();
+    await expectChanges(page, 2);
+
+    await page.locator("#tab-overview").click();
+    await pickField(page);
+    await page.locator("#start-on").click();
+    await confirm(page);
+    expect(dataverse.stored("account", "description").settings, "as step 2 showed it").toMatchObject({ enabled: true, markdown: { enabled: true } });
+    await expect(page.locator("#panel-overview")).not.toContainText("andere Änderung");
+    await page.locator("#tab-columns").click();
+    await expectSaved(page);
+  });
+
+  test("somebody else's change refuses step 2 and is told there; the rest goes on waiting in „Felder“", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
+    const page = await open("fields");
+    await page.locator("#column-account-description-switch").click();
+    await page.locator("#settings-more-head").click();
+    await page.locator("#setting-mentions-maxPerInitiatorPerHour").fill("500");
+    await expectChanges(page, 2);
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true, inApp: { enabled: false } } });
+
+    await page.locator("#tab-overview").click();
+    await pickField(page);
+    await page.locator("#start-on").click();
+    await confirm(page);
+    await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
+    await expect(notice(page)).toContainText("Nachricht in der App: an → aus");
+
+    await page.locator("#tab-columns").click();
+    await expectChanges(page, 1);
+    await page.locator("#columns-save").click();
+    await confirm(page);
+    await expectSaved(page);
+    expect(dataverse.stored("account", "description").settings, "the other person's change stays").toMatchObject({ mentions: { inApp: { enabled: false }, maxPerInitiatorPerHour: 500 } });
+  });
+
+  test("a wish goes on waiting where step 2 was refused and the column does not hold what it showed", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
+    const page = await open("fields");
+    await page.locator("#column-account-description-switch").click();
+    await page.getByRole("switch", { name: "Personen mit @ erwähnen" }).click();
+    await expectChanges(page, 2);
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
+
+    await page.locator("#tab-overview").click();
+    await pickField(page);
+    await page.locator("#start-mentions").click();
+    await page.locator("#start-on").click();
+    await confirm(page);
+    await expect(notice(page)).toContainText("Nicht gespeichert: Beschreibung (Firma).");
+
+    await page.locator("#tab-columns").click();
+    await expectChanges(page, 1);
+    await expect(page.getByRole("switch", { name: "Personen mit @ erwähnen" })).not.toBeChecked();
+  });
+
   test("saves only the three values it shows: the rest of the same field stays in „Felder“, and the page says how much", async ({ open, dataverse }) => {
     freshlyImported(dataverse);
     dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
@@ -823,6 +887,7 @@ test.describe("an answer that gets lost", () => {
     await page.locator("#dialog-confirm").click();
     await settled(page);
     await expect(notice(page)).toContainText("Unklar: Beschreibung (Firma).");
+    await expect(notice(page), "what was just tried is no other change").not.toContainText("andere Änderung");
     dataverse.recover();
     await notice(page).getByRole("button").click();
     await settled(page);
@@ -1056,3 +1121,40 @@ for (const [language, button] of [["German", "DE"], ["English", "EN"]]) {
     }
   });
 }
+
+// Inside a step the parts stand apart by themselves; a card under the finished title has to see to it.
+test.describe("the cards under the finished title keep their parts apart", () => {
+  const smallestGap = (card) =>
+    card.evaluate((node) => Math.min(...[...node.children].slice(1).map((child) => child.getBoundingClientRect().top - child.previousElementSibling.getBoundingClientRect().bottom)));
+  const finishedField = (dataverse) => {
+    freshlyImported(dataverse);
+    give(dataverse);
+    switchOn(dataverse);
+    place(dataverse);
+    dataverse.formatted();
+  };
+  const states = {
+    "what somebody else has to do": ["start-missing", (dataverse) => {
+      freshlyImported(dataverse);
+      switchOn(dataverse);
+      place(dataverse);
+      delete dataverse.me.privileges.prvAssignRole;
+    }],
+    "what the person has to look at": ["start-unseen", (dataverse) => {
+      finishedField(dataverse);
+      dataverse.denied = ["teams", "systemforms"];
+    }],
+    "the hints of the installation": ["start-hints", (dataverse) => {
+      finishedField(dataverse);
+      dataverse.solutions[0].ismanaged = false;
+      for (const role of dataverse.roles) role.isinherited = 0;
+    }],
+  };
+  for (const [name, [card, prepare]] of Object.entries(states)) {
+    test(name, async ({ open, dataverse }) => {
+      prepare(dataverse);
+      const page = await open("start");
+      expect(await smallestGap(page.locator(`#${card}`))).toBeGreaterThanOrEqual(8);
+    });
+  }
+});

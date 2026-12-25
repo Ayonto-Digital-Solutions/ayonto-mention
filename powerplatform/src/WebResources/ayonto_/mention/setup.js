@@ -4021,8 +4021,11 @@
           reports.push({ good: false, lines: [/** @type {Message} */ ({ key: "saved.failed", values: { column, reason: reasonOf(error) } })] });
         }
       }
-      // „Start“ saves a part of what may wait for its column. The page says how much is left.
-      const left = only ? waitingFor(only.table, only.field).size : 0;
+      // „Start“ saves a part of what may wait for its column. The page says how much of the rest is left.
+      // The three values its question showed are not the rest: what was wished for them is answered now,
+      // or waits on because the try did not bring it, which the report says anyway.
+      const shownAtStart = /** @type {readonly string[]} */ (SWITCHES);
+      const left = only ? [...waitingFor(only.table, only.field).keys()].filter((path) => !shownAtStart.includes(path)).length : 0;
       if (left > 0) {
         /** @type {Message} */
         const waiting = left === 1 ? { key: "saved.waiting.one" } : { key: "saved.waiting.many", values: { count: left } };
@@ -4660,8 +4663,12 @@
     if (values.size > 0 && !(await saveColumns({ table, field, values, seen: known }))) {
       return;
     }
-    if (stateOfColumn(table, field)?.enabled) {
-      noLongerWaiting(table, field, shownHere.map(([path]) => path));
+    const now = stateOfColumn(table, field);
+    if (now?.enabled) {
+      // A wish is answered where the column holds what the step showed. Where somebody else was faster, or
+      // nobody knows what became of the try, the column may hold something else, and the wish goes on waiting.
+      const held = settingsOf(now) ?? {};
+      noLongerWaiting(table, field, shownHere.filter(([path, value]) => isSameValue(path, valueAt(held, path), value)).map(([path]) => path));
       Object.assign(state, { adding: false, guided: { table, field } });
       state.picked = { ...state.picked, table: "", field: "" };
     }
@@ -6029,13 +6036,13 @@
     return [
       headOf("start-title", waiting ? { key: "start.elsewhere" } : points.length > 0 ? almost : done, lead),
       ...notesOf("overview"),
-      waiting ? el("div", { class: "card", id: "start-missing" }, ...askForTeam(false)) : null,
+      waiting ? el("div", { class: "card open-points", id: "start-missing" }, ...askForTeam(false)) : null,
       idleNote(),
-      hints.length > 0 || stateOfInstallation() === "unknown" ? el("div", { class: "card", id: "start-hints" }, ...drawInstallation().filter((part) => part !== null)) : null,
+      hints.length > 0 || stateOfInstallation() === "unknown" ? el("div", { class: "card open-points", id: "start-hints" }, ...drawInstallation().filter((part) => part !== null)) : null,
       elsewhere.length > 0 || untried
         ? el(
             "div",
-            { class: "card", id: "start-unseen" },
+            { class: "card open-points", id: "start-unseen" },
             ...elsewhere.map(([name, asked]) => el("p", {}, { key: /** @type {TextKey} */ (`stage.${name}.unknown`) }, " ", { key: asked })),
             ...(untried ? [el("p", {}, { key: "trial.unseen" }), ...drawTrial(untried)] : []),
           )
