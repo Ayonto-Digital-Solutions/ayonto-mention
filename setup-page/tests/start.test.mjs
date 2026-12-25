@@ -1,7 +1,7 @@
 /** „Start“: one next step at every stage, from the import to the first field that works. */
 import { form, FORM, formXml, id, mailbox, MANAGER, QUEUE, TEAM, USER, wrong } from "../mock/example.mjs";
 import { AREAS } from "./areas.mjs";
-import { dialog, expect, expectChanges, expectSaved, notice, saves, settled, test, written } from "./fixture.mjs";
+import { checkAgain, dialog, expect, expectChanges, expectSaved, notice, saves, settled, test, written } from "./fixture.mjs";
 
 const STAGES = ["installation", "field", "team", "form", "trial"];
 const stage = (page, name) => page.locator(`#stage-${name}`);
@@ -246,6 +246,93 @@ test.describe("step 2, the field", () => {
     expect(dataverse.stored("account", "description").settings).toMatchObject({ enabled: true, mentions: { email: { senderQueueId: QUEUE.support } } });
   });
 
+  test("the question names what is switched on and how the message goes; the card promises nothing that is not stored", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, markdown: { enabled: false }, mentions: { enabled: false, inApp: { enabled: false }, email: { enabled: true, senderQueueId: QUEUE.support } } });
+    const page = await open("start");
+    await expect(stage(page, "field")).toContainText("Wer erwähnt wird, bekommt eine Nachricht in der App.");
+    await pickField(page);
+    await expect(stage(page, "field")).toContainText("Wer erwähnt wird, bekommt eine E-Mail.");
+    await expect(stage(page, "field")).not.toContainText("Nachricht in der App");
+    await page.locator("#start-on").click();
+    await expect(dialog(page)).toContainText("Eingeschaltet werden: Text formatieren, Personen mit @ erwähnen.");
+    await expect(dialog(page)).toContainText("Nachricht: per E-Mail (so war es zuletzt eingestellt).");
+    await expect(dialog(page)).toContainText("Ab dann bekommen echte Personen eine Nachricht");
+  });
+
+  test("a field that was never set up: in the app, and nothing is said about last time", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    const page = await open("start");
+    await pickField(page);
+    await page.locator("#start-mentions").click();
+    await page.locator("#start-on").click();
+    await expect(dialog(page)).toContainText("Eingeschaltet werden: Text formatieren.");
+    await expect(dialog(page)).not.toContainText("Nachricht:");
+    await page.locator("#dialog-cancel").click();
+    await page.locator("#start-mentions").click();
+    await page.locator("#start-on").click();
+    await expect(dialog(page)).toContainText("Nachricht: in der App.");
+    await expect(dialog(page)).not.toContainText("zuletzt");
+  });
+
+  test("messages switched off last time: the card and the question say that nobody hears of a mention", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true, inApp: { enabled: false } } });
+    const page = await open("start");
+    await pickField(page);
+    await expect(stage(page, "field")).toContainText("Nachrichten sind für dieses Feld ausgeschaltet. Von einer Erwähnung erfährt niemand.");
+    await page.locator("#start-on").click();
+    await expect(dialog(page)).toContainText("So erfährt niemand von einer Erwähnung.");
+    await expect(dialog(page)).not.toContainText("Nachricht:");
+  });
+
+  test("without the list: a second pick while the first is read gets its own answer", async ({ open, dataverse, context }) => {
+    freshlyImported(dataverse);
+    dataverse.me.privileges = { ...MANAGER };
+    await context.route(/ayonto_texts/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await route.fallback();
+    });
+    const page = await open("start");
+    await page.locator("#start-table").selectOption("account");
+    await page.locator("#start-field").selectOption("description");
+    await page.locator("#start-field").selectOption("name");
+    await settled(page);
+    await expect(page.locator("#start-on")).toBeEnabled();
+  });
+
+  test("without the list: a read that goes wrong can be tried again", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.me.privileges = { ...MANAGER };
+    const page = await open("start");
+    await page.locator("#start-table").selectOption("account");
+    dataverse.next(/POST ayonto_texts/, { status: 400, message: "AYONTO_TEXT|LIMIT_REQUESTS|" }, 1);
+    await page.locator("#start-field").selectOption("description");
+    await settled(page);
+    await expect(stage(page, "field")).toContainText("Das ließ sich nicht lesen.");
+    await expect(page.locator("#start-on")).toBeDisabled();
+    await page.locator("#retry-column").click();
+    await settled(page);
+    await expect(page.locator("#start-on")).toBeEnabled();
+    await expect(page.locator("#start-on"), "where the button was").toBeFocused();
+  });
+
+  test("somebody who is busy with the next step while the page still reads keeps the focus", async ({ open, dataverse, context }) => {
+    freshlyImported(dataverse);
+    const page = await open("start");
+    await pickField(page);
+    await context.route(/systemforms/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await route.fallback();
+    });
+    await page.locator("#start-on").click();
+    await page.locator("#dialog-confirm").click();
+    const team = page.locator(`#start-team-${TEAM.a}`);
+    await team.focus();
+    await settled(page);
+    await expect(team).toBeFocused();
+  });
+
   test("neither formatting nor mentions: the page says so instead of offering a button without effect", async ({ open, dataverse }) => {
     freshlyImported(dataverse);
     const page = await open("start");
@@ -438,6 +525,36 @@ test.describe("step 4, the form", () => {
   });
 });
 
+test.describe("„Anleitung“ in „Formulare“", () => {
+  const guide = async (page) => {
+    await page.locator("#guide-account-description").click();
+    await settled(page);
+  };
+
+  test("opens step 4 of that field although no team is allowed yet, and step 3 stays the next one", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    switchOn(dataverse);
+    const page = await open("forms");
+    await guide(page);
+    await expect(page.locator("#guide-hand code")).toHaveText(["accountid", "account"]);
+    await expect(page.locator("#stage-form-title")).toBeFocused();
+    await expect(stage(page, "team")).toHaveAttribute("aria-current", "step");
+    await expect(page.locator("#panel-overview button.is-primary:visible"), "still one thing to do").toHaveCount(1);
+    await page.locator("#tab-forms").click();
+    await page.locator("#tab-overview").click();
+    await expect(page.locator("#guide-hand"), "folded up again after going elsewhere").toHaveCount(0);
+  });
+
+  test("works for a field that is on and does nothing yet", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: true, markdown: { enabled: false } });
+    const page = await open("forms");
+    await guide(page);
+    await expect(page.locator("#guide-hand")).toBeVisible();
+    await expect(page.locator("#stage-form-title")).toBeFocused();
+  });
+});
+
 test.describe("step 5, the trial", () => {
   test.beforeEach(({ dataverse }) => {
     freshlyImported(dataverse);
@@ -493,6 +610,23 @@ test.describe("finished", () => {
     expect(saves(dataverse)).toEqual([]);
   });
 
+  test("whoever may not set up gets no button for another field", async ({ open, dataverse }) => {
+    delete dataverse.me.privileges.prvWriteayonto_Text;
+    const page = await open("start");
+    await expect(finished(page)).toBeVisible();
+    await expect(page.locator("#start-more")).toHaveCount(0);
+  });
+
+  test("another field, and the right is gone by now: there is still a way back", async ({ open, dataverse }) => {
+    const page = await open("start");
+    await page.locator("#start-more").click();
+    delete dataverse.me.privileges.prvWriteayonto_Text;
+    await checkAgain(page);
+    await expect(stage(page, "field")).toContainText("Nur lesen.");
+    await page.locator("#start-back").click();
+    await expect(title(page)).toHaveText("Fertig. Das Feld ist eingerichtet.");
+  });
+
   test("„Ändern“ leads to the settings of the field", async ({ open }) => {
     const page = await open("start");
     await page.locator("#finished-account-description-change").click();
@@ -516,6 +650,75 @@ test.describe("finished", () => {
     await expect(stage(page, "field")).toContainText("Beschreibung (Kontakt)");
     await expect(page.locator("#start-waiting")).toContainText("Firmenname (Firma)");
     await expect(finished(page), "what is ready stays in sight").toBeVisible();
+  });
+});
+
+test.describe("a read that goes wrong, which is not a matter of rights", () => {
+  const broken = { status: 500, message: "voruebergehend" };
+  const ready = (dataverse) => {
+    freshlyImported(dataverse);
+    give(dataverse);
+    switchOn(dataverse);
+  };
+
+  test("at the trial: the step stays, says why and offers another try", async ({ open, dataverse }) => {
+    ready(dataverse);
+    place(dataverse);
+    const page = await open("start");
+    dataverse.next(/GET ayonto_texts$/, broken, 5);
+    await page.locator("#start-trial-check").click();
+    await settled(page);
+    await expectStages(page, ["done", "done", "done", "done", "failed"], "trial");
+    await expect(stage(page, "trial")).toContainText("Das ließ sich nicht lesen.");
+    await expect(title(page)).toHaveText("Nur noch ein Schritt.");
+    await expect(finished(page)).toHaveCount(0);
+    dataverse.recover();
+    dataverse.formatted();
+    await page.locator("#retry-trial").click();
+    await settled(page);
+    await expect(title(page)).toHaveText("Fertig. Das Feld ist eingerichtet.");
+    await expect(title(page), "where the button was").toBeFocused();
+  });
+
+  test("at the form: the next step does not open on a failed read", async ({ open, dataverse }) => {
+    ready(dataverse);
+    const page = await open("start");
+    dataverse.next(/GET systemforms/, broken, 5);
+    await page.locator("#start-form-check").click();
+    await settled(page);
+    await expectStages(page, ["done", "done", "done", "failed", "later"], "form");
+    await expect(stage(page, "form")).toContainText("Das ließ sich nicht lesen.");
+    await expect(page.locator("#panel-overview .note.is-bad"), "said once, at the step").toHaveCount(1);
+    dataverse.recover();
+    place(dataverse);
+    await page.locator("#retry-form").click();
+    await settled(page);
+    await expectStages(page, ["done", "done", "done", "done", "open"], "trial");
+  });
+
+  test("teams that could not be read: step 3 stays", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    switchOn(dataverse);
+    // The page asks again by itself now and then, so the answer stays away until the person asks.
+    dataverse.next(/GET businessunits/, broken, 9);
+    const page = await open("start");
+    await expectStages(page, ["done", "done", "failed", "later", "later"], "team");
+    dataverse.recover();
+    await page.locator("#retry-team").click();
+    await settled(page);
+    await expectStages(page, ["done", "done", "open", "later", "later"], "team");
+  });
+
+  test("the installation: step 1 is next and can be tried again", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.next(/GET sdkmessageprocessingsteps/, broken, 1);
+    const page = await open("start");
+    await expectStages(page, ["failed", "open", "later", "later", "later"], "installation");
+    await expect(stage(page, "installation")).not.toContainText("mit deinen Rechten");
+    await expect(title(page)).toHaveText("Die Installation ließ sich nicht vollständig prüfen.");
+    await page.locator("#retry-installation").click();
+    await settled(page);
+    await expectStages(page, ["done", "open", "later", "later", "later"], "field");
   });
 });
 
@@ -556,6 +759,21 @@ test.describe("whoever may not read something", () => {
     await settled(page);
     await expect(page.locator("#start-unseen")).toContainText("Bitte prüfe es selbst:");
     await expect(finished(page)).toBeVisible();
+    await expect(title(page)).toHaveText("Fast fertig. Einen Punkt prüfst du bitte selbst.");
+    await expect(finished(page).locator(".stage-dot"), "nothing unproven gets a tick").toHaveText("?");
+  });
+
+  test("two things that cannot be seen: the card counts them, names them, and ticks nothing", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    switchOn(dataverse);
+    dataverse.formatted();
+    dataverse.denied = ["teams", "systemforms"];
+    const page = await open("start");
+    await expect(title(page)).toHaveText("Fast fertig. 2 Punkte prüfst du bitte selbst.");
+    await expect(page.locator("#panel-overview")).not.toContainText("ab sofort");
+    await expect(page.locator("#start-unseen")).toContainText("Welche Teams berechtigt sind, siehst du mit deinen Rechten nicht.");
+    await expect(page.locator("#start-unseen")).toContainText("Ob das Feld auf einem Formular sitzt, siehst du mit deinen Rechten nicht.");
+    await expect(finished(page).locator(".stage-dot")).toHaveText("?");
   });
 
   test("the user role alone: no step to do, and the page says who may", async ({ open, dataverse }) => {
@@ -569,17 +787,47 @@ test.describe("whoever may not read something", () => {
     await expect(page.locator("#panel-overview button.is-primary:visible")).toHaveCount(0);
   });
 
-  test("no right to assign roles or to change forms: read only at that step, with who may", async ({ open, dataverse }) => {
+  test("no right to assign roles: step 3 waits for somebody else and says whom to ask, step 4 is next", async ({ open, dataverse }) => {
     freshlyImported(dataverse);
     switchOn(dataverse);
     delete dataverse.me.privileges.prvAssignRole;
-    delete dataverse.me.privileges.prvWriteSystemForm;
     const page = await open("start");
-    await expect(stage(page, "team")).toContainText("Nur lesen. Teams berechtigt, wer in der Umgebung Sicherheitsrollen vergeben darf.");
+    await expectStages(page, ["done", "done", "waiting", "open", "later"], "form");
+    await expect(stage(page, "team")).toContainText("wartet auf jemand anderen");
+    await expect(stage(page, "team")).toContainText("Bitte jemanden, der in dieser Umgebung Sicherheitsrollen vergeben darf, ein Team zu berechtigen.");
+    await expect(stage(page, "team")).toContainText("Mach inzwischen mit Schritt 4 weiter.");
     await expect(page.locator("#start-give")).toHaveCount(0);
     give(dataverse);
-    await page.reload();
+    await page.locator("#start-team-check").click();
     await settled(page);
+    await expect(stage(page, "team")).toHaveAttribute("data-state", "done");
+    await expect(stage(page, "form")).toHaveAttribute("aria-current", "step");
+  });
+
+  test("everything else is done and a team is missing: the card says so, without a tick", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    switchOn(dataverse);
+    place(dataverse);
+    delete dataverse.me.privileges.prvAssignRole;
+    const page = await open("start");
+    await expect(title(page)).toHaveText("Fast fertig. Jetzt ist jemand anderes dran.");
+    await expect(page.locator("#start-missing")).toContainText("Bitte jemanden, der in dieser Umgebung Sicherheitsrollen vergeben darf, ein Team zu berechtigen.");
+    await expect(page.locator("#start-missing")).not.toContainText("Schritt 4");
+    await expect(finished(page).locator(".stage-dot")).toHaveText("…");
+    await expect(finished(page)).toContainText("Noch keines");
+    await expect(page.locator("#panel-overview")).not.toContainText("ab sofort");
+    give(dataverse);
+    await page.locator("#start-team-check").click();
+    await settled(page);
+    await expectStages(page, ["done", "done", "done", "done", "open"], "trial");
+  });
+
+  test("no right to change forms: read only at step 4, with who may", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    switchOn(dataverse);
+    give(dataverse);
+    delete dataverse.me.privileges.prvWriteSystemForm;
+    const page = await open("start");
     await expect(stage(page, "form")).toContainText("Nur lesen. Formulare ändert, wer Anpassungen vornehmen darf");
   });
 });

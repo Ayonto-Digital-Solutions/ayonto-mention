@@ -227,6 +227,8 @@ tr.is-muted { color: var(--text-muted); }
 .stage-dot { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: #e6e6e6; color: var(--text-strong-muted); font-size: 14px; font-weight: 600; }
 .stage-dot .icon { stroke-width: 2; }
 .is-done > .stage-head > .stage-dot, .finished .stage-dot { background: var(--ok); color: #ffffff; }
+/* Not proven: the same grey as a step nobody can see. */
+.finished .stage-dot.is-unseen { background: #e6e6e6; color: var(--text-strong-muted); }
 .is-next > .stage-head > .stage-dot { background: var(--accent); color: #ffffff; }
 .is-wrong > .stage-head > .stage-dot { background: var(--attention); color: #ffffff; }
 .stage-short { margin-left: auto; color: var(--text-muted); overflow-wrap: anywhere; }
