@@ -1,8 +1,11 @@
 /** Opening somebody who is mentioned: when, by what, and what a name says about it. */
+import { Prec, StateEffect } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+
 import { reconfigure } from "../../src/editor/setup";
 import { openPersonAt } from "../../src/editor/mentions/open";
 import { focus, press, saidBy, setupFor, unmountAll } from "../editor/support";
-import { DANA, ERIKA, Field, STRINGS, flush, personOf } from "./support";
+import { DANA, DANA_WINTER, ERIKA, Field, STRINGS, flush, personOf } from "./support";
 import type { FieldOptions } from "./support";
 
 beforeEach(() => {
@@ -260,6 +263,13 @@ describe("a name in a field with formatting", () => {
             click(field, { ctrlKey: true }, sign());
             expect(links).toEqual([address, address]);
             expect(field.opened).toEqual([]);
+
+            // The middle button is one way more to open a link, and none to open a person.
+            const middle = { bubbles: true, cancelable: true, button: 1 };
+            sign()?.dispatchEvent(new MouseEvent("auxclick", middle));
+            expect(links).toHaveLength(2);
+            sign()?.dispatchEvent(new MouseEvent("auxclick", { ...middle, ctrlKey: true }));
+            expect(links).toHaveLength(3);
         });
     });
 
@@ -271,6 +281,20 @@ describe("a name in a field with formatting", () => {
         click(field);
         click(field, {}, field.view.contentDOM.querySelector(".cm-ay-avatar"));
         expect(field.opened).toEqual([]);
+    });
+
+    it.each([
+        ["whose address is not allowed", "Siehe [@Dana](javascript:alert(1))"],
+        ["that begins later in the name", "Siehe @Dana [Winter](https://example.com/)"],
+    ])("leaves a press on the sign to the editor in a link %s", (_which, markdown) => {
+        const field = new Field(markdown, { people: [personOf(DANA), personOf(DANA_WINTER)] });
+        const pressed = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, detail: 1 });
+        const own = jest.fn(() => true);
+        field.view.dispatch({
+            effects: StateEffect.appendConfig.of(Prec.lowest(EditorView.domEventHandlers({ mousedown: own }))),
+        });
+        field.view.contentDOM.querySelector(".cm-ay-avatar")?.dispatchEvent(pressed);
+        expect(own).toHaveBeenCalledTimes(1);
     });
 
     it.each([

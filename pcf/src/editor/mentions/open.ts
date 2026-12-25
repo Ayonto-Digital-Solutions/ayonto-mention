@@ -15,7 +15,7 @@ import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import type { Command, DecorationSet } from "@codemirror/view";
 
 import type { MentionPerson } from "../../domain/mentionTypes";
-import { isDeliberateClick, isPressToOpen, openLinkAt } from "../commands";
+import { addressAt, isDeliberateClick, isPressToOpen, openLinkAt } from "../commands";
 import { editorMode, fieldReading, focused, isReading } from "../fieldState";
 import { pastUnseen } from "../preview";
 import { isLinkWithin } from "../treeReading";
@@ -107,8 +107,8 @@ export function openPersonAt(view: EditorView, position: number): boolean {
 }
 
 /**
- * Where the link is that a click on the sign of a name means, or null when it
- * means none. The sign is drawn next to the element of the link and not in it,
+ * Where the link is that a click on the sign of a name opens, or null when it
+ * opens none. The sign is drawn next to the element of the link and not in it,
  * and would be the one place of the name where a click does nothing.
  */
 function linkBehindSign(target: EventTarget | null, view: EditorView): number | null {
@@ -119,7 +119,13 @@ function linkBehindSign(target: EventTarget | null, view: EditorView): number | 
     const { state } = view;
     const place = view.posAtDOM(sign);
     const span = state.field(mentions).spans.find(({ from, to }) => from <= place && place < to);
-    return span !== undefined && isInLink(state, span) ? pastUnseen(state, span.at + 1, true) : null;
+    const name = span === undefined ? null : pastUnseen(state, span.at + 1, true);
+    return name === null || addressAt(state, name) === null ? null : name;
+}
+
+function openLinkBehindSign(event: MouseEvent, view: EditorView): boolean {
+    const link = linkBehindSign(event.target, view);
+    return link !== null && isDeliberateClick(event, view.state) && openLinkAt(view, link);
 }
 
 /** The keyboard's way to it. Where there is nobody to open, the key goes on to the editor. */
@@ -134,11 +140,11 @@ export const opening: Extension = [
             isPressToOpen(event, view.state),
         click(event, view) {
             const name = nameAt(event.target, NAME);
-            if (name === null || !isDeliberateClick(event, view.state)) {
-                return false;
-            }
-            const link = linkBehindSign(event.target, view);
-            return link === null ? openPersonAt(view, view.posAtDOM(name)) : openLinkAt(view, link);
+            return (
+                openLinkBehindSign(event, view) ||
+                (name !== null && isDeliberateClick(event, view.state) && openPersonAt(view, view.posAtDOM(name)))
+            );
         },
+        auxclick: (event, view) => event.button === 1 && openLinkBehindSign(event, view),
     }),
 ];

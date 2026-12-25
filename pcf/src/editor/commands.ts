@@ -37,20 +37,23 @@ export function toggleTaskAt(view: EditorView, position: number): boolean {
 }
 
 /**
- * Opens the link at a position, if there is one and its address is allowed.
- * Never in the source mode, and never in a field without formatting: there a
- * document is characters, and none of them is a link.
+ * What the link at a position opens, or null when there is none, or none whose
+ * address is allowed. Never in the source mode, and never in a field without
+ * formatting: there a document is characters, and none of them is a link.
  */
+export function addressAt(state: EditorState, position: number): string | null {
+    return state.facet(editorMode) === "source" || state.field(fieldReading).kind !== "formatted"
+        ? null
+        : allowedAddressAt(syntaxTree(state), (from, to) => state.doc.sliceString(from, to), position);
+}
+
+/** Opens the link at a position, if there is one that can be opened. */
 export function openLinkAt(view: EditorView, position: number): boolean {
-    const { state } = view;
-    if (state.facet(editorMode) === "source" || state.field(fieldReading).kind !== "formatted") {
-        return false;
-    }
-    const address = allowedAddressAt(syntaxTree(state), (from, to) => state.doc.sliceString(from, to), position);
+    const address = addressAt(view.state, position);
     if (address === null) {
         return false;
     }
-    state.facet(linkOpener)(address);
+    view.state.facet(linkOpener)(address);
     return true;
 }
 

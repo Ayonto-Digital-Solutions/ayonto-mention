@@ -89,11 +89,15 @@ function writing(state: EditorState, value: Picker, person: MentionPerson, spell
 }
 
 /**
- * Whether everybody the text names besides the pick is still named by it, at the
- * same place. "@Dana" in front of a "Winter" means somebody else as soon as
+ * Whether everybody the text names besides what is written is still named by it,
+ * at the same place. "@Dana" in front of a "Winter" means somebody else as soon as
  * there is a Dana Winter to be meant.
  */
-function keepsOthers(state: EditorState, { changes, state: after }: Transaction, { at, to }: Picker): boolean {
+export function keepsOthers(
+    state: EditorState,
+    { changes, state: after }: Transaction,
+    { at, to }: { readonly at: number; readonly to: number },
+): boolean {
     const { spans } = after.field(mentions);
     return state
         .field(mentions)

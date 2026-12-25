@@ -7,6 +7,7 @@ import type { Command } from "@codemirror/view";
 
 import { editorNotice, focused } from "../fieldState";
 import { canMention, mentionConfig } from "./config";
+import { keepsOthers } from "./pick";
 import { askHere, isShown, picker } from "./pickerState";
 import { triggerAt } from "./trigger";
 
@@ -29,7 +30,8 @@ export const startMention: Command = (view) => {
     // the caret stands at the start, where nobody put it.
     const isUntouched = !state.field(focused) && main.empty && main.head === 0;
     const at = isUntouched ? state.doc.length : main.to;
-    // Against a word in front of it, and against a name behind it that it would make a mention of.
+    // Against a word in front of it, and against a name behind it that it would make
+    // a mention of, or whose own "@" it would take the meaning from.
     for (const [before, after] of [["", ""], [" ", ""], ["", " "], [" ", " "]] as const) {
         const transaction = state.update({
             changes: { from: at, insert: `${before}@${after}` },
@@ -39,7 +41,8 @@ export const startMention: Command = (view) => {
             userEvent: "input.type",
         });
         // One that changes nothing says why itself: the column is full.
-        if (!transaction.docChanged || isShown(transaction.state.field(picker))) {
+        const isAsking = isShown(transaction.state.field(picker)) && keepsOthers(state, transaction, { at, to: at });
+        if (!transaction.docChanged || isAsking) {
             view.dispatch(transaction);
             return true;
         }

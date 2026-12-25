@@ -181,6 +181,31 @@ describe.each([
         expect(marked(field)).toBe("Hallo ¦@Dana und");
     });
 
+    it("stays behind an @ in front of a known name when the text is taken up as it is", () => {
+        const field = at("Hallo ¦Dana und", formatting);
+        field.type("@");
+        expect(marked(field)).toBe("Hallo @¦Dana und");
+        field.takeUp([...PEOPLE]);
+        expect(marked(field)).toBe("Hallo @¦Dana und");
+        field.type("K");
+        expect(field.doc).toBe("Hallo @KDana und");
+        expect(field.status).not.toBe("");
+    });
+
+    it("goes in front of the sign on the way back through a name that is asked for, and nobody is asked for any more", async () => {
+        const field = at("Hallo ¦", formatting);
+        await field.ask("@Dana", [DANA]);
+        expect(field.shown).toEqual(["@Dana"]);
+        expect(field.box).not.toBeNull();
+        for (const place of ["Hallo @Dan¦a", "Hallo @Da¦na", "Hallo @D¦ana"]) {
+            cursorCharLeft(field.view);
+            expect(marked(field)).toBe(place);
+        }
+        cursorCharLeft(field.view);
+        expect(marked(field)).toBe("Hallo ¦@Dana");
+        expect(field.box).toBeNull();
+    });
+
     it("stays behind the @ while people are asked for, also when a letter is taken back", async () => {
         const field = at("Hallo ¦Dana und", formatting);
         await field.ask("@D", [DANA_WINTER]);

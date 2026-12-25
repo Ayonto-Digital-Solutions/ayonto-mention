@@ -77,10 +77,11 @@ function stateLeft(asked: Transaction): EditorState | null {
         return null;
     }
     const { startState, state } = asked;
+    // Text that is taken up as it was moves nobody who is writing in front of a name that was known.
     const isOther =
         asked.docChanged ||
         startState.facet(editorMode) !== state.facet(editorMode) ||
-        asked.effects.some((effect) => effect.is(contentTakenUp));
+        (asked.effects.some((effect) => effect.is(contentTakenUp)) && placeBeside(startState, head, null) === null);
     return isOther && !isShown(state.field(picker)) ? state : null;
 }
 
@@ -108,7 +109,9 @@ export const besideSign = EditorState.transactionFilter.of((asked) => {
         return withCaretBeside(asked);
     } catch {
         // The caret stands where it would without this. The key must not do nothing.
-        return asked;
+        // As a new transaction: the one that was asked for keeps the state it failed to
+        // make, and the field would not notice that something in it fails.
+        return [asked, {}];
     }
 });
 

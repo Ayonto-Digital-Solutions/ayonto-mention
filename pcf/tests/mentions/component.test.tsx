@@ -5,6 +5,7 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
+import { StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { MarkdownEditor } from "../../src/components/MarkdownEditor";
@@ -210,4 +211,26 @@ it("says that people can be mentioned as soon as a field without formatting is u
     expect(container.textContent).not.toContain(mentionHint);
     render({ readOnly: false });
     expect(container.textContent).toContain(mentionHint);
+});
+
+it("goes when something fails on a key that puts the caret at a sign, and takes no character with it", async () => {
+    const failing = StateField.define<null>({
+        create: () => null,
+        update: (value, transaction) => {
+            if (transaction.isUserEvent("delete")) {
+                throw new Error("not to be had");
+            }
+            return value;
+        },
+    });
+    directory = [personOf(DANA)];
+    render({ content: markdown("Hallo @ Dana"), additions: [...(props.additions ?? []), failing] });
+    act(() => {
+        editor().dispatch({ selection: { anchor: 8 } });
+        press(editor(), "Backspace");
+    });
+    expect(editor().state.doc.toString()).toBe("Hallo @Dana");
+    expect(shown()).toEqual([]);
+    await type("!");
+    expect(editor().state.doc.toString()).toBe("Hallo @Dana!");
 });

@@ -60,6 +60,19 @@ describe.each([
         }
     });
 
+    it("leaves a mention behind the caret what it is", async () => {
+        const field = fieldOf("Hallo @Dana", { people: [personOf(DANA)] });
+        await focus(field.view);
+        field.caret(6);
+
+        expect(startMention(field.view)).toBe(true);
+
+        expect(field.doc).toBe("Hallo @ @Dana");
+        expect(field.head).toBe(7);
+        expect(field.shown).toEqual(["@Dana"]);
+        expect(field.status).toBe(STRINGS.who);
+    });
+
     it("goes on like an @ that was typed", async () => {
         const field = fieldOf("Hallo");
         await focus(field.view);
