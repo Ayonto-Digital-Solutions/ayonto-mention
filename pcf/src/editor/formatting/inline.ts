@@ -458,6 +458,20 @@ function withWholes(segment: Segment): Segment {
     return { from, to, block: segment.block };
 }
 
+/** A segment that has a link when it has all of its text: whoever makes that bold cannot say so of the address. */
+function withLinks(written: Written, segment: Segment): Segment {
+    const around = aroundLinks(written, segment);
+    let { from, to } = segment;
+    for (let at = 0; at + 1 < around.length; at += 2) {
+        const [open, close] = [around[at], around[at + 1]];
+        if (open !== undefined && close !== undefined && segment.from <= open.to && segment.to >= close.from) {
+            from = Math.min(from, open.from);
+            to = Math.max(to, close.to);
+        }
+    }
+    return { from, to, block: segment.block };
+}
+
 /** Segments that have a part of the same thing, as of code that goes on over two lines, made one. */
 function apart(segments: readonly Segment[]): readonly Segment[] {
     return segments.reduce<readonly Segment[]>((all, segment) => {
@@ -611,7 +625,9 @@ function formatRead(written: Written, stretch: Span, kind: InlineKind, on: boole
         return null;
     }
     const reading = new Reading(written, projection);
-    const asked = apart(segmentsIn(written, stretch).map(withWholes));
+    const whole = segmentsIn(written, stretch).map(withWholes);
+    // Code goes into the text of a link, everything else around it.
+    const asked = apart(kind === "code" ? whole : whole.map((segment) => withLinks(written, segment)));
     const bare = asked.flatMap((segment) => withoutPunctuation(text, segment));
 
     const attempt = (segments: readonly Segment[]): ChangeSet | null => {

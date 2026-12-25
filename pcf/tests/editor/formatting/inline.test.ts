@@ -54,6 +54,7 @@ describe("putting a formatting on", () => {
         ["goes around an address as a whole", "https://exa‖mple.com x‖", "**https://example.com x**"],
         ["goes into the text of a link", "[mein ‖Text‖](https://example.com)", "[mein **Text**](https://example.com)"],
         ["goes around a whole link", "‖[Text](https://example.com)‖", "**[Text](https://example.com)**"],
+        ["goes around a link whose text is selected", "a [‖Text‖](https://example.com) b", "a **[Text](https://example.com)** b"],
         ["does not cross italic text that begins in it", "‖a *b‖ c*", "**a** ***b** c*"],
         ["does not cross italic text that ends in it", "*a ‖b* c‖", "*a **b*** **c**"],
         ["leaves out punctuation it cannot stand next to", "x‖(y)‖z", "x(**y**)z"],
