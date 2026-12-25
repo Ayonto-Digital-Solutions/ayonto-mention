@@ -65,8 +65,9 @@ export function staysFormatted(text: string): boolean {
     return shownOf(text).isFormatted;
 }
 
+/** How many signs of formatting there are in a text, and brackets as they stand around that of a link. */
 export function signsIn(text: string): number {
-    return text.replace(/[^*_~=`]/g, "").length;
+    return text.replace(/[^*_~=`[\]]/g, "").length;
 }
 
 /** How many signs a reader sees, because they format nothing. */

@@ -93,6 +93,15 @@ interface Unmeant {
     readonly isCut: boolean;
 }
 
+/** Where the row begins that a sign stands in. */
+function rowAt(text: string, at: number): number {
+    let start = at;
+    while (start > 0 && /[*_~=]/.test(text.charAt(start - 1))) {
+        start--;
+    }
+    return start;
+}
+
 /** Formatting a text got with some changes, though nobody means it. */
 export function unmeantIn(before: Written, changes: ChangeSet, after: Written, typed: OneTyped | null, own: readonly Span[] = []): readonly Unmeant[] {
     const { text, tree } = after;
@@ -114,7 +123,7 @@ export function unmeantIn(before: Written, changes: ChangeSet, after: Written, t
             const kind = kindOf(name);
             const inside = kind === null ? null : insideOf(node);
             if (kind !== null && inside !== null) {
-                known.add(`${kind} ${String(changes.mapPos(from, 1))}`);
+                known.add(`${kind} ${String(rowAt(text, changes.mapPos(from, 1)))}`);
                 for (let at = from; at < inside.from; at++) {
                     begun.set(changes.mapPos(at, 1), changes.mapPos(inside.to, 1, MapMode.TrackAfter));
                 }
@@ -149,7 +158,8 @@ export function unmeantIn(before: Written, changes: ChangeSet, after: Written, t
                 found.push({ open: close, close, isCut: true });
                 return;
             }
-            if (!isGoingOn && known.has(`${String(kind)} ${String(from)}`)) {
+            // In a row of signs they may have changed places: bold in italics, or italics in bold.
+            if (!isGoingOn && known.has(`${String(kind)} ${String(rowAt(text, from))}`)) {
                 return;
             }
             // The asterisks of "(*) mandatory (*)" are none that belong together, nor is one that is still to get its bracket.

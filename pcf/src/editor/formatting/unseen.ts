@@ -9,24 +9,29 @@
  *
  * With the signs shown none of this happens: there every sign is a character.
  */
-import { EditorSelection, EditorState, Prec, Transaction } from "@codemirror/state";
+import { CharCategory, EditorSelection, EditorState, Prec, Transaction, findClusterBreak } from "@codemirror/state";
 import type { Extension, TransactionSpec } from "@codemirror/state";
 import { Direction } from "@codemirror/view";
 import type { Command, EditorView, KeyBinding } from "@codemirror/view";
 
-import { editorMode } from "../fieldState";
-import { pastUnseen } from "../preview";
+import { bringsFormatting, editorMode } from "../fieldState";
+import { atomAt, pastUnseen } from "../preview";
 import { canFormat, continueBlock, removeSign } from "./enter";
 import { itemStartingOn, linesOf } from "./lines";
 import type { Line } from "./lines";
 import { signJustTyped } from "./typing";
+import { inFrontOfSigns } from "./wrapped";
 import { lineAround, readAs, writtenIn } from "./written";
 import type { Span, Written } from "./written";
 
 /** What a line with signs in front starts with. Most lines are none, and nothing is parsed for them. */
 const MAY_START = /^[ \t]*(?:>|[-+*]|\d+[.)]|#)/;
 
-/** Where the text of a line starts, behind the signs in front of it. A sign is one as soon as there is a blank behind it. */
+/**
+ * Where the text of a line starts, behind the signs in front of it. A sign is
+ * one as soon as there is a blank behind it, and that of a quote always is: a
+ * blank line in a quote has nothing else.
+ */
 function textFromOf(text: string, line: Line): number {
     const own = itemStartingOn(line);
     const signs: Span[] = [...line.quoteMarks];
@@ -41,10 +46,11 @@ function textFromOf(text: string, line: Line): number {
     for (const sign of signs) {
         const isItem = sign.from === own?.mark.from;
         const blanks = /^[ \t]*/.exec(text.slice(sign.to, line.to))?.[0].length ?? 0;
-        if (sign.from < start || blanks === 0) {
+        const isQuote = line.quoteMarks.includes(sign);
+        if (sign.from < start || (blanks === 0 && !isQuote)) {
             continue;
         }
-        start = isItem ? Math.max(own.textFrom, sign.to) : sign === heading ? sign.to + blanks : sign.to + 1;
+        start = isItem ? Math.max(own.textFrom, sign.to) : isQuote ? sign.to + Math.min(blanks, 1) : sign.to + blanks;
     }
     return start;
 }
@@ -57,6 +63,11 @@ function startOfText(written: Written, at: number): number {
     }
     const line = linesOf(written).find((candidate) => candidate.from === from);
     return line === undefined ? from : textFromOf(written.text, line);
+}
+
+/** Whether a line ends at a place, right behind the sign of a quote. */
+function isBareQuote({ text, tree }: Written, line: Span, at: number): boolean {
+    return at === line.to && at > line.from && text.charAt(at - 1) === ">" && tree.resolveInner(at, -1).name === "QuoteMark";
 }
 
 /** Whether a line ends in a backslash that stands for its line break, and a place is behind that. */
@@ -90,7 +101,7 @@ function onlyChange(asked: Transaction): (Span & { readonly insert: string }) | 
  * A change that takes or leaves the signs a line starts with as a person means
  * it, who does not see them: what is typed goes behind them, a line whose start
  * is deleted stays what it is, and one that is joined to another leaves its
- * signs behind.
+ * signs behind. Only with all of its text a line loses them.
  */
 function besideStart(asked: Transaction): TransactionSpec | null {
     const change = onlyChange(asked);
@@ -101,35 +112,64 @@ function besideStart(asked: Transaction): TransactionSpec | null {
     const { from, to, insert } = change;
     const first = lineAround(written.text, from);
     const last = lineAround(written.text, to);
-    let next: Span = { from, to };
     const start = startOfText(written, from);
-    // Behind a part of the signs the caret is only while somebody writes them.
-    const isInFront = from < start && written.text.slice(first.from, from).trim() === "";
-    if (isInFront && first.from === last.from) {
-        if (from === to ? insert !== "\n" : to > start && to < first.to) {
-            next = { from: start, to: Math.max(start, to) };
+    const isSelected = !asked.startState.selection.main.empty;
+    if (from === to) {
+        if (from === start && isBareQuote(written, first, from) && /^\S/.test(insert) && asked.isUserEvent("input.type")) {
+            // Written as a quote is where it has a text.
+            return changedInstead(asked, change, ` ${insert}`);
         }
-    } else if (to === last.from && first.from !== last.from && !insert.endsWith("\n") && (from > first.from || insert !== "")) {
-        next = { from, to: startOfText(written, to) };
+        // Behind a part of the signs the caret is only while somebody writes them.
+        const isInFront = from < start && written.text.slice(first.from, from).trim() === "";
+        return isInFront && !insert.includes("\n") ? changedInstead(asked, { from: start, to: start }, insert) : null;
     }
-    if (next.from === from && next.to === to) {
-        return null;
+    if (first.from === last.from) {
+        const isLine = from === first.from && to === last.to;
+        // A key at the caret takes the signs themselves, where nothing else could be done with them.
+        if (from >= start || isLine || (!isSelected && to <= start)) {
+            return null;
+        }
+        return changedInstead(asked, { from: start, to: Math.max(start, to) }, insert);
     }
+    const lastStart = startOfText(written, to);
+    const isInSigns = to <= lastStart;
+    if (from === first.from && isInSigns) {
+        // Whole lines, up to the start of another one. That one stays what it is.
+        const signs = insert === "" || insert.endsWith("\n") ? "" : written.text.slice(last.from, lastStart);
+        return to === last.from && signs === ""
+            ? null
+            : changedInstead(asked, { from, to: last.from + signs.length }, signs + insert);
+    }
+    const isAll = from === first.from && to === last.to;
+    const next = {
+        from: isAll ? from : Math.max(from, start),
+        to: !isInSigns ? to : insert.endsWith("\n") ? last.from : lastStart,
+    };
+    return next.from === from && next.to === to ? null : changedInstead(asked, next, insert);
+}
+
+/** The same key with another change. */
+function changedInstead(asked: Transaction, at: Span, insert: string): TransactionSpec {
     const userEvent = asked.annotation(Transaction.userEvent);
     return {
-        changes: { ...next, insert },
-        selection: { anchor: next.from + insert.length },
+        changes: { from: at.from, to: at.to, insert },
+        selection: { anchor: at.from + insert.length },
         effects: asked.effects,
         scrollIntoView: true,
         ...(userEvent === undefined ? {} : { userEvent }),
     };
 }
 
+/** What a person does to the text by hand. What brings its own formatting along has found its place already. */
+function isByHand(asked: Transaction): boolean {
+    const event = asked.annotation(Transaction.userEvent) ?? "";
+    return /^(?:delete(?:\..+)?|input|input\.type|input\.paste|input\.drop)$/.test(event) && asked.annotation(bringsFormatting) !== true;
+}
+
 /** Asked before anything looks at what a change does to the formatting. */
-const changes = EditorState.transactionFilter.of((asked) => {
-    const isKey = (asked.isUserEvent("delete") || asked.isUserEvent("input.type")) && !asked.isUserEvent("input.type.compose");
-    return asked.docChanged && isKey && hasUnseenSigns(asked.startState) ? (besideStart(asked) ?? asked) : asked;
-});
+const changes = EditorState.transactionFilter.of((asked) =>
+    asked.docChanged && isByHand(asked) && hasUnseenSigns(asked.startState) ? (besideStart(asked) ?? asked) : asked,
+);
 
 /**
  * Asked about what has become of a change. Not about typing: a sign written by
@@ -170,6 +210,21 @@ function isPlainCaret(state: EditorState): boolean {
     return hasUnseenSigns(state) && state.selection.ranges.length === 1 && state.selection.main.empty;
 }
 
+/** Where an arrow leads from the edge of a line with signs: past all of them at once. Null anywhere else. */
+function pastEdge(state: EditorState, head: number, isForward: boolean): number | null {
+    const written = writtenIn(state);
+    if (isForward) {
+        return isBehindBreak(written, head + 1) ? head + 2 : null;
+    }
+    const line = lineAround(written.text, head);
+    const start = startOfText(written, head);
+    return start > line.from && inFrontOfSigns(written, head) <= start ? Math.max(0, line.from - 1) : null;
+}
+
+function leadsForward(view: EditorView, towards: "left" | "right"): boolean {
+    return (towards === "right") === (view.textDirectionAt(view.state.selection.main.head) === Direction.LTR);
+}
+
 /** An arrow, or one with the key that goes by words. */
 function arrow(towards: "left" | "right"): Command {
     return (view) => {
@@ -177,17 +232,8 @@ function arrow(towards: "left" | "right"): Command {
         if (!isPlainCaret(state)) {
             return false;
         }
-        const { head } = state.selection.main;
-        const isForward = (towards === "right") === (view.textDirectionAt(head) === Direction.LTR);
-        const written = writtenIn(state);
-        const line = lineAround(written.text, head);
-        let next: number | null = null;
-        if (isForward) {
-            next = isBehindBreak(written, head + 1) ? head + 2 : null;
-        } else {
-            const start = startOfText(written, head);
-            next = start > line.from && head <= start ? Math.max(0, line.from - 1) : null;
-        }
+        const isForward = leadsForward(view, towards);
+        const next = pastEdge(state, state.selection.main.head, isForward);
         if (next !== null) {
             view.dispatch({ selection: { anchor: next }, scrollIntoView: true, userEvent: "select" });
             return true;
@@ -220,6 +266,60 @@ const backwards: Command = (view) => {
     return false;
 };
 
+/**
+ * How far a key goes that deletes a word: over what is shown, wherever there
+ * are signs in between. A blank at the caret goes with the word behind it. Null
+ * where the line ends first.
+ */
+function pastWord(state: EditorState, isForward: boolean): number | null {
+    const { head } = state.selection.main;
+    const line = state.doc.lineAt(head);
+    const { to, text } = line;
+    const from = Math.min(head, Math.max(line.from, startOfText(writtenIn(state), head)));
+    const categorize = state.charCategorizer(head);
+    let category: CharCategory | null = null;
+    let place = head;
+    for (;;) {
+        const start = Math.min(to, Math.max(from, pastUnseen(state, place, isForward)));
+        if (start === (isForward ? to : from)) {
+            break;
+        }
+        const atom = atomAt(state, start, isForward);
+        const next = atom === null ? line.from + findClusterBreak(text, start - line.from, isForward) : isForward ? atom.to : atom.from;
+        // Of a character with a backslash only the character is shown.
+        const shown = text.slice(Math.min(start, next) - line.from, Math.max(start, next) - line.from).replace(/^\\(?=.)/, "");
+        const is = categorize(shown);
+        if (category !== null && is !== category) {
+            break;
+        }
+        category = shown === " " && place === head ? null : is;
+        place = next;
+    }
+    return place === head ? null : place;
+}
+
+/** Deletes the word next to the caret, and the blank between them. */
+function deleteWord(isForward: boolean): Command {
+    return (view) => {
+        const { state } = view;
+        const { head } = state.selection.main;
+        const place = isPlainCaret(state) && !(!isForward && signJustTyped(state)) ? pastWord(state, isForward) : null;
+        if (place === null) {
+            return false;
+        }
+        view.dispatch({
+            changes: { from: Math.min(head, place), to: Math.max(head, place) },
+            userEvent: isForward ? "delete.forward" : "delete.backward",
+            scrollIntoView: true,
+        });
+        return true;
+    };
+}
+
+function oneOf(...commands: readonly Command[]): Command {
+    return (view) => commands.some((command) => command(view));
+}
+
 const forwards: Command = (view) => {
     const { state } = view;
     if (!isPlainCaret(state)) {
@@ -237,11 +337,11 @@ const forwards: Command = (view) => {
 export const unseenKeymap: readonly KeyBinding[] = [
     { key: "Enter", run: continueBlock },
     { key: "Backspace", run: backwards, shift: backwards },
-    { key: "Mod-Backspace", run: backwards },
-    { mac: "Alt-Backspace", run: backwards },
+    { key: "Mod-Backspace", mac: "Alt-Backspace", run: oneOf(backwards, deleteWord(false)) },
+    { mac: "Mod-Backspace", run: backwards },
     { key: "Delete", run: forwards },
-    { key: "Mod-Delete", run: forwards },
-    { mac: "Alt-Delete", run: forwards },
+    { key: "Mod-Delete", mac: "Alt-Delete", run: oneOf(forwards, deleteWord(true)) },
+    { mac: "Mod-Delete", run: forwards },
     { key: "ArrowLeft", run: arrow("left") },
     { key: "ArrowRight", run: arrow("right") },
     { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: arrow("left") },

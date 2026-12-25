@@ -253,7 +253,7 @@ export function hintOf(quote: SyntaxNode, slice: Slice): Hint | null {
 }
 
 /** True for the `Link` node that is the marker of a hint block, `[!NOTE]`. */
-function isHintMarker(node: SyntaxNode, slice: Slice): boolean {
+export function isHintMarker(node: SyntaxNode, slice: Slice): boolean {
     const quote = node.parent?.parent ?? null;
     return quote?.name === "Blockquote" && hintOf(quote, slice)?.markerFrom === node.from;
 }

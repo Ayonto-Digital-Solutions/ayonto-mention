@@ -8,9 +8,10 @@ import type { Command } from "@codemirror/view";
 import { editorMode, fieldReading } from "../fieldState";
 import { isLocked } from "../lock";
 import { formatBlocks, renumbered } from "./blocks";
-import { applied, inFrontOfSigns } from "./inline";
+import { applied } from "./inline";
 import { TEXT, behindQuotes, innermost, itemStartingOn, linesOf } from "./lines";
 import type { Item, Line, ListKind } from "./lines";
+import { inFrontOfSigns } from "./wrapped";
 import { readAs, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -182,6 +183,10 @@ export const removeSign: Command = (view) => {
     } else if (item?.textFrom === head) {
         const kind: ListKind = item.kind;
         changes = formatBlocks(written, main, { block: "list", kind });
+        if (changes === null && item.textFrom >= line.to) {
+            // The line below belongs to it, though nothing in front of that says so. An item without a text still goes.
+            ({ changes } = applied(written.text, [{ from: item.mark.from, to: line.to, insert: "" }]));
+        }
     } else if (line.quoteMarks.length > 0 && head === behindQuotes(written.text, line, line.quotes)) {
         changes = formatBlocks(written, main, { block: "quote" });
     }

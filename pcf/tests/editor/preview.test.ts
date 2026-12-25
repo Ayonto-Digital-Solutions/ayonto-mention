@@ -77,7 +77,20 @@ describe("markup while editing", () => {
         expect(styled(view.state, "cm-ay-mark")).toEqual([]);
     });
 
-    it.each([["#"], ["-"], [">"], ["##"]])("shows %s until there is a blank behind it: it may be the start of something else", async (sign) => {
+    it("never shows the sign of a quote: a line that starts with it is one, with a blank behind it or without", async () => {
+        for (const [markdown, shown] of [
+            [">", ""],
+            [">a", "a"],
+            ["> a\n>\n> b", "ab"],
+        ] as const) {
+            const view = mount(markdown);
+            await focus(view);
+            caretAt(view, 1);
+            expect(view.contentDOM.textContent).toBe(shown);
+        }
+    });
+
+    it.each([["#"], ["-"], ["##"]])("shows %s until there is a blank behind it: it may be the start of something else", async (sign) => {
         const view = mount(sign);
         await focus(view);
         caretAt(view, sign.length);
