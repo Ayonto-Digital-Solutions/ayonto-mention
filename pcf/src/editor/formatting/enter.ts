@@ -2,7 +2,7 @@
  * What Enter and Backspace do in lists and quotes: the next line goes on with
  * the list, and an empty item ends it, as in every text program.
  */
-import type { EditorState, TransactionSpec } from "@codemirror/state";
+import type { ChangeSet, EditorState, TransactionSpec } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 
 import { editorMode, fieldReading } from "../fieldState";
@@ -163,6 +163,23 @@ export const continueBlock: Command = (view) => {
     return true;
 };
 
+/**
+ * An item made text again. Where its text would begin a list, a heading or a
+ * quote of its own without the box in front of it, a backslash keeps it text.
+ */
+function withoutItem(written: Written, textFrom: number, kind: ListKind): ChangeSet | null {
+    const off = (now: Written, at: number): ChangeSet | null => formatBlocks(now, { from: at, to: at }, { block: "list", kind });
+    const sign = /^(?:\d{1,9}(?=[.)])|(?=[-+#>*_]))/.exec(written.text.slice(textFrom))?.[0];
+    const changes = off(written, textFrom);
+    if (changes !== null || sign === undefined) {
+        return changes;
+    }
+    const at = textFrom + sign.length;
+    const { changes: guard, after } = applied(written.text, [{ from: at, to: at, insert: "\\" }]);
+    const bare = off(readAs(after), textFrom);
+    return bare === null ? null : guard.compose(bare);
+}
+
 /** Takes the sign of a heading, an item or a quote off when Backspace is pressed right behind it. */
 export const removeSign: Command = (view) => {
     const { state } = view;
@@ -183,8 +200,7 @@ export const removeSign: Command = (view) => {
     if (sign !== undefined && head > sign.to && written.text.slice(sign.to, head).trim() === "") {
         changes = formatBlocks(written, main, { block: "text" });
     } else if (item?.textFrom === head) {
-        const kind: ListKind = item.kind;
-        changes = formatBlocks(written, main, { block: "list", kind });
+        changes = withoutItem(written, item.textFrom, item.kind);
         if (changes === null && item.textFrom >= line.to) {
             // The line below belongs to it, though nothing in front of that says so. An item without a text still goes.
             ({ changes } = applied(written.text, [{ from: item.mark.from, to: line.to, insert: "" }]));
@@ -195,9 +211,12 @@ export const removeSign: Command = (view) => {
     if (changes === null) {
         return false;
     }
+    const place = changes.mapPos(main.head, 1);
+    // What is typed next goes in front of a backslash that was put there now, not behind it.
+    const isBehindGuard = changes.mapPos(main.head, -1) < place && changes.apply(state.doc).sliceString(place - 1, place) === "\\";
     view.dispatch({
         changes,
-        selection: { anchor: changes.mapPos(main.head, 1) },
+        selection: { anchor: isBehindGuard ? place - 1 : place },
         userEvent: "input.format",
         scrollIntoView: true,
     });
