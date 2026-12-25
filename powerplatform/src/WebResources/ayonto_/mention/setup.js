@@ -4023,7 +4023,7 @@
       }
       // „Start“ saves a part of what may wait for its column. The page says how much of the rest is left.
       // The three values its question showed are not the rest: what was wished for them is answered now,
-      // or waits on only because nobody knows what came of the try.
+      // or waits on because the try did not bring it, which the report says anyway.
       const shownAtStart = /** @type {readonly string[]} */ (SWITCHES);
       const left = only ? [...waitingFor(only.table, only.field).keys()].filter((path) => !shownAtStart.includes(path)).length : 0;
       if (left > 0) {
@@ -4663,8 +4663,12 @@
     if (values.size > 0 && !(await saveColumns({ table, field, values, seen: known }))) {
       return;
     }
-    if (stateOfColumn(table, field)?.enabled) {
-      noLongerWaiting(table, field, shownHere.map(([path]) => path));
+    const now = stateOfColumn(table, field);
+    if (now?.enabled) {
+      // A wish is answered where the column holds what the step showed. Where somebody else was faster, or
+      // nobody knows what became of the try, the column may hold something else, and the wish goes on waiting.
+      const held = settingsOf(now) ?? {};
+      noLongerWaiting(table, field, shownHere.filter(([path, value]) => isSameValue(path, valueAt(held, path), value)).map(([path]) => path));
       Object.assign(state, { adding: false, guided: { table, field } });
       state.picked = { ...state.picked, table: "", field: "" };
     }

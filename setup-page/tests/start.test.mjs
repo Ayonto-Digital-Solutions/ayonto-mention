@@ -213,6 +213,52 @@ test.describe("step 2, the field", () => {
     await expectSaved(page);
   });
 
+  test("somebody else's change refuses step 2 and is told there; the rest goes on waiting in „Felder“", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
+    const page = await open("fields");
+    await page.locator("#column-account-description-switch").click();
+    await page.locator("#settings-more-head").click();
+    await page.locator("#setting-mentions-maxPerInitiatorPerHour").fill("500");
+    await expectChanges(page, 2);
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true, inApp: { enabled: false } } });
+
+    await page.locator("#tab-overview").click();
+    await pickField(page);
+    await page.locator("#start-on").click();
+    await confirm(page);
+    await expect(notice(page)).toContainText("Jemand anderes hat die Einstellungen inzwischen geändert:");
+    await expect(notice(page)).toContainText("Nachricht in der App: an → aus");
+
+    await page.locator("#tab-columns").click();
+    await expectChanges(page, 1);
+    await page.locator("#columns-save").click();
+    await confirm(page);
+    await expectSaved(page);
+    expect(dataverse.stored("account", "description").settings, "the other person's change stays").toMatchObject({ mentions: { inApp: { enabled: false }, maxPerInitiatorPerHour: 500 } });
+  });
+
+  test("a wish goes on waiting where step 2 was refused and the column does not hold what it showed", async ({ open, dataverse }) => {
+    freshlyImported(dataverse);
+    dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
+    const page = await open("fields");
+    await page.locator("#column-account-description-switch").click();
+    await page.getByRole("switch", { name: "Personen mit @ erwähnen" }).click();
+    await expectChanges(page, 2);
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
+
+    await page.locator("#tab-overview").click();
+    await pickField(page);
+    await page.locator("#start-mentions").click();
+    await page.locator("#start-on").click();
+    await confirm(page);
+    await expect(notice(page)).toContainText("Nicht gespeichert: Beschreibung (Firma).");
+
+    await page.locator("#tab-columns").click();
+    await expectChanges(page, 1);
+    await expect(page.getByRole("switch", { name: "Personen mit @ erwähnen" })).not.toBeChecked();
+  });
+
   test("saves only the three values it shows: the rest of the same field stays in „Felder“, and the page says how much", async ({ open, dataverse }) => {
     freshlyImported(dataverse);
     dataverse.store("account", "description", { enabled: false, mentions: { enabled: true } });
