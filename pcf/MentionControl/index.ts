@@ -10,6 +10,7 @@ import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
 import type { MentionRecordContext } from "../src/domain/recordContext";
 import type { EditorChange } from "../src/editor/content";
+import { HeldText } from "../src/editor/images/images";
 import type { ImageFailure, ImageSetup, ImageStrings } from "../src/editor/images/images";
 import type { MarkdownFieldStrings } from "../src/editor/strings";
 import { DataverseUserSearchService } from "../src/services/dataverseUserSearchService";
@@ -176,6 +177,8 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private files: RichTextFiles | null = null;
     /** What showing and adding images is built from; null without the one above. Made once, as the strings are. */
     private images: ImageSetup | null = null;
+    /** Tells the files on their way into the text when the field holds another one. */
+    private readonly heldText = new HeldText();
 
     /** @param runsOn What the connection runs on in a test. The framework hands nothing in. */
     constructor(private readonly runsOn: ConnectionOptions = {}) {}
@@ -192,7 +195,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         // Not every host has every part of the context.
         const { webAPI, userSettings }: Partial<ComponentFramework.Context<IInputs>> = context;
         const options: ConnectionOptions = { api: webAPI, userId: userSettings?.userId ?? null, ...this.runsOn };
-        this.connection = new FieldConnection(options);
+        this.connection = new FieldConnection(options, () => {
+            this.heldText.replaced();
+        });
         this.saves = new SaveWatch(options);
         this.files = this.filesOf(webAPI);
     }
@@ -288,6 +293,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     /** There is an id where there was none: the connection is told what that means, and the field is read after that. */
     private takeFirstSave(column: HostColumn): void {
         this.savedAs = column.recordId;
+        this.heldText.doubted();
         this.saves.readFirstSave(column, (columnText) => {
             this.tellFirstSave(columnText);
             this.openField();
@@ -307,9 +313,15 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             return;
         }
         const became = this.newTexts?.judge(columnText) ?? "saved";
+        // Only a text that was the new record's own proves it.
+        const proof = became === "saved" && columnText !== null && this.newTexts?.knows(columnText) === true ? columnText : null;
+        if (proof === null) {
+            // The text goes along all the same. A file that is on its way does not: it was meant for the new record.
+            this.heldText.replaced();
+        }
+        this.heldText.confirmed();
         if (became === "saved") {
-            // Only a text that was the new record's own proves it. Without one the images wait for the next save.
-            const proof = columnText !== null && this.newTexts?.knows(columnText) === true ? columnText : null;
+            // Without a proof the images that are in the text wait for the next save.
             this.isAssumed = proof === null;
             this.newTexts = null;
             if (proof !== null) {
@@ -339,7 +351,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // Nothing of the one that was given up follows. The editor stays, and shows the other text once the
             // focus is not in it: somebody can be typing, and what is typed counts.
             this.due = "load";
-            this.files?.recordLeft();
+            this.leaveImages();
         } else {
             this.connection.savedOtherwise(unprovenId, became);
         }
@@ -364,8 +376,14 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         }
         this.savedAs = null;
         this.settleNew();
-        this.files?.recordLeft();
+        this.leaveImages();
         this.saves.forget();
+    }
+
+    /** Neither the images that wait for their record nor the files on their way go on to the next one. */
+    private leaveImages(): void {
+        this.files?.recordLeft();
+        this.heldText.recordLeft();
     }
 
     /**
@@ -738,6 +756,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 picture: pictureElement,
                 enabled: () => this.connection.canAddImages,
                 strings: this.imageStrings(context),
+                text: this.heldText,
             };
         }
         return this.images;

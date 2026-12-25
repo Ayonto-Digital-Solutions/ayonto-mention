@@ -11,7 +11,7 @@ import { projectMarkdown, toPlainText } from "../../src/domain/plainText";
 import { fieldReading } from "../../src/editor/fieldState";
 import { images, insertImages, offersImages } from "../../src/editor/images/images";
 import type { ImageFailure } from "../../src/editor/images/images";
-import { MAX_FILES_AT_ONCE } from "../../src/editor/images/images";
+import { HeldText, MAX_FILES_AT_ONCE } from "../../src/editor/images/images";
 import { writingImage } from "../../src/editor/images/writing";
 import { createEditorState } from "../../src/editor/setup";
 import { pictureElement } from "../../src/services/images/pictureElement";
@@ -31,10 +31,10 @@ interface Stage {
     readonly additions: SetupOverrides["additions"];
 }
 
-function stage(markdown: string, overrides: SetupOverrides = {}): Stage {
+function stage(markdown: string, overrides: SetupOverrides = {}, text?: HeldText): Stage {
     const service = new ServiceByHand();
     const isOn = { isOn: true };
-    const additions = [images({ service, picture: pictureElement, enabled: () => isOn.isOn, strings: STRINGS })];
+    const additions = [images({ service, picture: pictureElement, enabled: () => isOn.isOn, strings: STRINGS, text })];
     return { view: mount(markdown, { ...overrides, additions }), service, switch: isOn, additions };
 }
 
@@ -613,6 +613,185 @@ describe("where an image can stand", () => {
         expect(beside(view)).toEqual(["a.png: column-full"]);
         expect(service.discarded).toEqual([imageId(1)]);
         expect(docOf(view)).toBe("0123456789012345Text");
+    });
+});
+
+describe("a field that holds another text while the editor still shows the one before", () => {
+    const next = (on: Stage, markdown: string): void => {
+        on.view.setState(createEditorState(setupFor(markdown, { additions: on.additions })));
+    };
+
+    it("ends what is on its way and what waits, and changes nothing", async () => {
+        const text = new HeldText();
+        const { view, service } = stage("Text", {}, text);
+        insertImages(view, [png("1.png"), png("2.png")]);
+        await turns();
+
+        text.replaced();
+        expect(service.stored[0]?.isCancelled).toBe(true);
+        // The form can be drawing the field right now.
+        expect(beside(view)).toEqual(["uploading 1.png", "waiting 2.png"]);
+        await turns();
+        await store(service, 1);
+
+        expect(service.stored).toHaveLength(1);
+        expect(docOf(view)).toBe("Text");
+        expect(beside(view)).toEqual(["1.png: interrupted", "2.png: interrupted"]);
+        expect(view.dom.querySelector(".cm-announced")?.textContent).toBe("1.png: interrupted 2.png: interrupted");
+
+        // One that is taken now is meant for the text there is now.
+        insertImages(view, [png("3.png")], 4);
+        await turns();
+        await store(service, 2);
+        expect(docOf(view)).toBe(`Text ${reference("3.png", 2)}`);
+    });
+
+    it("gives the row up of a file that was stored in the same moment", async () => {
+        const text = new HeldText();
+        const { view, service } = stage("Text", {}, text);
+        insertImages(view, [png()]);
+        await turns();
+        service.stored[0]?.settle({ kind: "stored", imageId: imageId(1) });
+        text.replaced();
+        await turns();
+
+        expect(service.discarded).toEqual([imageId(1)]);
+        expect(docOf(view)).toBe("Text");
+        expect(beside(view)).toEqual(["a.png: interrupted"]);
+    });
+
+    it("sends nothing, either, where nobody has said yet whether images can be kept", async () => {
+        const text = new HeldText();
+        const { view, service } = stage("Text", {}, text);
+        service.isSilent = true;
+        insertImages(view, [png("1.png")]);
+        await turns();
+        text.replaced();
+        await turns();
+        expect(beside(view)).toEqual(["1.png: interrupted"]);
+
+        service.isSilent = false;
+        insertImages(view, [png("2.png")]);
+        await turns();
+        expect(service.stored.map(({ name }) => name)).toEqual(["2.png"]);
+    });
+
+    it("leaves what went wrong before as it is said", async () => {
+        const text = new HeldText();
+        const on = stage("Text", {}, text);
+        const { view, service } = on;
+        insertImages(view, [png()]);
+        await turns();
+        service.stored[0]?.settle({ kind: "failed", reason: "refused" });
+        await turns();
+        text.replaced();
+        await turns();
+
+        expect(beside(view)).toEqual(["a.png: refused"]);
+        next(on, "Ein anderer Text");
+        await turns();
+        expect(beside(view)).toEqual([]);
+    });
+
+    it("says it once more when the editor is given that text, unless somebody has read it or is on another record", async () => {
+        const text = new HeldText();
+        const on = stage("Text", {}, text);
+        const { view } = on;
+        insertImages(view, [png("1.png"), png("2.png")]);
+        await turns();
+        text.replaced();
+        await turns();
+        button(view).click();
+        next(on, "Ein anderer Text");
+        await turns();
+        expect(beside(view)).toEqual(["2.png: interrupted"]);
+        next(on, "Noch einer");
+        await turns();
+        expect(beside(view)).toEqual(["2.png: interrupted"]);
+
+        text.recordLeft();
+        next(on, "Ein anderer Vorgang");
+        await turns();
+        expect(beside(view)).toEqual([]);
+    });
+
+    it("says it on the record the field goes on to, where the files were on their way until then", async () => {
+        const text = new HeldText();
+        const on = stage("Text", {}, text);
+        insertImages(on.view, [png("1.png")]);
+        await turns();
+        text.recordLeft();
+        await turns();
+        next(on, "Ein anderer Vorgang");
+        await turns();
+        expect(beside(on.view)).toEqual(["1.png: interrupted"]);
+        expect(docOf(on.view)).toBe("Ein anderer Vorgang");
+    });
+
+    it("is not told any more once it is taken away", async () => {
+        const text = new HeldText();
+        const end = jest.fn();
+        const listening = jest.spyOn(text, "subscribe").mockReturnValue(end);
+        const { view, service } = stage("Text", {}, text);
+        insertImages(view, [png()]);
+        await turns();
+        expect(listening).toHaveBeenCalledTimes(1);
+        expect(end).not.toHaveBeenCalled();
+        view.destroy();
+        await turns();
+
+        expect(end).toHaveBeenCalledTimes(1);
+        expect(service.stored[0]?.isCancelled).toBe(true);
+        // For the editor that comes next, if there is one.
+        expect(text.unsaid).toEqual(["a.png"]);
+    });
+});
+
+describe("a field of which it is open whether its text is still the one of the record", () => {
+    it("holds an image back that is stored, and takes it in once that is settled", async () => {
+        const text = new HeldText();
+        const { view, service } = stage("Text", {}, text);
+        insertImages(view, [png("1.png"), png("2.png")]);
+        await turns();
+        text.doubted();
+        await store(service, 1);
+        expect(docOf(view)).toBe("Text");
+        expect(beside(view)).toEqual(["uploading 1.png", "waiting 2.png"]);
+
+        // Doubted again before anything could be written.
+        text.confirmed();
+        text.doubted();
+        await turns();
+        expect(docOf(view)).toBe("Text");
+
+        text.confirmed();
+        await turns();
+        expect(docOf(view)).toBe(`Text ${reference("1.png", 1)}`);
+        await store(service, 2);
+        expect(docOf(view)).toBe(`Text ${reference("1.png", 1)} ${reference("2.png", 2)}`);
+        expect(service.discarded).toEqual([]);
+    });
+
+    it("gives it up where the text is another one", async () => {
+        const text = new HeldText();
+        const { view, service } = stage("Text", {}, text);
+        insertImages(view, [png("1.png")]);
+        await turns();
+        text.doubted();
+        await store(service, 1);
+        text.replaced();
+        await turns();
+        expect(service.discarded).toEqual([imageId(1)]);
+        expect(beside(view)).toEqual(["1.png: interrupted"]);
+
+        // It is as open as before for whatever is taken now.
+        insertImages(view, [png("2.png")]);
+        await turns();
+        await store(service, 2);
+        expect(docOf(view)).toBe("Text");
+        text.confirmed();
+        await turns();
+        expect(docOf(view)).toContain(imageId(2));
     });
 });
 

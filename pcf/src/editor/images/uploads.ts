@@ -4,7 +4,8 @@
  * A file that is being stored is no part of the document. It stands beside it,
  * at the place its image will come to, and so nothing half done is ever saved,
  * and whoever goes on writing writes an ordinary text. The place moves along
- * with what is written in front of it.
+ * with what is written in front of it. It is a place in one text: once the
+ * field holds another, the file goes no further (see `heldText.ts`).
  *
  * Files are stored one after the other, in the order they came in: ten photos at
  * once would take every line there is, and none would be done any sooner.
@@ -19,7 +20,8 @@ import type { ImageAvailability, ImageService } from "../../domain/imageTypes";
 import { focused } from "../fieldState";
 import { isLocked } from "../lock";
 import { canAddImages, imageConfig } from "./config";
-import type { ImageFailure, ImageStrings } from "./config";
+import type { ImageConfig, ImageFailure, ImageStrings } from "./config";
+import type { HeldText, TextOfFile } from "./heldText";
 import { writingImage } from "./writing";
 
 /** More files at once are not taken: a folder of photos dropped here is a slip. */
@@ -42,22 +44,30 @@ interface Pending {
     readonly file: Blob | null;
     readonly at: number;
     readonly phase: Phase;
+    readonly text: TextOfFile;
+    /** The record it was said on what became of the file. */
+    readonly record: number;
 }
 
 const add = StateEffect.define<readonly Pending[]>();
-const setPhase = StateEffect.define<{ readonly key: number; readonly phase: Phase; readonly at?: number }>();
+const setPhase = StateEffect.define<Pick<Pending, "key" | "phase"> & Partial<Pick<Pending, "at" | "record">>>();
 /** Takes one away: its image is in the text, somebody cancelled it, or has read what went wrong. */
 const remove = StateEffect.define<number>();
 
 let lastKey = 0;
 
-function pendingOf(name: string, file: Blob | null, at: number, phase: Phase): Pending {
+function pendingOf(name: string, file: Blob | null, at: number, phase: Phase, { current, record }: HeldText): Pending {
     lastKey++;
-    return { key: lastKey, name, file, at, phase };
+    return { key: lastKey, name, file, at, phase, text: current, record };
 }
 
 function isFailed(phase: Phase): phase is { readonly failed: ImageFailure } {
     return typeof phase === "object";
+}
+
+/** Whether a file is still to come into the text it was taken for. */
+function isOnItsWay({ phase, text }: Pending): boolean {
+    return !isFailed(phase) && !text.isOver;
 }
 
 class UploadWidget extends WidgetType {
@@ -156,9 +166,11 @@ export const pendingImages = StateField.define<readonly Pending[]>({
             if (effect.is(add)) {
                 next = [...next, ...effect.value];
             } else if (effect.is(setPhase)) {
-                const { key, phase, at } = effect.value;
+                const { key, phase, at, record } = effect.value;
                 next = next.map((item) =>
-                    item.key === key ? { ...item, phase, at: at ?? item.at, file: isFailed(phase) ? null : item.file } : item,
+                    item.key === key
+                        ? { ...item, phase, at: at ?? item.at, record: record ?? item.record, file: isFailed(phase) ? null : item.file }
+                        : item,
                 );
             } else if (effect.is(remove)) {
                 next = next.filter(({ key }) => key !== effect.value);
@@ -200,10 +212,16 @@ class Uploads implements PluginValue {
     private current: { readonly key: number; readonly giveUp: () => void } | null = null;
     private isRunning = false;
     private isGone = false;
+    private readonly unsubscribe: (() => void) | undefined;
 
     constructor(private readonly view: EditorView) {
+        this.unsubscribe = this.config?.text.subscribe(this.textIsOver);
         void this.sayWhatWasLeft();
         this.start();
+    }
+
+    private get config(): ImageConfig | null {
+        return this.view.state.facet(imageConfig);
     }
 
     update({ state }: ViewUpdate): void {
@@ -218,13 +236,45 @@ class Uploads implements PluginValue {
     /** The editor is taken away, or is given another text. It has the state of this one until then. */
     destroy(): void {
         const { state } = this.view;
-        const lane = state.facet(imageConfig)?.lane;
+        const text = this.config?.text;
         this.isGone = true;
+        this.unsubscribe?.();
         this.current?.giveUp();
-        if (lane !== undefined) {
-            const unfinished = (state.field(pendingImages, false) ?? []).filter(({ phase }) => !isFailed(phase));
-            lane.left = [...lane.left, ...unfinished.map(({ name }) => name)];
+        if (text !== undefined) {
+            // One text can follow the other at once, and what was said in the first was read by nobody.
+            const ended = (state.field(pendingImages, false) ?? []).filter(({ phase, record }) =>
+                isFailed(phase) ? phase.failed === "interrupted" && record === text.record : true,
+            );
+            text.unsaid = [...text.unsaid, ...ended.map(({ name }) => name)];
         }
+    }
+
+    /**
+     * Gives up what is on its way, at once. That it is said has to wait for a
+     * moment: the form can be in the middle of drawing the field.
+     */
+    private readonly textIsOver = (): void => {
+        const { current } = this;
+        this.current = null;
+        current?.giveUp();
+        void this.interrupt();
+    };
+
+    private async interrupt(): Promise<void> {
+        await Promise.resolve();
+        const { config, view } = this;
+        const pending = this.isGone ? [] : (view.state.field(pendingImages, false) ?? []);
+        const items = pending.filter(({ phase, text }) => !isFailed(phase) && text.isOver);
+        if (config === null || items.length === 0) {
+            return;
+        }
+        const { setup, text } = config;
+        view.dispatch({
+            effects: [
+                ...items.map(({ key }) => setPhase.of({ key, phase: { failed: "interrupted" }, record: text.record })),
+                EditorView.announce.of(items.map(({ name }) => setup.strings.failed(name, "interrupted")).join(" ")),
+            ],
+        });
     }
 
     private start(): void {
@@ -235,12 +285,12 @@ class Uploads implements PluginValue {
     }
 
     private next(): Pending | undefined {
-        return this.view.state.field(pendingImages).find(({ phase }) => phase === "waiting");
+        return this.view.state.field(pendingImages).find((item) => item.phase === "waiting" && isOnItsWay(item));
     }
 
     /** What a file has come to by now. Nothing once it was cancelled, or the text is another. */
     private find(key: number): Pending | undefined {
-        return this.isGone ? undefined : this.view.state.field(pendingImages, false)?.find((item) => item.key === key);
+        return this.isGone ? undefined : this.view.state.field(pendingImages, false)?.find((item) => item.key === key && !item.text.isOver);
     }
 
     private async run(): Promise<void> {
@@ -289,10 +339,7 @@ class Uploads implements PluginValue {
         };
         const result = await upload.done;
         this.current = null;
-        // A change next to a word that is being composed would take the word apart.
-        for (let waits = 0; waits < COMPOSING_WAITS && this.find(key) !== undefined && this.view.composing; waits++) {
-            await new Promise((resolve) => setTimeout(resolve, COMPOSING_WAIT_MS));
-        }
+        await this.untilWritable(key);
         if (result.kind === "stored") {
             try {
                 this.place(item, result.imageId, service);
@@ -305,6 +352,18 @@ class Uploads implements PluginValue {
         } else if (result.kind === "failed") {
             this.fail(item, result.reason);
         }
+    }
+
+    /** Waits until something can be written into the text, or the file is given up. */
+    private async untilWritable(key: number): Promise<void> {
+        const text = this.config?.text;
+        do {
+            await text?.settled();
+            // A change next to a word that is being composed would take the word apart.
+            for (let waits = 0; waits < COMPOSING_WAITS && this.find(key) !== undefined && this.view.composing; waits++) {
+                await new Promise((resolve) => setTimeout(resolve, COMPOSING_WAIT_MS));
+            }
+        } while (text?.isInDoubt === true && this.find(key) !== undefined);
     }
 
     /** Whether images can be kept here, as far as that is known. No longer waited for once the file is given up. */
@@ -369,12 +428,11 @@ class Uploads implements PluginValue {
     /** An upload that ended with the text before says so in this one. */
     private async sayWhatWasLeft(): Promise<void> {
         await Promise.resolve();
-        const { state } = this.view;
-        const lane = state.facet(imageConfig)?.lane;
-        if (!this.isGone && lane !== undefined && lane.left.length > 0) {
-            const { left } = lane;
-            lane.left = [];
-            show(this.view, left.map((name) => pendingOf(name, null, state.doc.length, { failed: "interrupted" })));
+        const text = this.config?.text;
+        if (!this.isGone && text !== undefined && text.unsaid.length > 0) {
+            const { unsaid } = text;
+            text.unsaid = [];
+            show(this.view, unsaid.map((name) => pendingOf(name, null, this.view.state.doc.length, { failed: "interrupted" }, text)));
         }
     }
 }
@@ -414,27 +472,28 @@ function placeOfCaret({ doc, selection }: EditorState, isVisited: boolean): numb
  */
 export function insertImages(view: EditorView, files: readonly File[], at: number | null = null): boolean {
     const { state } = view;
-    const setup = state.facet(imageConfig)?.setup;
-    if (setup === undefined || files.length === 0 || !canAddImages(state)) {
+    const config = state.facet(imageConfig);
+    if (config === null || files.length === 0 || !canAddImages(state)) {
         return false;
     }
+    const { setup, text } = config;
     const place = at ?? placeOfCaret(state, state.field(visited));
     const items =
         files.length > MAX_FILES_AT_ONCE
-            ? [pendingOf("", null, place, { failed: "too-many" })]
+            ? [pendingOf("", null, place, { failed: "too-many" }, text)]
             : files.map((file) => {
                   const name = imageName(file.name, setup.strings.pastedName);
                   // Whoever cannot have an image here learns that before the file is sent.
                   const tried = writingImage(state, place, name, ANY_IMAGE);
                   if (typeof tried === "string") {
-                      return pendingOf(name, null, placeOfFailure(state, place, tried), { failed: tried });
+                      return pendingOf(name, null, placeOfFailure(state, place, tried), { failed: tried }, text);
                   }
                   // Behind the signs of a heading or of a list, should it stand in front of them.
                   let writtenAt = place;
                   tried.changes.iterChangedRanges((from) => {
                       writtenAt = from;
                   });
-                  return pendingOf(name, file, writtenAt, "waiting");
+                  return pendingOf(name, file, writtenAt, "waiting", text);
               });
     show(view, items);
     return true;
@@ -446,17 +505,18 @@ export function insertImages(view: EditorView, files: readonly File[], at: numbe
  */
 export function refuseImages(view: EditorView, files: readonly File[]): void {
     const { state } = view;
-    const strings = state.facet(imageConfig)?.setup.strings;
-    if (strings === undefined) {
+    const config = state.facet(imageConfig);
+    if (config === null) {
         return;
     }
+    const { setup, text } = config;
     const failed: ImageFailure = isLocked(state) ? "locked" : "failed";
     const place = placeOfCaret(state, state.field(visited));
     show(
         view,
         files.length > MAX_FILES_AT_ONCE
-            ? [pendingOf("", null, place, { failed: "too-many" })]
-            : files.map((file) => pendingOf(imageName(file.name, strings.pastedName), null, place, { failed })),
+            ? [pendingOf("", null, place, { failed: "too-many" }, text)]
+            : files.map((file) => pendingOf(imageName(file.name, setup.strings.pastedName), null, place, { failed }, text)),
     );
 }
 

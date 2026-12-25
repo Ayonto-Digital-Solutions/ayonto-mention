@@ -7,6 +7,7 @@ import type { EditorState } from "@codemirror/state";
 import type { ImageService, MissingReason, StoreFailure } from "../../domain/imageTypes";
 import { fieldReading } from "../fieldState";
 import { isLocked } from "../lock";
+import type { HeldText } from "./heldText";
 
 /** Why a file did not become an image in the text. */
 export type ImageFailure =
@@ -22,7 +23,7 @@ export type ImageFailure =
     /** The field is plain text now. */
     | "no-formatting"
     | "locked"
-    /** The field was given another text while the file was on its way. */
+    /** The field was given another text while the file was on its way, or went on to another record. */
     | "interrupted";
 
 /** Every word somebody reads or hears about an image. A name is the one the file has. */
@@ -63,15 +64,16 @@ export interface ImageSetup {
      */
     readonly enabled: () => boolean;
     readonly strings: ImageStrings;
+    /**
+     * Knows when the field holds another text than the one files were taken for.
+     * Left out, that is when an editor is given another one, and not before.
+     */
+    readonly text?: HeldText | undefined;
 }
 
 export interface ImageConfig {
     readonly setup: ImageSetup;
-    /**
-     * The files that were on their way when the editor was given another text.
-     * This outlives the state of the editor, which starts anew then.
-     */
-    readonly lane: { left: readonly string[] };
+    readonly text: HeldText;
 }
 
 export const imageConfig = Facet.define<ImageConfig, ImageConfig | null>({

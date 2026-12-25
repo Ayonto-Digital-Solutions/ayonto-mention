@@ -9,6 +9,7 @@
  * depends on the tool table.
  */
 import type { MentionChange, MentionDirectory } from "../src/domain/mentionTypes";
+import { canonicalPlainText } from "../src/domain/plainText";
 import { contentAfter, contentFromStored, formattingFor, plainContent } from "../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../src/editor/content";
 import type { FieldNotice, FieldSource, FieldView, NotTold } from "../src/editor/fieldView";
@@ -91,6 +92,12 @@ function formattedNotices({ state, hints }: TextFieldSnapshot, { kind }: EditorC
     });
 }
 
+/** Whether two contents are the same text with the same formatting, whatever is said about either. */
+function isSameText(one: EditorContent, other: EditorContent): boolean {
+    const textOf = (content: EditorContent): string => (content.kind === "markdown" ? content.markdown : content.text);
+    return one.kind === other.kind && textOf(one) === textOf(other);
+}
+
 export class FieldConnection implements FieldSource {
     private controller: TextFieldController | null = null;
     private shown: FieldView = {
@@ -126,7 +133,14 @@ export class FieldConnection implements FieldSource {
     /** True while nobody is told of a change (`quietly`). */
     private isQuiet = false;
 
-    constructor(private readonly options: ConnectionOptions) {}
+    /**
+     * @param onOtherText Told, at once and also while everything else is quiet, when the field is to hold a text that
+     * is not what the person made of the one before. The editor can still show that one then, and go on with it.
+     */
+    constructor(
+        private readonly options: ConnectionOptions,
+        private readonly onOtherText: () => void = () => undefined,
+    ) {}
 
     get view(): FieldView {
         return this.shown;
@@ -207,6 +221,9 @@ export class FieldConnection implements FieldSource {
             this.showText(text, { reason: content.reason, notices });
         } else {
             // Not shown yet, but what the field goes on with should the reading fail.
+            if (canonicalPlainText(text) !== canonicalPlainText(this.text)) {
+                this.onOtherText();
+            }
             this.text = text;
         }
         if (this.controller !== null) {
@@ -427,6 +444,7 @@ export class FieldConnection implements FieldSource {
 
     private show(content: EditorContent, { readOnly, notices }: Pick<FieldView, "readOnly" | "notices">): void {
         const { revision } = this.shown;
+        const isOther = !isSameText(content, this.shown.content);
         this.shown = {
             content,
             revision: content === this.shown.content ? revision : revision + 1,
@@ -435,6 +453,9 @@ export class FieldConnection implements FieldSource {
             notices,
             notTold: this.notTold,
         };
+        if (isOther) {
+            this.onOtherText();
+        }
         if (!this.isQuiet) {
             this.listeners.forEach((listener) => {
                 listener();

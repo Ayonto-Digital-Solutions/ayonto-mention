@@ -121,6 +121,35 @@ function give(how: "paste" | "drop", files: readonly File[]): boolean {
     return event.defaultPrevented;
 }
 
+/** Chooses files, and has the first of them sent. Its row is there, and the answer that says so is kept back. */
+async function send(files: readonly File[], root?: HTMLElement): Promise<void> {
+    const before = created().length;
+    const asked = stage.files.calls.length;
+    stage.files.hold();
+    choose(files, root);
+    await until(() => stage.files.calls.length > asked);
+    if (created().length === before) {
+        // Whether there is a table was asked first.
+        stage.files.release();
+        stage.files.hold();
+        await until(() => created().length > before);
+    }
+}
+
+/** Lets the answers go, and gives everything the time to come of it. */
+async function arrive(): Promise<void> {
+    stage.files.release();
+    for (let turn = 0; turn < 5; turn++) {
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+    }
+    await pass(LONG);
+}
+
+const interrupted = (...names: string[]): string[] =>
+    names.map((name) => resourceValue("Editor_ImageInterrupted").replace("{0}", name));
+
 const FORM: HostOptions = { recordId: RECORD_A, value: "Hallo" };
 
 /** A control the form makes anew in place of the one before. */
@@ -380,8 +409,9 @@ describe("the record an image is kept with", () => {
         const form = await Form.open({ recordId: null });
         form.type("Neu");
         await form.goTo(RECORD_B, async () => {
+            await pass(1000);
             choose([png("a.png")], form.rootOf());
-            await until(() => created().length === 1);
+            await until(() => rows() === 1);
             await settle();
         });
         await pass(LONG);
@@ -417,6 +447,7 @@ describe("the record an image is kept with", () => {
         // The text it was meant for is gone, so nothing will ever refer to it.
         expect(form.held()).toBe("Anderer Vorgang");
         expect(rows()).toBe(0);
+        expect(beside(form.rootOf())).toEqual(interrupted("a.png"));
         await form.close();
     });
 
@@ -597,6 +628,276 @@ describe("the record an image is kept with", () => {
 
         expect(entered()).toEqual([]);
         expect(parents()).toEqual([undefined]);
+    });
+});
+
+describe("an image that is on its way when the field gets another text", () => {
+    const INSIDE = [
+        ["with somebody in the text", () => focusEditor()],
+        ["with nobody in the text", () => blurEditor()],
+    ] as const;
+
+    it.each(INSIDE.flatMap(([who, where]) => ["", "Neu "].map((typed) => [typed, who, where] as const)))(
+        "never comes into the next record, where a new one with “%s” is given up for it %s",
+        async (typed, _who, where) => {
+            setUp();
+            keep(RECORD_B, "Wichtiger Text");
+            const form = await Form.open({ recordId: null });
+            if (typed !== "") {
+                form.type(typed);
+            }
+            await focusEditor();
+            await send([png("a.png"), png("b.png")], form.rootOf());
+            await where();
+            const { reported } = form;
+
+            await form.goTo(RECORD_B);
+            await arrive();
+            expect(form.reported).toBe(reported);
+            expect(form.values.get("description")).toBe("Wichtiger Text");
+            expect(beside(form.rootOf())).toEqual(interrupted("a.png", "b.png"));
+            // The second one was not even sent, and the row of the first is gone.
+            expect(created()).toHaveLength(1);
+            expect(rows()).toBe(0);
+
+            await blurEditor();
+            expect(form.held()).toBe("Wichtiger Text");
+            await form.save();
+            await pass(LONG);
+            expect(stage.fields.columnOf(RECORD_B)).toBe("Wichtiger Text");
+            expect(form.reported).toBe(reported);
+            await form.close();
+        },
+    );
+
+    it.each(INSIDE.flatMap(([who, where]) => ["", "Vorlage"].map((text) => [text, who, where] as const)))(
+        "does not come into a record that holds the same as every new one, “%s”, %s",
+        async (text, _who, where) => {
+            setUp();
+            const control = await start({ recordId: null, value: text });
+            await focusEditor();
+            await send([png("a.png"), png("b.png")]);
+            await where();
+
+            await host(control, { recordId: RECORD_B, value: text });
+            await arrive();
+
+            expect(control.getOutputs().field).toBe(text);
+            expect(held()).toBe(text);
+            expect(beside()).toEqual(interrupted("a.png", "b.png"));
+            expect(created()).toHaveLength(1);
+            expect(rows()).toBe(0);
+        },
+    );
+
+    it.each([
+        ["the column cannot be read", "with an error"],
+        ["nobody answers what is in the column", "never"],
+    ] as const)("does not come into a record that is only taken for the new one: %s", async (_why, answers) => {
+        setUp();
+        const form = await Form.open({ recordId: null });
+        form.type("Vor Ort ");
+        await send([png("a.png")], form.rootOf());
+        stage.hostTable.answers = answers;
+        await form.save(RECORD_A);
+        await arrive();
+
+        expect(form.held()).toBe("Vor Ort ");
+        expect(beside(form.rootOf())).toEqual(interrupted("a.png"));
+        expect(rows()).toBe(0);
+        // The record is the one there is, and takes the next one.
+        await add("b.png", form.rootOf());
+        expect(form.values.get("description")).toContain(`[Bild: b.png (${imageId(2)})]`);
+        await form.close();
+    });
+
+    it("waits for what the column holds, and comes into the text once that proves the save", async () => {
+        setUp();
+        // The platform gives a line back with another end than it was given.
+        const form = await Form.open({ recordId: null, lineEnds: "\r\n" });
+        form.type("Heute\n\nVor Ort ");
+        await send([png("a.png"), png("b.png")], form.rootOf());
+        stage.hostTable.answers = "late";
+        await form.save(RECORD_A);
+        stage.files.release();
+        await until(() => rows() === 1);
+        await settle();
+        expect(form.held()).toBe("Heute\n\nVor Ort ");
+        expect(beside(form.rootOf())).toHaveLength(2);
+
+        await pass(1000);
+        await until(() => form.held().includes(imageId(2)));
+        await form.save();
+        await pass(LONG);
+        expect(form.held().replace(/!\[[^)]*\)\s*/g, "")).toBe("Heute\n\nVor Ort ");
+        expect(parents()).toEqual([RECORD_A, RECORD_A]);
+        await form.close();
+    });
+
+    it.each(INSIDE)("leaves the text alone that somebody else gave the record meanwhile, %s", async (_who, where) => {
+        setUp();
+        const control = await start(FORM);
+        await focusEditor();
+        await send([png("a.png"), png("b.png")]);
+        await where();
+
+        await host(control, { ...FORM, value: "Von anderen" });
+        await arrive();
+        expect(control.getOutputs().field).toBe("Von anderen");
+        expect(rows()).toBe(0);
+        expect(beside()).toEqual(interrupted("a.png", "b.png"));
+
+        await blurEditor();
+        expect(held()).toBe("Von anderen");
+        expect(beside()).toEqual(interrupted("a.png", "b.png"));
+    });
+
+    it("leaves it alone, too, while the formatting of that text is still read", async () => {
+        setUp();
+        const control = await start(FORM);
+        await focusEditor();
+        await send([png("a.png")]);
+        stage.on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 1000 }, 1, "field.read");
+        await host(control, { ...FORM, value: "Von anderen" });
+        stage.files.release();
+        await until(() => rows() === 0 && beside()[0] === interrupted("a.png")[0]);
+        expect(control.getOutputs().field).toBe("Von anderen");
+
+        // One that is added now is added to the text that is about to go.
+        await send([png("b.png")]);
+        await pass(1000);
+        await arrive();
+        expect(control.getOutputs().field).toBe("Von anderen");
+        expect(rows()).toBe(0);
+        await blurEditor();
+        expect(held()).toBe("Von anderen");
+        expect(beside()).toEqual(interrupted("a.png", "b.png"));
+    });
+
+    it("leaves the text alone that is there again once the changes are discarded", async () => {
+        setUp();
+        keep(RECORD_A, "Hallo");
+        const form = await Form.open({ recordId: RECORD_A });
+        await focusEditor();
+        form.type(" Welt");
+        await send([png("a.png")], form.rootOf());
+
+        await form.goTo(RECORD_A);
+        await arrive();
+        expect(form.values.get("description")).toBe("Hallo");
+        await blurEditor();
+        expect(form.held()).toBe("Hallo");
+        expect(rows()).toBe(0);
+        await form.close();
+    });
+
+    it("comes into the text where the form only repeats it, and what somebody writes makes no other of it", async () => {
+        setUp();
+        const control = await start(FORM);
+        await send([png("a.png")]);
+        act(() => {
+            editor().dispatch({ changes: { from: 5, insert: " Welt" }, userEvent: "input.type" });
+        });
+        await host(control, FORM);
+        await host(control, { ...FORM, value: "Hallo Welt" });
+        await host(control, { ...FORM, value: "Hallo Welt", disabled: true });
+        await host(control, { ...FORM, value: "Hallo Welt" });
+        await arrive();
+
+        expect(control.getOutputs().field).toContain(imageId(1));
+        expect(control.getOutputs().field).toContain("Welt");
+        expect(rows()).toBe(1);
+    });
+
+    it("comes into the text, too, where the column writes the same one in another way", async () => {
+        setUp();
+        const text = "Hallo\r\n<Welt>";
+        const control = await start({ ...FORM, value: text });
+        await send([png("a.png")]);
+        await host(control, { ...FORM, value: text, disabled: true });
+        await host(control, { ...FORM, value: text });
+        await arrive();
+
+        expect(control.getOutputs().field).toContain(imageId(1));
+        expect(beside()).toEqual([]);
+    });
+
+    it("does not come into a field that was locked or hidden meanwhile", async () => {
+        setUp();
+        const control = await start(FORM);
+        await send([png("a.png")]);
+        await host(control, { ...FORM, disabled: true });
+        await arrive();
+        expect(held()).toBe("Hallo");
+        expect(beside()).toEqual([resourceValue("Editor_ImageLocked").replace("{0}", "a.png")]);
+        expect(rows()).toBe(0);
+
+        await host(control, FORM);
+        await send([png("b.png")]);
+        await host(control, { ...FORM, readable: false });
+        await arrive();
+        expect(rows()).toBe(0);
+        await host(control, FORM);
+        await pass(1000);
+        expect(held()).toBe("Hallo");
+        expect(control.getOutputs().field).toBe("Hallo");
+        expect(beside()).toEqual(interrupted("b.png"));
+    });
+
+    it("has what became of it said on one record only", async () => {
+        setUp();
+        const control = await start(FORM);
+        await send([png("a.png")]);
+        await host(control, { ...FORM, value: "Von anderen" });
+        await arrive();
+        expect(beside()).toEqual(interrupted("a.png"));
+
+        await host(control, { recordId: RECORD_B, value: "Anderer Vorgang" });
+        await pass(LONG);
+        expect(held()).toBe("Anderer Vorgang");
+        expect(beside()).toEqual([]);
+    });
+
+    it("holds nothing up on the next record, where it was never found out what an id meant", async () => {
+        setUp();
+        keep(RECORD_B, "Anderer Vorgang");
+        const form = await Form.open({ recordId: null });
+        form.type("Neu");
+        stage.hostTable.answers = "never";
+        await form.save(RECORD_A);
+        await form.goTo(RECORD_B);
+        await blurEditor();
+        await add("a.png", form.rootOf());
+
+        expect(form.held()).toContain(imageId(1));
+        expect(parents()).toEqual([RECORD_B]);
+        await form.close();
+    });
+
+    it("is given up when the control is, before the page takes the field away", async () => {
+        setUp();
+        const control = await start(FORM);
+        await send([png("a.png"), png("b.png")]);
+        control.destroy();
+        await arrive();
+
+        expect(created()).toHaveLength(1);
+        expect(rows()).toBe(0);
+        expect(control.getOutputs().field).toBe("Hallo");
+    });
+
+    it("is given up with the field", async () => {
+        setUp();
+        const form = await Form.open({ recordId: null });
+        form.type("Neu");
+        await send([png("a.png"), png("b.png")], form.rootOf());
+        const { reported } = form;
+        await form.close();
+        await arrive();
+
+        expect(form.reported).toBe(reported);
+        expect(created()).toHaveLength(1);
+        expect(rows()).toBe(0);
     });
 });
 
