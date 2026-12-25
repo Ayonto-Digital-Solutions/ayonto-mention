@@ -147,6 +147,9 @@ export type EditorNotice =
 /** Says that text brings its formatting along and was placed with it. Nothing in it is to be made a character. */
 export const bringsFormatting = Annotation.define<boolean>();
 
+/** On a change that is made of several, each of which was looked at by itself: there is nothing left to mend in it. */
+export const isSettled = Annotation.define<boolean>();
+
 /** Travels with the transaction the notice is about. */
 export const editorNotice = StateEffect.define<EditorNotice>();
 

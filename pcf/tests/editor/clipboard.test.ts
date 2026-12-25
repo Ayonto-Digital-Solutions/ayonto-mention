@@ -1045,9 +1045,10 @@ describe("random stretches of random texts", () => {
                 const context = { round, doc, data, result: docOf(view) };
                 if (notices.length === 0 && data[MARKDOWN_TYPE] !== undefined && !code) {
                     formatted++;
-                    const signs = [..."*_~=`[]\\#"].filter(
-                        (sign) => count(column(view), sign) > count(before, sign) + count(data["text/plain"] ?? "", sign),
-                    );
+                    // Nobody sees the address of a link that is selected up to its last letter, and it goes along.
+                    const addresses = readMarkdown(data[MARKDOWN_TYPE]).projection?.links.map(({ target }) => target) ?? [];
+                    const brought = [data["text/plain"] ?? "", ...addresses].join("");
+                    const signs = [..."*_~=`[]\\#"].filter((sign) => count(column(view), sign) > count(before, sign) + count(brought, sign));
                     const [change] = changes;
                     const around = change === undefined ? [] : joined(text, docOf(view), change);
                     expect({ ...context, signs, around }).toEqual({ ...context, signs: [], around: [] });
@@ -1064,7 +1065,7 @@ describe("random stretches of random texts", () => {
 describe("what is moved with the mouse leaves no sign behind", () => {
     it.each([
         ["a bold word", "- **|eins|** zwei\n- ^drei", "-  zwei\n- einsdrei"],
-        ["the text of a link", "a [|tag|](https://example.com/) b\n\n^c", "a  b\n\ntagc"],
+        ["the text of a link", "a [|tag|](https://example.com/) b\n\n^c", "a  b\n\n[tag](https://example.com/)c"],
         ["a part of a link", "a [t|ag|](https://example.com/) b\n\n^c", "a [t](https://example.com/) b\n\nagc"],
         ["a word in code", "`|x|`^ b", "x b"],
         ["the middle of a bold word", "a **b|c|d**^ e", "a **bd**c e"],

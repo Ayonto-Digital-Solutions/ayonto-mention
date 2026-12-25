@@ -218,22 +218,17 @@ describe.each(WRITTEN.map(({ sign, name }) => [name, sign] as const))("an image 
         expect(view.state.doc.toString()).toBe(written(here(start)).replace(/‖/g, ""));
     });
 
-    // Bold text at the end of bold text, a link that is cut through or comes into another, several entries of a list.
+    // What cannot go on in bold text goes in as text: several entries of a list.
     it.each<[string, string, string]>([
-        ["**‖▣**‖", "**a‖**", "**a▣**"],
-        ["‖**▣ c**‖", "**‖a**", "**▣ ca**"],
-        ["==‖▣== ‖b", "==‖x==", "==▣ x=="],
-        ["‖▣ [ab‖](https://example.com/)", "x‖y", "x▣ aby"],
-        ["‖▣ a_b [ab](https://example.com/)‖", "[x‖y](https://example.org/)", "[x▣ a_b ab (https://example.com/)y](https://example.org/)"],
         ["‖- a\n- ▣‖", "**x‖y**", "**x• a\n• ▣y**"],
-        ["# ‖**▣**‖", "**a‖**", "**a▣**"],
+        ["‖- ▣ a_b [ab](https://example.com/)\n- c‖", "**x‖y**", "**x• ▣ a_b ab (https://example.com/)\n• cy**"],
+        // The address goes along where nothing but the text of a link was selected.
+        ["- d\n- ‖▣ [ab](https://example.com/)\n- [ef‖](https://example.org/) g", "**x‖ y**", "**x▣ ab (https://example.com/)\n• ef (https://example.org/) y**"],
         // A sign that is text next to a letter is so next to the image, too.
-        ["‖▣\\_neu\\_▣ [ab‖](https://example.com/)", "x‖y", "x▣\\_neu\\_▣ aby"],
-        ["‖▣\\~~neu\\~~▣ [ab‖](https://example.com/)", "x‖y", "x▣\\~\\~neu\\~\\~▣ aby"],
-        // Where a word would begin the entry, the image does.
-        ["‖▣ [ab‖](https://example.com/)", "a\n- ‖", "a\n- ▣ ab"],
+        ["‖- ▣\\_neu\\_▣\n- c‖", "**x‖y**", "**x• ▣\\_neu\\_▣\n• cy**"],
+        ["‖- ▣\\~~neu\\~~▣\n- c‖", "**x‖y**", "**x• ▣\\~\\~neu\\~\\~▣\n• cy**"],
         // What only looks like an image is the text it was.
-        ["‖[Bild: x] und ▣ [Bild: y (1)] [ab‖](https://example.com/)", "x‖y", "x\\[Bild: x\\] und ▣ \\[Bild: y (1)\\] aby"],
+        ["‖- [Bild: x] und ▣ [Bild: y (1)]\n- c‖", "**x‖y**", "**x• \\[Bild: x\\] und ▣ \\[Bild: y (1)\\]\n• cy**"],
     ])("is an image still where the rest of %s goes as text: into %s", async (start, there, expected) => {
         const clipboard = await take(fieldAt(here(start)));
         const view = fieldAt(there);
@@ -245,9 +240,28 @@ describe.each(WRITTEN.map(({ sign, name }) => [name, sign] as const))("an image 
         expect(view.state.doc.toString()).toBe(there.replace("‖", ""));
     });
 
+    it.each<[string, string, string]>([
+        ["**‖▣**‖", "**a‖**", "**a▣**"],
+        ["# ‖**▣**‖", "**a‖**", "**a▣**"],
+        ["‖**▣ c**‖", "**‖a**", "**▣ c** **a**"],
+        ["==‖▣== ‖b", "==‖x==", "==▣== ==x=="],
+        ["‖▣ [ab‖](https://example.com/)", "x‖y", "x▣ [ab](https://example.com/)y"],
+        ["‖▣ [ab‖](https://example.com/)", "a\n- ‖", "a\n- ▣ [ab](https://example.com/)"],
+        ["‖▣ a_b [ab](https://example.com/)‖", "[x‖y](https://example.org/)", "[x](https://example.org/)▣ a_b [ab](https://example.com/)[y](https://example.org/)"],
+    ])("goes along with the formatting of %s into %s", async (start, there, expected) => {
+        const clipboard = await take(fieldAt(here(start)));
+        const view = fieldAt(there);
+        paste(view, clipboard);
+
+        expect(short(view.state.doc.toString())).toBe(here(expected));
+        expect(wrongWith(view)).toBeNull();
+        undo(view);
+        expect(view.state.doc.toString()).toBe(there.replace("‖", ""));
+    });
+
     it("stays text where an address in front of it would take it in", async () => {
-        const clipboard = await take(fieldAt(here("‖[https://example.com/](https://example.com/)▣ [ab‖](https://example.com/)")));
-        const view = fieldAt("x-! ‖ y");
+        const clipboard = await take(fieldAt(here("‖- [https://example.com/](https://example.com/)▣ ab\n- c‖")));
+        const view = fieldAt("**x-! ‖ y**");
         paste(view, clipboard);
 
         expect(view.contentDOM.querySelectorAll(".cm-ay-picture")).toHaveLength(0);
@@ -270,12 +284,10 @@ describe.each(WRITTEN.map(({ sign, name }) => [name, sign] as const))("an image 
     });
 
     it("does not become two where the same words stand beside it as text", async () => {
-        const view = fieldAt(here("▣ `a‖b`"));
+        const view = fieldAt(here("- ▣ `a‖b`\n- c"));
         paste(view, await take(fieldAt(here("‖▣‖"))));
-        const start = view.state.doc.toString();
-        view.dispatch({ changes: { from: start.length, insert: " [ab](https://example.com/)" } });
-        view.dispatch({ selection: { anchor: 0, head: view.state.doc.toString().indexOf("b](") } });
-        const there = fieldAt("x‖y");
+        view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+        const there = fieldAt("**x‖y**");
         paste(there, await take(view));
 
         // Nothing says which of them is the image, so that both are the text they are in the column.
@@ -317,7 +329,7 @@ describe.each(WRITTEN.map(({ sign, name }) => [name, sign] as const))("an image 
     });
 
     it.each<[string, string, string]>([
-        ["a ‖▣ [bc‖d](https://example.com/)", "**x|**", "a [d](https://example.com/)\n\n**x▣ bc**"],
+        ["a ‖▣ [bc‖d](https://example.com/)", "**x|**", "a [d](https://example.com/)\n\n**x▣ [bc](https://example.com/)**"],
         ["**‖▣**‖ b", "**x|**", " b\n\n**x▣**"],
     ])("is an image still where %s is dragged to %s", (start, there, expected) => {
         const view = fieldAt(here(`${start}\n\n${there.replace("|", "")}`));

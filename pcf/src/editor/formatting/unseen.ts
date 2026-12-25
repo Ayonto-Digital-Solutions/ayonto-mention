@@ -14,7 +14,7 @@ import type { Extension, TransactionSpec } from "@codemirror/state";
 import { Direction } from "@codemirror/view";
 import type { Command, EditorView, KeyBinding } from "@codemirror/view";
 
-import { bringsFormatting, editorMode } from "../fieldState";
+import { bringsFormatting, editorMode, isSettled } from "../fieldState";
 import { atomAt, pastUnseen } from "../preview";
 import { canFormat, continueBlock, removeSign } from "./enter";
 import { itemStartingOn, linesOf } from "./lines";
@@ -219,7 +219,7 @@ function isWords(text: string): boolean {
 function isByHand(asked: Transaction): boolean {
     const event = asked.annotation(Transaction.userEvent) ?? "";
     const isPlaced = asked.annotation(bringsFormatting) === true && !isWords(onlyChange(asked)?.insert ?? "");
-    return /^(?:delete(?:\..+)?|input|input\.type|input\.paste|input\.drop)$/.test(event) && !isPlaced;
+    return /^(?:delete(?:\..+)?|input|input\.type|input\.paste|input\.drop)$/.test(event) && !isPlaced && asked.annotation(isSettled) !== true;
 }
 
 /** Asked before anything looks at what a change does to the formatting. */

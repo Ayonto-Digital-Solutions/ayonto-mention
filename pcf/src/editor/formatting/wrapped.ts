@@ -80,6 +80,18 @@ export function inFrontOfSigns(written: Written, at: number): number {
     }
 }
 
+/** The same behind a place: where the signs end that close something there. */
+export function behindSigns(written: Written, at: number): number {
+    let place = at;
+    for (;;) {
+        const { name, from, to, parent } = written.tree.resolveInner(place, 1);
+        if (!name.endsWith("Mark") || from !== place || parent?.to !== to || wrappedBy(written, parent) === null) {
+            return place;
+        }
+        place = to;
+    }
+}
+
 /**
  * What a link ends with around another text than its own. Where its text is
  * what names the address, that name has to be written down then.

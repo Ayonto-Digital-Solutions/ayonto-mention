@@ -17,7 +17,7 @@ import { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 
 import { codeSpan } from "../../domain/paste/escape";
-import { bringsFormatting, editorMode, fieldReading, readingAfter } from "../fieldState";
+import { bringsFormatting, editorMode, fieldReading, isSettled, readingAfter } from "../fieldState";
 import { isLocked } from "../lock";
 import { asCharacter, settledInFront, signWaiting, signsInWords, startOfWritten } from "./characters";
 import { withoutHeadings } from "./blocks";
@@ -434,16 +434,12 @@ function correctedCharacter(asked: Transaction, change: Change, typed: Typed): T
  * The signs of a copy that are characters in it. Those that may have been put
  * there to end what it goes into, and to go on with it, are left out: at its
  * start, but for the asterisk of a word or one behind a blank, and behind a
- * blank at its end. So are those that were written again where it was taken
- * from: what is dropped is what is selected then.
+ * blank at its end.
  */
 function strayIn(asked: Transaction): readonly number[] {
-    const { changes, newDoc, newSelection } = asked;
+    const { changes, newDoc } = asked;
     const stray: number[] = [];
     changes.iterChanges((_from, _to, from, to, inserted) => {
-        if (asked.isUserEvent("move") && (to <= newSelection.main.from || from >= newSelection.main.to)) {
-            return;
-        }
         const { text, tree } = readAs(inserted.toString());
         for (const { index, 0: row } of text.matchAll(/[*_~=]+/g)) {
             const around = newDoc.sliceString(Math.max(0, from - 1), from) + text.charAt(row.length);
@@ -928,6 +924,9 @@ function withLinesKept(asked: Transaction, done: Transaction | readonly Transact
 
 /** A change, and what its surroundings need then. */
 function settledChange(asked: Transaction): Transaction | readonly TransactionSpec[] {
+    if (asked.annotation(isSettled) === true) {
+        return asked;
+    }
     try {
         const done = withFormatting(asked);
         return startsFormatted(asked) ? withLinesKept(asked, keepingWords(asked, done)) : done;
@@ -939,11 +938,15 @@ function settledChange(asked: Transaction): Transaction | readonly TransactionSp
 
 const typing = EditorState.transactionFilter.of(settledChange);
 
+/** A change and what its surroundings need then, for a step that is made of several. */
+export function settledOn(state: EditorState, spec: TransactionSpec): Transaction {
+    const done = settledChange(state.update({ ...spec, filter: false }));
+    return done instanceof Transaction ? done : state.update({ filter: false }, ...done);
+}
+
 /** What taking what is selected out of the text comes to, for a step that does more than that: the signs go that are around nothing then. */
 export function takenOut(state: EditorState, { from, to }: Span): ChangeSet {
-    const asked = state.update({ changes: { from, to }, userEvent: "delete.selection", filter: false });
-    const done = settledChange(asked);
-    const { changes } = done instanceof Transaction ? done : state.update({ filter: false }, ...done);
+    const { changes } = settledOn(state, { changes: { from, to }, userEvent: "delete.selection" });
     // What changes in one stretch is one change. Several steps led to it, and nothing can be put in between them.
     const edits: Edit[] = [];
     changes.iterChanges((start, end, _from, _to, inserted) => {
