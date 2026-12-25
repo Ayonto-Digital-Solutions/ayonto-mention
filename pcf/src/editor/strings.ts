@@ -89,7 +89,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     maskedValue: "* * * * *",
     plainNotices: {
         "too-long": "This text is longer than the editor formats. It is edited as plain text.",
-        unreadable: "This text is too nested to be shown with its formatting. It is edited as plain text.",
+        unreadable: "This text has too many levels to be shown with its formatting. It is edited as plain text.",
         limit: "This text cannot be shown with its formatting. It is edited as plain text.",
         error: "This text could not be read. It is edited as plain text.",
     },
@@ -107,7 +107,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
     readOnlyHint: "You can only read this field.",
     fieldNotices: {
         offline: "No connection. You can keep editing the text.",
-        "offline-locked": "No connection.",
+        "offline-locked": "No connection. The text cannot be changed right now.",
         incomplete: "This field is not set up completely. The text is saved as usual, without formatting.",
         unavailable: "Formatting is not available at the moment. The text is saved as usual.",
         "mentions-unavailable": "Mentions are not available right now. The text is saved as usual.",
@@ -140,7 +140,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         "mention-not-possible": "Nobody can be mentioned at this place.",
         "mention-in-code": "Nobody can be mentioned in code.",
     },
-    keyboardHint: "Ctrl+Enter opens the link at the cursor or ticks the task on its line.",
+    keyboardHint: "Ctrl+Enter opens the link at the cursor or ticks the task on this line.",
     toolbar: {
         label: "Formatting",
         controlKey: "Ctrl",

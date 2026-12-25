@@ -304,7 +304,7 @@
     <value>No connection. You can keep editing the text.</value>
   </data>
   <data name="Editor_OfflineLockedNotice" xml:space="preserve">
-    <value>No connection.</value>
+    <value>No connection. The text cannot be changed right now.</value>
   </data>
   <data name="Editor_IncompleteNotice" xml:space="preserve">
     <value>This field is not set up completely. The text is saved as usual, without formatting.</value>
@@ -337,7 +337,7 @@
     <value>This text is too long to be formatted (limit: {0} characters). It is edited as plain text.</value>
   </data>
   <data name="Editor_PlainUnreadable" xml:space="preserve">
-    <value>This text is too nested to be shown with its formatting. It is edited as plain text.</value>
+    <value>This text has too many levels to be shown with its formatting. It is edited as plain text.</value>
   </data>
   <data name="Editor_PlainLimit" xml:space="preserve">
     <value>This text cannot be shown with its formatting. It is edited as plain text.</value>
@@ -508,7 +508,7 @@
     <value>This address cannot be linked to. Allowed are web addresses and email addresses.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
-    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the cursor or ticks the task on its line.</value>
+    <value>Ctrl+Enter (Mac: Cmd+Enter) opens the link at the cursor or ticks the task on this line.</value>
   </data>
   <data name="Editor_Image" xml:space="preserve">
     <value>Image: {0}</value>
