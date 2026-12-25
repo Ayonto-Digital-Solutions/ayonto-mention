@@ -128,7 +128,9 @@ Spaltensicherheit.
 
 Unter **Start**, Schritt 2 „Textfeld einschalten“: Tabelle und Textfeld wählen, mit **Text formatieren** und
 **Personen mit @ erwähnen** festlegen, was das Feld können soll (mindestens eines davon), dann
-**Einschalten …**. Weitere Felder richtest du mit **Weiteres Feld einrichten** ein. Dafür brauchst du die
+**Einschalten …**. Die Frage davor nennt, was eingeschaltet wird und wie eine erwähnte Person davon
+erfährt. Schritt 2 speichert nur diese Werte; was für dasselbe Feld unter **Felder** noch offen ist, bleibt
+dort, und die Seite sagt, wie viel es ist. Weitere Felder richtest du mit **Weiteres Feld einrichten** ein. Dafür brauchst du die
 Rolle „Ayonto Text – Verwaltung“ oder Systemadministrator-Rechte ([Abschnitt 3](#3-team-berechtigen)).
 
 Nur geeignete Spalten lassen sich einschalten. Beim Ausschalten bleiben Einstellungen, Vorlagen
@@ -146,7 +148,7 @@ aufräumen. Sonst bleiben Kopien ihres Texts in `ayonto_text`. Wie das geht, ste
 
 **In die nächste Umgebung übertragen:** Einstellungen wandern nicht mit der Lösung. Ist in der
 Entwicklungsumgebung alles eingerichtet, gibt es unter **Start** „Für die nächste Umgebung herunterladen“.
-In der nächsten Umgebung wählst du bei Schritt 2 **Aus anderer Umgebung übernehmen …** und die Datei;
+In der nächsten Umgebung wählst du bei Schritt 2 **Einstellungsdatei einlesen …** und die Datei;
 die Seite führt dafür in den Bereich **Felder** und danach zurück zu **Start**. Eine Vorschau zeigt je
 Spalte, was sich ändert; gespeichert wird erst danach.
 
@@ -265,8 +267,9 @@ einfügen und Tabelle und Spalte anpassen (logische Namen, klein geschrieben):
 Ohne Rolle bleibt das Feld ein gewöhnliches Textfeld: Der Text wird gespeichert, die Formatierung nicht.
 Deshalb kommt das Team **vor** dem Formular. Auf der Seite unter **Start**, Schritt 3 „Team berechtigen“,
 oder unter **Zugriff**: Teams die Rollen geben. Hat noch kein Team eine, stehen dort gleich alle Teams.
-Personen mit einer direkt zugewiesenen Rolle zeigt die Seite nur an; ihnen gibt man Rollen im Power
-Platform Admin Center. Die Rollen gelten für alle eingeschalteten Felder, nicht je Feld.
+Wer keine Sicherheitsrollen vergeben darf, liest bei Schritt 3, wen er
+bitten muss, und macht mit Schritt 4 weiter. Personen mit einer direkt zugewiesenen Rolle zeigt die Seite
+nur an; ihnen gibt man Rollen im Power Platform Admin Center. Die Rollen gelten für alle eingeschalteten Felder, nicht je Feld.
 
 | Wer | Rolle | Auf der Seite |
 |---|---|---|
@@ -294,8 +297,8 @@ bei der Textspalte das Steuerelement „Ayonto Mention“ hinzufügen und einste
 | Eigenschaft | So | Nicht so |
 |---|---|---|
 | Textspalte | die Spalte aus Schritt 2 | |
-| Datensatz-ID | **an eine Tabellenspalte binden**, und zwar an den Primärschlüssel, etwa `accountid` | nicht an die Namensspalte, etwa `name`, und kein fester Wert |
-| Tabellenname | **fester Wert**: der logische Name der Tabelle, etwa `account` | nicht an eine Spalte binden, und nicht der Anzeigename |
+| Datensatz-ID | **An Tabellenspalte binden**, und zwar an den Primärschlüssel, etwa `accountid` | nicht an die Namensspalte, etwa `name`, und kein statischer Wert |
+| Tabellenname | **Statischer Wert**: der logische Name der Tabelle, etwa `account` | nicht an eine Spalte binden, und nicht der Anzeigename |
 | Mindesthöhe in Zeilen | nach Bedarf, Vorgabe 3 | |
 
 Datensatz-ID und Tabellenname werden leicht verwechselt: Die **ID** ist je Datensatz eine andere, also
@@ -304,8 +307,9 @@ kommt sie aus einer Spalte. Der **Tabellenname** ist immer derselbe, also wird e
 Die übrigen Eigenschaften (E-Mail, Teams, In-App) stammen aus 1.x, haben keine Wirkung mehr und sind seit 2.1 ausgeblendet.
 Ob und wie eine erwähnte Person benachrichtigt wird, steht in den Einstellungen der Spalte ([Abschnitt 6](#6-erwähnungen-einschalten)).
 Die Beschriftungen folgen der Sprache, die du in Power Apps eingestellt hast. Speichern und veröffentlichen,
-dann auf der Seite **Fertig, jetzt prüfen**: Sie liest das Formular neu und sagt, ob nur noch das
-Veröffentlichen fehlt.
+dann auf der Seite **Jetzt prüfen**: Sie liest das Formular neu und sagt, ob nur noch das
+Veröffentlichen fehlt oder ob es noch nicht richtig eingestellt ist. Wer Formulare nicht ändern darf,
+findet an dieser Stelle dieselbe Anleitung zum Weitergeben.
 
 **Kommt das Formular mit eurer Lösung** (Test und Produktion), setzt du das Steuerelement in der
 Entwicklungsumgebung auf das Formular, exportierst dort die Lösung mit dem Formular und importierst sie
@@ -314,7 +318,8 @@ Lösung und verdeckte deren nächste Updates.
 
 Auf der Seite unter **Formulare** steht danach für jedes Formular, ob Datensatz-ID und
 Tabellenname richtig eingestellt sind; fehlt das Steuerelement noch, führt „Anleitung“ zu den zwei
-Werten. Ist ein Formular falsch eingestellt, setzt **Korrigieren …** genau diese zwei Werte und
+Werten. Sitzt das Feld schon auf einem Formular, stehen sie darunter bei „… auf ein weiteres Formular
+setzen“. Ist ein Formular falsch eingestellt, setzt **Korrigieren …** genau diese zwei Werte und
 veröffentlicht die Tabelle. Dabei gilt:
 
 - Vorher den Formulardesigner schließen. Sonst überschreibt er die Korrektur beim nächsten Speichern.
@@ -333,18 +338,19 @@ einschalten ([Abschnitt 6](#in-der-app)). Erledigt ist der Schritt erst, wenn di
 etwas davon lesen kann; sonst steht dort „bitte selbst prüfen“.
 
 Ist alles eingerichtet, zeigt **Start** je Feld eine Karte: was das Feld kann, wie die Nachricht ankommt,
-welche Teams die Rolle haben und auf welchen Formularen es liegt.
+welche Teams die Rolle haben und auf welchen Formularen es liegt. Was die Seite mit deinen Rechten nicht
+sehen kann, steht dort als offener Punkt und bekommt keinen Haken.
 
 Genauer prüfen:
 
 1. Datensatz öffnen und ins Feld klicken. Darüber steht die Leiste: zuerst die Textart („Normaler Text“
    oder eine von drei Überschriften), dann **F** (fett), **K** (kursiv), Markieren, Liste, nummerierte Liste, Checkliste,
    „@ Erwähnen“ (mit Erwähnungen), Link, „Mehr“ (Durchstreichen, Zitat, Trennlinie, Code), Rückgängig,
-   Wiederholen und rechts `</>` („Markdown-Zeichen zeigen“). In einem schmaleren Feld stehen die Knöpfe
+   Wiederholen und rechts `</>` („Formatzeichen zeigen“). In einem schmaleren Feld stehen die Knöpfe
    ohne Beschriftung und Rückgängig und Wiederholen unter „Mehr“; in einem sehr schmalen, etwa auf dem
    Telefon, sind es noch weniger. Was fehlt, steht unter „Mehr“.
 2. Text mit Fettschrift, einer Liste und einem Link schreiben, speichern. Beim Schreiben sind keine
-   Markdown-Zeichen zu sehen; `</>` zeigt sie und dann wieder den Text.
+   Formatzeichen zu sehen; `</>` zeigt sie und dann wieder den Text.
 3. Aus dem Feld heraus klicken: Der Text steht fertig formatiert da, und Links lassen sich anklicken.
 4. Neu laden: Die Formatierung ist noch da.
 5. Die Spalte in einer Ansicht ansehen: reiner Text, keine Sternchen.
@@ -556,7 +562,7 @@ Spalte mit Formatierung stehen dann die Schaltflächen über dem Text.
 **Auf 2.2.1:** Das neue Paket importieren wie in Schritt 1. Tabelle, Plug-in, Rollen, Einstellungen und Daten
 bleiben, wie sie sind. Formulare, die beim Import offen waren, danach neu laden. Neu sind die Einrichtungsseite
 und das Textfeld: Aus den Ansichten „Bearbeiten“, „Quelltext“ und „Lesen“ ist ein Feld geworden, die
-Markdown-Zeichen zeigt der Knopf `</>`. Erwähnte Personen stehen wieder als Pille mit Initialen im Text.
+Formatzeichen zeigt der Knopf `</>`. Erwähnte Personen stehen wieder als Pille mit Initialen im Text.
 
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 
@@ -592,7 +598,7 @@ gebraucht werden: Schritt 1 ändert sie, und am Ende sind sie gelöscht. Danach:
 
 ![Die Einrichtungsseite einer erfundenen Umgebung, Bereich Hilfe mit aufgeklapptem „Ayonto Mention entfernen“: die ersten fünf Schritte vor dem Deinstallieren. Zwei sind erledigt, 37 Lesezugriffe sind noch zurückzunehmen, und das Abschließen der E-Mails ist bis dahin gesperrt](images/setup-uninstall.png)
 
-1. **Erwähnungen in allen Feldern ausschalten.** „Stand lesen“ zeigt, wo sie noch an sind; ein Knopf schaltet sie überall aus.
+1. **Erwähnungen in allen Feldern ausschalten.** „Jetzt prüfen“ zeigt, wo sie noch an sind; ein Knopf schaltet sie überall aus.
    Die Formatierung bleibt.
 2. **Offene Zustellungen abwarten.** Meist dauert das nur einen Moment. Erst wenn etwas länger als einen Tag offen bleibt, „Aufräumen …“:
    Vorher bewirkt es nichts, und danach beginnt eine Stunde lang kein neuer Lauf.
