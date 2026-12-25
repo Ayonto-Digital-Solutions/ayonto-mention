@@ -6032,13 +6032,13 @@
     return [
       headOf("start-title", waiting ? { key: "start.elsewhere" } : points.length > 0 ? almost : done, lead),
       ...notesOf("overview"),
-      waiting ? el("div", { class: "card", id: "start-missing" }, ...askForTeam(false)) : null,
+      waiting ? el("div", { class: "card open-points", id: "start-missing" }, ...askForTeam(false)) : null,
       idleNote(),
-      hints.length > 0 || stateOfInstallation() === "unknown" ? el("div", { class: "card", id: "start-hints" }, ...drawInstallation().filter((part) => part !== null)) : null,
+      hints.length > 0 || stateOfInstallation() === "unknown" ? el("div", { class: "card open-points", id: "start-hints" }, ...drawInstallation().filter((part) => part !== null)) : null,
       elsewhere.length > 0 || untried
         ? el(
             "div",
-            { class: "card", id: "start-unseen" },
+            { class: "card open-points", id: "start-unseen" },
             ...elsewhere.map(([name, asked]) => el("p", {}, { key: /** @type {TextKey} */ (`stage.${name}.unknown`) }, " ", { key: asked })),
             ...(untried ? [el("p", {}, { key: "trial.unseen" }), ...drawTrial(untried)] : []),
           )

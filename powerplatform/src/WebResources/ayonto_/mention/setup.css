@@ -265,6 +265,8 @@ tr.is-muted { color: var(--text-muted); }
 .finished dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px 24px; }
 .finished dt { color: var(--text-muted); font-size: 13px; line-height: 18px; }
 .finished dd { overflow-wrap: anywhere; }
+/* What is still open, under the finished title. In a step, „.stage-body“ keeps these parts apart. */
+.open-points { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 
 /* What the field and the messages look like. Pictures for the eye, hidden from everybody else. */
 .preview { display: flex; flex-direction: column; gap: 8px; }

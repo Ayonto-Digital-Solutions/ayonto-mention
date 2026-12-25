@@ -1075,3 +1075,40 @@ for (const [language, button] of [["German", "DE"], ["English", "EN"]]) {
     }
   });
 }
+
+// Inside a step the parts stand apart by themselves; a card under the finished title has to see to it.
+test.describe("the cards under the finished title keep their parts apart", () => {
+  const smallestGap = (card) =>
+    card.evaluate((node) => Math.min(...[...node.children].slice(1).map((child) => child.getBoundingClientRect().top - child.previousElementSibling.getBoundingClientRect().bottom)));
+  const finishedField = (dataverse) => {
+    freshlyImported(dataverse);
+    give(dataverse);
+    switchOn(dataverse);
+    place(dataverse);
+    dataverse.formatted();
+  };
+  const states = {
+    "what somebody else has to do": ["start-missing", (dataverse) => {
+      freshlyImported(dataverse);
+      switchOn(dataverse);
+      place(dataverse);
+      delete dataverse.me.privileges.prvAssignRole;
+    }],
+    "what the person has to look at": ["start-unseen", (dataverse) => {
+      finishedField(dataverse);
+      dataverse.denied = ["teams", "systemforms"];
+    }],
+    "the hints of the installation": ["start-hints", (dataverse) => {
+      finishedField(dataverse);
+      dataverse.solutions[0].ismanaged = false;
+      for (const role of dataverse.roles) role.isinherited = 0;
+    }],
+  };
+  for (const [name, [card, prepare]] of Object.entries(states)) {
+    test(name, async ({ open, dataverse }) => {
+      prepare(dataverse);
+      const page = await open("start");
+      expect(await smallestGap(page.locator(`#${card}`))).toBeGreaterThanOrEqual(8);
+    });
+  }
+});
