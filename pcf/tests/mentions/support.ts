@@ -6,6 +6,7 @@
  * pass with Jest's own timers, which `useFakeTimers` in each test file turns on.
  */
 import { EditorSelection } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import type { MentionChange, MentionPerson, MentionSetup, MentionStrings } from "../../src/domain/mentionTypes";
@@ -101,6 +102,8 @@ export interface FieldOptions extends Omit<SetupOverrides, "content" | "formatti
     readonly formatting?: boolean;
     readonly people?: readonly MentionPerson[];
     readonly setup?: Partial<MentionSetup>;
+    /** What the editor has beside the picker of people. */
+    readonly beside?: Extension;
 }
 
 /** One field with mentions, and what a test does with it and asks of it. */
@@ -117,7 +120,7 @@ export class Field {
     /** Who the controller says belongs to the text. A test may exchange it. */
     public people: readonly MentionPerson[];
 
-    public constructor(text: string, { formatting = true, people = [], setup = {}, ...overrides }: FieldOptions = {}) {
+    public constructor(text: string, { formatting = true, people = [], setup = {}, beside = [], ...overrides }: FieldOptions = {}) {
         this.people = people;
         const picker = mentionPicker({
             directory: () => {
@@ -139,7 +142,7 @@ export class Field {
         this.view = mount(text, {
             ...overrides,
             formatting,
-            additions: [picker],
+            additions: [picker, beside],
             ...(formatting ? {} : { content: plainContent(text, "unformatted") }),
         });
         this.caret(this.view.state.doc.length);

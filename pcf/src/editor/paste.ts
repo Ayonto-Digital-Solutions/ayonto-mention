@@ -35,17 +35,19 @@
  */
 import { syntaxTree } from "@codemirror/language";
 import { Text } from "@codemirror/state";
-import type { ChangeSet, EditorState, TransactionSpec } from "@codemirror/state";
+import type { ChangeSet, EditorState, Transaction, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 
 import { pasteToText, readPaste } from "../domain/pasteToMarkdown";
 import type { PasteFailure, PasteReading } from "../domain/pasteToMarkdown";
 import { MAX_TEXT_LENGTH } from "../domain/plainText";
+import { IMAGE_SCHEME } from "../domain/urlPolicy";
 import { MARKDOWN_TYPE, isLineCopy, takeDragged } from "./clipboard";
 import { readField } from "./content";
 import { bringsFormatting, editorNotice, fieldReader, fieldReading } from "./fieldState";
 import type { EditorNotice } from "./fieldState";
+import { textWithImages } from "./images/textWithImages";
 import { markdownLanguage } from "./language";
 import { takenOut } from "./formatting/typing";
 import { countOn, heldByEntry, isBehindMark, placedInEntry, placedInList } from "./listPaste";
@@ -292,20 +294,25 @@ function safely<T>(attempt: () => T): T | "paste-failed" {
  * said: whoever pressed the keys is waiting for something to appear.
  */
 function insert(view: EditorView, text: string, notice: EditorNotice | null): void {
+    view.dispatch(pasted(view.state, text, notice));
+}
+
+function pasted(state: EditorState, text: string, notice: EditorNotice | null): TransactionSpec {
     const told = text === "" ? "paste-failed" : notice;
-    view.dispatch({
-        ...(text === "" ? {} : view.state.replaceSelection(text)),
+    return {
+        ...(text === "" ? {} : state.replaceSelection(text)),
         effects: told === null ? [] : [editorNotice.of(told)],
         userEvent: "input.paste",
         scrollIntoView: true,
-    });
+    };
 }
 
-/** Pastes what was placed. */
-function put(view: EditorView, place: Placed): void {
+/** Pastes what was placed, and says what there is to say about it. */
+function put(view: EditorView, place: Placed, notice: EditorNotice | null = null): void {
     view.dispatch({
         changes: place.changes,
         selection: { anchor: place.caret },
+        effects: notice === null ? [] : [editorNotice.of(notice)],
         annotations: bringsFormatting.of(true),
         userEvent: "input.paste",
         scrollIntoView: true,
@@ -465,6 +472,41 @@ function shown(state: EditorState, text: string, ways: readonly (() => Checked |
     return notice;
 }
 
+/** The text of a copy with its images still being some, or null where it has none. */
+function textWith({ markdown, text }: Carried): string | null {
+    try {
+        return markdown.length > MAX_TEXT_LENGTH ? null : textWithImages(markdown, text);
+    } catch {
+        return null;
+    }
+}
+
+/** The change that puts such a text in place of the selection, or null where it would not stay what it is. */
+function placedText(state: EditorState, written: string, { text }: Carried): Checked | null {
+    const place = safely(() =>
+        inPlace(state, (there) =>
+            shown(there, text, [() => asWritten(there, written, parse(there.doc), there.selection.main, NOTHING)]),
+        ),
+    );
+    return typeof place === "string" ? null : place;
+}
+
+/**
+ * What putting such a text in like any other does: what stands around it is
+ * kept whole then as it is for whoever types. Null where an image would show
+ * as it is written, as it does in an address.
+ */
+function typedText(state: EditorState, spec: TransactionSpec): Transaction | null {
+    try {
+        const transaction = state.update(spec);
+        const { kind, plainText } = transaction.state.field(fieldReading);
+        const shownIn = (column: string): number => column.split(`${IMAGE_SCHEME}:`).length;
+        return kind === "formatted" && shownIn(plainText) <= shownIn(state.field(fieldReading).plainText) ? transaction : null;
+    } catch {
+        return null;
+    }
+}
+
 /** Whether a drag moves what is dragged. It is copied with the key the system has for that. */
 function moves(event: DragEvent): boolean {
     return window.navigator.platform.includes("Mac") ? !event.altKey : !event.ctrlKey;
@@ -476,14 +518,23 @@ function dropped(state: EditorState, carried: Carried, at: number, moved: Stretc
     const start = lifted.mapPos(at);
     const rest = state.update({ changes: lifted, selection: { anchor: start }, filter: false }).state;
     const place = safely(() => placedCopy(rest, { ...carried, line: false }));
-    const put = typeof place === "string" ? rest.changes({ from: start, insert: Text.of(carried.text.split("\n")) }) : place.changes;
-    return {
+    const spec = (put: ChangeSet, formats: boolean): TransactionSpec => ({
         changes: lifted.compose(put),
         selection: { anchor: put.mapPos(start, -1), head: put.mapPos(start, 1) },
         effects: typeof place === "string" ? [editorNotice.of(place)] : [],
-        annotations: typeof place === "string" ? [] : bringsFormatting.of(true),
+        annotations: formats ? bringsFormatting.of(true) : [],
         userEvent: moved === null ? "input.drop" : "move.drop",
-    };
+    });
+    const asText = (text: string): TransactionSpec => spec(rest.changes({ from: start, insert: Text.of(text.split("\n")) }), false);
+    if (typeof place !== "string") {
+        return spec(place.changes, true);
+    }
+    const written = textWith(carried);
+    if (written === null) {
+        return asText(carried.text);
+    }
+    const placed = placedText(rest, written, carried);
+    return placed === null ? (typedText(state, asText(written)) ?? asText(carried.text)) : spec(placed.changes, true);
 }
 
 /** Takes a drop that carries Markdown from an editor. Any other is the editor's own to take in, as text. */
@@ -549,11 +600,18 @@ function paste(event: ClipboardEvent, view: EditorView, literal = false): boolea
     if (carried !== null && !inCode()) {
         event.preventDefault();
         const place = safely(() => placedCopy(view.state, carried));
-        if (typeof place === "string") {
-            insert(view, carried.text, place);
-        } else {
+        if (typeof place !== "string") {
             put(view, place);
+            return true;
         }
+        const written = textWith(carried);
+        const placed = written === null ? null : placedText(view.state, written, carried);
+        if (placed !== null) {
+            put(view, placed, place);
+            return true;
+        }
+        const typed = written === null ? null : typedText(view.state, pasted(view.state, written, place));
+        view.dispatch(typed ?? pasted(view.state, carried.text, place));
         return true;
     }
     const html = clipboard.getData("text/html");

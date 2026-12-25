@@ -27,6 +27,8 @@ import { toggleTaskAt } from "./commands";
 import type { EditorMode } from "./content";
 import { editorMode, focused, isReading, previewStrings } from "./fieldState";
 import type { PreviewStrings } from "./fieldState";
+import { imageConfig } from "./images/config";
+import { ownImage } from "./images/ownImage";
 import { decideLink, normalizeLabel } from "./links";
 import { isLocked } from "./lock";
 import { autolinkTarget, collectDefinitions, collectFootnotes, hintOf, isBareUrl, linkParts, taskBoxBehind } from "./treeReading";
@@ -165,6 +167,8 @@ function draw(state: EditorState): Drawing {
     let footnotes: ReadonlySet<string> | null = null;
     const active = activeLines(state);
     const source = mode === "source";
+    /** Whether images that are kept in the environment are shown as such, by `images/pictures.ts`. */
+    const drawsPictures = !source && state.facet(imageConfig) !== null;
     const canToggle = mode === "edit" && !isLocked(state);
     const opensOnClick = isReading(state);
 
@@ -411,7 +415,9 @@ function draw(state: EditorState): Drawing {
                 if (parts === null) {
                     return true;
                 }
-                if (shown(from, to)) {
+                // One that is shown as a picture is one thing on every line, for the caret and for every key.
+                const isPicture = drawsPictures && ownImage(node.node, slice) !== null;
+                if (!isPicture && shown(from, to)) {
                     style(from, to, "cm-ay-image-source");
                     return true;
                 }
