@@ -238,6 +238,10 @@ export class RichTextFiles implements ImageService {
             return { kind: "cancelled" };
         }
         const place = this.place();
+        if (place?.recordId === null && this.visit.recordId !== null) {
+            // Without an id after one that has it: another record, though nobody said so.
+            this.recordLeft();
+        }
         const { visit } = this;
         try {
             const answer = await this.api.createRecord(IMAGE_TABLE, {

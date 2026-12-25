@@ -309,6 +309,20 @@ describe("an image that is added before its record is saved", () => {
         expect(entered(api)).toEqual([]);
     });
 
+    it("is told nothing of the record before, though nobody said that the control went on", async () => {
+        const { api, files } = setUp(NEW);
+        await store(files);
+        files.recordSaved(PLACE.recordId ?? "");
+        const next = await store(files);
+        await turns();
+        expect(entered(api)).toHaveLength(1);
+
+        const other = "bbbbbbbb-1111-4222-8333-444444444444";
+        files.recordSaved(other);
+        await turns();
+        expect(entered(api).slice(1)).toEqual([[next, { msdyn_parentid: other }]]);
+    });
+
     it("is told nothing of a record nobody said was saved", async () => {
         const api = new FakeRichTextFiles();
         let place = NEW;
