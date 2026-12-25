@@ -105,6 +105,11 @@ export interface MarkdownEditorProps {
     readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
     readonly readOnly: boolean;
+    /**
+     * True when the caller says why the field cannot be changed right now. "You
+     * can only read this" next to that would sound like a right that is missing.
+     */
+    readonly isLockTold?: boolean | undefined;
     /** True for a field whose value the user may not read. Nothing of it reaches the page. */
     readonly masked: boolean;
     /** The accessible name of the field. */
@@ -252,7 +257,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         readOnly: props.readOnly,
         columnLimit: props.columnLimit ?? null,
         label: props.label,
-        placeholder: strings.placeholder,
+        // Nobody is asked to write where nothing can be written.
+        placeholder: props.readOnly || mode === "read" ? "" : strings.placeholder,
         describedBy: keysHint === "" ? null : hintId,
         strings: strings.preview,
         openLink: props.openLink ?? null,
@@ -532,7 +538,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const isLockedField = props.readOnly || mode === "read";
     const isWriting = isInside && !isLockedField;
     const writingHint = mode === "source" ? strings.signsHint : mentionsPeople ? strings.mentionHint : null;
-    const hint = isLockedField ? strings.readOnlyHint : writingHint;
+    const lockHint = props.isLockTold === true ? null : strings.readOnlyHint;
+    const hint = isLockedField ? lockHint : writingHint;
     const counter = isLockedField || status.remaining === null ? null : strings.charactersLeft(status.remaining);
     const hasFooter = hint !== null || counter !== null || messages.length > 0;
     const isInSight = isWriting || isLockedField || messages.length > 0;

@@ -284,6 +284,66 @@ describe("the buttons", () => {
     });
 });
 
+describe("whoever is on a button when it goes away", () => {
+    const onBar = (): boolean => bar()?.contains(document.activeElement) === true;
+
+    it.each([
+        ["on a button", (): HTMLElement => button(toolbar.inline.strong)],
+        [
+            "in a menu",
+            (): HTMLElement => {
+                click(toolbar.more);
+                return button(toolbar.quote);
+            },
+        ],
+    ])("is in the text again: %s", (_where, placed) => {
+        render("eins **zwei**");
+        select(7);
+        const target = placed();
+        act(() => {
+            target.focus();
+        });
+        expect(onBar()).toBe(true);
+
+        render("eins **zwei**", { readOnly: true });
+        expect(bar()).toBeNull();
+        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(blurs).toBe(0);
+
+        act(() => {
+            editor().contentDOM.blur();
+        });
+        expect(blurs).toBe(1);
+        render("eins **zwei**", { readOnly: false });
+        expect(button(toolbar.inline.strong).getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("is there, too, when the buttons only go out of use", () => {
+        render("eins **zwei**");
+        select(7);
+        act(() => {
+            button(toolbar.inline.strong).focus();
+        });
+
+        render("", { content: { kind: "plain", text: "eins zwei", reason: "loading" }, revision: 2 });
+
+        expect(button(toolbar.inline.strong).disabled).toBe(true);
+        expect(document.activeElement).toBe(editor().contentDOM);
+    });
+
+    it("stays where it is when nobody was on a button", () => {
+        const other = document.createElement("input");
+        document.body.appendChild(other);
+        render("eins");
+        other.focus();
+
+        render("eins", { readOnly: true });
+
+        expect(document.activeElement).toBe(other);
+        other.remove();
+    });
+});
+
 describe("the text style", () => {
     const current = (): string | null => button("Text style: Normal text").textContent;
 

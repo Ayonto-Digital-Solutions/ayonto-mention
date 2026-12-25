@@ -119,6 +119,59 @@ describe.each([
         expect(field.status).toBe(STRINGS.who);
     });
 
+    it.each([
+        ["in an empty field", "", 0],
+        ["behind a word, with the blank it put in between", "Hallo", 5],
+        ["between words", "Hallo Welt", 6],
+        ["where a word is selected, which is selected again", "Hallo Welt", 5],
+    ])("takes its sign back when Escape is pressed right after: %s", async (_where, text, caret) => {
+        const field = fieldOf(text);
+        await focus(field.view);
+        field.select(caret === 5 && text !== "Hallo" ? 0 : caret, caret);
+        const { selection } = field.view.state;
+        startMention(field.view);
+
+        press(field.view, "Escape");
+
+        expect(field.doc).toBe(text);
+        expect(field.box).toBeNull();
+        expect(field.view.state.selection.eq(selection)).toBe(true);
+    });
+
+    it("leaves what was typed right before, and the caret where the sign was in a text nobody had been in", async () => {
+        const typed = fieldOf("");
+        await focus(typed.view);
+        typed.view.dispatch(typed.view.state.replaceSelection("Ha"), { userEvent: "input.type" });
+        startMention(typed.view);
+        press(typed.view, "Escape");
+        expect(typed.doc).toBe("Ha");
+
+        const untouched = fieldOf("Hallo Welt");
+        startMention(untouched.view);
+        await focus(untouched.view);
+        press(untouched.view, "Escape");
+        expect(untouched.doc).toBe("Hallo Welt");
+        expect(untouched.head).toBe(10);
+    });
+
+    it("leaves a sign that was typed, and one a name was begun behind", async () => {
+        const typed = fieldOf("");
+        await focus(typed.view);
+        typed.view.dispatch(typed.view.state.replaceSelection("@"), { userEvent: "input.type" });
+        press(typed.view, "Escape");
+        expect(typed.doc).toBe("@");
+        startMention(typed.view);
+        press(typed.view, "Escape");
+        expect(typed.doc).toBe("@");
+
+        const begun = fieldOf("");
+        await focus(begun.view);
+        startMention(begun.view);
+        begun.view.dispatch(begun.view.state.replaceSelection("Da"), { userEvent: "input.type" });
+        press(begun.view, "Escape");
+        expect(begun.doc).toBe("@Da");
+    });
+
     it("does nothing where nobody can be mentioned", () => {
         for (const options of [{ setup: { enabled: () => false } }, { readOnly: true }, { mode: "read" }] satisfies FieldOptions[]) {
             const field = fieldOf("Hallo", options);

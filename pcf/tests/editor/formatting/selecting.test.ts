@@ -47,3 +47,21 @@ test.each([
 ])("one arrow leads out of a line that starts with formatted text or a link: %j", (before, expected) => {
     expect(after(before, "ArrowLeft")).toBe(expected);
 });
+
+test.each([
+    ["- eins\n- zwei‖", "- eins\n- N‖"],
+    ["- [x] eins‖", "- [x] N‖"],
+    ["1. eins\n2. zw‖ei", "1. eins\n2. N‖ei"],
+    ["# Titel‖", "# N‖"],
+    ["> eins‖", "> N‖"],
+    ["Text‖", "N‖"],
+])("Shift and Home select to the start of the text, not of the line: %j", (before, expected) => {
+    expect(after(before, "Shift+Home", "'N")).toBe(expected);
+    expect(after(before, "Shift+Home", "Shift+Home", "'N")).toBe(expected);
+});
+
+test("with the signs shown Shift and Home select the whole line", () => {
+    const view = fieldAt("- eins‖", { mode: "source" });
+    act(view, "Shift+Home");
+    expect(marked(view)).toBe("‖- eins‖");
+});

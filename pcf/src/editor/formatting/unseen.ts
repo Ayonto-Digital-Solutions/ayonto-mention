@@ -247,7 +247,22 @@ function arrow(towards: "left" | "right"): Command {
     };
 }
 
-/** The same with Shift: what the key adds to the selection, or takes from it, is something that is shown. */
+/** Selects to the start of the line, and not further than to the start of its text. */
+const selectToStart: Command = (view) => {
+    const { state } = view;
+    if (!hasUnseenSigns(state) || state.selection.ranges.length > 1) {
+        return false;
+    }
+    const { main } = state.selection;
+    const start = startOfText(writtenIn(state), main.head);
+    if (view.moveToLineBoundary(main, false).head >= start) {
+        return false;
+    }
+    view.dispatch({ selection: { anchor: main.anchor, head: Math.min(main.head, start) }, scrollIntoView: true, userEvent: "select" });
+    return true;
+};
+
+/** An arrow with Shift: what the key adds to the selection, or takes from it, is something that is shown. */
 function selecting(towards: "left" | "right"): Command {
     return (view) => {
         const { state } = view;
@@ -373,4 +388,9 @@ export const unseenKeymap: readonly KeyBinding[] = [
     { key: "ArrowRight", run: arrow("right"), shift: selecting("right") },
     { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: arrow("left"), shift: selecting("left") },
     { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: arrow("right"), shift: selecting("right") },
+    { key: "Home", shift: selectToStart },
+    { mac: "Cmd-ArrowLeft", shift: selectToStart },
+    { mac: "Ctrl-a", shift: selectToStart },
+    // It changes places of the characters next to the caret, and one of them could be a sign. Nor is it the browser's to do.
+    { mac: "Ctrl-t", run: ({ state }) => hasUnseenSigns(state) },
 ];

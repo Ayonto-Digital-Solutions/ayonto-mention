@@ -32,10 +32,6 @@ export function lock(): Extension {
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
         EditorState.changeFilter.of(() => false),
-        // Not editable is not the same as out of reach: the text can still be
-        // focused, read and scrolled with the keyboard. That it is read-only,
-        // the editor says itself, from its state.
-        EditorView.contentAttributes.of({ tabindex: "0" }),
     ];
 }
 

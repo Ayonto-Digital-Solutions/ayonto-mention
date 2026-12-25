@@ -191,6 +191,35 @@ describe("a field that must not change", () => {
         expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
     });
 
+    it("asks nobody to write", () => {
+        const { placeholder } = DEFAULT_MARKDOWN_FIELD_STRINGS;
+        render({ content: markdown("") });
+        expect(editor().dom.textContent).toContain(placeholder);
+
+        render({ readOnly: true });
+        expect(editor().dom.textContent).not.toContain(placeholder);
+        expect(editor().contentDOM.getAttribute("aria-placeholder")).toBeNull();
+
+        render({ readOnly: false });
+        expect(editor().dom.textContent).toContain(placeholder);
+    });
+
+    it("does not sound like a right that is missing where the connection is", () => {
+        render({ readOnly: true, notices: ["offline-locked"] });
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.fieldNotices["offline-locked"]);
+        expect(container.textContent).not.toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
+
+        render({ readOnly: true, notices: ["not-stored-locked"] });
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.readOnlyHint);
+    });
+
+    it("is reached with Tab like one that is written in", () => {
+        render();
+        expect(editor().contentDOM.getAttribute("tabindex")).toBe("0");
+        render({ readOnly: true });
+        expect(editor().contentDOM.getAttribute("tabindex")).toBe("0");
+    });
+
     it("does not show the signs either: there would be no way back", () => {
         render();
         press(signs());
