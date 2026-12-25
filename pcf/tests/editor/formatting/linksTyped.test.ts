@@ -74,10 +74,46 @@ describe("a selection over the edge of a link", () => {
         ["typed over from in front of it", "Te‖xt [a‖b](…)", "'z", "Tez‖[b](…)"],
         ["pasted over from in front of it", "Te‖xt [a‖b](…)", "§neu", "Teneu‖[b](…)"],
         ["pasted over from the middle", "x [a‖b](…) c‖", "§neu", "x [aneu‖](…)"],
+        ["its text, typed over", "Siehe [‖Preis‖](…) dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["the start of it and its text, typed over", "Siehe ‖[Preis‖](…) dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["its text and the end of it, typed over", "Siehe [‖Preis](…)‖ dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["all of it, typed over", "Siehe ‖[Preis](…)‖ dazu", "'Neu", "Siehe [Neu‖](…) dazu"],
+        ["all of it with bold around it, typed over", "- ‖**[Preis](…)**‖", "'Neu", "- **[Neu‖](…)**"],
+        ["all of it, pasted over", "Siehe ‖[Preis](…)‖ dazu", "§Neu", "Siehe [Neu‖](…) dazu"],
+        ["all of it, with another link pasted over it", "a ‖[b](…)‖ c", "§[Neu](https://example.org/)", "a [Neu](https://example.org/)‖ c"],
+        ["it and a letter next to it, typed over", "a‖ [b](…)‖ c", "'z", "az‖ c"],
+        ["it and another one, typed over", "a ‖[b](…) [c](…)‖ d", "'z", "a z‖ d"],
+        ["all there is in the field, typed over", "‖[Preis](…)‖", "'z", "z‖"],
         ["Enter from in front of it", "Te‖xt [a‖b](…)", "Enter", "Te\n[‖b](…)"],
         ["Enter from the middle", "[a‖b](…) c‖", "Enter", "[a](…)\n‖"],
     ])("%s", (_what, before, key, expected) => {
         expect(afterOne(before, key)).toBe(expected);
+    });
+
+    test("a word in the text of a link that has an asterisk in it keeps that", () => {
+        const text = "[Kolleg*innen](https://example.com/?a=1&b=2_3)";
+        for (const [before, step, expected] of [
+            [`- a ${text} b‖ c`, "Enter", `- a ${text} b\n- ‖c`],
+            [`**a ${text} ‖b** c`, "§x\n\ny", `**a ${text} x**\n\n**y‖b** c`],
+            [`- ${text.replace("inn", "inn‖")} b`, "Enter", "- [Kolleg*inn](https://example.com/?a=1&b=2_3)\n- [‖en](https://example.com/?a=1&b=2_3) b"],
+        ] as const) {
+            const view = fieldAt(before);
+            act(view, step);
+            expect(marked(view)).toBe(expected);
+        }
+    });
+
+    test("an address that stands in the text as it is stays one", () => {
+        const address = "https://example.com/?id=5&x=a_b*c";
+        for (const [before, step, expected] of [
+            [`- **x ${address} ‖y**`, "Enter", `- **x ${address}**\n- **‖y**`],
+            [`- **x ${address} ‖y** [a‖b](https://example.com/a_b)`, "Backspace", `- **x ${address}** ‖[b](https://example.com/a_b)`],
+            [`x ‖${address}‖ y*z`, "!bold", `x **‖${address}‖** y*z`],
+        ] as const) {
+            const view = fieldAt(before);
+            act(view, step);
+            expect(marked(view)).toBe(expected);
+        }
     });
 });
 

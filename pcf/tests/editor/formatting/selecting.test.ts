@@ -1,5 +1,5 @@
 /** Selecting with the keyboard: a key adds something that is shown, never a sign alone. */
-import { unmountAll } from "../support";
+import { press, unmountAll } from "../support";
 import { act, after, afterOne, fieldAt, marked } from "./keys";
 
 afterEach(unmountAll);
@@ -64,4 +64,10 @@ test("with the signs shown Shift and Home select the whole line", () => {
     const view = fieldAt("- eins‖", { mode: "source" });
     act(view, "Shift+Home");
     expect(marked(view)).toBe("‖- eins‖");
+});
+
+test("Ctrl and T is left to the browser where it opens a tab", () => {
+    // Only a Mac changes places of two characters with it, see `macKeys.test.ts`.
+    const view = fieldAt("a **bc‖** d");
+    expect(press(view, "t", { ctrlKey: true })).toBe(false);
 });
