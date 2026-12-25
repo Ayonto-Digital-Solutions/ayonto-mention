@@ -48,6 +48,9 @@ export interface ToolbarStrings {
     readonly linkCancel: string;
     /** Says that an address may not be linked to. */
     readonly linkRefused: string;
+    /** The button that adds images, and what is said of it. */
+    readonly image: string;
+    readonly imageHint: string;
 }
 
 export interface MarkdownFieldStrings {
@@ -171,6 +174,8 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         linkRemove: "Remove link",
         linkCancel: "Cancel",
         linkRefused: "This address cannot be linked to. Allowed are web addresses and email addresses.",
+        image: "Image",
+        imageHint: "Insert an image (PNG, JPG, GIF, up to 10 MB)",
     },
     preview: DEFAULT_PREVIEW_STRINGS,
 };

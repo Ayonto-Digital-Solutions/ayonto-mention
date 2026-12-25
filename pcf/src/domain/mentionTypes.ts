@@ -66,13 +66,15 @@ export type ReadMentions = (plainText: string, known: MentionDirectory) => reado
 /**
  * What a column is set up for. Delivered by the controller, from
  * `settings.read`, before there is an editor; it does not change while the form
- * is open, except that `mentions` can go from true to false.
+ * is open, except that `mentions` and `images` can go from true to false.
  */
 export interface FieldFeatures {
     /** Whether the text is formatted. Read by the control, which hands it to the editor as `formatting`. */
     readonly formatting: boolean;
     /** Whether people can be mentioned. Read by the control, which builds the picker only then. */
     readonly mentions: boolean;
+    /** Whether images can be added. Read by the control; those a text has show either way. */
+    readonly images: boolean;
 }
 
 /** Why the picker does not write a person into the text. The text stays as it was typed. */

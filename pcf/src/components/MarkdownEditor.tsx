@@ -13,6 +13,7 @@ import { LENGTH_WARNING_SHARE } from "../editor/limits";
 import type { LinkDraft } from "../editor/formatting/link";
 import { NO_TOOLS, linkAsked, sameTools, toolsOf } from "../editor/formatting/tools";
 import type { Tools } from "../editor/formatting/tools";
+import { insertImages, offersImages, refuseImages } from "../editor/images/images";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
 import { canMention } from "../editor/mentions/config";
 import { createEditorState, hasAdditions, reconfigure, withoutAdditions } from "../editor/setup";
@@ -22,6 +23,7 @@ import type { MarkdownFieldStrings } from "../editor/strings";
 import { TEXT_PADDING } from "../editor/theme";
 import { contentTakenUp, isSameContent, isSameText, selectionIn } from "../editor/takeOver";
 import { FormattingToolbar } from "./FormattingToolbar";
+import { useImagePicker } from "./ImagePicker";
 
 /** What the editor says about its field, beyond the text. */
 export interface FieldStatus {
@@ -286,6 +288,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     /** Whether somebody is in the field: in its text, on its buttons or in the fields for a link. */
     const [isInside, setInside] = React.useState(false);
     const [mentionsPeople, setMentionsPeople] = React.useState(false);
+    const [takesImages, setTakesImages] = React.useState(false);
+    const imagePicker = useImagePicker((files) => {
+        const editor = view.current;
+        if (editor !== null && !insertImages(editor, files)) {
+            refuseImages(editor, files);
+        }
+    });
 
     const { masked } = props;
 
@@ -499,9 +508,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
 
     // Whether anybody can be mentioned changes with the connection, and is asked,
     // not told. Behind the one above, which may have unlocked the field just now.
+    // With images it is the same.
     React.useEffect(() => {
         setMentionsPeople(view.current !== null && canMention(view.current.state));
+        setTakesImages(view.current !== null && offersImages(view.current.state));
     });
+    // Once there it stays: the window with the files can be open when the field is read again, and what is
+    // chosen then gets an answer.
+    const hasImagePicker = React.useRef(false);
+    hasImagePicker.current ||= takesImages;
 
     const reason = status.plain;
     // Out of use while the field is still being read, so that nothing jumps.
@@ -555,6 +570,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             {hasToolbar ? (
                 <FormattingToolbar
                     canMention={mentionsPeople}
+                    chooseImages={takesImages ? imagePicker.choose : null}
                     editor={currentEditor}
                     isWriting={isWriting}
                     link={link}
@@ -565,6 +581,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
                     tools={tools}
                 />
             ) : null}
+            {hasImagePicker.current ? imagePicker.input : null}
             <div className={styles.editor} data-ayonto-editor={mode} ref={host} style={{ minHeight }} />
             {keysHint === "" ? null : (
                 <span className={styles.srOnly} id={hintId}>

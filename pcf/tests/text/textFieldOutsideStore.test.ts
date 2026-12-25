@@ -182,7 +182,7 @@ describe("storing an outside change when the field is loaded", () => {
         expect(on.api.sent("draft.commit")[0]).toMatchObject({ [COLUMN.sequence]: 1, [COLUMN.version]: 5 });
         expect(field.controller.snapshot).toEqual({
             state: "formatted",
-            features: { formatting: true, mentions: false },
+            features: { formatting: true, mentions: false, images: false },
             markdown: CARRIED,
             plainText: OUTSIDE_TEXT,
             rewriteColumn: false,

@@ -32,6 +32,8 @@ export interface FormattingToolbarProps {
     readonly onLinkClosed: () => void;
     /** Whether somebody can be mentioned in this field now. */
     readonly canMention: boolean;
+    /** Lets somebody choose images for the text, or null where none can be added now. */
+    readonly chooseImages: (() => void) | null;
     /** Whether the text is shown with the signs it is written with. */
     readonly showsSigns: boolean;
     readonly onShowSigns: (shows: boolean) => void;
@@ -184,6 +186,8 @@ type Menu = "style" | "more";
 /** Something the toolbar does: a button of the bar, or a line under "More". */
 interface Entry {
     readonly name: string;
+    /** What a button of the bar says of itself, where its name alone is too little. */
+    readonly hint?: string;
     readonly icon: React.ReactElement;
     readonly onClick: () => void;
     /** Whether it is on. Left out where it only does something. */
@@ -207,10 +211,10 @@ interface Entry {
  * window: a form has columns. What has no room is under "More", by its name.
  */
 export const FormattingToolbar: React.FC<FormattingToolbarProps> = (props) => {
-    const { tools, strings, link, onLinkClosed, showsSigns, onShowSigns, isWriting, editor } = props;
+    const { tools, strings, link, onLinkClosed, chooseImages, showsSigns, onShowSigns, isWriting, editor } = props;
     const styles = useStyles();
     const root = React.useRef<HTMLDivElement | null>(null);
-    const { room, forFingers } = useBarRoom(root);
+    const { room, forFingers } = useBarRoom(root, chooseImages === null ? 0 : 1);
 
     const [menu, setMenu] = React.useState<Menu | null>(null);
     const styleGroup = React.useRef<HTMLDivElement>(null);
@@ -291,6 +295,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = (props) => {
         expanded: link !== null,
         keys: withControl("K", strings),
     };
+    const imageEntries: readonly Entry[] = chooseImages === null ? [] : [{ name: strings.image, hint: strings.imageHint, icon: ICONS.image, onClick: act(chooseImages) }];
     const undoEntry: Entry = {
         name: strings.undo,
         icon: ICONS.undo,
@@ -315,7 +320,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = (props) => {
     };
     const isPhone = room === "phone";
     const more: readonly Entry[] = [
-        ...(isPhone ? [highlight, list("ordered"), list("task"), linkEntry] : []),
+        ...(isPhone ? [highlight, list("ordered"), list("task"), linkEntry, ...imageEntries] : []),
         inline("strikethrough", ICONS.strikethrough),
         {
             name: strings.quote,
@@ -337,8 +342,8 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = (props) => {
             forFingers && styles.forFingers,
             ...classes,
         );
-    const button = ({ name, icon, onClick, pressed, expanded, disabled, keys }: Entry, tip?: string): React.ReactElement => {
-        const label = keys === undefined ? name : `${name} (${keys})`;
+    const button = ({ name, hint, icon, onClick, pressed, expanded, disabled, keys }: Entry, tip?: string): React.ReactElement => {
+        const label = hint ?? (keys === undefined ? name : `${name} (${keys})`);
         return (
             <ToolbarButton
                 appearance="subtle"
@@ -451,6 +456,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = (props) => {
                                   </ToolbarButton>
                               ) : null}
                               {isPhone ? null : button(linkEntry)}
+                              {isPhone ? null : imageEntries.map((entry) => button(entry, room === "wide" ? undefined : styles.tipToStart))}
                           </>,
                       )}
                 {group(
@@ -469,7 +475,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = (props) => {
                         />
                         {menu === "more" ? (
                             <ToolbarMenu group={moreGroup} label={strings.more} onClose={closeMenu} twoColumns={isPhone}>
-                                {more.map(({ keys: _keys, expanded: _expanded, ...entry }) => (
+                                {more.map(({ keys: _keys, expanded: _expanded, hint: _hint, ...entry }) => (
                                     <MenuItem {...entry} forFingers={forFingers} key={entry.name} />
                                 ))}
                             </ToolbarMenu>

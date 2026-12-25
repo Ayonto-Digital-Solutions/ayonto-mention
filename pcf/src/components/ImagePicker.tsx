@@ -5,8 +5,8 @@ import { IMAGE_MEDIA_TYPES } from "../domain/imageFile";
 export interface ImagePicker {
     /** Goes anywhere in the field. Nothing of it is seen, and no key gets to it. */
     readonly input: React.ReactElement;
-    /** Opens the window in which files are chosen. For a click or a key alone: a browser opens it for nothing else. */
-    readonly open: () => void;
+    /** Shows the window in which files are chosen. For a click or a key alone: a browser shows it for nothing else. */
+    readonly choose: () => void;
 }
 
 /**
@@ -17,7 +17,7 @@ export interface ImagePicker {
  */
 export function useImagePicker(onPick: (files: readonly File[]) => void): ImagePicker {
     const element = React.useRef<HTMLInputElement | null>(null);
-    const open = React.useCallback(() => {
+    const choose = React.useCallback(() => {
         element.current?.click();
     }, []);
 
@@ -32,6 +32,6 @@ export function useImagePicker(onPick: (files: readonly File[]) => void): ImageP
     };
     return {
         input: <input ref={element} type="file" accept={IMAGE_MEDIA_TYPES.join(",")} multiple hidden onChange={change} />,
-        open,
+        choose,
     };
 }

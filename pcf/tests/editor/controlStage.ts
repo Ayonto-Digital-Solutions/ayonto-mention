@@ -16,10 +16,13 @@ import { AyontoMentionControl } from "../../MentionControl/index";
 import type { ConnectedFieldProps } from "../../src/components/ConnectedField";
 import type { MentionPerson } from "../../src/domain/mentionTypes";
 import { ANSWER_LIMIT, LOOKUP_DELAY } from "../../src/editor/mentions/lookup";
+import { FakeRichTextFiles } from "../../src/services/images/fake/fakeRichTextFiles";
+import { IMAGE_TABLE } from "../../src/services/images/table";
 import { COLUMN, TEXT_TABLE } from "../../src/services/text/contract";
 import { FakeTextFields } from "../../src/services/text/fake/fakeTextFields";
 import type { FakeAnswerSource, FakeTextWebApi } from "../../src/services/text/fake/fakeTextWebApi";
 import type { TextRow, TextWebApi } from "../../src/services/text/webApi";
+import type { ImageWebApi } from "../../src/services/images/richTextFiles";
 import { resourceValue } from "../support/resources";
 import { DANA, KIM, SETTINGS_ENABLED, USER, bench } from "../text/support/harness";
 import type { Bench } from "../text/support/harness";
@@ -158,7 +161,9 @@ export interface Stage {
     readonly fieldsOf: (column: string) => FakeTextFields;
     readonly hostTable: HostTable;
     readonly users: UserTable;
-    /** The Web API a form hands to its controls: all three tables. */
+    /** The table of the images. */
+    readonly files: FakeRichTextFiles;
+    /** The Web API a form hands to its controls: all four tables. */
     readonly webAPI: TextWebApi;
     /** The forms the control had opened, as it asked for them. */
     readonly openedForms: unknown[];
@@ -258,15 +263,23 @@ export function useControlStage(): void {
         const fieldsOf = columns(on);
         const hostTable = new HostTable();
         const users = new UserTable();
+        const files = new FakeRichTextFiles();
         putPickerOnTheClock(on);
-        const webAPI: TextWebApi & Pick<ComponentFramework.WebApi, "retrieveMultipleRecords"> = {
-            createRecord: (table, row) => on.api.createRecord(table, row),
-            deleteRecord: (table, id) => on.api.deleteRecord(table, id),
+        const webAPI: TextWebApi & ImageWebApi = {
+            createRecord: (table, row) => (table === IMAGE_TABLE ? files : on.api).createRecord(table, row),
+            deleteRecord: (table, id) => (table === IMAGE_TABLE ? files : on.api).deleteRecord(table, id),
+            // The control changes a row of nothing but an image.
+            updateRecord: (table, id, row) => files.updateRecord(table, id, row),
             retrieveRecord: (table, id, options) =>
-                table === TEXT_TABLE ? on.api.retrieveRecord(table, id, options) : hostTable.retrieve(table, id, options),
-            retrieveMultipleRecords: (table, options) => users.retrieveMultiple(table, options),
+                table === IMAGE_TABLE
+                    ? (files.retrieveRecord(table, id, options) as Promise<never>)
+                    : table === TEXT_TABLE
+                      ? on.api.retrieveRecord(table, id, options)
+                      : hostTable.retrieve(table, id, options),
+            retrieveMultipleRecords: (table, options, size) =>
+                table === IMAGE_TABLE ? files.retrieveMultipleRecords(table, options, size) : users.retrieveMultiple(table, options),
         };
-        stage = { container, on, fields: fieldsOf(FIELD_COLUMN), fieldsOf, hostTable, users, webAPI, openedForms: [], openForm: "at once", notified: 0, touched: [] };
+        stage = { container, on, fields: fieldsOf(FIELD_COLUMN), fieldsOf, hostTable, users, files, webAPI, openedForms: [], openForm: "at once", notified: 0, touched: [] };
     });
 
     afterEach(() => {

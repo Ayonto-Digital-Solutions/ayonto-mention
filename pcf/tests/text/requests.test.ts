@@ -9,7 +9,7 @@ import {
 } from "../../src/services/text/requests";
 import type { DraftToSave } from "../../src/services/text/requests";
 import { webApiScenariosM2 } from "./support/contractFiles";
-import { DANA, KIM, RECORD, STORED_MARKDOWN, plainRead, settingsWith } from "./support/harness";
+import { DANA, KIM, RECORD, STORED_MARKDOWN, plainRead, settingsWith, settingsWithImages } from "./support/harness";
 
 /** What the control makes of an answer, and of what it sends, field by field. */
 
@@ -35,6 +35,7 @@ describe("the settings of a column", () => {
             enabled: true,
             formatting,
             mentions: mentioned,
+            images: false,
             graceSeconds: 7,
             cleanupDue: false,
         });
@@ -59,6 +60,31 @@ describe("the settings of a column", () => {
 
     it("need no time of grace where nobody is mentioned", () => {
         expect(readSettings(done({ ...settings, mentions: { enabled: false } }))).toMatchObject({ mentions: false, graceSeconds: 0 });
+    });
+
+    it("have a third switch for images, which counts only where the text is formatted", () => {
+        const imagesIn = (images: boolean, formatting: boolean): unknown =>
+            readSettings(done(settingsWithImages(images, formatting).result ?? {}))?.images;
+
+        expect([imagesIn(true, true), imagesIn(false, true), imagesIn(true, false), imagesIn(false, false)]).toEqual([true, false, false, false]);
+    });
+
+    it.each([
+        ["nothing about images", undefined],
+        ["nothing", null],
+        ["no object", true],
+        ["a list", [{ enabled: true }]],
+        ["no switch", { maxBytes: 1 }],
+        ["a switch that is no truth value", { enabled: "true" }],
+    ])("have no images where the plug-in says %s, and everything else as it is", (_what, images) => {
+        expect(readSettings(done({ ...settings, images }))).toEqual({ ...readSettings(done(settings)), images: false });
+        expect(readSettings(done(settings))).not.toBeNull();
+    });
+
+    it("have no images with a plug-in that names no Markdown: it does not know how one is written", () => {
+        const { markdown: _markdown, ...before } = settingsWithImages(true).result ?? {};
+
+        expect(readSettings(done(before))).toMatchObject({ formatting: true, images: false });
     });
 
     it("of every shared scenario that was answered can be read", () => {

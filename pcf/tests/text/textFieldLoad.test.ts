@@ -77,7 +77,7 @@ describe("loading a field", () => {
         expect(on.api.sentKinds).toEqual(["settings.read", "field.read"]);
         expect(field.controller.snapshot).toEqual({
             state: "formatted",
-            features: { formatting: true, mentions: false },
+            features: { formatting: true, mentions: false, images: false },
             markdown: STORED_MARKDOWN,
             plainText: STORED_TEXT,
             rewriteColumn: false,

@@ -628,6 +628,17 @@ describe("a field that takes none", () => {
         expect(pictures(view)).toHaveLength(1);
     });
 
+    it("leaves files alone where nobody can say whether images are on", () => {
+        const enabled = (): boolean => {
+            throw new Error("no answer");
+        };
+        const setup = { service: new ServiceByHand(), picture: pictureElement, enabled, strings: STRINGS };
+        const view = mount("Text", { additions: [images(setup)] });
+
+        expect(offersImages(view.state)).toBe(false);
+        expect(insertImages(view, [png()])).toBe(false);
+    });
+
     it("leaves files alone while it is locked", () => {
         const { view } = stage("Text", { readOnly: true });
 

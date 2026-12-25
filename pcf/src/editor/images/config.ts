@@ -78,9 +78,13 @@ export const imageConfig = Facet.define<ImageConfig, ImageConfig | null>({
     combine: (values) => values[0] ?? null,
 });
 
-/** Whether somebody can add an image here now. */
+/** Whether somebody can add an image here now. Where that cannot be found out, nobody can. */
 export function canAddImages(state: EditorState): boolean {
-    return !isLocked(state) && state.facet(imageConfig)?.setup.enabled() === true;
+    try {
+        return !isLocked(state) && state.facet(imageConfig)?.setup.enabled() === true;
+    } catch {
+        return false;
+    }
 }
 
 /** The same, for a button: in a field that is plain text now it would do nothing. */

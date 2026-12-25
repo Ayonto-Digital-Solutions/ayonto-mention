@@ -17,6 +17,7 @@ import type { PluginValue, ViewUpdate } from "@codemirror/view";
 import { imageName } from "../../domain/imageFile";
 import type { ImageAvailability, ImageService } from "../../domain/imageTypes";
 import { focused } from "../fieldState";
+import { isLocked } from "../lock";
 import { canAddImages, imageConfig } from "./config";
 import type { ImageFailure, ImageStrings } from "./config";
 import { writingImage } from "./writing";
@@ -437,6 +438,26 @@ export function insertImages(view: EditorView, files: readonly File[], at: numbe
               });
     show(view, items);
     return true;
+}
+
+/**
+ * Says that files are not taken in, for somebody who chose them while it was
+ * still possible: a window for files stays open whatever becomes of the field.
+ */
+export function refuseImages(view: EditorView, files: readonly File[]): void {
+    const { state } = view;
+    const strings = state.facet(imageConfig)?.setup.strings;
+    if (strings === undefined) {
+        return;
+    }
+    const failed: ImageFailure = isLocked(state) ? "locked" : "failed";
+    const place = placeOfCaret(state, state.field(visited));
+    show(
+        view,
+        files.length > MAX_FILES_AT_ONCE
+            ? [pendingOf("", null, place, { failed: "too-many" })]
+            : files.map((file) => pendingOf(imageName(file.name, strings.pastedName), null, place, { failed })),
+    );
 }
 
 export const uploads: Extension = [visited, pendingImages, ViewPlugin.fromClass(Uploads)];

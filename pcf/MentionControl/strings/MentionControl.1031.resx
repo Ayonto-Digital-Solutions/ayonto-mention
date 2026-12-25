@@ -540,4 +540,106 @@
   <data name="Editor_HintCaution" xml:space="preserve">
     <value>Achtung</value>
   </data>
+  <data name="Editor_InsertImage" xml:space="preserve">
+    <value>Bild</value>
+  </data>
+  <data name="Editor_InsertImageHint" xml:space="preserve">
+    <value>Bild einfügen (PNG, JPG, GIF, bis 10 MB)</value>
+  </data>
+  <data name="Editor_ImagePastedName" xml:space="preserve">
+    <value>Bild</value>
+  </data>
+  <data name="Editor_ImageWaiting" xml:space="preserve">
+    <value>„{0}“ wartet</value>
+  </data>
+  <data name="Editor_ImageUploading" xml:space="preserve">
+    <value>„{0}“ wird hochgeladen …</value>
+  </data>
+  <data name="Editor_ImageInserted" xml:space="preserve">
+    <value>„{0}“ eingefügt</value>
+  </data>
+  <data name="Editor_ImageCancel" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="Editor_ImageCancelUpload" xml:space="preserve">
+    <value>„{0}“ abbrechen</value>
+  </data>
+  <data name="Editor_ImageCancelled" xml:space="preserve">
+    <value>„{0}“ abgebrochen</value>
+  </data>
+  <data name="Editor_ImageDismiss" xml:space="preserve">
+    <value>Schließen</value>
+  </data>
+  <data name="Editor_ImageDismissFailure" xml:space="preserve">
+    <value>Schließen: Hinweis zu „{0}“</value>
+  </data>
+  <data name="Editor_ImageLoading" xml:space="preserve">
+    <value>„{0}“ wird geladen …</value>
+  </data>
+  <data name="Editor_ImageWrongType" xml:space="preserve">
+    <value>„{0}“ ist kein PNG, JPG oder GIF.</value>
+  </data>
+  <data name="Editor_ImageTooLarge" xml:space="preserve">
+    <value>„{0}“ ist größer als 10 MB.</value>
+  </data>
+  <data name="Editor_ImageEmpty" xml:space="preserve">
+    <value>„{0}“ ist leer.</value>
+  </data>
+  <data name="Editor_ImageUnreadable" xml:space="preserve">
+    <value>„{0}“ ließ sich nicht lesen. Bitte erneut auswählen.</value>
+  </data>
+  <data name="Editor_ImageNoTable" xml:space="preserve">
+    <value>Bilder lassen sich in dieser Umgebung nicht ablegen. Bitte an die Administration wenden.</value>
+  </data>
+  <data name="Editor_ImageNoRights" xml:space="preserve">
+    <value>Dir fehlt das Recht, Bilder abzulegen. Bitte an die Administration wenden.</value>
+  </data>
+  <data name="Editor_ImageRefused" xml:space="preserve">
+    <value>„{0}“ wurde nicht als Bild angenommen. Die Datei ist womöglich beschädigt.</value>
+  </data>
+  <data name="Editor_ImageUnreachable" xml:space="preserve">
+    <value>„{0}“ wurde nicht hochgeladen: Der Server war nicht erreichbar.</value>
+  </data>
+  <data name="Editor_ImageTimeout" xml:space="preserve">
+    <value>„{0}“ wurde nicht hochgeladen: Es hat zu lange gedauert.</value>
+  </data>
+  <data name="Editor_ImageFailed" xml:space="preserve">
+    <value>„{0}“ wurde nicht hochgeladen. Bitte erneut versuchen.</value>
+  </data>
+  <data name="Editor_ImageTooMany" xml:space="preserve">
+    <value>Bitte höchstens 10 Bilder auf einmal.</value>
+  </data>
+  <data name="Editor_ImageNotHere" xml:space="preserve">
+    <value>An dieser Stelle geht kein Bild. Bitte eine andere wählen.</value>
+  </data>
+  <data name="Editor_ImageColumnFull" xml:space="preserve">
+    <value>„{0}“ passt nicht mehr in die verbleibenden Zeichen.</value>
+  </data>
+  <data name="Editor_ImageTooLong" xml:space="preserve">
+    <value>Mit „{0}“ wäre der Text zu lang für Formatierung.</value>
+  </data>
+  <data name="Editor_ImageNoFormatting" xml:space="preserve">
+    <value>Dieser Text hat gerade keine Formatierung, deshalb geht hier kein Bild.</value>
+  </data>
+  <data name="Editor_ImageLocked" xml:space="preserve">
+    <value>„{0}“ wurde nicht eingefügt: Das Feld ist inzwischen gesperrt.</value>
+  </data>
+  <data name="Editor_ImageInterrupted" xml:space="preserve">
+    <value>„{0}“ wurde nicht eingefügt, weil das Feld neu geladen wurde. Bitte erneut einfügen.</value>
+  </data>
+  <data name="Editor_ImageHidden" xml:space="preserve">
+    <value>Dir fehlt das Recht, dieses Bild zu sehen.</value>
+  </data>
+  <data name="Editor_ImageHiddenNoTable" xml:space="preserve">
+    <value>Bilder gibt es in dieser Umgebung nicht.</value>
+  </data>
+  <data name="Editor_ImageGone" xml:space="preserve">
+    <value>Dieses Bild gibt es nicht mehr.</value>
+  </data>
+  <data name="Editor_ImageHiddenUnreachable" xml:space="preserve">
+    <value>Das Bild lässt sich gerade nicht laden.</value>
+  </data>
+  <data name="Editor_ImageHiddenNoImage" xml:space="preserve">
+    <value>Das Bild lässt sich nicht anzeigen.</value>
+  </data>
 </root>

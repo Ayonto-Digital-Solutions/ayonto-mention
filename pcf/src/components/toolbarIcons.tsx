@@ -79,6 +79,13 @@ export const ICONS = {
     link: icon(
         <path d="M8.5 11.5a3 3 0 0 0 4.3 0l2.7-2.7a3 3 0 0 0-4.3-4.3l-1 1M11.5 8.5a3 3 0 0 0-4.3 0l-2.7 2.7a3 3 0 0 0 4.3 4.3l1-1" />,
     ),
+    image: icon(
+        <>
+            <rect height="12" rx="1.5" width="14" x="3" y="4" />
+            <circle cx="7" cy="8" r="1.2" />
+            <path d="M3.5 14.5l4-3.7 2.6 2.3 2.7-3 3.9 4" />
+        </>,
+    ),
     rule: icon(
         <>
             <path d="M3 10h14" strokeWidth="1.8" />

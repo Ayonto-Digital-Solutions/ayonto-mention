@@ -8,7 +8,11 @@ import { MarkdownField } from "../../src/components/MarkdownField";
 import type { MarkdownFieldProps } from "../../src/components/MarkdownField";
 import type { EditorChange } from "../../src/editor/content";
 import { openLinkFields } from "../../src/editor/formatting/tools";
+import { images } from "../../src/editor/images/images";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
+import { pictureElement } from "../../src/services/images/pictureElement";
+import type { ImageFailure } from "../../src/editor/images/config";
+import { HEADS, STRINGS, ServiceByHand, fileOf, imageId, reference, turns } from "../images/support";
 import { withoutKeyborgNoise } from "./support";
 
 withoutKeyborgNoise();
@@ -594,6 +598,193 @@ describe("a field that is not wide", () => {
             });
         });
         expect(names()).toHaveLength(12);
+    });
+});
+
+describe("the button for images", () => {
+    const HINT = "Insert an image";
+    let service: ServiceByHand;
+    let isOn: boolean;
+
+    beforeEach(() => {
+        service = new ServiceByHand();
+        isOn = true;
+    });
+
+    function renderWith(markdown: string, next: Partial<MarkdownFieldProps> = {}): void {
+        const setup = { service, picture: pictureElement, enabled: () => isOn, strings: STRINGS };
+        render(markdown, { additions: [images(setup)], ...next });
+    }
+
+    const input = (): HTMLInputElement | null => container.querySelector('input[type="file"]');
+    const names = (): (string | null)[] => buttons().map((one) => one.getAttribute("aria-label"));
+
+    /** Presses the button, and chooses a file in the window the browser would show. */
+    async function choose(press: () => void, meanwhile: () => void = () => undefined): Promise<void> {
+        const element = input();
+        if (element === null) {
+            throw new Error("there is no input");
+        }
+        const shown = jest.spyOn(element, "click").mockImplementation(() => undefined);
+        press();
+        expect(shown).toHaveBeenCalledTimes(1);
+        meanwhile();
+        Object.defineProperty(element, "files", { value: [fileOf(HEADS.png, "a.png")], configurable: true });
+        await act(async () => {
+            element.dispatchEvent(new Event("change", { bubbles: true }));
+            await turns();
+            service.stored[0]?.settle({ kind: "stored", imageId: imageId(1) });
+            await turns();
+        });
+    }
+
+    it("is behind the one for links, says what it takes, and looks like it", () => {
+        renderWith("Text");
+        const link = button("Link");
+        const image = button(HINT);
+
+        expect(names()).toEqual(expect.arrayContaining([toolbar.imageHint]));
+        expect(names().indexOf(toolbar.imageHint)).toBe(names().indexOf("Link (Ctrl+K)") + 1);
+        expect(image.dataset.tip).toBe(toolbar.imageHint);
+        expect(image.className).toBe(link.className);
+        expect(image.type).toBe("button");
+        expect(image.querySelector("svg")?.getAttribute("aria-hidden")).toBe(link.querySelector("svg")?.getAttribute("aria-hidden"));
+        expect(image.hasAttribute("aria-pressed")).toBe(false);
+    });
+
+    it("puts the image where the caret is, and the focus stays in the text", async () => {
+        renderWith("Vor und nach");
+        select(4);
+        await choose(() => {
+            click(HINT);
+        });
+
+        expect(text()).toBe(`Vor ${reference("a.png", 1)} und nach`);
+        expect(document.activeElement).toBe(editor().contentDOM);
+        expect(blurs).toBe(0);
+    });
+
+    it("can be reached and pressed with the keyboard, as every other one", () => {
+        renderWith("Text");
+        const image = button(HINT);
+        const element = input();
+        const shown = jest.spyOn(element ?? image, "click").mockImplementation(() => undefined);
+
+        act(() => {
+            image.focus();
+        });
+        expect(document.activeElement).toBe(image);
+        expect(image.tabIndex).toBe(button("Link").tabIndex);
+        // Enter and the space bar click a button; the browser does that by itself.
+        act(() => {
+            image.click();
+        });
+        expect(shown).toHaveBeenCalledTimes(1);
+        // The input itself is no stop on the way through the form, and nobody hears of it.
+        expect(element?.hidden).toBe(true);
+    });
+
+    it("is not there where no image can be added, and comes and goes with that", () => {
+        isOn = false;
+        renderWith("Text");
+        expect(names()).toHaveLength(12);
+        expect(input()).toBeNull();
+
+        isOn = true;
+        renderWith("Text");
+        expect(names()).toHaveLength(13);
+        expect(input()).not.toBeNull();
+
+        isOn = false;
+        renderWith("Text");
+        expect(names()).toHaveLength(12);
+        // A window that is still open stays, and what is chosen there gets its answer.
+        expect(input()).not.toBeNull();
+    });
+
+    it.each<[string, Partial<MarkdownFieldProps>, boolean, string]>([
+        ["was locked", { readOnly: true }, true, "locked"],
+        ["takes no more images", {}, false, "failed"],
+    ])("says about what is chosen that it was not taken in, where the field %s meanwhile", async (_what, next, stays, reason) => {
+        renderWith("Text");
+        await choose(
+            () => {
+                click(HINT);
+            },
+            () => {
+                isOn = stays;
+                renderWith("Text", next);
+            },
+        );
+
+        expect(service.stored).toHaveLength(0);
+        expect(text()).toBe("Text");
+        expect(container.querySelector(".cm-ay-upload-text")?.textContent).toBe(STRINGS.failed("a.png", reason as ImageFailure));
+    });
+
+    it.each<[string, Partial<MarkdownFieldProps>]>([
+        ["is locked", { readOnly: true }],
+        ["has no formatting", { formatting: false }],
+        ["may not be read", { masked: true }],
+    ])("is not there in a field that %s", (_what, next) => {
+        renderWith("Text", next);
+        expect(names()).not.toContain(toolbar.imageHint);
+    });
+
+    describe("in a field that is not wide", () => {
+        let width: number;
+
+        beforeEach(() => {
+            jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+        });
+
+        it.each([
+            [753, "narrow", 719],
+            [489, "phone", 455],
+        ])("needs room of its own: at %d pixels the bar is %s with it, and without it only at %d", (own, room, usual) => {
+            const has = (): boolean => (room === "narrow" ? names().includes("Undo (Ctrl+Z)") : names().includes("Link (Ctrl+K)"));
+            const at = (pixels: number, on: boolean): boolean => {
+                act(() => {
+                    ReactDOM.unmountComponentAtNode(container);
+                });
+                width = pixels;
+                isOn = on;
+                renderWith("Text");
+                return has();
+            };
+
+            expect([at(own, true), at(own + 1, true)]).toEqual([false, true]);
+            expect([at(usual, false), at(usual + 1, false), at(own, false)]).toEqual([false, true, true]);
+        });
+
+        it("is in the bar still where its words are gone", () => {
+            width = 500;
+            renderWith("Text");
+            expect(names()).toContain(toolbar.imageHint);
+            expect(open("More")).not.toContain(toolbar.image);
+        });
+
+        it("is under More by its name on a phone, behind the link, and works from there", async () => {
+            width = 340;
+            renderWith("Text");
+            select(4);
+            expect(names()).not.toContain(toolbar.imageHint);
+            const inMenu = open("More");
+            expect(inMenu.slice(inMenu.indexOf("Link"), inMenu.indexOf("Link") + 2)).toEqual(["Link", "Image"]);
+
+            await choose(() => {
+                click("Image");
+            });
+            expect(menu()).toBeNull();
+            expect(text()).toBe(`Text ${reference("a.png", 1)}`);
+        });
+
+        it("is not under More where no image can be added", () => {
+            width = 340;
+            isOn = false;
+            renderWith("Text");
+            expect(open("More")).not.toContain("Image");
+        });
     });
 });
 

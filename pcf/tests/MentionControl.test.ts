@@ -998,6 +998,40 @@ describe("the strings the editor ships", () => {
         "Editor_FooterMention",
         "Editor_FooterSigns",
         "Editor_FooterReadOnly",
+        "Editor_InsertImage",
+        "Editor_InsertImageHint",
+        "Editor_ImagePastedName",
+        "Editor_ImageWaiting",
+        "Editor_ImageUploading",
+        "Editor_ImageInserted",
+        "Editor_ImageCancel",
+        "Editor_ImageCancelUpload",
+        "Editor_ImageCancelled",
+        "Editor_ImageDismiss",
+        "Editor_ImageDismissFailure",
+        "Editor_ImageLoading",
+        "Editor_ImageWrongType",
+        "Editor_ImageTooLarge",
+        "Editor_ImageEmpty",
+        "Editor_ImageUnreadable",
+        "Editor_ImageNoTable",
+        "Editor_ImageNoRights",
+        "Editor_ImageRefused",
+        "Editor_ImageUnreachable",
+        "Editor_ImageTimeout",
+        "Editor_ImageFailed",
+        "Editor_ImageTooMany",
+        "Editor_ImageNotHere",
+        "Editor_ImageColumnFull",
+        "Editor_ImageTooLong",
+        "Editor_ImageNoFormatting",
+        "Editor_ImageLocked",
+        "Editor_ImageInterrupted",
+        "Editor_ImageHidden",
+        "Editor_ImageHiddenNoTable",
+        "Editor_ImageGone",
+        "Editor_ImageHiddenUnreachable",
+        "Editor_ImageHiddenNoImage",
     ];
 
     it("are every string the control asks for, in both languages", () => {
@@ -1101,6 +1135,12 @@ describe("what the control loads", () => {
         expect(files).toEqual(expect.arrayContaining(["MentionControl/fieldConnection.ts", "src/textfield/textFieldController.ts", "src/services/text/transport.ts"]));
         expect(files).toEqual(expect.arrayContaining(["MentionControl/index.ts", "src/components/MarkdownField.tsx", "src/components/MarkdownEditor.tsx", "src/editor/setup.ts", "src/domain/plainText.ts", "src/domain/pasteToMarkdown.ts", "src/domain/urlPolicy.ts"]));
         expect(files.length).toBeGreaterThan(20);
+    });
+
+    it("is the images as well, from the button to the table they are kept in", () => {
+        expect(reached()).toEqual(
+            expect.arrayContaining(["src/components/ImagePicker.tsx", "src/editor/images/images.ts", "src/services/images/pictureElement.ts", "src/services/images/richTextFiles.ts"]),
+        );
     });
 
     it("keeps nothing in the browser, in none of the files it reaches", () => {

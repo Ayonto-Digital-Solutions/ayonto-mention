@@ -14,7 +14,7 @@ import { uploads } from "./uploads";
 
 export type { ImageFailure, ImageSetup, ImageStrings } from "./config";
 export { canAddImages, offersImages } from "./config";
-export { insertImages, MAX_FILES_AT_ONCE } from "./uploads";
+export { insertImages, MAX_FILES_AT_ONCE, refuseImages } from "./uploads";
 
 /** Builds the addition for one editor. */
 export function images(setup: ImageSetup): Extension {

@@ -154,6 +154,11 @@ export class FieldConnection implements FieldSource {
         return this.controller?.snapshot.features?.mentions === true;
     }
 
+    /** Whether images can be added to this field right now. */
+    get canAddImages(): boolean {
+        return this.controller?.snapshot.features?.images === true;
+    }
+
     /**
      * Who belongs to the text the field is to show. It is the controller's
      * newest answer: after a new revision the one for that text, and after a

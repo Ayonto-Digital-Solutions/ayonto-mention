@@ -183,7 +183,7 @@ export function withPeople(course: Course, seed: number, formatting: boolean): C
         const at = Math.floor(next() * (steps.length + 1));
         steps.splice(at, 0, next() < 0.7 ? { do: "pick", at: next(), who: next() } : { do: "unpick", at: next() });
     }
-    return { ...course, steps, features: { formatting, mentions: true } };
+    return { ...course, steps, features: { formatting, mentions: true, images: false } };
 }
 
 /** Draws a course. One in which something grows is the course without it, with that in between. */

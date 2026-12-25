@@ -4,13 +4,16 @@ import * as ReactDOM from "react-dom";
 import { act } from "react-dom/test-utils";
 import { EditorView } from "@codemirror/view";
 
+import { ConnectedField } from "../../src/components/ConnectedField";
 import { useImagePicker } from "../../src/components/ImagePicker";
 import { MarkdownField } from "../../src/components/MarkdownField";
 import type { MarkdownFieldProps } from "../../src/components/MarkdownField";
+import { plainContent } from "../../src/editor/content";
 import type { EditorChange } from "../../src/editor/content";
+import type { FieldSource } from "../../src/editor/fieldView";
 import { images, insertImages } from "../../src/editor/images/images";
 import { pictureElement } from "../../src/services/images/pictureElement";
-import { withoutKeyborgNoise } from "../editor/support";
+import { transfer, withoutKeyborgNoise } from "../editor/support";
 import { HEADS, STRINGS, ServiceByHand, fileOf, imageId, reference, turns } from "./support";
 
 withoutKeyborgNoise();
@@ -36,11 +39,11 @@ describe("choosing files", () => {
     const picked = jest.fn();
 
     function Host(): React.ReactElement {
-        const { input, open } = useImagePicker(picked);
+        const { input, choose: show } = useImagePicker(picked);
         return (
             <div>
                 {input}
-                <button type="button" onClick={open} />
+                <button type="button" onClick={show} />
             </div>
         );
     }
@@ -104,6 +107,38 @@ describe("choosing files", () => {
 });
 
 describe("the field", () => {
+    it.each([true, false])("takes files where it has formatting, and has nothing of images where it has none: %s", async (formatting) => {
+        const service = new ServiceByHand();
+        const source: FieldSource = {
+            view: { content: formatting ? { kind: "markdown", markdown: "Text" } : plainContent("Text", "unformatted"), revision: 1, formatting, readOnly: false, notices: [], notTold: [] },
+            subscribe: () => () => undefined,
+        };
+        const setup = { service, picture: pictureElement, enabled: () => true, strings: STRINGS };
+        act(() => {
+            ReactDOM.render(
+                <ConnectedField
+                    source={source}
+                    masked={false}
+                    readOnly={false}
+                    label="Comment"
+                    mentions={null}
+                    images={setup}
+                    onChange={() => undefined}
+                />,
+                container,
+            );
+        });
+        const event = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", { value: transfer({}, [png("Besuch.png")]) });
+        await act(async () => {
+            container.querySelector(".cm-content")?.dispatchEvent(event);
+            await turns();
+        });
+
+        expect(container.querySelectorAll(".cm-ay-upload")).toHaveLength(formatting ? 1 : 0);
+        expect(service.stored).toHaveLength(formatting ? 1 : 0);
+    });
+
     it("hands on nothing while a file is on its way, and one change when it is there", async () => {
         const service = new ServiceByHand();
         const changes: EditorChange[] = [];
