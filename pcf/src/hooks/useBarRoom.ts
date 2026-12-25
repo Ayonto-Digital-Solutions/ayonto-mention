@@ -8,7 +8,7 @@ export type BarRoom = "wide" | "narrow" | "phone";
 
 /** From which width on there is that much room, for a mouse and for fingers, whose buttons are larger. */
 const WIDE = { mouse: 720, fingers: 880 } as const;
-const NARROW = { mouse: 440, fingers: 600 } as const;
+const NARROW = { mouse: 456, fingers: 600 } as const;
 
 function isForFingers(): boolean {
     // Not every host of a control has it, and jsdom has not either.

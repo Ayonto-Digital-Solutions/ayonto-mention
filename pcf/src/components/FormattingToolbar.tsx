@@ -80,6 +80,8 @@ const useStyles = makeStyles({
         justifyContent: "center",
         maxWidth: "none",
         minWidth: "32px",
+        // A button of Fluent cuts off what reaches out of it, and the words below do.
+        overflow: "visible",
         paddingBlock: 0,
         paddingInline: 0,
         position: "relative",
@@ -90,6 +92,8 @@ const useStyles = makeStyles({
             borderRadius: tokens.borderRadiusMedium,
             color: tokens.colorNeutralForegroundInverted,
             content: "attr(data-tip)",
+            // Not there at all while nobody asks: hidden words would still widen what the field stands in.
+            display: "none",
             fontFamily: tokens.fontFamilyBase,
             fontSize: tokens.fontSizeBase200,
             fontStyle: "normal",
@@ -102,11 +106,10 @@ const useStyles = makeStyles({
             position: "absolute",
             top: "calc(100% + 8px)",
             transform: "translateX(-50%)",
-            visibility: "hidden",
             zIndex: 400,
         },
-        ":focus-visible::after": { visibility: "visible" },
-        "@media (hover: hover)": { ":hover::after": { visibility: "visible" } },
+        ":focus-visible::after": { display: "block" },
+        "@media (hover: hover)": { ":hover::after": { display: "block" } },
     },
     buttonWriting: {
         color: tokens.colorNeutralForeground2,
@@ -118,7 +121,7 @@ const useStyles = makeStyles({
     /** Its words would reach out of the field on one side. */
     tipToStart: { "::after": { left: "auto", right: 0, transform: "none" } },
     tipToEnd: { "::after": { left: 0, transform: "none" } },
-    withMenuOpen: { "::after": { display: "none" } },
+    withMenuOpen: { "::after": { content: "none" } },
     plain: barLook.plain,
     pressed: barLook.on,
     /** Letters stand for what they do: a bold one for bold. */
