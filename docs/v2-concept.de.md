@@ -188,3 +188,5 @@ Abgenommen am 22.12.2026.
 - Teams folgt nach 2.1 als eigenes Release.
 
 2.0.0.0 ist in eine Entwicklungsumgebung importiert: Schritte und Schlüssel waren aktiv, ein Feld hat seine Formatierung gespeichert. Erwähnungen und Zustellung sind noch in keiner Umgebung gelaufen.
+
+**2.2, Stand 25.12.2026:** Werkzeugleiste für die gängigen Formatierungen, aus M3 vorgezogen auf Wunsch des Auftraggebers. Erwähnungen stehen auch direkt neben Formatierzeichen (Vertrag §10.5, F89). Am Server ändert sich nichts. Geprüft im echten Browser gegen eine nachgebaute Plattform, in einer Umgebung noch nicht.

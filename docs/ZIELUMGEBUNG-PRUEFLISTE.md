@@ -352,12 +352,14 @@ Grundlage: Vertrag §6.14 und §10.5.
 
 | Nr. | Ab | Prüfung | Erwartung | Wenn es abweicht | Ergebnis |
 |---|---|---|---|---|---|
-| 16.1 | 2.2 | Paket 2.2 als Update über 2.1 oder 2.0 importieren, ein Formular mit einer eingeschalteten Spalte neu laden. | Über dem Text stehen die Schaltflächen. In „Lesen“, in einem gesperrten Feld und in einer Spalte ohne Formatierung fehlen sie. | Fehlen sie überall: Version nach Schritt 1 der Anleitung nachsehen. | |
+| 16.1 | 2.2 | Paket 2.2 als Update über 2.1 oder 2.0 importieren, ein Formular mit einer eingeschalteten Spalte neu laden. | Über dem Text stehen die Schaltflächen. In „Lesen“, in einem gesperrten Feld und in einer Spalte ohne Formatierung fehlen sie. Solange das Feld lädt, dürfen sie grau zu sehen sein. | Fehlen sie überall: Version nach Schritt 1 der Anleitung nachsehen. | |
 | 16.2 | 2.2 | Jede Schaltfläche einmal mit und einmal ohne markierten Text drücken, speichern, neu laden. Die Spalte in einer Ansicht ansehen. | Die Formatierung ist nach dem Neuladen da, in der Spalte steht reiner Text. | Schaltfläche und geschriebenes Markdown notieren. | |
 | 16.3 | 2.2 | Strg+B, Strg+I und Strg+K im Feld drücken, in Edge und Chrome, unter Windows und macOS. | Fett, kursiv und die Eingabe für einen Link. Weder Browser noch App tun etwas anderes. | Tastenkürzel, Browser und was geschah notieren. | |
 | 16.4 | 2.2 | Mit eingeschalteten Erwähnungen: Fett drücken, `@` tippen, jemanden wählen, Fett drücken, weiterschreiben. Dasselbe mit `**@` und `**` von Hand. Speichern. | Die Auswahl öffnet sich, der Name steht fett da, der Text dahinter nicht. Die Person bekommt genau eine Nachricht. | Eingabe und Markdown notieren. | |
 | 16.5 | 2.2 | Dieselben Schritte in der mobilen App und auf einem Tablet, mit der Bildschirmtastatur von iOS und Android. | Der Druck auf eine Schaltfläche lässt die Tastatur offen, und das nächste Wort ist formatiert. Kein Buchstabe fehlt. | Fehlt oder verdoppelt sich ein Wort: Client und Tastatur notieren, kein Release. | |
 | 16.6 | 2.2 | Ein schmales Formular, 400 % Vergrößerung und hoher Kontrast. | Die Schaltflächen brechen um, keine fehlt. Gedrückte sind zu erkennen. | Bild ohne Inhalte notieren. | |
+| 16.7 | 2.2 | Die Leiste nur mit der Tastatur bedienen, dann mit einem Bildschirmleser (NVDA, VoiceOver): mit Umschalt+Tab in die Leiste, mit den Pfeiltasten weiter, Enter. | Jede Schaltfläche hat einen Namen, gedrückte werden als gedrückt vorgelesen, und danach steht die Schreibmarke wieder im Text. | Ausgabe des Bildschirmlesers notieren. | |
+| 16.8 | 2.2 | Das Feld in einer Schnellerfassung oder einem Dialog: Strg+K drücken, dann Escape. | Nur die Zeile für den Link schließt sich, der Dialog bleibt offen. | Schließt sich der Dialog: Client notieren. | |
 
 ## Einrichtungsseite (ab Lösung 2.0.1.0)
 

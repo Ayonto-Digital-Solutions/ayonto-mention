@@ -798,6 +798,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 undo: text("Editor_Undo"),
                 redo: text("Editor_Redo"),
                 link: text("Editor_Link"),
+                linkEdit: text("Editor_LinkEdit"),
                 linkText: text("Editor_LinkText"),
                 linkAddress: text("Editor_LinkAddress"),
                 linkApply: text("Editor_LinkApply"),

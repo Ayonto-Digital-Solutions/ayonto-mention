@@ -417,7 +417,8 @@ Zeigt sich etwas anderes:
 
 - **`@` bietet keine Liste an:** Erwähnungen sind für die Spalte aus, oder davor steht ein Zeichen, nach dem sich die Liste
   nicht öffnet. Sie öffnet sich am Textanfang, nach Leerraum und nach einer öffnenden Klammer, auch mit
-  Formatierzeichen dazwischen (`**@`), nie in Code oder in einem Linkziel.
+  bis zu acht Formatierzeichen dazwischen (`**@`), nie in Code oder in einem Linkziel. Auch hinter dem Namen dürfen
+  Formatierzeichen stehen (`**@Name**`).
 - **Ein Hinweis am Feld nennt jemanden, der nicht benachrichtigt wird:** Das Plug-in hat die Erwähnung nicht angenommen. Den Grund
   nennt der Hinweis. Steht dort gleich nach dem ersten Speichern eines neuen Datensatzes „Die Benachrichtigung konnte nicht
   eingerichtet werden“, hat ein Plug-in oder eine Geschäftsregel den Text beim Speichern geändert. Das Feld kann dann nicht

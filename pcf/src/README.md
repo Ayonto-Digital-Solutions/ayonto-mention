@@ -214,7 +214,8 @@ field listens to it through `hooks/useFieldView.ts`: an answer of the table
 comes when the framework has no reason to draw anything. Content is replaced
 only when the controller counts up its `revision`, and never by an older
 Markdown than what the user typed. While a field is read for the first time it
-is its plain text, with the switch of the modes in place but out of use.
+is its plain text, with the switch of the modes and the buttons in place but out
+of use.
 
 **Finding out about a save.** The framework does not say. A second after the
 form drew the field the last time, and only while a save would bring something

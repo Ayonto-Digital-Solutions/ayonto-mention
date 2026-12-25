@@ -91,8 +91,8 @@ stays mentioned. Tables are written as Markdown or pasted; there is no button fo
 them yet.
 
 **Mentions** begin with `@` at the start of the text or after a blank, a line break
-or an opening bracket, also with signs of formatting in between, as in `**@`. The
-list shows people with an active account that the author may read. You cannot mention
+or an opening bracket. Up to eight signs of formatting may stand between, and behind
+the name as well, as in `**@Name**`. The list shows people with an active account that the author may read. You cannot mention
 yourself. In the text stands `@` and the name and nothing else, also in the column.
 
 All of it is set on the setup page, under **Columns**:
@@ -198,6 +198,7 @@ not prove how Dataverse behaves.
 | Import, roles, plug-in steps, key; storing formatted text | seen once, with 2.0.0.0 in one development environment |
 | Setup page | not seen yet |
 | Mentions and their delivery | not seen yet |
+| Buttons for formatting (2.2) | not seen yet |
 
 What only an environment can show is in the
 [checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Most of its points are still open.

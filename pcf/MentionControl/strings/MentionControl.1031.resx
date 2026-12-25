@@ -435,6 +435,9 @@
   <data name="Editor_Link" xml:space="preserve">
     <value>Link</value>
   </data>
+  <data name="Editor_LinkEdit" xml:space="preserve">
+    <value>Link bearbeiten</value>
+  </data>
   <data name="Editor_LinkText" xml:space="preserve">
     <value>Text</value>
   </data>

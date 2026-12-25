@@ -38,7 +38,7 @@ describe("where a mention may open", () => {
 });
 
 describe("where a mention may end", () => {
-    it.each(["", " ", ",", "*", "**", "**, bitte", "_ ", "==.", "~~)"])("is in front of %j", (behind) => {
+    it.each(["", " ", ",", "*", "**", "**, bitte", "_ ", "==.", "~~)", "******** "])("is in front of %j", (behind) => {
         expect(endsMention(`@Dana${behind}`, 5)).toBe(true);
     });
 

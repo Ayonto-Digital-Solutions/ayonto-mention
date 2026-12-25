@@ -890,7 +890,7 @@ describe("the strings the editor ships", () => {
         "Editor_PlainTooLong", "Editor_PlainUnreadable", "Editor_PlainLimit", "Editor_PlainError", "Editor_NearLimit", "Editor_ColumnFull",
         "Editor_DroppedTooLong", "Editor_DroppedFormatting", "Editor_FormatNotPossible",
         "Editor_Toolbar", "Editor_ControlKey", "Editor_Heading", "Editor_Bold", "Editor_Italic", "Editor_Strikethrough", "Editor_Highlight", "Editor_Code", "Editor_BoldLetter", "Editor_ItalicLetter",
-        "Editor_BulletList", "Editor_OrderedList", "Editor_TaskList", "Editor_Quote", "Editor_Rule", "Editor_Undo", "Editor_Redo", "Editor_Link", "Editor_LinkText", "Editor_LinkAddress", "Editor_LinkApply", "Editor_LinkRemove", "Editor_LinkCancel", "Editor_LinkRefused",
+        "Editor_BulletList", "Editor_OrderedList", "Editor_TaskList", "Editor_Quote", "Editor_Rule", "Editor_Undo", "Editor_Redo", "Editor_Link", "Editor_LinkEdit", "Editor_LinkText", "Editor_LinkAddress", "Editor_LinkApply", "Editor_LinkRemove", "Editor_LinkCancel", "Editor_LinkRefused",
         "Editor_PasteTooLarge", "Editor_PasteOverLimit", "Editor_PasteFailed", "Editor_KeyboardHint",
         "Editor_Image", "Editor_ImageNoText", "Editor_LinkBlocked", "Editor_OpenLinkHint", "Editor_Task",
         "Editor_HintNote", "Editor_HintTip", "Editor_HintImportant", "Editor_HintWarning", "Editor_HintCaution",

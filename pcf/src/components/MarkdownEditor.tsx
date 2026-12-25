@@ -393,8 +393,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     // listens around this editor hears of it when the content that waited is
     // in place, and asks the field what it holds after that. A listener of the
     // editor's own would come last, behind all of them.
-    const handleBlur = React.useCallback((): void => {
-        if (shown.current === null) {
+    const root = React.useRef<HTMLDivElement | null>(null);
+    const handleBlur = React.useCallback((event: React.FocusEvent<HTMLDivElement>): void => {
+        const next = event.relatedTarget;
+        // The buttons and the fields for a link belong to the text.
+        if (shown.current === null || (next instanceof Node && root.current?.contains(next) === true)) {
             return;
         }
         if (shown.current.revision !== latest.current.props.revision) {
@@ -420,7 +423,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             // under their hands: what it shows is what the caller holds. The
             // lock may come with the content, in one and the same render.
             const locks = setup.readOnly || setup.mode === "read";
-            const isEdited = editor.hasFocus && !locks && !isLocked(editor.state);
+            const isWritten = editor.hasFocus || (link !== null && root.current?.contains(document.activeElement) === true);
+            const isEdited = isWritten && !locks && !isLocked(editor.state);
             if (adopt.current?.(isEdited) === true) {
                 return;
             }
@@ -434,6 +438,17 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         }
         shown.current = { ...current, setup: next };
     });
+
+    const reason = status.plain;
+    // Out of use while the field is still being read, so that nothing jumps.
+    const hasToolbar =
+        formatting && !masked && !props.readOnly && mode !== "read" && (reason === null || reason === "loading");
+    React.useEffect(() => {
+        if (!hasToolbar) {
+            // Not to come back with the buttons, and take the focus from wherever it is by then.
+            setLink(null);
+        }
+    }, [hasToolbar]);
 
     // A column the host will not let this user read shows nothing of its value:
     // not in the field, not in the page, not in any attribute. No editor exists
@@ -450,14 +465,10 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
 
     const rows = (props.minRows ?? DEFAULT_FIELD_ROWS).toString();
     const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${tokens.spacingVerticalSNudge} * 2 + 2px)`;
-    const reason = status.plain;
-    // Out of use while the field is still being read, so that nothing jumps.
-    const hasToolbar =
-        formatting && !props.readOnly && mode !== "read" && (reason === null || reason === "loading");
     const plainNotices = status.dropped ? strings.droppedNotices : strings.plainNotices;
 
     return (
-        <div className={styles.root}>
+        <div className={styles.root} onBlur={handleBlur} ref={root}>
             {hasToolbar ? (
                 <FormattingToolbar
                     editor={currentEditor}
@@ -467,7 +478,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
                     tools={tools}
                 />
             ) : null}
-            <div className={styles.editor} data-ayonto-editor={mode} onBlur={handleBlur} ref={host} style={{ minHeight }} />
+            <div className={styles.editor} data-ayonto-editor={mode} ref={host} style={{ minHeight }} />
             {keysHint === "" ? null : (
                 <span className={styles.srOnly} id={hintId}>
                     {keysHint}

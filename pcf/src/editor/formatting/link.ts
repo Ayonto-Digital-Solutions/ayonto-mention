@@ -84,6 +84,15 @@ function uncut({ tree }: Written, stretch: Span): Span {
     return { from, to };
 }
 
+function isInCode({ tree }: Written, position: number): boolean {
+    for (let node: SyntaxNode | null = tree.resolveInner(position, 1); node !== null; node = node.parent) {
+        if (kindOf(node.name) === "code" && node.from < position && position < node.to) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** What a link would be made of here, or null where there can be none: in code, over several lines. */
 export function linkDraft(written: Written, selection: Span): LinkDraft | null {
     const there = linkAround(written, selection);
@@ -91,7 +100,7 @@ export function linkDraft(written: Written, selection: Span): LinkDraft | null {
         return there;
     }
     if (selection.from === selection.to) {
-        return { ...selection, text: "", address: "", label: "", isLink: false };
+        return isInCode(written, selection.from) ? null : { ...selection, text: "", address: "", label: "", isLink: false };
     }
     const segments = segmentsIn(written, selection);
     const [only] = segments;

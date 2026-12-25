@@ -19,7 +19,7 @@ import { INLINE_KINDS, applied, formatInline, hasFormat } from "./inline";
 import type { InlineKind } from "./inline";
 import { innermost, linesOf, touchedLines } from "./lines";
 import type { Line, ListKind } from "./lines";
-import { linkDraft, withoutLink, writeLink } from "./link";
+import { addressOf, linkDraft, withoutLink, writeLink } from "./link";
 import type { LinkDraft } from "./link";
 import { choose, kindsAtCaret } from "./typing";
 import { segmentsIn, writtenIn } from "./written";
@@ -206,14 +206,19 @@ export const openLinkFields: Command = (view) => {
     return true;
 };
 
-/** Writes the link. False when the address is none, or the document has changed under the draft. */
+/**
+ * Writes the link. False when nothing was written: the address is none, the
+ * document has changed under the draft, or the column has no room for it. The
+ * last two are said in a notice.
+ */
 export function finishLink(view: EditorView, draft: LinkDraft, text: string, address: string): boolean {
     const { state } = view;
-    if (!canFormat(state) || !isAsDrafted(state, draft)) {
+    if (addressOf(address) === null) {
         return false;
     }
-    const changes = writeLink(writtenIn(state), draft, text, address);
+    const changes = canFormat(state) && isAsDrafted(state, draft) ? writeLink(writtenIn(state), draft, text, address) : null;
     if (changes === null) {
+        refuse(view);
         return false;
     }
     view.dispatch({
@@ -222,7 +227,7 @@ export function finishLink(view: EditorView, draft: LinkDraft, text: string, add
         userEvent: "input.format",
         scrollIntoView: true,
     });
-    return true;
+    return view.state.doc.eq(changes.apply(state.doc));
 }
 
 export function removeLink(view: EditorView, draft: LinkDraft): boolean {

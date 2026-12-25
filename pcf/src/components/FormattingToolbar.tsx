@@ -181,6 +181,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({ tools, str
             />
         );
     };
+    const linkName = `${tools.link ? strings.linkEdit : strings.link} (${IS_MAC ? "⌘" : `${strings.controlKey}+`}K)`;
     const letter = (text: string, className: string): React.ReactElement => (
         <span aria-hidden="true" className={mergeClasses(styles.letter, className)}>
             {text}
@@ -226,7 +227,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({ tools, str
                 <ToolbarButton
                     appearance="subtle"
                     aria-expanded={link !== null}
-                    aria-label={`${strings.link} (${IS_MAC ? "⌘" : `${strings.controlKey}+`}K)`}
+                    aria-label={linkName}
                     className={mergeClasses(styles.button, tools.enabled && tools.link && styles.pressed)}
                     disabled={!tools.enabled}
                     icon={ICONS.link}
@@ -240,7 +241,7 @@ export const FormattingToolbar: React.FC<FormattingToolbarProps> = ({ tools, str
                         }
                     }}
                     onMouseDown={keepFocus}
-                    title={`${strings.link} (${IS_MAC ? "⌘" : `${strings.controlKey}+`}K)`}
+                    title={linkName}
                 />
                 {button("rule", strings.rule, ICONS.rule, insertRule)}
                 {divider("history")}
@@ -278,11 +279,22 @@ const LinkFields: React.FC<LinkFieldsProps> = ({ draft, strings, editor, onClose
     // The text is there when some was selected: then the address is what is missing.
     const [firstField] = React.useState(draft.text === "" ? 0 : 1);
 
+    // Asked for once more while they are open, the fields take the focus once more.
     React.useEffect(() => {
         const field = root.current?.querySelectorAll("input")[firstField];
         field?.focus();
         field?.select();
-    }, [firstField]);
+    }, [draft, firstField]);
+
+    // When something else takes the fields away, whoever was in them is in the text again.
+    React.useLayoutEffect(() => {
+        const row = root.current;
+        return () => {
+            if (row?.contains(row.ownerDocument.activeElement) === true) {
+                editor()?.focus();
+            }
+        };
+    }, [editor]);
 
     const close = (act?: (view: EditorView) => void): void => {
         const view = editor();
@@ -297,13 +309,17 @@ const LinkFields: React.FC<LinkFieldsProps> = ({ draft, strings, editor, onClose
         if (view === null) {
             return;
         }
-        if (addressOf(address) === null || !finishLink(view, draft, text, address)) {
+        if (addressOf(address) === null) {
             setRefused(true);
+        } else if (finishLink(view, draft, text, address)) {
+            close();
+        }
+    };
+    const handleKey = (event: KeyboardEvent): void => {
+        if (event.isComposing) {
+            // The key is the input method's.
             return;
         }
-        close();
-    };
-    const handleKey = (event: React.KeyboardEvent): void => {
         if (event.key === "Escape") {
             // Not the dialog the form may stand in.
             event.stopPropagation();
@@ -315,9 +331,23 @@ const LinkFields: React.FC<LinkFieldsProps> = ({ draft, strings, editor, onClose
             apply();
         }
     };
+    const latestKey = React.useRef(handleKey);
+    latestKey.current = handleKey;
+    // Not through React: up to version 16 it hears of a key at the document, when
+    // a dialog around the form has already closed on it.
+    React.useEffect(() => {
+        const row = root.current;
+        const listen = (event: KeyboardEvent): void => {
+            latestKey.current(event);
+        };
+        row?.addEventListener("keydown", listen);
+        return () => {
+            row?.removeEventListener("keydown", listen);
+        };
+    }, []);
 
     return (
-        <div aria-label={strings.link} className={styles.link} onKeyDown={handleKey} ref={root} role="group">
+        <div aria-label={strings.link} className={styles.link} ref={root} role="group">
             <Field className={styles.linkField} label={strings.linkText} size="small">
                 <Input
                     onChange={(_event, data) => {

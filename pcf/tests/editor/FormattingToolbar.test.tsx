@@ -7,6 +7,7 @@ import { EditorView } from "@codemirror/view";
 import { MarkdownField } from "../../src/components/MarkdownField";
 import type { MarkdownFieldProps } from "../../src/components/MarkdownField";
 import type { EditorChange } from "../../src/editor/content";
+import { openLinkFields } from "../../src/editor/formatting/tools";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../../src/editor/strings";
 import { withoutKeyborgNoise } from "./support";
 
@@ -299,32 +300,157 @@ describe("the fields for a link", () => {
         select(0, 4);
         click("Link");
         let heard = 0;
-        const listen = (): void => {
+        // As a dialog around the form does it: on the way to the document, where React 16 listens.
+        container.addEventListener("keydown", () => {
             heard++;
-        };
-        document.addEventListener("keydown", listen);
+        });
 
+        key(fields()[1], "a");
+        expect(heard).toBe(1);
         key(fields()[1], "Escape");
 
-        document.removeEventListener("keydown", listen);
+        expect(heard).toBe(1);
         expect(fields()).toHaveLength(0);
         expect(text()).toBe("Text");
         expect(document.activeElement).toBe(editor().contentDOM);
-        expect(heard).toBeLessThan(2);
+        expect(blurs).toBe(0);
+    });
+
+    it("leave Enter and Escape to an input method that is composing", () => {
+        render("Text");
+        select(0, 4);
+        click("Link");
+        enter(fields()[1], "example.com");
+
+        for (const name of ["Enter", "Escape"]) {
+            const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, isComposing: true });
+            act(() => {
+                fields()[1]?.dispatchEvent(event);
+            });
+            expect(event.defaultPrevented).toBe(false);
+        }
+
+        expect(fields()).toHaveLength(2);
+        expect(text()).toBe("Text");
+    });
+
+    it("take the focus once more when they are asked for once more", () => {
+        render("Text");
+        select(0, 4);
+        click("Link");
+        enter(fields()[1], "example.com");
+        select(0, 4);
+        act(() => {
+            openLinkFields(editor());
+        });
+        expect(document.activeElement).toBe(fields()[1]);
+        expect(fields()[1]?.value).toBe("example.com");
+    });
+
+    it("say what the button does where a link is", () => {
+        render("[Text](https://example.com) und");
+        select(2);
+        expect(button("Edit link").getAttribute("aria-expanded")).toBe("false");
+        select(30);
+        expect(button("Link").getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it.each<[string, Partial<MarkdownFieldProps>, Partial<MarkdownFieldProps>]>([
+        ["is locked for a while", { readOnly: true }, { readOnly: false }],
+        ["is masked for a while", { masked: true }, { masked: false }],
+    ])("do not come back in a field that %s", (_what, before, after) => {
+        render("Text");
+        select(0, 4);
+        click("Link");
+        const outside = document.createElement("button");
+        document.body.appendChild(outside);
+        act(() => {
+            outside.focus();
+        });
+
+        render("Text", before);
+        render("Text", after);
+
+        expect(bar()).not.toBeNull();
+        expect(fields()).toHaveLength(0);
+        expect(document.activeElement).toBe(outside);
+        outside.remove();
+    });
+
+    it("put whoever was in them back into the text when a lock takes them away", () => {
+        render("Text");
+        select(0, 4);
+        click("Link");
+        render("Text", { readOnly: true });
+        expect(fields()).toHaveLength(0);
+        expect(document.activeElement).toBe(editor().contentDOM);
+    });
+
+    it("keep new content waiting while somebody writes in them, until the field is left", () => {
+        render("Text");
+        select(0, 4);
+        click("Link");
+        enter(fields()[1], "example.com");
+
+        render("Anderer", { revision: 2 });
+        expect(text()).toBe("Text");
+        expect(fields()[1]?.value).toBe("example.com");
+
+        const outside = document.createElement("button");
+        document.body.appendChild(outside);
+        act(() => {
+            outside.focus();
+        });
+        outside.remove();
+        expect(text()).toBe("Anderer");
+        expect(fields()).toHaveLength(0);
+        expect(blurs).toBe(1);
+    });
+
+    it("open over content that is waiting", () => {
+        render("Text");
+        select(0, 4);
+        render("Anderer", { revision: 2 });
+        expect(text()).toBe("Text");
+
+        click("Link");
+        enter(fields()[1], "example.com");
+        key(fields()[1], "Enter");
+
+        expect(text()).toBe("[Text](https://example.com/)");
+    });
+
+    it("do not open in code, and say so", () => {
+        render("`npm run` hier");
+        select(4);
+        click("Link");
+        expect(fields()).toHaveLength(0);
+        expect(container.textContent).toContain(DEFAULT_MARKDOWN_FIELD_STRINGS.notices["format-not-possible"]);
+    });
+
+    it("stay open with what was typed when the column has no room for the link", () => {
+        render("Text", { columnLimit: 12 });
+        select(0, 4);
+        click("Link");
+        enter(fields()[1], "https://example.com/a/long/address");
+        click("Apply");
+        expect(text()).toBe("Text");
+        expect(fields()[1]?.value).toBe("https://example.com/a/long/address");
+        expect(container.textContent).not.toContain(toolbar.linkRefused);
     });
 
     it("change a link that is there, and take it off", () => {
         render("[Text](https://example.com/a)");
         select(3);
         expect(() => button("Remove link")).toThrow();
-        click("Link");
+        click("Edit link");
         expect(fields().map((field) => field.value)).toEqual(["Text", "https://example.com/a"]);
         enter(fields()[1], "https://example.com/b");
         click("Apply");
         expect(text()).toBe("[Text](https://example.com/b)");
 
         select(3);
-        click("Link");
+        click("Edit link");
         click("Remove link");
         expect(text()).toBe("Text");
     });
@@ -342,7 +468,7 @@ describe("the fields for a link", () => {
         expect(fields()).toHaveLength(2);
         render("Anderer", { revision: 2 });
         act(() => {
-            editor().contentDOM.blur();
+            fields()[1]?.blur();
         });
         expect(fields()).toHaveLength(0);
     });

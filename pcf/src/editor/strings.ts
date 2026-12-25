@@ -26,6 +26,8 @@ export interface ToolbarStrings {
     readonly undo: string;
     readonly redo: string;
     readonly link: string;
+    /** The same button where the caret is in a link. */
+    readonly linkEdit: string;
     readonly linkText: string;
     readonly linkAddress: string;
     readonly linkApply: string;
@@ -134,6 +136,7 @@ export const DEFAULT_MARKDOWN_FIELD_STRINGS: MarkdownFieldStrings = {
         undo: "Undo",
         redo: "Redo",
         link: "Link",
+        linkEdit: "Edit link",
         linkText: "Text",
         linkAddress: "Address",
         linkApply: "Apply",
