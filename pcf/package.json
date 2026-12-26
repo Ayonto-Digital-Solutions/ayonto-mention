@@ -43,7 +43,7 @@
     "@types/react-dom": "^16.9.24",
     "eslint-plugin-promise": "^7.1.0",
     "eslint-plugin-react": "^7.37.2",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
     "pcf-scripts": "^1",
