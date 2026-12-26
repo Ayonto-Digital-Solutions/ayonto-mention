@@ -380,6 +380,23 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         this.saves.forget();
     }
 
+    /**
+     * The form went on from a new record to the next new one, as after "save
+     * and new", and names no id for either. What was stored for the one that is
+     * left stays as it is: under the id it was saved with nobody comes back to
+     * it, but whoever opens that record finds it by its text. It would be gone
+     * if the next one was stored in its place.
+     */
+    private leaveNewRecord(): void {
+        this.editorGeneration += 1;
+        this.connection.quietly(() => {
+            this.settleNew();
+            this.leaveImages();
+            this.saves.forget();
+        });
+        this.due = "load";
+    }
+
     /** Neither the images that wait for their record nor the files on their way go on to the next one. */
     private leaveImages(): void {
         this.files?.recordLeft();
@@ -603,6 +620,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             this.accept(host);
             this.due = "load";
         } else if (this.reconcile(host) === "external") {
+            if (this.isNew && this.recordContext === null && this.newTexts?.isNextNew(host) === true) {
+                this.leaveNewRecord();
+            }
             // Somebody else decided this record's text. An acknowledgement, a
             // late echo and a text already accepted change nothing, so none of
             // them disturbs what the editor is holding.

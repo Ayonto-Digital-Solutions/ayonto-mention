@@ -564,6 +564,21 @@ export class Form {
     }
 
     /**
+     * Saves a record that is new, and goes on to the next new one with the same
+     * controls. They are never told the id the record was saved under.
+     *
+     * @param opensWith What the form puts into every new record.
+     */
+    async saveAndNew(newId: string, opensWith = ""): Promise<void> {
+        for (const [column, text] of this.values) {
+            stage.fieldsOf(column).save(newId, text);
+            this.values.set(column, opensWith);
+        }
+        this.draw();
+        await settle();
+    }
+
+    /**
      * Goes on to another record without saving, and keeps its controls for that.
      *
      * @param between What happens while the form names the other record already and still shows the text of this one.

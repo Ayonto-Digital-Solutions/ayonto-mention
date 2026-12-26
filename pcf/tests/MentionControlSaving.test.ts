@@ -691,6 +691,93 @@ describe("a record that is new", () => {
         expect(version()).toMatchObject({ version: 1, markdown: "*neu*" });
     });
 
+    describe("that is saved and followed by the next new one, with nobody told its id", () => {
+        it.each([
+            ["right after the last change", 0],
+            ["while its draft is on its way", 250],
+            ["a while after that", 5000],
+        ])("has its formatting when it is opened, saved %s, and so has the next one", async (_when, wait) => {
+            const form = await Form.open({ recordId: null });
+            form.type("Neu und **fett**");
+            await pass(wait);
+
+            await form.saveAndNew(RECORD_A);
+
+            expect(form.held()).toBe("");
+            form.type("*zweiter*");
+            await pass(1000);
+            form.type(" Satz");
+            await pass(1000);
+            await form.save(RECORD_B);
+            await pass(1000);
+            await form.close();
+            expect(version(B)).toMatchObject({ version: 1, markdown: "*zweiter* Satz" });
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe("Neu und **fett**");
+            expect(version()).toMatchObject({ version: 1, markdown: "Neu und **fett**" });
+            expect(stage.fields.unboundDrafts()).toEqual([]);
+        });
+
+        it("has it, too, where every new record begins with the same text", async () => {
+            const form = await Form.open({ recordId: null });
+            form.values.set("description", "Anlass: ");
+            form.draw();
+            await settle();
+            form.type("**Besuch**");
+            await pass(300);
+
+            await form.saveAndNew(RECORD_A, "Anlass: ");
+
+            expect(form.held()).toBe("Anlass: ");
+            form.type("*Anruf*");
+            await pass(1000);
+            expect(stage.fields.unboundDrafts().map(({ markdown }) => markdown)).toEqual(["Anlass: **Besuch**", "Anlass: *Anruf*"]);
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe("Anlass: **Besuch**");
+        });
+
+        it("leaves nothing in the next one that can be undone, and says nothing there", async () => {
+            const form = await Form.open({ recordId: null });
+            form.type("Neu und **fett**");
+            await pass(300);
+            await form.saveAndNew(RECORD_A);
+
+            act(() => {
+                undo(editor(form.rootOf()));
+            });
+
+            expect(form.held()).toBe("");
+            expect(form.values.get("description")).toBe("");
+            expect(fieldNotices()).toEqual([]);
+        });
+
+        it.each([
+            ["right after the last change", 0],
+            ["a while after that", 5000],
+        ])("has it, too, where the form is closed instead, %s", async (_when, wait) => {
+            const form = await Form.open({ recordId: null });
+            form.type("Neu und **fett**");
+            await pass(wait);
+            stage.fields.save(RECORD_A, "Neu und fett");
+
+            await form.close();
+            await pass(1000);
+
+            expect((await Form.open({ recordId: RECORD_A })).held()).toBe("Neu und **fett**");
+        });
+    });
+
+    it("goes on under the same draft where something else only changes what the user typed", async () => {
+        const form = await Form.open({ recordId: null });
+        form.type("Neu **und** fett");
+        await pass(300);
+        form.values.set("description", "Neu und fett (Vorgang 7)");
+        form.draw();
+        await settle();
+        form.type(" *weiter*");
+        await pass(1000);
+
+        expect(stage.fields.unboundDrafts().map(({ markdown }) => markdown)).toEqual(["Neu **und** fett (Vorgang 7) *weiter*"]);
+    });
+
     it("keeps its formatting when the first save fails, and has it with the one that does not", async () => {
         const calls = order();
         const form = await Form.open({ recordId: null });

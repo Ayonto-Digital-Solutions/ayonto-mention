@@ -593,6 +593,30 @@ describe("the record an image is kept with", () => {
         expect(parents()).toEqual([RECORD_A, RECORD_B]);
     });
 
+    it("is never the next new one, where nobody is told the id of the first, and the image is still in that one", async () => {
+        setUp();
+        const form = await Form.open({ recordId: null });
+        form.type("Vor Ort ");
+        await add("a.png", form.rootOf());
+        const kept = form.held();
+        await pass(1000);
+
+        await form.saveAndNew(RECORD_A);
+        expect(form.held()).toBe("");
+        form.type("Zweiter ");
+        await add("b.png", form.rootOf());
+        await pass(1000);
+        await form.save(RECORD_B);
+        await pass(LONG);
+
+        // Who saved the first one so fast has its row name no record: that is written down as a limit.
+        expect(parents()).toEqual([undefined, RECORD_B]);
+        await form.close();
+        const again = await Form.open({ recordId: RECORD_A });
+        expect(again.held()).toBe(kept);
+        await again.close();
+    });
+
     it("is not the next one, either, where the save of a new record was never proven", async () => {
         setUp();
         keep(RECORD_B, "Anderer Vorgang");

@@ -194,3 +194,36 @@ describe("a form that shows another text as soon as there is an id", () => {
         expect(changed.judge(`${TYPED} (7)`)).toBe("similar");
     });
 });
+
+describe("a form that has no id for the record yet", () => {
+    it.each([
+        ["nothing", "", ""],
+        ["what it puts into every new one", "Anlass:", "Anlass:"],
+        ["that with the line end of the column", "Anlass:", "Anlass:\r\n"],
+        ["nothing, where that one began with a text", "Anlass:", ""],
+    ])("went on to the next new one where it shows %s after the user typed", (_what, openedWith, text) => {
+        expect(begun([`${openedWith} ${TYPED}`], openedWith).isNextNew(text)).toBe(true);
+    });
+
+    it.each([
+        ["another text", `${TYPED} (Vorgang 7)`],
+        ["a text that has nothing to do with it", "Etwas ganz anderes"],
+        ["the text the user typed", TYPED],
+    ])("is still at the same one where it shows %s", (_what, text) => {
+        expect(begun().isNextNew(text)).toBe(false);
+    });
+
+    it("is still at the same one where the user did nothing, or took everything out again", () => {
+        expect(begun([], "Anlass:").isNextNew("")).toBe(false);
+        expect(begun([TYPED, ""]).isNextNew("")).toBe(false);
+    });
+
+    it("knows every text it put there before the user began", () => {
+        const texts = new NewRecordTexts("");
+        texts.given("Anlass:", false);
+        texts.typed(`Anlass: ${TYPED}`, false);
+
+        expect(texts.isNextNew("Anlass:")).toBe(true);
+        expect(texts.isNextNew("")).toBe(true);
+    });
+});

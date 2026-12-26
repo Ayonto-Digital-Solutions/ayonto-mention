@@ -742,6 +742,35 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
     });
 
+    it("in a record that is new, for that record only, where the one before it was new as well and nobody was told its id", async () => {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null });
+        await focusEditor();
+        await mention("Da", form.rootOf());
+        await pass(1000);
+
+        // Whoever was picked there is not told: there is no record to name. That is written down as a limit.
+        await form.saveAndNew(RECORD_A);
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([]);
+
+        form.type(`@${DANA.name} und `);
+        caret(undefined, form.rootOf());
+        await mention("Ki", form.rootOf());
+        await form.save(RECORD_B);
+        await pass(LONG);
+        await form.close();
+        await pass(LONG);
+
+        // The name that was only typed means nobody here.
+        expect(registeredBy(stage.on)).toEqual([KIM.userId]);
+        expect(stage.on.api.sent("mention.register")[0]).toMatchObject({ [COLUMN.recordId]: RECORD_B });
+        expect(stage.fields.directoryOf({ ...FIELD, recordId: RECORD_B })).toEqual([KIM]);
+        const first = await Form.open({ recordId: RECORD_A });
+        expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
+        await first.close();
+    });
+
     it("where two controls show the column: both know who is meant, and one says so", async () => {
         const form = await opened(["description", "description"]);
         await mention("Da", form.rootOf(0));

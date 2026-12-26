@@ -96,6 +96,18 @@ export class NewRecordTexts {
         }
     }
 
+    /**
+     * Whether a text the form gives while there is still no record is the start
+     * of the next new one: the user had something in the field, and now it holds
+     * what the form begins every new record with. That is what a form shows after
+     * "save and new", and a control is told no more of it. Where something only
+     * cleared the field, nothing of the user's is in it either. To be asked before
+     * `given`.
+     */
+    isNextNew(text: string): boolean {
+        return this.isTouched && this.newest !== plain(text) && this.common.has(plainTextHash(plain(text)));
+    }
+
     /** Whether the form shows a text that is none of the user's although there is a record. */
     get isElsewhere(): boolean {
         return this.shown !== null;
