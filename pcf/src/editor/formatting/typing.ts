@@ -27,9 +27,10 @@ import type { Line } from "./lines";
 import { masked, maskedCharacters, masksOf } from "./masks";
 import { LINE_START, apartFromLinks, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
 import type { Change, Course, Reached } from "./mending";
+import { charactersOf, readable } from "./readable";
 import { goesFurther, isEscaped, keepsWords, signsInside, unmeantIn, withoutUnmeant } from "./unmeant";
 import { endsOfLinks, inFrontOfSigns, wrappedIn } from "./wrapped";
-import { lineAround, lostBreaks, readAs, signsIn, signsShown, staysFormatted, writtenIn } from "./written";
+import { isInTable, lineAround, lostBreaks, readAs, signsIn, signsShown, staysFormatted, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 /** The formatting the next typed text gets, and nothing else than that. */
@@ -268,7 +269,8 @@ function otherDeletion(asked: Transaction): Transaction | null {
     asked.changes.iterChangedRanges((start) => {
         isOnLine = isOnLine && start >= from;
     });
-    const start = startOfWritten(written, isForward ? head + 2 : head);
+    // A table is shown as it is written, and there a backslash is a character like any other.
+    const start = isInTable(written, head) ? null : startOfWritten(written, isForward ? head + 2 : head);
     let deleted: Span;
     if (isOne && start !== null && (!isForward || start === head)) {
         deleted = { from: start, to: start + 2 };
@@ -514,14 +516,6 @@ function signsWithin({ text, tree }: Written, { from, to }: Span): readonly Edit
         .map((at) => ({ from: at, to: at, insert: "\\" }));
 }
 
-function isInTable({ tree }: Written, at: number): boolean {
-    let node: SyntaxNode | null = tree.resolveInner(at, -1);
-    while (node !== null && node.name !== "Table") {
-        node = node.parent;
-    }
-    return node !== null;
-}
-
 /** Text that comes in one piece as code, whatever is in it. */
 function aroundPiece({ from, text }: Typed): readonly Edit[] {
     const code = text.trimEnd();
@@ -690,7 +684,7 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
         typedLast !== null &&
         remembered !== null &&
         !asWritten.inSource &&
-        (typedLast.text.length > 1 || (wanted.has("code") && /[*_~=]/.test(typedLast.text)));
+        (typedLast.text.length > 1 || (wanted.has("code") && /[*_~=\\]/.test(typedLast.text)));
     // Code goes neither from one line to the next nor from one cell to the next.
     const isApart = typedLast !== null && (typedLast.text.includes("\n") || (typedLast.text.includes("|") && isInTable(asWritten.after, head)));
     const asCode = !isPiece || there.has("code") || isApart ? [] : aroundPiece(typedLast);
@@ -904,9 +898,15 @@ function startsFormatted({ startState }: Transaction): boolean {
  * What a key does, and what the lines around it need then. With a line break
  * the backslash goes that stood for it: where the next line is a block of its
  * own now, or is not there any more, a reader would see it. And no text becomes
- * a heading by what the line below has left. A link behind the key stays one.
+ * a heading by what the line below has left. What was typed can be read, and so
+ * can what was there. A link behind the key stays one. `put` is what the key
+ * does, and the backslashes that were written into `asked` already.
  */
-function withLinesKept(asked: Transaction, done: Transaction | readonly TransactionSpec[]): Transaction | readonly TransactionSpec[] {
+function withLinesKept(
+    asked: Transaction,
+    done: Transaction | readonly TransactionSpec[],
+    put: { readonly asked: ChangeSet; readonly made: ChangeSet },
+): Transaction | readonly TransactionSpec[] {
     const { startState, newDoc, changes } = asked;
     const event = asked.annotation(Transaction.userEvent);
     const specs = done instanceof Transaction ? [done] : done;
@@ -924,20 +924,48 @@ function withLinesKept(asked: Transaction, done: Transaction | readonly Transact
     const isBegun = ({ isUnderline }: Line): boolean => isUnderline && event === "input.type" && typedBy(asked).every(({ text }) => text === " ");
     const kept = applied(unbroken.after, withoutHeadings(before, total.compose(unbroken.changes), readAs(unbroken.after), isBegun));
     const inLines = unbroken.changes.compose(kept.changes);
-    const apart = applied(kept.after, apartFromLinks(before, total.compose(inLines), readAs(kept.after)));
-    const all = inLines.compose(apart.changes);
-    const effects = masked(backslashesIn(apart.changes));
+    const written = put.made.compose(made);
+    const steps = { asked: put.asked, made: written.compose(inLines), isText: putsInText(asked), masks: masksOf(startState).at };
+    const seen = applied(kept.after, readable(before, steps, readAs(kept.after)));
+    const soFar = inLines.compose(seen.changes);
+    const apart = applied(seen.after, apartFromLinks(before, total.compose(soFar), readAs(seen.after), written.compose(soFar)));
+    const all = soFar.compose(apart.changes);
+    const effects = masked(backslashesIn(seen.changes.compose(apart.changes)));
     return all.empty || !staysFormatted(apart.after) ? done : [...specs, { changes: all, effects, sequential: true }];
 }
 
-/** A change, and what its surroundings need then. */
-function settledChange(asked: Transaction): Transaction | readonly TransactionSpec[] {
-    if (asked.annotation(isSettled) === true) {
-        return asked;
+/** Whether a change puts in text that is to be read as it is, and not what brings its formatting along. */
+function putsInText(asked: Transaction): boolean {
+    const event = asked.annotation(Transaction.userEvent);
+    return event === "input.type" || (isPut(event) && asked.annotation(bringsFormatting) !== true);
+}
+
+/** What to write in front of the backslashes and brackets in the text a change puts in, so that they are characters. */
+function backslashesFor(asked: Transaction): ChangeSet {
+    const none = ChangeSet.empty(asked.newDoc.length);
+    const typed = putsInText(asked) ? typedBy(asked).filter(({ text }) => /[\\[\]]/.test(text)) : [];
+    if (typed.length === 0 || !startsFormatted(asked) || kindsAtCaret(asked.startState).has("code")) {
+        return none;
     }
+    const text = asked.newDoc.toString();
+    return applied(text, charactersOf(text, typed)).changes;
+}
+
+/** A change, and what its surroundings need then. */
+function settledChange(change: Transaction): Transaction | readonly TransactionSpec[] {
+    if (change.annotation(isSettled) === true) {
+        return change;
+    }
+    let asked = change;
     try {
+        const backslashes = backslashesFor(change);
+        if (!backslashes.empty) {
+            const selection = change.newSelection.map(backslashes, 1);
+            const effects = masked(backslashesIn(backslashes));
+            asked = change.startState.update({ filter: false }, change, { changes: backslashes, selection, effects, sequential: true });
+        }
         const done = withFormatting(asked);
-        return startsFormatted(asked) ? withLinesKept(asked, keepingWords(asked, done)) : done;
+        return startsFormatted(asked) ? withLinesKept(asked, keepingWords(asked, done), { asked: change.changes, made: backslashes }) : done;
     } catch {
         // The key does what it does anywhere else.
         return asked;
@@ -1015,6 +1043,10 @@ function settle(view: EditorView): void {
         const total = course.changes === null ? since.changes : since.changes.compose(course.changes);
         const signs = change.inSource ? null : withoutUnmeant(before, total, course.written.text, null, []);
         course = edited(course, signs ?? []);
+        if (!change.inSource) {
+            const made = course.changes ?? ChangeSet.empty(after.text.length);
+            course = edited(course, readable(before, { asked: since.changes, made, isText: true, masks: [] }, course.written));
+        }
     }
     if (value !== null && value.from < value.to) {
         course = withKinds(course, now(course, value), value.kinds);

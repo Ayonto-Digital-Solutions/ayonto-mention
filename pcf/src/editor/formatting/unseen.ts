@@ -103,6 +103,27 @@ function onlyChange(asked: Transaction): Replaced | null {
 }
 
 /**
+ * The text of the lines in a stretch that goes from the start of one up to the
+ * start of another, or null for any other. Three clicks select a line together
+ * with its line break, and nobody who does that means the line below.
+ */
+function textOfLines(written: Written, { from, to }: Span): Span | null {
+    const { text } = written;
+    const [first, last] = [lineAround(text, from), lineAround(text, to)];
+    const start = startOfText(written, from);
+    // Whoever selects all of several lines starts anew.
+    const isEverything = from === 0 && to === text.length && (to > last.from || first.to < last.from - 1);
+    const isWhole = first.from !== last.from && from <= start && to <= startOfText(written, to) && !isEverything;
+    return isWhole ? { from: Math.max(from, start), to: last.from - 1 } : null;
+}
+
+/** The state with only the text of the lines selected that are, or null where it is something else. */
+export function withLinesSelected(state: EditorState): EditorState | null {
+    const lines = textOfLines(writtenIn(state), state.selection.main);
+    return lines === null ? null : state.update({ selection: { anchor: lines.from, head: lines.to }, filter: false }).state;
+}
+
+/**
  * A change that takes or leaves the signs a line starts with as a person means
  * it, who does not see them: what is typed goes behind them, a line whose start
  * is deleted stays what it is, and one that is joined to another leaves its
@@ -132,13 +153,11 @@ function besideStart(asked: Transaction, written: Written, { from, to, insert }:
     }
     const lastStart = startOfText(written, to);
     const isInSigns = to <= lastStart;
-    // Whoever selects all of several lines starts anew.
-    const isEverything = from === 0 && to === written.text.length && (to > last.from || first.to < last.from - 1);
-    if (from <= start && isInSigns && !isEverything && !/^$|^\n|\n$/.test(insert)) {
-        // Three clicks select a line together with its line break. What is typed then takes the place of its text.
-        return { from: Math.max(from, start), to: last.from - 1, insert };
+    const lines = textOfLines(written, { from, to });
+    if (lines !== null && !/^$|^\n|\n$/.test(insert)) {
+        return { ...lines, insert };
     }
-    if (from === first.from && isInSigns && !isEverything) {
+    if (from === first.from && lines !== null) {
         // Whole lines, up to the start of another one. That one stays what it is.
         const signs = insert === "" || insert.endsWith("\n") ? "" : written.text.slice(last.from, lastStart);
         return to === last.from && signs === ""

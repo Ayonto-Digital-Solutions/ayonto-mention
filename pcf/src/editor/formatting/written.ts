@@ -174,6 +174,15 @@ export function isAsWritten({ tree }: Written, at: number): boolean {
     return node !== null;
 }
 
+/** Whether a place is in a table, which is shown as it is written. */
+export function isInTable({ tree }: Written, at: number): boolean {
+    let node: SyntaxNode | null = tree.resolveInner(at, -1);
+    while (node !== null && node.name !== "Table") {
+        node = node.parent;
+    }
+    return node !== null;
+}
+
 /**
  * Backslashes at the end of a line that broke it, and are characters now that
  * the next line is a block of its own.

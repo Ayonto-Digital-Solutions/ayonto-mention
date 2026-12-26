@@ -147,7 +147,8 @@ test("signs with nothing between them go, also where they are read as something 
     for (const [before, key, expected] of [
         ["1. ~~a‖~~", "Backspace", "1. ‖"],
         ["***‖a‖*** b", "'x", "***x‖*** b"],
-        ["Text\n==‖a‖==", "'=", "Text\n=‖"],
+        // Right below a text it would make a heading of that, and nobody would see it any more.
+        ["Text\n==‖a‖==", "'=", "Text\n\\=‖"],
     ] as const) {
         expect(afterOne(before, key)).toBe(expected);
     }

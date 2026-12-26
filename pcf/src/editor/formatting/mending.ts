@@ -363,40 +363,71 @@ function guardInFront(text: string, from: number): readonly Edit[] {
     return [{ from: at - from, to: at - from, insert: "\\" }];
 }
 
-/** Whether a link or an image is there from one place to another. */
-function isThere({ tree }: Written, name: string, { from, to }: Span): boolean {
-    let node: SyntaxNode | null = tree.resolveInner(from, 1);
-    while (node !== null && !(node.name === name && node.from === from && node.to === to)) {
-        node = node.parent;
+/** Whether a bracket at a place ends the text of a link, or that of an image. */
+function endsTextOf({ tree }: Written, name: string, at: number): boolean {
+    const mark = tree.resolveInner(at, 1);
+    return mark.name === "LinkMark" && mark.parent?.name === name;
+}
+
+/** Where the bracket is that a closing one belongs to, on the same line, or null. */
+function openingOf(text: string, end: number): number | null {
+    let depth = 0;
+    for (let at = end - 1; at >= 0 && text.charAt(at) !== "\n"; at--) {
+        const isEscaped = (/\\*$/.exec(text.slice(Math.max(0, at - FAR_IN_FRONT), at))?.[0].length ?? 0) % 2 === 1;
+        if (!isEscaped && text.charAt(at) === "[") {
+            if (depth === 0) {
+                return at;
+            }
+            depth--;
+        } else if (!isEscaped && text.charAt(at) === "]") {
+            depth++;
+        }
     }
-    return node !== null;
+    return null;
 }
 
 /**
  * What keeps links and images what they are when something comes to stand right
- * in front of them. An exclamation mark makes a picture of a link, a backslash
- * makes characters of the brackets, and an address goes on up to the next blank.
- * Where that is not what it takes, as in code, nothing is written.
+ * in front of them, or in front of what is left of one. An exclamation mark
+ * makes a picture of a link, a backslash makes characters of the brackets, and
+ * an address goes on up to the next blank. Where that is not what it takes, as
+ * in code, nothing is written. `made` is what the editor wrote itself: in an
+ * address a backslash of its own is read, and goes again.
  */
-export function apartFromLinks(before: Written, changes: ChangeSet, after: Written): readonly Edit[] {
-    const edits: Edit[] = [];
+export function apartFromLinks(before: Written, changes: ChangeSet, after: Written, made: ChangeSet): readonly Edit[] {
+    const back = made.invertedDesc;
+    let edits: readonly Edit[] = [];
     before.tree.iterate({
-        enter({ name, from, to }) {
-            if (name !== "Link" && name !== "Image") {
+        enter({ name, to, node }) {
+            const end = name === "Link" || name === "Image" ? node.getChildren("LinkMark")[1] : undefined;
+            if (end === undefined) {
                 return;
             }
-            const start = changes.mapPos(from, 1);
-            const now = { from: start, to: start + to - from };
-            if (after.text.slice(now.from, now.to) !== before.text.slice(from, to) || isThere(after, name, now)) {
+            const rest = before.text.slice(end.from, to);
+            const place = changes.mapPos(end.from, -1);
+            if (!after.text.startsWith(rest, place) || endsTextOf(after, name, place)) {
                 return;
             }
-            const isSign = /[!\\]$/.test(after.text.slice(0, start));
-            edits.push(isSign ? { from: start - 1, to: start - 1, insert: "\\" } : { from: start, to: start, insert: " " });
+            const bracket = openingOf(after.text, place);
+            if (bracket === null) {
+                return;
+            }
+            const start = name === "Image" && after.text.charAt(bracket - 1) === "!" ? bracket - 1 : bracket;
+            const isOwn = after.text.slice(0, start).endsWith("\\!") && back.mapPos(start - 2, 1, MapMode.TrackAfter) === null;
+            const blank = { from: start, to: start, insert: " " };
+            const ways: readonly (readonly Edit[])[] = [
+                ...(/[!\\]$/.test(after.text.slice(0, start)) ? [[{ from: start - 1, to: start - 1, insert: "\\" }]] : []),
+                ...(isOwn ? [[{ from: start - 2, to: start - 1, insert: "" }, blank]] : []),
+                [blank],
+            ];
+            const way = ways.find((more) => {
+                const { changes: put, after: text } = applied(after.text, [...edits, ...more]);
+                return endsTextOf(readAs(text), name, put.mapPos(place, 1));
+            });
+            edits = [...edits, ...(way ?? [])];
         },
     });
-    const { changes: made, after: text } = applied(after.text, edits);
-    const read = edits.length === 0 ? after : readAs(text);
-    return edits.filter(({ from, insert }) => read.tree.resolveInner(made.mapPos(from + (insert === " " ? 0 : 1), 1), 1).name === "LinkMark");
+    return edits;
 }
 
 /**

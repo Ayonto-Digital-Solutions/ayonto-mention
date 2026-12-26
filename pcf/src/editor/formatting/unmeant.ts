@@ -170,7 +170,9 @@ export function unmeantIn(before: Written, changes: ChangeSet, after: Written, t
             const isTypedNow = typed !== null && inside.to <= typed.at && typed.at < to;
             const isInWord = kind !== "strong" && !isTypedNow && /^[\p{L}\p{N}]{2}$/u.test(text.charAt(inside.to - 1) + text.charAt(to));
             const isTaken = isAround && !typed.isSign && (inside.to !== typed.at + 1 || signs.has(inside.to));
-            if (isFootnote || isInWord || isTaken || endsWord(text, from)) {
+            // Behind a backslash that is a character, a path goes on: "D:\\*.*".
+            const isInPath = text.charAt(from - 1) === "\\";
+            if (isFootnote || isInWord || isTaken || isInPath || endsWord(text, from)) {
                 found.push({ open, close, isCut: false });
             }
         },

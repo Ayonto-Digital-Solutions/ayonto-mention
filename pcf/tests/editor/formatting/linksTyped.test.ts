@@ -92,12 +92,28 @@ describe("signs that would make something else of a link", () => {
         ["one that is a character already", "a \\\\‖x[tag](…)", "Delete", "a \\\\‖[tag](…)", "a \\tag"],
         ["an address pasted in front of it", "a ‖[tag](…)", "§https://example.net/neu", "a https://example.net/neu‖ [tag](…)", "a https://example.net/neu tag"],
         ["an address without the blank behind it", "https://example.net/neu ‖[tag](…)", "Backspace", "https://example.net/neu‖ [tag](…)", "https://example.net/neu tag"],
+        ["an address, up to the middle of it", "https://example.net/neu‖ und [t‖ag](…)", "Delete", "https://example.net/neu‖ [ag](…)", "https://example.net/neu ag"],
+        ["a letter typed there", "https://example.net/neu‖ und [t‖ag](…)", "'x", "https://example.net/neux‖ [ag](…)", "https://example.net/neux ag"],
+        ["a word pasted there", "https://example.net/neu‖ und [t‖ag](…)", "§er", "https://example.net/neuer‖ [ag](…)", "https://example.net/neuer ag"],
+        ["an address in front of one with bold text", "https://example.net/neu ‖[**tag**](…)", "Backspace", "**https://example.net/neu‖ [tag](…)**", "https://example.net/neu tag"],
+        ["an address, up to the middle of bold text in it", "https://example.net/neu‖ und [**t‖ag**](…)", "Delete", "**https://example.net/neu‖ [ag](…)**", "https://example.net/neu ag"],
+        ["an exclamation mark between an address and it", "https://example.net/neu‖ und ‖[tag](…)", "'!", "https://example.net/neu!‖ [tag](…)", "https://example.net/neu! tag"],
+        ["the same with a backslash that is pasted along", "https://example.net/neu‖ und ‖[tag](…)", "§\\!", "https://example.net/neu\\!‖ [tag](…)", "https://example.net/neu\\! tag"],
+        ["an address, and a bracket that is a character there", "https://example.net/neu‖ und [t‖ag \\[ b](…)", "Delete", "https://example.net/neu‖ [ag \\[ b](…)", "https://example.net/neu ag [ b"],
+        ["one in front of what is left of it", "a ‖und [t‖ag](…)", "'!", "a \\!‖[ag](…)", "a !ag"],
     ])("%s", (_what, before, key, expected, shown) => {
         const view = fieldAt(before);
         act(view, key);
         expect(marked(view)).toBe(expected);
         expect(seen(view)).toEqual([shown]);
     });
+});
+
+test("an address in front of an image leaves that one, too", () => {
+    const image = "![Foto](https://example.com/b.png)";
+    expect(after(`https://example.net/neu ‖${image}`, "Backspace")).toBe(`https://example.net/neu‖ ${image}`);
+    expect(after(`https://example.net/neu‖ und ‖${image}`, "Delete")).toBe(`https://example.net/neu‖ ${image}`);
+    expect(after(`https://example.net/neu‖ und [t‖ag ${image} b](…)`, "Delete")).toBe(`https://example.net/neu‖ [ag ${image} b](…)`);
 });
 
 test("a backslash in front of a link is one character: what follows stands behind it, and one key deletes it", () => {

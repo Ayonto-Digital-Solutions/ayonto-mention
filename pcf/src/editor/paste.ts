@@ -51,6 +51,7 @@ import { textWithImages } from "./images/textWithImages";
 import { markdownLanguage } from "./language";
 import { hasFormat } from "./formatting/inline";
 import { kindsAtCaret, settledOn, takenOut } from "./formatting/typing";
+import { withLinesSelected } from "./formatting/unseen";
 import { readAs } from "./formatting/written";
 import { bareFor, inFrontOfFormatting, roomsFor } from "./linkPaste";
 import type { Room } from "./linkPaste";
@@ -344,8 +345,10 @@ interface Found extends Room {
 /**
  * Finds the place for Markdown: where the selection is, with room made for it
  * where it needs some, or in front of formatted text the caret is at the start
- * of. With `above`, for a line that goes above the one the caret is in, there
- * is only the first.
+ * of. Where a line is selected together with its line break, and the signs of
+ * the next one cannot do without that, it is the text of the line. With
+ * `above`, for a line that goes above the one the caret is in, there is only
+ * the first.
  */
 function found(state: EditorState, markdown: string, find: (state: EditorState, markdown: string) => Checked | EditorNotice, above = false): Found {
     const here: Room = { state, changes: state.changes([]) };
@@ -353,8 +356,11 @@ function found(state: EditorState, markdown: string, find: (state: EditorState, 
     const sites = typeof rooms === "string" ? [here] : rooms;
     const main = sites[0] ?? here;
     const front = above || main.state !== state ? null : inFrontOfFormatting(state);
+    const line = above ? null : withLinesSelected(state);
+    const inLine = line === null ? [] : safely(() => roomsFor(line, markdown));
+    const others = [...(front === null ? [] : [{ ...here, state: front }]), ...(typeof inLine === "string" ? [] : inLine)];
     let notice: EditorNotice = "paste-failed";
-    for (const site of [...sites, ...(front === null ? [] : [{ ...here, state: front }])]) {
+    for (const site of [...sites, ...others]) {
         const place = markdown.length > MAX_TEXT_LENGTH ? "paste-over-limit" : safely(() => find(site.state, bareFor(site.state, markdown)));
         if (typeof place !== "string") {
             return { ...site, place };
@@ -369,9 +375,15 @@ function pasteAt(view: EditorView, { state, changes }: Room, spec: TransactionSp
     view.dispatch(changes.empty ? spec : inOne(changes, spec instanceof Transaction ? spec : settledOn(state, spec)));
 }
 
-/** Text for such a place. An address at the end of it would go on in what is right behind it: a word, an image or a link. */
-function wordsFor({ state }: Room, text: string): string {
-    const { to } = state.selection.main;
+/**
+ * Text for such a place. An address at the end of it would go on in what is
+ * right behind it: a word, an image or a link. A field that is full keeps its
+ * formatting: where the text is too long with the addresses in it, it goes in
+ * as it was `copied`.
+ */
+function wordsFor({ state }: Room, words: string, copied = words): string {
+    const { from, to } = state.selection.main;
+    const text = state.doc.length - (to - from) + words.length > MAX_TEXT_LENGTH ? copied : words;
     return /:\/\/\S*$/.test(text) && /^\S/.test(state.sliceDoc(to, to + 1)) ? `${text} ` : text;
 }
 
@@ -610,7 +622,7 @@ function dropped(state: EditorState, carried: Carried, at: number, moved: Stretc
         return inOne(first, land(place.changes, true));
     }
     const asText = (words: string): Transaction => land(into.changes({ from: start, to: end, insert: Text.of(words.split("\n")) }), false);
-    const text = wordsFor(site, wordsOf(carried));
+    const text = wordsFor(site, wordsOf(carried), carried.text);
     const withoutFormatting = (): Transaction => {
         const written = textWith({ ...carried, text });
         if (written === null) {
@@ -702,7 +714,7 @@ function paste(event: ClipboardEvent, view: EditorView, literal = false): boolea
             pasteAt(view, site, put(place));
             return true;
         }
-        const text = wordsFor(site, wordsOf(carried));
+        const text = wordsFor(site, wordsOf(carried), carried.text);
         const written = textWith({ ...carried, text });
         const placed = written === null ? null : placedText(state, written, { ...carried, text });
         if (placed !== null) {

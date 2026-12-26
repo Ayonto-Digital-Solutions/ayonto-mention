@@ -1,8 +1,11 @@
 /** Text that is pasted or dropped into formatted text, or over a part of it. */
 import { undo } from "@codemirror/commands";
+import { StateEffect } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 
 import { MAX_TEXT_LENGTH, toPlainText } from "../../../src/domain/plainText";
 import { MARKDOWN_TYPE } from "../../../src/editor/clipboard";
+import { editorNotice } from "../../../src/editor/fieldState";
 import * as written from "../../../src/editor/formatting/written";
 import { docOf, mount, paste, take, unmountAll } from "../support";
 import { act, afterOne, fieldAt, marked } from "./keys";
@@ -55,6 +58,49 @@ describe("pasting what was copied with its formatting", () => {
     ])("over %s", (_what, before, markdown, expected) => {
         expect(pasted(before, markdown)).toBe(expected);
     });
+});
+
+describe("a link from a page over a line that is selected together with its line break", () => {
+    test.each([
+        ["a quote", "> ‖[Preis](…)\n‖> zwei", "> [Neu](https://example.org/)‖\n> zwei"],
+        ["a quote, up to the text of the next line", "> ‖[Preis](…)\n> ‖zwei", "> [Neu](https://example.org/)‖\n> zwei"],
+        ["a quote, from the very start of the line", "‖> [Preis](…)\n‖> zwei", "> [Neu](https://example.org/)‖\n> zwei"],
+        ["a quote with more in the line", "> ‖Siehe [Preis](…) da\n‖> zwei", "> [Neu](https://example.org/)‖\n> zwei"],
+        ["a quote where the link is bold", "> ‖**[Preis](…)**\n‖> zwei", "> [Neu](https://example.org/)‖\n> zwei"],
+        ["two lines of a quote", "> ‖[Preis](…)\n> zwei\n‖> drei", "> [Neu](https://example.org/)‖\n> drei"],
+        ["a box", "> [!note]\n> ‖[Preis](…)\n‖> zwei", "> [!note]\n> [Neu](https://example.org/)‖\n> zwei"],
+        ["a quote in a quote", "> > ‖[Preis](…)\n‖> > zwei", "> > [Neu](https://example.org/)‖\n> > zwei"],
+        ["a text", "‖[Preis](…)\n‖zwei", "[Neu](https://example.org/)‖\nzwei"],
+    ])("in %s", (_where, before, expected) => {
+        const notices: unknown[] = [];
+        const view = fieldAt(before);
+        const listener = EditorView.updateListener.of(({ transactions }) => {
+            notices.push(...transactions.flatMap(({ effects }) => effects.filter((effect) => effect.is(editorNotice))));
+        });
+        view.dispatch({ effects: StateEffect.appendConfig.of(listener) });
+        paste(view, { "text/plain": "Neu", "text/html": '<a href="https://example.org/">Neu</a>' });
+        expect(marked(view)).toBe(expected);
+        expect(notices).toEqual([]);
+        undo(view);
+        expect(docOf(view)).toBe(docOf(fieldAt(before)));
+    });
+});
+
+test("a link there is no room for goes in without its address, and the field keeps its formatting", () => {
+    const link = "[Preis](https://example.org/)";
+    for (const [free, expected] of [
+        [link.length, link],
+        [link.length - 1, "Preis (https://example.org/)"],
+        ["Preis (https://example.org/)".length - 1, "Preis"],
+        ["Preis".length, "Preis"],
+    ] as const) {
+        const start = `**a** ${"x ".repeat(MAX_TEXT_LENGTH)}`.slice(0, MAX_TEXT_LENGTH - free);
+        const view = mount(start);
+        view.dispatch({ selection: { anchor: start.length } });
+        paste(view, { "text/plain": "Preis", [MARKDOWN_TYPE]: link });
+        expect(docOf(view).slice(start.length)).toBe(expected);
+        unmountAll();
+    }
 });
 
 test.each(["", "!code"])("a copy that is too long for the field is not read at all %s", (key) => {

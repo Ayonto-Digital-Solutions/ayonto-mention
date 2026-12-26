@@ -44,7 +44,7 @@ export function masked(at: readonly number[]): StateEffect<unknown> {
 }
 
 function isMasked(doc: Text, at: number): boolean {
-    return at > 0 && /^\\[*_~=`\\]$/.test(doc.sliceString(at - 1, at + 1));
+    return at > 0 && /^\\[-#&*_~=`[\]\\]$/.test(doc.sliceString(at - 1, at + 1));
 }
 
 function typedSign(transaction: Transaction): number | null {
@@ -94,6 +94,8 @@ function writtenLonger(state: EditorState): RangeSet<One> {
             if (name === "Escape" || (name === "Entity" && text.slice(from, to) === EQUALS)) {
                 found.push(ONE.range(from, to));
             }
+            // What is in a table is shown as it is written.
+            return name !== "Table";
         },
     });
     return RangeSet.of(found);
