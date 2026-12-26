@@ -24,8 +24,8 @@ import { withoutHeadings } from "./blocks";
 import { INLINE_KINDS, applied, hasFormat, insideOf, kindOf, kindsAt } from "./inline";
 import type { InlineKind } from "./inline";
 import type { Line } from "./lines";
-import { masked, maskedCharacters, masksOf } from "./masks";
-import { LINE_START, apartFromLinks, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
+import { masked, maskedCharacters, masksOf, visibleMasks } from "./masks";
+import { LINE_START, apartFromLinks, brokenBy, edited, follow, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
 import type { Change, Course, Reached } from "./mending";
 import { charactersOf, readable } from "./readable";
 import { goesFurther, isEscaped, keepsWords, signsInside, unmeantIn, withoutUnmeant } from "./unmeant";
@@ -110,10 +110,10 @@ interface Typed extends Span {
     readonly text: string;
 }
 
-/** Everything a transaction wrote. */
-function typedBy(transaction: Transaction): readonly Typed[] {
+/** Everything a transaction wrote, or an input method in several. */
+function typedBy({ changes }: { readonly changes: ChangeSet }): readonly Typed[] {
     const typed: Typed[] = [];
-    transaction.changes.iterChanges((_from, _to, from, to, inserted) => {
+    changes.iterChanges((_from, _to, from, to, inserted) => {
         if (inserted.length > 0) {
             typed.push({ from, to, text: inserted.toString() });
         }
@@ -294,7 +294,7 @@ function otherDeletion(asked: Transaction): Transaction | null {
 /** So many signs at most are written with one that is typed: those of every formatting, on both sides. */
 const MOST_SIGNS = 24;
 
-/** A sign that was typed with the last key, and what there was before it. */
+/** A sign that was typed with the last key, or a character that others got a backslash for, and what there was before it. */
 interface LastSign {
     /** From where to where it is written. */
     readonly from: number;
@@ -319,9 +319,12 @@ const lastSign = StateField.define<LastSign | null>({
         const { empty, head: caret } = startState.selection.main;
         const { head: to } = newSelection.main;
         const from = changes.mapPos(caret, -1);
-        const isSign = transaction.isUserEvent("input.type") && !transaction.isUserEvent("input.type.compose") && empty;
+        const isTyped = transaction.isUserEvent("input.type") && !transaction.isUserEvent("input.type.compose") && empty;
+        const text = transaction.newDoc.sliceString(from, to);
         // With a button pressed it comes with signs around it.
-        if (!isSign || to - from > MOST_SIGNS || !/^[*_~=`\\ ]*[*_~=`]$/.test(transaction.newDoc.sliceString(from, to))) {
+        const isSign = text.length <= MOST_SIGNS && /^[*_~=`\\ ]*[*_~=`]$/.test(text);
+        const hasWrittenMore = /^\\?[^]$/.test(text) && changes.newLength !== changes.length + 1;
+        if (!isTyped || !(isSign || hasWrittenMore)) {
             return null;
         }
         return { from, to, back: changes.invert(startState.doc), caret, masks: masksOf(startState).at, kinds: kindsAtCaret(startState) };
@@ -344,7 +347,7 @@ function takenBack(asked: Transaction): LastSign | null {
     let isOnly = true;
     asked.changes.iterChangedRanges((from, to) => {
         // The other half of a sign goes with it: nobody sees where one ends.
-        isOnly = isOnly && to <= last.to && (from >= last.from || /^[*~=`]+$/.test(startState.doc.sliceString(from, to)));
+        isOnly = isOnly && to <= last.to && (from >= last.from || /^[*_~=`\\]+$/.test(startState.doc.sliceString(from, to)));
     });
     return isOnly ? last : null;
 }
@@ -490,22 +493,13 @@ function asMeant(
     asked: Transaction,
     { before, after, changes, inSource }: Change,
 ): Transaction | readonly TransactionSpec[] {
-    const visible = visibleMasks(asked, after);
+    const visible = visibleMasks(masksOf(asked.startState).at, changes, after).map((span) => ({ ...span, insert: "" }));
     const edits = inSource ? null : (withoutUnmeant(before, changes, after.text, null, visible) ?? asWords(asked, before, after, visible));
     if (edits === null || edits.length === 0) {
         return asked;
     }
     const { changes: made, after: text } = applied(after.text, edits);
     return staysFormatted(text) ? [asked, { changes: made, effects: masked(backslashesIn(made)), sequential: true }] : asked;
-}
-
-/** The backslashes of this editor that a reader would see now, because they are in an address or in code. */
-function visibleMasks(asked: Transaction, { text, tree }: Written): readonly Edit[] {
-    return masksOf(asked.startState).at.flatMap((at) => {
-        const place = asked.changes.mapPos(at, 1, MapMode.TrackAfter);
-        const isVisible = place !== null && text.charAt(place - 1) === "\\" && tree.resolveInner(place - 1, 1).name !== "Escape";
-        return isVisible ? [{ from: place - 1, to: place, insert: "" }] : [];
-    });
 }
 
 /** Signs in the middle of the words of a text that comes in one piece, but not in an address or in code. */
@@ -1034,18 +1028,19 @@ function settle(view: EditorView): void {
     let course: Course = { written: after, changes: null };
     if (since !== null) {
         const before = from;
-        let typed = "";
-        since.changes.iterChanges((_from, _to, _fromAfter, _toAfter, inserted) => {
-            typed += inserted.toString();
-        });
-        const change = { ...since, before, after, inSource: state.facet(editorMode) === "source", breaksLine: false, isSelected: false };
-        course = mendedBest(change, signsShown(before) + signsIn(typed), (made) => made);
-        const total = course.changes === null ? since.changes : since.changes.compose(course.changes);
-        const signs = change.inSource ? null : withoutUnmeant(before, total, course.written.text, null, []);
-        course = edited(course, signs ?? []);
-        if (!change.inSource) {
-            const made = course.changes ?? ChangeSet.empty(after.text.length);
-            course = edited(course, readable(before, { asked: since.changes, made, isText: true, masks: [] }, course.written));
+        const inSource = state.facet(editorMode) === "source";
+        const typed = typedBy(since);
+        const none = ChangeSet.empty(after.text.length);
+        // A backslash is a character here as well.
+        course = edited(course, inSource || since.kinds.has("code") ? [] : charactersOf(after.text, typed));
+        const change = { ...since, changes: since.changes.compose(course.changes ?? none), before, after: course.written, inSource, breaksLine: false, isSelected: false };
+        const best = mendedBest(change, signsShown(before) + signsIn(typed.map(({ text }) => text).join("")), (made) => made);
+        course = best.changes === null ? course : follow(course, best.changes, best.written);
+        if (!inSource) {
+            course = edited(course, visibleMasks(masksOf(state).at, course.changes ?? none, course.written).map((span) => ({ ...span, insert: "" })));
+            const total = since.changes.compose(course.changes ?? none);
+            course = edited(course, withoutUnmeant(before, total, course.written.text, null, []) ?? []);
+            course = edited(course, readable(before, { asked: since.changes, made: course.changes ?? none, isText: true, masks: [] }, course.written));
         }
     }
     if (value !== null && value.from < value.to) {

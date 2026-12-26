@@ -15,7 +15,7 @@ import { applied, formatInline, insideOf, kindOf } from "./inline";
 import type { InlineKind } from "./inline";
 import { endOfLink, guardedLabel, wrappedBy, wrappedIn } from "./wrapped";
 import type { WrapKind } from "./wrapped";
-import { isAsWritten, lineAround, readAs, segmentsIn, trimmed } from "./written";
+import { isAsWritten, isInCode, lineAround, readAs, segmentsIn, trimmed } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 /** Several changes, one after the other, and the document they lead to. */
@@ -24,7 +24,8 @@ export interface Course {
     readonly changes: ChangeSet | null;
 }
 
-function follow(course: Course, next: ChangeSet, after: Written): Course {
+/** What a course comes to with one more step, which leads to `after`. */
+export function follow(course: Course, next: ChangeSet, after: Written): Course {
     return { written: after, changes: course.changes === null ? next : course.changes.compose(next) };
 }
 
@@ -363,6 +364,9 @@ function guardInFront(text: string, from: number): readonly Edit[] {
     return [{ from: at - from, to: at - from, insert: "\\" }];
 }
 
+/** So many links at most are looked after with one key, as each of them takes reading the whole text again. */
+const MOST_LINKS = 12;
+
 /** Whether a bracket at a place ends the text of a link, or that of an image. */
 function endsTextOf({ tree }: Written, name: string, at: number): boolean {
     const mark = tree.resolveInner(at, 1);
@@ -397,6 +401,9 @@ function openingOf(text: string, end: number): number | null {
 export function apartFromLinks(before: Written, changes: ChangeSet, after: Written, made: ChangeSet): readonly Edit[] {
     const back = made.invertedDesc;
     let edits: readonly Edit[] = [];
+    let { changes: put } = applied(after.text, edits);
+    let read = after;
+    let links = 0;
     before.tree.iterate({
         enter({ name, to, node }) {
             const end = name === "Link" || name === "Image" ? node.getChildren("LinkMark")[1] : undefined;
@@ -405,7 +412,8 @@ export function apartFromLinks(before: Written, changes: ChangeSet, after: Writt
             }
             const rest = before.text.slice(end.from, to);
             const place = changes.mapPos(end.from, -1);
-            if (!after.text.startsWith(rest, place) || endsTextOf(after, name, place)) {
+            // What keeps one link apart may do so for the next ones, as an address in front takes them all.
+            if (links === MOST_LINKS || !after.text.startsWith(rest, place) || endsTextOf(read, name, put.mapPos(place, 1)) || isInCode(after, place)) {
                 return;
             }
             const bracket = openingOf(after.text, place);
@@ -420,11 +428,16 @@ export function apartFromLinks(before: Written, changes: ChangeSet, after: Writt
                 ...(isOwn ? [[{ from: start - 2, to: start - 1, insert: "" }, blank]] : []),
                 [blank],
             ];
-            const way = ways.find((more) => {
-                const { changes: put, after: text } = applied(after.text, [...edits, ...more]);
-                return endsTextOf(readAs(text), name, put.mapPos(place, 1));
-            });
-            edits = [...edits, ...(way ?? [])];
+            links++;
+            for (const way of ways) {
+                const all = [...edits, ...way];
+                const next = applied(after.text, all);
+                const written = readAs(next.after);
+                if (endsTextOf(written, name, next.changes.mapPos(place, 1))) {
+                    [edits, put, read] = [all, next.changes, written];
+                    return;
+                }
+            }
         },
     });
     return edits;

@@ -13,6 +13,7 @@ import { EditorView } from "@codemirror/view";
 
 import { editorMode, fieldReading } from "../fieldState";
 import { writtenIn } from "./written";
+import type { Span, Written } from "./written";
 
 /**
  * An equals sign in front of those that end highlighted text. The parser reads
@@ -29,13 +30,17 @@ export interface Masks {
 
 const NONE: Masks = { at: [], typed: null };
 
-function mapped(at: readonly number[], changes: ChangeDesc): readonly number[] {
-    return at.flatMap((place) => changes.mapPos(place, 1, MapMode.TrackDel) ?? []);
+/** Where the characters are behind a change that still have the backslash of this editor. Another one there belongs to the text. */
+function stillMasked(at: readonly number[], changes: ChangeDesc): readonly number[] {
+    return at.flatMap((place) => {
+        const backslash = changes.mapPos(place - 1, 1, MapMode.TrackAfter);
+        return backslash === null ? [] : [backslash + 1];
+    });
 }
 
 const setMasked = StateEffect.define<readonly number[]>({
     // Behind a change of its own an effect is mapped through none, see `chosen`.
-    map: (value, changes) => (changes.empty ? value : mapped(value, changes)),
+    map: (value, changes) => (changes.empty ? value : stillMasked(value, changes)),
 });
 
 /** Says which characters a change put a backslash in front of. */
@@ -64,7 +69,7 @@ const masks = StateField.define<Masks>({
             return transaction.selection === undefined || value.typed === null ? value : { ...value, typed: null };
         }
         const written = transaction.effects.flatMap((effect) => (effect.is(setMasked) ? effect.value : []));
-        const all = new Set([...mapped(value.at, transaction.changes), ...written]);
+        const all = new Set([...stillMasked(value.at, transaction.changes), ...written]);
         return {
             at: [...all].filter((at) => isMasked(transaction.newDoc, at)),
             typed: typedSign(transaction),
@@ -74,6 +79,18 @@ const masks = StateField.define<Masks>({
 
 export function masksOf(state: EditorState): Masks {
     return state.field(masks, false) ?? NONE;
+}
+
+/**
+ * The backslashes of this editor that a reader would see now, because a change
+ * makes code of the words they are in, or an address. Those in a block of code
+ * and in a table stay, as everything does there: the block may end above them
+ * with the next key, and then they are needed again.
+ */
+export function visibleMasks(at: readonly number[], changes: ChangeDesc, { tree }: Written): readonly Span[] {
+    return stillMasked(at, changes)
+        .map((place) => ({ from: place - 1, to: place }))
+        .filter(({ from }) => /^(?:URL|InlineCode)$/.test(tree.resolveInner(from, 1).name));
 }
 
 /** Taken back and done again, a backslash is still one of this editor. */

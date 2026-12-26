@@ -15,7 +15,7 @@ import type { SyntaxNodeRef } from "@lezer/common";
 
 import { applied } from "./inline";
 import { frontOf } from "./unmeant";
-import { isInTable, lineAround, readAs, signsShown } from "./written";
+import { isInTable, isShownRaw, lineAround, readAs, signsShown } from "./written";
 import type { Edit, Span, Written } from "./written";
 
 /** So much of a line is looked at to see what it is. */
@@ -89,7 +89,10 @@ function rowAround(text: string, at: number): Span {
 export function charactersOf(text: string, stretches: readonly Span[]): readonly Edit[] {
     const inFrontOf = (characters: RegExp, { from, to }: Span): readonly Edit[] =>
         Array.from(text.slice(from, to).matchAll(characters), ({ index }) => ({ from: from + index, to: from + index, insert: "\\" }));
-    const edits = stretches.flatMap((stretch) => inFrontOf(/\\/g, stretch));
+    // A table that comes in one piece would not be one any more: a backslash keeps a line in its cell.
+    const hasTable = stretches.some(({ from, to }) => /\|.*\n/.test(text.slice(from, to)));
+    const put = hasTable ? readAs(text) : null;
+    const edits = stretches.flatMap((stretch) => inFrontOf(/\\/g, stretch)).filter(({ from }) => put === null || !isInTable(put, from));
     const { changes, after } = applied(text, edits);
     const read = readAs(after);
     // In code and in an address a backslash would be seen itself, as it is in a table. A text that is too long with them is not read at all.
@@ -102,6 +105,17 @@ export function charactersOf(text: string, stretches: readonly Span[]): readonly
     const all = [...kept, ...brackets];
     const shownWith = (some: readonly Edit[]): number => signsShown(readAs(applied(text, some).after));
     return brackets.length > 0 && shownWith(all) < shownWith(kept) ? all : kept;
+}
+
+/** Backslashes for the places where one makes a character of what is behind it. Right behind an address it would be part of that. */
+function backslashesAt(text: string, places: readonly number[]): readonly Edit[] {
+    const edits = places.map((at): Edit => ({ from: at, to: at, insert: "\\" }));
+    if (edits.length === 0) {
+        return edits;
+    }
+    const { changes, after } = applied(text, edits);
+    const { tree } = readAs(after);
+    return edits.filter(({ from }) => tree.resolveInner(changes.mapPos(from, -1), 1).name === "Escape");
 }
 
 /** Whether a backslash is typed in front of a sign to make a character of it, as in Markdown. In the middle of a path it is part of that. */
@@ -136,20 +150,24 @@ export function readable(before: Written, { asked, made, isText, masks }: Steps,
         return { was, isTyped: isText && place !== null && was === null };
     };
     let were: ReadonlySet<number> | null = null;
-    /** Whether a reader saw a character, or would have to see it now that it was typed. */
+    /** Whether a reader saw a character of the text, or would have to see it now that it was typed. */
     const isMeant = (at: number): boolean => {
         const { was, isTyped } = originOf(at);
         were ??= new Set(unseenIn(before).flatMap(placesIn));
-        return isTyped || (was !== null && !were.has(was));
+        return isTyped || (was !== null && !were.has(was) && !isShownRaw(before, was));
     };
     const edits = new Map<number, Edit>();
     const places = new Set<number>();
+    const others: number[] = [];
     for (const { from, to } of unseenIn(after)) {
         if (text.charAt(from) === "\\") {
             places.add(from);
         } else if (placesIn({ from, to }).some(isMeant) && !UNDERLINE.test(text.slice(from, from + FAR_ENOUGH))) {
-            edits.set(from, { from, to: from, insert: "\\" });
+            others.push(from);
         }
+    }
+    for (const edit of backslashesAt(text, others)) {
+        edits.set(edit.from, edit);
     }
     const isOwn = (at: number): boolean => {
         const { was, isTyped } = originOf(at);
@@ -165,16 +183,24 @@ export function readable(before: Written, { asked, made, isText, masks }: Steps,
             }
         });
     }
+    let done = 0;
     for (const at of places) {
+        // All of a row are looked at with the first one: a long row would take forever otherwise.
+        if (at < done) {
+            continue;
+        }
         const { from, to } = rowAround(text, at);
-        const seen = placesIn({ from, to }).filter(isMeant).length;
+        done = to;
+        const row = placesIn({ from, to });
+        const seen = row.filter(isMeant).length;
         if (seen === 1 && isOwn(to - 1) && originOf(to).isTyped && isMarkdown(text, { from, to })) {
             edits.set(from, { from, to: to - 1, insert: "" });
             continue;
         }
         // The last one may belong to the character behind the row, and has to go on doing that.
         const isSign = !isMeant(to - 1) && !/^(?:\n|$)/.test(text.slice(to, to + 1));
-        const missing = seen + seen + (isSign ? 1 : 0) - (to - from);
+        const isLost = row.filter((place) => !places.has(place)).length < seen;
+        const missing = isLost || isSign ? seen + seen + (isSign ? 1 : 0) - (to - from) : 0;
         if (missing > 0) {
             edits.set(from, { from, to: from, insert: "\\".repeat(missing) });
         }

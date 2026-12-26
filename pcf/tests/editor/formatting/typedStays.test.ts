@@ -10,7 +10,7 @@ import { undo } from "@codemirror/commands";
 
 import { MAX_TEXT_LENGTH, toPlainText } from "../../../src/domain/plainText";
 import { LOOP_TIMEOUT_MS, seededRandom } from "../../support/randomText";
-import { docOf, mount, unmountAll } from "../support";
+import { docOf, mount, settle, unmountAll } from "../support";
 import { act, after, afterOne, fieldAt, marked, seen } from "./keys";
 
 beforeEach(() => {
@@ -214,13 +214,43 @@ describe("a backslash is a character from the moment it is typed", () => {
         expect(after("x‖\\\nzwei", "'\\")).toBe("x\\\\‖\\\nzwei");
     });
 
-    test("an input method writes it as one, too", () => {
-        const view = fieldAt("x‖\nzwei");
-        const { head } = view.state.selection.main;
-        view.dispatch({ changes: { from: head, insert: "\\" }, selection: { anchor: head + 1 }, userEvent: "input.type.compose" });
-        view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
-        jest.advanceTimersByTime(100);
-        expect(toPlainText(docOf(view))).toBe("x\\\nzwei");
+    describe("an input method writes it as one, too", () => {
+        /** Written with an input method, in one piece or a piece for each character. */
+        function composed(place: string, pieces: Iterable<string>, mode: "edit" | "source" = "edit"): string {
+            const view = fieldAt(place, { mode });
+            for (const piece of pieces) {
+                const { head } = view.state.selection.main;
+                view.dispatch({ changes: { from: head, insert: piece }, selection: { anchor: head + piece.length }, userEvent: "input.type.compose" });
+                view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+                jest.advanceTimersByTime(100);
+                settle(view);
+            }
+            return marked(view);
+        }
+
+        test.each([
+            ["at the end of a line", "a ‖\nb", "\\", "a \\\\‖\nb"],
+            ["at the end of the text of a link", "[ab‖](https://example.com/b)", "D:\\", "[abD:\\\\‖](https://example.com/b)"],
+            ["with a bracket behind it there", "[ab‖](https://example.com/b)", "\\]", "[ab\\\\\\]‖](https://example.com/b)"],
+            ["with signs behind it", "a ‖", "D:\\*.*", "a D:\\\\\\*.*‖"],
+            ["two in code", "a ‖", "`\\\\srv`", "a `\\\\srv`‖"],
+        ])("%s", (_where, place, text, expected) => {
+            expect(composed(place, [text])).toBe(expected);
+            expect(composed(place, text)).toBe(expected);
+        });
+
+        test("but not in the source", () => {
+            expect(composed("a ‖", ["D:\\Temp\\"], "source")).toBe("a D:\\Temp\\‖");
+        });
+
+        test("nor into code that was chosen", () => {
+            const view = fieldAt("a ‖ b");
+            act(view, "!code");
+            view.dispatch({ changes: { from: 2, insert: "D:\\x" }, selection: { anchor: 6 }, userEvent: "input.type.compose" });
+            view.contentDOM.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+            jest.advanceTimersByTime(100);
+            expect(marked(view)).toBe("a `D:\\x‖` b");
+        });
     });
 
     test("one there is no room for as a character does not make plain text of the field", () => {
@@ -243,6 +273,10 @@ describe("a backslash is a character from the moment it is typed", () => {
         expect(after("a ‖\nb", "!code", "'\\")).toBe("a `\\‖`\nb");
         expect(after("a ‖\nb", "!code", "§\\x")).toBe("a `\\x‖`\nb");
         expect(after("| a |\n| - |\n| c ‖|", "'\\ ")).toBe("| a |\n| - |\n| c \\ ‖|");
+        // In front of the end of a cell it belongs to a table that comes in one piece, also in its first line.
+        const table = "| a \\| b | c |\n| - | - |\n| \\\\srv | d \\| e |";
+        expect(after("x\n\n‖", `§${table}`)).toBe(`x\n\n${table}‖`);
+        expect(after("‖| a | b |\n| - | - |", "§D:\\")).toBe("D:\\\\‖| a | b |\n| - | - |");
     });
 });
 

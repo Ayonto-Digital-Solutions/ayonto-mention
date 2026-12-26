@@ -165,22 +165,32 @@ function textOnLine(written: Written, block: SyntaxNode, line: Span): Span | nul
     return trimmed(text, { from, to });
 }
 
-/** Whether a place is in a block of code or in HTML, which is read as it is written and may be text again with the next key. */
-export function isAsWritten({ tree }: Written, at: number): boolean {
-    let node: SyntaxNode | null = tree.resolveInner(at, 1);
-    while (node !== null && !/^(?:FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock)$/.test(node.name)) {
+function isIn({ tree }: Written, at: number, side: -1 | 1, names: RegExp): boolean {
+    let node: SyntaxNode | null = tree.resolveInner(at, side);
+    while (node !== null && !names.test(node.name)) {
         node = node.parent;
     }
     return node !== null;
 }
 
+/** Whether a place is in a block of code or in HTML, which is read as it is written and may be text again with the next key. */
+export function isAsWritten(written: Written, at: number): boolean {
+    return isIn(written, at, 1, /^(?:FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock)$/);
+}
+
 /** Whether a place is in a table, which is shown as it is written. */
-export function isInTable({ tree }: Written, at: number): boolean {
-    let node: SyntaxNode | null = tree.resolveInner(at, -1);
-    while (node !== null && node.name !== "Table") {
-        node = node.parent;
-    }
-    return node !== null;
+export function isInTable(written: Written, at: number): boolean {
+    return isIn(written, at, -1, /^Table$/);
+}
+
+/** Whether a place is in code or HTML, a block of it or one in a line. */
+export function isInCode(written: Written, at: number): boolean {
+    return isAsWritten(written, at) || isIn(written, at, 1, /^(?:InlineCode|HTMLTag|Comment|ProcessingInstruction)$/);
+}
+
+/** Whether a character is in something that shows what is written there: code, HTML, a table or an address. */
+export function isShownRaw(written: Written, at: number): boolean {
+    return isInCode(written, at) || isIn(written, at, 1, /^(?:Table|URL)$/);
 }
 
 /**
@@ -201,7 +211,7 @@ export function lostBreaks(before: Written, changes: ChangeSet, after: Written):
             const at = changes.mapPos(from, 1);
             // What was typed over it stands in the same place.
             const isThere = changes.mapPos(from + 1, -1) === at + 1 && after.text.charAt(at) === "\\";
-            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak" && !isAsWritten(after, at)) {
+            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak" && !isShownRaw(after, at)) {
                 lost.push({ from: at, to: at + 1, insert: "" });
             }
         },

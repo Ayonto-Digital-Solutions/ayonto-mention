@@ -73,6 +73,9 @@ No test depends on the clock.
 | `linesKept.test.ts`      | What a line is, and what it stays, when a key does something to it or to the line next to it. |
 | `linksTyped.test.ts`     | Writing in a link and next to it: neither a part of it stays behind nor its address gets lost. |
 | `typedStays.test.ts`     | What is typed is there: no character is gone, wherever it is typed, save for what formats something. |
+| `typedTurned.test.ts`    | Typed text that turns into something else on the way, as code or a link: no backslash is lost or added by that. |
+| `untouched.test.ts`      | Only what a key touches is written anew: every other line stays character for character. |
+| `readings.test.ts`       | How often the text is read for one change: no more for a long text than for a short one. |
 | `selecting.test.ts`      | Selecting and deleting with the keyboard: never a sign alone.                |
 | `pasted.test.ts`         | Text pasted or dropped into formatted text, or over a part of it.            |
 | `overLinks.test.ts`      | Pasting over a stretch that ends or begins in formatted text or a link.      |
