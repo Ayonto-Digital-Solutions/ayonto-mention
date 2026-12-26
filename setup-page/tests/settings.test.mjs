@@ -533,13 +533,11 @@ test.describe("nothing else is touched", () => {
     dataverse.store("account", "description", { ...settings, mentions: { ...settings.mentions, share: { enabled: true } } });
     const before = saves(dataverse).length;
     await page.locator("#columns-save").click();
-    await expect(page.locator("#dialog-check"), "the page does not know of it yet").toHaveCount(0);
-    await page.locator("#dialog-confirm").click();
-    await settled(page);
-    await expect(notice(page).locator("li")).toHaveText([
-      `Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`,
-      "Datensatz lesen lassen: aus → an",
-    ]);
+    // What is there is read before anybody is asked: the question knows of it at once.
+    await expect(page.getByRole("dialog")).toContainText(`${DESCRIPTION}: Seit dem letzten Lesen ist auch das anders:`);
+    await expect(page.getByRole("dialog")).toContainText("Datensatz lesen lassen: aus → an");
+    await expect(page.locator("#dialog-confirm"), "nothing goes without the tick").toBeDisabled();
+    await page.locator("#dialog-cancel").click();
     expect(saves(dataverse), "nothing was sent that nobody was asked about").toHaveLength(before);
     await expectChanges(page, 1);
     await save(page, { tick: true });

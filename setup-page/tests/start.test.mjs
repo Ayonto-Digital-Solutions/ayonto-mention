@@ -785,7 +785,9 @@ test.describe("finished", () => {
     await checkAgain(page);
     await expect(stage(page, "field")).toContainText("Nur lesen.");
     await page.locator("#start-back").click();
-    await expect(title(page)).toHaveText("Fertig. Das Feld ist eingerichtet.");
+    // What the field does cannot be read any more, so nothing is called finished.
+    await expect(title(page)).toHaveText("Der Stand ließ sich nicht vollständig prüfen.");
+    await expect(finished(page)).toContainText("nicht prüfbar");
   });
 
   test("a second form that is wrong takes nothing back: the field stays finished, with a word about that form", async ({ open, dataverse }) => {
@@ -1026,7 +1028,7 @@ test.describe("whoever may not read something", () => {
     await settled(page);
     await expect(page.locator("#start-unseen")).toContainText("Bitte prüfe es selbst:");
     await expect(finished(page)).toBeVisible();
-    await expect(title(page)).toHaveText("Fast fertig. Einen Punkt prüfst du bitte selbst.");
+    await expect(title(page)).toHaveText("Fast fertig. Ein Punkt ist noch zu prüfen.");
     await expect(finished(page).locator(".stage-dot"), "nothing unproven gets a tick").toHaveText("?");
   });
 
@@ -1036,7 +1038,7 @@ test.describe("whoever may not read something", () => {
     dataverse.formatted();
     dataverse.denied = ["teams", "systemforms"];
     const page = await open("start");
-    await expect(title(page)).toHaveText("Fast fertig. 2 Punkte prüfst du bitte selbst.");
+    await expect(title(page)).toHaveText("Fast fertig. 2 Punkte sind noch zu prüfen.");
     await expect(page.locator("#panel-overview")).not.toContainText("ab sofort");
     await expect(page.locator("#start-unseen")).toContainText("Welche Teams die Felder benutzen dürfen, siehst du mit deinen Rechten nicht.");
     await expect(page.locator("#start-unseen")).toContainText("Ob das Feld auf einem Formular sitzt, siehst du mit deinen Rechten nicht.");

@@ -439,8 +439,9 @@ test.describe("an answer that never comes", () => {
       const page = await open("columns");
       await saveIntoSilence(page, dataverse, "lose");
       await page.locator("#columns-save").click();
-      await page.locator("#dialog-confirm").click();
+      // The page reads first, finds the wish fulfilled and has nothing left to ask.
       await expect(notice(page)).toContainText(`Ausgeschaltet: ${DESCRIPTION}`);
+      await expect(page.locator("#dialog")).toBeHidden();
       await expectSaved(page);
       expect(dataverse.stored("account", "description").version, "what is there already is not saved again").toBe(2);
     });
