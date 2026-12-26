@@ -428,11 +428,15 @@
     "team.ask": "Dir fehlt das Recht dafür. Bitte jemanden, der in dieser Umgebung Sicherheitsrollen vergeben darf, ein Team zu berechtigen.",
     "team.ask.goOn": "Mach inzwischen mit Schritt 4 weiter.",
     "team.ask.members": "Bitte jemanden, der Teams verwalten darf, Mitglieder hinzuzufügen.",
+    "team.ask.setting": "Bitte jemanden, der in dieser Umgebung Sicherheitsrollen bearbeiten darf, diese Einstellung zu setzen.",
     "roles.empty.todo": "Füge einem berechtigten Team Mitglieder hinzu.",
     "team.stillNone": "Noch darf kein Team die Felder benutzen.",
     "trial.waits": "Ausprobieren geht, sobald ein Team die Felder benutzen darf.",
     "trial.waits.members": "Ausprobieren geht, sobald ein berechtigtes Team Mitglieder hat.",
     "card.noTeam": "Noch keines",
+    "card.unclear": "Ob die letzte Änderung gespeichert ist, ist unklar.",
+    "card.unseen": "Was das Feld kann, siehst du mit deinen Rechten nicht.",
+    "card.unchecked": "Was das Feld kann, ließ sich nicht prüfen.",
     "card.noSender": "Für E-Mails ist kein Absender gewählt.",
     "card.sender": "Absender {sender}: {problem}",
     "card.wrong": "Noch nicht richtig eingestellt: {forms}.",
@@ -1233,11 +1237,15 @@
     "team.ask": "You lack the right for this. Ask somebody who may assign security roles in this environment to give a team access.",
     "team.ask.goOn": "Go on with step 4 meanwhile.",
     "team.ask.members": "Ask somebody who may manage teams to add members.",
+    "team.ask.setting": "Ask somebody who may edit security roles in this environment to change this setting.",
     "roles.empty.todo": "Add members to a team with access.",
     "team.stillNone": "No team has access yet.",
     "trial.waits": "You can try it as soon as a team has access.",
     "trial.waits.members": "You can try it as soon as a team with access has members.",
     "card.noTeam": "None yet",
+    "card.unclear": "It is unclear whether the last change was saved.",
+    "card.unseen": "With your rights you cannot see what the field can do.",
+    "card.unchecked": "What the field can do could not be checked.",
     "card.noSender": "No sender is chosen for e-mails.",
     "card.sender": "Sender {sender}: {problem}",
     "card.wrong": "Not set up right yet: {forms}.",
@@ -4896,7 +4904,8 @@
       return found;
     }
     if (reaches === "no") {
-      return "open";
+      // Whoever may not change roles either can only ask somebody who may.
+      return state.rights.access === "no" ? "waiting" : "open";
     }
     const { light, failed } = state.checks.roles;
     return light === "loading" ? "loading" : failed ? "failed" : "unknown";
@@ -5035,6 +5044,9 @@
     if (!known || known.enabled) {
       if (known && state.picked.field === "") {
         goOn("overview");
+      } else if (known && isFocusFree("overview", "start-on")) {
+        // „Einschalten …“ is gone with what was read: what goes on from here takes over.
+        document.getElementById("start-next")?.focus();
       }
       return;
     }
@@ -5995,7 +6007,11 @@
       return [failedRead(name, column)];
     }
     if (found === "waiting") {
-      return name === "team" ? askForTeam(column !== null && stateOfForm(column) === "open") : [el("p", {}, { key: emptyTeamsText() ? "trial.waits.members" : "trial.waits" })];
+      if (name !== "team") {
+        return [el("p", {}, { key: emptyTeamsText() ? "trial.waits.members" : "trial.waits" })];
+      }
+      const goOnWithForm = column !== null && stateOfForm(column) === "open";
+      return accessStep() === "waiting" ? askForTeam(goOnWithForm) : askForSetting(goOnWithForm);
     }
     if (found === "unknown" && (name === "field" || name === "team" || name === "form")) {
       const who = /** @type {const} */ ({ field: "columns.who", team: "access.who", form: "forms.who" });
@@ -6025,7 +6041,7 @@
     const again = async () => {
       await busyWith("overview", { key: "busy.checking" }, async () => {
         await loadAccess(true);
-        if (teamStep() === "waiting") {
+        if (accessStep() === "waiting") {
           tell("overview", { kind: "warning", text: emptyTeamsText() ?? { key: "team.stillNone" } });
         }
       });
@@ -6420,14 +6436,20 @@
     ];
   }
 
-  /** What to say where the setting is missing, and how to change it. */
-  function settingHint() {
-    return el("div", { class: "hinted", "data-hint": "roles" }, el("p", {}, mark(false, el("strong", {}, { key: "plain.notInherited" }))), el("p", {}, { key: "roles.notInherited.todo" }));
+  /** What to say where the setting is missing, and how to change it. @param {...HTMLElement} between */
+  function settingHint(...between) {
+    return el("div", { class: "hinted", "data-hint": "roles" }, el("p", {}, mark(false, el("strong", {}, { key: "plain.notInherited" }))), ...between, el("p", {}, { key: "roles.notInherited.todo" }));
   }
 
-  /** Looks whether the setting is changed by now. */
-  function settingButton() {
-    return el("div", { class: "bar" }, button("start-setting-check", { key: "button.checkNow" }, lookForSetting, { primary: true, disabled: state.busy !== null }));
+  /** The same for somebody who may not change roles: whom to ask. @param {boolean} goOnWithForm */
+  function askForSetting(goOnWithForm) {
+    const ask = el("p", {}, { key: "team.ask.setting" }, goOnWithForm ? " " : null, goOnWithForm ? { key: "team.ask.goOn" } : null);
+    return [settingHint(ask), settingButton(false)];
+  }
+
+  /** Looks whether the setting is changed by now. @param {boolean} [primary] not where somebody else has to change it */
+  function settingButton(primary = true) {
+    return el("div", { class: "bar" }, button("start-setting-check", { key: "button.checkNow" }, lookForSetting, { primary, disabled: state.busy !== null }));
   }
 
   /** Step 3 where a team has a role and its members get nothing by it. @returns {(Node | null)[]} */
@@ -6563,8 +6585,9 @@
     const steps = [teamStep(), stateOfForm(column), stateOfTrial(column)];
     /** @type {[Reservation, boolean][]} */
     const found = [
-      ["old", state.columnsProblem !== null],
-      ["waiting", teamStep() === "waiting"],
+      ["old", state.columnsProblem !== null || state.unclear.has(keyOf(column.table, column.field))],
+      // For a team that is missing. A setting that somebody else has to make counts as the setting.
+      ["waiting", accessStep() === "waiting"],
       ["setting", isSettingMissing()],
       ["broken", installation === "open" || installation === "failed"],
       ["images", images === "missing"],
@@ -6630,7 +6653,7 @@
     const untried = columns.find((column) => stateOfTrial(column) === "unknown");
     const hints = hintsOfInstallation();
     const found = new Set(columns.flatMap(reservationsOf));
-    const waiting = teamStep() === "waiting";
+    const waiting = accessStep() === "waiting";
     // Where nobody can be given access yet, that comes first: the setting only matters once a team has it.
     const unset = !waiting && isSettingMissing();
     const [title, lead] = headlineOfFinished(columns, found, points.length);
@@ -6649,8 +6672,7 @@
             "div",
             { class: "card open-points", id: "start-hints" },
             ...drawInstallation().filter((part) => part !== null),
-            unset ? settingHint() : null,
-            unset ? settingButton() : null,
+            ...(!unset ? [] : state.rights.access === "no" ? askForSetting(false) : [settingHint(), settingButton()]),
           )
         : null,
       elsewhere.length > 0 || untried
@@ -6683,7 +6705,7 @@
     if (found.has("old")) {
       return say2("start.notAll", "start.notAll.lead");
     }
-    if (found.has("waiting")) {
+    if (found.has("waiting") || (found.has("setting") && state.rights.access === "no")) {
       return say2("start.elsewhere", "start.elsewhere.lead");
     }
     if (found.has("setting")) {
@@ -6791,7 +6813,7 @@
           "card.teams",
           ...(stateOfTeam() === "unknown"
             ? [unknown]
-            : teamStep() === "waiting"
+            : accessStep() === "waiting"
               ? [emptyTeamsText() ?? /** @type {Message} */ ({ key: "card.noTeam" })]
               : [...teams.map((team) => team.name), ...(people.length > 0 ? [people.length === 1 ? /** @type {Message} */ ({ key: "people.one" }) : /** @type {Message} */ ({ key: "people.many", values: { count: people.length } })] : [])]),
         ),
@@ -6803,10 +6825,39 @@
       hasUnreadableForm(table)
         ? note("warning", el("p", {}, { key: "forms.unreadable" }, " ", areaLink(`finished-${table}-${field}-unreadable`, "forms", { key: "card.wrong.open" })))
         : null,
+      state.unclear.has(keyOf(table, field))
+        ? note("warning", el("p", {}, { key: "card.unclear" }), button(`finished-${table}-${field}-check`, { key: "button.checkNow" }, () => readAfterDoubt(table, field), { small: true, disabled: state.busy !== null || state.checking }))
+        : null,
+      settings === null ? unknownSettingsNote(`retry-settings-${table}-${field}`) : null,
       images === "missing" ? note("warning", el("p", {}, { key: "settings.images.noTable", values: { table: imageTableName() } })) : null,
       images === "unread" ? unreadNote(`retry-images-${table}-${field}`, state.imageTable.problem, loadImageTable) : null,
       sender !== null && (email === "bad" || email === "open") ? senderNote(`retry-sender-${table}-${field}`, sender) : null,
     );
+  }
+
+  /** Why a card does not know what its field can do: the rights, or a read that failed. @param {string} id */
+  function unknownSettingsNote(id) {
+    const problem = state.columnsProblem;
+    if (state.checking) {
+      return null;
+    }
+    if (state.rights.settings === "no" || (problem && !isFailedRead(problem))) {
+      return note("info", el("p", {}, { key: "card.unseen" }));
+    }
+    return note("bad", el("p", {}, { key: "card.unchecked" }), button(id, { key: "button.again" }, () => readListAgain("overview"), { small: true, disabled: state.busy !== null }));
+  }
+
+  /** Reads a column of which nobody knows whether the last change was saved. @param {string} table @param {string} field */
+  async function readAfterDoubt(table, field) {
+    if (await readUnclear("overview", [{ table, field }])) {
+      await recheck();
+    }
+    // What asked for this check is done with it.
+    if (state.unclear.size === 0) {
+      state.notices.overview = state.notices.overview.filter(({ again }) => !again);
+      draw();
+    }
+    focusNextStep(`finished-${table}-${field}-check`);
   }
 
   /** What to say on a card where e-mails do not go out, or nobody knows whether they do. @param {string} id @param {string} sender */

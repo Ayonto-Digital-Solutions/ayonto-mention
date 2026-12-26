@@ -623,6 +623,7 @@ for (const [language, t] of Object.entries(NEIGHBOURS)) {
 }
 
 const SETTINGS_READ = 141440001;
+const SETTINGS_SAVE = 141440010;
 
 test("a word of 45 letters in a team's name does not push „Start“ wider than a small phone", async ({ open, dataverse, page }) => {
   finishedField(dataverse);
@@ -632,3 +633,180 @@ test("a word of 45 letters in a team's name does not push „Start“ wider than
   await expect(title(page)).toHaveText("Fertig. Das Feld ist eingerichtet.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
+
+const REST = {
+  de: {
+    locale: "de-DE",
+    done: /^Fertig\./,
+    now: /ab sofort|sofort damit/,
+    done1: "Fertig. Das Feld ist eingerichtet.",
+    unclear: "Ob die letzte Änderung gespeichert ist, ist unklar.",
+    askSetting: "Bitte jemanden, der in dieser Umgebung Sicherheitsrollen bearbeiten darf, diese Einstellung zu setzen.",
+    askTeam: "ein Team zu berechtigen",
+    goOnWithForm: "Mach inzwischen mit Schritt 4 weiter.",
+    notInherited: "Die Mitglieder berechtigter Teams können die Felder noch nicht benutzen.",
+    howToInherit: "Rechtevererbung des Mitglieds",
+    elsewhere: "Fast fertig. Jetzt ist jemand anderes dran.",
+    onlySetting: "Wartet nur noch auf eine Einstellung",
+    nobodyYet: "Noch keines",
+    unseenCan: "Was das Feld kann, siehst du mit deinen Rechten nicht.",
+    uncheckedCan: "Was das Feld kann, ließ sich nicht prüfen.",
+    again: "Noch einmal versuchen",
+    notCheckable: "nicht prüfbar",
+  },
+  en: {
+    locale: "en-US",
+    done: /^Done\./,
+    now: /from now on|right away/,
+    done1: "Done. The field is set up.",
+    unclear: "It is unclear whether the last change was saved.",
+    askSetting: "Ask somebody who may edit security roles in this environment to change this setting.",
+    askTeam: "to give a team access",
+    goOnWithForm: "Go on with step 4 meanwhile.",
+    notInherited: "Members of teams with access cannot use the fields yet.",
+    howToInherit: "Member's privilege inheritance",
+    elsewhere: "Almost done. Now it is somebody else's turn.",
+    onlySetting: "Only waiting for a setting",
+    nobodyYet: "None yet",
+    unseenCan: "With your rights you cannot see what the field can do.",
+    uncheckedCan: "What the field can do could not be checked.",
+    again: "Try again",
+    notCheckable: "not checkable",
+  },
+};
+
+/** The save arrives, and nothing that would tell so gets through: the page cannot know. */
+function loseTheSave(dataverse) {
+  dataverse.next(
+    /^POST ayonto_texts$/,
+    (call) => {
+      if (call.body.ayonto_requestkind === SETTINGS_SAVE) {
+        dataverse.next(/ayonto_texts/, "refuse", 30);
+      }
+    },
+    100,
+  );
+}
+
+/** Three ways to change a finished field, and whether the field still runs afterwards. */
+const UNCLEAR_CHANGES = {
+  "the field was switched off": [false, async (page, lose) => {
+    await page.locator("#tab-columns").click();
+    await settled(page);
+    await page.locator("#column-account-description-switch").click();
+    await page.locator("#columns-save").click();
+    lose();
+  }],
+  "only mentioning was switched off": [true, async (page, lose) => {
+    await page.locator("#tab-columns").click();
+    await settled(page);
+    await page.locator("#column-account-description-mentions").click();
+    await page.locator("#columns-save").click();
+    lose();
+  }],
+  "a file that switches the field off was taken over": [false, async (page, lose) => {
+    await page.locator("#settings-file").setInputFiles(file({ enabled: false, mentions: { enabled: true } }));
+    await settled(page);
+    await page.locator("#import-save").click();
+    lose();
+  }],
+};
+
+for (const [language, t] of Object.entries(REST)) {
+  test.describe(`${language}, what was left over`, () => {
+    test.use({ locale: t.locale });
+
+    for (const [name, [stillOn, change]] of Object.entries(UNCLEAR_CHANGES)) {
+      test(`${name}, and nobody knows whether it was saved: no „done“, and the card says why`, async ({ open, dataverse, offences }) => {
+        finishedField(dataverse);
+        const page = await open("start");
+        await change(page, () => loseTheSave(dataverse));
+        await confirm(page);
+        dataverse.recover();
+        offences.leftovers = dataverse.requestRows().length;
+        await page.locator("#tab-overview").click();
+        await settled(page);
+        await expect(title(page)).not.toHaveText(t.done);
+        await expect(ticks(page)).toHaveCount(0);
+        await expect(overview(page)).not.toContainText(t.now);
+        await expect(card(page)).toContainText(t.unclear);
+        await expect(card(page).locator(".stage-dot")).toHaveText("?");
+
+        await page.locator("#finished-account-description-check").click();
+        await settled(page);
+        await expect(overview(page)).not.toContainText(t.unclear);
+        if (stillOn) {
+          await expect(title(page)).toHaveText(t.done1);
+          await expect(ticks(page)).toHaveCount(1);
+          await expect(title(page)).toBeFocused();
+        } else {
+          await expect(card(page)).toHaveCount(0);
+        }
+      });
+    }
+
+    test("without the member's inheritance and without the right to set it: step 3 waits for somebody else", async ({ open, dataverse, page }) => {
+      freshlyImported(dataverse);
+      switchOn(dataverse);
+      give(dataverse);
+      inherit(dataverse, 0);
+      delete dataverse.me.privileges.prvAssignRole;
+      await open("start");
+      await expect(stage(page, "team")).toHaveAttribute("data-state", "waiting");
+      await expect(stageTick(page, "team")).toHaveCount(0);
+      for (const sentence of [t.notInherited, t.askSetting, t.howToInherit, t.goOnWithForm]) {
+        await expect(stage(page, "team")).toContainText(sentence);
+      }
+      await expect(stage(page, "team")).not.toContainText(t.askTeam);
+      // As with a team that is missing: step 4 is next, and step 5 has its turn once a form is there.
+      await expect(stage(page, "form")).toHaveAttribute("aria-current", "step");
+      await expect(stage(page, "trial")).toHaveAttribute("data-state", "open");
+
+      inherit(dataverse, 1);
+      await page.locator("#start-setting-check").click();
+      await settled(page);
+      await expect(stageTick(page, "team")).toHaveCount(1);
+    });
+
+    test("the same when all else is done: the setting is asked of somebody else, and the team stays named", async ({ open, dataverse, page }) => {
+      finishedField(dataverse);
+      inherit(dataverse, 0);
+      delete dataverse.me.privileges.prvAssignRole;
+      await open("start");
+      await expect(title(page)).toHaveText(t.elsewhere);
+      await expect(ticks(page)).toHaveCount(0);
+      for (const sentence of [t.notInherited, t.askSetting, t.howToInherit]) {
+        await expect(overview(page)).toContainText(sentence);
+      }
+      await expect(overview(page)).not.toContainText(t.askTeam);
+      await expect(card(page)).toContainText(dataverse.teams.find(({ teamid }) => teamid === TEAM.a).name);
+      await expect(card(page)).not.toContainText(t.nobodyYet);
+      await page.locator("#start-more").click();
+      await expect(overview(page).getByRole("heading", { name: t.onlySetting })).toBeVisible();
+    });
+
+    test("what a field can do: the card says whether the rights or a failed read are in the way", async ({ open, dataverse, page }) => {
+      finishedField(dataverse);
+      await open("start");
+      delete dataverse.me.privileges.prvWriteayonto_Text;
+      await checkAgain(page);
+      await expect(card(page)).toContainText(t.notCheckable);
+      await expect(card(page)).toContainText(t.unseenCan);
+      await expect(card(page)).not.toContainText(t.uncheckedCan);
+      await expect(card(page).getByRole("button", { name: t.again })).toHaveCount(0);
+
+      // The right is back, but neither the list nor the settings can be read.
+      dataverse.me.privileges.prvWriteayonto_Text = "Global";
+      dataverse.next(/^GET ayonto_texts$/, { status: 500, message: "x" });
+      dataverse.next(/^POST ayonto_texts$/, { status: 500, message: "x" }, 9);
+      await checkAgain(page);
+      await expect(card(page)).toContainText(t.uncheckedCan);
+      await expect(card(page)).not.toContainText(t.unseenCan);
+      dataverse.recover();
+      await card(page).getByRole("button", { name: t.again }).click();
+      await settled(page);
+      await expect(card(page)).not.toContainText(t.notCheckable);
+      await expect(card(page)).not.toContainText(t.uncheckedCan);
+    });
+  });
+}

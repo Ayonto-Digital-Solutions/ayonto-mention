@@ -224,3 +224,35 @@ test("„Anleitung“ for another column leaves what was picked in step 2", asyn
   await expect(page.locator("#start-table")).toHaveValue("account");
   await expect(page.locator("#start-field")).toHaveValue("name");
 });
+
+const SAVE = 141440010;
+
+test("„Einschalten …“ is gone because somebody else was faster: the focus goes on to „Weiter“", async ({ open, dataverse, page }) => {
+  freshlyImported(dataverse);
+  let lost = false;
+  let offline = false;
+  await page.route(
+    (url) => url.pathname.endsWith("/ayonto_texts"),
+    (route) => {
+      // The save never arrives, and nothing that would tell so gets through either.
+      if (!lost && route.request().method() === "POST" && route.request().postDataJSON()?.ayonto_requestkind === SAVE) {
+        [lost, offline] = [true, true];
+      }
+      return offline ? route.abort() : route.fallback();
+    },
+  );
+  await open("start");
+  await page.locator("#start-table").selectOption("account");
+  await page.locator("#start-field").selectOption("description");
+  await settled(page);
+  await page.locator("#start-on").click();
+  await page.locator("#dialog-confirm").click();
+  await settled(page);
+  offline = false;
+  dataverse.store("account", "description", { enabled: true, markdown: { enabled: false }, mentions: { enabled: true } });
+  await page.locator("#start-on").focus();
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await expect(stage(page, "field")).toContainText("Dieses Feld ist schon eingeschaltet.");
+  await expect(page.locator("#start-next")).toBeFocused();
+});
