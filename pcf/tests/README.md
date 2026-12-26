@@ -101,6 +101,7 @@ and in one without.
 | `component.test.tsx`     | The window for choosing files, and what the field hands on.                  |
 | `richTextFiles.test.ts`  | Storing an image, giving up an upload, and an image added before its record is saved. |
 | `replaced.test.ts`       | Another image in the same row: the text does not notice.                     |
+| `heldText.test.ts`       | What a file on its way knows of the record and the text it was taken for.    |
 | `pictureElement.test.ts` | The address of an image and the element that shows it.                       |
 | `support.ts`             | Files, words, and a service that is told what to answer.                     |
 

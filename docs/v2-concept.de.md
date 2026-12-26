@@ -22,7 +22,7 @@ Stand: 22.12.2026 · Fassung 7, abgenommen: alles in der verwalteten Lösung, De
 **Wie das Control mit dem Tool spricht:**
 - Ein PCF-Control kann über `context.webAPI` nur Zeilen lesen, anlegen, ändern und löschen. Custom APIs kann es nicht aufrufen, und rohes `fetch` ist bei Ayonto ausgeschlossen.
 - **Ausnahme:** Die Einrichtungsseite (ab 2.0.1) ist kein Control. Sie läuft als Webressource in einem eigenen Tab und hat dort weder `context.webAPI` noch `Xrm`. Sie ruft deshalb mit `fetch` die Web-API auf, und zwar nur die der eigenen Umgebung (`/api/data/v9.2/`), in der Anmeldung des Benutzers. Einstellungen liest und schreibt auch sie nur über Anfragezeilen. Für das Control gilt der Ausschluss weiter.
-- Deshalb legt das Control **Anfragezeilen** in `ayonto_text` an: Entwurf speichern, Lesen, Übernehmen, Erwähnung anmelden, Bild hochladen.
+- Deshalb legt das Control **Anfragezeilen** in `ayonto_text` an: Entwurf speichern, Lesen, Übernehmen, Erwähnung anmelden. Bilder gehen nicht diesen Weg: Das Control legt sie selbst in `msdyn_richtextfile` an (ab 2.2.1).
 - Ein **synchrones Plug-in auf `ayonto_text`** (Teil der Lösung) prüft die Rechte des Aufrufers, erledigt die Anfrage und schreibt das Ergebnis in die Zeile. Das Control liest es und löscht die Anfrage.
 
 **Bearbeiten:**
@@ -74,10 +74,10 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 
 | Zeile | Inhalt | Wer sie sieht |
 |---|---|---|
-| Einstellung je Tabelle und Spalte | Formatierung und Erwähnungen an/aus, Kanäle, Texte, App für den Link, Grenzen, erlaubte Bild-Hosts, Vorlagen | Verwaltung |
+| Einstellung je Tabelle und Spalte | Formatierung, Erwähnungen und Bilder an/aus, Kanäle, Texte, App für den Link, Grenzen, Vorlagen | Verwaltung |
 | Feldzustand je Datensatz und Spalte | gültige Markdown-Fassung, Klartext-Hash, Entwürfe je Bearbeiter, Erwähnungsverzeichnis | niemand direkt. Lesen nur über eine Anfrage, die die Host-Spalte **mit den Rechten des Aufrufers** liest. |
 | Erwähnung je Person und Episode (**Verlauf aller Erwähnungen**) | Empfänger, Auslöser, Datensatz, Texte, Zustellstatus je Kanal, vergebene Freigabe | bis M3 nur, wer die ganze Tabelle lesen darf; dann die Verwaltung über eine Anfrage |
-| Bild | Bilddatei, Datensatz, Spalte | nur über eine Anfrage mit Leserecht am Datensatz |
+| Bild | keine Zeile in dieser Tabelle: Bilder liegen in `msdyn_richtextfile`, der Tabelle des Rich-Text-Editors der Plattform | jeder, der diese Tabelle lesen darf, auch ohne Zugriff auf den Datensatz |
 | Anfrage | kurzlebig, gehört dem Anfragenden | nur der Anfragende |
 
 **Rechte und Eigentum:**
@@ -97,7 +97,8 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 
 | Was das Tool erzeugt | Wo es liegt | Nach der Deinstallation |
 |---|---|---|
-| Markdown, Verzeichnis, Erwähnungen, Bilder, Einstellungen | `ayonto_text` (Lösung) | weg, die Tabelle wird samt Daten entfernt |
+| Markdown, Verzeichnis, Erwähnungen, Einstellungen | `ayonto_text` (Lösung) | weg, die Tabelle wird samt Daten entfernt |
+| Bilder | `msdyn_richtextfile` (Tabelle der Plattform) | **Bleiben.** Die Tabelle gehört nicht zur Lösung, und das Tool löscht keine eingefügten Bilder. |
 | Plug-ins, Rollen, Ansichten, Verwaltungsseite | Lösung | weg |
 | E-Mail-Benachrichtigungen | E-Mail-Aktivität **ohne Bezug**, Absender ist eine Warteschlange | schon vorher weg: Ist der Versand bestätigt, löscht das Plug-in die Aktivität. Vor der Deinstallation das Aufräumen laufen lassen, bis nichts mehr offen ist. Kein Eintrag in der Zeitleiste der Host-Datensätze. |
 | In-App-Benachrichtigungen | `appnotification` mit Ablaufzeit | verschwinden von selbst nach Ablauf (Vorgabe 14 Tage) |
@@ -181,7 +182,7 @@ Abgenommen am 22.12.2026.
 
 **M1, Stand 23.12.2026:** Editor, Klartext-Kern, Tooltabelle mit Rollen, Anfrage-Plug-in und Anbindung sind gebaut und lokal geprüft (Lösungsversion 2.0.0.0). In eine Umgebung importiert ist noch nichts; was nur dort zu sehen ist, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md). Abweichung von §4: Aufgeräumt wird ohne wiederkehrenden Löschjob, das Plug-in löscht Abgelaufenes selbst (Plan, §5).
 
-**Einrichtungsseite, Stand 24.12.2026:** Die Verwaltungsseite kommt früher als geplant, in einer ersten Stufe mit der Lösungsversion 2.0.1.0: Stand der Installation, Spalten samt Übertragung der Einstellungen, Formulare, Zugriff und Hilfe. Geprüft ist sie gegen eine nachgebaute Web-API. Mit 2.1 kommen alle Einstellungen der Erwähnungen dazu, der Absender mit dem Zustand seines Postfachs, „Aufräumen“ und „Freigaben zurücknehmen“. Schalter für Bilder und Vorlagen gibt es erst, wenn sie etwas bewirken.
+**Einrichtungsseite, Stand 24.12.2026:** Die Verwaltungsseite kommt früher als geplant, in einer ersten Stufe mit der Lösungsversion 2.0.1.0: Stand der Installation, Spalten samt Übertragung der Einstellungen, Formulare, Zugriff und Hilfe. Geprüft ist sie gegen eine nachgebaute Web-API. Mit 2.1 kommen alle Einstellungen der Erwähnungen dazu, der Absender mit dem Zustand seines Postfachs, „Aufräumen“ und „Freigaben zurücknehmen“. Den Schalter für Bilder gibt es seit 2.2.1, den für Vorlagen erst, wenn er etwas bewirkt.
 
 **M2, Stand 24.12.2026:** Erwähnungen, Zustellung und der Schalter für die Formatierung sind für 2.1 gebaut; Pakete und Entscheidungen stehen im [M2-Plan](v2-m2-plan.de.md). Entschieden hat der Auftraggeber:
 - Die E-Mail wird nach dem Versand gelöscht. Sie hat keinen Bezug, auch nicht auf die Erwähnungszeile. In Dataverse lässt sie sich danach nicht mehr öffnen.

@@ -209,6 +209,7 @@ from.
 | `editor/images/pictures.ts`       | Shows the images of a text in place of their Markdown.               |
 | `editor/images/taking.ts`         | Images that are pasted or dropped.                                   |
 | `editor/images/uploads.ts`        | Files on their way into the text.                                    |
+| `editor/images/heldText.ts`       | Which text a file was taken for: a file goes no further once the field holds another. |
 | `editor/images/writing.ts`        | Writes an image into the text, or says why that cannot be done there. |
 | `editor/images/textWithImages.ts` | Keeps the images of a copy that goes in as text.                     |
 | `services/images/richTextFiles.ts` | The rows: asking for the table, creating, entering the record.      |
@@ -221,6 +222,8 @@ The rules, each with a test that fails when it is broken:
 - **The file goes in as it is.** PNG, JPG and GIF, up to 10 MB, ten at once.
 - **A record only when it is proven.** The row names the record once the field was
   read with it, or the column was read after a save and names the image.
+- **A file belongs to the text it was added to.** Once the field holds another
+  one, or the record is left, everything on its way ends.
 - **Nothing is deleted** but the row just created for an upload that is given up.
 - **Where images are off**, the field is locked or the text has no formatting,
   there is no button and no file is taken. Images that stand in the text show
