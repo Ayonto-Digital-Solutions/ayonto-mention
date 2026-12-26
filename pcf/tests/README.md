@@ -69,6 +69,16 @@ No test depends on the clock.
 | `tools.test.ts`          | What the toolbar is told about the place of the caret, links, and the keys.   |
 | `unseen.test.ts`         | Signs that are not seen: where the caret goes at them, and what is typed and deleted there. |
 | `besideMentions.test.ts` | Mentions and signs of formatting right next to each other, by hand, by button and by key. |
+| `charactersTyped.test.ts` | Signs typed into formatted text that look like its own: what a reader sees is what was typed. |
+| `linesKept.test.ts`      | What a line is, and what it stays, when a key does something to it or to the line next to it. |
+| `linksTyped.test.ts`     | Writing in a link and next to it: neither a part of it stays behind nor its address gets lost. |
+| `selecting.test.ts`      | Selecting and deleting with the keyboard: never a sign alone.                |
+| `pasted.test.ts`         | Text pasted or dropped into formatted text, or over a part of it.            |
+| `overLinks.test.ts`      | Pasting over a stretch that ends or begins in formatted text or a link.      |
+| `moved.test.ts`          | Formatted text and links that are dragged, copied or cut to another place: no sign comes to light, and a link keeps its address. |
+| `nothingShown.test.ts`   | Random keys in texts the buttons made: what was written around them is never seen. |
+| `macKeys.test.ts`        | The keys only a Mac has.                                                     |
+| `keys.ts`                | Fields driven one key after the other, written down with a bar where the caret is. |
 
 ### `mentions/`
 
@@ -85,6 +95,7 @@ and in one without.
 | `tracking.test.ts`         | Who stands in the text after a change, an undo or a new directory, and what the control is told. |
 | `open.test.ts`             | Opening somebody: when, by what, what a link has to say in it, and what a name says about it. |
 | `deletion.test.ts`         | What goes with a name, and what stays.                                     |
+| `apart.test.ts`            | A name pasted or dropped next to a word stays a mention, and nobody else is mentioned instead. |
 | `randomPicks.test.ts`, `randomEdits.test.ts` | Random texts and changes with a fixed seed: a pick is found again, the directory belongs to the text. |
 | `avatar.test.tsx`          | The round sign of a person: its letters, the colour Fluent gives the name, its contrast, and what is read out, copied and deleted with it. |
 | `caret.test.ts`            | Where the caret stands at a name: in front of the sign or in the name, never between the two. |

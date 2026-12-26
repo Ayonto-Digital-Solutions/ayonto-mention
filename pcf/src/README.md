@@ -51,6 +51,7 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/takeOver.ts`    | Whether content that arrives is what the editor holds already, and where the caret goes. |
 | `editor/language.ts`    | The editor's language: `markdownParser` of `domain/markdownSyntax.ts`, behind a guard. |
 | `editor/setup.ts`       | Builds the editor state; what changes without new content sits in compartments. |
+| `editor/textField.ts`   | What makes the editor a text field where a column is plain text on purpose: a key does what it says. |
 | `editor/fieldState.ts`  | Facets and fields: mode, reading, whether the field is plain text, focus, column limit, notices, the link opener. |
 | `editor/dropFormatting.ts` | The change that costs a field its formatting, made into its plain text with that change in it. |
 | `editor/plainStretches.ts` | Which plain text belongs to a stretch of the Markdown.                     |
@@ -63,11 +64,12 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/clipboard.ts`   | Copying, cutting, dragging: the plain text of a stretch, and its Markdown under a type of its own. |
 | `editor/paste.ts`       | Pasting and dropping: HTML through `readPaste`, with a notice for each reason it gives when there is no Markdown, and Markdown from an editor, placed so that it stays what it is. |
 | `editor/listPaste.ts`   | Pasting a list where a list of its kind already is.                           |
+| `editor/linkPaste.ts`   | Pasting into the text of a link, and over a stretch that ends or begins in one. |
 | `editor/surroundings.ts` | Whether everything around a paste still reads as it did.                     |
 | `editor/limits.ts`      | The limits the editor itself sets.                                            |
 | `editor/strings.ts`     | The words the field shows, with English defaults.                             |
 | `editor/theme.ts`       | The look, from Fluent tokens only.                                            |
-| `editor/formatting/`    | What the buttons and keys do to the Markdown: `inline.ts`, `blocks.ts`, `link.ts`, `enter.ts` and `typing.ts`. `characters.ts` keeps characters that look like signs, `unmeant.ts` finds formatting that would come out of them though nobody means it, `masks.ts` remembers which backslashes the editor wrote for that, and `mending.ts` writes signs again that lost their hold. `tools.ts` puts them together and tells the toolbar what holds at the caret. |
+| `editor/formatting/`    | What the buttons and keys do to the Markdown: `inline.ts`, `blocks.ts`, `link.ts`, `enter.ts` and `typing.ts`. `characters.ts` keeps characters that look like signs, `unmeant.ts` finds formatting that would come out of them though nobody means it, `masks.ts` remembers which backslashes the editor wrote for that, and `mending.ts` writes signs again that lost their hold. `tools.ts` puts them together and tells the toolbar what holds at the caret. `written.ts` and `lines.ts` read the document as the commands see it, as a whole and line by line, `wrapped.ts` says what has signs or brackets around it, and `unseen.ts` keeps the caret and the keys off signs that are not seen. |
 | `editor/mentions/`      | The picker of people, as one addition to the editor (`mentionPicker.ts`).     |
 | `editor/images/`        | The images kept in the environment, as one addition to the editor (`images.ts`). |
 
@@ -142,10 +144,14 @@ It knows neither Dataverse nor the controller.
 | `editor/mentions/lookup.ts`   | Looks people up: the delay, one question at a time, what is read out.    |
 | `editor/mentions/list.ts`     | The list under the "@", and what the text field says about it.          |
 | `editor/mentions/pick.ts`     | Writes the person into the text, or says why not.                       |
+| `editor/mentions/apart.ts`    | A blank between a name and a word it is pasted or dropped next to.      |
 | `editor/mentions/tracking.ts` | Who stands in the text, after every change, and telling the control.    |
 | `editor/mentions/open.ts`     | Shows the names, and opens a person on the act that opens a link.       |
 | `editor/mentions/closing.ts`  | Signs typed right behind a pick go in front of its space.               |
 | `editor/mentions/deletion.ts` | Deletes a name as a whole.                                              |
+| `editor/mentions/avatar.ts`   | The round sign of a person, with the first letters of the name.         |
+| `editor/mentions/caret.ts`    | Keeps the caret from between that sign and the name.                    |
+| `editor/mentions/start.ts`    | Begins a mention from the button of the toolbar.                        |
 | `editor/mentions/emphasis.ts` | The bold, italic, struck and marked text and code around a name.        |
 | `editor/mentions/theme.ts`    | The look, from Fluent tokens only.                                      |
 
@@ -213,8 +219,10 @@ from.
 | `editor/images/writing.ts`        | Writes an image into the text, or says why that cannot be done there. |
 | `editor/images/textWithImages.ts` | Keeps the images of a copy that goes in as text.                     |
 | `editor/images/knownImages.ts`    | Makes an image the field knows an image again where the column brings it back as words. |
+| `editor/images/ownImage.ts`       | Which images of a text are kept in the environment.                  |
 | `services/images/richTextFiles.ts` | The rows: asking for the table, creating, entering the record.      |
 | `services/images/pictureElement.ts` | The element that shows an image.                                   |
+| `services/images/table.ts`, `readFile.ts`, `errors.ts` | The table the images are in, reading a file for it, and what an error of it means. |
 
 The rules, each with a test that fails when it is broken:
 

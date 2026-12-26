@@ -17,7 +17,7 @@ plain, readable text, so views, flows, Excel and "Export to PDF" show what was
 written and no markup. Everything else is kept in a table of the tool's own
 managed solution. Your tables get no extra column, no plug-in step and no row.
 
-![A field while somebody writes in it: a toolbar with Text style, bold, italic, highlight, the three lists, Mention, link, More, undo, redo and the button that shows the formatting marks; below it a heading, a sentence with bold text, a list with a link, two tasks with one ticked, and a person named as a pill with their initials](docs/images/field-edit.png)
+![A field while somebody writes in it: a toolbar with Text style, bold, italic, highlight, the three lists, Mention, link, image, More, undo, redo and the button that shows the formatting marks; below it a heading, a sentence with bold text, a list with a link, two tasks with one ticked, and a person named as a pill with their initials](docs/images/field-edit.png)
 
 ![The same field after "@" was typed: a list below it offers three invented people, each with their initials in a circle, name, job title and e-mail address](docs/images/field-mention.png)
 
