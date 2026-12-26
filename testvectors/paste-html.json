@@ -777,6 +777,11 @@
       "markdown": "Chart"
     },
     {
+      "name": "internal image reference in braces is its alternative text",
+      "html": "<p><img src=\"ayonto-image:{0f8fad5b-d9cb-469f-a165-70867728950e}\" alt=\"Chart\"></p>",
+      "markdown": "Chart"
+    },
+    {
       "name": "internal image reference with something behind it is its alternative text",
       "html": "<p><img src=\"ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e.png\" alt=\"Chart\"></p>",
       "markdown": "Chart"

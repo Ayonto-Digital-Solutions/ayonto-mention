@@ -239,12 +239,15 @@ describe("the helpers of this test", () => {
         expect(browserObjection("javascript:alert(1)")).toBe("a browser reads the scheme javascript:");
         expect(browserObjection("JaVaScRiPt:alert(1)")).toBe("a browser reads the scheme javascript:");
         expect(browserObjection("ayonto-image:not-an-identifier")).toBe("a browser reads the scheme ayonto-image:");
-        expect(browserObjection("ayonto-image:0F8FAD5B-D9CB-469F-A165-70867728950E")).toBe(
-            "a browser reads the scheme ayonto-image:"
-        );
-        expect(browserObjection(`ayonto-image:${"0123456789abcdef".repeat(4)}`)).toBe(
-            "a browser reads the scheme ayonto-image:"
-        );
+        for (const identifier of [
+            "0F8FAD5B-D9CB-469F-A165-70867728950E",
+            "{0f8fad5b-d9cb-469f-a165-70867728950e}",
+            "0f8fad5b-d9cb-469f-a165-70867728950e.png",
+            "0f8fad5b-d9cb-469f-a165-70867728950e?size=full",
+            "0123456789abcdef".repeat(4),
+        ]) {
+            expect(browserObjection(`ayonto-image:${identifier}`)).toBe("a browser reads the scheme ayonto-image:");
+        }
         expect(browserObjection("image:0f8fad5b-d9cb-469f-a165-70867728950e")).toBe("a browser reads the scheme image:");
         expect(browserObjection("https://")).toBe("no browser can read it");
     });
