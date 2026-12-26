@@ -1,8 +1,9 @@
 /** Text that is pasted or dropped into formatted text, or over a part of it. */
 import { undo } from "@codemirror/commands";
 
-import { toPlainText } from "../../../src/domain/plainText";
+import { MAX_TEXT_LENGTH, toPlainText } from "../../../src/domain/plainText";
 import { MARKDOWN_TYPE } from "../../../src/editor/clipboard";
+import * as written from "../../../src/editor/formatting/written";
 import { docOf, mount, paste, take, unmountAll } from "../support";
 import { act, afterOne, fieldAt, marked } from "./keys";
 
@@ -56,16 +57,36 @@ describe("pasting what was copied with its formatting", () => {
     });
 });
 
+test.each(["", "!code"])("a copy that is too long for the field is not read at all %s", (key) => {
+    const view = fieldAt("a ‖");
+    if (key !== "") {
+        act(view, key);
+    }
+    const read = jest.spyOn(written, "readAs");
+    const markdown = `\`${"x".repeat(MAX_TEXT_LENGTH)}\``;
+    paste(view, { "text/plain": markdown, [MARKDOWN_TYPE]: markdown });
+    expect(read.mock.calls.filter(([text]) => text === markdown)).toEqual([]);
+    read.mockRestore();
+});
+
 describe("where code was chosen for what comes next", () => {
     test.each([
         ["bold text", "**neu**", "a `neu‖`"],
         ["a link", "[neu](https://example.org/)", "a `neu (https://example.org/)‖`"],
         ["two lines of a list", "- x\n- **y**", "a • x\n• y‖"],
+        ["code and more", "`neu` x", "a `neu x‖`"],
     ])("what is pasted is nothing but text: %s", (_what, markdown, expected) => {
         const view = fieldAt("a ‖");
         act(view, "!code");
         paste(view, { "text/plain": toPlainText(markdown), [MARKDOWN_TYPE]: markdown });
         expect(marked(view)).toBe(expected);
+    });
+
+    test.each(["`neu`", "[`neu`](https://example.org/)", "`neu` `x`"])("a copy that is code already is what it was: %s", (markdown) => {
+        const view = fieldAt("a ‖");
+        act(view, "!code");
+        paste(view, { "text/plain": toPlainText(markdown), [MARKDOWN_TYPE]: markdown });
+        expect(docOf(view)).toBe(`a ${markdown}`);
     });
 
     test("so it is when it comes from a page", () => {
@@ -88,10 +109,23 @@ describe("what is cut and pasted again at once", () => {
         "**‖Bitte‖** sofort",
         "a `b ‖c‖ d`",
         "- [ ] ‖Bitte ==sofort‖==",
+        "a **‖ist Prei*s*‖** b",
+        "a **‖2 * 3‖** b",
+        "a **‖x_y‖** b_",
+        "a **‖ist [Prei*s‖*](…)** b",
+        "a **ist ~~[‖eins](…)~~[*zwei‖*](https://example.org/)** b",
+        "a [`‖Preis‖`](…) b",
     ])("is what it was: %j", async (text) => {
         const view = fieldAt(text);
         paste(view, await take(view, "cut"));
         expect(docOf(view)).toBe(docOf(fieldAt(text)));
+    });
+
+    test("another copy with signs that would end the formatting is put into it as text", async () => {
+        const view = fieldAt("a **‖b‖** c");
+        await take(view, "cut");
+        paste(view, { "text/plain": "x**y", [MARKDOWN_TYPE]: "x**y" });
+        expect(marked(view)).toBe("a **x\\*\\*y‖** c");
     });
 
     test.each([

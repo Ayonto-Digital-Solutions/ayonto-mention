@@ -694,7 +694,9 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
     // Code goes neither from one line to the next nor from one cell to the next.
     const isApart = typedLast !== null && (typedLast.text.includes("\n") || (typedLast.text.includes("|") && isInTable(asWritten.after, head)));
     const asCode = !isPiece || there.has("code") || isApart ? [] : aroundPiece(typedLast);
-    const inTyped = isPiece ? (wanted.has("code") ? asCode : signsWithin(asWritten.after, typedLast)) : [];
+    // A copy brings signs along that are meant, in the middle of a word as well.
+    const isCopy = asked.annotation(bringsFormatting) === true;
+    const inTyped = isPiece && !isCopy ? (wanted.has("code") ? asCode : signsWithin(asWritten.after, typedLast)) : [];
     // A line break is in no code anyway.
     const isOutOfCode =
         typedLast !== null &&
@@ -716,10 +718,10 @@ function withFormatting(asked: Transaction): Transaction | readonly TransactionS
         return [asked, settled.spec];
     }
     // A character of the text became one of the signs, or could have. In the middle of a word it is never meant to.
-    const signs = signsInWords(asWritten.before, startState.selection.main.head);
-    const inWords = signs.map(({ insert, ...at }): Edit => {
-        const from = start.made.mapPos(asked.changes.mapPos(at.from, 1), 1);
-        return { from, to: from, insert };
+    const around = signsInWords(asWritten.before, startState.selection.main.head).map(({ from }) => asked.changes.mapPos(from, 1));
+    const inWords = [...around, ...(isCopy ? strayIn(asked) : [])].map((at): Edit => {
+        const from = start.made.mapPos(at, 1);
+        return { from, to: from, insert: "\\" };
     });
     const moved = [...opening, ...inTyped].map(({ from, to, insert }) => ({ from: start.made.mapPos(from, 1), to: start.made.mapPos(to, 1), insert }));
     const kept = inWords.length === 0 ? null : settledTyping(furtherChanged(start, [...inWords, ...moved]), typing, all);

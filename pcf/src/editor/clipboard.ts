@@ -205,7 +205,8 @@ function copied(state: EditorState): Copied | null {
     const { from, to } = main.empty ? state.doc.lineAt(main.head) : main;
     const source = state.sliceDoc(from, to);
     const tree = syntaxTree(state);
-    if (insideCode(tree, from, to)) {
+    const whole = withLink(tree, reading.projection, { from, to }, state.doc.length);
+    if (insideCode(tree, whole.from, whole.to)) {
         // What is written in code is its text, without the indent plain text gives it.
         return { source, markdown: null, text: source, line: main.empty };
     }
@@ -214,7 +215,6 @@ function copied(state: EditorState): Copied | null {
         // Markup alone reads as nothing. Whoever selects it, an address within a link say, wants that.
         return { source, markdown: null, text: source, line: main.empty };
     }
-    const whole = withLink(tree, reading.projection, { from, to }, state.doc.length);
     return { source, markdown: wholeMarkdown(state, tree, whole.from, whole.to), text, line: main.empty };
 }
 

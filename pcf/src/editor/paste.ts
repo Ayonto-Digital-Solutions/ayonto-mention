@@ -49,7 +49,9 @@ import { bringsFormatting, editorNotice, fieldReader, fieldReading, isSettled } 
 import type { EditorNotice } from "./fieldState";
 import { textWithImages } from "./images/textWithImages";
 import { markdownLanguage } from "./language";
+import { hasFormat } from "./formatting/inline";
 import { kindsAtCaret, settledOn, takenOut } from "./formatting/typing";
+import { readAs } from "./formatting/written";
 import { bareFor, inFrontOfFormatting, roomsFor } from "./linkPaste";
 import type { Room } from "./linkPaste";
 import { countOn, heldByEntry, isBehindMark, placedInEntry, placedInList } from "./listPaste";
@@ -680,12 +682,14 @@ function paste(event: ClipboardEvent, view: EditorView, literal = false): boolea
         return true;
     }
     // Code is nothing but code, whether it is there already or chosen for what comes next.
-    const inCode = (): boolean => {
+    const inCode = (markdown = ""): boolean => {
         const { main } = view.state.selection;
-        return insideCode(syntaxTree(view.state), main.from, main.to) || kindsAtCaret(view.state).has("code");
+        // A copy of code is some already, and may be a link as well.
+        const isCode = (): boolean => markdown.length <= MAX_TEXT_LENGTH && hasFormat(readAs(markdown), { from: 0, to: markdown.length }, "code");
+        return insideCode(syntaxTree(view.state), main.from, main.to) || (kindsAtCaret(view.state).has("code") && !isCode());
     };
     const carried = view.state.field(fieldReading).kind === "formatted" ? carriedBy(clipboard) : null;
-    if (carried !== null && !inCode()) {
+    if (carried !== null && !inCode(carried.markdown)) {
         event.preventDefault();
         const site = found(
             view.state,
