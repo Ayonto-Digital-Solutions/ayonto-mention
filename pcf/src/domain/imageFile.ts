@@ -61,9 +61,13 @@ function withoutMentions(name: string): string {
     return kept;
 }
 
-/** A file name without what does not belong into a line of text; "" when nothing is left. */
+/**
+ * A file name without what does not belong into a line of text; "" when nothing
+ * is left. A backtick becomes an apostrophe: with one somebody types in front
+ * of the image, everything between the two would be code, and the image words.
+ */
 function cleaned(name: string): string {
-    const line = name.replace(LONE_SURROGATE, "").replace(UNSEEN, " ").replace(/\s+/g, " ").trim();
+    const line = name.replace(LONE_SURROGATE, "").replace(UNSEEN, " ").replace(/`/g, "'").replace(/\s+/g, " ").trim();
     return withoutMentions(line).trim();
 }
 

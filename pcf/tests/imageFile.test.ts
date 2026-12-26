@@ -57,6 +57,7 @@ describe("the name of an image", () => {
         ["a\ud83db.png", "ab.png"],
         ["Foto \ud83d\ude00.png", "Foto \ud83d\ude00.png"],
         ["logo@2x.png", "logo@2x.png"],
+        ["a`b``.png", "a'b''.png"],
     ])("%j is written as %j", (from, to) => {
         expect(named(from)).toBe(to);
     });
