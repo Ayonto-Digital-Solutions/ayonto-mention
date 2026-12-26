@@ -7,9 +7,11 @@
  * is there is cut in two, each half with its address, and the other one goes
  * between them. At either end of the text of a link it goes next to it.
  *
- * What is put in place of a selection from one link to another would join what
- * is left of the two, and the first words would lead to the address of the
- * second. There the words that come in belong to the first link.
+ * What is selected can end or begin in the middle of links and formatted text.
+ * Put in its place, a text would join what is left of two links, or stand next
+ * to signs that have lost their other half. So what is selected goes the way it
+ * does for whoever types over it, and what comes with a clipboard takes the
+ * place of what was typed.
  */
 import type { ChangeSet, EditorState } from "@codemirror/state";
 
@@ -19,16 +21,13 @@ import { applied } from "./formatting/inline";
 import { behindSigns, endOfLink, guardedLabel, inFrontOfSigns, wrappedIn } from "./formatting/wrapped";
 import type { Wrapped } from "./formatting/wrapped";
 import { readAs, writtenIn } from "./formatting/written";
-import type { Edit, Written } from "./formatting/written";
+import type { Edit, Span, Written } from "./formatting/written";
 import { plainTextOf } from "./plainStretches";
-import { pastUnseen } from "./preview";
 
-/** A state with the caret where something can be put in place of what was selected, and what led to it. */
-export interface Cleared {
+/** A state in which something can be put in place of what is selected, or at the caret, and what led to it. */
+export interface Room {
     readonly state: EditorState;
     readonly changes: ChangeSet;
-    /** True where it may do without: a list that is pasted into a link goes below its line, and the link stays whole. */
-    readonly isSpare: boolean;
 }
 
 /**
@@ -111,38 +110,133 @@ function opening(written: Written, link: Wrapped, place: number): Cut {
     };
 }
 
-/**
- * The state without what is selected and with the links around it cut for
- * Markdown that goes in its place, or null where nothing has to be cut.
- */
-export function betweenLinks(state: EditorState, markdown: string): Cleared | null {
-    const written = writtenIn(state);
+/** What there is to read in a stretch of a field, without blanks and without the addresses of links. */
+function wordsIn(state: EditorState, from: number, to: number): string {
     const reading = state.field(fieldReading);
-    const { from, to, empty } = state.selection.main;
-    // A mouse selects some of the signs around a text as well, more or less of them depending on where it began.
-    const first = linkAt(written, empty ? from : pastUnseen(state, from, true));
-    const last = linkAt(written, empty ? to : pastUnseen(state, to, false));
-    if ((first === null && last === null) || reading.kind !== "formatted" || markdown.length > MAX_TEXT_LENGTH) {
+    if (reading.kind !== "formatted") {
+        return state.sliceDoc(from, to);
+    }
+    const { projection } = reading;
+    const words = plainTextOf(projection, from, to, state.doc.length);
+    return projection.links.reduce((rest, { target }) => rest.replace(`(${target})`, ""), words).replace(/\s/g, "");
+}
+
+/**
+ * The state with the link selected of which all the text is, or the outermost
+ * formatting as well, or null where there is none. It gives way as a whole, and
+ * what is around it stays.
+ */
+function wholeOf(state: EditorState, isLinkOnly: boolean): Room | null {
+    const { from, to } = state.selection.main;
+    const whole = wrappedIn(writtenIn(state), { from, to }).find(
+        ({ kind, inside, ...all }) =>
+            (kind === "link" || !isLinkOnly) && all.from <= from && to <= all.to && wordsIn(state, inside.from, from) === "" && wordsIn(state, to, inside.to) === "",
+    );
+    if (whole === undefined) {
         return null;
     }
+    return { state: state.update({ selection: { anchor: whole.from, head: whole.to }, filter: false }).state, changes: state.changes([]) };
+}
+
+/** Cuts the link around what is selected. That stays selected between the two halves, or goes as well. Null where there is none. */
+function cutAround(state: EditorState, stays: boolean): Room | null {
+    const written = writtenIn(state);
+    const { from, to } = state.selection.main;
+    const link = linkAt(written, from);
+    if (link === null || to > link.inside.to) {
+        return null;
+    }
+    // At an end of its text the link stays as it is, and what comes goes next to its brackets.
+    const front = wordsIn(state, link.inside.from, from) === "" ? null : closing(written, link, from);
+    const back = wordsIn(state, to, link.inside.to) === "" ? null : opening(written, link, to);
+    const inFront = front === null ? [{ from: link.from, to: from, insert: "" }] : [...front.guards, ...front.gone, front.signs];
+    const behind = back === null ? [{ from: to, to: link.to, insert: "" }] : [back.signs, ...back.guards, ...back.gone];
+    const { changes } = applied(written.text, [...inFront, ...(stays ? [] : [{ from, to, insert: "" }]), ...behind]);
+    const start = inFront.reduce((at, { insert, ...gone }) => at + insert.length - (gone.to - gone.from), from);
+    const selection = { anchor: start, head: stays ? start + to - from : start };
+    return { state: state.update({ changes, selection, filter: false }).state, changes };
+}
+
+/** A letter that is no part of a tag, an address or a box, whatever it stands next to. */
+const LETTER = "ö";
+
+/** The state with a letter typed over what is selected, and the letter selected. */
+function typedOver(state: EditorState): Room {
+    const typed = state.update({ ...state.replaceSelection(LETTER), userEvent: "input.type" });
+    const end = typed.newSelection.main.head;
+    return { state: typed.state.update({ selection: { anchor: end - LETTER.length, head: end }, filter: false }).state, changes: typed.changes };
+}
+
+/** What there is to read around what is selected. */
+function wordsAround(state: EditorState): string {
+    const { from, to } = state.selection.main;
+    return wordsIn(state, 0, from) + wordsIn(state, to, state.doc.length);
+}
+
+/** Whether a stretch has signs in it whose other half is not. */
+function hasHalves(written: Written, { from, to }: Span): boolean {
+    return wrappedIn(written, { from, to }).some((wrapped) => {
+        const { inside } = wrapped;
+        return (from < inside.from && to > wrapped.from) !== (to > inside.to && from < wrapped.to);
+    });
+}
+
+/**
+ * The places for Markdown where what is selected is, in the order in which they
+ * are asked. Where formatting or a link ends or begins in what is selected,
+ * that goes as it does for whoever types, and nothing is left of signs that
+ * lost their other half. A link around the place is cut for what cannot be in
+ * one.
+ */
+export function roomsFor(state: EditorState, markdown: string): readonly Room[] {
+    const here = { state, changes: state.changes([]) };
+    const { main } = state.selection;
+    if (markdown.length > MAX_TEXT_LENGTH) {
+        return [here];
+    }
+    const isHalved = !main.empty && hasHalves(writtenIn(state), main);
+    const room = isHalved ? typedOver(state) : here;
     const copy = readAs(markdown);
-    const isOne = first?.from === last?.from;
-    const isApart = bringsLink(copy) || !isWords(copy);
-    if (isOne && !isApart) {
-        return null;
+    const isInLine = isWords(copy);
+    const isCut = !isInLine || bringsLink(copy);
+    const whole = isCut ? wholeOf(room.state, true) : null;
+    const cuts = isCut && whole === null ? [cutAround(room.state, true), cutAround(room.state, false)] : [whole];
+    // Signs around a half can need a letter next to them, or need to have none there. Otherwise they come to light.
+    const isKept = (cut: Room | null): cut is Room => cut !== null && wordsAround(cut.state) === wordsAround(room.state);
+    const rooms = cuts.filter(isKept);
+    // A list that is pasted into a link goes below its line, and the link stays whole.
+    const isSpare = whole === null && !isHalved && !isInLine;
+    // Words that are formatted in part cannot always be in formatted text. They can be there instead of it.
+    const instead = wholeOf(room.state, false);
+    const all = [...(rooms.length === 0 || isSpare ? [room] : []), ...rooms, ...(instead === null ? [] : [instead])];
+    return all.map((one) => (one === room ? room : { state: one.state, changes: room.changes.compose(one.changes) }));
+}
+
+/**
+ * Markdown without the formatting around all of it that the place it goes to
+ * has as well: what is bold and goes into bold text is bold there. Written
+ * twice, the signs would end the bold text instead. It goes from within a link
+ * as well, which stays.
+ */
+export function bareFor(state: EditorState, markdown: string): string {
+    const { from, to } = state.selection.main;
+    const around = wrappedIn(writtenIn(state), { from, to }).filter(({ kind, inside }) => kind !== "link" && inside.from <= from && to <= inside.to);
+    const kinds = new Set(around.map(({ kind }) => kind));
+    if (kinds.size === 0) {
+        return markdown;
     }
-    const isShown = (start: number, end: number): boolean => plainTextOf(reading.projection, start, end, state.doc.length).trim() !== "";
-    const front = first !== null && isShown(first.inside.from, from) ? closing(written, first, from) : null;
-    const back = last !== null && isShown(to, last.inside.to) ? opening(written, last, to) : null;
-    // A link with none of its text left in front of the selection, or behind it, goes with its brackets.
-    const start = first !== null && front === null ? Math.min(from, first.from) : from;
-    const end = last !== null && back === null ? Math.max(to, last.to) : to;
-    const inFront = front === null ? [] : [...front.guards, ...front.gone, ...(isApart ? [front.signs] : [])];
-    // Words go on in the first link, and that ends behind them.
-    const closes = front === null || isApart ? [] : [{ ...front.signs, from: to, to }];
-    const behind = back === null ? [] : [back.signs, ...back.guards, ...back.gone];
-    const { changes } = applied(written.text, [...inFront, { from: start, to: end, insert: "" }, ...closes, ...behind]);
-    const caret = inFront.reduce((at, { insert, ...gone }) => at + insert.length - (gone.to - gone.from), start);
-    const cleared = state.update({ changes, selection: { anchor: caret }, filter: false }).state;
-    return cleared.field(fieldReading).kind === "formatted" ? { state: cleared, changes, isSpare: isOne && !isWords(copy) } : null;
+    let rest: Span = { from: 0, to: markdown.length };
+    let [before, after] = ["", ""];
+    for (const wrapped of wrappedIn(readAs(markdown), rest)) {
+        const { kind, inside } = wrapped;
+        if (wrapped.from !== rest.from || wrapped.to !== rest.to) {
+            break;
+        }
+        if (!kinds.has(kind)) {
+            before += markdown.slice(rest.from, inside.from);
+            after = markdown.slice(inside.to, rest.to) + after;
+        }
+        rest = inside;
+    }
+    return before + markdown.slice(rest.from, rest.to) + after;
 }

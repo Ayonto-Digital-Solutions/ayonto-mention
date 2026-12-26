@@ -245,10 +245,12 @@ describe.each(WRITTEN.map(({ sign, name }) => [name, sign] as const))("an image 
     it.each<[string, string, string]>([
         ["**‖▣**‖", "**a‖**", "**a▣**"],
         ["# ‖**▣**‖", "**a‖**", "**a▣**"],
-        ["‖**▣ c**‖", "**‖a**", "**▣ c** **a**"],
+        ["‖**▣ c**‖", "**‖a**", "**▣ ca**"],
         ["==‖▣== ‖b", "==‖x==", "==▣== ==x=="],
         ["‖▣ [ab‖](https://example.com/)", "x‖y", "x▣ [ab](https://example.com/)y"],
         ["‖▣ [ab‖](https://example.com/)", "a\n- ‖", "a\n- ▣ [ab](https://example.com/)"],
+        // Alone it goes into the text of a link, as words do.
+        ["‖▣‖", "[x‖y](https://example.org/)", "[x▣y](https://example.org/)"],
         ["‖▣ a_b [ab](https://example.com/)‖", "[x‖y](https://example.org/)", "[x](https://example.org/)▣ a_b [ab](https://example.com/)[y](https://example.org/)"],
     ])("goes along with the formatting of %s into %s", async (start, there, expected) => {
         const clipboard = await take(fieldAt(here(start)));

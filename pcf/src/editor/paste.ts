@@ -50,7 +50,8 @@ import type { EditorNotice } from "./fieldState";
 import { textWithImages } from "./images/textWithImages";
 import { markdownLanguage } from "./language";
 import { kindsAtCaret, settledOn, takenOut } from "./formatting/typing";
-import { betweenLinks, inFrontOfFormatting } from "./linkPaste";
+import { bareFor, inFrontOfFormatting, roomsFor } from "./linkPaste";
+import type { Room } from "./linkPaste";
 import { countOn, heldByEntry, isBehindMark, placedInEntry, placedInList } from "./listPaste";
 import type { Placed } from "./listPaste";
 import { isLocked } from "./lock";
@@ -333,49 +334,41 @@ function inOne(first: ChangeSet, second: Transaction): TransactionSpec {
     };
 }
 
-/** Where something goes in. */
-interface Site {
-    /** The state it goes into, with the place selected. */
-    readonly state: EditorState;
-    /** What was cut to make room for it, where something was. */
-    readonly room: ChangeSet | null;
-}
-
 /** Where Markdown goes in and how, or the notice that says why it goes in as text. */
-interface Found extends Site {
+interface Found extends Room {
     readonly place: Checked | EditorNotice;
 }
 
 /**
- * Finds the place for Markdown: where the selection is, between the halves of a
- * link that cannot take it in, or in front of formatted text the caret is at
- * the start of. With `above`, for a line that goes above the one the caret is
- * in, there is only the first.
+ * Finds the place for Markdown: where the selection is, with room made for it
+ * where it needs some, or in front of formatted text the caret is at the start
+ * of. With `above`, for a line that goes above the one the caret is in, there
+ * is only the first.
  */
-function found(state: EditorState, markdown: string, find: (state: EditorState) => Checked | EditorNotice, above = false): Found {
-    const cut = above ? null : safely(() => betweenLinks(state, markdown));
-    const room = typeof cut === "string" ? null : cut;
-    const front = above || room !== null ? null : inFrontOfFormatting(state);
-    const here: Site = { state, room: null };
-    const main: Site = room === null ? here : { state: room.state, room: room.changes };
+function found(state: EditorState, markdown: string, find: (state: EditorState, markdown: string) => Checked | EditorNotice, above = false): Found {
+    const here: Room = { state, changes: state.changes([]) };
+    const rooms = above ? [here] : safely(() => roomsFor(state, markdown));
+    const sites = typeof rooms === "string" ? [here] : rooms;
+    const main = sites[0] ?? here;
+    const front = above || main.state !== state ? null : inFrontOfFormatting(state);
     let notice: EditorNotice = "paste-failed";
-    for (const site of [...(room?.isSpare === true ? [here] : []), main, ...(front === null ? [] : [{ state: front, room: null }])]) {
-        const place = markdown.length > MAX_TEXT_LENGTH ? "paste-over-limit" : safely(() => find(site.state));
+    for (const site of [...sites, ...(front === null ? [] : [{ ...here, state: front }])]) {
+        const place = markdown.length > MAX_TEXT_LENGTH ? "paste-over-limit" : safely(() => find(site.state, bareFor(site.state, markdown)));
         if (typeof place !== "string") {
             return { ...site, place };
         }
-        notice = site === main ? place : notice;
+        notice = place;
     }
     return { ...main, place: notice };
 }
 
-/** Pastes at such a site, in one step with the cut that was made for it. */
-function pasteAt(view: EditorView, { state, room }: Site, spec: TransactionSpec): void {
-    view.dispatch(room === null ? spec : inOne(room, spec instanceof Transaction ? spec : settledOn(state, spec)));
+/** Pastes at such a place, in one step with what made room for it. */
+function pasteAt(view: EditorView, { state, changes }: Room, spec: TransactionSpec): void {
+    view.dispatch(changes.empty ? spec : inOne(changes, spec instanceof Transaction ? spec : settledOn(state, spec)));
 }
 
-/** Text for such a site. An address at the end of it would go on in what is right behind it: a word, an image or a link. */
-function wordsFor({ state }: Site, text: string): string {
+/** Text for such a place. An address at the end of it would go on in what is right behind it: a word, an image or a link. */
+function wordsFor({ state }: Room, text: string): string {
     const { to } = state.selection.main;
     return /:\/\/\S*$/.test(text) && /^\S/.test(state.sliceDoc(to, to + 1)) ? `${text} ` : text;
 }
@@ -424,25 +417,13 @@ function showsNoMarkup(before: string, text: string, after: string): boolean {
 }
 
 /**
- * The addresses of the links in what is copied that its text does not name.
- * Whoever selects the text of a link up to its last letter sees no more of it,
- * and has the link all the same.
+ * The addresses of the links in what is copied, as its text has them. Whoever
+ * selects the text of a link up to its last letter sees no more of it, and has
+ * the link all the same.
  */
-function addressesIn(markdown: string, text: string): string {
+function addressesIn(markdown: string): string {
     const reading = readField(markdown, null);
-    if (reading.kind !== "formatted") {
-        return "";
-    }
-    let known = text;
-    let addresses = "";
-    for (const { shown: isShown, target } of reading.projection.links) {
-        const address = `(${target})`;
-        if (isShown === "both" && !known.includes(address)) {
-            addresses += address;
-        }
-        known = known.replace(address, "");
-    }
-    return addresses;
+    return reading.kind === "formatted" ? reading.projection.links.map(({ target }) => `(${target})`).join("") : "";
 }
 
 /** What was copied from an editor. */
@@ -456,7 +437,7 @@ interface Carried {
 
 /** The text of a copy for where its formatting cannot go, with the addresses of its links: nothing else is left of them there. */
 function wordsOf({ markdown, text }: Carried): string {
-    const addresses = addressesIn(markdown, text);
+    const addresses = addressesIn(markdown);
     const written = addresses === "" ? text : readField(markdown, null).plainText;
     return showsNoMarkup("", text + addresses, written) ? written : text;
 }
@@ -481,7 +462,7 @@ function carriedBy(data: DataTransfer): Carried | null {
  */
 function placedCopy(state: EditorState, carried: Carried): Checked | EditorNotice {
     const { markdown } = carried;
-    const text = carried.text + addressesIn(markdown, carried.text);
+    const text = carried.text + addressesIn(markdown);
     const { from, empty } = state.selection.main;
     if (carried.line && empty) {
         const { doc } = state;
@@ -541,13 +522,16 @@ function withoutOuterBreaks(text: string): string {
     return text.slice(from, to);
 }
 
-/** The first of several ways to paste a copy that shows no more markup than it did where it came from. */
+/** What stands behind the number of an entry. One that is cut in two has a number more. */
+const NUMBERED = ".)";
+
+/** The first of several ways to paste that shows no more markup than there was, here and where the text came from. */
 function shown(state: EditorState, text: string, ways: readonly (() => Checked | EditorNotice)[]): Checked | EditorNotice {
     let notice: EditorNotice = "paste-failed";
     for (const way of ways) {
         const place = way();
         if (typeof place !== "string") {
-            if (showsNoMarkup(state.field(fieldReading).plainText, text, place.plainText)) {
+            if (showsNoMarkup(state.field(fieldReading).plainText, text + NUMBERED, place.plainText)) {
                 return place;
             }
         } else if (place === "paste-over-limit") {
@@ -609,21 +593,21 @@ function moves(event: DragEvent): boolean {
 function dropped(state: EditorState, carried: Carried, at: number, moved: Stretch | null): TransactionSpec {
     const lifted = moved === null ? state.changes([]) : takenOut(state, moved);
     const rest = state.update({ changes: lifted, selection: { anchor: lifted.mapPos(at) }, filter: false }).state;
-    const site = found(rest, carried.markdown, (there) => placedCopy(there, { ...carried, line: false }));
-    const { place, state: into, room } = site;
-    const start = into.selection.main.from;
-    const first = room === null ? lifted : lifted.compose(room);
+    const site = found(rest, carried.markdown, (there, markdown) => placedCopy(there, { ...carried, markdown, line: false }));
+    const { place, state: into, changes: room } = site;
+    const { from: start, to: end } = into.selection.main;
+    const first = lifted.compose(room);
     const land = (changes: ChangeSet, formats: boolean): Transaction =>
         settledOn(into, {
             changes,
-            selection: { anchor: changes.mapPos(start, -1), head: changes.mapPos(start, 1) },
+            selection: { anchor: changes.mapPos(start, -1), head: changes.mapPos(end, 1) },
             annotations: formats ? bringsFormatting.of(true) : [],
             userEvent: moved === null ? "input.drop" : "move.drop",
         });
     if (typeof place !== "string") {
         return inOne(first, land(place.changes, true));
     }
-    const asText = (words: string): Transaction => land(into.changes({ from: start, insert: Text.of(words.split("\n")) }), false);
+    const asText = (words: string): Transaction => land(into.changes({ from: start, to: end, insert: Text.of(words.split("\n")) }), false);
     const text = wordsFor(site, wordsOf(carried));
     const withoutFormatting = (): Transaction => {
         const written = textWith({ ...carried, text });
@@ -703,7 +687,12 @@ function paste(event: ClipboardEvent, view: EditorView, literal = false): boolea
     const carried = view.state.field(fieldReading).kind === "formatted" ? carriedBy(clipboard) : null;
     if (carried !== null && !inCode()) {
         event.preventDefault();
-        const site = found(view.state, carried.markdown, (there) => placedCopy(there, carried), carried.line && view.state.selection.main.empty);
+        const site = found(
+            view.state,
+            carried.markdown,
+            (there, markdown) => placedCopy(there, { ...carried, markdown }),
+            carried.line && view.state.selection.main.empty,
+        );
         const { place, state } = site;
         if (typeof place !== "string") {
             pasteAt(view, site, put(place));
@@ -750,7 +739,10 @@ function paste(event: ClipboardEvent, view: EditorView, literal = false): boolea
         insert(view, text, null);
         return true;
     }
-    const site = found(view.state, markdown, (state) => inPlace(state, (there, begun) => placement(there, markdown, begun)));
+    const words = textOf(reading);
+    const site = found(view.state, markdown, (state, bare) =>
+        inPlace(state, (there, begun) => shown(there, words, [() => placement(there, bare, begun)])),
+    );
     pasteAt(view, site, typeof site.place === "string" ? pasted(site.state, wordsFor(site, text), site.place) : put(site.place));
     return true;
 }
