@@ -600,11 +600,12 @@ und das Textfeld: Aus den Ansichten „Bearbeiten“, „Quelltext“ und „Les
 Formatzeichen zeigt der Knopf `</>`. Erwähnte Personen stehen wieder als Pille mit Initialen im Text.
 [Bilder](#bilder-im-text) sind in jedem Feld aus, bis du sie einschaltest.
 
-**Auf 2.2.1.1:** Importieren wie oben, sonst ist nichts zu tun. Bilder, die mit 2.2.1.0 eingefügt wurden, sind nie
+**Auf 2.2.1.1:** Importieren wie oben. Bilder, die mit 2.2.1.0 eingefügt wurden, sind nie
 angekommen: Nimm den Platzhalter aus dem Text und füge das Bild erneut ein. Willst du die leeren Zeilen in
 `msdyn_richtextfile` löschen, notiere vorher die Kennung aus dem Text. Zum Einfügen braucht eine Person jetzt auch
 das Recht, Zeilen dieser Tabelle zu ändern. Ein eigener Ablauf, der neue Bilder bearbeitet, muss auf das Ändern der
 Bildspalte `msdyn_imageblob` reagieren: Beim Anlegen ist die Zeile noch leer.
+Schreibt er das Bild zurück, muss er erkennen, dass es schon bearbeitet ist, sonst startet er sich selbst wieder.
 
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 
