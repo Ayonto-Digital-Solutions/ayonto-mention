@@ -266,11 +266,17 @@ describe("an image that is added", () => {
 
         expect(form.held()).toBe(`Vor Ort: ${reference("Besuch.png", 1)}`);
         expect(form.values.get("description")).toBe(`Vor Ort: [Bild: Besuch.png (${id})]`);
-        expect(created()).toEqual([{ msdyn_name: "Besuch.png", msdyn_imageblob: expect.any(String) as unknown, msdyn_parentid: RECORD_A, ...PLACE }]);
+        expect(created()).toEqual([{ msdyn_name: "Besuch.png", msdyn_parentid: RECORD_A, ...PLACE }]);
+        expect(stage.files.rows.get(id)).toMatchObject({ msdyn_imageblob: expect.any(String) as unknown });
         expect(pictures(form.rootOf())).toHaveLength(1);
         await form.save();
         await pass(LONG);
-        expect(stage.files.calls.map(({ name }) => name)).toEqual(["retrieveMultipleRecords", "createRecord"]);
+        expect(stage.files.calls.map(({ name }) => name)).toEqual([
+            "retrieveMultipleRecords",
+            "createRecord",
+            "updateRecord",
+            "retrieveRecord",
+        ]);
         await form.close();
     });
 
@@ -309,7 +315,11 @@ describe("an image that is added", () => {
 });
 
 describe("the record an image is kept with", () => {
-    const entered = (): unknown[] => stage.files.calls.filter(({ name }) => name === "updateRecord").map(({ args }) => args.slice(1));
+    /** What was put into which row, but for its image. */
+    const entered = (): unknown[] =>
+        stage.files.calls
+            .filter(({ name, args }) => name === "updateRecord" && !("msdyn_imageblob" in (args[2] as object)))
+            .map(({ args }) => args.slice(1));
 
     it("is entered once a new record is saved, and only once", async () => {
         setUp();
@@ -1108,6 +1118,18 @@ describe("what is said about an image", () => {
 
         expect(beside()).toEqual([refusal]);
         expect(held()).toBe("Hallo");
+    });
+
+    it("is said at once where the platform keeps the row and not the image, and no text refers to the empty row", async () => {
+        setUp();
+        await start(FORM);
+        stage.files.losesImages = true;
+        choose([png("Besuch.png")]);
+        await until(() => beside().includes(resourceValue("Editor_ImageFailed").replace("{0}", "Besuch.png")));
+        await settle();
+
+        expect(held()).toBe("Hallo");
+        expect(rows()).toBe(0);
     });
 
     it("is said without a connection too, and nothing is lost of the text", async () => {

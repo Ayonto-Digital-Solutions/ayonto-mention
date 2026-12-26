@@ -6,9 +6,10 @@ Zuerst in eine Entwicklungsumgebung, dann Test, dann Produktion.
 
 > **Was erprobt ist:** Version 2.0.0.0 ist in einer Entwicklungsumgebung importiert, als Update einer
 > Vorversion. Schritte und Schlüssel waren danach aktiv, und ein Feld speicherte Fettschrift,
-> Liste und Link. Einrichtungsseite, Textfeld mit Leiste, Bilder, Erwähnungen und Zustellung sind gegen
-> eine nachgebaute Plattform geprüft, noch nicht in einer Umgebung, ebenso wenig das Update auf 2.1, 2.2
-> und 2.2.1 und die Deinstallation. Was nur eine Umgebung zeigt, steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
+> Liste und Link. Mit 2.2.1.0 waren dort Textfeld, Leiste und eine Erwähnung als Pille zu sehen; eingefügte
+> Bilder kamen nicht an, was 2.2.1.1 behebt. Alles andere, auch Zustellung und Deinstallation, ist gegen eine
+> nachgebaute Plattform geprüft und in einer Umgebung noch nicht Punkt für Punkt. Was nur eine Umgebung zeigt,
+> steht in der [Prüfliste](ZIELUMGEBUNG-PRUEFLISTE.md).
 >
 > **Bis Punkt 9.3 der Prüfliste bestanden ist, gilt deshalb:** nur in Entwicklungsumgebungen
 > importieren und die Rollen nur Testbenutzern geben.
@@ -114,7 +115,7 @@ Anleitung, der oberste Rahmen der Seite ausgewählt sein (meist „top“):
 So sieht es mit 2.2 aus, wenn alles stimmt. Mit 2.0 sind es fünf Schritte, ohne `delivery`:
 
 ```
-Version: 2.2.1.0
+Version: 2.2.1.1
 Schritte: 6, davon aktiv 6 (deleteProtection 10, delivery 40 asynchron, guard 10, processing 20, result 40, writeProtection 10)
 Schlüssel: ayonto_text_ak_key Active
 Rollen: Ayonto Text – Benutzer 1, Ayonto Text – Verwaltung 1
@@ -224,8 +225,8 @@ Vor dem Einschalten solltest du wissen:
 
 - **Wer die Tabelle lesen darf, kann jedes Bild öffnen, auch ohne Zugriff auf den Datensatz.** Für
   vertrauliche Bilder ist das Feld nicht geeignet.
-- Zum Einfügen braucht eine Person das Recht, in dieser Tabelle Zeilen anzulegen und zu lesen, zum Ansehen
-  das Recht zu lesen. Die Rollen von Ayonto Mention geben beides nicht.
+- Zum Einfügen braucht eine Person das Recht, in dieser Tabelle Zeilen anzulegen, zu lesen und zu ändern, zum
+  Ansehen das Recht zu lesen. Die Rollen von Ayonto Mention geben nichts davon.
 - **Bilder bleiben gespeichert**, wenn du sie aus dem Text nimmst, den Datensatz löschst oder Ayonto Mention
   entfernst. Die Kennung im Text ist die der Zeile: Damit findest du ein Bild in der Tabelle und kannst es
   dort löschen. Bricht ein Hochladen ab, löscht das Feld die eben angelegte Zeile, wenn die Person das darf.
@@ -598,6 +599,11 @@ bleiben, wie sie sind. Formulare, die beim Import offen waren, danach neu laden.
 und das Textfeld: Aus den Ansichten „Bearbeiten“, „Quelltext“ und „Lesen“ ist ein Feld geworden, die
 Formatzeichen zeigt der Knopf `</>`. Erwähnte Personen stehen wieder als Pille mit Initialen im Text.
 [Bilder](#bilder-im-text) sind in jedem Feld aus, bis du sie einschaltest.
+
+**Auf 2.2.1.1:** Importieren wie oben, sonst ist nichts zu tun. Bilder, die mit 2.2.1.0 eingefügt wurden, sind nie
+angekommen: Nimm den Platzhalter aus dem Text und füge das Bild erneut ein. Die leeren Zeilen in
+`msdyn_richtextfile` kannst du löschen, die Kennung steht im Text. Zum Einfügen braucht eine Person jetzt auch das
+Recht, Zeilen dieser Tabelle zu ändern.
 
 **Zurück auf 2.0** ist nicht vorgesehen, und ob eine Umgebung ein älteres Paket annimmt, ist nicht erprobt. Muss es sein:
 

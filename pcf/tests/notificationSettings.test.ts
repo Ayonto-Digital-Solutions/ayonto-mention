@@ -41,7 +41,7 @@ const COLUMN_SETTINGS: readonly string[] = (() => {
 })();
 
 /** The version this component ships under, everywhere it is declared. */
-const CONTROL_VERSION = "2.2.1";
+const CONTROL_VERSION = "2.2.2";
 
 /** Where that version is written down. Every one of them, or the release lies. */
 const VERSION_DECLARATIONS = {

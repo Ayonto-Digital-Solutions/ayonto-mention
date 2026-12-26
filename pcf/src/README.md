@@ -220,7 +220,7 @@ from.
 | `editor/images/textWithImages.ts` | Keeps the images of a copy that goes in as text.                     |
 | `editor/images/knownImages.ts`    | Makes an image the field knows an image again where the column brings it back as words. |
 | `editor/images/ownImage.ts`       | Which images of a text are kept in the environment.                  |
-| `services/images/richTextFiles.ts` | The rows: asking for the table, creating, entering the record.      |
+| `services/images/richTextFiles.ts` | The rows: asking for the table, creating, putting the image in, entering the record. |
 | `services/images/pictureElement.ts` | The element that shows an image.                                   |
 | `services/images/table.ts`, `readFile.ts`, `errors.ts` | The table the images are in, reading a file for it, and what an error of it means. |
 
@@ -229,6 +229,9 @@ The rules, each with a test that fails when it is broken:
 - **A file on its way is no part of the document.** It stands beside the text, at
   the place its image will come to, so nothing half done is ever saved.
 - **The file goes in as it is.** PNG, JPG and GIF, up to 10 MB, ten at once.
+- **Stored is what is there.** The row is made first and the image put into it after
+  that: sent along with a new row, the platform leaves it out without an error. The
+  row is looked at before the text refers to it.
 - **A record only when it is proven.** The row names the record once the field was
   read with it, or the column was read after a save and names the image.
 - **A file belongs to the text it was added to.** Once the field holds another

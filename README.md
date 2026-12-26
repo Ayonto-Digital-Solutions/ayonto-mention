@@ -224,7 +224,8 @@ not prove how Dataverse behaves.
 | Import, roles, plug-in steps, key; storing formatted text | seen once, with 2.0.0.0 in one development environment |
 | Setup page | not seen yet |
 | Mentions and their delivery | not seen yet |
-| The field, its toolbar and images (2.2 and 2.2.1) | not seen yet |
+| The field and its toolbar (2.2 and 2.2.1) | seen once, with 2.2.1.0 in one development environment |
+| Images | not stored with 2.2.1.0; the way 2.2.1.1 stores them was tried there with a test image |
 
 What only an environment can show is in the
 [checklist](docs/ZIELUMGEBUNG-PRUEFLISTE.md). Most of its points are still open.

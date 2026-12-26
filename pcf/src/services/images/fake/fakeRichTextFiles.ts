@@ -5,7 +5,11 @@
  * table that is not there, rights that are missing, a value longer than its
  * column, a file that is no image or too large, a row that does not exist. An
  * error carries a number and a text, the number with or without a sign, because
- * the platform gives it both ways. Not part of the shipped bundle.
+ * the platform gives it both ways.
+ *
+ * One thing it does against the documentation, as an environment did it on
+ * 26.12.2026: an image sent along with a new row is left out, and nobody is
+ * told. Not part of the shipped bundle.
  */
 import { MAX_IMAGE_BYTES, imageKindOf } from "../../../domain/imageFile";
 import type { ImageWebApi } from "../richTextFiles";
@@ -26,6 +30,11 @@ const TEXT_COLUMNS: readonly string[] = [
     IMAGE_COLUMN.parentColumn,
 ];
 
+/** The columns of a row but for its image. */
+function withoutImage(data: Row): Row {
+    return Object.fromEntries(Object.entries(data).filter(([column]) => column !== IMAGE_COLUMN.image));
+}
+
 export class FakeRichTextFiles implements ImageWebApi {
     /** False for an environment without the table. */
     hasTable = true;
@@ -34,6 +43,8 @@ export class FakeRichTextFiles implements ImageWebApi {
     isOffline = false;
     /** Whether numbers come with a sign. */
     isSigned = false;
+    /** Whether an image that is put into a row is left out as well, without an error. */
+    losesImages = false;
     /** The number the next call fails with, whatever it asks. */
     nextError: number | null = null;
     readonly rows = new Map<string, Row>();
@@ -58,13 +69,8 @@ export class FakeRichTextFiles implements ImageWebApi {
     async createRecord(entityType: string, data: Row): Promise<unknown> {
         await this.answer("createRecord", [entityType, data], entityType, "create");
         this.checkColumns(data);
-        const image = data[IMAGE_COLUMN.image];
-        const bytes = typeof image === "string" ? globalThis.atob(image) : "";
-        if (bytes.length > MAX_IMAGE_BYTES || imageKindOf(Array.from(bytes.slice(0, 8), (byte) => byte.charCodeAt(0))) === null) {
-            throw this.error(0x80072553, "Process image failure");
-        }
         const id = `00000000-0000-4000-8000-${(this.nextId++).toString(16).padStart(12, "0")}`;
-        this.rows.set(id, { ...data });
+        this.rows.set(id, withoutImage(data));
         // In capitals and in braces, as some of the platform's clients write an id.
         return { entityType, id: `{${id.toUpperCase()}}` };
     }
@@ -72,7 +78,8 @@ export class FakeRichTextFiles implements ImageWebApi {
     async updateRecord(entityType: string, id: string, data: Row): Promise<unknown> {
         await this.answer("updateRecord", [entityType, id, data], entityType, "write");
         this.checkColumns(data);
-        this.rows.set(id, { ...this.row(id), ...data });
+        this.checkImage(data);
+        this.rows.set(id, { ...this.row(id), ...(this.losesImages ? withoutImage(data) : data) });
         return { entityType, id };
     }
 
@@ -86,8 +93,8 @@ export class FakeRichTextFiles implements ImageWebApi {
 
     async retrieveRecord(entityType: string, id: string, options?: string): Promise<unknown> {
         await this.answer("retrieveRecord", [entityType, id, options], entityType, "read");
-        this.row(id);
-        return { [IMAGE_COLUMN.id]: id };
+        const isFilled = this.row(id)[IMAGE_COLUMN.image] !== undefined;
+        return { [IMAGE_COLUMN.id]: id, [IMAGE_COLUMN.imageUrl]: isFilled ? `/Image/download.aspx?Id=${id}` : null };
     }
 
     async retrieveMultipleRecords(entityType: string, options?: string, maxPageSize?: number): Promise<unknown> {
@@ -109,6 +116,17 @@ export class FakeRichTextFiles implements ImageWebApi {
             throw this.error(0x80040217, "Does not exist");
         }
         return row;
+    }
+
+    private checkImage(data: Row): void {
+        const image = data[IMAGE_COLUMN.image];
+        if (image === undefined) {
+            return;
+        }
+        const bytes = typeof image === "string" ? globalThis.atob(image) : "";
+        if (bytes.length > MAX_IMAGE_BYTES || imageKindOf(Array.from(bytes.slice(0, 8), (byte) => byte.charCodeAt(0))) === null) {
+            throw this.error(0x80072553, "Process image failure");
+        }
     }
 
     private checkColumns(data: Row): void {

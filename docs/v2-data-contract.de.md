@@ -350,7 +350,7 @@ Im Klartext der Host-Spalte stehen Name und Id der Zeile, damit sich das Bild au
 | `scheme` | `ayonto-image:` | So beginnt der Verweis. Er sagt nicht, wo das Bild liegt. |
 | `pattern` | `^ayonto-image:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | Der ganze Verweis: das Schema und die Id der Zeile, klein geschrieben, mit Bindestrichen, ohne Klammern. Eine andere Schreibweise gilt nicht. Der Verweis hängt allein an der Id, nie an Größe, Bildart oder Prüfsumme der Datei. |
 | `table` | `msdyn_richtextfile` | Die Tabelle. |
-| `columns.image` | `msdyn_imageblob` | Das Bild, beim Anlegen als Base64. Es ist die primäre Bildspalte der Tabelle; nur deshalb geht das in einem Schritt. |
+| `columns.image` | `msdyn_imageblob` | Das Bild, als Base64. Das Control legt zuerst die Zeile an und trägt das Bild danach ein (ab 2.2.1.1, F91). |
 | `columns.name` | `msdyn_name` | Der Dateiname, ohne Steuerzeichen und auf die Länge der Spalte gekürzt. Er steht auch im Text. |
 | `columns.parentId` | `msdyn_parentid` | Der Datensatz. Ist er noch nicht gespeichert, bleibt die Spalte leer, und das Control trägt ihn nach dem ersten Speichern nach. |
 | `columns.parentEntity` | `msdyn_parententityname` | Seine Tabelle. |
@@ -360,14 +360,15 @@ Im Klartext der Host-Spalte stehen Name und Id der Zeile, damit sich das Bild au
 | `types` | `image/png`, `image/jpeg`, `image/gif` | Erlaubte Dateien, erkannt an den ersten Bytes. SVG nie. |
 | `address` | `/api/data/v9.2/msdyn_richtextfiles(<imageId>)/msdyn_imageblob/$value?size=full` | Von hier lädt der Browser das Bild. Die Adresse beginnt an der Wurzel der Seite, führt also immer in dieselbe Umgebung, und entsteht nur aus einer geprüften Id. Im Text steht sie nie. |
 | `switch` | `images.enabled` | Diese Einstellung der Spalte schaltet das Einfügen ein (§9.2). Bilder, die schon im Text stehen, zeigt das Control auch ohne sie. |
-| `writtenBy` | `control` | Das Control legt die Zeile selbst an, über `context.webAPI` und mit den Rechten der Person. Das Plug-in ist nicht beteiligt und liest keine Verweise. |
+| `writtenBy` | `control` | Das Control legt die Zeile selbst an und füllt sie, über `context.webAPI` und mit den Rechten der Person. Das Plug-in ist nicht beteiligt und liest keine Verweise. |
 | `deletedWithReference` | `false` | Wer ein Bild aus dem Text nimmt, löscht die Zeile nicht. |
 | `deletedOnUninstall` | `false` | Nach der Deinstallation bleiben die Zeilen. |
 | `notUsed` | `imageReference/pattern`, `imageReference/idColumn`, `rowKinds/image`, `requestKinds/image.upload`, `requestKinds/image.read`, `settings/images.maxBytes`, `settings/images.maxPerField`, `settings/images.allowedHosts`, `limits/imageMaxBytes`, `limits/unboundImagesPerUser`, `limits/unboundImageTtlHours` | Diese Teile des Vertrags galten Bildern in `ayonto_text`. Sie bleiben, und nichts richtet sich nach ihnen. |
 
-- **Rechte:** Es gelten die Rechte der Person an `msdyn_richtextfile`, wie beim Editor von Microsoft. Die Rollen dieser Lösung geben keine. Wer den Text lesen darf, aber nicht die Zeile, sieht an der Stelle des Bilds den Namen und den Grund.
+- **Rechte:** Es gelten die Rechte der Person an `msdyn_richtextfile`, wie beim Editor von Microsoft: Einfügen braucht Anlegen, Lesen und Schreiben, Ansehen braucht Lesen. Die Rollen dieser Lösung geben keine. Wer den Text lesen darf, aber nicht die Zeile, sieht an der Stelle des Bilds den Namen und den Grund.
 - **Die Datei bleibt, wie sie ist.** Das Control verkleinert und wandelt nichts um. Ein Ablauf der Umgebung darf das Bild in seiner Zeile ersetzen, auch durch ein kleineres oder eines anderer Art. Verweis und Klartext bleiben dieselben, auch der Dateiname. Das Control hält keine Fassung des Bilds fest: Gezeigt wird, was die Adresse beim Öffnen des Datensatzes liefert.
-- **Eine Ausnahme beim Löschen:** Kommt nach einem Abbruch, nach Ablauf der Zeit oder weil das Bild am Ende nicht in den Text passt, kein Verweis zustande, versucht das Control, die eben selbst angelegte Zeile wieder zu löschen. Auf sie hat noch kein Text verwiesen.
+- **Erst nachsehen, dann verweisen:** Nach dem Eintragen liest das Control `msdyn_imageblob_url`. Ist die Spalte leer, hat die Zeile kein Bild: Das Control meldet, dass das Bild nicht hochgeladen wurde, und schreibt keinen Verweis. Ohne Antwort auf diese Frage gilt das Bild als gespeichert.
+- **Eine Ausnahme beim Löschen:** Kommt nach einem Abbruch, nach Ablauf der Zeit, weil die Zeile kein Bild bekommen hat oder weil das Bild am Ende nicht in den Text passt, kein Verweis zustande, versucht das Control, die eben selbst angelegte Zeile wieder zu löschen. Auf sie hat noch kein Text verwiesen.
 
 ### 5.6 Anfrage (`request`)
 
@@ -2874,7 +2875,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 - **Markdown ist länger als sein Klartext.** Ein Klartext nahe der Längengrenze lässt sich deshalb nicht mehr formatieren (§11).
 - **Bilder in `ayonto_text` (nicht verwendet, §5.5):** `context.webAPI` überträgt nur Spaltenwerte als JSON. Datei- und Bildspalten liefern darüber keine Originaldatei. Bilder stehen deshalb als Base64 in einer mehrzeiligen Textspalte. Die Obergrenze je Bild sind 737280 Bytes (720 KiB). Als Base64 sind das 983040 Zeichen; in der Spalte mit 1048576 Zeichen bleiben 65536 frei, für einen Vorspann oder Umbrüche, die ein Client mitschickt. Das Control verkleinert Bilder vor dem Hochladen.
 - **Größere Bilder** brauchen eine Übertragung in Teilen. Das ist nicht Teil von Fassung 1.
-- **Bilder in `msdyn_richtextfile` (ab 2.2.1):** Beim Anlegen nimmt die primäre Bildspalte das Bild als Base64 an, bis 10240 KB. Gelesen wird es nicht über `context.webAPI`, das nur eine Vorschau liefert. Der Browser lädt es selbst von der Adresse aus §5.5.
+- **Bilder in `msdyn_richtextfile` (ab 2.2.1):** Die Bildspalte nimmt das Bild als Base64 an, bis 10240 KB, aber erst in einer Zeile, die es schon gibt (F91). Gelesen wird es nicht über `context.webAPI`, das nur eine Vorschau liefert. Der Browser lädt es selbst von der Adresse aus §5.5.
 - **JSON** (`ayonto_data`, `ayonto_result`): mehrzeiliger Text mit derselben Obergrenze.
 - **Schlüssel:** einzeiliger Text mit 400 Zeichen, damit der Index unter 900 Bytes bleibt.
 - **Ids** stehen als Text mit 36 Zeichen, nicht als Suchfeld. So entstehen keine Beziehungen zu Host-Tabellen und Benutzern, und eine Spalte kann auf jede Tabelle zeigen.
@@ -2978,6 +2979,7 @@ Diese Regeln gehören dem Klartext-Kern (`testvectors/plain-text.md`), der Vertr
 | F88 | Festlegung | **Ob eine offene Episode vorbei ist, deren Person in keiner Fassung stand, entscheidet die nächste Anmeldung am Feldzustand und am Alter der Episode, nicht die Übernahme (§10.1).** | Sonst bliebe eine spätere Erwähnung ohne Nachricht und ohne Hinweis. Die Übernahme sieht nicht, ob der Name gelöscht oder eben erst gewählt wurde, und verwürfe im zweiten Fall eine Nachricht, die noch hinaus soll. |
 | F89 | Festlegung | **Formatierzeichen zwischen einer Grenze und dem Namen zählen nicht, ab 2.2 (§10.5).** | Wer `**@Dana**` von Hand schreibt, ist beim `@`, bevor etwas fett ist. Ohne die Regel öffnete sich dort keine Auswahl, und beim Löschen eines Sternchens fiele die Person still aus dem Verzeichnis. Das Plug-in liest keine Namen im Text und ist nicht betroffen. |
 | F90 | Widerspruch | **Bilder liegen ab 2.2.1 in `msdyn_richtextfile` und nicht in `ayonto_text`; F12 gilt damit nicht mehr. Das Markdown verweist mit `ayonto-image:<imageId>`; die Bild-Id ist die GUID der Zeile (§5.5).** | Festlegung des Auftraggebers. Die Tabelle fasst Bilder bis 10 MB, und was die Umgebung mit ihren Bildern tut, gilt auch für diese. Der Browser zeigt sie ohne Umweg über das Plug-in. Dafür gelten die Rechte an dieser Tabelle und nicht die am Datensatz. |
+| F91 | Berichtigung | **Ein Bild kommt in zwei Schritten in `msdyn_richtextfile`: Zeile anlegen, dann das Bild eintragen, ab 2.2.1.1. Danach sieht das Control nach, ob es da ist (§5.5).** | Laut Microsoft nimmt die primäre Bildspalte ein Bild schon beim Anlegen an. In einer Entwicklungsumgebung blieb die Zeile am 26.12.2026 dabei leer, ohne Fehler, über `context.webAPI` wie über einen direkten Aufruf. Nachträglich eingetragen kam das Bild auf beiden Wegen an. |
 
 ## 14. Offene Punkte
 

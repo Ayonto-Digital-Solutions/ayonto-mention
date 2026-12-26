@@ -4,6 +4,10 @@
  * Everything runs with the rights of the person, like in the rich text editor
  * of the platform. No role of this product gives a right to that table.
  *
+ * The row is made first, and the image is put into it after that. Sent along
+ * with a new row, the platform left it out without an error: the row was there,
+ * and nothing in it. So the row is looked at as well before a text refers to it.
+ *
  * A file goes in as it is. What becomes of it in its row later is up to whoever
  * looks after the table; the reference in the text stays the same.
  */
@@ -252,27 +256,54 @@ export class RichTextFiles implements ImageService {
         }
         // The record can have been left while the file was read, and the one there is now is not the image's.
         const place = visit === this.visit ? this.place() : null;
+        let imageId: string | null;
         try {
-            const answer = await this.api.createRecord(IMAGE_TABLE, {
-                [IMAGE_COLUMN.name]: name,
-                [IMAGE_COLUMN.image]: reading.base64,
-                ...placeColumns(place),
-            });
-            const imageId = idIn(answer);
-            if (imageId === null) {
-                return { kind: "failed", reason: "failed" };
-            }
-            if (place?.recordId === null && !isOver()) {
-                if (visit.recordId === null) {
-                    visit.images.add(imageId);
-                } else {
-                    // The record was saved while the file was on its way.
-                    this.enter(imageId, visit.recordId);
-                }
-            }
-            return { kind: "stored", imageId };
+            imageId = idIn(await this.api.createRecord(IMAGE_TABLE, { [IMAGE_COLUMN.name]: name, ...placeColumns(place) }));
         } catch (error) {
             return { kind: "failed", reason: storeFailure(error) };
+        }
+        if (imageId === null) {
+            return { kind: "failed", reason: "failed" };
+        }
+        if (isOver()) {
+            this.discard(imageId);
+            return { kind: "cancelled" };
+        }
+        const failure = await this.fill(imageId, reading.base64);
+        if (failure !== null) {
+            this.discard(imageId);
+            return { kind: "failed", reason: failure };
+        }
+        if (place?.recordId === null && !isOver()) {
+            if (visit.recordId === null) {
+                visit.images.add(imageId);
+            } else {
+                // The record was saved while the file was on its way.
+                this.enter(imageId, visit.recordId);
+            }
+        }
+        return { kind: "stored", imageId };
+    }
+
+    /** Puts an image into its row, and says why it is not in there; null when it is. */
+    private async fill(imageId: string, base64: string): Promise<StoreFailure | null> {
+        try {
+            await this.api.updateRecord(IMAGE_TABLE, imageId, { [IMAGE_COLUMN.image]: base64 });
+        } catch (error) {
+            const meaning = meaningOf(error);
+            // The table was there a moment ago. What is gone is the row.
+            return meaning === "not-there" ? "failed" : meaning;
+        }
+        return (await this.isEmpty(imageId)) ? "failed" : null;
+    }
+
+    /** Whether the platform says that a row holds no image. Without an answer nothing is known, and nothing is taken back. */
+    private async isEmpty(imageId: string): Promise<boolean> {
+        try {
+            const row = await this.api.retrieveRecord(IMAGE_TABLE, imageId, `?$select=${IMAGE_COLUMN.imageUrl}`);
+            return typeof row === "object" && row !== null && (row as Row)[IMAGE_COLUMN.imageUrl] === null;
+        } catch {
+            return false;
         }
     }
 

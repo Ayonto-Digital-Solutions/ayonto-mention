@@ -11,8 +11,10 @@ const IMAGE_SET = "msdyn_richtextfiles";
 
 export const IMAGE_COLUMN = {
     id: "msdyn_richtextfileid",
-    /** The image itself. The primary image of the table, so it can be written with the row. */
+    /** The image itself. */
     image: "msdyn_imageblob",
+    /** Set by the platform, and null as long as the row holds no image. */
+    imageUrl: "msdyn_imageblob_url",
     name: "msdyn_name",
     parentId: "msdyn_parentid",
     parentEntity: "msdyn_parententityname",
