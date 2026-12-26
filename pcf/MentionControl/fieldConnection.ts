@@ -9,13 +9,16 @@
  * depends on the tool table.
  */
 import type { MentionChange, MentionDirectory } from "../src/domain/mentionTypes";
-import { canonicalPlainText } from "../src/domain/plainText";
+import { applyOutsideChange } from "../src/domain/outsideChanges";
+import { canonicalPlainText, readMarkdown } from "../src/domain/plainText";
 import { contentAfter, contentFromStored, formattingFor, plainContent } from "../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../src/editor/content";
 import type { FieldNotice, FieldSource, FieldView, NotTold } from "../src/editor/fieldView";
+import { KnownImages } from "../src/editor/images/images";
 import { TextFieldController } from "../src/textfield";
 import type { UnclearSave } from "../src/textfield";
 import type {
+    TextCore,
     TextFieldControllerOptions,
     TextFieldInput,
     TextFieldSaved,
@@ -129,6 +132,19 @@ export class FieldConnection implements FieldSource {
     /** Whether people could be mentioned in it as long as the tool could be had. */
     private couldMention = false;
     private notTold: readonly NotTold[] = [];
+    /** The images of this record's text. One the column names in words is shown as an image again. */
+    private readonly images = new KnownImages();
+    /**
+     * False from the loading of a record on until it was read. An editor somebody is in still has the text of the
+     * record before then, and its images are none of this one.
+     */
+    private isRead = false;
+    /** How the controller reads texts: as ever, and with the images. */
+    private readonly core: TextCore = {
+        readMarkdown: (markdown) => readMarkdown(markdown),
+        applyOutsideChange: (markdown, plainText) =>
+            this.images.broughtBack(applyOutsideChange(markdown, plainText), markdown),
+    };
     private readonly listeners = new Set<() => void>();
     /** True while nobody is told of a change (`quietly`). */
     private isQuiet = false;
@@ -205,6 +221,8 @@ export class FieldConnection implements FieldSource {
     load(input: TextFieldInput): void {
         this.markdown = null;
         this.notTold = [];
+        this.images.forget();
+        this.isRead = false;
         this.showText(input.columnText ?? "", { reason: "loading", notices: [] });
         this.ask((controller) => controller.load(input));
     }
@@ -278,6 +296,9 @@ export class FieldConnection implements FieldSource {
             this.reviseNotices();
         }
         if (change.markdown !== null) {
+            if (this.isRead) {
+                this.images.saw(change.markdown);
+            }
             this.report(change.markdown);
             return;
         }
@@ -327,7 +348,7 @@ export class FieldConnection implements FieldSource {
             if (this.controller === null && api !== undefined && api !== null) {
                 this.taken = 0;
                 this.followed = 0;
-                this.controller = new TextFieldController({ ...options, api, onChange: this.follow });
+                this.controller = new TextFieldController({ core: this.core, ...options, api, onChange: this.follow });
             }
             if (this.controller === null) {
                 this.giveUp();
@@ -379,6 +400,7 @@ export class FieldConnection implements FieldSource {
             // What it shows until then was settled when it was asked for.
             return;
         }
+        this.isRead = true;
         this.formatting = features?.formatting ?? this.formatting;
         this.notTold = groupNotTold(snapshot.notTold);
         const isNews = revision !== this.followed;
@@ -404,6 +426,7 @@ export class FieldConnection implements FieldSource {
             return;
         }
         this.taken = revision;
+        this.images.saw(markdown);
         const content = contentFromStored(markdown, plainText);
         this.markdown = content.kind === "markdown" ? markdown : null;
         this.text = content.kind === "markdown" ? plainText : content.text;

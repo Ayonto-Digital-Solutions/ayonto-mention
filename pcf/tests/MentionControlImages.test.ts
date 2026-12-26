@@ -901,6 +901,147 @@ describe("an image that is on its way when the field gets another text", () => {
     });
 });
 
+describe("an image that comes back from the column in words", () => {
+    const words = (name: string, number: number): string => `[Bild: ${name} (${imageId(number)})]`;
+    const stored = (recordId = RECORD_A): string | undefined =>
+        stage.fields.versionOf({ ...FIELD, recordId })?.markdown ?? undefined;
+    /** The table of the formatting takes a second for the next answer about a field. */
+    const readSlowly = (): unknown =>
+        stage.on.api.fault("createRecord", { takesEffect: true, answer: "late", delayMilliseconds: 1000 }, 1, "field.read");
+
+    it.each([
+        ["with somebody in the text", () => focusEditor()],
+        ["with nobody in the text", () => blurEditor()],
+    ])("is an image again after a save, where the form repeats what it saved for a moment, %s", async (_who, where) => {
+        setUp();
+        keep(RECORD_A, "Hallo");
+        const form = await Form.open({ recordId: RECORD_A });
+        form.type(" vorher");
+        await settle();
+        await where();
+        await send([png("a.png")], form.rootOf());
+        const finish = form.startSaving();
+        stage.files.release();
+        await until(() => form.held().includes(imageId(1)));
+        await settle();
+        const { reported } = form;
+
+        await finish("for a moment");
+        await pass(LONG);
+        expect(form.held()).toContain(reference("a.png", 1));
+        expect(form.held()).not.toContain("Bild:");
+        expect(form.values.get("description")).toContain(words("a.png", 1));
+        // Nothing of this is a change anybody made.
+        expect(form.reported).toBe(reported);
+        await form.save();
+        await pass(LONG);
+        expect(stored()).toContain(reference("a.png", 1));
+        await form.close();
+    });
+
+    it("is one again where somebody else moved it", async () => {
+        setUp();
+        const control = await start(FORM);
+        await add("a.png");
+        await blurEditor();
+
+        await host(control, { ...FORM, value: `Neu: ${words("a.png", 1)}, danach Hallo` });
+        await pass(LONG);
+        expect(held()).toBe(`Neu: ${reference("a.png", 1)}, danach Hallo`);
+        expect(pictures()).toHaveLength(1);
+        expect(control.getOutputs().field).toBe(`Neu: ${words("a.png", 1)}, danach Hallo`);
+        expect(stage.files.calls.filter(({ name }) => name === "deleteRecord")).toEqual([]);
+    });
+
+    it("is one, too, where it was in the formatting that was stored and the column changed since", async () => {
+        setUp();
+        keep(RECORD_A, "Vor nach");
+        const first = await Form.open({ recordId: RECORD_A });
+        first.type(" ");
+        await add("a.png", first.rootOf());
+        await first.save();
+        await pass(LONG);
+        await first.close();
+        expect(stored()).toContain(reference("a.png", 1));
+
+        keep(RECORD_A, `Vor nach ${words("a.png", 1)} und ${words("a.png", 1)}`);
+        const form = await Form.open({ recordId: RECORD_A });
+        await pass(LONG);
+        expect(form.held()).toBe(`Vor nach ${reference("a.png", 1)} und ${reference("a.png", 1)}`);
+        // Nobody has to touch the field for that.
+        expect(stored()).toBe(form.held());
+        await form.close();
+    });
+
+    it("is one again where somebody else took it out and put it back, though nobody added it here", async () => {
+        setUp();
+        keep(RECORD_A, "Vor nach");
+        const first = await Form.open({ recordId: RECORD_A });
+        first.type(" ");
+        await add("a.png", first.rootOf());
+        await first.save();
+        await pass(LONG);
+        await first.close();
+
+        const value = stage.fields.columnOf(RECORD_A) ?? "";
+        const control = await start({ recordId: RECORD_A, value });
+        expect(held()).toBe(`Vor nach ${reference("a.png", 1)}`);
+        await host(control, { recordId: RECORD_A, value: "Vor nach" });
+        await pass(LONG);
+        expect(held()).toBe("Vor nach");
+        await host(control, { recordId: RECORD_A, value });
+        await pass(LONG);
+        expect(held()).toBe(`Vor nach ${reference("a.png", 1)}`);
+    });
+
+    it("stays words where it is none of this field", async () => {
+        setUp();
+        const control = await start(FORM);
+        await add("a.png");
+        await blurEditor();
+        const text = `${words("x.png", 9)} ${words("a.png", 1)}`;
+        await host(control, { ...FORM, value: text });
+        await pass(LONG);
+        expect(held()).toBe(`\\${words("x.png", 9).slice(0, -1)}\\] ${reference("a.png", 1)}`);
+        expect(control.getOutputs().field).toBe(text);
+    });
+
+    it("stays words on another record", async () => {
+        setUp();
+        keep(RECORD_A, "Hallo");
+        keep(RECORD_B, `Kopie ${words("a.png", 1)}`);
+        const form = await Form.open({ recordId: RECORD_A });
+        await add("a.png", form.rootOf());
+        await form.save();
+        await pass(LONG);
+        await form.goTo(RECORD_B);
+        await pass(LONG);
+        expect(form.held()).toContain("Kopie ");
+        expect(form.held()).not.toContain("ayonto-image");
+        await form.close();
+    });
+
+    it("stays words where the text of a new record is taken along to the next one", async () => {
+        setUp();
+        keep(RECORD_B, "Anderer Vorgang");
+        const form = await Form.open({ recordId: null });
+        await focusEditor();
+        await add("a.png", form.rootOf());
+        readSlowly();
+        await form.goTo(RECORD_B);
+        // Whoever types on in the text that is still there makes it the text of the other record.
+        form.type("!");
+        form.type("!");
+        await pass(LONG);
+        await blurEditor();
+        await pass(LONG);
+        expect(form.values.get("description")).toBe(`${words("a.png", 1)}!!`);
+        expect(form.held()).not.toContain("ayonto-image");
+        expect(parents()).toEqual([undefined]);
+        await form.close();
+    });
+});
+
 describe("a field somebody only reads", () => {
     const COLUMN_TEXT = `Vor Ort: [Bild: a.png (${imageId(7)})]`;
     const LOCKED: HostOptions = { recordId: RECORD_A, value: COLUMN_TEXT, disabled: true };
