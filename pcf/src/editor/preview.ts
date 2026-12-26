@@ -10,9 +10,10 @@
  * selection touches. For reading they are hidden as well. A field that is plain
  * text has no preview at all.
  *
- * Nothing here loads or runs anything a document holds. An image is words in a
- * box, an address becomes a link only when `checkUrl` allows it and then only
- * in its canonical form, and HTML written into the text stays text.
+ * Nothing here loads or runs anything a document holds. An image the field took
+ * in itself is drawn by `images/ownImage`, any other is words in a box. An
+ * address becomes a link only when `checkUrl` allows it and then only in its
+ * canonical form, and HTML written into the text stays text.
  */
 import { syntaxTree } from "@codemirror/language";
 import { StateField } from "@codemirror/state";

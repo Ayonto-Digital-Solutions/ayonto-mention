@@ -25,7 +25,7 @@ import { INLINE_KINDS, applied, hasFormat, insideOf, kindOf, kindsAt } from "./i
 import type { InlineKind } from "./inline";
 import type { Line } from "./lines";
 import { masked, maskedCharacters, masksOf } from "./masks";
-import { LINE_START, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
+import { LINE_START, apartFromLinks, brokenBy, edited, formatted, mended, now, signsOutOfCode, textAfter, withoutSigns } from "./mending";
 import type { Change, Course, Reached } from "./mending";
 import { goesFurther, isEscaped, keepsWords, signsInside, unmeantIn, withoutUnmeant } from "./unmeant";
 import { endsOfLinks, inFrontOfSigns, wrappedIn } from "./wrapped";
@@ -902,7 +902,7 @@ function startsFormatted({ startState }: Transaction): boolean {
  * What a key does, and what the lines around it need then. With a line break
  * the backslash goes that stood for it: where the next line is a block of its
  * own now, or is not there any more, a reader would see it. And no text becomes
- * a heading by what the line below has left.
+ * a heading by what the line below has left. A link behind the key stays one.
  */
 function withLinesKept(asked: Transaction, done: Transaction | readonly TransactionSpec[]): Transaction | readonly TransactionSpec[] {
     const { startState, newDoc, changes } = asked;
@@ -921,8 +921,11 @@ function withLinesKept(asked: Transaction, done: Transaction | readonly Transact
     // A hyphen and a blank typed below a text begin a list, before there is anything in it.
     const isBegun = ({ isUnderline }: Line): boolean => isUnderline && event === "input.type" && typedBy(asked).every(({ text }) => text === " ");
     const kept = applied(unbroken.after, withoutHeadings(before, total.compose(unbroken.changes), readAs(unbroken.after), isBegun));
-    const all = unbroken.changes.compose(kept.changes);
-    return all.empty || !staysFormatted(kept.after) ? done : [...specs, { changes: all, sequential: true }];
+    const inLines = unbroken.changes.compose(kept.changes);
+    const apart = applied(kept.after, apartFromLinks(before, total.compose(inLines), readAs(kept.after)));
+    const all = inLines.compose(apart.changes);
+    const effects = masked(backslashesIn(apart.changes));
+    return all.empty || !staysFormatted(apart.after) ? done : [...specs, { changes: all, effects, sequential: true }];
 }
 
 /** A change, and what its surroundings need then. */

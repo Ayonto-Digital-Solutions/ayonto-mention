@@ -22,6 +22,7 @@ import { EQUALS } from "./masks";
 import type { Masks } from "./masks";
 import { blockAround, endsOpening, endsWord, frontOf, goesFurther, isEscaped, unmeantIn, withoutUnmeant } from "./unmeant";
 import type { OneTyped } from "./unmeant";
+import { wrappedIn } from "./wrapped";
 import { lineAround, readAs, signsShown } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -403,8 +404,9 @@ function correctionFor(typed: TypedCharacter, around: readonly Around[]): Correc
         return beginningBlock(typed) ?? endingWhatBegan(typed, around);
     }
     if (char === "\\") {
-        // In front of the sign that ends the formatting it would make a character of that.
-        return around.some(({ inside }) => inside.to === at) ? [{ from: at, to: at, insert: "\\" }] : null;
+        // In front of a sign that begins or ends formatting it would make a character of that.
+        const isAtSign = wrappedIn(typed.before, { from: at, to: at }).some(({ from, inside }) => from === at || inside.to === at);
+        return isAtSign ? [{ from: at, to: at, insert: "\\" }] : null;
     }
     return goingOnBehind(typed, around) ?? endedInFront(typed, around) ?? withoutEnd(typed, around) ?? plainEquals(typed, around);
 }

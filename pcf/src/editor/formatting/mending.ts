@@ -9,6 +9,7 @@
  */
 import { MapMode } from "@codemirror/state";
 import type { ChangeSet } from "@codemirror/state";
+import type { SyntaxNode } from "@lezer/common";
 
 import { applied, formatInline, insideOf, kindOf } from "./inline";
 import type { InlineKind } from "./inline";
@@ -360,6 +361,42 @@ function guardInFront(text: string, from: number): readonly Edit[] {
     }
     const at = from - row[0].length + (row[1]?.length ?? 0);
     return [{ from: at - from, to: at - from, insert: "\\" }];
+}
+
+/** Whether a link or an image is there from one place to another. */
+function isThere({ tree }: Written, name: string, { from, to }: Span): boolean {
+    let node: SyntaxNode | null = tree.resolveInner(from, 1);
+    while (node !== null && !(node.name === name && node.from === from && node.to === to)) {
+        node = node.parent;
+    }
+    return node !== null;
+}
+
+/**
+ * What keeps links and images what they are when something comes to stand right
+ * in front of them. An exclamation mark makes a picture of a link, a backslash
+ * makes characters of the brackets, and an address goes on up to the next blank.
+ * Where that is not what it takes, as in code, nothing is written.
+ */
+export function apartFromLinks(before: Written, changes: ChangeSet, after: Written): readonly Edit[] {
+    const edits: Edit[] = [];
+    before.tree.iterate({
+        enter({ name, from, to }) {
+            if (name !== "Link" && name !== "Image") {
+                return;
+            }
+            const start = changes.mapPos(from, 1);
+            const now = { from: start, to: start + to - from };
+            if (after.text.slice(now.from, now.to) !== before.text.slice(from, to) || isThere(after, name, now)) {
+                return;
+            }
+            const isSign = /[!\\]$/.test(after.text.slice(0, start));
+            edits.push(isSign ? { from: start - 1, to: start - 1, insert: "\\" } : { from: start, to: start, insert: " " });
+        },
+    });
+    const { changes: made, after: text } = applied(after.text, edits);
+    const read = edits.length === 0 ? after : readAs(text);
+    return edits.filter(({ from, insert }) => read.tree.resolveInner(made.mapPos(from + (insert === " " ? 0 : 1), 1), 1).name === "LinkMark");
 }
 
 /**

@@ -263,6 +263,20 @@ describe.each(WRITTEN.map(({ sign, name }) => [name, sign] as const))("an image 
         expect(view.state.doc.toString()).toBe(there.replace("‖", ""));
     });
 
+    it.each([
+        ["a backslash", "'\\", "a \\\\‖SIGN b"],
+        ["an exclamation mark", "'!", "a !‖SIGN b"],
+        ["an address", "§https://example.net/neu", "a https://example.net/neu‖ SIGN b"],
+    ])("is still one behind %s that is put right in front of it", (_what, key, expected) => {
+        for (const { sign } of WRITTEN) {
+            const view = fieldAt(`a ‖${sign} b`);
+            act(view, key);
+
+            expect(marked(view)).toBe(expected.replace("SIGN", sign));
+            expect(wrongWith(view)).toBeNull();
+        }
+    });
+
     it("stays text where an address in front of it would take it in", async () => {
         const clipboard = await take(fieldAt(here("‖- [https://example.com/](https://example.com/)▣ ab\n- c‖")));
         const view = fieldAt("**x-! ‖ y**");

@@ -84,12 +84,38 @@ describe("signs that would make something else of a link", () => {
         ["one that is a character already", "a \\!‖x[tag](…)", "Delete", "a \\!‖[tag](…)", "a !tag"],
         ["one in front of a link with a bracket typed over its text", "a \\![‖tag‖](…)", "']", "a \\![\\]‖](…)", "a !]"],
         ["a caret at the start of its text", "[‖tag](…)", "'^", "[\\^‖tag](…)", "^tag"],
+        ["an exclamation mark over the end of one, in front of the next", "‖a [b‖](…)[tag](https://example.org/)", "'!", "\\!‖[tag](https://example.org/)", "!tag"],
+        ["one over the line break in front of it", "a\\‖\n‖[tag](…)", "'!", "a\\!‖[tag](…)", "a!tag"],
+        ["a backslash in front of it", "a ‖[tag](…) b", "'\\", "a \\\\‖[tag](…) b", "a \\tag b"],
+        ["a backslash in front of a bold one", "a ‖**[tag](…)** b", "'\\", "a \\\\‖**[tag](…)** b", "a \\tag b"],
+        ["one that comes to stand there", "a \\‖x[tag](…)", "Delete", "a \\\\‖[tag](…)", "a \\tag"],
+        ["one that is a character already", "a \\\\‖x[tag](…)", "Delete", "a \\\\‖[tag](…)", "a \\tag"],
+        ["an address pasted in front of it", "a ‖[tag](…)", "§https://example.net/neu", "a https://example.net/neu‖ [tag](…)", "a https://example.net/neu tag"],
+        ["an address without the blank behind it", "https://example.net/neu ‖[tag](…)", "Backspace", "https://example.net/neu‖ [tag](…)", "https://example.net/neu tag"],
     ])("%s", (_what, before, key, expected, shown) => {
         const view = fieldAt(before);
         act(view, key);
         expect(marked(view)).toBe(expected);
         expect(seen(view)).toEqual([shown]);
     });
+});
+
+test("a backslash in front of a link is one character: what follows stands behind it, and one key deletes it", () => {
+    expect(after("a ‖[tag](…)", "'\\x")).toBe("a \\\\x‖[tag](…)");
+    expect(after("a ‖[tag](…)", "'\\", "Backspace")).toBe("a ‖[tag](…)");
+    expect(afterOne("a ‖[tag](…)", "'\\")).toBe("a \\\\‖[tag](…)");
+});
+
+test("the backslash that was added goes again where the text in front of the link becomes code", () => {
+    expect(after("`a \\‖x[tag](…)", "Delete")).toBe("`a \\\\‖[tag](…)");
+    expect(after("`a \\‖x[tag](…)", "Delete", "'`")).toBe("`a \\`‖[tag](…)");
+});
+
+test("in the source, and in code, a backslash in front of a link is what was typed", () => {
+    const view = fieldAt("a ‖[tag](…)", { mode: "source" });
+    act(view, "'\\");
+    expect(marked(view)).toBe("a \\‖[tag](…)");
+    expect(after("`a ‖`[tag](…)", "'\\")).toBe("`a \\‖`[tag](…)");
 });
 
 describe("a link without any text left goes with its address", () => {
