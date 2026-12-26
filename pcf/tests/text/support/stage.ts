@@ -234,7 +234,7 @@ async function expectAboutPeople(staged: Staged, reaction: string | null, detail
     switch (reaction) {
         case null:
             expect(hintsOf(field)).toEqual([]);
-            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true, images: false });
             expect(await leave()).toEqual([]);
             return;
         case "registerAgain": {
@@ -257,7 +257,7 @@ async function expectAboutPeople(staged: Staged, reaction: string | null, detail
         case "notNotified":
         case "keepAndHint": {
             expect(hintsOf(field)).toEqual([]);
-            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true, images: false });
             expect(await leave()).toEqual([]);
             // Picked anew, they get another turn, and the hint goes with that.
             const before = on.api.calls.length;
@@ -272,9 +272,9 @@ async function expectAboutPeople(staged: Staged, reaction: string | null, detail
             expect(hintsOf(field)).toEqual([]);
             expect(controller.snapshot).toMatchObject({
                 state: "formatted",
-                features: { formatting: true, mentions: false },
+                features: { formatting: true, mentions: false, images: false },
             });
-            expect(other.controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            expect(other.controller.snapshot.features).toEqual({ formatting: true, mentions: true, images: false });
             // Nobody is registered until the form is loaded again. Whom the text mentions is stored all the same.
             const before = on.api.calls.length;
             pick(field, { markdown: `${MENTIONING}!` }, DANA);
@@ -284,9 +284,9 @@ async function expectAboutPeople(staged: Staged, reaction: string | null, detail
             expect(kindsSince(on, before)).toEqual(["draft.save"]);
             expect(last(on.api.sent("draft.save"))?.[COLUMN.data]).toBe(JSON.stringify({ directory: [DANA] }));
             await controller.opened(input({ columnText: "Hallo neue Welt @Dana Winter!" }));
-            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: false });
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: false, images: false });
             await controller.load(input());
-            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true });
+            expect(controller.snapshot.features).toEqual({ formatting: true, mentions: true, images: false });
             return;
         }
         default:

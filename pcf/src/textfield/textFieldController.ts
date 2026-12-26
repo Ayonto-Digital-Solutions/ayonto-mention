@@ -425,10 +425,13 @@ const INITIAL: TextFieldSnapshot = {
     notTold: [],
 };
 
-/** In these states nobody can be mentioned: the text is not followed any more. */
-const MENTIONS_NOBODY: readonly TextFieldState[] = ["plainText", "unavailable", "pluginInactive"];
+/**
+ * In these states the text is not followed any more: nobody can be mentioned,
+ * and an image that is added would be words when the field is opened again.
+ */
+const NOT_FOLLOWED: readonly TextFieldState[] = ["plainText", "unavailable", "pluginInactive"];
 
-const NEITHER: FieldFeatures = { formatting: false, mentions: false };
+const NEITHER: FieldFeatures = { formatting: false, mentions: false, images: false };
 
 /** In these states nothing is committed any more, whatever was stored before. */
 const COMMITS_NOTHING: readonly TextFieldState[] = [
@@ -1117,7 +1120,7 @@ export class TextFieldController {
             if (settings.value.cleanupDue) {
                 this.cleanup.startIfDue();
             }
-            const { enabled, formatting, mentions, graceSeconds } = settings.value;
+            const { enabled, formatting, mentions, images, graceSeconds } = settings.value;
             if (!enabled || (!formatting && !mentions)) {
                 // Set up for neither, it is a simple text field, and nothing is read or stored for it.
                 session.features = NEITHER;
@@ -1125,7 +1128,7 @@ export class TextFieldController {
                 return;
             }
             session.settingsKnown = true;
-            session.features = { formatting, mentions };
+            session.features = { formatting, mentions, images };
             session.graceMilliseconds = graceSeconds * 1000;
         }
 
@@ -3582,11 +3585,13 @@ export class TextFieldController {
         if (next.state === "loading" || features === null) {
             return next.state === "loading" ? next.features : null;
         }
-        const mentions = features.mentions && !session.picked.off && !MENTIONS_NOBODY.includes(next.state);
+        const isFollowed = !NOT_FOLLOWED.includes(next.state);
+        const mentions = features.mentions && !session.picked.off && isFollowed;
+        const images = features.images && isFollowed;
         const shown = this.current.features;
-        return shown?.formatting === features.formatting && shown.mentions === mentions
+        return shown?.formatting === features.formatting && shown.mentions === mentions && shown.images === images
             ? shown
-            : { formatting: features.formatting, mentions };
+            : { formatting: features.formatting, mentions, images };
     }
 
     private publish(change: Partial<TextFieldSnapshot>): void {

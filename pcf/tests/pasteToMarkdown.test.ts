@@ -231,7 +231,7 @@ describe("the helpers of this test", () => {
         expect(browserObjection("https://127.0.0.1/")).toBeNull();
         expect(browserObjection("mailto:info@example.com")).toBeNull();
         expect(browserObjection("tel:+493023125000")).toBeNull();
-        expect(browserObjection(`ayonto-image:${"0123456789abcdef".repeat(4)}`)).toBeNull();
+        expect(browserObjection("ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e")).toBeNull();
         expect(browserObjection("http://0x7f.1/")).toBe("a browser reads the host as 127.0.0.1");
         expect(browserObjection("http://2130706433/")).toBe("a browser reads the host as 127.0.0.1");
         expect(browserObjection("https://user:secret@example.com/")).toBe("it carries a user name or a password");
@@ -239,13 +239,16 @@ describe("the helpers of this test", () => {
         expect(browserObjection("javascript:alert(1)")).toBe("a browser reads the scheme javascript:");
         expect(browserObjection("JaVaScRiPt:alert(1)")).toBe("a browser reads the scheme javascript:");
         expect(browserObjection("ayonto-image:not-an-identifier")).toBe("a browser reads the scheme ayonto-image:");
-        expect(browserObjection(`ayonto-image:${"0123456789ABCDEF".repeat(4)}`)).toBe(
-            "a browser reads the scheme ayonto-image:"
-        );
-        expect(browserObjection("ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(
-            "a browser reads the scheme ayonto-image:"
-        );
-        expect(browserObjection(`image:${"0123456789abcdef".repeat(4)}`)).toBe("a browser reads the scheme image:");
+        for (const identifier of [
+            "0F8FAD5B-D9CB-469F-A165-70867728950E",
+            "{0f8fad5b-d9cb-469f-a165-70867728950e}",
+            "0f8fad5b-d9cb-469f-a165-70867728950e.png",
+            "0f8fad5b-d9cb-469f-a165-70867728950e?size=full",
+            "0123456789abcdef".repeat(4),
+        ]) {
+            expect(browserObjection(`ayonto-image:${identifier}`)).toBe("a browser reads the scheme ayonto-image:");
+        }
+        expect(browserObjection("image:0f8fad5b-d9cb-469f-a165-70867728950e")).toBe("a browser reads the scheme image:");
         expect(browserObjection("https://")).toBe("no browser can read it");
     });
 

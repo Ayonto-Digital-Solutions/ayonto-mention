@@ -864,7 +864,7 @@
     },
     {
       "name": "internal image reference used as a link",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e",
       "context": "link",
       "expected": {
         "allowed": false,
@@ -2625,52 +2625,52 @@
     },
     {
       "name": "internal image reference",
-      "note": "The identifier is the SHA-256 of the image file: exactly 64 hexadecimal digits in lower case, and nothing behind them.",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "note": "The identifier is the GUID of the row the image is kept in: lower case, with hyphens, without braces, and nothing behind it.",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e",
       "context": "image",
       "expected": {
         "allowed": true,
-        "url": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        "imageId": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        "url": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e",
+        "imageId": "0f8fad5b-d9cb-469f-a165-70867728950e"
       }
     },
     {
       "name": "internal image reference next to released hosts",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e",
       "context": "image",
       "allowedImageHosts": [
         "cdn.example.com"
       ],
       "expected": {
         "allowed": true,
-        "url": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        "imageId": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        "url": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e",
+        "imageId": "0f8fad5b-d9cb-469f-a165-70867728950e"
       }
     },
     {
       "name": "internal image reference with whitespace around it",
-      "input": " ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n",
+      "input": " ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e\n",
       "context": "image",
       "expected": {
         "allowed": true,
-        "url": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        "imageId": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        "url": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e",
+        "imageId": "0f8fad5b-d9cb-469f-a165-70867728950e"
       }
     },
     {
       "name": "internal image reference of digits only",
-      "input": "ayonto-image:0000000000000000000000000000000000000000000000000000000000000000",
+      "input": "ayonto-image:00000000-0000-0000-0000-000000000000",
       "context": "image",
       "expected": {
         "allowed": true,
-        "url": "ayonto-image:0000000000000000000000000000000000000000000000000000000000000000",
-        "imageId": "0000000000000000000000000000000000000000000000000000000000000000"
+        "url": "ayonto-image:00000000-0000-0000-0000-000000000000",
+        "imageId": "00000000-0000-0000-0000-000000000000"
       }
     },
     {
       "name": "internal image reference with the identifier in upper case",
       "note": "One spelling only. The reference is looked for in the stored text letter by letter, so it is not brought into form here.",
-      "input": "ayonto-image:9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08",
+      "input": "ayonto-image:0F8FAD5B-D9CB-469F-A165-70867728950E",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2679,7 +2679,7 @@
     },
     {
       "name": "internal image reference with one letter in upper case",
-      "input": "ayonto-image:9F86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950E",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2688,7 +2688,7 @@
     },
     {
       "name": "internal image reference with the scheme in upper case",
-      "input": "AYONTO-IMAGE:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "AYONTO-IMAGE:0f8fad5b-d9cb-469f-a165-70867728950e",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2697,7 +2697,7 @@
     },
     {
       "name": "internal image reference with the scheme in mixed case",
-      "input": "Ayonto-Image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "Ayonto-Image:0f8fad5b-d9cb-469f-a165-70867728950e",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2723,8 +2723,8 @@
       }
     },
     {
-      "name": "internal image reference with 63 digits",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0",
+      "name": "internal image reference with a digit missing",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2732,8 +2732,8 @@
       }
     },
     {
-      "name": "internal image reference with 65 digits",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a080",
+      "name": "internal image reference with a digit too many",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e0",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2742,7 +2742,7 @@
     },
     {
       "name": "internal image reference with a letter that is no hexadecimal digit",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0g",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950g",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2752,7 +2752,7 @@
     {
       "name": "internal image reference with a digit that is not ASCII",
       "note": "U+FF10, the fullwidth zero. A digit to many a pattern, not to this one.",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0\uff10",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950\uff10",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2761,7 +2761,7 @@
     },
     {
       "name": "internal image reference with a space in the identifier",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015 a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "ayonto-image:0f8fad5b-d9cb -469f-a165-70867728950e",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2769,9 +2769,8 @@
       }
     },
     {
-      "name": "internal image reference in the form of a GUID",
-      "note": "An earlier form of the reference. It is not one any more.",
-      "input": "ayonto-image:3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "name": "internal image reference in the form of a hash",
+      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2779,8 +2778,8 @@
       }
     },
     {
-      "name": "internal image reference in the form of a GUID without hyphens",
-      "input": "ayonto-image:3f2504e04f8911d39a0c0305e82c3301",
+      "name": "internal image reference without hyphens",
+      "input": "ayonto-image:0f8fad5bd9cb469fa16570867728950e",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2789,7 +2788,7 @@
     },
     {
       "name": "internal image reference in braces",
-      "input": "ayonto-image:{9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08}",
+      "input": "ayonto-image:{0f8fad5b-d9cb-469f-a165-70867728950e}",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2798,7 +2797,7 @@
     },
     {
       "name": "internal image reference with a query",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08?size=big",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e?size=full",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2807,7 +2806,7 @@
     },
     {
       "name": "internal image reference with a fragment",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08#top",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e#a",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2816,7 +2815,7 @@
     },
     {
       "name": "internal image reference with a file extension",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e.png",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2825,7 +2824,7 @@
     },
     {
       "name": "internal image reference with a slash behind it",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e/",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2835,7 +2834,7 @@
     {
       "name": "internal image reference with a zero width space behind it",
       "note": "U+200B is not whitespace that is taken off the ends, so it stands behind the identifier.",
-      "input": "ayonto-image:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\u200b",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e\u200b",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2844,7 +2843,7 @@
     },
     {
       "name": "internal image reference with a percent-encoded digit",
-      "input": "ayonto-image:%39f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "ayonto-image:%30f8fad5b-d9cb-469f-a165-70867728950e",
       "context": "image",
       "expected": {
         "allowed": false,
@@ -2853,11 +2852,93 @@
     },
     {
       "name": "internal image reference with slashes",
-      "input": "ayonto-image://9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "input": "ayonto-image://0f8fad5b-d9cb-469f-a165-70867728950e",
       "context": "image",
       "expected": {
         "allowed": false,
         "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with the hyphens in other places",
+      "input": "ayonto-image:0f8fad5bd-9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with an en dash",
+      "input": "ayonto-image:0f8fad5b\u2013d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference in parentheses",
+      "input": "ayonto-image:(0f8fad5b-d9cb-469f-a165-70867728950e)",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with another path behind it",
+      "note": "What would lead somewhere else if it were put into an address as it stands.",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e)/$value",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with a step up in front of it",
+      "input": "ayonto-image:../0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with a space behind the colon",
+      "input": "ayonto-image: 0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with two identifiers",
+      "input": "ayonto-image:0f8fad5b-d9cb-469f-a165-70867728950e,0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "invalid-image-reference"
+      }
+    },
+    {
+      "name": "internal image reference with a line break in the identifier",
+      "input": "ayonto-image:0f8fad5b\n-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "control-characters"
+      }
+    },
+    {
+      "name": "the scheme of an internal image reference with a letter more",
+      "input": "ayonto-images:0f8fad5b-d9cb-469f-a165-70867728950e",
+      "context": "image",
+      "expected": {
+        "allowed": false,
+        "reason": "scheme-not-allowed"
       }
     },
     {

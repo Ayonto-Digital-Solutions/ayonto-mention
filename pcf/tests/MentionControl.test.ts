@@ -19,7 +19,7 @@ import {
     held,
     host,
     makeContext,
-    modeSwitch,
+    formattingBar,
     newControl,
     retype,
     stage,
@@ -93,7 +93,7 @@ describe("opening a field", () => {
         await start({ value: long });
 
         expect(held()).toBe(long);
-        expect(stage.container.querySelector('[role="tablist"]')).toBeNull();
+        expect(formattingBar()).toBe("none");
         expect(stage.container.textContent).toContain(resourceValue("Editor_PlainTooLong").replace("{0}", MAX_TEXT_LENGTH.toString()));
     });
 
@@ -198,7 +198,8 @@ describe("an edit made in the field", () => {
 
         type("eins\nzwei \\<b\\> &amp;");
 
-        expect(control.getOutputs().field).toBe("eins\nzwei ‹b› &");
+        // Every character that was typed is there, the backslashes and the name of a character as well.
+        expect(control.getOutputs().field).toBe("eins\nzwei \\‹b\\› ＆amp;");
     });
 });
 
@@ -215,7 +216,7 @@ describe("a text that grows past what can be formatted", () => {
         expect(control.getOutputs().field).toBe(canonicalPlainText(column) + typed);
         expect(held()).toBe(canonicalPlainText(column) + typed);
         expect(stage.notified).toBe(1);
-        expect(stage.container.querySelector('[role="tablist"]')).toBeNull();
+        expect(formattingBar()).toBe("none");
         expect(stage.container.textContent).toContain(resourceValue("Editor_DroppedTooLong").replace("{0}", MAX_TEXT_LENGTH.toString()));
     });
 
@@ -235,18 +236,18 @@ describe("a text that grows past what can be formatted", () => {
         });
         expect(held()).toBe(markdown);
         expect(control.getOutputs().field).toBe(before);
-        expect(stage.container.querySelector('[role="tablist"]')).not.toBeNull();
+        expect(formattingBar()).toBe("in use");
     });
 
     it("has its formatting back once it is short enough again, with what was typed on the way", async () => {
         const control = await start({ value: "" });
         type(`**fett** und ${"wort ".repeat(1995)}`);
         type("z".repeat(100));
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
 
         type("", 1000, 6000);
 
-        expect(modeSwitch()).toBe("in use");
+        expect(formattingBar()).toBe("in use");
         expect(stage.container.querySelector(".cm-ay-strong")?.textContent).toBe("fett");
         expect(held().endsWith("z".repeat(100))).toBe(true);
         expect(control.getOutputs().field).toBe(readMarkdown(held()).projection?.text);
@@ -254,11 +255,11 @@ describe("a text that grows past what can be formatted", () => {
 
     it("is taken over as text where it never had any formatting", async () => {
         const control = await start({ value: "*".repeat(6000) });
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
 
         type("", 0, 5000);
 
-        expect(modeSwitch()).toBe("in use");
+        expect(formattingBar()).toBe("in use");
         expect(readMarkdown(held()).projection?.text).toBe("*".repeat(1000));
         expect(control.getOutputs().field).toBe("*".repeat(1000));
     });
@@ -496,7 +497,7 @@ describe("the record a field belongs to", () => {
         type("**fett**");
         await host(control, { recordId: RECORD_A, value: "fett" });
         act(() => {
-            [...stage.container.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.getAttribute("value") === "source")?.click();
+            stage.container.querySelector<HTMLElement>(`[aria-label="${resourceValue("Editor_ShowSigns")}"] button`)?.click();
         });
         expect(stage.container.querySelector("[data-ayonto-editor]")?.getAttribute("data-ayonto-editor")).toBe("source");
 
@@ -666,9 +667,8 @@ describe("a field that must not change", () => {
     it("offers no editing, and is shown for reading", async () => {
         await start({ value: "Text", disabled: true });
 
-        const values = [...stage.container.querySelectorAll('[role="tab"]')].map((tab) => tab.getAttribute("value"));
-
-        expect(values).toEqual(["source", "read"]);
+        expect(formattingBar()).toBe("none");
+        expect(stage.container.textContent).toContain(resourceValue("Editor_FooterReadOnly"));
         expect(stage.container.querySelector("[data-ayonto-editor]")?.getAttribute("data-ayonto-editor")).toBe("read");
     });
 
@@ -850,10 +850,20 @@ describe("what the control hands to the field", () => {
     it("is every word the field shows, from the resources", async () => {
         await start({ value: "Text" });
 
-        const names = [...stage.container.querySelectorAll('[role="tab"]')].map((tab) => tab.firstElementChild?.textContent);
+        const names = [...stage.container.querySelectorAll('[role="toolbar"] [role="group"]')].map((group) => group.getAttribute("aria-label"));
 
-        expect(stage.container.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe(resourceValue("Editor_Modes"));
-        expect(names).toEqual([resourceValue("Editor_ModeEdit"), resourceValue("Editor_ModeSource"), resourceValue("Editor_ModeRead")]);
+        expect(names).toEqual(
+            [
+                "Editor_TextStyle",
+                "Editor_GroupFont",
+                "Editor_GroupLists",
+                "Editor_GroupInsert",
+                "Editor_More",
+                "Editor_GroupHistory",
+                "Editor_ShowSigns",
+            ].map(resourceValue),
+        );
+        expect(stage.container.querySelector('[role="toolbar"]')?.textContent).toContain(resourceValue("Editor_StyleText"));
         expect(stage.container.textContent).toContain(resourceValue("Editor_KeyboardHint"));
     });
 });
@@ -884,21 +894,145 @@ describe("the strings the editor ships", () => {
     const english = readResources("1033");
     const german = readResources("1031");
     const editorKeys = [
-        "Editor_Placeholder", "Editor_MaskedValue", "Editor_OfflineNotice", "Editor_IncompleteNotice", "Editor_UnavailableNotice",
-        "Editor_OtherVersionNotice", "Editor_OutsidePartlyNotice", "Editor_OutsideReplacedNotice", "Editor_NotStoredNotice", "Editor_NotStoredAnyMoreNotice", "Editor_NotStoredLockedNotice", "Editor_OfflineLockedNotice", "Editor_CharactersLeft",
-        "Editor_Modes", "Editor_ModeEdit", "Editor_ModeSource", "Editor_ModeRead",
-        "Editor_PlainTooLong", "Editor_PlainUnreadable", "Editor_PlainLimit", "Editor_PlainError", "Editor_NearLimit", "Editor_ColumnFull",
-        "Editor_DroppedTooLong", "Editor_DroppedFormatting", "Editor_FormatNotPossible",
-        "Editor_Toolbar", "Editor_ControlKey", "Editor_Heading", "Editor_Bold", "Editor_Italic", "Editor_Strikethrough", "Editor_Highlight", "Editor_Code", "Editor_BoldLetter", "Editor_ItalicLetter",
-        "Editor_BulletList", "Editor_OrderedList", "Editor_TaskList", "Editor_Quote", "Editor_Rule", "Editor_Undo", "Editor_Redo", "Editor_Link", "Editor_LinkEdit", "Editor_LinkText", "Editor_LinkAddress", "Editor_LinkApply", "Editor_LinkRemove", "Editor_LinkCancel", "Editor_LinkRefused",
-        "Editor_PasteTooLarge", "Editor_PasteOverLimit", "Editor_PasteFailed", "Editor_KeyboardHint",
-        "Editor_Image", "Editor_ImageNoText", "Editor_LinkBlocked", "Editor_OpenLinkHint", "Editor_Task",
-        "Editor_HintNote", "Editor_HintTip", "Editor_HintImportant", "Editor_HintWarning", "Editor_HintCaution",
-        "Editor_People", "Editor_Searching", "Editor_NoResults", "Editor_LookupFailed", "Editor_MoreResults", "Editor_SuggestionCount", "Editor_SuggestionCountOne",
-        "Editor_MentionsUnavailableNotice", "Editor_NotToldAccount", "Editor_NotToldRecently", "Editor_NotToldFieldFull", "Editor_NotToldHourFull",
-        "Editor_NotToldNotAvailable", "Editor_NotToldTurnedOff", "Editor_NotToldOther",
-        "Editor_OpenPerson", "Editor_OpenPersonHint", "Editor_OpenPersonKeys",
-        "Editor_MentionSameName", "Editor_MentionTooLong", "Editor_MentionTooMany", "Editor_MentionUnusableName", "Editor_MentionReadOtherwise",
+        "Editor_Placeholder",
+        "Editor_MaskedValue",
+        "Editor_OfflineNotice",
+        "Editor_IncompleteNotice",
+        "Editor_UnavailableNotice",
+        "Editor_OtherVersionNotice",
+        "Editor_OutsidePartlyNotice",
+        "Editor_OutsideReplacedNotice",
+        "Editor_NotStoredNotice",
+        "Editor_NotStoredAnyMoreNotice",
+        "Editor_NotStoredLockedNotice",
+        "Editor_OfflineLockedNotice",
+        "Editor_CharactersLeft",
+        "Editor_PlainTooLong",
+        "Editor_PlainUnreadable",
+        "Editor_PlainLimit",
+        "Editor_PlainError",
+        "Editor_NearLimit",
+        "Editor_ColumnFull",
+        "Editor_DroppedTooLong",
+        "Editor_DroppedFormatting",
+        "Editor_FormatNotPossible",
+        "Editor_FormatInCode",
+        "Editor_FormatInTable",
+        "Editor_Toolbar",
+        "Editor_ControlKey",
+        "Editor_Bold",
+        "Editor_Italic",
+        "Editor_Strikethrough",
+        "Editor_Highlight",
+        "Editor_Code",
+        "Editor_BoldLetter",
+        "Editor_ItalicLetter",
+        "Editor_BulletList",
+        "Editor_OrderedList",
+        "Editor_TaskList",
+        "Editor_Quote",
+        "Editor_Rule",
+        "Editor_Undo",
+        "Editor_Redo",
+        "Editor_Link",
+        "Editor_LinkEdit",
+        "Editor_LinkText",
+        "Editor_LinkAddress",
+        "Editor_LinkApply",
+        "Editor_LinkRemove",
+        "Editor_LinkCancel",
+        "Editor_LinkRefused",
+        "Editor_PasteTooLarge",
+        "Editor_PasteOverLimit",
+        "Editor_PasteFailed",
+        "Editor_KeyboardHint",
+        "Editor_Image",
+        "Editor_ImageNoText",
+        "Editor_LinkBlocked",
+        "Editor_OpenLinkHint",
+        "Editor_Task",
+        "Editor_HintNote",
+        "Editor_HintTip",
+        "Editor_HintImportant",
+        "Editor_HintWarning",
+        "Editor_HintCaution",
+        "Editor_People",
+        "Editor_Searching",
+        "Editor_NoResults",
+        "Editor_LookupFailed",
+        "Editor_MoreResults",
+        "Editor_SuggestionCount",
+        "Editor_SuggestionCountOne",
+        "Editor_MentionsUnavailableNotice",
+        "Editor_NotToldAccount",
+        "Editor_NotToldRecently",
+        "Editor_NotToldFieldFull",
+        "Editor_NotToldHourFull",
+        "Editor_NotToldNotAvailable",
+        "Editor_NotToldTurnedOff",
+        "Editor_NotToldOther",
+        "Editor_OpenPerson",
+        "Editor_OpenPersonHint",
+        "Editor_OpenPersonKeys",
+        "Editor_MentionSameName",
+        "Editor_MentionTooLong",
+        "Editor_MentionTooMany",
+        "Editor_MentionUnusableName",
+        "Editor_MentionReadOtherwise",
+        "Editor_TextStyle",
+        "Editor_TextStyleHint",
+        "Editor_StyleText",
+        "Editor_StyleHeadingLarge",
+        "Editor_StyleHeading",
+        "Editor_StyleHeadingSmall",
+        "Editor_GroupFont",
+        "Editor_GroupLists",
+        "Editor_GroupInsert",
+        "Editor_GroupHistory",
+        "Editor_More",
+        "Editor_Mention",
+        "Editor_MentionHint",
+        "Editor_MentionWho",
+        "Editor_MentionNotPossible",
+        "Editor_MentionInCode",
+        "Editor_ShowSigns",
+        "Editor_FooterMention",
+        "Editor_FooterSigns",
+        "Editor_FooterReadOnly",
+        "Editor_InsertImage",
+        "Editor_InsertImageHint",
+        "Editor_ImagePastedName",
+        "Editor_ImageWaiting",
+        "Editor_ImageUploading",
+        "Editor_ImageInserted",
+        "Editor_ImageCancel",
+        "Editor_ImageCancelUpload",
+        "Editor_ImageCancelled",
+        "Editor_ImageDismiss",
+        "Editor_ImageDismissFailure",
+        "Editor_ImageLoading",
+        "Editor_ImageWrongType",
+        "Editor_ImageTooLarge",
+        "Editor_ImageEmpty",
+        "Editor_ImageUnreadable",
+        "Editor_ImageNoTable",
+        "Editor_ImageNoRights",
+        "Editor_ImageRefused",
+        "Editor_ImageUnreachable",
+        "Editor_ImageTimeout",
+        "Editor_ImageFailed",
+        "Editor_ImageTooMany",
+        "Editor_ImageNotHere",
+        "Editor_ImageColumnFull",
+        "Editor_ImageTooLong",
+        "Editor_ImageNoFormatting",
+        "Editor_ImageLocked",
+        "Editor_ImageInterrupted",
+        "Editor_ImageHidden",
+        "Editor_ImageHiddenNoTable",
+        "Editor_ImageGone",
+        "Editor_ImageHiddenUnreachable",
+        "Editor_ImageHiddenNoImage",
     ];
 
     it("are every string the control asks for, in both languages", () => {
@@ -925,9 +1059,26 @@ describe("the strings the editor ships", () => {
     });
 
     it("keep the placeholder in the strings that take a value", () => {
-        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne", "Editor_OpenPerson", "Editor_OpenPersonHint", "Editor_Heading"]) {
+        for (const key of ["Editor_CharactersLeft", "Editor_PlainTooLong", "Editor_DroppedTooLong", "Editor_NearLimit", "Editor_Image", "Editor_SuggestionCount", "Editor_SuggestionCountOne", "Editor_OpenPerson", "Editor_OpenPersonHint"]) {
             expect(english.get(key)).toContain("{0}");
             expect(german.get(key)).toContain("{0}");
+        }
+    });
+
+    it("say of an image on its way that saving has to wait, and of one that did not make it what to do", () => {
+        for (const [strings, wait, again] of [
+            [english, /Please wait before you save\.$/, /Please try again\.$/],
+            [german, /Bitte erst danach speichern\.$/, /Bitte erneut versuchen\.$/],
+        ] as const) {
+            expect(strings.get("Editor_ImageUploading")).toMatch(wait);
+            for (const key of ["Editor_ImageUnreachable", "Editor_ImageTimeout", "Editor_ImageFailed"]) {
+                expect(strings.get(key)).toMatch(again);
+            }
+            for (const key of ["Waiting", "Uploading", "CancelUpload", "Unreachable", "Timeout"]) {
+                expect(strings.get(`Editor_Image${key}`)).toContain("{0}");
+            }
+            // The name somebody hears starts with what the button shows.
+            expect(strings.get("Editor_ImageCancelUpload")).toMatch(new RegExp(`^${strings.get("Editor_ImageCancel") ?? "-"}: `));
         }
     });
 
@@ -1002,6 +1153,12 @@ describe("what the control loads", () => {
         expect(files).toEqual(expect.arrayContaining(["MentionControl/fieldConnection.ts", "src/textfield/textFieldController.ts", "src/services/text/transport.ts"]));
         expect(files).toEqual(expect.arrayContaining(["MentionControl/index.ts", "src/components/MarkdownField.tsx", "src/components/MarkdownEditor.tsx", "src/editor/setup.ts", "src/domain/plainText.ts", "src/domain/pasteToMarkdown.ts", "src/domain/urlPolicy.ts"]));
         expect(files.length).toBeGreaterThan(20);
+    });
+
+    it("is the images as well, from the button to the table they are kept in", () => {
+        expect(reached()).toEqual(
+            expect.arrayContaining(["src/components/ImagePicker.tsx", "src/editor/images/images.ts", "src/services/images/pictureElement.ts", "src/services/images/richTextFiles.ts"]),
+        );
     });
 
     it("keeps nothing in the browser, in none of the files it reaches", () => {

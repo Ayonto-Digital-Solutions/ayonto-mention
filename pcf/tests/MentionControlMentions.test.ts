@@ -35,7 +35,7 @@ import {
     write,
 } from "./editor/controlStage";
 import type { HostOptions } from "./editor/controlStage";
-import { withoutKeyborgNoise } from "./editor/support";
+import { saidBy, withoutKeyborgNoise } from "./editor/support";
 import { resourceValue } from "./support/resources";
 import {
     DANA,
@@ -85,7 +85,7 @@ function plainTextOf(formatting: boolean, root?: HTMLElement): string {
 
 /** The names that are shown as mentions. */
 function mentioned(root: HTMLElement = stage.container): string[] {
-    return [...root.querySelectorAll(".cm-ay-mention")].map((place) => place.textContent ?? "");
+    return [...root.querySelectorAll(".cm-ay-mention")].map(saidBy);
 }
 
 /** Whom the drafts named, in the order they went out. */
@@ -392,17 +392,25 @@ describe.each(KINDS)("mentioning somebody in a field %s", (_kind, formatting) =>
         setUp(formatting, NAMED);
         const control = await start({ ...FORM, value: NAMED });
         const wanted = { entityName: "systemuser", entityId: DANA.userId };
-        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPersonHint").replace("{0}", DANA.name));
+        const reading = resourceValue("Editor_OpenPerson").replace("{0}", DANA.name);
 
+        // As long as nobody is in the field it is a text that is read.
+        expect(nameOnPage().title).toBe(reading);
         clickOn(nameOnPage());
-        expect(stage.openedForms).toEqual([]);
-        clickOn(nameOnPage(), { ctrlKey: true });
         expect(stage.openedForms).toEqual([wanted]);
 
-        await host(control, { ...FORM, value: NAMED, disabled: true });
-        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPerson").replace("{0}", DANA.name));
+        await focusEditor();
+        expect(nameOnPage().title).toBe(resourceValue("Editor_OpenPersonHint").replace("{0}", DANA.name));
         clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([wanted]);
+        clickOn(nameOnPage(), { ctrlKey: true });
         expect(stage.openedForms).toEqual([wanted, wanted]);
+
+        await blurEditor();
+        await host(control, { ...FORM, value: NAMED, disabled: true });
+        expect(nameOnPage().title).toBe(reading);
+        clickOn(nameOnPage());
+        expect(stage.openedForms).toEqual([wanted, wanted, wanted]);
 
         // Nobody is told of it, and nothing is written.
         await pass(LONG);
@@ -732,6 +740,35 @@ describe.each(KINDS)("one registration for one pick, in a field %s", (_kind, for
         expect(registeredBy(stage.on)).toEqual([DANA.userId]);
         expect(stage.on.api.sent("mention.register")[0]).toMatchObject({ [COLUMN.recordId]: RECORD_A });
         expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
+    });
+
+    it("in a record that is new, for that record only, where the one before it was new as well and nobody was told its id", async () => {
+        stage.on.api.answerAlways("settings.read", settingsWith(formatting, true));
+        const form = await Form.open({ recordId: null });
+        await focusEditor();
+        await mention("Da", form.rootOf());
+        await pass(1000);
+
+        // Whoever was picked there is not told: there is no record to name. That is written down as a limit.
+        await form.saveAndNew(RECORD_A);
+        await pass(LONG);
+        expect(registeredBy(stage.on)).toEqual([]);
+
+        form.type(`@${DANA.name} und `);
+        caret(undefined, form.rootOf());
+        await mention("Ki", form.rootOf());
+        await form.save(RECORD_B);
+        await pass(LONG);
+        await form.close();
+        await pass(LONG);
+
+        // The name that was only typed means nobody here.
+        expect(registeredBy(stage.on)).toEqual([KIM.userId]);
+        expect(stage.on.api.sent("mention.register")[0]).toMatchObject({ [COLUMN.recordId]: RECORD_B });
+        expect(stage.fields.directoryOf({ ...FIELD, recordId: RECORD_B })).toEqual([KIM]);
+        const first = await Form.open({ recordId: RECORD_A });
+        expect(stage.fields.directoryOf(FIELD)).toEqual([DANA]);
+        await first.close();
     });
 
     it("where two controls show the column: both know who is meant, and one says so", async () => {

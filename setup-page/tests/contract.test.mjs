@@ -91,7 +91,7 @@ test("the settings and their defaults are the ones of the contract", () => {
 });
 
 /** What the page offers no field for: it does nothing yet, or it has more than one value. */
-const notOffered = (path) => path.startsWith("mentions.teams.") || path === "mentions.retentionDays" || path.startsWith("images.") || path === "templates";
+const notOffered = (path) => path.startsWith("mentions.teams.") || path === "mentions.retentionDays" || (path.startsWith("images.") && path !== "images.enabled") || path === "templates";
 
 test("every setting can be changed that does something, and no other one", () => {
   expect([...page.EDITABLE].sort()).toEqual(contract.settings.map(({ path }) => path).filter((path) => !notOffered(path)).sort());
@@ -101,6 +101,15 @@ test("the limits of the fields are the ones of the contract", () => {
   const limited = contract.settings.filter(({ path, max }) => max !== null && !notOffered(path));
   expect(page.CONTRACT.limits).toEqual(Object.fromEntries(limited.map(({ path, min, max }) => [path, [min ?? 0, max]])));
   expect(page.CONTRACT.staleVersionDays).toBe(values(contract.limits).staleVersionDays);
+});
+
+test("the size and the types the page names for images are the ones of the contract", () => {
+  const image = contract.imageReference?.richTextFile;
+  test.skip(!image, "this contract does not describe images in Microsoft's table yet");
+  for (const texts of [page.GERMAN, page.ENGLISH]) {
+    expect(texts["settings.about.images"]).toContain(`${image.maxBytes / 1024 / 1024} MB`);
+  }
+  expect(image.types).toEqual(["image/png", "image/jpeg", "image/gif"]);
 });
 
 test("placeholders, default texts and cuts are the ones of the delivery", () => {

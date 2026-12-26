@@ -20,7 +20,7 @@ import {
     focusEditor,
     held,
     host,
-    modeSwitch,
+    formattingBar,
     pass,
     settle,
     stage,
@@ -96,7 +96,7 @@ describe("the four ways a column can be set up", () => {
         const control = await start(FORM);
 
         expect(held()).toBe(expected.shown);
-        expect(modeSwitch()).toBe(expected.switch);
+        expect(formattingBar()).toBe(expected.switch);
         expect(stage.on.api.sentKinds).toEqual(expected.asked);
         expect(said()).toBe("");
 
@@ -134,7 +134,7 @@ describe("a column that turns out to be plain text", () => {
         type(" **neu**", 5);
         select(9);
 
-        expect(modeSwitch()).toBe("out of use");
+        expect(formattingBar()).toBe("out of use");
         await pass(1000);
 
         expect(editor() === before).toBe(false);
@@ -142,7 +142,7 @@ describe("a column that turns out to be plain text", () => {
         expect(selection()).toEqual([9, 9]);
         expect(isInText()).toBe(true);
         expect(control.getOutputs().field).toBe("Hallo **neu** Welt");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         // Nobody left the field: the editor was exchanged.
         expect(left).not.toHaveBeenCalled();
 
@@ -181,7 +181,7 @@ describe("a column that turns out to be plain text", () => {
         select(20, 8);
         editor().scrollDOM.scrollTop = 120;
 
-        expect(modeSwitch()).toBe("out of use");
+        expect(formattingBar()).toBe("out of use");
         await pass(1000);
 
         expect(selection()).toEqual([20, 8]);
@@ -238,7 +238,7 @@ describe("a column that turns out to be plain text", () => {
 
         expect(editor() === before).toBe(false);
         expect(held()).toBe("von einer Regel");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(document.activeElement).toBe(document.body);
     });
 
@@ -250,7 +250,7 @@ describe("a column that turns out to be plain text", () => {
         await pass(1000);
 
         expect(held()).toBe("von einer Regel");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(isInText()).toBe(true);
     });
 
@@ -260,11 +260,11 @@ describe("a column that turns out to be plain text", () => {
 
         draw(control, { recordId: RECORD_B, value: "Ein anderer Text" });
         expect(held()).toBe("Ein anderer Text");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         await settle();
 
         expect(held()).toBe("Ein anderer Text");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
     });
 
     it("does not go back to an older text because something else became known of the field", async () => {
@@ -310,7 +310,7 @@ describe("a column that turns out to be plain text", () => {
         expect(stage.container.querySelector(".cm-editor")).toBeNull();
         await host(control, { ...FORM, value });
         expect(held()).toBe(value);
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
 
         await host(control, { ...FORM, value, disabled: true });
         type("!");

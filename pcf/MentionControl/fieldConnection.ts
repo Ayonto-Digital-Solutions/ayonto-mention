@@ -9,12 +9,16 @@
  * depends on the tool table.
  */
 import type { MentionChange, MentionDirectory } from "../src/domain/mentionTypes";
+import { applyOutsideChange } from "../src/domain/outsideChanges";
+import { canonicalPlainText, readMarkdown } from "../src/domain/plainText";
 import { contentAfter, contentFromStored, formattingFor, plainContent } from "../src/editor/content";
 import type { EditorChange, EditorContent, PlainReason } from "../src/editor/content";
 import type { FieldNotice, FieldSource, FieldView, NotTold } from "../src/editor/fieldView";
+import { KnownImages } from "../src/editor/images/images";
 import { TextFieldController } from "../src/textfield";
 import type { UnclearSave } from "../src/textfield";
 import type {
+    TextCore,
     TextFieldControllerOptions,
     TextFieldInput,
     TextFieldSaved,
@@ -91,6 +95,12 @@ function formattedNotices({ state, hints }: TextFieldSnapshot, { kind }: EditorC
     });
 }
 
+/** Whether two contents are the same text with the same formatting, whatever is said about either. */
+function isSameText(one: EditorContent, other: EditorContent): boolean {
+    const textOf = (content: EditorContent): string => (content.kind === "markdown" ? content.markdown : content.text);
+    return one.kind === other.kind && textOf(one) === textOf(other);
+}
+
 export class FieldConnection implements FieldSource {
     private controller: TextFieldController | null = null;
     private shown: FieldView = {
@@ -122,11 +132,31 @@ export class FieldConnection implements FieldSource {
     /** Whether people could be mentioned in it as long as the tool could be had. */
     private couldMention = false;
     private notTold: readonly NotTold[] = [];
+    /** The images of this record's text. One the column names in words is shown as an image again. */
+    private readonly images = new KnownImages();
+    /**
+     * False from the loading of a record on until it was read. An editor somebody is in still has the text of the
+     * record before then, and its images are none of this one.
+     */
+    private isRead = false;
+    /** How the controller reads texts: as ever, and with the images. */
+    private readonly core: TextCore = {
+        readMarkdown: (markdown) => readMarkdown(markdown),
+        applyOutsideChange: (markdown, plainText) =>
+            this.images.broughtBack(applyOutsideChange(markdown, plainText), markdown),
+    };
     private readonly listeners = new Set<() => void>();
     /** True while nobody is told of a change (`quietly`). */
     private isQuiet = false;
 
-    constructor(private readonly options: ConnectionOptions) {}
+    /**
+     * @param onOtherText Told, at once and also while everything else is quiet, when the field is to hold a text that
+     * is not what the person made of the one before. The editor can still show that one then, and go on with it.
+     */
+    constructor(
+        private readonly options: ConnectionOptions,
+        private readonly onOtherText: () => void = () => undefined,
+    ) {}
 
     get view(): FieldView {
         return this.shown;
@@ -152,6 +182,11 @@ export class FieldConnection implements FieldSource {
     /** Whether people can be mentioned in this field right now. */
     get canMention(): boolean {
         return this.controller?.snapshot.features?.mentions === true;
+    }
+
+    /** Whether images can be added to this field right now. */
+    get canAddImages(): boolean {
+        return this.controller?.snapshot.features?.images === true;
     }
 
     /**
@@ -186,6 +221,8 @@ export class FieldConnection implements FieldSource {
     load(input: TextFieldInput): void {
         this.markdown = null;
         this.notTold = [];
+        this.images.forget();
+        this.isRead = false;
         this.showText(input.columnText ?? "", { reason: "loading", notices: [] });
         this.ask((controller) => controller.load(input));
     }
@@ -202,6 +239,9 @@ export class FieldConnection implements FieldSource {
             this.showText(text, { reason: content.reason, notices });
         } else {
             // Not shown yet, but what the field goes on with should the reading fail.
+            if (canonicalPlainText(text) !== canonicalPlainText(this.text)) {
+                this.onOtherText();
+            }
             this.text = text;
         }
         if (this.controller !== null) {
@@ -256,6 +296,9 @@ export class FieldConnection implements FieldSource {
             this.reviseNotices();
         }
         if (change.markdown !== null) {
+            if (this.isRead) {
+                this.images.saw(change.markdown);
+            }
             this.report(change.markdown);
             return;
         }
@@ -305,7 +348,7 @@ export class FieldConnection implements FieldSource {
             if (this.controller === null && api !== undefined && api !== null) {
                 this.taken = 0;
                 this.followed = 0;
-                this.controller = new TextFieldController({ ...options, api, onChange: this.follow });
+                this.controller = new TextFieldController({ core: this.core, ...options, api, onChange: this.follow });
             }
             if (this.controller === null) {
                 this.giveUp();
@@ -357,6 +400,7 @@ export class FieldConnection implements FieldSource {
             // What it shows until then was settled when it was asked for.
             return;
         }
+        this.isRead = true;
         this.formatting = features?.formatting ?? this.formatting;
         this.notTold = groupNotTold(snapshot.notTold);
         const isNews = revision !== this.followed;
@@ -382,6 +426,7 @@ export class FieldConnection implements FieldSource {
             return;
         }
         this.taken = revision;
+        this.images.saw(markdown);
         const content = contentFromStored(markdown, plainText);
         this.markdown = content.kind === "markdown" ? markdown : null;
         this.text = content.kind === "markdown" ? plainText : content.text;
@@ -422,6 +467,7 @@ export class FieldConnection implements FieldSource {
 
     private show(content: EditorContent, { readOnly, notices }: Pick<FieldView, "readOnly" | "notices">): void {
         const { revision } = this.shown;
+        const isOther = !isSameText(content, this.shown.content);
         this.shown = {
             content,
             revision: content === this.shown.content ? revision : revision + 1,
@@ -430,6 +476,9 @@ export class FieldConnection implements FieldSource {
             notices,
             notTold: this.notTold,
         };
+        if (isOther) {
+            this.onOtherText();
+        }
         if (!this.isQuiet) {
             this.listeners.forEach((listener) => {
                 listener();

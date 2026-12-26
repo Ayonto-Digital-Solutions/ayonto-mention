@@ -1,11 +1,10 @@
 /** The queue that sends the e-mails: choosing it, what its mailbox says, and choosing it anew for a file. */
 import { readFileSync } from "node:fs";
 import { id, mailbox, queue, QUEUE, TEMPLATE } from "../mock/example.mjs";
-import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
+import { checkAgain, dialog, expect, notice, saves, settled, showColumn, test } from "./fixture.mjs";
 
 const SENDER = "#setting-mentions-email-senderQueueId";
 const EMAIL = "#setting-mentions-email-enabled";
-const DESCRIPTION = "Beschreibung (account · description)";
 const mails = (senderQueueId, more = {}) => ({ enabled: true, ...more, mentions: { enabled: true, email: { enabled: true, ...(senderQueueId === undefined ? {} : { senderQueueId }) } } });
 const asked = (dataverse, set = "(queues|mailboxes)") => dataverse.calls.filter(({ name }) => new RegExp(`^GET ${set}`).test(name));
 
@@ -26,41 +25,50 @@ const chosen = (page) => page.locator(`${SENDER} option:checked`);
 const stateOf = (page) => page.locator(`${SENDER}-state .light`);
 
 test.describe("choosing one", () => {
-  test("only when somebody opens the settings of a column, the queues are read", async ({ open, dataverse }) => {
+  test("only where the settings of a column with e-mails are shown, the queues are read", async ({ open, dataverse }) => {
+    dataverse.store("contact", "description", { enabled: true, mentions: { enabled: true } });
     dataverse.store("account", "description", mails(QUEUE.support));
     const page = await open("overview");
-    for (const area of ["columns", "forms", "access", "help", "columns"]) {
+    for (const area of ["forms", "access", "help", "columns"]) {
       await page.locator(`#tab-${area}`).click();
       await settled(page);
     }
-    expect(asked(dataverse)).toEqual([]);
-    await page.locator("#column-account-description-open").click();
+    await showColumn(page, "contact-description");
+    const before = asked(dataverse).length;
+    await showColumn(page);
     await expect(stateOf(page)).toHaveClass(/is-good/);
     expect(asked(dataverse)).toHaveLength(1);
-    await page.locator("#column-account-description-open").click();
-    await page.locator("#column-account-description-open").click();
+    expect(before, "a column without e-mails needs none").toBeLessThanOrEqual(1);
+    await showColumn(page, "contact-description");
+    await showColumn(page);
     await expect(stateOf(page)).toHaveClass(/is-good/);
     expect(asked(dataverse), "and not again every time").toHaveLength(1);
   });
 
   test("the active ones with an address, each with how its mailbox stands", async ({ open, dataverse }) => {
     dataverse.mailboxes[1].outgoingemailstatus = 0;
-    dataverse.store("account", "description", { enabled: true });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
+    await page.locator(EMAIL).click();
     await expect(page.locator(`${SENDER} option`)).toHaveText(["Kein Absender", "Support · support@example.com · kann senden", "Vertrieb · sales@example.com · nicht getestet"]);
     await expect(page.locator(`${SENDER}-hint`)).toHaveText("Eine aktive Warteschlange mit E-Mail-Adresse.");
   });
 
-  test("without one e-mail cannot be switched on, with one it can", async ({ open, dataverse }) => {
+  test("without one e-mail is not saved, with one it is", async ({ open, dataverse }) => {
     dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
-    await expect(page.locator(EMAIL)).toBeDisabled();
-    await expect(page.locator("#settings-sender-first")).toBeVisible();
-    await page.locator(SENDER).selectOption(QUEUE.sales);
-    await expect(page.locator("#settings-sender-first")).toBeHidden();
+    await expect(page.locator(SENDER), "nobody is asked for a sender as long as no e-mail goes out").toBeHidden();
     await page.locator(EMAIL).click();
-    await page.locator("#settings-save").click();
-    await expect(dialog(page).locator("li li")).toHaveText(["E-Mail: aus → an", "Absender der E-Mail: leer → „Vertrieb“"]);
+    await expect(page.locator(SENDER)).toBeVisible();
+    await expect(page.locator(`${SENDER}-note`)).toHaveText("E-Mail ist an, und der Absender fehlt.");
+    await page.locator("#columns-save").click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator(SENDER), "the page leads to what is missing").toBeFocused();
+    expect(saves(dataverse)).toEqual([]);
+    await page.locator(SENDER).selectOption(QUEUE.sales);
+    await expect(page.locator(`${SENDER}-note`)).toBeEmpty();
+    await page.locator("#columns-save").click();
+    await expect(dialog(page).locator("li li")).toHaveText(["Nachricht per E-Mail: aus → an", "Absender der E-Mail: leer → „Vertrieb“"]);
     await expect(dialog(page), "nothing is wrong with it").not.toContainText("Absender Vertrieb:");
     await page.locator("#dialog-confirm").click();
     await settled(page);
@@ -73,12 +81,11 @@ test.describe("choosing one", () => {
     await page.locator(SENDER).selectOption("");
     await expect(page.locator(`${SENDER}-note`)).toHaveText("E-Mail ist an, und der Absender fehlt.");
     await expect(stateOf(page)).toHaveCount(0);
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.locator(SENDER)).toBeFocused();
     await page.locator(EMAIL).click();
-    await expect(page.locator(`${SENDER}-note`)).toBeEmpty();
-    await expect(page.locator(EMAIL), "and not back on without one").toBeDisabled();
+    await expect(page.locator(SENDER), "without e-mails there is nothing to choose").toBeHidden();
     await save(page);
     expect(dataverse.stored("account", "description").settings.mentions.email).toMatchObject({ enabled: false, senderQueueId: "" });
   });
@@ -96,8 +103,9 @@ test.describe("choosing one", () => {
 
   test("there is none", async ({ open, dataverse }) => {
     dataverse.queues = [];
-    dataverse.store("account", "description", { enabled: true });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
+    await page.locator(EMAIL).click();
     await expect(page.locator(`${SENDER} option`)).toHaveText(["Kein Absender"]);
     await expect(page.locator(`${SENDER}-hint`)).toHaveText("Hier gibt es keine aktive Warteschlange mit E-Mail-Adresse.");
   });
@@ -107,7 +115,7 @@ test.describe("choosing one", () => {
     dataverse.store("account", "description", mails(QUEUE.support));
     const page = await openSettings(open);
     await page.locator(SENDER).selectOption(QUEUE.sales);
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(dialog(page).locator("li li")).toHaveText([`Absender der E-Mail: „Support, ${QUEUE.support}“ → „Support, ${QUEUE.sales}“`]);
   });
 });
@@ -115,8 +123,8 @@ test.describe("choosing one", () => {
 test.describe("what its mailbox says", () => {
   const WARNING = "Solange das so ist, geht wohl keine E-Mail hinaus.";
   for (const [name, change, light, text] of [
-    ["approved, server-side and tested", {}, "good", "Das Postfach kann senden: Adresse genehmigt, Versand eingerichtet, letzter Test erfolgreich. Getestet vor 3 Tagen."],
-    ["tested, but nobody knows when", { testmailboxaccesscompletedon: null }, "good", "Das Postfach kann senden: Adresse genehmigt, Versand eingerichtet, letzter Test erfolgreich."],
+    ["approved, server-side and tested", {}, "good", "Kann E-Mails senden. Getestet vor 3 Tagen."],
+    ["tested, but nobody knows when", { testmailboxaccesscompletedon: null }, "good", "Kann E-Mails senden."],
     ["never tested", { outgoingemailstatus: 0, testmailboxaccesscompletedon: null }, "warning", "Das Postfach ist eingerichtet, aber noch nicht getestet. Teste und aktiviere es im Power Platform Admin Center."],
     ["a state of the test nobody knows", { outgoingemailstatus: 9 }, "warning", /^Das Postfach ist eingerichtet, aber noch nicht getestet\./],
     ["values kept from this person", { emailrouteraccessapproval: null, outgoingemaildeliverymethod: null, outgoingemailstatus: null }, "warning", "Das Postfach ist für dich nicht lesbar. Ob es senden kann, sieht ein Systemadministrator."],
@@ -131,8 +139,8 @@ test.describe("what its mailbox says", () => {
     ["deactivated", { statecode: 1 }, "bad", "Das Postfach ist deaktiviert."],
     ["switched off for sending", { enabledforoutgoingemail: false }, "bad", "Das Postfach ist für ausgehende E-Mails nicht eingeschaltet."],
     ["switched off for sending, the rest kept from this person", { enabledforoutgoingemail: false, emailrouteraccessapproval: null, outgoingemailstatus: null }, "bad", "Das Postfach ist für ausgehende E-Mails nicht eingeschaltet."],
-    ["nobody says whether it is switched on for sending", { enabledforoutgoingemail: null }, "good", /^Das Postfach kann senden:/],
-    ["Dataverse does not know whether it is switched on for sending", { enabledforoutgoingemail: undefined }, "good", /^Das Postfach kann senden:/],
+    ["nobody says whether it is switched on for sending", { enabledforoutgoingemail: null }, "good", /^Kann E-Mails senden\./],
+    ["Dataverse does not know whether it is switched on for sending", { enabledforoutgoingemail: undefined }, "good", /^Kann E-Mails senden\./],
   ]) {
     test(name, async ({ open, dataverse }) => {
       Object.assign(dataverse.mailboxes[0], change);
@@ -141,7 +149,7 @@ test.describe("what its mailbox says", () => {
       await expect(stateOf(page)).toHaveClass(new RegExp(`is-${light}`));
       await expect(stateOf(page)).toHaveText(text);
       await page.locator("#column-account-description-markdown").click();
-      await page.locator("#settings-save").click();
+      await page.locator("#columns-save").click();
       await expect(dialog(page).getByText(WARNING), "only what is proven to be wrong warns").toHaveCount(light === "bad" ? 1 : 0);
       await page.locator("#dialog-confirm").click();
       await settled(page);
@@ -180,12 +188,14 @@ test.describe("what its mailbox says", () => {
     ]);
   });
 
-  test("the question warns too when nobody has opened the settings", async ({ open, dataverse }) => {
+  test("the question warns once for all columns with the same sender", async ({ open, dataverse }) => {
     dataverse.mailboxes[0].outgoingemailstatus = 2;
     dataverse.store("account", "description", { ...mails(QUEUE.support), enabled: false });
     dataverse.store("contact", "description", { ...mails(QUEUE.support), enabled: false });
     const page = await open("columns");
+    await showColumn(page);
     await page.locator("#column-account-description-switch").click();
+    await showColumn(page, "contact-description");
     await page.locator("#column-contact-description-switch").click();
     await page.locator("#columns-save").click();
     await expect(dialog(page).getByText(`Absender Support: Der letzte Test des Postfachs ist gescheitert. Getestet vor 3 Tagen. ${WARNING}`), "once for both").toHaveCount(1);
@@ -235,7 +245,7 @@ test.describe("what cannot be read is no fault", () => {
     dataverse.denied.push("queues");
     dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
-    await expect(page.locator(EMAIL)).toBeDisabled();
+    await page.locator(EMAIL).click();
     await expect(page.locator(`${SENDER}-hint`)).toContainText("Id einer Warteschlange dieser Umgebung.");
     await page.locator(SENDER).fill("keine");
     await expect(page.locator(`${SENDER}-note`)).toContainText("Das ist keine Id.");
@@ -244,8 +254,7 @@ test.describe("what cannot be read is no fault", () => {
     await expect(page.locator(`${SENDER}-note`)).toBeEmpty();
     await expect(stateOf(page)).toHaveClass(/is-unknown/);
     await expect(stateOf(page)).toHaveText("Nicht prüfbar. Dir fehlt das Recht dafür.");
-    await page.locator(EMAIL).click();
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(dialog(page)).toContainText(`Absender der E-Mail: leer → „${QUEUE.support}“`);
     await expect(dialog(page)).not.toContainText("Solange das so ist");
     await page.locator("#dialog-confirm").click();
@@ -407,7 +416,7 @@ test.describe("taking over a file", () => {
   test("a file that changes nothing here has nothing to ask, and nothing is read", async ({ open, dataverse }) => {
     dataverse.store("account", "description", mails());
     dataverse.store("contact", "description", mails(QUEUE.support));
-    const page = await open("columns");
+    const page = await open("overview"); // In „Felder“ the settings of the first column would have read them.
     await choose(page, ["account", "description", mails()], ["contact", "description", mails(QUEUE.support)]);
     for (const column of ["account-description", "contact-description"]) {
       await expect(row(page, column)).toContainText("Schon gleich");
@@ -453,8 +462,7 @@ test.describe("taking over a file", () => {
     await choose(page, ["account", "description", mails(QUEUE.nowhere)]);
     dataverse.denied.push("queues");
     await page.locator("#tab-overview").click();
-    await page.locator("#overview-again").click();
-    await settled(page);
+    await checkAgain(page);
     await page.locator("#tab-columns").click();
     await expect(row(page)).toContainText("Sieh nach, ob diese hier stimmt");
     await expect(page.locator(FILE_SENDER)).toHaveValue("");
@@ -483,12 +491,11 @@ test.describe("taking over a file", () => {
     const page = await open("columns");
     await choose(page, ["account", "description", mails(QUEUE.nowhere)]);
     await page.locator("#tab-overview").click();
-    await page.locator("#overview-again").click();
-    await settled(page);
+    await checkAgain(page);
     await page.locator("#tab-columns").click();
     await expect(page.locator(`${FILE_SENDER} option`)).toHaveCount(3);
     await page.locator(FILE_SENDER).selectOption(QUEUE.support);
-    await expect(row(page)).toContainText("Das Postfach kann senden");
+    await expect(row(page)).toContainText("Kann E-Mails senden.");
     await takeOver(page);
     expect(dataverse.stored("account", "description")).toMatchObject({ settings: { mentions: { email: { senderQueueId: QUEUE.support } } } });
   });

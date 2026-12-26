@@ -26,7 +26,9 @@
  *   table               cells separated by tabs
  *   link                "text (address)", and the text alone when it is the
  *                       address, with or without "https://" and the like
- *   image               "[Bild: alternative text]"
+ *   image               "[Bild: alternative text]", and with the identifier of the
+ *                       image behind the text, "[Bild: Besuch.jpg (0f8f…)]", when
+ *                       it is kept in the environment: by it the image can be found
  *   footnote            "[1]" in the text and a list at the end
  *   "<" and ">"         become "‹" and "›" everywhere, because the PDF export
  *                       drops text that looks like a tag
@@ -54,6 +56,7 @@
  */
 import type { SyntaxNode } from "@lezer/common";
 
+import { imageIdBehind } from "./imageTarget";
 import { CHARACTER_REFERENCE_BODY, isCharacterReference, markdownParser } from "./markdownSyntax";
 
 /**
@@ -706,13 +709,24 @@ function visitImage(plan: Plan, node: SyntaxNode, listDepth: number): void {
         visitChildren(plan, node, listDepth);
         return;
     }
-    if (alternative.trim() === "") {
-        plan.replace(node.from, node.to, `[${IMAGE_WORD}]`);
+    const imageId = imageIdBehind(plan.source.slice(close.from, node.to));
+    const isNamed = alternative.trim() !== "";
+    if (isNamed) {
+        plan.replace(open.from, open.to, `[${IMAGE_WORD}: `);
+        visitBetween(plan, node, open.to, close.from, listDepth);
+    } else {
+        plan.replace(node.from, close.from, `[${IMAGE_WORD}`);
+    }
+    if (imageId === null) {
+        plan.replace(close.from, node.to, "]");
         return;
     }
-    plan.replace(open.from, open.to, `[${IMAGE_WORD}: `);
-    plan.replace(close.from, node.to, "]");
-    visitBetween(plan, node, open.to, close.from, listDepth);
+    // Copied from where it stands, like the address of a link, and never in capitals.
+    const to = node.to - 1;
+    const from = to - imageId.length;
+    plan.verbatim.push({ from, to });
+    plan.replace(close.from, from, " (");
+    plan.replace(to, node.to, ")]");
 }
 
 /** The sign for the box of a task: ticked or not. */

@@ -101,6 +101,15 @@ export const focused = StateField.define<boolean>({
 
 export const focusTracking = [focused, EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing))];
 
+/**
+ * Whether the text is being read and not written: where it cannot be changed,
+ * and as long as nobody is in it. What can be opened then opens on a click.
+ */
+export function isReading(state: EditorState): boolean {
+    const mode = state.facet(editorMode);
+    return mode === "read" || (mode === "edit" && !state.field(focused));
+}
+
 /** The longest plain text the bound column takes, or null when it sets no limit. */
 export const columnLimit = Facet.define<number | null, number | null>({ combine: first<number | null>(null) });
 
@@ -129,10 +138,20 @@ export type EditorNotice =
     | "paste-over-limit"
     | "paste-failed"
     | "column-full"
-    | "format-not-possible";
+    | "format-not-possible"
+    | "format-in-code"
+    | "format-in-table"
+    | "mention-not-possible"
+    | "mention-in-code";
 
 /** Says that text brings its formatting along and was placed with it. Nothing in it is to be made a character. */
 export const bringsFormatting = Annotation.define<boolean>();
+
+/** On a change that is made of several, each of which was looked at by itself: there is nothing left to mend in it. */
+export const isSettled = Annotation.define<boolean>();
+
+/** What gives text that is put somewhere the blanks it takes there. Asked for every part of a change that is made of several. */
+export const keepingApart = Facet.define<(asked: Transaction) => Transaction>();
 
 /** Travels with the transaction the notice is about. */
 export const editorNotice = StateEffect.define<EditorNotice>();

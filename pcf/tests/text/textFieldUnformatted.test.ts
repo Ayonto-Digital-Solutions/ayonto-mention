@@ -30,10 +30,11 @@ import {
     registeredBy,
     rejected,
     settingsWith,
+    settingsWithImages,
     useBench,
 } from "./support/harness";
 import type { Bench, FieldUnderTest } from "./support/harness";
-import { LONGEST_REQUEST, kindsSince } from "./support/stage";
+import { LONGEST_REQUEST, changeAndWait, kindsSince } from "./support/stage";
 
 /**
  * The two switches of a column (contract, section 6.14): what each of the four
@@ -164,6 +165,55 @@ describe("the four combinations of the two switches", () => {
             features: { formatting: false, mentions: false },
         });
         expect(on.api.sentKinds).toEqual(["settings.read"]);
+    });
+});
+
+describe("the switch for images", () => {
+    const bench = useBench();
+
+    async function withImages(settings: FakeAnswer): Promise<{ readonly on: Bench; readonly field: FieldUnderTest }> {
+        const on = bench();
+        answerAsUsual(on);
+        on.api.answerAlways("settings.read", settings);
+        return { on, field: await loadedField(on) };
+    }
+
+    it.each([
+        ["on, with formatting", settingsWithImages(true), true],
+        ["off, with formatting", settingsWithImages(false), false],
+        ["on in a column without formatting", withResult(settingsWithImages(true, false), { mentions: { enabled: true, graceSeconds: 5 } }), false],
+        ["on where the tool is off", withResult(settingsWithImages(true), { enabled: false }), false],
+        ["not there, from a plug-in of 2.2.0", settingsWith(true, true), false],
+        ["not there, from a plug-in of 2.0", SETTINGS_ENABLED, false],
+    ])("%s", async (_what, settings, images) => {
+        const { field } = await withImages(settings);
+
+        expect(field.controller.snapshot.features).toMatchObject({ images });
+    });
+
+    it("counts only as long as the text is followed: what is added later would be words", async () => {
+        const { on, field } = await withImages(settingsWithImages(true));
+        expect(field.controller.snapshot).toMatchObject({ state: "formatted", features: { images: true } });
+        on.api.answer("draft.save", rejected("MARKDOWN_TOO_LONG"));
+
+        await changeAndWait(on, field, `${STORED_MARKDOWN}!`);
+        await on.clock.advance(HOUR);
+
+        expect(field.controller.snapshot).toMatchObject({ state: "plainText", features: { formatting: true, images: false } });
+    });
+
+    it.each([
+        ["pluginInactive", { pluginInactive: true, code: null }],
+        ["unavailable", { pluginInactive: false, code: "KEY_INDEX_INACTIVE" }],
+    ] as const)("is off once the page is %s", async (state, cause) => {
+        const { on, field } = await withImages(settingsWithImages(true));
+
+        on.page.turnOff(cause);
+        await changeAndWait(on, field, `${STORED_MARKDOWN}!`);
+        await on.clock.advance(HOUR);
+
+        expect(field.controller.snapshot.state).toBe(state);
+        expect(field.controller.snapshot.features?.images ?? false).toBe(false);
     });
 });
 

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Text, makeStyles, mergeClasses, shorthands, tokens } from "@fluentui/react-components";
 import { Transaction } from "@codemirror/state";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -13,13 +13,17 @@ import { LENGTH_WARNING_SHARE } from "../editor/limits";
 import type { LinkDraft } from "../editor/formatting/link";
 import { NO_TOOLS, linkAsked, sameTools, toolsOf } from "../editor/formatting/tools";
 import type { Tools } from "../editor/formatting/tools";
+import { insertImages, offersImages, refuseImages } from "../editor/images/images";
 import { applyUnlessLocked, isLocked } from "../editor/lock";
+import { canMention } from "../editor/mentions/config";
 import { createEditorState, hasAdditions, reconfigure, withoutAdditions } from "../editor/setup";
 import type { EditorSetup } from "../editor/setup";
 import { DEFAULT_MARKDOWN_FIELD_STRINGS } from "../editor/strings";
 import type { MarkdownFieldStrings } from "../editor/strings";
+import { TEXT_PADDING } from "../editor/theme";
 import { contentTakenUp, isSameContent, isSameText, selectionIn } from "../editor/takeOver";
 import { FormattingToolbar } from "./FormattingToolbar";
+import { useImagePicker } from "./ImagePicker";
 
 /** What the editor says about its field, beyond the text. */
 export interface FieldStatus {
@@ -70,9 +74,11 @@ export interface MarkdownEditorProps {
     readonly revision: number;
     /** How a field with formatting is shown. A field without has one way, and this is not looked at. */
     readonly mode: EditorMode;
+    /** Told when the person wants to see the signs the text is written with, or no longer. Without it nothing changes. */
+    readonly onShowSigns?: ((shows: boolean) => void) | undefined;
     /**
      * False for a field that is plain text on purpose: every character stays the
-     * one it is, there is nothing to switch, and nothing is said about formatting
+     * one it is, there are no buttons, and nothing is said about formatting
      * that is missing. Hand it the text of the column (`plainContent`); Markdown
      * would show as it is written. True when left out.
      *
@@ -101,6 +107,11 @@ export interface MarkdownEditorProps {
     readonly seat?: Extension | undefined;
     /** True for a field that must not change. */
     readonly readOnly: boolean;
+    /**
+     * True when the caller says why the field cannot be changed right now. "You
+     * can only read this" next to that would sound like a right that is missing.
+     */
+    readonly isLockTold?: boolean | undefined;
     /** True for a field whose value the user may not read. Nothing of it reaches the page. */
     readonly masked: boolean;
     /** The accessible name of the field. */
@@ -120,12 +131,28 @@ export interface MarkdownEditorProps {
 }
 
 const useStyles = makeStyles({
+    /** One box around the buttons, the text and what is said about it. */
     root: {
+        backgroundColor: tokens.colorNeutralBackground1,
+        border: `1px solid ${tokens.colorNeutralStroke1}`,
+        borderRadius: tokens.borderRadiusXLarge,
+        boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
         minWidth: 0,
-        rowGap: tokens.spacingVerticalXS,
         width: "100%",
+    },
+    writing: {
+        ...shorthands.borderColor(tokens.colorBrandStroke1),
+        boxShadow: `0 0 0 1px ${tokens.colorBrandStroke1}`,
+        "@media (forced-colors: active)": {
+            outlineColor: "Highlight",
+            outlineStyle: "solid",
+            outlineWidth: "2px",
+        },
+    },
+    locked: {
+        backgroundColor: tokens.colorNeutralBackground2,
     },
     editor: {
         minWidth: 0,
@@ -133,9 +160,26 @@ const useStyles = makeStyles({
     },
     footer: {
         alignItems: "baseline",
-        columnGap: tokens.spacingHorizontalS,
+        color: tokens.colorNeutralForeground3,
         display: "flex",
         flexWrap: "wrap",
+    },
+    /** Its room is there before somebody writes: a form must not move when they click into the field or out of it. */
+    footerInUse: {
+        minHeight: tokens.lineHeightBase200,
+        paddingBlockEnd: "10px",
+        // With the room of the line that is not there yet. One without a colour would be seen with forced colours.
+        paddingBlockStart: "9px",
+        paddingInline: tokens.spacingHorizontalL,
+    },
+    footerInSight: {
+        borderTopColor: tokens.colorNeutralStroke3,
+        borderTopStyle: "solid",
+        borderTopWidth: "1px",
+        paddingBlockStart: "8px",
+    },
+    whileWriting: {
+        visibility: "hidden",
     },
     messages: {
         display: "flex",
@@ -145,13 +189,16 @@ const useStyles = makeStyles({
     message: {
         color: tokens.colorNeutralForeground2,
     },
+    /** The line for messages is there without any, so the gap is not one between all of them. */
     counter: {
-        color: tokens.colorNeutralForeground3,
         marginInlineStart: "auto",
+        paddingInlineStart: tokens.spacingHorizontalL,
     },
     masked: {
         color: tokens.colorNeutralForeground3,
         display: "block",
+        paddingBlock: TEXT_PADDING,
+        paddingInline: tokens.spacingHorizontalL,
     },
     /** Read by a screen reader, seen by nobody. */
     srOnly: {
@@ -212,7 +259,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         readOnly: props.readOnly,
         columnLimit: props.columnLimit ?? null,
         label: props.label,
-        placeholder: strings.placeholder,
+        // Nobody is asked to write where nothing can be written.
+        placeholder: props.readOnly || mode === "read" ? "" : strings.placeholder,
         describedBy: keysHint === "" ? null : hintId,
         strings: strings.preview,
         openLink: props.openLink ?? null,
@@ -237,6 +285,16 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     const shownTools = React.useRef<Tools>(NO_TOOLS);
     /** The link the fields below the buttons are open for. It is about the text as it is, and goes with the next change. */
     const [link, setLink] = React.useState<LinkDraft | null>(null);
+    /** Whether somebody is in the field: in its text, on its buttons or in the fields for a link. */
+    const [isInside, setInside] = React.useState(false);
+    const [mentionsPeople, setMentionsPeople] = React.useState(false);
+    const [takesImages, setTakesImages] = React.useState(false);
+    const imagePicker = useImagePicker((files) => {
+        const editor = view.current;
+        if (editor !== null && !insertImages(editor, files)) {
+            refuseImages(editor, files);
+        }
+    });
 
     const { masked } = props;
 
@@ -386,6 +444,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
             shown.current = null;
             adopt.current = null;
             editor.destroy();
+            setInside(false);
         };
     }, [masked]);
 
@@ -400,13 +459,21 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         if (shown.current === null || (next instanceof Node && root.current?.contains(next) === true)) {
             return;
         }
+        setInside(false);
         if (shown.current.revision !== latest.current.props.revision) {
             adopt.current?.(false);
         }
         latest.current.props.onBlur?.();
     }, []);
 
+    const handleFocus = React.useCallback((): void => {
+        setInside(true);
+    }, []);
+
     const currentEditor = React.useCallback(() => view.current, []);
+    const showSigns = React.useCallback((shows: boolean): void => {
+        latest.current.props.onShowSigns?.(shows);
+    }, []);
     const closeLink = React.useCallback((): void => {
         setLink(null);
     }, []);
@@ -439,6 +506,18 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
         shown.current = { ...current, setup: next };
     });
 
+    // Whether anybody can be mentioned changes with the connection, and is asked,
+    // not told. Behind the one above, which may have unlocked the field just now.
+    // With images it is the same.
+    React.useEffect(() => {
+        setMentionsPeople(view.current !== null && canMention(view.current.state));
+        setTakesImages(view.current !== null && offersImages(view.current.state));
+    });
+    // Once there it stays: the window with the files can be open when the field is read again, and what is
+    // chosen then gets an answer.
+    const hasImagePicker = React.useRef(false);
+    hasImagePicker.current ||= takesImages;
+
     const reason = status.plain;
     // Out of use while the field is still being read, so that nothing jumps.
     const hasToolbar =
@@ -455,7 +534,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     // while the field is masked.
     if (masked) {
         return (
-            <div className={styles.root}>
+            <div className={mergeClasses(styles.root, styles.locked)}>
                 <Text aria-label={props.label} className={styles.masked} role="img" size={300}>
                     {strings.maskedValue}
                 </Text>
@@ -464,47 +543,73 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = (props) => {
     }
 
     const rows = (props.minRows ?? DEFAULT_FIELD_ROWS).toString();
-    const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${tokens.spacingVerticalSNudge} * 2 + 2px)`;
+    const minHeight = `calc(${rows} * ${tokens.lineHeightBase300} + ${TEXT_PADDING} * 2)`;
     const plainNotices = status.dropped ? strings.droppedNotices : strings.plainNotices;
+    const messages = [
+        !formatting || reason === null || !isTold(reason) ? null : plainNotices[reason],
+        reason === null && status.nearLimit ? strings.nearLimit : null,
+        notice === null ? null : strings.notices[notice],
+    ].filter((message): message is string => message !== null);
+    const isLockedField = props.readOnly || mode === "read";
+    const isWriting = isInside && !isLockedField;
+    const writingHint = mode === "source" ? strings.signsHint : mentionsPeople ? strings.mentionHint : null;
+    const lockHint = props.isLockTold === true ? null : strings.readOnlyHint;
+    const hint = isLockedField ? lockHint : writingHint;
+    const counter = isLockedField || status.remaining === null ? null : strings.charactersLeft(status.remaining);
+    const hasFooter = hint !== null || counter !== null || messages.length > 0;
+    const isInSight = isWriting || isLockedField || messages.length > 0;
+    const atRest = !isWriting && !isLockedField && styles.whileWriting;
 
     return (
-        <div className={styles.root} onBlur={handleBlur} ref={root}>
+        <div
+            className={mergeClasses(styles.root, isWriting && styles.writing, isLockedField && styles.locked)}
+            onBlur={handleBlur}
+            onFocus={handleFocus}
+            ref={root}
+        >
             {hasToolbar ? (
                 <FormattingToolbar
+                    canMention={mentionsPeople}
+                    chooseImages={takesImages ? imagePicker.choose : null}
                     editor={currentEditor}
+                    isWriting={isWriting}
                     link={link}
                     onLinkClosed={closeLink}
+                    onShowSigns={showSigns}
+                    showsSigns={mode === "source"}
                     strings={strings.toolbar}
                     tools={tools}
                 />
             ) : null}
+            {hasImagePicker.current ? imagePicker.input : null}
             <div className={styles.editor} data-ayonto-editor={mode} ref={host} style={{ minHeight }} />
             {keysHint === "" ? null : (
                 <span className={styles.srOnly} id={hintId}>
                     {keysHint}
                 </span>
             )}
-            <div className={styles.footer}>
+            <div
+                className={mergeClasses(
+                    styles.footer,
+                    hasFooter && styles.footerInUse,
+                    hasFooter && isInSight && styles.footerInSight,
+                )}
+            >
                 <div aria-live="polite" className={styles.messages} role="status">
-                    {!formatting || reason === null || !isTold(reason) ? null : (
-                        <Text className={styles.message} size={200}>
-                            {plainNotices[reason]}
+                    {messages.map((message) => (
+                        <Text className={styles.message} key={message} size={200}>
+                            {message}
                         </Text>
-                    )}
-                    {reason === null && status.nearLimit ? (
-                        <Text className={styles.message} size={200}>
-                            {strings.nearLimit}
-                        </Text>
-                    ) : null}
-                    {notice === null ? null : (
-                        <Text className={styles.message} size={200}>
-                            {strings.notices[notice]}
-                        </Text>
-                    )}
+                    ))}
                 </div>
-                {status.remaining === null ? null : (
-                    <Text className={styles.counter} size={200}>
-                        {strings.charactersLeft(status.remaining)}
+                {hint === null || messages.length > 0 ? null : (
+                    <Text className={mergeClasses(atRest)} size={200}>
+                        {hint}
+                    </Text>
+                )}
+                {counter === null ? null : (
+                    <Text className={mergeClasses(styles.counter, atRest)} size={200}>
+                        {counter}
                     </Text>
                 )}
             </div>

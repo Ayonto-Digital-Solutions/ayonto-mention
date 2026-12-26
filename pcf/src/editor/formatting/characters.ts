@@ -18,10 +18,11 @@ import { ChangeSet } from "@codemirror/state";
 import { codeSpan } from "../../domain/paste/escape";
 import { applied, hasFormat, insideOf, kindOf } from "./inline";
 import type { InlineKind } from "./inline";
-import { EQUALS } from "./masks";
+import { EQUALS, visibleMasks } from "./masks";
 import type { Masks } from "./masks";
 import { blockAround, endsOpening, endsWord, frontOf, goesFurther, isEscaped, unmeantIn, withoutUnmeant } from "./unmeant";
 import type { OneTyped } from "./unmeant";
+import { wrappedIn } from "./wrapped";
 import { lineAround, readAs, signsShown } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -265,11 +266,9 @@ function beginningBlock({ before, char, at, masks }: TypedCharacter): Correction
  * in the text, because it ends code or an address goes on with it.
  */
 function withoutVisible(typed: TypedCharacter, around: readonly Around[]): Correction | null {
-    const { after, at, masks } = typed;
-    const visible = masks.at
-        .map((place) => (place >= at ? place : place - 1))
-        .filter((place) => after.text.charAt(place) === "\\" && after.tree.resolveInner(place, 1).name !== "Escape");
-    const correction = visible.map((from): Edit => ({ from, to: from + 1, insert: "" }));
+    const { after, masks } = typed;
+    const visible = visibleMasks(masks.at, typing(typed), after);
+    const correction = visible.map((span): Edit => ({ ...span, insert: "" }));
     return visible.length > 0 ? meant(typed, around, correction, signsShown(after)) : null;
 }
 
@@ -403,8 +402,9 @@ function correctionFor(typed: TypedCharacter, around: readonly Around[]): Correc
         return beginningBlock(typed) ?? endingWhatBegan(typed, around);
     }
     if (char === "\\") {
-        // In front of the sign that ends the formatting it would make a character of that.
-        return around.some(({ inside }) => inside.to === at) ? [{ from: at, to: at, insert: "\\" }] : null;
+        // In front of a sign that begins or ends formatting it would make a character of that.
+        const isAtSign = wrappedIn(typed.before, { from: at, to: at }).some(({ from, inside }) => from === at || inside.to === at);
+        return isAtSign ? [{ from: at, to: at, insert: "\\" }] : null;
     }
     return goingOnBehind(typed, around) ?? endedInFront(typed, around) ?? withoutEnd(typed, around) ?? plainEquals(typed, around);
 }

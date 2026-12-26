@@ -84,6 +84,8 @@ export interface ColumnSettings {
     readonly formatting: boolean;
     /** Whether people can be mentioned in it. */
     readonly mentions: boolean;
+    /** Whether images can be added to it. Never without formatting: only Markdown can hold one. */
+    readonly images: boolean;
     /** How long after a person was picked they are registered, unless the form is saved or the field is left before. */
     readonly graceSeconds: number;
     /** Whether a clean-up run is due. `overdue` is not looked at before M3. */
@@ -104,6 +106,14 @@ function readFeatures(markdown: unknown, mentions: Record<string, unknown>): Pic
         : null;
 }
 
+/**
+ * Whether images can be added. A plug-in that does not say so has none, and an
+ * answer nobody can read is no reason to do without everything else.
+ */
+function readImages(images: unknown): boolean {
+    return isObject(images) && images.enabled === true;
+}
+
 export function readSettings(done: Done): ColumnSettings | null {
     const { enabled, cleanup, mentions } = done.result;
     if (typeof enabled !== "boolean" || !isObject(cleanup) || typeof cleanup.due !== "boolean" || !isObject(mentions)) {
@@ -114,8 +124,10 @@ export function readSettings(done: Done): ColumnSettings | null {
     if (features === null || (features.mentions && !isCount(graceSeconds))) {
         return null;
     }
+    // A plug-in of 2.0 does not know how an image is written, whatever its settings say.
+    const images = done.result[SETTINGS_MARKDOWN_FIELD] !== undefined && features.formatting && readImages(done.result.images);
     // Where nobody can be mentioned nobody waits for the time either.
-    return { enabled, ...features, graceSeconds: isCount(graceSeconds) ? graceSeconds : 0, cleanupDue: cleanup.due };
+    return { enabled, ...features, images, graceSeconds: isCount(graceSeconds) ? graceSeconds : 0, cleanupDue: cleanup.due };
 }
 
 // --- field.read --------------------------------------------------------------

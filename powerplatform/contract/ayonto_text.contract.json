@@ -4639,6 +4639,49 @@
           "runLeftOpenByM1"
         ]
       }
+    },
+    {
+      "from": "M2",
+      "path": "imageReference",
+      "name": "richTextFile",
+      "entry": {
+        "since": "2.2.1.0",
+        "scheme": "ayonto-image:",
+        "pattern": "^ayonto-image:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "table": "msdyn_richtextfile",
+        "columns": {
+          "image": "msdyn_imageblob",
+          "name": "msdyn_name",
+          "parentId": "msdyn_parentid",
+          "parentEntity": "msdyn_parententityname",
+          "parentColumn": "msdyn_parententity_fieldname"
+        },
+        "textColumnLength": 100,
+        "maxBytes": 10485760,
+        "types": [
+          "image/png",
+          "image/jpeg",
+          "image/gif"
+        ],
+        "address": "/api/data/v9.2/msdyn_richtextfiles(<imageId>)/msdyn_imageblob/$value?size=full",
+        "switch": "images.enabled",
+        "writtenBy": "control",
+        "deletedWithReference": false,
+        "deletedOnUninstall": false,
+        "notUsed": [
+          "imageReference/pattern",
+          "imageReference/idColumn",
+          "rowKinds/image",
+          "requestKinds/image.upload",
+          "requestKinds/image.read",
+          "settings/images.maxBytes",
+          "settings/images.maxPerField",
+          "settings/images.allowedHosts",
+          "limits/imageMaxBytes",
+          "limits/unboundImagesPerUser",
+          "limits/unboundImageTtlHours"
+        ]
+      }
     }
   ],
   "plainHash": {

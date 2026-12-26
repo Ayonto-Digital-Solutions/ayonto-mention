@@ -17,7 +17,7 @@ import {
     held,
     host,
     makeContext,
-    modeSwitch,
+    formattingBar,
     newControl,
     pass,
     settle,
@@ -109,7 +109,7 @@ describe("when the field is asked for", () => {
         await start({ recordId: null, value: "Neuer *Text*" });
 
         expect(asked()).toEqual(["settings.read"]);
-        expect(modeSwitch()).toBe("in use");
+        expect(formattingBar()).toBe("in use");
         expect(readMarkdown(held()).projection?.text).toBe("Neuer *Text*");
     });
 
@@ -129,7 +129,7 @@ describe("when the field is asked for", () => {
 
         expect(stage.on.api.calls).toEqual([]);
         expect(held()).toBe("**Text** und *mehr*");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(fieldNotices()).toEqual([resourceValue("Editor_IncompleteNotice")]);
         expect(control.getOutputs().field).toBe("**Text** und *mehr*");
         control.destroy();
@@ -336,7 +336,7 @@ describe("what is reported", () => {
 
             expect(held()).toBe(text);
             expect(control.getOutputs().field).toBe(text);
-            expect(modeSwitch()).toBe("none");
+            expect(formattingBar()).toBe("none");
         });
 
         it.each([
@@ -358,7 +358,7 @@ describe("what is reported", () => {
             await pass(300);
 
             expect(held().startsWith(STORED_MARKDOWN)).toBe(true);
-            expect(modeSwitch()).toBe("in use");
+            expect(formattingBar()).toBe("in use");
             expect(readMarkdown(held()).projection?.text).toBe(control.getOutputs().field);
             expect(drafts().at(-1)).toBe(held());
         });
@@ -386,17 +386,17 @@ describe("what is reported", () => {
 
 describe("what the field shows", () => {
     describe("while it is read for the first time", () => {
-        it("is its text, with the switch in its place but out of use, and no notice", async () => {
+        it("is its text, with the buttons in their place but out of use, and no notice", async () => {
             stored("**Hallo** <Welt>", "Hallo <Welt>");
             begin({ ...FORM, value: "Hallo <Welt>" });
 
             expect(held()).toBe("Hallo ‹Welt›");
-            expect(modeSwitch()).toBe("out of use");
+            expect(formattingBar()).toBe("out of use");
             expect(fieldNotices()).toEqual([]);
 
             await settle();
 
-            expect(modeSwitch()).toBe("in use");
+            expect(formattingBar()).toBe("in use");
             expect(stage.container.querySelector(".cm-ay-strong")).not.toBeNull();
         });
 
@@ -438,9 +438,11 @@ describe("what the field shows", () => {
             type("!");
             draw(control, { ...FORM, value: "Hallo Welt!", disabled: true });
             expect(held()).toBe(`${STORED_MARKDOWN}!`);
-            expect(modeSwitch()).toBe("in use");
+            // Nobody formats a field that is locked.
+            expect(formattingBar()).toBe("none");
             await settle();
             await host(control, { ...FORM, value: "Hallo Welt!" });
+            expect(formattingBar()).toBe("in use");
 
             act(() => {
                 undo(editor());
@@ -492,7 +494,7 @@ describe("what the field shows", () => {
         await start(FORM);
 
         expect(held()).toBe(STORED_TEXT);
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(stage.container.textContent).toContain(resourceValue("Editor_PlainTooLong").replace("{0}", MAX_TEXT_LENGTH.toString()));
         expect(fieldNotices()).toEqual([]);
     });
@@ -506,7 +508,7 @@ describe("what the field shows", () => {
         await pass(1000);
 
         expect(held()).toBe(`${STORED_TEXT} *neu*`);
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect([...stage.container.querySelectorAll('[role="status"]')].map((place) => place.textContent)).toEqual(["", ""]);
         expect(control.getOutputs().field).toBe(`${STORED_TEXT} *neu*`);
         expect(asked()).toEqual(["settings.read"]);
@@ -532,7 +534,7 @@ describe("what the field shows", () => {
         await pass(300);
 
         expect(held()).toBe("Hallo Welt neu");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(fieldNotices()).toEqual([resourceValue("Editor_UnavailableNotice")]);
         type("!");
         expect(control.getOutputs().field).toBe("Hallo Welt neu!");
@@ -594,7 +596,7 @@ describe("a tool table that cannot be had", () => {
         await pass(LIMITS.callTimeoutSeconds * 1000 * 10);
 
         expect(held()).toBe(`${STORED_TEXT} und *mehr*`);
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(fieldNotices()).toEqual([resourceValue("Editor_UnavailableNotice")]);
         type("!");
         expect(control.getOutputs().field).toBe(`${STORED_TEXT} und *mehr*!`);
@@ -643,7 +645,7 @@ describe("a tool table that cannot be had", () => {
         await blurEditor();
 
         expect(held()).toBe("Von einer Regel gesetzt");
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(fieldNotices()).toEqual([resourceValue("Editor_UnavailableNotice")]);
         type("!");
         expect(control.getOutputs().field).toBe("Von einer Regel gesetzt!");

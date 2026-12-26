@@ -48,12 +48,12 @@ function hintRules(): Record<string, Record<string, string>> {
     return rules;
 }
 
+/** Above and below the text. */
+export const TEXT_PADDING = tokens.spacingVerticalM;
+
+/** No box of its own: the field draws one around the text and what belongs to it. */
 export const editorTheme = EditorView.theme({
     "&": {
-        backgroundColor: tokens.colorNeutralBackground1,
-        border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`,
-        borderBottomColor: tokens.colorNeutralStrokeAccessible,
-        borderRadius: tokens.borderRadiusMedium,
         boxSizing: "border-box",
         color: tokens.colorNeutralForeground1,
         fontFamily: tokens.fontFamilyBase,
@@ -62,14 +62,8 @@ export const editorTheme = EditorView.theme({
         minHeight: "inherit",
         width: "100%",
     },
-    "&.cm-focused": {
-        outline: `${tokens.strokeWidthThick} solid ${tokens.colorStrokeFocus2}`,
-        outlineOffset: "-1px",
-    },
-    "&.cm-ay-locked": {
-        backgroundColor: tokens.colorNeutralBackground2,
-        borderBottomColor: tokens.colorNeutralStroke1,
-    },
+    // The box around the text and its buttons shows the focus for all of them.
+    "&.cm-focused": { outline: "none" },
     ".cm-scroller": {
         fontFamily: "inherit",
         lineHeight: "inherit",
@@ -79,7 +73,7 @@ export const editorTheme = EditorView.theme({
     },
     ".cm-content": {
         caretColor: tokens.colorNeutralForeground1,
-        padding: `${tokens.spacingVerticalSNudge} ${tokens.spacingHorizontalMNudge}`,
+        padding: `${TEXT_PADDING} ${tokens.spacingHorizontalL}`,
     },
     ".cm-line": { padding: "0" },
     ".cm-placeholder": { color: tokens.colorNeutralForeground4 },
@@ -166,7 +160,6 @@ export const editorTheme = EditorView.theme({
     ".cm-ay-footnote-label": { fontWeight: tokens.fontWeightSemibold },
 
     "@media (forced-colors: active)": {
-        "&.cm-focused": { outlineColor: "Highlight" },
         ".cm-ay-mark": { color: "GrayText" },
         ".cm-ay-highlight": { backgroundColor: "Mark", color: "MarkText", forcedColorAdjust: "none" },
         ".cm-ay-code": { outline: "1px solid CanvasText" },

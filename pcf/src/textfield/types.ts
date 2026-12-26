@@ -105,8 +105,9 @@ export interface TextFieldSnapshot {
      * settings could not be read. `formatting` stays as it is until the field
      * is loaded again. `mentions` goes from true to false when nobody can be
      * mentioned any more: the plug-in said that mentions are off, or the field
-     * became `plainText`, `unavailable` or `pluginInactive`. It says nothing
-     * about whether the user may change the field.
+     * became `plainText`, `unavailable` or `pluginInactive`. In these states
+     * `images` is false as well. It says nothing about whether the user may
+     * change the field.
      */
     readonly features: FieldFeatures | null;
     /**

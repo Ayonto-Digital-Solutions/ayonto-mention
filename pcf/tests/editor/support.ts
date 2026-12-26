@@ -19,19 +19,6 @@ import { previewOf } from "../../src/editor/preview";
 import { createEditorState } from "../../src/editor/setup";
 import type { EditorSetup } from "../../src/editor/setup";
 
-/**
- * jsdom lays nothing out, and its ranges cannot say where their text stands.
- * The editor asks that when something is dropped on it. An empty answer is the
- * truthful one here: nothing has a place. Only installed where it is missing.
- */
-function noRectangles(): DOMRectList {
-    const none: DOMRect[] = [];
-    return Object.assign(none, { item: (): DOMRect | null => null });
-}
-const rangePrototype = Range.prototype as Partial<Range>;
-rangePrototype.getClientRects ??= noRectangles;
-rangePrototype.getBoundingClientRect ??= (): DOMRect => new DOMRect(0, 0, 0, 0);
-
 /** An upper bound for finishing a parse, not a time anything waits for. */
 const PARSE_BUDGET_MS = 600_000;
 
@@ -220,6 +207,15 @@ export function docOf(view: EditorView): string {
     return view.state.doc.toString();
 }
 
+/** What an element says to whoever has it read out: its text, and for a picture in it the words that name it. */
+export function saidBy(element: Element): string {
+    const copy = element.cloneNode(true) as Element;
+    for (const picture of copy.querySelectorAll('[role="img"]')) {
+        picture.replaceWith(picture.getAttribute("aria-label") ?? "");
+    }
+    return copy.textContent ?? "";
+}
+
 /** What a clipboard or a drag carries, as the editor's handlers read it. */
 export function transfer(data: Readonly<Record<string, string>>, files: readonly File[] = []): DataTransfer {
     const carried = {
@@ -287,8 +283,8 @@ export function press(view: EditorView, key: string, modifiers: KeyboardEventIni
  * Fluent as this package locks it brings two copies of keyborg: one for its
  * focus outline, one inside tabster. They keep their entries under the same
  * name on the window without knowing each other's, so in a development build
- * every tab list that is taken off the page reports an instance "disposed
- * incorrectly". Nothing is wrong with the field, and the control gets Fluent
+ * a field with buttons that is taken off the page reports an instance
+ * "disposed incorrectly". Nothing is wrong with the field, and the control gets Fluent
  * from the platform, not from this lockfile.
  */
 export function withoutKeyborgNoise(): void {

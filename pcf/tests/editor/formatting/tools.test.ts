@@ -13,6 +13,7 @@ import {
     linkAsked,
     openLinkFields,
     removeLink,
+    setTextStyle,
     toggleBlock,
     toggleInline,
     toolsOf,
@@ -103,6 +104,41 @@ describe("a button pressed twice", () => {
     });
 });
 
+describe("a text style", () => {
+    test.each<[string, 0 | 1 | 2 | 3, string, string]>([
+        ["a heading of a line", 1, "Te‖xt", "# Text"],
+        ["another level", 3, "# Te‖xt", "### Text"],
+        ["text of a heading", 0, "## Te‖xt", "Text"],
+        ["one level of several", 2, "‖# a\n\n### b‖", "## a\n\n## b"],
+    ])("makes %s", (_name, level, source, after) => {
+        const view = at(source);
+        setTextStyle(level)(view);
+        expect(docOf(view)).toBe(after);
+        expect(notices).toEqual([]);
+        undo(view);
+        expect(docOf(view)).toBe(source.replace(/‖/g, ""));
+    });
+
+    test.each<[string, 0 | 1 | 2 | 3, string]>([
+        ["a heading that is one", 2, "## Te‖xt"],
+        ["text that is text", 0, "Te‖xt"],
+        ["an item, which is no heading", 0, "- Te‖xt"],
+        ["nothing", 0, "‖"],
+    ])("leaves %s alone, and there is nothing to undo", (_name, level, source) => {
+        const view = at(source);
+        expect(setTextStyle(level)(view)).toBe(true);
+        expect(docOf(view)).toBe(source.replace(/‖/g, ""));
+        expect(undo(view)).toBe(false);
+        expect(notices).toEqual([]);
+    });
+
+    test("is not set in a field that must not change", () => {
+        const view = at("## Te‖xt", { readOnly: true });
+        expect(setTextStyle(0)(view)).toBe(false);
+        expect(docOf(view)).toBe("## Text");
+    });
+});
+
 test("code in a heading keeps its small letters", () => {
     const view = at("# Gro‖ße Straße");
     toggleInline("code")(view);
@@ -166,16 +202,20 @@ describe("a button on text", () => {
         }
     });
 
-    test.each<[string, Command, string]>([
-        ["bold in a block of code", bold, "```\na‖b\n```"],
-        ["a list in a block of code", toggleBlock({ block: "list", kind: "bullet" }), "```\na‖b\n```"],
-        ["a link in a block of code", openLinkFields, "```\na‖b\n```"],
-        ["a link over two paragraphs", openLinkFields, "‖a\n\nb‖"],
-    ])("says so when it is not possible: %s", (_name, command, before) => {
+    test.each<[string, Command, string, EditorNotice]>([
+        ["bold in a block of code", bold, "```\na‖b\n```", "format-in-code"],
+        ["a list in a block of code", toggleBlock({ block: "list", kind: "bullet" }), "```\na‖b\n```", "format-in-code"],
+        ["a heading in an indented block of code", setTextStyle(1), "    a‖b", "format-in-code"],
+        ["a link in a block of code", openLinkFields, "```\na‖b\n```", "format-in-code"],
+        ["a link in code in a line", openLinkFields, "`npm‖ run` a", "format-in-code"],
+        ["a list in a table", toggleBlock({ block: "list", kind: "bullet" }), "| a‖ |\n| --- |\n| b |", "format-in-table"],
+        ["a heading in a table", setTextStyle(1), "| a‖ |\n| --- |\n| b |", "format-in-table"],
+        ["a link over two paragraphs", openLinkFields, "‖a\n\nb‖", "format-not-possible"],
+    ])("says so when it is not possible, and why where that is known: %s", (_name, command, before, notice) => {
         const view = at(before);
         expect(command(view)).toBe(true);
         expect(docOf(view)).toBe(before.replace(/‖/g, ""));
-        expect(notices).toEqual(["format-not-possible"]);
+        expect(notices).toEqual([notice]);
     });
 
     test.each<[string, SetupOverrides]>([

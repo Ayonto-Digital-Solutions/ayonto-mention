@@ -27,6 +27,7 @@ function editorSources(): readonly string[] {
         path.join(ROOT, "src", "components", "MarkdownEditor.tsx"),
         path.join(ROOT, "src", "components", "MarkdownField.tsx"),
         path.join(ROOT, "src", "components", "ConnectedField.tsx"),
+        path.join(ROOT, "src", "components", "ImagePicker.tsx"),
         path.join(ROOT, "src", "hooks", "useFieldView.ts"),
         ...all("MentionControl"),
     ];
@@ -109,16 +110,35 @@ const FORBIDDEN: readonly (readonly [what: string, pattern: RegExp, example: str
     ["browser storage", /\bcaches\./, "caches.open(name)"],
 ];
 
+/** The one click nobody makes by hand: it shows the window for choosing files, and goes nowhere. */
+const FILE_WINDOW = { file: "ImagePicker.tsx", click: "element.current?.click()" } as const;
+
+/** The text of a source file, but for that click. */
+function readSource(file: string): string {
+    const text = fs.readFileSync(file, "utf8");
+    return path.basename(file) === FILE_WINDOW.file ? text.replace(FILE_WINDOW.click, "") : text;
+}
+
 describe("the editor's own source", () => {
     const sources = editorSources();
+
+    it("clicks on nothing itself but the input for files", () => {
+        const [picker = ""] = sources.filter((file) => path.basename(file) === FILE_WINDOW.file);
+        const text = fs.readFileSync(picker, "utf8");
+
+        expect(text.split(FILE_WINDOW.click)).toHaveLength(2);
+        expect(text).toContain('<input ref={element} type="file"');
+        expect(text.match(/ref=/g)).toHaveLength(1);
+    });
 
     it("reads a field's content in one place", () => {
         const callers = sources
             .filter((file) => /\breadMarkdown\(/.test(fs.readFileSync(file, "utf8")))
             .map((file) => path.basename(file));
 
-        // The commands that write signs compare the text before and after with it, and show nothing of what they read.
-        expect(callers).toEqual(["content.ts", "inline.ts", "written.ts"]);
+        // The commands that write signs, and what brings images back into a text from outside, compare the text before
+        // and after with it. The connection hands it on to the controller as it is. None shows anything of what it reads.
+        expect(callers).toEqual(["content.ts", "inline.ts", "written.ts", "knownImages.ts", "fieldConnection.ts"]);
     });
 
     it("parses with the one parser, in one place, and brings no Markdown language of another make", () => {
@@ -189,7 +209,7 @@ describe("the editor's own source", () => {
     });
 
     it.each(sources.map((file) => [path.relative(ROOT, file), file] as const))("%s holds nothing that runs or loads", (_name, file) => {
-        const text = fs.readFileSync(file, "utf8");
+        const text = readSource(file);
 
         const found = FORBIDDEN.filter(([, pattern]) => pattern.test(text)).map(
             ([what, pattern]) => `${what}: ${pattern.exec(text)?.[0] ?? ""}`,
@@ -198,7 +218,7 @@ describe("the editor's own source", () => {
         expect(found).toEqual([]);
     });
 
-    it("creates no element but a span and a checkbox", () => {
+    it("creates no element but a span, a checkbox and a button", () => {
         // Whatever document it is asked of. React's own is told a component, not a name.
         const created = sources.flatMap((file) =>
             [...fs.readFileSync(file, "utf8").matchAll(/(?<!\bReact)\.createElement(?:NS)?\(([^)]*)\)/g)].map((match) => match[1]),
@@ -206,6 +226,9 @@ describe("the editor's own source", () => {
         const named = sources.filter((file) => /React\.createElement\(\s*["'`]/.test(fs.readFileSync(file, "utf8")));
 
         expect([...new Set(created)].sort()).toEqual(['"input"', '"span"']);
+        // What an input is, its type says, and that is one of these two wherever one is made.
+        const types = sources.flatMap((file) => [...fs.readFileSync(file, "utf8").matchAll(/\.type = ([^;]*);/g)].map((match) => match[1]));
+        expect([...new Set(types)].sort()).toEqual(['"button"', '"checkbox"']);
         expect(named).toEqual([]);
     });
 

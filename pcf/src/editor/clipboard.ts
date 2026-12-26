@@ -16,6 +16,7 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 import type { PluginValue, ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
+import type { PlainTextProjection } from "../domain/plainText";
 import { editorMode, fieldReading } from "./fieldState";
 import { plainTextOf } from "./plainStretches";
 import type { Stretch } from "./surroundings";
@@ -63,6 +64,22 @@ function pairsAcross(tree: Tree, position: number): Pair[] {
         }
     }
     return pairs;
+}
+
+/**
+ * A stretch that holds all the text of a link, with that link: two clicks on it
+ * select its text and nothing else, and nobody sees that there is more to it.
+ */
+function withLink(tree: Tree, reading: PlainTextProjection, { from, to }: Stretch, length: number): Stretch {
+    for (let node: SyntaxNode | null = tree.resolveInner(from, 1); node !== null && !node.type.is("Block"); node = node.parent) {
+        const [open, close] = node.name === "Link" ? node.getChildren("LinkMark") : [];
+        if (open === undefined || close === undefined || from < open.to || to > close.from) {
+            continue;
+        }
+        const isAll = plainTextOf(reading, open.to, from, length).trim() === "" && plainTextOf(reading, to, close.from, length).trim() === "";
+        return isAll ? { from: node.from, to: node.to } : { from, to };
+    }
+    return { from, to };
 }
 
 /** The fenced code around a position, or null. `side` is where to look from it. */
@@ -188,7 +205,8 @@ function copied(state: EditorState): Copied | null {
     const { from, to } = main.empty ? state.doc.lineAt(main.head) : main;
     const source = state.sliceDoc(from, to);
     const tree = syntaxTree(state);
-    if (insideCode(tree, from, to)) {
+    const whole = withLink(tree, reading.projection, { from, to }, state.doc.length);
+    if (insideCode(tree, whole.from, whole.to)) {
         // What is written in code is its text, without the indent plain text gives it.
         return { source, markdown: null, text: source, line: main.empty };
     }
@@ -197,7 +215,7 @@ function copied(state: EditorState): Copied | null {
         // Markup alone reads as nothing. Whoever selects it, an address within a link say, wants that.
         return { source, markdown: null, text: source, line: main.empty };
     }
-    return { source, markdown: wholeMarkdown(state, tree, from, to), text, line: main.empty };
+    return { source, markdown: wholeMarkdown(state, tree, whole.from, whole.to), text, line: main.empty };
 }
 
 /** The Markdown of the last copy that was a line nobody had selected. It is pasted as a line again. */

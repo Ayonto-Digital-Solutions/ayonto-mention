@@ -4,13 +4,18 @@ import type { Theme } from "@fluentui/react-components";
 import { IInputs, IOutputs } from "./generated/ManifestTypes";
 import { ConnectedField } from "../src/components/ConnectedField";
 import { clampFieldRows } from "../src/domain/fieldRows";
+import type { ImagePlace, MissingReason } from "../src/domain/imageTypes";
 import type { MentionPerson, MentionSetup, MentionStrings } from "../src/domain/mentionTypes";
 import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import { isDataverseId, normalizeDataverseId, resolveRecordContext, sameRecordContext } from "../src/domain/recordContext";
 import type { MentionRecordContext } from "../src/domain/recordContext";
 import type { EditorChange } from "../src/editor/content";
+import { HeldText } from "../src/editor/images/images";
+import type { ImageFailure, ImageSetup, ImageStrings } from "../src/editor/images/images";
 import type { MarkdownFieldStrings } from "../src/editor/strings";
 import { DataverseUserSearchService } from "../src/services/dataverseUserSearchService";
+import { pictureElement } from "../src/services/images/pictureElement";
+import { RichTextFiles } from "../src/services/images/richTextFiles";
 import { LIMITS } from "../src/services/text/contract";
 import { NewRecordTexts } from "../src/textfield";
 import type { FirstSave } from "../src/textfield";
@@ -154,6 +159,11 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private newTexts: NewRecordTexts | null = null;
     /** The id there is by now, while nothing proves yet that it is that record's. */
     private unprovenId: string | null = null;
+    /**
+     * True while the record is taken for the one that was new, and nothing but that speaks for it. The text goes on
+     * with it, because it follows what the form shows. An image does not: its row names the record for good.
+     */
+    private isAssumed = false;
     /** The id a new record seems to have been saved under, until the connection was told. */
     private savedAs: string | null = null;
     /**
@@ -163,6 +173,12 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private strings: MarkdownFieldStrings | undefined;
     /** What every picker of people is built from; null where the host cannot look anybody up. Made once, as the strings are. */
     private mentions: MentionSetup | null | undefined;
+    /** Keeps the images of the text; null where the host cannot keep any. */
+    private files: RichTextFiles | null = null;
+    /** What showing and adding images is built from; null without the one above. Made once, as the strings are. */
+    private images: ImageSetup | null = null;
+    /** Tells the files on their way into the text when the field holds another one. */
+    private readonly heldText = new HeldText();
 
     /** @param runsOn What the connection runs on in a test. The framework hands nothing in. */
     constructor(private readonly runsOn: ConnectionOptions = {}) {}
@@ -179,8 +195,40 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         // Not every host has every part of the context.
         const { webAPI, userSettings }: Partial<ComponentFramework.Context<IInputs>> = context;
         const options: ConnectionOptions = { api: webAPI, userId: userSettings?.userId ?? null, ...this.runsOn };
-        this.connection = new FieldConnection(options);
+        this.connection = new FieldConnection(options, () => {
+            this.heldText.replaced();
+        });
         this.saves = new SaveWatch(options);
+        this.files = this.filesOf(webAPI);
+    }
+
+    /** What keeps the images. It needs more of the Web API than anything else here, and not every host has all of it. */
+    private filesOf(webAPI: Partial<ComponentFramework.WebApi> | undefined): RichTextFiles | null {
+        const { createRecord, updateRecord, retrieveRecord, retrieveMultipleRecords, deleteRecord } = webAPI ?? {};
+        const calls: readonly unknown[] = [createRecord, updateRecord, retrieveRecord, retrieveMultipleRecords, deleteRecord];
+        if (!calls.every((call) => typeof call === "function")) {
+            return null;
+        }
+        const { scheduler } = this.runsOn;
+        return new RichTextFiles({
+            api: webAPI as ComponentFramework.WebApi,
+            place: () => this.imagePlace(),
+            ...(scheduler === undefined ? {} : { scheduler }),
+        });
+    }
+
+    /**
+     * Where an image is added. The record is named only once it is certain: as
+     * long as it is open whether an id is that of the record that was new, the
+     * image waits for the save that proves it.
+     */
+    private imagePlace(): ImagePlace | null {
+        const { target } = this;
+        if (target === null) {
+            return null;
+        }
+        const isCertain = this.newTexts === null && this.savedAs === null && this.unprovenId === null && !this.isAssumed;
+        return { entityName: target.recordTable, recordId: isCertain ? target.recordId : null, columnName: target.sourceField };
     }
 
     /**
@@ -245,6 +293,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     /** There is an id where there was none: the connection is told what that means, and the field is read after that. */
     private takeFirstSave(column: HostColumn): void {
         this.savedAs = column.recordId;
+        this.heldText.doubted();
         this.saves.readFirstSave(column, (columnText) => {
             this.tellFirstSave(columnText);
             this.openField();
@@ -264,8 +313,20 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             return;
         }
         const became = this.newTexts?.judge(columnText) ?? "saved";
+        // Only a text that was the new record's own proves it.
+        const proof = became === "saved" && columnText !== null && this.newTexts?.knows(columnText) === true ? columnText : null;
+        if (proof === null) {
+            // The text goes along all the same. A file that is on its way does not: it was meant for the new record.
+            this.heldText.replaced();
+        }
+        this.heldText.confirmed();
         if (became === "saved") {
+            // Without a proof the images that are in the text wait for the next save.
+            this.isAssumed = proof === null;
             this.newTexts = null;
+            if (proof !== null) {
+                this.files?.recordSaved(recordId, proof);
+            }
             this.connection.saved({ recordId, columnText });
         } else {
             this.unprovenId = recordId;
@@ -290,6 +351,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             // Nothing of the one that was given up follows. The editor stays, and shows the other text once the
             // focus is not in it: somebody can be typing, and what is typed counts.
             this.due = "load";
+            this.leaveImages();
         } else {
             this.connection.savedOtherwise(unprovenId, became);
         }
@@ -299,6 +361,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     private settleNew(): void {
         this.newTexts = null;
         this.unprovenId = null;
+        this.isAssumed = false;
     }
 
     /**
@@ -313,7 +376,31 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         }
         this.savedAs = null;
         this.settleNew();
+        this.leaveImages();
         this.saves.forget();
+    }
+
+    /**
+     * The form went on from a new record to the next new one, as after "save
+     * and new", and names no id for either. What was stored for the one that is
+     * left stays as it is: under the id it was saved with nobody comes back to
+     * it, but whoever opens that record finds it by its text. It would be gone
+     * if the next one was stored in its place.
+     */
+    private leaveNewRecord(): void {
+        this.editorGeneration += 1;
+        this.connection.quietly(() => {
+            this.settleNew();
+            this.leaveImages();
+            this.saves.forget();
+        });
+        this.due = "load";
+    }
+
+    /** Neither the images that wait for their record nor the files on their way go on to the next one. */
+    private leaveImages(): void {
+        this.files?.recordLeft();
+        this.heldText.recordLeft();
     }
 
     /**
@@ -327,7 +414,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const { target } = this;
         const text = (): string | null => {
             const isTelling = this.unprovenId === null || this.newTexts?.knows(this.current) === true;
-            return this.pending === null && this.connection.commitPending && isTelling ? this.current : null;
+            // Formatting that is stored after the save needs none any more, and an image in that text still does.
+            const isWaitedFor = this.connection.commitPending || this.files?.isWaitedFor(this.current) === true;
+            return this.pending === null && isWaitedFor && isTelling ? this.current : null;
         };
         if (target === null || target.recordId === null || this.masked || this.savedAs !== null || text() === null) {
             return null;
@@ -339,6 +428,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             wasStored: (columnText) => this.connection.wasStored(columnText) || this.newTexts?.knows(columnText) === true,
             report: (columnText) => {
                 this.settleNew();
+                this.files?.recordSaved(recordId, columnText);
                 this.connection.saved({ recordId, columnText });
             },
         };
@@ -530,6 +620,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             this.accept(host);
             this.due = "load";
         } else if (this.reconcile(host) === "external") {
+            if (this.isNew && this.recordContext === null && this.newTexts?.isNextNew(host) === true) {
+                this.leaveNewRecord();
+            }
             // Somebody else decided this record's text. An acknowledgement, a
             // late echo and a text already accepted change nothing, so none of
             // them disturbs what the editor is holding.
@@ -588,6 +681,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             key: `markdown-field-${this.editorGeneration.toString()}`,
             source: masked ? null : this.connection,
             mentions: this.getMentions(context),
+            images: this.getImages(context),
             readOnly: disabled,
             masked,
             notices: offline ? ["offline"] : [],
@@ -670,6 +764,25 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
     }
 
     /**
+     * What showing and adding images is built from. As with the people: it is
+     * there from the first editor on, and whether images can be added, it asks.
+     * It does not ask for the connection. Who adds an image without one is told
+     * why it did not work, and whoever pasted one would otherwise see nothing.
+     */
+    private getImages(context: ComponentFramework.Context<IInputs>): ImageSetup | null {
+        if (this.files !== null) {
+            this.images ??= {
+                service: this.files,
+                picture: pictureElement,
+                enabled: () => this.connection.canAddImages,
+                strings: this.imageStrings(context),
+                text: this.heldText,
+            };
+        }
+        return this.images;
+    }
+
+    /**
      * Opens the record of a person, through the framework's own navigation. A
      * failure is consumed: it can carry the address of the environment, the text
      * is as readable as before, and whoever reads it could do nothing about it.
@@ -692,6 +805,7 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const text = (id: string): string => resources.getString(id);
         return {
             people: text("Editor_People"),
+            who: text("Editor_MentionWho"),
             searching: text("Editor_Searching"),
             noMatches: text("Editor_NoResults"),
             searchFailed: text("Editor_LookupFailed"),
@@ -714,6 +828,54 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         };
     }
 
+    /** The localized strings for images. */
+    private imageStrings({ resources }: ComponentFramework.Context<IInputs>): ImageStrings {
+        const text = (id: string): string => resources.getString(id);
+        const named = (template: string) => (name: string) => interpolate(template, name);
+        const dismiss = text("Editor_ImageDismiss");
+        const dismissFailure = named(text("Editor_ImageDismissFailure"));
+        const failures: Readonly<Record<ImageFailure, string>> = {
+            "wrong-type": text("Editor_ImageWrongType"),
+            "too-large": text("Editor_ImageTooLarge"),
+            empty: text("Editor_ImageEmpty"),
+            unreadable: text("Editor_ImageUnreadable"),
+            "no-table": text("Editor_ImageNoTable"),
+            "no-rights": text("Editor_ImageNoRights"),
+            refused: text("Editor_ImageRefused"),
+            unreachable: text("Editor_ImageUnreachable"),
+            timeout: text("Editor_ImageTimeout"),
+            failed: text("Editor_ImageFailed"),
+            "too-many": text("Editor_ImageTooMany"),
+            "not-here": text("Editor_ImageNotHere"),
+            "column-full": text("Editor_ImageColumnFull"),
+            "too-long": text("Editor_ImageTooLong"),
+            "no-formatting": text("Editor_ImageNoFormatting"),
+            locked: text("Editor_ImageLocked"),
+            interrupted: text("Editor_ImageInterrupted"),
+        };
+        const missing: Readonly<Record<MissingReason, string>> = {
+            "no-rights": text("Editor_ImageHidden"),
+            "no-table": text("Editor_ImageHiddenNoTable"),
+            gone: text("Editor_ImageGone"),
+            unreachable: text("Editor_ImageHiddenUnreachable"),
+            "no-image": text("Editor_ImageHiddenNoImage"),
+        };
+        return {
+            pastedName: text("Editor_ImagePastedName"),
+            waiting: named(text("Editor_ImageWaiting")),
+            uploading: named(text("Editor_ImageUploading")),
+            inserted: named(text("Editor_ImageInserted")),
+            cancel: text("Editor_ImageCancel"),
+            cancelUpload: named(text("Editor_ImageCancelUpload")),
+            cancelled: named(text("Editor_ImageCancelled")),
+            dismiss,
+            dismissFailure: (name) => (name === "" ? dismiss : dismissFailure(name)),
+            failed: (name, reason) => interpolate(failures[reason], name),
+            loading: named(text("Editor_ImageLoading")),
+            missing: (reason) => missing[reason],
+        };
+    }
+
     /** The localized strings for the editor, read from the control's resources. */
     private getStrings(context: ComponentFramework.Context<IInputs>): MarkdownFieldStrings {
         const resources = context.resources;
@@ -724,12 +886,6 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
         const strings: MarkdownFieldStrings = (this.strings ??= {
             placeholder: text("Editor_Placeholder"),
             maskedValue: text("Editor_MaskedValue"),
-            modes: text("Editor_Modes"),
-            modeNames: {
-                edit: text("Editor_ModeEdit"),
-                source: text("Editor_ModeSource"),
-                read: text("Editor_ModeRead"),
-            },
             plainNotices: {
                 "too-long": interpolate(text("Editor_PlainTooLong"), limit),
                 unreadable: text("Editor_PlainUnreadable"),
@@ -745,6 +901,9 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
             nearLimit: interpolate(text("Editor_NearLimit"), limit),
             charactersLeft: (remaining: number) =>
                 interpolate(text("Editor_CharactersLeft"), formatting.formatInteger(remaining)),
+            mentionHint: text("Editor_FooterMention"),
+            signsHint: text("Editor_FooterSigns"),
+            readOnlyHint: text("Editor_FooterReadOnly"),
             fieldNotices: {
                 offline: text("Editor_OfflineNotice"),
                 "offline-locked": text("Editor_OfflineLockedNotice"),
@@ -773,12 +932,33 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 "paste-failed": text("Editor_PasteFailed"),
                 "column-full": text("Editor_ColumnFull"),
                 "format-not-possible": text("Editor_FormatNotPossible"),
+                "format-in-code": text("Editor_FormatInCode"),
+                "format-in-table": text("Editor_FormatInTable"),
+                "mention-not-possible": text("Editor_MentionNotPossible"),
+                "mention-in-code": text("Editor_MentionInCode"),
             },
             keyboardHint: text("Editor_KeyboardHint"),
             toolbar: {
                 label: text("Editor_Toolbar"),
                 controlKey: text("Editor_ControlKey"),
-                heading: (level: number) => interpolate(text("Editor_Heading"), level.toString()),
+                textStyle: text("Editor_TextStyle"),
+                textStyleHint: text("Editor_TextStyleHint"),
+                textStyles: {
+                    0: text("Editor_StyleText"),
+                    1: text("Editor_StyleHeadingLarge"),
+                    2: text("Editor_StyleHeading"),
+                    3: text("Editor_StyleHeadingSmall"),
+                },
+                groups: {
+                    font: text("Editor_GroupFont"),
+                    lists: text("Editor_GroupLists"),
+                    insert: text("Editor_GroupInsert"),
+                    history: text("Editor_GroupHistory"),
+                },
+                more: text("Editor_More"),
+                mention: text("Editor_Mention"),
+                mentionHint: text("Editor_MentionHint"),
+                showSigns: text("Editor_ShowSigns"),
                 inline: {
                     strong: text("Editor_Bold"),
                     emphasis: text("Editor_Italic"),
@@ -805,6 +985,8 @@ export class AyontoMentionControl implements ComponentFramework.ReactControl<IIn
                 linkRemove: text("Editor_LinkRemove"),
                 linkCancel: text("Editor_LinkCancel"),
                 linkRefused: text("Editor_LinkRefused"),
+                image: text("Editor_InsertImage"),
+                imageHint: text("Editor_InsertImageHint"),
             },
             preview: {
                 image: (alternativeText: string) =>

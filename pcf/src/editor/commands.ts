@@ -11,7 +11,7 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Command, KeyBinding } from "@codemirror/view";
 
-import { editorMode, fieldReading, linkOpener } from "./fieldState";
+import { editorMode, fieldReading, isReading, linkOpener } from "./fieldState";
 import { isLocked } from "./lock";
 import { allowedAddressAt, taskMarkerAt, taskMarkerOnLine } from "./treeReading";
 
@@ -37,20 +37,23 @@ export function toggleTaskAt(view: EditorView, position: number): boolean {
 }
 
 /**
- * Opens the link at a position, if there is one and its address is allowed.
- * Never in the source mode, and never in a field without formatting: there a
- * document is characters, and none of them is a link.
+ * What the link at a position opens, or null when there is none, or none whose
+ * address is allowed. Never in the source mode, and never in a field without
+ * formatting: there a document is characters, and none of them is a link.
  */
+export function addressAt(state: EditorState, position: number): string | null {
+    return state.facet(editorMode) === "source" || state.field(fieldReading).kind !== "formatted"
+        ? null
+        : allowedAddressAt(syntaxTree(state), (from, to) => state.doc.sliceString(from, to), position);
+}
+
+/** Opens the link at a position, if there is one that can be opened. */
 export function openLinkAt(view: EditorView, position: number): boolean {
-    const { state } = view;
-    if (state.facet(editorMode) === "source" || state.field(fieldReading).kind !== "formatted") {
-        return false;
-    }
-    const address = allowedAddressAt(syntaxTree(state), (from, to) => state.doc.sliceString(from, to), position);
+    const address = addressAt(view.state, position);
     if (address === null) {
         return false;
     }
-    state.facet(linkOpener)(address);
+    view.state.facet(linkOpener)(address);
     return true;
 }
 
@@ -83,12 +86,21 @@ export const editorKeymap: readonly KeyBinding[] = [
 ];
 
 /**
- * Whether a click on something that can be opened is meant to open it. For
- * reading, any is. While editing, a click puts the caret into the text like
- * anywhere else, and opening takes Ctrl or Cmd with it.
+ * Whether a click on something that can be opened is meant to open it. In a
+ * text that is read, any is. In one that is written, a click puts the caret into
+ * the text like anywhere else, and opening takes Ctrl or Cmd with it.
  */
 export function isDeliberateClick(event: MouseEvent, state: EditorState): boolean {
-    return state.facet(editorMode) === "read" || event.ctrlKey || event.metaKey;
+    return isReading(state) || event.ctrlKey || event.metaKey;
+}
+
+/**
+ * Whether a press has to be kept from the editor, because the click it begins
+ * opens something. It would put the caret there, and the text would be one that
+ * is written by the time the click comes. A press with Shift selects.
+ */
+export function isPressToOpen(event: MouseEvent, state: EditorState): boolean {
+    return event.button === 0 && !event.shiftKey && isReading(state);
 }
 
 function linkAnchor(target: EventTarget | null): Element | null {
@@ -111,6 +123,7 @@ function linkClick(event: MouseEvent, view: EditorView): boolean {
 }
 
 export const linkClicks = EditorView.domEventHandlers({
+    mousedown: (event, view) => linkAnchor(event.target) !== null && isPressToOpen(event, view.state),
     click: linkClick,
     // The middle button: without this the browser would open what the page
     // says the link is, past the check and past the one place that opens.
@@ -120,11 +133,12 @@ export const linkClicks = EditorView.domEventHandlers({
 /**
  * Only text is taken in when something is dropped on the editor.
  *
- * A file would be read and its content written into the field; pictures and
- * attachments have a way of their own, and until that exists a file dropped
- * here goes nowhere. Content without plain text, a picture dragged out of a
- * page, the editor leaves to the browser, and the browser would put it into the
- * page as the HTML it is and load what that names. So it ends here.
+ * A file would be read and its content written into the field. Pictures are
+ * taken in before that, by `images/taking`, where the field may hold them; any
+ * other file dropped here goes nowhere. Content without plain text, a picture
+ * dragged out of a page, the editor leaves to the browser, and the browser would
+ * put it into the page as the HTML it is and load what that names. So it ends
+ * here.
  */
 export const textDropsOnly = EditorView.domEventHandlers({
     drop(event) {

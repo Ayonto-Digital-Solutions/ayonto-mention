@@ -2,6 +2,7 @@
  * Copying, cutting, dragging and doubling a line: what leaves the editor, and
  * what becomes of it where it arrives.
  */
+import { undo, undoDepth } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import type { ChangeSet } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -483,10 +484,11 @@ describe("a copy of several paragraphs that goes into the text of an entry", () 
         expect(column(view)).toBe("• alphaeins\n\n  zwei\n   beta\n  ◦ unter");
     });
 
-    it("is no part of an entry in front of its mark", () => {
+    it("is a part of the entry when it goes in at its start", () => {
         const { view } = into("|- alpha\n- beta", { "text/plain": "eins\n\nzwei\n\n", [MARKDOWN_TYPE]: "eins\n\nzwei\n\n" });
 
-        expect(docOf(view)).toBe("eins\n\nzwei\n\n- alpha\n- beta");
+        // The caret cannot stand in front of a mark nobody sees, so the copy goes into the entry.
+        expect(docOf(view)).toBe("- eins\n\n  zwei\n\n  alpha\n- beta");
     });
 
     it("leaves a copy that has entries of its own to go on in the list", () => {
@@ -534,15 +536,32 @@ describe("an entry that was just begun, right below a paragraph", () => {
         expect(notices).toEqual([]);
     });
 
-    it.each(MARKS)("has its text back when that was cut: %s", async (mark) => {
+    // Without the blank line in front the empty entry would underline the paragraph, or be no entry.
+    it.each(MARKS)("has its text back when that was cut, below a blank line: %s", async (mark) => {
         const doc = `Zutaten:\n${mark} **Mehl**`;
         const { view, notices } = field(doc);
         select(view, doc.indexOf("**"), doc.length);
 
         paste(view, await take(view, "cut"));
 
-        expect(docOf(view)).toBe(doc);
+        expect(docOf(view)).toBe(`Zutaten:\n\n${mark} **Mehl**`);
         expect(notices).toEqual([]);
+        while (undoDepth(view.state) > 0) {
+            undo(view);
+        }
+        expect(docOf(view)).toBe(doc);
+    });
+
+    it.each(MARKS)("is as it was once cutting its text is undone: %s", async (mark) => {
+        const doc = `Zutaten:\n${mark} **Mehl**`;
+        const { view } = field(doc);
+        select(view, doc.indexOf("**"), doc.length);
+        await take(view, "cut");
+        expect(docOf(view)).toBe(`Zutaten:\n\n${mark} `);
+
+        undo(view);
+
+        expect(docOf(view)).toBe(doc);
     });
 
     it("takes in what is dropped behind its mark", () => {
@@ -1026,9 +1045,10 @@ describe("random stretches of random texts", () => {
                 const context = { round, doc, data, result: docOf(view) };
                 if (notices.length === 0 && data[MARKDOWN_TYPE] !== undefined && !code) {
                     formatted++;
-                    const signs = [..."*_~=`[]\\#"].filter(
-                        (sign) => count(column(view), sign) > count(before, sign) + count(data["text/plain"] ?? "", sign),
-                    );
+                    // Nobody sees the address of a link that is selected up to its last letter, and it goes along.
+                    const addresses = readMarkdown(data[MARKDOWN_TYPE]).projection?.links.map(({ target }) => target) ?? [];
+                    const brought = [data["text/plain"] ?? "", ...addresses].join("");
+                    const signs = [..."*_~=`[]\\#"].filter((sign) => count(column(view), sign) > count(before, sign) + count(brought, sign));
                     const [change] = changes;
                     const around = change === undefined ? [] : joined(text, docOf(view), change);
                     expect({ ...context, signs, around }).toEqual({ ...context, signs: [], around: [] });
@@ -1040,4 +1060,27 @@ describe("random stretches of random texts", () => {
         },
         LOOP_TIMEOUT_MS,
     );
+});
+
+describe("what is moved with the mouse leaves no sign behind", () => {
+    it.each([
+        ["a bold word", "- **|eins|** zwei\n- ^drei", "-  zwei\n- einsdrei"],
+        ["the text of a link", "a [|tag|](https://example.com/) b\n\n^c", "a  b\n\n[tag](https://example.com/)c"],
+        ["a part of a link", "a [t|ag|](https://example.com/) b\n\n^c", "a [t](https://example.com/) b\n\nagc"],
+        ["a word in code", "`|x|`^ b", "x b"],
+        ["the middle of a bold word", "a **b|c|d**^ e", "a **bd**c e"],
+        ["bold text from its middle on", "|a **b|c**^ d", "**c**a **b** d"],
+        ["into another bold word", "a *|x|* b **c^d** e", "a  b **cxd** e"],
+    ])("%s", (_what, marked, expected) => {
+        const doc = marked.replace(/[|^]/g, "");
+        const bare = marked.replace("^", "");
+        const { view } = field(doc);
+        select(view, bare.indexOf("|"), bare.lastIndexOf("|") - 1);
+
+        drag(view, view, marked.replace(/\|/g, "").indexOf("^"));
+
+        expect(docOf(view)).toBe(expected);
+        undo(view);
+        expect(docOf(view)).toBe(doc);
+    });
 });

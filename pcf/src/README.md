@@ -28,13 +28,14 @@ both, as its column is set up. The adapter renders
 the editor under `editor/`, the plain text rules, the paste conversion and the
 URL check under `domain/`. The Markdown comes from the controller under
 `textfield/`. People are picked with `editor/mentions/`, and found by
-`services/dataverseUserSearchService.ts`.
+`services/dataverseUserSearchService.ts`. Images come from `editor/images/`, and
+`services/images/richTextFiles.ts` keeps them.
 
 The field of 1.x is gone. Of it `domain/mentionMetadata.ts` is left, which says
 how the companion payload of 1.x is written: the server still reads that payload
 and names this file as its format. The control does not load it, and neither
-does it load the fake of the tool table (`services/text/fake/`), which is for
-tests only. A test follows the imports of the adapter and fails as soon as one
+does it load the fakes of the tool table and of the image table
+(`services/text/fake/`, `services/images/fake/`), which are for tests only. A test follows the imports of the adapter and fails as soon as one
 of them is reachable from it.
 
 ## The editor
@@ -50,11 +51,12 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/takeOver.ts`    | Whether content that arrives is what the editor holds already, and where the caret goes. |
 | `editor/language.ts`    | The editor's language: `markdownParser` of `domain/markdownSyntax.ts`, behind a guard. |
 | `editor/setup.ts`       | Builds the editor state; what changes without new content sits in compartments. |
+| `editor/textField.ts`   | What makes the editor a text field where a column is plain text on purpose: a key does what it says. |
 | `editor/fieldState.ts`  | Facets and fields: mode, reading, whether the field is plain text, focus, column limit, notices, the link opener. |
 | `editor/dropFormatting.ts` | The change that costs a field its formatting, made into its plain text with that change in it. |
 | `editor/plainStretches.ts` | Which plain text belongs to a stretch of the Markdown.                     |
 | `editor/preview.ts`     | The decorations of all three modes, drawn from the syntax tree.               |
-| `editor/widgets.ts`     | What stands in place of markup: bullet, task box, rule, image placeholder.    |
+| `editor/widgets.ts`     | What stands in place of markup: bullet, task box, rule, the placeholder of an image from elsewhere. |
 | `editor/treeReading.ts` | What is read off the tree beyond node names: link targets, hint blocks, tasks. |
 | `editor/links.ts`       | The address a destination stands for, and the one call of `checkUrl`.         |
 | `editor/commands.ts`    | Deliberate acts: ticking a task, opening a link, refusing dropped files and dropped HTML. |
@@ -62,12 +64,14 @@ binds CodeMirror 6 to React. Neither knows Dataverse.
 | `editor/clipboard.ts`   | Copying, cutting, dragging: the plain text of a stretch, and its Markdown under a type of its own. |
 | `editor/paste.ts`       | Pasting and dropping: HTML through `readPaste`, with a notice for each reason it gives when there is no Markdown, and Markdown from an editor, placed so that it stays what it is. |
 | `editor/listPaste.ts`   | Pasting a list where a list of its kind already is.                           |
+| `editor/linkPaste.ts`   | Pasting into the text of a link, and over a stretch that ends or begins in one. |
 | `editor/surroundings.ts` | Whether everything around a paste still reads as it did.                     |
 | `editor/limits.ts`      | The limits the editor itself sets.                                            |
 | `editor/strings.ts`     | The words the field shows, with English defaults.                             |
 | `editor/theme.ts`       | The look, from Fluent tokens only.                                            |
-| `editor/formatting/`    | What the buttons and keys do to the Markdown: `inline.ts`, `blocks.ts`, `link.ts`, `enter.ts` and `typing.ts`. `characters.ts` keeps characters that look like signs, `unmeant.ts` finds formatting that would come out of them though nobody means it, `masks.ts` remembers which backslashes the editor wrote for that, and `mending.ts` writes signs again that lost their hold. `tools.ts` puts them together and tells the toolbar what holds at the caret. |
+| `editor/formatting/`    | What the buttons and keys do to the Markdown: `inline.ts`, `blocks.ts`, `link.ts`, `enter.ts` and `typing.ts`. `characters.ts` keeps characters that look like signs, `readable.ts` those that would be read as signs and be gone, `unmeant.ts` finds formatting that would come out of them though nobody means it, `masks.ts` remembers which backslashes the editor wrote for that, and `mending.ts` writes signs again that lost their hold. `tools.ts` puts them together and tells the toolbar what holds at the caret. `written.ts` and `lines.ts` read the document as the commands see it, as a whole and line by line, `wrapped.ts` says what has signs or brackets around it, and `unseen.ts` keeps the caret and the keys off signs that are not seen. |
 | `editor/mentions/`      | The picker of people, as one addition to the editor (`mentionPicker.ts`).     |
+| `editor/images/`        | The images kept in the environment, as one addition to the editor (`images.ts`). |
 
 Rules that hold throughout, each with a test that fails when it is broken:
 
@@ -89,10 +93,12 @@ Rules that hold throughout, each with a test that fails when it is broken:
   Any page can write that type, so it is held to the same limits and checks as
   other text. The source view copies Markdown as text. A drag carries a mark of
   its own, and only the drop that brings it back takes anything away.
-- **Nothing loaded, nothing run.** Pasted HTML goes from the clipboard into
-  `readPaste` and nowhere else; the editor never holds a node of it, so a form in
-  it has nobody to answer. No `innerHTML`, no element but a `span` and a
-  checkbox, no image element, no browser storage. A link is an anchor only when
+- **Nothing a text names is loaded, and nothing runs.** Pasted HTML goes from the
+  clipboard into `readPaste` and nowhere else; the editor never holds a node of
+  it, so a form in it has nobody to answer. No `innerHTML`, no element but a
+  `span`, a checkbox and a button, no browser storage. The one element that loads
+  a picture is made in `services/images/pictureElement.ts`, for an image kept in
+  the environment and never for an address in a text. A link is an anchor only when
   `checkUrl` allows the address, and then only in its canonical form; it is
   opened in one place, on a deliberate act, with the address checked again at
   that moment. Clicks on what is drawn in place of characters are the editor's
@@ -138,10 +144,14 @@ It knows neither Dataverse nor the controller.
 | `editor/mentions/lookup.ts`   | Looks people up: the delay, one question at a time, what is read out.    |
 | `editor/mentions/list.ts`     | The list under the "@", and what the text field says about it.          |
 | `editor/mentions/pick.ts`     | Writes the person into the text, or says why not.                       |
+| `editor/mentions/apart.ts`    | A blank between a name and a word it is pasted or dropped next to.      |
 | `editor/mentions/tracking.ts` | Who stands in the text, after every change, and telling the control.    |
 | `editor/mentions/open.ts`     | Shows the names, and opens a person on the act that opens a link.       |
 | `editor/mentions/closing.ts`  | Signs typed right behind a pick go in front of its space.               |
 | `editor/mentions/deletion.ts` | Deletes a name as a whole.                                              |
+| `editor/mentions/avatar.ts`   | The round sign of a person, with the first letters of the name.         |
+| `editor/mentions/caret.ts`    | Keeps the caret from between that sign and the name.                    |
+| `editor/mentions/start.ts`    | Begins a mention from the button of the toolbar.                        |
 | `editor/mentions/emphasis.ts` | The bold, italic, struck and marked text and code around a name.        |
 | `editor/mentions/theme.ts`    | The look, from Fluent tokens only.                                      |
 
@@ -188,6 +198,45 @@ The rules, each with a test that fails when it is broken:
   title of a name is an attribute.
 - **Nobody is offered in a field that must not change,** without a connection, or
   once mentions are turned off. What stands in the text stays a mention.
+
+## Images
+
+An image is one row of `msdyn_richtextfile`, the table the rich text editor of
+the platform keeps its images in. The text refers to it as
+`![name](ayonto-image:<id>)` and holds nothing else, and the column names it by
+its file and its identifier. `domain/imageTypes.ts` says what the parts are built
+from.
+
+| File                              | What it holds                                                        |
+| --------------------------------- | -------------------------------------------------------------------- |
+| `domain/imageReference.ts`, `domain/imageTarget.ts` | The one spelling of a reference, and which image a piece of Markdown points to. |
+| `domain/imageFile.ts`             | Which files are taken, by their first bytes, and under which name.   |
+| `components/ImagePicker.tsx`      | The window for choosing files.                                       |
+| `editor/images/pictures.ts`       | Shows the images of a text in place of their Markdown.               |
+| `editor/images/taking.ts`         | Images that are pasted or dropped.                                   |
+| `editor/images/uploads.ts`        | Files on their way into the text.                                    |
+| `editor/images/heldText.ts`       | Which text a file was taken for: a file goes no further once the field holds another. |
+| `editor/images/writing.ts`        | Writes an image into the text, or says why that cannot be done there. |
+| `editor/images/textWithImages.ts` | Keeps the images of a copy that goes in as text.                     |
+| `editor/images/knownImages.ts`    | Makes an image the field knows an image again where the column brings it back as words. |
+| `editor/images/ownImage.ts`       | Which images of a text are kept in the environment.                  |
+| `services/images/richTextFiles.ts` | The rows: asking for the table, creating, entering the record.      |
+| `services/images/pictureElement.ts` | The element that shows an image.                                   |
+| `services/images/table.ts`, `readFile.ts`, `errors.ts` | The table the images are in, reading a file for it, and what an error of it means. |
+
+The rules, each with a test that fails when it is broken:
+
+- **A file on its way is no part of the document.** It stands beside the text, at
+  the place its image will come to, so nothing half done is ever saved.
+- **The file goes in as it is.** PNG, JPG and GIF, up to 10 MB, ten at once.
+- **A record only when it is proven.** The row names the record once the field was
+  read with it, or the column was read after a save and names the image.
+- **A file belongs to the text it was added to.** Once the field holds another
+  one, or the record is left, everything on its way ends.
+- **Nothing is deleted** but the row just created for an upload that is given up.
+- **Where images are off**, the field is locked or the text has no formatting,
+  there is no button and no file is taken. Images that stand in the text show
+  either way.
 
 ## The connection to the stored Markdown
 

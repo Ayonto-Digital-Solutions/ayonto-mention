@@ -118,6 +118,13 @@ export function settingsWith(formatting: boolean, mentions: boolean, graceSecond
     });
 }
 
+/** What a plug-in of 2.2.1 answers for a column with formatting where images can be added, or cannot. */
+export function settingsWithImages(images: boolean, formatting = true): FakeAnswer {
+    return withResult(settingsWith(formatting, false), {
+        images: { enabled: images, maxBytes: 10_485_760, maxPerField: 20, allowedHosts: [] },
+    });
+}
+
 /** A valid version that belongs to the plain text, and no draft of the user. */
 export const FIELD_CURRENT: FakeAnswer = doneAnswer(
     "field.read",

@@ -5,6 +5,8 @@ import type { MentionSetup } from "../domain/mentionTypes";
 import type { EditorContent } from "../editor/content";
 import { noticesFor } from "../editor/fieldView";
 import type { FieldSource } from "../editor/fieldView";
+import { images as imagesIn } from "../editor/images/images";
+import type { ImageSetup } from "../editor/images/images";
 import { mentionPicker } from "../editor/mentions/mentionPicker";
 import { useEditorBuild } from "../hooks/useEditorBuild";
 import { useFieldView } from "../hooks/useFieldView";
@@ -21,6 +23,11 @@ export interface ConnectedFieldProps
      * mentioned right now is asked of the setup, and not said by leaving it out.
      */
     readonly mentions: MentionSetup | null;
+    /**
+     * What showing and adding images is built from, read as the one above. Null
+     * where the host cannot keep any. A field without formatting has none.
+     */
+    readonly images: ImageSetup | null;
 }
 
 const NO_CONTENT: EditorContent = { kind: "markdown", markdown: "" };
@@ -29,6 +36,15 @@ const NO_CONTENT: EditorContent = { kind: "markdown", markdown: "" };
 function pickerFrom(setup: MentionSetup | null): readonly Extension[] {
     try {
         return setup === null ? [] : [mentionPicker(setup)];
+    } catch {
+        return [];
+    }
+}
+
+/** The images for one editor. A field that cannot have them shows their names, as every other image. */
+function imagesFrom(setup: ImageSetup | null): readonly Extension[] {
+    try {
+        return setup === null ? [] : [imagesIn(setup)];
     } catch {
         return [];
     }
@@ -45,11 +61,15 @@ function keysOf(setup: MentionSetup | null): string | null {
 
 interface FieldWithEditorProps extends Omit<MarkdownFieldProps, "additions" | "additionsHint"> {
     readonly mentions: MentionSetup | null;
+    readonly images: ImageSetup | null;
 }
 
 /** The field with one editor. What is added to that is made once, with it. */
-const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ mentions, ...rest }) => {
-    const [additions] = React.useState(() => pickerFrom(mentions));
+const FieldWithEditor: React.FC<FieldWithEditorProps> = ({ mentions, images, ...rest }) => {
+    const [additions] = React.useState(() => [
+        ...pickerFrom(mentions),
+        ...imagesFrom(rest.formatting === false ? null : images),
+    ]);
     return <MarkdownField {...rest} additions={additions} additionsHint={keysOf(mentions)} />;
 };
 

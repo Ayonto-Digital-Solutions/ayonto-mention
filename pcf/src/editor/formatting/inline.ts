@@ -85,16 +85,21 @@ export function insideOf(node: SyntaxNode): Span | null {
     return open === null || close === null || open.from === close.from ? null : { from: open.to, to: close.from };
 }
 
-/** Where the signs start that open formatting right in front of a place, or the place itself when none do. */
-export function inFrontOfSigns({ tree }: Written, at: number): number {
-    let place = at;
-    for (;;) {
-        const { name, from, to, parent } = tree.resolveInner(place, -1);
-        if (!name.endsWith("Mark") || to !== place || parent?.from !== from || kindOf(parent.name) === null) {
-            return place;
-        }
-        place = from;
-    }
+/** What stands around the text of every link in a stretch: a bracket, and the address behind it. */
+function aroundLinks(written: Written, stretch: Span): readonly Span[] {
+    const slice = sliceOf(written);
+    const definitions = collectDefinitions(written.tree, slice);
+    const found: Span[] = [];
+    written.tree.iterate({
+        ...stretch,
+        enter({ name, from, to, node }) {
+            const parts = name === "Link" ? linkParts(node, slice, definitions) : null;
+            if (parts !== null) {
+                found.push({ from, to: parts.textFrom }, { from: parts.textTo, to });
+            }
+        },
+    });
+    return found;
 }
 
 /** One document, and what is asked about it again and again. */
@@ -178,8 +183,10 @@ function piecesOf(
             continue;
         }
         const { text } = reading.written;
+        // In code a link would be its text and its address, both written out. So the code goes into the link.
+        const isEntered = kind === "code" && inline.node.name === "Link";
         const isAll =
-            (from <= inline.insideFrom && to >= inline.insideTo) ||
+            (!isEntered && from <= inline.insideFrom && to >= inline.insideTo) ||
             (side === "outside" &&
                 showsNothing(text, inline.node, inline.insideFrom, from) &&
                 showsNothing(text, inline.node, to, inline.insideTo));
@@ -246,24 +253,59 @@ function showsNothing(text: string, block: SyntaxNode, from: number, to: number)
     return nothing;
 }
 
-function isCovered(text: string, segment: Segment, runs: readonly Run[]): boolean {
+/** Whether all of a segment stands in runs. What is around a link in it counts for nothing, where that is named. */
+function isCovered(text: string, segment: Segment, runs: readonly Run[], around: readonly Span[]): boolean {
     let at = segment.from;
+    const isNothingUntil = (end: number): boolean => {
+        for (const { from, to } of around) {
+            if (from >= at && to <= end) {
+                if (!showsNothing(text, segment.block, at, from)) {
+                    return false;
+                }
+                at = to;
+            }
+        }
+        return showsNothing(text, segment.block, at, end);
+    };
     for (const { inside } of runs) {
         if (inside.to <= at || inside.from >= segment.to) {
             continue;
         }
-        if (!showsNothing(text, segment.block, at, inside.from)) {
+        if (!isNothingUntil(inside.from)) {
             return false;
         }
         at = Math.max(at, inside.to);
     }
-    return at >= segment.to || showsNothing(text, segment.block, at, segment.to);
+    return at >= segment.to || isNothingUntil(segment.to);
+}
+
+/** The parts of a segment that can be code: an image stays an image. */
+function besideImages(text: string, segment: Segment): readonly Segment[] {
+    const { block } = segment;
+    const parts: Segment[] = [];
+    let at = segment.from;
+    const addUntil = (to: number): void => {
+        if (at < to && !showsNothing(text, block, at, to)) {
+            parts.push({ from: at, to, block });
+        }
+    };
+    block.cursor().iterate(({ name, from, to }) => {
+        if (name === "Image" && from < segment.to && to > segment.from) {
+            addUntil(from);
+            at = to;
+        }
+    });
+    addUntil(segment.to);
+    return parts;
 }
 
 /** Whether all text of a stretch has a formatting. A stretch without text has none. */
 export function hasFormat(written: Written, stretch: Span, kind: InlineKind): boolean {
-    const segments = segmentsIn(written, stretch);
-    return segments.length > 0 && segments.every((segment) => isCovered(written.text, segment, runsIn(segment.block, kind)));
+    const all = segmentsIn(written, stretch);
+    const segments = kind === "code" ? all.flatMap((segment) => besideImages(written.text, segment)) : all;
+    // Code stands in the text of a link, and everything else around the link.
+    const around = kind === "code" ? aroundLinks(written, stretch) : [];
+    return segments.length > 0 && segments.every((segment) => isCovered(written.text, segment, runsIn(segment.block, kind), around));
 }
 
 /** The kinds of formatting text typed at a position gets. */
@@ -437,6 +479,30 @@ function withWholes(segment: Segment): Segment {
     return { from, to, block: segment.block };
 }
 
+/** A segment that has a link when it has all of its text: whoever makes that bold cannot say so of the address. */
+function withLinks(written: Written, segment: Segment): Segment {
+    const around = aroundLinks(written, segment);
+    let { from, to } = segment;
+    for (let at = 0; at + 1 < around.length; at += 2) {
+        const [open, close] = [around[at], around[at + 1]];
+        if (open !== undefined && close !== undefined && segment.from <= open.to && segment.to >= close.from) {
+            from = Math.min(from, open.from);
+            to = Math.max(to, close.to);
+        }
+    }
+    return { from, to, block: segment.block };
+}
+
+/** Segments that have a part of the same thing, as of code that goes on over two lines, made one. */
+function apart(segments: readonly Segment[]): readonly Segment[] {
+    return segments.reduce<readonly Segment[]>((all, segment) => {
+        const last = all[all.length - 1];
+        return last === undefined || last.to <= segment.from
+            ? [...all, segment]
+            : [...all.slice(0, -1), { ...last, to: Math.max(last.to, segment.to) }];
+    }, []);
+}
+
 const BITS: Readonly<Record<InlineKind, number>> = { strong: 1, emphasis: 2, strikethrough: 4, highlight: 8, code: 16 };
 
 /** Which formatting each character of the plain text has. */
@@ -494,12 +560,13 @@ export function applied(text: string, edits: readonly Edit[]): { readonly change
  * code is nothing but code.
  */
 function isExactly(
-    { written, projection }: Reading,
+    reading: Reading,
     segments: readonly Segment[],
     after: string,
     kind: InlineKind,
     on: boolean,
 ): boolean {
+    const { written, projection } = reading;
     const now = readMarkdown(after).projection;
     if (now?.text !== projection.text) {
         return false;
@@ -507,6 +574,12 @@ function isExactly(
     const asked = new Uint8Array(projection.text.length);
     for (const { from, to } of segments) {
         asked.fill(1, plainOffsetAt(projection, from, "after"), plainOffsetAt(projection, to, "before"));
+    }
+    if (kind === "code") {
+        // The address of a link stands behind its text there, and is none of it.
+        for (const { from, to } of aroundLinks(written, { from: 0, to: written.text.length })) {
+            asked.fill(0, plainOffsetAt(projection, from, "before"), plainOffsetAt(projection, to, "before"));
+        }
     }
     const formats = formatsOf(written, projection);
     const formatsNow = formatsOf(readAs(after), now);
@@ -573,7 +646,12 @@ function formatRead(written: Written, stretch: Span, kind: InlineKind, on: boole
         return null;
     }
     const reading = new Reading(written, projection);
-    const asked = segmentsIn(written, stretch).map(withWholes);
+    const whole = segmentsIn(written, stretch).map(withWholes);
+    // Code goes into the text of a link, everything else around it.
+    const asked =
+        kind === "code"
+            ? apart(whole).flatMap((segment) => besideImages(text, segment))
+            : apart(whole.map((segment) => withLinks(written, segment)));
     const bare = asked.flatMap((segment) => withoutPunctuation(text, segment));
 
     const attempt = (segments: readonly Segment[]): ChangeSet | null => {

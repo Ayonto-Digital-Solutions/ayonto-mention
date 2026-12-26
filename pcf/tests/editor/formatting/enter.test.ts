@@ -48,10 +48,30 @@ describe("Enter", () => {
         expect(docOf(view)).toBe(before.replace(/‖/g, ""));
     });
 
-    test.each(["Text‖", "# Titel‖", "```\n- a‖\n```", "‖- eins"])("does what it always did in %j", (before) => {
+    test.each(["Text‖", "# Titel‖", "```\n- a‖\n```"])("does what it always did in %j", (before) => {
         const view = at(before);
         press(view, "Enter");
         expect(marked(view)).toBe(before.replace("‖", "\n‖"));
+    });
+
+    test.each([
+        // Nobody sees that there is a sign in front of the caret.
+        ["‖- eins", "- \n- ‖eins"],
+        ["‖# Titel", "\n# ‖Titel"],
+        ["## ‖Titel", "\n## ‖Titel"],
+        ["## **‖Titel**", "\n## **‖Titel**"],
+        ["> # ‖Titel", ">\n> # ‖Titel"],
+        ["## Ti‖tel", "## Ti\n‖tel"],
+    ])("in front of the text puts an empty line above it: %j becomes %j", (before, after) => {
+        const view = at(before);
+        press(view, "Enter");
+        expect(marked(view)).toBe(after);
+    });
+
+    test("is a line break in front of a sign that is shown", () => {
+        const view = at("‖- eins", { mode: "source" });
+        press(view, "Enter");
+        expect(marked(view)).toBe("\n‖- eins");
     });
 
     test("does nothing in a field for reading", () => {
@@ -73,12 +93,42 @@ describe("Backspace right behind a sign", () => {
         ["takes an item out of its list", "- ‖eins", "‖eins"],
         ["takes a task off", "- [ ] ‖eins", "‖eins"],
         ["takes a number off", "1. ‖eins", "‖eins"],
+        ["leaves a number in the text of a task text", "- [ ] ‖2. eins", "‖2\\. eins"],
+        ["leaves a sign in the text of a task text", "- [ ] ‖# eins", "‖\\# eins"],
+        ["and below another item", "- a\n- [ ] ‖- eins", "- a\n\n‖\\- eins"],
+        ["and asterisks that would be a rule", "- [ ] ‖***", "‖\\***"],
     ])("%s", (_name, before, after) => {
         const view = at(before);
         press(view, "Backspace");
         expect(marked(view)).toBe(after);
         undo(view);
         expect(docOf(view)).toBe(before.replace("‖", ""));
+    });
+
+    test.each([
+        ["a list", "> - a\n> - b‖", "> - a\n> - b\n>\n‖"],
+        ["the middle of a list", "> - a‖\n> - b", "> - a\n>\n‖\n>\n> - b"],
+        ["tasks", "> - [ ] a‖", "> - [ ] a\n>\n‖"],
+        ["text", "> a\n>\n> ‖", "> a\n>\n‖"],
+    ])("takes only the empty line out of a quote, behind %s", (_what, start, left) => {
+        const view = at(start);
+        if (!start.endsWith(" ‖")) {
+            // The first makes an item, the second ends the list and stays in the quote.
+            press(view, "Enter");
+            press(view, "Enter");
+        }
+        press(view, "Backspace");
+        expect(marked(view)).toBe(left);
+        view.dispatch(view.state.replaceSelection("x"), { userEvent: "input.type" });
+        expect(marked(view)).toBe(left.replace("‖", "x‖"));
+    });
+
+    test("puts the caret where the text goes on, with no backslash to be seen", () => {
+        const view = at("- [ ] ‖# eins");
+        press(view, "Backspace");
+        view.dispatch(view.state.replaceSelection("x"), { userEvent: "input.type" });
+        expect(marked(view)).toBe("x‖\\# eins");
+        expect(view.contentDOM.textContent).toBe("x# eins");
     });
 
     test("deletes one character in the source", () => {

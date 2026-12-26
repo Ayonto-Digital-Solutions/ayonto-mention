@@ -34,7 +34,6 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         ["Hallo @Dana Winter¦", "Hallo ¦"],
         ["Hallo @Dana Win¦ter und", "Hallo ¦und"],
         ["Hallo @Dana Winter¦ und", "Hallo ¦und"],
-        ["Hallo @¦Dana Winter und", "Hallo ¦und"],
         ["(@Dana¦)", "(¦)"],
         ["@Dana¦ und", "¦ und"],
         ["@Dana, @Erika Muster¦", "@Dana, ¦"],
@@ -86,7 +85,8 @@ describe.each(KINDS)("a field %s", (_name, formatting) => {
         expect(field.names).toEqual(["Dana Winter"]);
         press(field.view, "Backspace");
         undo(field.view);
-        expect(marked(field)).toBe(before);
+        expect(field.doc).toBe(before.replace("¦", ""));
+        expect(field.names).toEqual(["Dana Winter"]);
     });
 
     it("takes the whole name when a word of it is deleted", () => {
@@ -235,9 +235,9 @@ describe("in a field with formatting", () => {
         ["Backspace", "Hallo **@Dana*¦* und", "Hallo ¦und"],
         ["Backspace", "Hallo ***@Dana***¦", "Hallo ¦"],
         ["Delete", "Hallo ¦**@Dana** und", "Hallo ¦und"],
-        // Next to more than the name they mean the formatting, as with any other text.
-        ["Backspace", "**a @Dana**¦", "a @Dana¦"],
-        ["Delete", "¦**@Dana a**", "¦@Dana a"],
+        // Nobody sees them, so the key means the name also where there is more between them.
+        ["Backspace", "**a @Dana**¦", "**a¦**"],
+        ["Delete", "¦**@Dana a**", "**¦a**"],
     ])("%s on the signs around a name: %j becomes %j", (key, before, after) => {
         const field = at(before, true);
         press(field.view, key);

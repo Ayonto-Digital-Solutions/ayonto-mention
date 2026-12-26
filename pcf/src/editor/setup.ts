@@ -33,6 +33,7 @@ import type { LinkOpener, PlainField, PreviewStrings } from "./fieldState";
 import { markdownLanguage } from "./language";
 import { formattingKeymap } from "./formatting/tools";
 import { formattedTyping } from "./formatting/typing";
+import { unseenKeymap, unseenSigns } from "./formatting/unseen";
 import { lock } from "./lock";
 import { pasteHandling } from "./paste";
 import { preview } from "./preview";
@@ -73,12 +74,13 @@ const formatted: Extension = [markdownLanguage, preview];
 
 /** The keys and the pasting of a field that has formatting, or had, or may get it. */
 const markdownField: Extension = [
-    keymap.of([...editorKeymap, ...formattingKeymap, ...defaultKeymap, ...historyKeymap]),
+    keymap.of([...editorKeymap, ...formattingKeymap, ...unseenKeymap, ...defaultKeymap, ...historyKeymap]),
     pasteHandling,
     linkClicks,
     // Asked behind what takes a mention away as a whole, which can delete more
     // than the key did, and in front of the limit of the column.
     Prec.high(formattedTyping),
+    unseenSigns,
 ];
 
 const formattingSlot = new Compartment();
@@ -146,7 +148,7 @@ function columnExtension({ columnLimit: limit }: Pick<EditorSetup, "columnLimit"
 
 function lockExtension(setup: Pick<EditorSetup, "mode" | "readOnly">): Extension {
     const isLocked = setup.readOnly || setup.mode === "read";
-    return isLocked ? [Prec.highest(lock()), EditorView.editorAttributes.of({ class: "cm-ay-locked" })] : [];
+    return isLocked ? Prec.highest(lock()) : [];
 }
 
 function wordsExtension(setup: Pick<EditorSetup, "label" | "placeholder" | "describedBy" | "strings">): Extension {
@@ -202,6 +204,12 @@ export function createEditorState(setup: EditorSetup, listeners: Extension = [])
             // In front of the editor's own keys, so that an addition is asked first.
             additionsSlot.of(setup.additions ?? []),
             history(),
+            // Not editable is not out of reach: a locked text is focused, read
+            // and scrolled with the keyboard, too, and the editor says from its
+            // state that it is read-only. A text that is edited has a place in
+            // the order of Tab without this, but none that whoever moves the
+            // focus by the attribute sees, as the buttons above it do.
+            EditorView.contentAttributes.of({ tabindex: "0" }),
             EditorView.lineWrapping,
             copying,
             textDropsOnly,

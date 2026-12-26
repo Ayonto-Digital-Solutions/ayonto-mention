@@ -4,7 +4,7 @@ import { undo } from "@codemirror/commands";
 import { MAX_TEXT_LENGTH } from "../src/domain/plainText";
 import type { FakeAnswer } from "../src/services/text/fake/fakeTextWebApi";
 import type { FakeField } from "../src/services/text/fake/fakeTextFields";
-import { Form, RECORD_A, draw, editor, fieldNotices, held, host, modeSwitch, pass, stage, start, type, useControlStage } from "./editor/controlStage";
+import { Form, RECORD_A, draw, editor, fieldNotices, held, host, formattingBar, pass, stage, start, type, useControlStage } from "./editor/controlStage";
 import { withoutKeyborgNoise } from "./editor/support";
 import { readResources, resourceValue } from "./support/resources";
 import { FIELD_WITHHELD, NOT_SENT, OTHER_USER, STORED_MARKDOWN, STORED_TEXT, USER, expectRowsToFollowContract } from "./text/support/harness";
@@ -133,7 +133,7 @@ describe("formatting that is not stored", () => {
 
         expect(form.values.get("description")).toBe("Hallo Welt neu");
         expect(form.held()).toBe(`${STORED_MARKDOWN} **neu**`);
-        expect(modeSwitch()).toBe("in use");
+        expect(formattingBar()).toBe("in use");
         expect(fieldNotices()).toEqual([NOT_STORED]);
 
         goOn();
@@ -200,7 +200,7 @@ describe("formatting that is not stored", () => {
         expect(fieldNotices()).toEqual([NOT_STORED]);
 
         type("x".repeat(20));
-        expect(modeSwitch()).toBe("none");
+        expect(formattingBar()).toBe("none");
         expect(fieldNotices()).toEqual([]);
         await pass(5000);
         expect(fieldNotices()).toEqual([]);

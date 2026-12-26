@@ -14,7 +14,7 @@ export const STEP_PREFIX = "Ayonto Mention: ";
 
 const limit = (name) => contract.limits.find((entry) => entry.name === name).value;
 const choice = (column, name) => contract.choices[column].find((entry) => entry.name === name).value;
-const KIND = { settings: choice("ayonto_kind", "settings"), request: choice("ayonto_kind", "request"), mention: choice("ayonto_kind", "mention") };
+const KIND = { settings: choice("ayonto_kind", "settings"), fieldstate: choice("ayonto_kind", "fieldstate"), request: choice("ayonto_kind", "request"), mention: choice("ayonto_kind", "mention") };
 const CHANNEL = Object.fromEntries(contract.choices.ayonto_channelstatus.map(({ name, value }) => [name, value]));
 const SHARE = Object.fromEntries(contract.choices.ayonto_sharestatus.map(({ name, value }) => [name, value]));
 const HOUR = 3600000;
@@ -60,6 +60,8 @@ export class Dataverse {
   constructor(environment) {
     /** Everything the environment has. Tests change it freely. */
     Object.assign(this, environment);
+    /** What the environment calls Microsoft's table for images; null where it has none. */
+    this.richTextFiles = "Rich-Text-Anhang";
     this.rows = new Map((environment.rows ?? []).map((row) => [row.ayonto_textid, row]));
     /** Every call as it came in: `POST ayonto_texts`. */
     this.calls = [];
@@ -371,6 +373,10 @@ export class Dataverse {
     if (!name) {
       throw badRequest(`Resource not found for the segment '${path}'.`);
     }
+    // Microsoft's table for images in rich text. It is asked for by name and stays out of the list of tables here.
+    if (name === "msdyn_richtextfile" && !rest && this.richTextFiles !== null) {
+      return ok(pick({ LogicalName: name, DisplayName: label(this.richTextFiles) }, METADATA.table));
+    }
     const table = this.tables.find(({ LogicalName }) => LogicalName === name);
     if (!table) {
       throw new Refusal(404, `Could not find an entity with name ${name} and id 00000000-0000-0000-0000-000000000000.`, "0x80060888-404");
@@ -493,6 +499,28 @@ export class Dataverse {
     if (kind === "cleanup.run") {
       row.ayonto_result = JSON.stringify(this.answer(kind, this.cleanUp()));
     }
+  }
+
+  /**
+   * A formatted text that somebody has saved in a column. Rows of the plug-in belong to SYSTEM; one of
+   * somebody else is planted.
+   */
+  formatted(table = "account", field = "description", { owner = SYSTEM } = {}) {
+    const id = `00000021-0000-4000-8000-${String(this.rows.size + 1).padStart(12, "0")}`;
+    const key = `f|${table}|${id}|${field}`;
+    this.rows.set(id, {
+      ayonto_textid: id,
+      ayonto_key: key,
+      ayonto_name: key,
+      ayonto_kind: KIND.fieldstate,
+      ayonto_schemaversion: 1,
+      ayonto_recordtable: table,
+      ayonto_sourcefield: field,
+      createdon: this.now,
+      _ownerid_value: owner,
+      _createdby_value: owner,
+    });
+    return id;
   }
 
   /** A mention as the plug-in stores it: a row of SYSTEM. `hours`: how long ago its delivery was asked for. */

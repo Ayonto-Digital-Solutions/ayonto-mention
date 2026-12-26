@@ -157,25 +157,25 @@
     <value>E-Mail-Benachrichtigungen</value>
   </data>
   <data name="EmailEnabled_Desc_Key" xml:space="preserve">
-    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.enabled in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.enabled in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.</value>
   </data>
   <data name="EmailSubject_Display_Key" xml:space="preserve">
     <value>E-Mail-Betreff</value>
   </data>
   <data name="EmailSubject_Desc_Key" xml:space="preserve">
-    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.subject in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.subject in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.</value>
   </data>
   <data name="EmailBody_Display_Key" xml:space="preserve">
     <value>E-Mail-Nachricht</value>
   </data>
   <data name="EmailBody_Desc_Key" xml:space="preserve">
-    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.body in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.body in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.</value>
   </data>
   <data name="EmailLinkText_Display_Key" xml:space="preserve">
     <value>E-Mail-Linktext</value>
   </data>
   <data name="EmailLinkText_Desc_Key" xml:space="preserve">
-    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.linkText in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.email.linkText in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.</value>
   </data>
   <data name="TeamsEnabled_Display_Key" xml:space="preserve">
     <value>Teams-Benachrichtigungen</value>
@@ -205,19 +205,19 @@
     <value>In-App-Benachrichtigungen</value>
   </data>
   <data name="InAppEnabled_Desc_Key" xml:space="preserve">
-    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.inApp.enabled in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.inApp.enabled in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.</value>
   </data>
   <data name="InAppTitle_Display_Key" xml:space="preserve">
     <value>In-App-Titel</value>
   </data>
   <data name="InAppTitle_Desc_Key" xml:space="preserve">
-    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.inApp.title in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.inApp.title in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.</value>
   </data>
   <data name="InAppBody_Display_Key" xml:space="preserve">
     <value>In-App-Nachricht</value>
   </data>
   <data name="InAppBody_Desc_Key" xml:space="preserve">
-    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.inApp.body in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Spalten“.</value>
+    <value>Nicht mehr verwendet, ohne Wirkung. Es gilt mentions.inApp.body in den Einstellungen der Spalte, auf der Einrichtungsseite unter „Felder“.</value>
   </data>
   <data name="InAppLinkText_Display_Key" xml:space="preserve">
     <value>In-App-Linktext</value>
@@ -262,7 +262,7 @@
     <value>Strg+Klick (Mac: Cmd+Klick) öffnet {0}</value>
   </data>
   <data name="Editor_OpenPersonKeys" xml:space="preserve">
-    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet die erwähnte Person an der Schreibmarke.</value>
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet die erwähnte Person am Cursor.</value>
   </data>
   <data name="Editor_MentionsUnavailableNotice" xml:space="preserve">
     <value>Erwähnungen sind gerade nicht verfügbar. Der Text wird normal gespeichert.</value>
@@ -298,13 +298,13 @@
     <value>{0} Vorschlag verfügbar</value>
   </data>
   <data name="Editor_CharactersLeft" xml:space="preserve">
-    <value>Noch {0} Zeichen</value>
+    <value>{0} Zeichen übrig</value>
   </data>
   <data name="Editor_OfflineNotice" xml:space="preserve">
     <value>Keine Verbindung. Der Text lässt sich weiter bearbeiten.</value>
   </data>
   <data name="Editor_OfflineLockedNotice" xml:space="preserve">
-    <value>Keine Verbindung.</value>
+    <value>Keine Verbindung. Der Text lässt sich gerade nicht ändern.</value>
   </data>
   <data name="Editor_IncompleteNotice" xml:space="preserve">
     <value>Dieses Feld ist nicht vollständig eingerichtet. Der Text wird normal gespeichert, ohne Formatierung.</value>
@@ -333,26 +333,14 @@
   <data name="Editor_MaskedValue" xml:space="preserve">
     <value>* * * * *</value>
   </data>
-  <data name="Editor_Modes" xml:space="preserve">
-    <value>Ansicht</value>
-  </data>
-  <data name="Editor_ModeEdit" xml:space="preserve">
-    <value>Bearbeiten</value>
-  </data>
-  <data name="Editor_ModeSource" xml:space="preserve">
-    <value>Quelltext</value>
-  </data>
-  <data name="Editor_ModeRead" xml:space="preserve">
-    <value>Lesen</value>
-  </data>
   <data name="Editor_PlainTooLong" xml:space="preserve">
     <value>Dieser Text ist für die Formatierung zu lang (Grenze: {0} Zeichen). Er wird als reiner Text bearbeitet.</value>
   </data>
   <data name="Editor_PlainUnreadable" xml:space="preserve">
-    <value>Dieser Text ist zu tief verschachtelt, um formatiert zu werden. Er wird als reiner Text bearbeitet.</value>
+    <value>Dieser Text hat zu viele Ebenen, um ihn formatiert zu zeigen. Er wird als reiner Text bearbeitet.</value>
   </data>
   <data name="Editor_PlainLimit" xml:space="preserve">
-    <value>Dieser Text ließ sich nicht für die Formatierung aufbereiten. Er wird als reiner Text bearbeitet.</value>
+    <value>Dieser Text lässt sich nicht formatiert zeigen. Er wird als reiner Text bearbeitet.</value>
   </data>
   <data name="Editor_PlainError" xml:space="preserve">
     <value>Dieser Text ließ sich nicht lesen. Er wird als reiner Text bearbeitet.</value>
@@ -381,14 +369,77 @@
   <data name="Editor_FormatNotPossible" xml:space="preserve">
     <value>Diese Formatierung ist an dieser Stelle nicht möglich.</value>
   </data>
+  <data name="Editor_FormatInCode" xml:space="preserve">
+    <value>In Code ist diese Formatierung nicht möglich.</value>
+  </data>
+  <data name="Editor_FormatInTable" xml:space="preserve">
+    <value>In einer Tabelle ist diese Formatierung nicht möglich.</value>
+  </data>
   <data name="Editor_Toolbar" xml:space="preserve">
     <value>Formatierung</value>
   </data>
   <data name="Editor_ControlKey" xml:space="preserve">
     <value>Strg</value>
   </data>
-  <data name="Editor_Heading" xml:space="preserve">
-    <value>Überschrift {0}</value>
+  <data name="Editor_TextStyle" xml:space="preserve">
+    <value>Textart</value>
+  </data>
+  <data name="Editor_TextStyleHint" xml:space="preserve">
+    <value>Überschrift oder normaler Text</value>
+  </data>
+  <data name="Editor_StyleText" xml:space="preserve">
+    <value>Normaler Text</value>
+  </data>
+  <data name="Editor_StyleHeadingLarge" xml:space="preserve">
+    <value>Große Überschrift</value>
+  </data>
+  <data name="Editor_StyleHeading" xml:space="preserve">
+    <value>Überschrift</value>
+  </data>
+  <data name="Editor_StyleHeadingSmall" xml:space="preserve">
+    <value>Kleine Überschrift</value>
+  </data>
+  <data name="Editor_GroupFont" xml:space="preserve">
+    <value>Schrift</value>
+  </data>
+  <data name="Editor_GroupLists" xml:space="preserve">
+    <value>Listen</value>
+  </data>
+  <data name="Editor_GroupInsert" xml:space="preserve">
+    <value>Einfügen</value>
+  </data>
+  <data name="Editor_GroupHistory" xml:space="preserve">
+    <value>Verlauf</value>
+  </data>
+  <data name="Editor_More" xml:space="preserve">
+    <value>Mehr</value>
+  </data>
+  <data name="Editor_Mention" xml:space="preserve">
+    <value>Erwähnen</value>
+  </data>
+  <data name="Editor_MentionHint" xml:space="preserve">
+    <value>Person erwähnen (@ tippen)</value>
+  </data>
+  <data name="Editor_MentionWho" xml:space="preserve">
+    <value>Wen möchtest du erwähnen? Namen tippen.</value>
+  </data>
+  <data name="Editor_MentionNotPossible" xml:space="preserve">
+    <value>An dieser Stelle lässt sich niemand erwähnen.</value>
+  </data>
+  <data name="Editor_MentionInCode" xml:space="preserve">
+    <value>In Code lässt sich niemand erwähnen.</value>
+  </data>
+  <data name="Editor_ShowSigns" xml:space="preserve">
+    <value>Formatzeichen zeigen</value>
+  </data>
+  <data name="Editor_FooterMention" xml:space="preserve">
+    <value>Mit @ erwähnst du eine Person.</value>
+  </data>
+  <data name="Editor_FooterSigns" xml:space="preserve">
+    <value>Derselbe Text, mit sichtbaren Formatzeichen.</value>
+  </data>
+  <data name="Editor_FooterReadOnly" xml:space="preserve">
+    <value>Dieses Feld kannst du nur lesen.</value>
   </data>
   <data name="Editor_Bold" xml:space="preserve">
     <value>Fett</value>
@@ -397,10 +448,10 @@
     <value>Kursiv</value>
   </data>
   <data name="Editor_Strikethrough" xml:space="preserve">
-    <value>Durchgestrichen</value>
+    <value>Durchstreichen</value>
   </data>
   <data name="Editor_Highlight" xml:space="preserve">
-    <value>Markiert</value>
+    <value>Markieren</value>
   </data>
   <data name="Editor_Code" xml:space="preserve">
     <value>Code</value>
@@ -412,13 +463,13 @@
     <value>K</value>
   </data>
   <data name="Editor_BulletList" xml:space="preserve">
-    <value>Aufzählung</value>
+    <value>Liste</value>
   </data>
   <data name="Editor_OrderedList" xml:space="preserve">
-    <value>Nummerierung</value>
+    <value>Nummerierte Liste</value>
   </data>
   <data name="Editor_TaskList" xml:space="preserve">
-    <value>Aufgabenliste</value>
+    <value>Checkliste</value>
   </data>
   <data name="Editor_Quote" xml:space="preserve">
     <value>Zitat</value>
@@ -457,7 +508,7 @@
     <value>Auf diese Adresse kann nicht verlinkt werden. Erlaubt sind Web- und E-Mail-Adressen.</value>
   </data>
   <data name="Editor_KeyboardHint" xml:space="preserve">
-    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link an der Schreibmarke oder hakt die Aufgabe in ihrer Zeile ab.</value>
+    <value>Strg+Eingabe (Mac: Cmd+Eingabe) öffnet den Link am Cursor oder setzt den Haken bei der Aufgabe in dieser Zeile.</value>
   </data>
   <data name="Editor_Image" xml:space="preserve">
     <value>Bild: {0}</value>
@@ -488,5 +539,107 @@
   </data>
   <data name="Editor_HintCaution" xml:space="preserve">
     <value>Achtung</value>
+  </data>
+  <data name="Editor_InsertImage" xml:space="preserve">
+    <value>Bild</value>
+  </data>
+  <data name="Editor_InsertImageHint" xml:space="preserve">
+    <value>Bild einfügen (PNG, JPG, GIF, bis 10 MB)</value>
+  </data>
+  <data name="Editor_ImagePastedName" xml:space="preserve">
+    <value>Bild</value>
+  </data>
+  <data name="Editor_ImageWaiting" xml:space="preserve">
+    <value>„{0}“ wird als Nächstes hochgeladen.</value>
+  </data>
+  <data name="Editor_ImageUploading" xml:space="preserve">
+    <value>„{0}“ wird hochgeladen. Bitte erst danach speichern.</value>
+  </data>
+  <data name="Editor_ImageInserted" xml:space="preserve">
+    <value>„{0}“ eingefügt</value>
+  </data>
+  <data name="Editor_ImageCancel" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="Editor_ImageCancelUpload" xml:space="preserve">
+    <value>Abbrechen: „{0}“</value>
+  </data>
+  <data name="Editor_ImageCancelled" xml:space="preserve">
+    <value>„{0}“ abgebrochen</value>
+  </data>
+  <data name="Editor_ImageDismiss" xml:space="preserve">
+    <value>Schließen</value>
+  </data>
+  <data name="Editor_ImageDismissFailure" xml:space="preserve">
+    <value>Schließen: Hinweis zu „{0}“</value>
+  </data>
+  <data name="Editor_ImageLoading" xml:space="preserve">
+    <value>„{0}“ wird geladen …</value>
+  </data>
+  <data name="Editor_ImageWrongType" xml:space="preserve">
+    <value>„{0}“ ist kein PNG, JPG oder GIF.</value>
+  </data>
+  <data name="Editor_ImageTooLarge" xml:space="preserve">
+    <value>„{0}“ ist größer als 10 MB.</value>
+  </data>
+  <data name="Editor_ImageEmpty" xml:space="preserve">
+    <value>„{0}“ ist leer.</value>
+  </data>
+  <data name="Editor_ImageUnreadable" xml:space="preserve">
+    <value>„{0}“ ließ sich nicht lesen. Bitte erneut auswählen.</value>
+  </data>
+  <data name="Editor_ImageNoTable" xml:space="preserve">
+    <value>Bilder lassen sich in dieser Umgebung nicht ablegen. Bitte an die Administration wenden.</value>
+  </data>
+  <data name="Editor_ImageNoRights" xml:space="preserve">
+    <value>Dir fehlt das Recht, Bilder abzulegen. Bitte an die Administration wenden.</value>
+  </data>
+  <data name="Editor_ImageRefused" xml:space="preserve">
+    <value>„{0}“ wurde nicht als Bild angenommen. Die Datei ist womöglich beschädigt.</value>
+  </data>
+  <data name="Editor_ImageUnreachable" xml:space="preserve">
+    <value>„{0}“ wurde nicht hochgeladen: Der Server war nicht erreichbar. Bitte erneut versuchen.</value>
+  </data>
+  <data name="Editor_ImageTimeout" xml:space="preserve">
+    <value>„{0}“ wurde nicht hochgeladen: Es hat zu lange gedauert. Bitte erneut versuchen.</value>
+  </data>
+  <data name="Editor_ImageFailed" xml:space="preserve">
+    <value>„{0}“ wurde nicht hochgeladen. Bitte erneut versuchen.</value>
+  </data>
+  <data name="Editor_ImageTooMany" xml:space="preserve">
+    <value>Es wurde kein Bild eingefügt. Bitte höchstens 10 auf einmal auswählen.</value>
+  </data>
+  <data name="Editor_ImageNotHere" xml:space="preserve">
+    <value>An dieser Stelle geht kein Bild. Bitte eine andere wählen.</value>
+  </data>
+  <data name="Editor_ImageColumnFull" xml:space="preserve">
+    <value>„{0}“ passt nicht mehr in die verbleibenden Zeichen.</value>
+  </data>
+  <data name="Editor_ImageTooLong" xml:space="preserve">
+    <value>Mit „{0}“ wäre der Text zu lang für Formatierung.</value>
+  </data>
+  <data name="Editor_ImageNoFormatting" xml:space="preserve">
+    <value>Dieser Text hat gerade keine Formatierung, deshalb geht hier kein Bild.</value>
+  </data>
+  <data name="Editor_ImageLocked" xml:space="preserve">
+    <value>„{0}“ wurde nicht eingefügt: Das Feld ist inzwischen gesperrt.</value>
+  </data>
+  <data name="Editor_ImageInterrupted" xml:space="preserve">
+    <value>„{0}“ wurde nicht eingefügt, weil das Feld neu geladen wurde. Bitte erneut einfügen.</value>
+  </data>
+  <data name="Editor_ImageHidden" xml:space="preserve">
+    <value>Dir fehlt das Recht, dieses Bild zu sehen.</value>
+  </data>
+  <data name="Editor_ImageHiddenNoTable" xml:space="preserve">
+    <value>Bilder gibt es in dieser Umgebung nicht.</value>
+  </data>
+  <data name="Editor_ImageGone" xml:space="preserve">
+    <value>Dieses Bild gibt es nicht mehr.</value>
+  </data>
+  <data name="Editor_ImageHiddenUnreachable" xml:space="preserve">
+    <value>Das Bild lässt sich gerade nicht laden.</value>
+  </data>
+  <data name="Editor_ImageHiddenNoImage" xml:space="preserve">
+    <value>Das Bild lässt sich nicht anzeigen.</value>
   </data>
 </root>

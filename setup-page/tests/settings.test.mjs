@@ -1,12 +1,12 @@
 /** The settings of a column: what they do, what they take, and that nothing else is touched. */
 import { contract } from "../mock/contract.mjs";
 import { id, TEMPLATE, USER } from "../mock/example.mjs";
-import { dialog, expect, notice, saves, settled, test } from "./fixture.mjs";
+import { dialog, expect, expectChanges, expectSaved, notice, pickTable, saves, settled, showColumn, test } from "./fixture.mjs";
 
-const DESCRIPTION = "Beschreibung (account · description)";
+const DESCRIPTION = "Beschreibung (Firma)";
 const SENDER = "mentions.email.senderQueueId";
-const NOTIFIES = "Ab dem Speichern werden echte Personen benachrichtigt, sobald jemand sie erwähnt.";
-const NOBODY = "Erwähnungen sind an, In-App-Benachrichtigung und E-Mail aber aus: Niemand wird benachrichtigt.";
+const NOTIFIES = "Ab dann bekommen echte Personen eine Nachricht, sobald jemand sie erwähnt.";
+const NOBODY = "So erfährt niemand von einer Erwähnung.";
 const FORMATTING = "Formatierung auszuschalten löscht zunächst nichts";
 
 /** The settings the page offers and that have a limit, as the contract names them. */
@@ -25,11 +25,20 @@ async function openSettings(open, column = "account-description") {
 
 /** Shows everything, the settings that are folded away too. */
 async function unfold(page) {
-  await page.locator("#settings-more").click();
+  for (const name of ["settings-texts", "settings-more"]) {
+    await page.locator(`#${name}:not([open]) > summary`).click();
+  }
+}
+
+/** Puts them away again. */
+async function foldUp(page) {
+  for (const name of ["settings-texts", "settings-more"]) {
+    await page.locator(`#${name}[open] > summary`).click();
+  }
 }
 
 async function save(page, { tick = false } = {}) {
-  await page.locator("#settings-save").click();
+  await page.locator("#columns-save").click();
   if (tick) {
     await page.locator("#dialog-check").check();
   }
@@ -64,10 +73,10 @@ const OWN = {
 
 test.describe("what a column does", () => {
   for (const [markdown, mentions, state] of [
-    [true, false, /^eingeschaltet$/],
-    [true, true, /^eingeschaltet$/],
-    [false, true, /^eingeschaltet$/],
-    [false, false, /^eingeschaltet ?einfaches Textfeld$/],
+    [true, false, []],
+    [true, true, []],
+    [false, true, []],
+    [false, false, ["einfaches Textfeld"]],
   ]) {
     test(`formatting ${markdown ? "on" : "off"}, mentions ${mentions ? "on" : "off"}`, async ({ open, dataverse }) => {
       dataverse.store("account", "description", { enabled: true, markdown: { enabled: !markdown }, mentions: { enabled: !mentions } });
@@ -76,15 +85,15 @@ test.describe("what a column does", () => {
       await part(page, "markdown").click();
       await part(page, "mentions").click();
       await expect(page.locator("#column-account-description")).toContainText("2 Änderungen");
-      await expect(page.locator("#changes")).toHaveText("2 Änderungen");
+      await expectChanges(page, 2);
       await page.locator("#columns-save").click();
       const switched = (name, on) => `${name}: ${on ? "aus → an" : "an → aus"}`;
-      await expect(dialog(page).locator("li li")).toHaveText([switched("Formatierung", markdown), switched("Erwähnungen", mentions)]);
+      await expect(dialog(page).locator("li li")).toHaveText([switched("Text formatieren", markdown), switched("Personen mit @ erwähnen", mentions)]);
       await expect(dialog(page)).toContainText(`Ändern: ${DESCRIPTION}`);
       await page.locator("#dialog-confirm").click();
       await expect(notice(page)).toContainText(`Geändert: ${DESCRIPTION}`);
       expect(dataverse.stored("account", "description").settings).toEqual(set(set(before, "markdown.enabled", markdown), "mentions.enabled", mentions));
-      await expect(page.locator("#column-account-description td").last()).toHaveText(state);
+      await expect(page.locator("#column-account-description .badge"), "only what is unusual is said").toHaveText(state);
       await expect(part(page, "markdown")).toBeChecked({ checked: markdown });
       await expect(part(page, "mentions")).toBeChecked({ checked: mentions });
     });
@@ -99,7 +108,7 @@ test.describe("what a column does", () => {
       await expect(part(page, name)).toBeDisabled();
       await expect(part(page, name)).toBeChecked({ checked: on });
     }
-    await expect(page.locator("#settings-state")).toHaveText("Die Spalte ist aus. Schalte sie ein, um diese Einstellungen zu ändern. Gespeichert bleiben sie auch so.");
+    await expect(page.locator("#settings-state")).toHaveText("Das Feld ist aus. Schalte es ein, um die Einstellungen zu ändern. Gespeichert bleiben sie auch so.");
     await expect(field(page, "mentions.inApp.title")).toHaveJSProperty("readOnly", true);
     await expect(field(page, "mentions.inApp.title")).toHaveValue(before.mentions.inApp.title);
     await expect(field(page, "mentions.share.enabled")).toBeDisabled();
@@ -114,17 +123,18 @@ test.describe("what a column does", () => {
 
   test("a new column starts with formatting and without mentions, and gets everything in one save", async ({ open, dataverse }) => {
     const page = await open("columns");
-    await page.locator("#columns-table").fill("Firma · account");
+    await pickTable(page);
+    await showColumn(page);
     await expect(part(page, "markdown")).toBeChecked();
     await expect(part(page, "markdown")).toBeDisabled();
     await expect(part(page, "mentions")).not.toBeChecked();
     await part(page, "switch").click();
     await part(page, "mentions").click();
     await part(page, "markdown").click();
-    await part(page, "open").click();
+    await unfold(page);
     await field(page, "mentions.inApp.expiryDays").fill("30");
-    await expect(page.locator("#column-account-description td").last()).toHaveText("wird eingeschaltet 3 Änderungen");
-    await page.locator("#settings-save").click();
+    await expect(page.locator("#column-account-description .badge")).toHaveText(["wird eingeschaltet", "3 Änderungen"]);
+    await page.locator("#columns-save").click();
     await expect(dialog(page)).toContainText(`Einschalten: ${DESCRIPTION}`);
     await expect(dialog(page), "there is no text yet that could lose anything").not.toContainText(FORMATTING);
     await page.locator("#dialog-confirm").click();
@@ -139,20 +149,21 @@ test.describe("what a column does", () => {
   test("a column that is not suitable shows no switches it does not have, and one that is on can only be switched off", async ({ open, dataverse }) => {
     dataverse.store("account", "example_rich", OWN);
     const page = await open("columns");
-    await page.locator("#columns-table").fill("Firma · account");
-    await expect(part(page, "markdown", "account-example_secured")).toHaveCount(0);
+    await pickTable(page);
+    await expect(page.locator("#column-account-example_secured")).toBeVisible();
     await expect(part(page, "open", "account-example_secured")).toHaveCount(0);
+    await showColumn(page, "account-example_rich");
     await expect(part(page, "switch", "account-example_rich")).toBeEnabled();
     await expect(part(page, "mentions", "account-example_rich")).toBeDisabled();
-    await part(page, "open", "account-example_rich").click();
     await expect(field(page, "mentions.inApp.title")).toHaveJSProperty("readOnly", true);
   });
 });
 
 test.describe("what the question before a save says", () => {
-  /** Changes something, reads the question and says no. */
-  async function questionAfter(page, change) {
-    await change();
+  /** Presses a switch of a column, reads the question and says no. */
+  async function questionAfter(page, name, column = "account-description") {
+    await showColumn(page, column);
+    await part(page, name, column).click();
     await page.locator("#columns-save").click();
     const text = await dialog(page).innerText();
     await page.locator("#dialog-cancel").click();
@@ -165,10 +176,10 @@ test.describe("what the question before a save says", () => {
     dataverse.store("account", "name", { enabled: false, mentions: { enabled: true } });
     dataverse.store("contact", "description", { enabled: true, mentions: { enabled: true } });
     const page = await open("columns");
-    expect(await questionAfter(page, () => part(page, "mentions").click())).toContain(NOTIFIES);
-    expect(await questionAfter(page, () => part(page, "switch", "account-name").click()), "mentions were on already, and the column was not").toContain(NOTIFIES);
-    expect(await questionAfter(page, () => part(page, "markdown", "contact-description").click())).not.toContain(NOTIFIES);
-    expect(await questionAfter(page, () => part(page, "mentions", "contact-description").click())).not.toContain(NOTIFIES);
+    expect(await questionAfter(page, "mentions")).toContain(NOTIFIES);
+    expect(await questionAfter(page, "switch", "account-name"), "mentions were on already, and the column was not").toContain(NOTIFIES);
+    expect(await questionAfter(page, "markdown", "contact-description")).not.toContain(NOTIFIES);
+    expect(await questionAfter(page, "mentions", "contact-description")).not.toContain(NOTIFIES);
     expect(saves(dataverse)).toEqual([]);
   });
 
@@ -176,29 +187,29 @@ test.describe("what the question before a save says", () => {
     dataverse.store("account", "description", { enabled: true });
     dataverse.store("contact", "description", { enabled: true, markdown: { enabled: false } });
     const page = await open("columns");
-    const text = await questionAfter(page, () => part(page, "markdown").click());
+    const text = await questionAfter(page, "markdown");
     expect(text).toContain(FORMATTING);
     const days = contract.limits.find(({ name }) => name === "staleVersionDays").value;
     expect(text).toContain(`sonst frühestens nach ${days} Tagen`);
-    expect(await questionAfter(page, () => part(page, "markdown", "contact-description").click())).not.toContain(FORMATTING);
-    expect(await questionAfter(page, () => part(page, "switch").click()), "a column that is off keeps its texts too").not.toContain(FORMATTING);
+    expect(await questionAfter(page, "markdown", "contact-description")).not.toContain(FORMATTING);
+    expect(await questionAfter(page, "switch"), "a column that is off keeps its texts too").not.toContain(FORMATTING);
   });
 
   test("mentions on and both channels off: nobody is notified, and the page says so everywhere", async ({ open, dataverse }) => {
     dataverse.store("account", "description", { enabled: true });
     const page = await openSettings(open);
     await part(page, "mentions").click();
-    await expect(page.locator("#settings-state")).toBeEmpty();
+    await expect(page.locator("#settings-nobody")).toBeEmpty();
     await field(page, "mentions.inApp.enabled").click();
-    await expect(page.locator("#settings-state")).toHaveText(NOBODY);
-    await page.locator("#settings-save").click();
+    await expect(page.locator("#settings-nobody")).toHaveText(`Beides ist aus. ${NOBODY}`);
+    await page.locator("#columns-save").click();
     await expect(dialog(page)).toContainText(NOBODY);
     await expect(dialog(page)).not.toContainText(NOTIFIES);
     await page.locator("#dialog-confirm").click();
     await settled(page);
-    await expect(page.locator("#column-account-description td").last()).toContainText("niemand wird benachrichtigt");
+    await expect(page.locator("#column-account-description")).toContainText("niemand wird benachrichtigt");
     await field(page, "mentions.inApp.enabled").click();
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(dialog(page), "the channel is what starts it now").toContainText(NOTIFIES);
   });
 
@@ -262,13 +273,14 @@ test.describe("what a field takes", () => {
   test("what is no whole number is none", async ({ open, dataverse }) => {
     dataverse.store("account", "description", OWN);
     const page = await openSettings(open);
+    await unfold(page);
     for (const text of ["", "7,5", "1e1", "-3", "zwei", "99999999999999999999"]) {
       await field(page, "mentions.inApp.expiryDays").fill(text);
       await expect(noteOf(page, "mentions.inApp.expiryDays"), text).toHaveText("Trage eine ganze Zahl von 1 bis 90 ein.");
       await expect(field(page, "mentions.inApp.expiryDays"), "and stays as it was typed").toHaveValue(text);
     }
     await field(page, "mentions.inApp.expiryDays").fill("14");
-    await expect(page.locator("#changes"), "the stored value again is no change").toHaveText("0 Änderungen");
+    await expectSaved(page);
   });
 
   test("a wrong value is not saved: the page leads to it, even if it is folded away", async ({ open, dataverse }) => {
@@ -280,11 +292,12 @@ test.describe("what a field takes", () => {
     await field(page, "mentions.email.body").fill("x".repeat(4001));
     await part(page, "open", "contact-description").click();
     await part(page, "markdown", "contact-description").click();
+    await foldUp(page);
     await page.locator("#columns-save").click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(notice(page).locator("li")).toHaveText([
       `${DESCRIPTION}, Text der E-Mail: Zu lang: 4001 Zeichen, erlaubt sind höchstens 4000.`,
-      `${DESCRIPTION}, Sperrfrist (Minuten): Trage eine ganze Zahl von 0 bis 10080 ein.`,
+      `${DESCRIPTION}, Pause bis zur nächsten Nachricht (Minuten): Trage eine ganze Zahl von 0 bis 10080 ein.`,
     ]);
     await expect(field(page, "mentions.email.body")).toBeFocused();
     await field(page, "mentions.email.body").fill("kurz");
@@ -301,7 +314,7 @@ test.describe("what a field takes", () => {
     await part(page, "switch").click();
     await expect(field(page, "mentions.graceSeconds"), "what is right is locked").not.toBeEditable();
     await page.locator("#columns-save").click();
-    await expect(notice(page)).toContainText("Sperrfrist (Minuten)");
+    await expect(notice(page)).toContainText("Pause bis zur nächsten Nachricht (Minuten)");
     await expect(field(page, "mentions.cooldownMinutes")).toBeFocused();
     await expect(field(page, "mentions.cooldownMinutes")).toBeEditable();
     await field(page, "mentions.cooldownMinutes").fill("90");
@@ -309,17 +322,23 @@ test.describe("what a field takes", () => {
     expect(dataverse.stored("account", "description").settings).toMatchObject({ enabled: false, mentions: { cooldownMinutes: 90 } });
   });
 
-  test("the row is hidden by the search: closing its settings leads to the search", async ({ open, dataverse }) => {
+  test("the row is hidden by the search: its settings stay, with what was typed", async ({ open, dataverse }) => {
     dataverse.store("account", "description", OWN);
     const page = await openSettings(open);
+    await unfold(page);
+    await field(page, "mentions.inApp.title").fill("Mein Titel");
+    await page.locator("#fields-more-head").click();
     await page.locator("#columns-search").fill("gibt es nicht");
-    await page.locator("#settings-close").click();
+    await expect(page.locator("#fields-empty")).toBeVisible();
     await expect(page.locator("#columns-search")).toBeFocused();
+    await expect(field(page, "mentions.inApp.title")).toHaveValue("Mein Titel");
+    await expectChanges(page, 1);
   });
 
   test("an empty text means the default text: it stands there in grey, and that is what is saved", async ({ open, dataverse }) => {
     dataverse.store("account", "description", OWN);
     const page = await openSettings(open);
+    await unfold(page);
     for (const [button, language] of [["DE", "de"], ["EN", "en"]]) {
       await page.getByRole("button", { name: button, exact: true }).click();
       for (const text of contract.mentionDelivery.defaultTexts.filter(({ path }) => !path.startsWith("mentions.teams."))) {
@@ -329,8 +348,8 @@ test.describe("what a field takes", () => {
     await page.getByRole("button", { name: "DE", exact: true }).click();
     await expect(field(page, "mentions.inApp.title")).toHaveValue("{{actor}} wartet auf dich");
     await field(page, "mentions.inApp.title").fill("");
-    await page.locator("#settings-save").click();
-    await expect(dialog(page).locator("li li")).toHaveText(["Titel in der App: „{{actor}} wartet auf dich“ → Standardtext"]);
+    await page.locator("#columns-save").click();
+    await expect(dialog(page).locator("li li")).toHaveText(["Überschrift der Nachricht: „{{actor}} wartet auf dich“ → Standardtext"]);
     await page.locator("#dialog-confirm").click();
     await settled(page);
     expect(dataverse.stored("account", "description").settings.mentions.inApp.title).toBe("");
@@ -349,12 +368,13 @@ test.describe("what a field takes", () => {
 
 test.describe("placeholders", () => {
   test("a click puts one where the cursor is, in the text that was used last", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true, email: { enabled: true, senderQueueId: id(10, 1) } } });
     const page = await openSettings(open);
-    await expect(page.locator("#settings-placeholders")).toContainText("Platzhalter für „Titel in der App“:");
+    await unfold(page);
+    await expect(page.locator("#settings-placeholders")).toContainText("Einfügen in „Überschrift der Nachricht“:");
     await field(page, "mentions.email.subject").fill("Neu: !");
     await page.keyboard.press("ArrowLeft");
-    await expect(page.locator("#settings-placeholders")).toContainText("Platzhalter für „Betreff der E-Mail“:");
+    await expect(page.locator("#settings-placeholders")).toContainText("Einfügen in „Betreff der E-Mail“:");
     await page.locator("#insert-record").click();
     await expect(field(page, "mentions.email.subject")).toBeFocused();
     await expect(field(page, "mentions.email.subject")).toHaveValue("Neu: {{record}}!");
@@ -366,13 +386,14 @@ test.describe("placeholders", () => {
   });
 
   test("what only looks like one is named before the save, with what becomes of it, and hinders nothing", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true, mentions: { email: { body: "{{alt}}" } } });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true, email: { body: "{{alt}}" } } });
     const page = await openSettings(open);
+    await unfold(page);
     await field(page, "mentions.inApp.body").fill("{{actor}} {{Actor}} {{ record }} {{field}} {x} {{Actor}}");
     const text = "Kein Platzhalter und bleibt so in der Nachricht stehen: {{Actor}}, {{ record }}";
     await expect(noteOf(page, "mentions.inApp.body")).toHaveText(text);
     await expect(field(page, "mentions.inApp.body")).toHaveAttribute("aria-invalid", "false");
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(dialog(page), "one that was there before is not part of this change").toContainText(text);
     await expect(dialog(page)).not.toContainText("{{alt}}");
     await page.locator("#dialog-confirm").click();
@@ -386,14 +407,14 @@ test.describe("read access", () => {
     dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
     await field(page, "mentions.share.enabled").click();
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(dialog(page)).toContainText("Dataverse gibt den Zugriff auf einen Datensatz der Tabelle Firma an seine untergeordneten Datensätze");
     await expect(dialog(page).locator("label.check")).toHaveText("Ich habe das geprüft.");
     await expect(page.locator("#dialog-confirm")).toBeDisabled();
     await page.locator("#dialog-check").check();
     await expect(page.locator("#dialog-confirm")).toBeEnabled();
     await page.locator("#dialog-cancel").click();
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(page.locator("#dialog-check"), "empty again after a no").not.toBeChecked();
     await expect(page.locator("#dialog-confirm")).toBeDisabled();
     expect(saves(dataverse)).toEqual([]);
@@ -402,12 +423,12 @@ test.describe("read access", () => {
     expect(dataverse.stored("account", "description").settings.mentions.share.enabled).toBe(true);
 
     await field(page, "mentions.share.enabled").click();
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(page.locator("#dialog-check"), "taking it away needs none").toHaveCount(0);
     await page.locator("#dialog-confirm").click();
     await settled(page);
     await field(page, "mentions.share.enabled").click();
-    await page.locator("#settings-save").click();
+    await page.locator("#columns-save").click();
     await expect(page.locator("#dialog-check")).not.toBeChecked();
   });
 
@@ -416,6 +437,7 @@ test.describe("read access", () => {
     dataverse.store("contact", "description", { enabled: true, mentions: { share: { enabled: true } } });
     const page = await open("columns");
     for (const [column, name] of [["account-description", "switch"], ["contact-description", "mentions"]]) {
+      await showColumn(page, column);
       await part(page, name, column).click();
       await page.locator("#columns-save").click();
       await expect(page.locator("#dialog-confirm"), column).toBeDisabled();
@@ -434,8 +456,8 @@ test.describe("nothing else is touched", () => {
     await unfold(page);
     const changes = [
       ["markdown.enabled", false, () => part(page, "markdown").click()],
-      ["mentions.inApp.enabled", false, () => field(page, "mentions.inApp.enabled").click()],
       ["mentions.inApp.body", "Zeile 1\nZeile 2", () => field(page, "mentions.inApp.body").fill("Zeile 1\nZeile 2")],
+      ["mentions.inApp.enabled", false, () => field(page, "mentions.inApp.enabled").click()],
       ["mentions.graceSeconds", 0, () => field(page, "mentions.graceSeconds").fill("0")],
       ["mentions.email.enabled", false, () => field(page, "mentions.email.enabled").click()],
       ["mentions.appId", id(11, 1), () => field(page, "mentions.appId").fill(id(11, 1))],
@@ -461,19 +483,20 @@ test.describe("nothing else is touched", () => {
   test("somebody else saved in between: nothing is overwritten, what was typed stays, and the next save has both", async ({ open, dataverse }) => {
     dataverse.store("account", "description", OWN);
     const page = await openSettings(open);
+    await unfold(page);
     await field(page, "mentions.inApp.title").fill("Mein Titel");
     await field(page, "mentions.email.subject").fill("Mein Betreff");
     dataverse.store("account", "description", { ...OWN, mentions: { ...OWN.mentions, graceSeconds: 33, email: { ...OWN.mentions.email, subject: "Mein Betreff" } } });
     await save(page);
     await expect(notice(page).locator("li")).toHaveText([
       `Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`,
-      "Wartezeit vor der Benachrichtigung (Sekunden): 12 → 33",
+      "Wartezeit vor der Nachricht (Sekunden): 12 → 33",
       "Betreff der E-Mail: Standardtext → „Mein Betreff“",
     ]);
     expect(saves(dataverse)).toEqual([]);
     await expect(field(page, "mentions.inApp.title")).toHaveValue("Mein Titel");
     await expect(field(page, "mentions.graceSeconds")).toHaveValue("33");
-    await expect(page.locator("#changes"), "what the other one did too is no wish any more").toHaveText("1 Änderung");
+    await expectChanges(page, 1); // What the other one did too is no wish any more.
     await save(page);
     expect(dataverse.stored("account", "description")).toMatchObject({ version: 3, settings: { mentions: { graceSeconds: 33, inApp: { title: "Mein Titel" }, email: { subject: "Mein Betreff" } } } });
   });
@@ -481,6 +504,7 @@ test.describe("nothing else is touched", () => {
   test("nobody knows what became of a save: the wishes stay, and saving again finds them fulfilled", async ({ open, dataverse, offences }) => {
     dataverse.store("account", "description", OWN);
     const page = await openSettings(open);
+    await unfold(page);
     await field(page, "mentions.inApp.title").fill("Mein Titel");
     dataverse.next(/^DELETE ayonto_texts/, () => {
       dataverse.next(/^POST ayonto_texts$/, "lose");
@@ -491,7 +515,6 @@ test.describe("nothing else is touched", () => {
     await expect(notice(page)).toContainText(`Unklar: ${DESCRIPTION}.`);
     await expect(field(page, "mentions.inApp.title")).toHaveValue("Mein Titel");
     dataverse.recover();
-    await field(page, "mentions.graceSeconds").evaluate((input) => (input.closest("details").open = true));
     await field(page, "mentions.graceSeconds").fill("20");
     await save(page);
     await expect(notice(page), "the own save is not taken for somebody else's").toContainText(`Geändert: ${DESCRIPTION}`);
@@ -509,59 +532,55 @@ test.describe("nothing else is touched", () => {
     dataverse.recover();
     dataverse.store("account", "description", { ...settings, mentions: { ...settings.mentions, share: { enabled: true } } });
     const before = saves(dataverse).length;
-    await page.locator("#settings-save").click();
-    await expect(page.locator("#dialog-check"), "the page does not know of it yet").toHaveCount(0);
-    await page.locator("#dialog-confirm").click();
-    await settled(page);
-    await expect(notice(page).locator("li")).toHaveText([
-      `Nicht gespeichert: ${DESCRIPTION}. Jemand anderes hat die Einstellungen inzwischen geändert:`,
-      "Lesezugriff auf den Datensatz geben: aus → an",
-    ]);
+    await page.locator("#columns-save").click();
+    // What is there is read before anybody is asked: the question knows of it at once.
+    await expect(page.getByRole("dialog")).toContainText(`${DESCRIPTION}: Seit dem letzten Lesen ist auch das anders:`);
+    await expect(page.getByRole("dialog")).toContainText("Datensatz lesen lassen: aus → an");
+    await expect(page.locator("#dialog-confirm"), "nothing goes without the tick").toBeDisabled();
+    await page.locator("#dialog-cancel").click();
     expect(saves(dataverse), "nothing was sent that nobody was asked about").toHaveLength(before);
-    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await expectChanges(page, 1);
     await save(page, { tick: true });
     expect(dataverse.stored("account", "description").settings.mentions).toMatchObject({ enabled: true, share: { enabled: true } });
   });
 });
 
 test.describe("using it", () => {
-  test("with the keyboard alone: open, type, save, close, and the focus is always somewhere useful", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true });
+  test("with the keyboard alone: open, unfold, type, save, and the focus is always somewhere useful", async ({ open, dataverse }) => {
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await open("columns");
+    const tabTo = async (target) => {
+      for (let step = 0; step < 25 && !(await target.evaluate((element) => element === document.activeElement)); step += 1) {
+        await page.keyboard.press("Tab");
+      }
+      await expect(target).toBeFocused();
+    };
     await part(page, "open").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#settings-title")).toBeFocused();
-    await expect(part(page, "open")).toHaveAttribute("aria-expanded", "true");
-    for (let step = 0; step < 6; step += 1) {
-      await page.keyboard.press("Tab");
-    }
-    await expect(field(page, "mentions.inApp.title")).toBeFocused();
+    await expect(part(page, "open")).toHaveAttribute("aria-pressed", "true");
+    await tabTo(page.locator("#settings-texts-head"));
+    await page.keyboard.press("Enter");
+    await tabTo(field(page, "mentions.inApp.title"));
     await page.keyboard.type("Neu für dich");
-    await page.locator("#settings-save").focus();
+    await tabTo(page.locator("#columns-save"));
     await page.keyboard.press("Enter");
     await expect(page.locator("#dialog-cancel")).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(page.locator("#settings-save")).toBeFocused();
+    await expect(page.locator("#columns-save")).toBeFocused();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await settled(page);
     expect(dataverse.stored("account", "description").settings.mentions.inApp.title).toBe("Neu für dich");
-    await expect(page.locator("#notice-columns"), "the button is locked now, so the result is next").toBeFocused();
-    await page.locator("#settings-close").focus();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#settings")).toHaveCount(0);
-    await expect(part(page, "open")).toBeFocused();
-    await expect(part(page, "open")).toHaveAttribute("aria-expanded", "false");
-    await page.keyboard.press("Enter");
-    await part(page, "open").focus();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#settings"), "the name closes it too").toHaveCount(0);
+    await expect(page.locator("#notice-columns"), "the button is gone now, so the result is next").toBeFocused();
+    await expectSaved(page);
   });
 
   test("a question that was just closed does not take the next one along", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
+    await unfold(page);
     await field(page, "mentions.inApp.title").fill("Neu");
     // The browser says „closed“ later than it closes. Here everything happens before that: what is
     // only waited for in between comes first.
@@ -574,9 +593,9 @@ test.describe("using it", () => {
           await null;
         }
       };
-      await press("settings-save");
+      await press("columns-save");
       await press("dialog-cancel");
-      await press("settings-save");
+      await press("columns-save");
       return closed;
     });
     expect(early).toBe(0);
@@ -588,8 +607,9 @@ test.describe("using it", () => {
   });
 
   test("a field that is typed into is never replaced, whatever else is drawn", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
+    await unfold(page);
     const title = field(page, "mentions.inApp.title");
     await title.evaluate((input) => {
       input.dataset.same = "yes";
@@ -597,7 +617,8 @@ test.describe("using it", () => {
       input.addEventListener("blur", () => (input.dataset.lost = String(Number(input.dataset.lost) + 1)));
     });
     await title.pressSequentially("Ein Titel {{x}}");
-    await page.keyboard.press("Home");
+    // Not the key „Home“: on a Mac it scrolls a page that is scrolled.
+    await title.evaluate((input) => input.setSelectionRange(0, 0));
     await page.keyboard.type("A");
     await expect(title).toHaveValue("AEin Titel {{x}}");
     await expect(title).toHaveAttribute("data-same", "yes");
@@ -605,7 +626,7 @@ test.describe("using it", () => {
   });
 
   test("an id is taken in small letters, and the cursor stays where the person types", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
     await unfold(page);
     const app = field(page, "mentions.appId");
@@ -619,7 +640,7 @@ test.describe("using it", () => {
 
   test("an id that was stored in capitals is one, too, and the page leaves it as it is", async ({ open, dataverse }) => {
     const stored = `AB${id(11, 1).slice(2)}`;
-    dataverse.store("account", "description", { enabled: true, mentions: { appId: stored } });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true, appId: stored } });
     const page = await openSettings(open);
     await unfold(page);
     const app = field(page, "mentions.appId");
@@ -627,15 +648,15 @@ test.describe("using it", () => {
     await expect(noteOf(page, "mentions.appId")).toHaveText("");
     await app.press("End");
     await app.press("1");
-    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await expectChanges(page, 1);
     await app.press("Backspace");
-    await expect(page.locator("#changes"), "the stored id again is no change").toHaveText("0 Änderungen");
+    await expectSaved(page); // The stored id again is no change.
     await app.evaluate((input) => {
       const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
       Object.defineProperty(input, "value", { get: () => value.get.call(input), set: (text) => (input.dataset.written = text) });
     });
     await part(page, "markdown").click();
-    await expect(page.locator("#changes")).toHaveText("1 Änderung");
+    await expectChanges(page, 1);
     await expect(app, "and it is not written into the field again").not.toHaveAttribute("data-written");
     await save(page);
     expect(dataverse.stored("account", "description").settings).toMatchObject({ mentions: { appId: stored } });
@@ -644,21 +665,23 @@ test.describe("using it", () => {
   test("discarding gives the stored values back, and another table closes the settings", async ({ open, dataverse }) => {
     dataverse.store("account", "description", OWN);
     const page = await openSettings(open);
+    await unfold(page);
     await field(page, "mentions.inApp.title").fill("Anders");
     await field(page, "mentions.email.enabled").click();
     await page.locator("#columns-discard").click();
     await expect(field(page, "mentions.inApp.title")).toHaveValue(OWN.mentions.inApp.title);
     await expect(field(page, "mentions.email.enabled")).toBeChecked();
-    await page.locator("#columns-table").fill("Kontakt · contact");
+    await pickTable(page, "Kontakt");
     await expect(page.locator("#settings")).toHaveCount(0);
   });
 
   test("the language changes in the middle of it, and what was typed stays", async ({ open, dataverse }) => {
-    dataverse.store("account", "description", { enabled: true });
+    dataverse.store("account", "description", { enabled: true, mentions: { enabled: true } });
     const page = await openSettings(open);
+    await unfold(page);
     await field(page, "mentions.inApp.title").fill("{{Actor}}");
     await page.getByRole("button", { name: "EN", exact: true }).click();
-    await expect(page.locator("#settings-title")).toHaveText("Settings: Beschreibung (account · description)");
+    await expect(page.locator("#settings-title")).toHaveText("Beschreibung");
     await expect(field(page, "mentions.inApp.title")).toHaveValue("{{Actor}}");
     await expect(noteOf(page, "mentions.inApp.title")).toHaveText("No placeholder, stays in the message as it is: {{Actor}}");
   });
@@ -667,11 +690,11 @@ test.describe("using it", () => {
     dataverse.me.privileges = { ...USER };
     dataverse.store("account", "description", OWN);
     const page = await open("columns");
-    await page.locator("#columns-table").fill("Firma · account");
-    await page.locator("#column-account-description-ask").click();
-    await settled(page);
+    await pickTable(page);
+    await showColumn(page);
     await expect(page.locator("#column-account-description")).toContainText("eingeschaltet");
-    await expect(part(page, "open")).toHaveCount(0);
+    await expect(part(page, "switch")).toBeDisabled();
+    await expect(field(page, "mentions.inApp.title")).toHaveCount(0);
     await expect(part(page, "mentions")).toHaveCount(0);
   });
 });

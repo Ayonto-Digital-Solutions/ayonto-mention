@@ -11,6 +11,7 @@ const BULLET: BlockCommand = { block: "list", kind: "bullet" };
 const ORDERED: BlockCommand = { block: "list", kind: "ordered" };
 const TASK: BlockCommand = { block: "list", kind: "task" };
 const QUOTE: BlockCommand = { block: "quote" };
+const TEXT: BlockCommand = { block: "text" };
 
 /** What a command makes of a document with the selection between two bars, or the caret at one. */
 function run(source: string, command: BlockCommand): string | null {
@@ -36,6 +37,12 @@ test.each<[string, BlockCommand, string, string]>([
     ["starts one on an empty line", H1, "a\n\n‖", "a\n\n# "],
     ["leaves blank lines alone", H1, "‖a\n\nb‖", "# a\n\n# b"],
     ["keeps the quote it stands in", H1, "> a‖", "> # a"],
+    // Text again: only what is a heading changes.
+    ["makes text of a heading of any level", TEXT, "#### Ti‖tel", "Titel"],
+    ["makes text of a heading with a line below it", TEXT, "Ti‖tel\n===\nText", "Titel\nText"],
+    ["makes text of the headings among other lines", TEXT, "‖# a\n\n- b\n\n> c\n\n## d‖", "a\n\n- b\n\n> c\n\nd"],
+    ["makes text of a heading in a quote, and leaves the quote", TEXT, "> # a‖", "> a"],
+    ["keeps text that would be a list when it is no heading any more", TEXT, "## 1. Mai‖", "1\\. Mai"],
     // A line that ends in a backslash goes on with the next one, until that is a block of its own.
     ["makes items of lines a backslash holds together", BULLET, "‖Milch\\\nBrot\\\nEier‖", "- Milch\n- Brot\n- Eier"],
     ["makes headings of them", H1, "‖Milch\\\nBrot‖", "# Milch\n# Brot"],
@@ -83,6 +90,12 @@ test.each<[string, BlockCommand, string, string]>([
     ["takes the quote off", QUOTE, "> a‖", "a"],
     ["takes it off one line", QUOTE, "> a\n> b‖\n> c", "> a\n\nb\n> c"],
     ["takes a hint off with its word", QUOTE, "> [!NOTE]\n> a‖", "a"],
+    ["takes a list out of it as a whole", QUOTE, "> - a‖\n>\n> - b", "- a\n\n- b"],
+    ["takes only the empty line behind a list out of it", QUOTE, "> - a\n> - b\n>\n> ‖", "> - a\n> - b\n>\n"],
+    ["and only the one between two items", QUOTE, "> - a\n>\n> ‖\n>\n> - b", "> - a\n>\n\n>\n> - b"],
+    ["takes only the empty line out of a hint", QUOTE, "> [!NOTE]\n> a\n> ‖", "> [!NOTE]\n> a\n"],
+    ["and the hint where there is nothing in it", QUOTE, "> [!NOTE]\n> ‖", ""],
+    ["takes code out of it with its empty lines", QUOTE, "> ```\n> a\n> ‖\n> ```", "```\na\n\n```"],
     ["starts one on an empty line", QUOTE, "‖", "> "],
 ])("%s", (_name, command, source, expected) => {
     expect(run(source, command)).toBe(expected);
@@ -118,7 +131,7 @@ function letters(markdown: string): string {
 
 test("no letter is lost, whatever the lines are", () => {
     const LINES = ["a", "b c", "- d", "- [ ] e", "1. f", "2. g", "  - h", "   i", "", "", "> j", "> - k", "# l", "m\n===", "**n**", "```\no\n```", "* p", "    q", ">", "> r\n> s"];
-    const COMMANDS = [H1, H2, BULLET, ORDERED, TASK, QUOTE];
+    const COMMANDS: readonly BlockCommand[] = [H1, H2, BULLET, ORDERED, TASK, QUOTE, TEXT];
     let state = 7;
     const next = (below: number): number => {
         state = (state + 0x6d2b79f5) | 0;

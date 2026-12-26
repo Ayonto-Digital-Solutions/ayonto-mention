@@ -2,15 +2,17 @@
  * What Enter and Backspace do in lists and quotes: the next line goes on with
  * the list, and an empty item ends it, as in every text program.
  */
-import type { EditorState, TransactionSpec } from "@codemirror/state";
+import type { ChangeSet, EditorState, TransactionSpec } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 
 import { editorMode, fieldReading } from "../fieldState";
 import { isLocked } from "../lock";
 import { formatBlocks, renumbered } from "./blocks";
-import { applied, inFrontOfSigns } from "./inline";
+import { applied } from "./inline";
 import { TEXT, behindQuotes, innermost, itemStartingOn, linesOf } from "./lines";
 import type { Item, Line, ListKind } from "./lines";
+import { masked } from "./masks";
+import { inFrontOfSigns } from "./wrapped";
 import { readAs, writtenIn } from "./written";
 import type { Edit, Span, Written } from "./written";
 
@@ -125,6 +127,42 @@ function entered({ text, tree }: Written, { from, to }: Span): Step | null {
     return { edits: [{ from: cut, to: to + blanksBehind, insert: start }], caret: cut + start.length };
 }
 
+/** Puts an empty line above a heading, which stays one: the caret is in front of its text, and nobody sees that it is behind a sign. */
+function aboveHeading(written: Written, { from, to }: Span): Step | null {
+    const line = linesOf(written).find((candidate) => candidate.from <= from && from <= candidate.to);
+    const [sign] = line?.headingMarks ?? [];
+    if (line === undefined || sign === undefined || from !== to || from < sign.to || written.text.slice(sign.to, inFrontOfSigns(written, from)).trim() !== "") {
+        return null;
+    }
+    const start = written.text.slice(line.from, sign.from);
+    // The sign of an item is one only with a blank behind it.
+    const above = itemStartingOn(line) === null ? start.trimEnd() : start;
+    return { edits: [{ from: line.from, to: line.from, insert: `${above}\n` }], caret: from + above.length + 1 };
+}
+
+/**
+ * Whether a line that ends here ends with a backslash that is a character, as
+ * the path of a folder does. In front of a line break it would be read as a
+ * sign, and nobody would see it any more.
+ */
+function endsWithBackslash({ text, tree }: Written, at: number): boolean {
+    const row = /\\*$/.exec(text.slice(0, at))?.[0].length ?? 0;
+    return row % 2 === 1 && !/Code|HTML|Comment|URL|HardBreak/.test(tree.resolveInner(at, -1).name);
+}
+
+/** A line break behind such a backslash, with another one that makes it a character. */
+function keepingBackslash(written: Written, step: Step): Step {
+    const [first, ...others] = step.edits;
+    return first !== undefined && first.insert.startsWith("\n") && endsWithBackslash(written, first.from)
+        ? { edits: [{ ...first, insert: `\\${first.insert}` }, ...others], caret: step.caret + 1 }
+        : step;
+}
+
+/** A line break in running text, where the key would write no more than that. */
+function plainBreak(written: Written, { from, to }: Span): Step | null {
+    return endsWithBackslash(written, from) ? { edits: [{ from, to, insert: "\n" }], caret: from + 1 } : null;
+}
+
 /** Goes on with the list or the quote the caret stands in. */
 export const continueBlock: Command = (view) => {
     const { state } = view;
@@ -132,10 +170,13 @@ export const continueBlock: Command = (view) => {
         return false;
     }
     const written = writtenIn(state);
-    const step = entered(written, state.selection.main);
-    if (step === null) {
+    const isSeen = state.facet(editorMode) === "source";
+    const { main } = state.selection;
+    const asked = entered(written, main) ?? (isSeen ? null : (aboveHeading(written, main) ?? plainBreak(written, main)));
+    if (asked === null) {
         return false;
     }
+    const step = isSeen ? asked : keepingBackslash(written, asked);
     const { changes, after } = applied(written.text, step.edits);
     const counted = renumbered(readAs(after), { from: step.caret, to: step.caret });
     const spec: TransactionSpec = {
@@ -143,12 +184,37 @@ export const continueBlock: Command = (view) => {
         selection: { anchor: counted.changes.mapPos(step.caret, 1) },
         userEvent: "input",
         scrollIntoView: true,
+        ...(step === asked ? {} : { effects: masked([step.edits[0]?.from ?? 0]) }),
     };
     view.dispatch(spec);
     return true;
 };
 
-/** Takes the sign of a heading or an item off when Backspace is pressed right behind it. */
+/**
+ * An item made text again. Where its text would begin a list, a heading or a
+ * quote of its own without the box in front of it, a backslash keeps it text.
+ */
+function withoutItem(written: Written, textFrom: number, kind: ListKind): ChangeSet | null {
+    const off = (now: Written, at: number): ChangeSet | null => formatBlocks(now, { from: at, to: at }, { block: "list", kind });
+    const sign = /^(?:\d{1,9}(?=[.)])|(?=[-+#>*_]))/.exec(written.text.slice(textFrom))?.[0];
+    const changes = off(written, textFrom);
+    if (changes !== null || sign === undefined) {
+        return changes;
+    }
+    const at = textFrom + sign.length;
+    const { changes: guard, after } = applied(written.text, [{ from: at, to: at, insert: "\\" }]);
+    const bare = off(readAs(after), textFrom);
+    return bare === null ? null : guard.compose(bare);
+}
+
+/** Makes text of the next item below a place, where nothing is written in that yet. */
+export function withoutEmptyItem(written: Written, at: number): ChangeSet | null {
+    const line = linesOf(written).find((candidate) => candidate.from > at && itemStartingOn(candidate) !== null);
+    const item = line === undefined ? null : itemStartingOn(line);
+    return line !== undefined && item !== null && item.textFrom >= line.to ? withoutItem(written, item.textFrom, item.kind) : null;
+}
+
+/** Takes the sign of a heading, an item or a quote off when Backspace is pressed right behind it. */
 export const removeSign: Command = (view) => {
     const { state } = view;
     const { main, ranges } = state.selection;
@@ -164,21 +230,27 @@ export const removeSign: Command = (view) => {
     const [sign] = line.headingMarks;
     // The signs of formatted text are not what stands in front of it.
     const head = inFrontOfSigns(written, main.head);
-    const level = /^h([1-3])$/.exec(line.content)?.[1];
-    const behindSign = sign !== undefined && level !== undefined && written.text.slice(sign.to, head).trim() === "";
     let changes = null;
-    if (sign !== undefined && behindSign && head > sign.to) {
-        changes = formatBlocks(written, main, { block: "heading", level: Number(level) as 1 | 2 | 3 });
+    if (sign !== undefined && head > sign.to && written.text.slice(sign.to, head).trim() === "") {
+        changes = formatBlocks(written, main, { block: "text" });
     } else if (item?.textFrom === head) {
-        const kind: ListKind = item.kind;
-        changes = formatBlocks(written, main, { block: "list", kind });
+        changes = withoutItem(written, item.textFrom, item.kind);
+        if (changes === null && item.textFrom >= line.to) {
+            // The line below belongs to it, though nothing in front of that says so. An item without a text still goes.
+            ({ changes } = applied(written.text, [{ from: item.mark.from, to: line.to, insert: "" }]));
+        }
+    } else if (line.quoteMarks.length > 0 && head === behindQuotes(written.text, line, line.quotes)) {
+        changes = formatBlocks(written, main, { block: "quote" });
     }
     if (changes === null) {
         return false;
     }
+    const place = changes.mapPos(main.head, 1);
+    // What is typed next goes in front of a backslash that was put there now, not behind it.
+    const isBehindGuard = changes.mapPos(main.head, -1) < place && changes.apply(state.doc).sliceString(place - 1, place) === "\\";
     view.dispatch({
         changes,
-        selection: { anchor: changes.mapPos(main.head, 1) },
+        selection: { anchor: isBehindGuard ? place - 1 : place },
         userEvent: "input.format",
         scrollIntoView: true,
     });

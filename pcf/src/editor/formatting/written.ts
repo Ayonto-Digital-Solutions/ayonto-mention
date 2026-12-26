@@ -5,7 +5,10 @@
 import type { ChangeSet, EditorState } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
-import { readMarkdown } from "../../domain/plainText";
+import { plainOffsetAt, readMarkdown } from "../../domain/plainText";
+import type { PlainTextProjection } from "../../domain/plainText";
+import { IMAGE_SCHEME } from "../../domain/urlPolicy";
+import { ownImage } from "../images/ownImage";
 import { hintOf } from "../treeReading";
 import type { Slice } from "../treeReading";
 import { markdownLanguage } from "../language";
@@ -54,10 +57,34 @@ function kept<Result>(read: (text: string) => Result): (text: string) => Result 
 /** A text the editor does not hold, or not yet. */
 export const readAs: (text: string) => Written = kept((text) => ({ text, tree: markdownLanguage.parser.parse(text) }));
 
-/** What a reader sees of a text, and whether it is read as Markdown. */
+/** How many signs there are in what the column says for the images of a text. */
+function signsInImages(text: string, projection: PlainTextProjection): number {
+    let count = 0;
+    if (text.includes(`${IMAGE_SCHEME}:`)) {
+        readAs(text).tree.iterate({
+            enter: ({ node, from, to }) => {
+                if (ownImage(node, (start, end) => text.slice(start, end)) !== null) {
+                    count += signsIn(projection.text.slice(plainOffsetAt(projection, from, "after"), plainOffsetAt(projection, to, "before")));
+                }
+            },
+        });
+    }
+    return count;
+}
+
+/**
+ * How many signs a reader sees of a text, and whether it is read as Markdown.
+ * The address of a link stands behind its text there, once for each part of a
+ * link that was divided. What is in it is no sign, and neither is what is in
+ * the name of an image.
+ */
 const shownOf = kept((text) => {
     const { projection } = readMarkdown(text);
-    return { isFormatted: projection !== null, text: projection?.text ?? text };
+    if (projection === null) {
+        return { isFormatted: false, signs: signsIn(text) };
+    }
+    const inAddresses = projection.links.reduce((count, { shown, target }) => count + (shown === "both" ? signsIn(target) : 0), 0);
+    return { isFormatted: true, signs: signsIn(projection.text) - inAddresses - signsInImages(text, projection) };
 });
 
 /** Whether a text is still read as Markdown. One that is too long is plain text to everybody. */
@@ -65,13 +92,14 @@ export function staysFormatted(text: string): boolean {
     return shownOf(text).isFormatted;
 }
 
+/** How many signs of formatting there are in a text, and brackets as they stand around that of a link. */
 export function signsIn(text: string): number {
-    return text.replace(/[^*_~=`]/g, "").length;
+    return text.replace(/[^*_~=`[\]]/g, "").length;
 }
 
 /** How many signs a reader sees, because they format nothing. */
 export function signsShown({ text }: Written): number {
-    return signsIn(shownOf(text).text);
+    return shownOf(text).signs;
 }
 
 export function sliceOf({ text }: Written): Slice {
@@ -137,20 +165,53 @@ function textOnLine(written: Written, block: SyntaxNode, line: Span): Span | nul
     return trimmed(text, { from, to });
 }
 
+function isIn({ tree }: Written, at: number, side: -1 | 1, names: RegExp): boolean {
+    let node: SyntaxNode | null = tree.resolveInner(at, side);
+    while (node !== null && !names.test(node.name)) {
+        node = node.parent;
+    }
+    return node !== null;
+}
+
+/** Whether a place is in a block of code or in HTML, which is read as it is written and may be text again with the next key. */
+export function isAsWritten(written: Written, at: number): boolean {
+    return isIn(written, at, 1, /^(?:FencedCode|CodeBlock|HTMLBlock|CommentBlock|ProcessingInstructionBlock)$/);
+}
+
+/** Whether a place is in a table, which is shown as it is written. */
+export function isInTable(written: Written, at: number): boolean {
+    return isIn(written, at, -1, /^Table$/);
+}
+
+/** Whether a place is in code or HTML, a block of it or one in a line. */
+export function isInCode(written: Written, at: number): boolean {
+    return isAsWritten(written, at) || isIn(written, at, 1, /^(?:InlineCode|HTMLTag|Comment|ProcessingInstruction)$/);
+}
+
+/** Whether a character is in something that shows what is written there: code, HTML, a table or an address. */
+export function isShownRaw(written: Written, at: number): boolean {
+    return isInCode(written, at) || isIn(written, at, 1, /^(?:Table|URL)$/);
+}
+
 /**
  * Backslashes at the end of a line that broke it, and are characters now that
  * the next line is a block of its own.
  */
 export function lostBreaks(before: Written, changes: ChangeSet, after: Written): readonly Edit[] {
     const lost: Edit[] = [];
+    if (!staysFormatted(after.text)) {
+        // Nothing is read in it any more, and so no line break is lost.
+        return lost;
+    }
     before.tree.iterate({
         enter({ name, from }) {
             if (name !== "HardBreak" || before.text.charAt(from) !== "\\") {
                 return;
             }
             const at = changes.mapPos(from, 1);
-            const isThere = changes.mapPos(from + 1, -1) === at + 1;
-            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak") {
+            // What was typed over it stands in the same place.
+            const isThere = changes.mapPos(from + 1, -1) === at + 1 && after.text.charAt(at) === "\\";
+            if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak" && !isShownRaw(after, at)) {
                 lost.push({ from: at, to: at + 1, insert: "" });
             }
         },

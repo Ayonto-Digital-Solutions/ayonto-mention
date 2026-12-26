@@ -93,6 +93,15 @@ interface Unmeant {
     readonly isCut: boolean;
 }
 
+/** Where the row begins that a sign stands in. */
+function rowAt(text: string, at: number): number {
+    let start = at;
+    while (start > 0 && /[*_~=]/.test(text.charAt(start - 1))) {
+        start--;
+    }
+    return start;
+}
+
 /** Formatting a text got with some changes, though nobody means it. */
 export function unmeantIn(before: Written, changes: ChangeSet, after: Written, typed: OneTyped | null, own: readonly Span[] = []): readonly Unmeant[] {
     const { text, tree } = after;
@@ -114,7 +123,7 @@ export function unmeantIn(before: Written, changes: ChangeSet, after: Written, t
             const kind = kindOf(name);
             const inside = kind === null ? null : insideOf(node);
             if (kind !== null && inside !== null) {
-                known.add(`${kind} ${String(changes.mapPos(from, 1))}`);
+                known.add(`${kind} ${String(rowAt(text, changes.mapPos(from, 1)))}`);
                 for (let at = from; at < inside.from; at++) {
                     begun.set(changes.mapPos(at, 1), changes.mapPos(inside.to, 1, MapMode.TrackAfter));
                 }
@@ -149,7 +158,8 @@ export function unmeantIn(before: Written, changes: ChangeSet, after: Written, t
                 found.push({ open: close, close, isCut: true });
                 return;
             }
-            if (!isGoingOn && known.has(`${String(kind)} ${String(from)}`)) {
+            // In a row of signs they may have changed places: bold in italics, or italics in bold.
+            if (!isGoingOn && known.has(`${String(kind)} ${String(rowAt(text, from))}`)) {
                 return;
             }
             // The asterisks of "(*) mandatory (*)" are none that belong together, nor is one that is still to get its bracket.
@@ -160,7 +170,9 @@ export function unmeantIn(before: Written, changes: ChangeSet, after: Written, t
             const isTypedNow = typed !== null && inside.to <= typed.at && typed.at < to;
             const isInWord = kind !== "strong" && !isTypedNow && /^[\p{L}\p{N}]{2}$/u.test(text.charAt(inside.to - 1) + text.charAt(to));
             const isTaken = isAround && !typed.isSign && (inside.to !== typed.at + 1 || signs.has(inside.to));
-            if (isFootnote || isInWord || isTaken || endsWord(text, from)) {
+            // Behind a backslash that is a character, a path goes on: "D:\\*.*".
+            const isInPath = text.charAt(from - 1) === "\\";
+            if (isFootnote || isInWord || isTaken || isInPath || endsWord(text, from)) {
                 found.push({ open, close, isCut: false });
             }
         },
@@ -197,16 +209,24 @@ export function signsInside(text: string): readonly number[] {
     });
 }
 
+/** Whether a character is one of the address of a link, or of its title, that stands behind the text and is not shown. */
+function isInAddress({ tree }: Written, at: number): boolean {
+    const node = tree.resolveInner(at, 1);
+    const link = node.parent;
+    const labelEnd = link !== null && /^(?:Link|Image)$/.test(link.name) ? link.getChildren("LinkMark")[1] : undefined;
+    return /^(?:URL|LinkTitle)$/.test(node.name) && labelEnd !== undefined && labelEnd.to <= node.from;
+}
+
 /**
  * Whether every sign in the middle of a word or in brackets that was a character
  * is still one, and stands where it stood. Those right at a place are left out: somebody is
- * writing there.
+ * writing there. So are those in the address of a link, which goes along with its text or goes with it.
  */
 export function keepsWords(before: Written, changes: ChangeSet, after: Written, at: number): boolean {
     const isCharacterIn = ({ tree }: Written, place: number): boolean => !tree.resolveInner(place, 1).name.endsWith("Mark");
     const isThere = (place: number): boolean => /^[*_~=\\]*$/.test(before.text.slice(Math.min(place, at), Math.max(place, at)));
     return signsInside(before.text)
-        .filter((place) => !isThere(place) && isCharacterIn(before, place))
+        .filter((place) => !isThere(place) && !isInAddress(before, place) && isCharacterIn(before, place))
         .every((place) => {
             const there = changes.mapPos(place, 1, MapMode.TrackAfter);
             const isEntity = after.text.startsWith(EQUALS, changes.mapPos(place, -1));
