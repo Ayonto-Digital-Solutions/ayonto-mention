@@ -3,7 +3,7 @@ import type { ImagePlace, StoreResult } from "../../src/domain/imageTypes";
 import { toPlainText } from "../../src/domain/plainText";
 import { errorNumber, meaningOf } from "../../src/services/images/errors";
 import { FakeRichTextFiles } from "../../src/services/images/fake/fakeRichTextFiles";
-import { ASK_TIMEOUT_MS, RichTextFiles, STORE_TIMEOUT_MS } from "../../src/services/images/richTextFiles";
+import { ASK_TIMEOUT_MS, LOOK_AGAIN_MS, RichTextFiles, STORE_TIMEOUT_MS } from "../../src/services/images/richTextFiles";
 import { FakeClock } from "../../src/services/text/fake/fakeClock";
 import { HEADS, fileOf, fileOfSize, imageId, turns } from "./support";
 
@@ -45,6 +45,18 @@ function holdImage(api: FakeRichTextFiles): void {
         return answer;
     });
 }
+/** The looks at a row, whether its image is there. */
+const looks = (api: FakeRichTextFiles): unknown[] =>
+    api.calls.filter(({ name }) => name === "retrieveRecord").map(({ args }) => args);
+/** Keeps back what a row says of its image, and not the image. */
+function holdLook(api: FakeRichTextFiles): void {
+    const update = api.updateRecord.bind(api);
+    jest.spyOn(api, "updateRecord").mockImplementation(async (...args) => {
+        const answer = await update(...args);
+        api.hold();
+        return answer;
+    });
+}
 const deleted = (api: FakeRichTextFiles): unknown[] =>
     api.calls.filter(({ name }) => name === "deleteRecord").map(({ args }) => args[1]);
 
@@ -70,6 +82,7 @@ describe("storing an image", () => {
             },
         ]);
         expect(filled(api)).toEqual([[imageId(1), expect.any(String) as string]]);
+        expect(looks(api)).toEqual([["msdyn_richtextfile", imageId(1), "?$select=msdyn_imageblob_url"]]);
         const [[, base64] = []] = filled(api) as string[][];
         const bytes = Array.from(atob(base64 ?? ""), (character) => character.charCodeAt(0));
         expect(bytes).toEqual([...HEADS.png, ...new Array<number>(992).fill(0)]);
@@ -185,12 +198,55 @@ describe("storing an image", () => {
     });
 
     it("does not say that an image is stored which the platform left out, and takes the empty row away", async () => {
-        const { api, files } = setUp();
+        const { api, clock, files } = setUp();
         api.losesImages = true;
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => looks(api).length === 1);
+        await clock.advance(LOOK_AGAIN_MS - 1);
+        expect(looks(api)).toHaveLength(1);
+        expect(deleted(api)).toEqual([]);
+        await clock.advance(1);
 
-        expect(await files.store(fileOf(HEADS.png), "a.png").done).toEqual(failed("failed"));
+        expect(await upload.done).toEqual(failed("failed"));
         await turns();
+        expect(looks(api)).toHaveLength(2);
         expect(api.rows.size).toBe(0);
+        expect(clock.waiting).toBe(0);
+    });
+
+    it("keeps an image whose row says only at the second look that it is there", async () => {
+        const { api, clock, files } = setUp();
+        api.lagsBehindFor = 1;
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => looks(api).length === 1);
+        await clock.advance(LOOK_AGAIN_MS);
+
+        expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(1) });
+        await turns();
+        expect(deleted(api)).toEqual([]);
+        expect(clock.waiting).toBe(0);
+    });
+
+    it.each([
+        ["the first", 0],
+        ["the second", 1],
+    ])("keeps an image where %s look at its row is never answered, and does not wait for it any longer than for other questions", async (_which, before) => {
+        const { api, clock, files } = setUp();
+        api.lagsBehindFor = before;
+        const look = api.retrieveRecord.bind(api);
+        jest.spyOn(api, "retrieveRecord").mockImplementation((...args) =>
+            looks(api).length < before ? look(...args) : new Promise(() => undefined),
+        );
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => clock.waiting === 2);
+        await clock.advance(before * LOOK_AGAIN_MS + ASK_TIMEOUT_MS - 1);
+        expect(clock.waiting).toBe(2);
+        await clock.advance(1);
+
+        expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(1) });
+        await turns();
+        expect(deleted(api)).toEqual([]);
+        expect(clock.waiting).toBe(0);
     });
 
     it.each([
@@ -298,6 +354,35 @@ describe("an upload that is given up", () => {
         expect(await upload.done).toEqual(failed("timeout"));
         api.release();
         await until(() => deleted(api).length === 1);
+    });
+
+    it("takes the row away, too, when the time is over while the image goes into it", async () => {
+        const { api, clock, files } = setUp();
+        holdImage(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => filled(api).length === 1);
+        await clock.advance(STORE_TIMEOUT_MS);
+
+        expect(await upload.done).toEqual(failed("timeout"));
+        expect(deleted(api)).toEqual([]);
+        api.release();
+        await until(() => deleted(api).length === 1 && api.rows.size === 0);
+        await turns();
+        expect(deleted(api)).toEqual([imageId(1)]);
+    });
+
+    it("takes the row away as well when it is given up while the row is looked at", async () => {
+        const { api, files } = setUp();
+        holdLook(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => looks(api).length === 1);
+
+        upload.cancel();
+        expect(await upload.done).toEqual({ kind: "cancelled" });
+        api.release();
+        await until(() => deleted(api).length === 1 && api.rows.size === 0);
+        await turns();
+        expect(deleted(api)).toEqual([imageId(1)]);
     });
 
     it("keeps the row of an upload that is cancelled after it is done", async () => {
@@ -453,6 +538,23 @@ describe("an image that is added before its record is saved", () => {
         files.recordSaved(PLACE.recordId ?? "", naming(first, imageId(2)));
         api.release();
         expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(2) });
+        await turns();
+
+        expect(entered(api)).toEqual([]);
+    });
+
+    it.each([
+        ["its image went into its row", holdImage, filled],
+        ["its row was looked at", holdLook, looks],
+    ])("is told nothing of the next record when the control went on while %s", async (_when, hold, seen) => {
+        const { api, files } = setUp(NEW);
+        hold(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => seen(api).length === 1);
+        files.recordLeft();
+        files.recordSaved(PLACE.recordId ?? "", naming(imageId(1)));
+        api.release();
+        expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(1) });
         await turns();
 
         expect(entered(api)).toEqual([]);

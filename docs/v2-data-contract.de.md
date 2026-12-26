@@ -367,7 +367,7 @@ Im Klartext der Host-Spalte stehen Name und Id der Zeile, damit sich das Bild au
 
 - **Rechte:** Es gelten die Rechte der Person an `msdyn_richtextfile`, wie beim Editor von Microsoft: Einfügen braucht Anlegen, Lesen und Schreiben, Ansehen braucht Lesen. Die Rollen dieser Lösung geben keine. Wer den Text lesen darf, aber nicht die Zeile, sieht an der Stelle des Bilds den Namen und den Grund.
 - **Die Datei bleibt, wie sie ist.** Das Control verkleinert und wandelt nichts um. Ein Ablauf der Umgebung darf das Bild in seiner Zeile ersetzen, auch durch ein kleineres oder eines anderer Art. Verweis und Klartext bleiben dieselben, auch der Dateiname. Das Control hält keine Fassung des Bilds fest: Gezeigt wird, was die Adresse beim Öffnen des Datensatzes liefert.
-- **Erst nachsehen, dann verweisen:** Nach dem Eintragen liest das Control `msdyn_imageblob_url`. Ist die Spalte leer, hat die Zeile kein Bild: Das Control meldet, dass das Bild nicht hochgeladen wurde, und schreibt keinen Verweis. Ohne Antwort auf diese Frage gilt das Bild als gespeichert.
+- **Erst nachsehen, dann verweisen:** Nach dem Eintragen liest das Control `msdyn_imageblob_url`. Ist die Spalte leer, sieht es nach zwei Sekunden noch einmal nach. Ist sie dann immer noch leer, hat die Zeile kein Bild: Das Control meldet, dass das Bild nicht hochgeladen wurde, und schreibt keinen Verweis. Ohne Antwort innerhalb von 30 s gilt das Bild als gespeichert.
 - **Eine Ausnahme beim Löschen:** Kommt nach einem Abbruch, nach Ablauf der Zeit, weil die Zeile kein Bild bekommen hat oder weil das Bild am Ende nicht in den Text passt, kein Verweis zustande, versucht das Control, die eben selbst angelegte Zeile wieder zu löschen. Auf sie hat noch kein Text verwiesen.
 
 ### 5.6 Anfrage (`request`)

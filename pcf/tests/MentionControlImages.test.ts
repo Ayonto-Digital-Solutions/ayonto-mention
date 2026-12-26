@@ -121,7 +121,7 @@ function give(how: "paste" | "drop", files: readonly File[]): boolean {
     return event.defaultPrevented;
 }
 
-/** Chooses files, and has the first of them sent. Its row is there, and the answer that says so is kept back. */
+/** Chooses files, and has the first of them sent. Its row is asked for, and the answer is kept back. */
 async function send(files: readonly File[], root?: HTMLElement): Promise<void> {
     const before = created().length;
     const asked = stage.files.calls.length;
@@ -1120,11 +1120,15 @@ describe("what is said about an image", () => {
         expect(held()).toBe("Hallo");
     });
 
-    it("is said at once where the platform keeps the row and not the image, and no text refers to the empty row", async () => {
+    it("is said where the platform keeps the row and not the image, and no text refers to the empty row", async () => {
         setUp();
         await start(FORM);
         stage.files.losesImages = true;
         choose([png("Besuch.png")]);
+        await until(() => stage.files.calls.some(({ name }) => name === "retrieveRecord"));
+        expect(held()).toBe("Hallo");
+        // It is looked at twice, some time apart.
+        await pass(LONG);
         await until(() => beside().includes(resourceValue("Editor_ImageFailed").replace("{0}", "Besuch.png")));
         await settle();
 

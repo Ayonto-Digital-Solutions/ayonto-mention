@@ -53,8 +53,11 @@ export interface RichTextFilesOptions {
  */
 export const STORE_TIMEOUT_MS = 5 * 60_000;
 
-/** How long the question whether images can be kept may take. Without an answer a file is simply tried. */
+/** How long a question to the table may take: whether images can be kept, and whether one is there. Without an answer it goes on as if it were. */
 export const ASK_TIMEOUT_MS = LIMITS.callTimeoutSeconds * 1000;
+
+/** How long to wait before a row that looks empty is looked at again. Nobody promises that a row says at once what it was just given. */
+export const LOOK_AGAIN_MS = 2000;
 
 /** Which record and column an image belongs to, as far as the table can hold it. */
 function placeColumns(place: ImagePlace | null): Row {
@@ -216,11 +219,16 @@ export class RichTextFiles implements ImageService {
     }
 
     private ask(): Promise<ImageAvailability> {
+        return this.inTime(this.asking(), "unknown");
+    }
+
+    /** The answer to a question that never fails, or what holds when none comes in time. */
+    private inTime<Answer>(asking: Promise<Answer>, otherwise: Answer): Promise<Answer> {
         return new Promise((resolve) => {
             const timer = this.scheduler.setTimeout(() => {
-                resolve("unknown");
+                resolve(otherwise);
             }, ASK_TIMEOUT_MS);
-            void this.asking().then((answer) => {
+            void asking.then((answer) => {
                 this.scheduler.clearTimeout(timer);
                 resolve(answer);
                 return answer;
@@ -297,8 +305,19 @@ export class RichTextFiles implements ImageService {
         return (await this.isEmpty(imageId)) ? "failed" : null;
     }
 
-    /** Whether the platform says that a row holds no image. Without an answer nothing is known, and nothing is taken back. */
+    /** Whether a row holds no image. It takes two looks that say so, because its row is deleted then. */
     private async isEmpty(imageId: string): Promise<boolean> {
+        if (!(await this.inTime(this.looksEmpty(imageId), false))) {
+            return false;
+        }
+        await new Promise<void>((resolve) => {
+            this.scheduler.setTimeout(resolve, LOOK_AGAIN_MS);
+        });
+        return this.inTime(this.looksEmpty(imageId), false);
+    }
+
+    /** Whether the platform says so. Without an answer nothing is known, and nothing is taken back. */
+    private async looksEmpty(imageId: string): Promise<boolean> {
         try {
             const row = await this.api.retrieveRecord(IMAGE_TABLE, imageId, `?$select=${IMAGE_COLUMN.imageUrl}`);
             return typeof row === "object" && row !== null && (row as Row)[IMAGE_COLUMN.imageUrl] === null;

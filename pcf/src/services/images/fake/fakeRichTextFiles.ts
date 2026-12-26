@@ -45,6 +45,8 @@ export class FakeRichTextFiles implements ImageWebApi {
     isSigned = false;
     /** Whether an image that is put into a row is left out as well, without an error. */
     losesImages = false;
+    /** How many looks at a row still say that it holds no image, though it does. */
+    lagsBehindFor = 0;
     /** The number the next call fails with, whatever it asks. */
     nextError: number | null = null;
     readonly rows = new Map<string, Row>();
@@ -94,7 +96,18 @@ export class FakeRichTextFiles implements ImageWebApi {
     async retrieveRecord(entityType: string, id: string, options?: string): Promise<unknown> {
         await this.answer("retrieveRecord", [entityType, id, options], entityType, "read");
         const isFilled = this.row(id)[IMAGE_COLUMN.image] !== undefined;
-        return { [IMAGE_COLUMN.id]: id, [IMAGE_COLUMN.imageUrl]: isFilled ? `/Image/download.aspx?Id=${id}` : null };
+        const columns: Row = { msdyn_richtextfileid: id, msdyn_imageblob_url: isFilled ? `/Image/download.aspx?Id=${id}` : null };
+        const selected = /^\?\$select=([a-z_,]+)$/.exec(options ?? "")?.[1]?.split(",") ?? [];
+        for (const column of selected) {
+            if (!(column in columns)) {
+                throw this.error(0x80060888, `Could not find a property named '${column}'`);
+            }
+        }
+        if (isFilled && this.lagsBehindFor > 0 && selected.includes("msdyn_imageblob_url")) {
+            this.lagsBehindFor -= 1;
+            columns.msdyn_imageblob_url = null;
+        }
+        return Object.fromEntries(selected.map((column) => [column, columns[column]]));
     }
 
     async retrieveMultipleRecords(entityType: string, options?: string, maxPageSize?: number): Promise<unknown> {

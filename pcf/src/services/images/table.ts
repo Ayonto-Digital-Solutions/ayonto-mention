@@ -1,7 +1,8 @@
 /**
  * The table the images are kept in, as Microsoft delivers it. `imageReference`
  * in `powerplatform/contract/ayonto_text.contract.json` names the same table
- * and columns, and a test holds the two together.
+ * and columns, and a test holds the two together. `imageUrl` is not in there:
+ * it is only looked at, never written.
  */
 import { isDataverseId } from "../../domain/recordContext";
 
