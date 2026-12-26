@@ -136,8 +136,9 @@ describe("the editor's own source", () => {
             .filter((file) => /\breadMarkdown\(/.test(fs.readFileSync(file, "utf8")))
             .map((file) => path.basename(file));
 
-        // The commands that write signs compare the text before and after with it, and show nothing of what they read.
-        expect(callers).toEqual(["content.ts", "inline.ts", "written.ts"]);
+        // The commands that write signs, and what brings images back into a text from outside, compare the text before
+        // and after with it. The connection hands it on to the controller as it is. None shows anything of what it reads.
+        expect(callers).toEqual(["content.ts", "inline.ts", "written.ts", "knownImages.ts", "fieldConnection.ts"]);
     });
 
     it("parses with the one parser, in one place, and brings no Markdown language of another make", () => {
