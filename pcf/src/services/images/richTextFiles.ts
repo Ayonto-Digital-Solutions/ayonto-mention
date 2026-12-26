@@ -4,6 +4,10 @@
  * Everything runs with the rights of the person, like in the rich text editor
  * of the platform. No role of this product gives a right to that table.
  *
+ * The row is made first, and the image is put into it after that. Sent along
+ * with a new row, the platform left it out without an error: the row was there,
+ * and nothing in it. So the row is looked at as well before a text refers to it.
+ *
  * A file goes in as it is. What becomes of it in its row later is up to whoever
  * looks after the table; the reference in the text stays the same.
  */
@@ -49,8 +53,11 @@ export interface RichTextFilesOptions {
  */
 export const STORE_TIMEOUT_MS = 5 * 60_000;
 
-/** How long the question whether images can be kept may take. Without an answer a file is simply tried. */
+/** How long a question to the table may take: whether images can be kept, and whether one is there. Without an answer it goes on as if it were. */
 export const ASK_TIMEOUT_MS = LIMITS.callTimeoutSeconds * 1000;
+
+/** How long to wait before a row that looks empty is looked at again. Nobody promises that a row says at once what it was just given. */
+export const LOOK_AGAIN_MS = 2000;
 
 /** Which record and column an image belongs to, as far as the table can hold it. */
 function placeColumns(place: ImagePlace | null): Row {
@@ -212,11 +219,16 @@ export class RichTextFiles implements ImageService {
     }
 
     private ask(): Promise<ImageAvailability> {
+        return this.inTime(this.asking(), "unknown");
+    }
+
+    /** The answer to a question that never fails, or what holds when none comes in time. */
+    private inTime<Answer>(asking: Promise<Answer>, otherwise: Answer): Promise<Answer> {
         return new Promise((resolve) => {
             const timer = this.scheduler.setTimeout(() => {
-                resolve("unknown");
+                resolve(otherwise);
             }, ASK_TIMEOUT_MS);
-            void this.asking().then((answer) => {
+            void asking.then((answer) => {
                 this.scheduler.clearTimeout(timer);
                 resolve(answer);
                 return answer;
@@ -252,27 +264,65 @@ export class RichTextFiles implements ImageService {
         }
         // The record can have been left while the file was read, and the one there is now is not the image's.
         const place = visit === this.visit ? this.place() : null;
+        let imageId: string | null;
         try {
-            const answer = await this.api.createRecord(IMAGE_TABLE, {
-                [IMAGE_COLUMN.name]: name,
-                [IMAGE_COLUMN.image]: reading.base64,
-                ...placeColumns(place),
-            });
-            const imageId = idIn(answer);
-            if (imageId === null) {
-                return { kind: "failed", reason: "failed" };
-            }
-            if (place?.recordId === null && !isOver()) {
-                if (visit.recordId === null) {
-                    visit.images.add(imageId);
-                } else {
-                    // The record was saved while the file was on its way.
-                    this.enter(imageId, visit.recordId);
-                }
-            }
-            return { kind: "stored", imageId };
+            imageId = idIn(await this.api.createRecord(IMAGE_TABLE, { [IMAGE_COLUMN.name]: name, ...placeColumns(place) }));
         } catch (error) {
             return { kind: "failed", reason: storeFailure(error) };
+        }
+        if (imageId === null) {
+            return { kind: "failed", reason: "failed" };
+        }
+        if (isOver()) {
+            this.discard(imageId);
+            return { kind: "cancelled" };
+        }
+        const failure = await this.fill(imageId, reading.base64);
+        if (failure !== null) {
+            this.discard(imageId);
+            return { kind: "failed", reason: failure };
+        }
+        if (place?.recordId === null && !isOver()) {
+            if (visit.recordId === null) {
+                visit.images.add(imageId);
+            } else {
+                // The record was saved while the file was on its way.
+                this.enter(imageId, visit.recordId);
+            }
+        }
+        return { kind: "stored", imageId };
+    }
+
+    /** Puts an image into its row, and says why it is not in there; null when it is. */
+    private async fill(imageId: string, base64: string): Promise<StoreFailure | null> {
+        try {
+            await this.api.updateRecord(IMAGE_TABLE, imageId, { [IMAGE_COLUMN.image]: base64 });
+        } catch (error) {
+            const meaning = meaningOf(error);
+            // The table was there a moment ago. What is gone is the row.
+            return meaning === "not-there" ? "failed" : meaning;
+        }
+        return (await this.isEmpty(imageId)) ? "failed" : null;
+    }
+
+    /** Whether a row holds no image. It takes two looks that say so, because its row is deleted then. */
+    private async isEmpty(imageId: string): Promise<boolean> {
+        if (!(await this.inTime(this.looksEmpty(imageId), false))) {
+            return false;
+        }
+        await new Promise<void>((resolve) => {
+            this.scheduler.setTimeout(resolve, LOOK_AGAIN_MS);
+        });
+        return this.inTime(this.looksEmpty(imageId), false);
+    }
+
+    /** Whether the platform says so. Without an answer nothing is known, and nothing is taken back. */
+    private async looksEmpty(imageId: string): Promise<boolean> {
+        try {
+            const row = await this.api.retrieveRecord(IMAGE_TABLE, imageId, `?$select=${IMAGE_COLUMN.imageUrl}`);
+            return typeof row === "object" && row !== null && (row as Row)[IMAGE_COLUMN.imageUrl] === null;
+        } catch {
+            return false;
         }
     }
 

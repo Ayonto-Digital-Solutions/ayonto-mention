@@ -3,7 +3,7 @@ import type { ImagePlace, StoreResult } from "../../src/domain/imageTypes";
 import { toPlainText } from "../../src/domain/plainText";
 import { errorNumber, meaningOf } from "../../src/services/images/errors";
 import { FakeRichTextFiles } from "../../src/services/images/fake/fakeRichTextFiles";
-import { ASK_TIMEOUT_MS, RichTextFiles, STORE_TIMEOUT_MS } from "../../src/services/images/richTextFiles";
+import { ASK_TIMEOUT_MS, LOOK_AGAIN_MS, RichTextFiles, STORE_TIMEOUT_MS } from "../../src/services/images/richTextFiles";
 import { FakeClock } from "../../src/services/text/fake/fakeClock";
 import { HEADS, fileOf, fileOfSize, imageId, turns } from "./support";
 
@@ -28,30 +28,63 @@ async function until(condition: () => boolean): Promise<void> {
 
 const created = (api: FakeRichTextFiles): unknown[] =>
     api.calls.filter(({ name }) => name === "createRecord").map(({ args }) => args[1]);
+/** What was put into which row, but for its image. */
+const entered = (api: FakeRichTextFiles): unknown[] =>
+    api.calls.filter(({ name, args }) => name === "updateRecord" && !isImage(args[2])).map(({ args }) => args.slice(1));
+/** The images that were put into rows, as Base64. */
+const filled = (api: FakeRichTextFiles): unknown[] =>
+    api.calls.flatMap(({ name, args }) => (name === "updateRecord" && isImage(args[2]) ? [[args[1], args[2].msdyn_imageblob]] : []));
+const isImage = (data: unknown): data is { readonly msdyn_imageblob: string } =>
+    typeof data === "object" && data !== null && "msdyn_imageblob" in data;
+/** Keeps the image back, and not the row it goes into. */
+function holdImage(api: FakeRichTextFiles): void {
+    const create = api.createRecord.bind(api);
+    jest.spyOn(api, "createRecord").mockImplementation(async (...args) => {
+        const answer = await create(...args);
+        api.hold();
+        return answer;
+    });
+}
+/** The looks at a row, whether its image is there. */
+const looks = (api: FakeRichTextFiles): unknown[] =>
+    api.calls.filter(({ name }) => name === "retrieveRecord").map(({ args }) => args);
+/** Keeps back what a row says of its image, and not the image. */
+function holdLook(api: FakeRichTextFiles): void {
+    const update = api.updateRecord.bind(api);
+    jest.spyOn(api, "updateRecord").mockImplementation(async (...args) => {
+        const answer = await update(...args);
+        api.hold();
+        return answer;
+    });
+}
 const deleted = (api: FakeRichTextFiles): unknown[] =>
     api.calls.filter(({ name }) => name === "deleteRecord").map(({ args }) => args[1]);
 
 const failed = (reason: string): StoreResult => ({ kind: "failed", reason }) as StoreResult;
 
 describe("storing an image", () => {
-    it("makes one row, with the file as it is and the place it belongs to", async () => {
+    it("makes one row with the place it belongs to, and then puts the file into it as it is", async () => {
         const { api, clock, files } = setUp();
         const file = fileOf(HEADS.png, "Besuch.png", 1000);
 
         const result = await files.store(file, "Besuch.png").done;
 
         expect(result).toEqual({ kind: "stored", imageId: "00000000-0000-4000-8000-000000000001" });
-        expect(api.calls).toHaveLength(1);
-        expect(api.calls[0]?.args[0]).toBe("msdyn_richtextfile");
-        const row = created(api)[0] as Record<string, string>;
-        expect(row).toEqual({
-            msdyn_name: "Besuch.png",
-            msdyn_imageblob: expect.any(String) as string,
-            msdyn_parentid: PLACE.recordId,
-            msdyn_parententityname: "account",
-            msdyn_parententity_fieldname: "description",
-        });
-        const bytes = Array.from(atob(row.msdyn_imageblob ?? ""), (character) => character.charCodeAt(0));
+        expect(api.calls.map(({ name }) => name)).toEqual(["createRecord", "updateRecord", "retrieveRecord"]);
+        expect(new Set(api.calls.map(({ args }) => args[0]))).toEqual(new Set(["msdyn_richtextfile"]));
+        // Without the image: the platform would leave it out, and say nothing.
+        expect(created(api)).toEqual([
+            {
+                msdyn_name: "Besuch.png",
+                msdyn_parentid: PLACE.recordId,
+                msdyn_parententityname: "account",
+                msdyn_parententity_fieldname: "description",
+            },
+        ]);
+        expect(filled(api)).toEqual([[imageId(1), expect.any(String) as string]]);
+        expect(looks(api)).toEqual([["msdyn_richtextfile", imageId(1), "?$select=msdyn_imageblob_url"]]);
+        const [[, base64] = []] = filled(api) as string[][];
+        const bytes = Array.from(atob(base64 ?? ""), (character) => character.charCodeAt(0));
         expect(bytes).toEqual([...HEADS.png, ...new Array<number>(992).fill(0)]);
         expect(clock.waiting).toBe(0);
     });
@@ -88,7 +121,7 @@ describe("storing an image", () => {
 
         expect(await nowhere.files.store(fileOf(HEADS.png), "a.png").done).toMatchObject({ kind: "stored" });
         expect(await long.files.store(fileOf(HEADS.png), "a.png").done).toMatchObject({ kind: "stored" });
-        expect(Object.keys(created(nowhere.api)[0] as object).sort()).toEqual(["msdyn_imageblob", "msdyn_name"]);
+        expect(Object.keys(created(nowhere.api)[0] as object).sort()).toEqual(["msdyn_name"]);
         expect(created(long.api)[0]).not.toHaveProperty("msdyn_parententityname");
     });
 
@@ -164,6 +197,89 @@ describe("storing an image", () => {
         expect(api.calls).toHaveLength(1);
     });
 
+    it("does not say that an image is stored which the platform left out, and takes the empty row away", async () => {
+        const { api, clock, files } = setUp();
+        api.losesImages = true;
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => looks(api).length === 1);
+        await clock.advance(LOOK_AGAIN_MS - 1);
+        expect(looks(api)).toHaveLength(1);
+        expect(deleted(api)).toEqual([]);
+        await clock.advance(1);
+
+        expect(await upload.done).toEqual(failed("failed"));
+        await turns();
+        expect(looks(api)).toHaveLength(2);
+        expect(api.rows.size).toBe(0);
+        expect(clock.waiting).toBe(0);
+    });
+
+    it("keeps an image whose row says only at the second look that it is there", async () => {
+        const { api, clock, files } = setUp();
+        api.lagsBehindFor = 1;
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => looks(api).length === 1);
+        await clock.advance(LOOK_AGAIN_MS);
+
+        expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(1) });
+        await turns();
+        expect(deleted(api)).toEqual([]);
+        expect(clock.waiting).toBe(0);
+    });
+
+    it.each([
+        ["the first", 0],
+        ["the second", 1],
+    ])("keeps an image where %s look at its row is never answered, and does not wait for it any longer than for other questions", async (_which, before) => {
+        const { api, clock, files } = setUp();
+        api.lagsBehindFor = before;
+        const look = api.retrieveRecord.bind(api);
+        jest.spyOn(api, "retrieveRecord").mockImplementation((...args) =>
+            looks(api).length < before ? look(...args) : new Promise(() => undefined),
+        );
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => clock.waiting === 2);
+        await clock.advance(before * LOOK_AGAIN_MS + ASK_TIMEOUT_MS - 1);
+        expect(clock.waiting).toBe(2);
+        await clock.advance(1);
+
+        expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(1) });
+        await turns();
+        expect(deleted(api)).toEqual([]);
+        expect(clock.waiting).toBe(0);
+    });
+
+    it.each([
+        ["no answer", (api: FakeRichTextFiles) => jest.spyOn(api, "retrieveRecord").mockRejectedValue(new TypeError("Failed to fetch"))],
+        ["an answer that does not say", (api: FakeRichTextFiles) => jest.spyOn(api, "retrieveRecord").mockResolvedValue({})],
+        ["an answer that is none", (api: FakeRichTextFiles) => jest.spyOn(api, "retrieveRecord").mockResolvedValue(null)],
+    ])("keeps an image the platform took, where there is %s to whether it is there", async (_what, given) => {
+        const { api, files } = setUp();
+        given(api);
+
+        expect(await files.store(fileOf(HEADS.png), "a.png").done).toEqual({ kind: "stored", imageId: imageId(1) });
+        await turns();
+        expect(deleted(api)).toEqual([]);
+    });
+
+    it.each([
+        [0x80040220, "no-rights"],
+        [0x80072553, "refused"],
+        [0x80044a02, "too-large"],
+        // The table is there, or there would be no row. It is the row that is gone.
+        [0x80040217, "failed"],
+        [0x80072321, "failed"],
+        [undefined, "unreachable"],
+    ])("takes the row away where the image does not go in, with the error %s read as %s", async (errorCode, reason) => {
+        const { api, files } = setUp();
+        jest.spyOn(api, "updateRecord").mockRejectedValueOnce(Object.assign(new Error("Told to fail"), { errorCode }));
+
+        expect(await files.store(fileOf(HEADS.png), "a.png").done).toEqual(failed(reason));
+        await turns();
+        expect(deleted(api)).toEqual([imageId(1)]);
+        expect(api.rows.size).toBe(0);
+    });
+
     it("stores nothing it could not refer to", async () => {
         const { api, files } = setUp();
         jest.spyOn(api, "createRecord").mockResolvedValue({ entityType: "msdyn_richtextfile", id: "no identifier" });
@@ -200,6 +316,32 @@ describe("an upload that is given up", () => {
         await until(() => api.rows.size === 0);
     });
 
+    it("puts nothing more into a row that was made for nobody", async () => {
+        const { api, files } = setUp();
+        api.hold();
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => api.calls.length === 1);
+        upload.cancel();
+        api.release();
+        await until(() => api.rows.size === 0 && deleted(api).length === 1);
+
+        expect(filled(api)).toEqual([]);
+    });
+
+    it("takes the row away as well when it is given up while the image goes into it", async () => {
+        const { api, files } = setUp();
+        holdImage(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => filled(api).length === 1);
+
+        upload.cancel();
+        expect(await upload.done).toEqual({ kind: "cancelled" });
+        api.release();
+        await until(() => deleted(api).length === 1 && api.rows.size === 0);
+        await turns();
+        expect(deleted(api)).toEqual([imageId(1)]);
+    });
+
     it("is given up when it takes too long, and its row is taken away as well", async () => {
         const { api, clock, files } = setUp();
         api.hold();
@@ -212,6 +354,35 @@ describe("an upload that is given up", () => {
         expect(await upload.done).toEqual(failed("timeout"));
         api.release();
         await until(() => deleted(api).length === 1);
+    });
+
+    it("takes the row away, too, when the time is over while the image goes into it", async () => {
+        const { api, clock, files } = setUp();
+        holdImage(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => filled(api).length === 1);
+        await clock.advance(STORE_TIMEOUT_MS);
+
+        expect(await upload.done).toEqual(failed("timeout"));
+        expect(deleted(api)).toEqual([]);
+        api.release();
+        await until(() => deleted(api).length === 1 && api.rows.size === 0);
+        await turns();
+        expect(deleted(api)).toEqual([imageId(1)]);
+    });
+
+    it("takes the row away as well when it is given up while the row is looked at", async () => {
+        const { api, files } = setUp();
+        holdLook(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => looks(api).length === 1);
+
+        upload.cancel();
+        expect(await upload.done).toEqual({ kind: "cancelled" });
+        api.release();
+        await until(() => deleted(api).length === 1 && api.rows.size === 0);
+        await turns();
+        expect(deleted(api)).toEqual([imageId(1)]);
     });
 
     it("keeps the row of an upload that is cancelled after it is done", async () => {
@@ -241,8 +412,6 @@ describe("an upload that is given up", () => {
 
 describe("an image that is added before its record is saved", () => {
     const NEW: ImagePlace = { ...PLACE, recordId: null };
-    const entered = (api: FakeRichTextFiles): unknown[] =>
-        api.calls.filter(({ name }) => name === "updateRecord").map(({ args }) => args.slice(1));
     /** The text of a column that names these images. */
     const naming = (...ids: readonly string[]): string => ids.map((id) => `[Bild: a.png (${id})]`).join("\n");
     const store = async (files: RichTextFiles): Promise<string> => {
@@ -327,6 +496,19 @@ describe("an image that is added before its record is saved", () => {
         expect(entered(api)).toHaveLength(1);
     });
 
+    it("is told it also when the record was saved while the image went into its row", async () => {
+        const { api, files } = setUp(NEW);
+        holdImage(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => filled(api).length === 1);
+        files.recordSaved(PLACE.recordId ?? "", "");
+        api.release();
+        await upload.done;
+        await turns();
+
+        expect(entered(api)).toEqual([[imageId(1), { msdyn_parentid: PLACE.recordId }]]);
+    });
+
     it("is told nothing where it has its record, was given up, or the control went on to another record", async () => {
         const known = setUp();
         known.files.recordSaved(PLACE.recordId ?? "", naming(await store(known.files)));
@@ -356,6 +538,23 @@ describe("an image that is added before its record is saved", () => {
         files.recordSaved(PLACE.recordId ?? "", naming(first, imageId(2)));
         api.release();
         expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(2) });
+        await turns();
+
+        expect(entered(api)).toEqual([]);
+    });
+
+    it.each([
+        ["its image went into its row", holdImage, filled],
+        ["its row was looked at", holdLook, looks],
+    ])("is told nothing of the next record when the control went on while %s", async (_when, hold, seen) => {
+        const { api, files } = setUp(NEW);
+        hold(api);
+        const upload = files.store(fileOf(HEADS.png), "a.png");
+        await until(() => seen(api).length === 1);
+        files.recordLeft();
+        files.recordSaved(PLACE.recordId ?? "", naming(imageId(1)));
+        api.release();
+        expect(await upload.done).toEqual({ kind: "stored", imageId: imageId(1) });
         await turns();
 
         expect(entered(api)).toEqual([]);
