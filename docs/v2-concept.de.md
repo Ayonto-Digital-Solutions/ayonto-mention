@@ -115,7 +115,8 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 | **Die zwei Fassungen können auseinanderlaufen** | Übernahme nur bei passendem Hash und passendem Bearbeiter |
 | **Änderungen von außen** (z. B. ein Flow, der eine Zeile anhängt) | Textvergleich überträgt sie ins Markdown, die Formatierung bleibt. Nur bei Unklarheit gewinnt der Klartext, mit Hinweis. |
 | **Hash passt nicht trotz gleichem Text** (Zeilenenden, Unicode) | Hash über normalisierten Text |
-| **Speichern und Schließen direkt nach der letzten Eingabe** | Der Klartext ist korrekt gespeichert. Das Übernehmen holt das nächste Öffnen nach. Höchstens fehlt die Formatierung der allerletzten Eingabe, mit Hinweis. |
+| **Speichern und Schließen direkt nach der letzten Eingabe** | Der Klartext ist korrekt gespeichert. Das Übernehmen holt das nächste Öffnen nach, solange der Entwurf besteht (24 Stunden). Höchstens fehlt die Formatierung der allerletzten Eingabe, mit Hinweis. |
+| **Speichern und neu** | Das Feld erfährt die Kennung des gespeicherten Datensatzes nicht. Sein Entwurf bleibt liegen, der nächste neue Datensatz bekommt einen eigenen, und das nächste Öffnen ordnet zu. |
 | **Formatierter Text liegt als Kopie vor** | Lesen nur mit den Rechten des Aufrufers, Feldsicherheit inklusive |
 | **Verworfenes Formular** | Es kann trotzdem benachrichtigen, wie heute bei PCF-mention. Nur das Löschen der Erwähnung verhindert das. |
 | **Tabellen im Klartext** | nur mit Tabs ausgerichtet, im PDF schlichter als im Formular |
