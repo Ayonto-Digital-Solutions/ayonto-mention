@@ -212,6 +212,7 @@ from.
 | `editor/images/heldText.ts`       | Which text a file was taken for: a file goes no further once the field holds another. |
 | `editor/images/writing.ts`        | Writes an image into the text, or says why that cannot be done there. |
 | `editor/images/textWithImages.ts` | Keeps the images of a copy that goes in as text.                     |
+| `editor/images/knownImages.ts`    | Makes an image the field knows an image again where the column brings it back as words. |
 | `services/images/richTextFiles.ts` | The rows: asking for the table, creating, entering the record.      |
 | `services/images/pictureElement.ts` | The element that shows an image.                                   |
 

@@ -12,9 +12,9 @@ Stand: 22.12.2026 · Fassung 7, abgenommen: alles in der verwalteten Lösung, De
   | **Klartext** | in der vorhandenen Textspalte des Datensatzes, ganz normal gespeichert | Ansichten, Excel, Flows, Suche, **„Export to PDF“ (ohne Formatierung, aber ohne Code)** |
   | **Markdown** (formatiert) | in der Tool-Tabelle `ayonto_text` der Lösung | nur das Control. Es überlagert im Formular den Klartext. |
 
-- **Alles Zusätzliche liegt in der verwalteten Lösung:** formatierter Text, Erwähnungen, Einstellungen, Bilder. Wie bei PCF-mention gibt es eine Tabelle, in der jede Erwähnung festgehalten wird.
+- **Alles Zusätzliche liegt in der verwalteten Lösung:** formatierter Text, Erwähnungen, Einstellungen. Nur Bilder nicht: Sie liegen in `msdyn_richtextfile`, der Tabelle des Rich-Text-Editors der Plattform. Wie bei PCF-mention gibt es eine Tabelle, in der jede Erwähnung festgehalten wird.
 - **In den Host-Tabellen entsteht nichts:** keine Spalte, kein Plug-in-Step, keine Notiz, keine Zeitleisten-Einträge.
-- **Deinstallation ohne Rückstände (§5).** In den Host-Tabellen bleibt nur der Klartext, also der eigentliche Inhalt, lesbar ohne das Tool.
+- **Deinstallation ohne Rückstände, außer bei Bildern (§5).** In den Host-Tabellen bleibt nur der Klartext, also der eigentliche Inhalt, lesbar ohne das Tool. Eingefügte Bilder bleiben in der Tabelle der Plattform.
 - `Sahib-Sawhney-WH/Live-Markdown-Editor-PCF` dient nur als Ideenquelle. Ich übernehme keinen Code.
 
 ## 2. Ablauf
@@ -93,7 +93,7 @@ In der Word-Vorlage muss beim Inhaltssteuerelement „Wagenrücklauf zulassen“
 - Beendete Erwähnungen bleiben vorerst als Verlauf stehen. Ihre Frist folgt mit M3.
 - Zeilen zu gelöschten Datensätzen entfernt später die Aktion „Aufräumen“ auf der Verwaltungsseite. Bis dahin liegen sie nur in `ayonto_text`, nie in den Host-Tabellen.
 
-## 5. Deinstallation ohne Rückstände
+## 5. Deinstallation: ohne Rückstände, außer Bildern
 
 | Was das Tool erzeugt | Wo es liegt | Nach der Deinstallation |
 |---|---|---|
@@ -149,7 +149,8 @@ Teams-Benachrichtigungen kommen über einen Flow in einer **eigenen optionalen S
 | M1 | `ayonto_text`, Anfrage-Plug-in, Editor-Kern, Klartext mit Positionszuordnung, Entwurf und Übernahme, Änderungen von außen, Schreibschutz |
 | M2 (2.1) | Erwähnungen, Zustellung per In-App und E-Mail, Grenzen, Freigaben samt „Freigaben zurücknehmen“, Formatierung je Spalte abschaltbar. Teams danach als eigenes Release |
 | 2.2 | Werkzeugleiste für die gängigen Formatierungen, Erwähnungen direkt neben Formatierzeichen. Aus M3 vorgezogen |
-| M3 | Tabellen, Bilder, Vorlagen, Barrierefreiheit, Verlauf der Erwähnungen, Ausbau der Verwaltungsseite |
+| 2.2.1 | Ein Feld zum Lesen und Schreiben, geführte Einrichtung, Bilder im Text. Die Bilder aus M3 vorgezogen |
+| M3 | Tabellen, Vorlagen, Barrierefreiheit, Verlauf der Erwähnungen, Ausbau der Verwaltungsseite |
 | M4 | Ablösung von PCF-mention, Übernahme des Erwähnungsverlaufs aus `ayonto_mention`, neues Zuhause für GroupDetailList |
 
 ## 10. Entwicklung ohne Zielumgebung
