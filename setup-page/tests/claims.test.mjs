@@ -745,6 +745,30 @@ for (const [language, t] of Object.entries(REST)) {
       });
     }
 
+    test("the field at work, and nobody knows whether its last change was saved: step 2 has no tick", async ({ open, dataverse, offences }) => {
+      freshlyImported(dataverse);
+      switchOn(dataverse);
+      give(dataverse);
+      const page = await open("start");
+      const bar = page.locator("#panel-overview .progress span").nth(1);
+      await expect(stageTick(page, "field")).toHaveCount(1);
+      await UNCLEAR_CHANGES["only mentioning was switched off"][1](page, () => loseTheSave(dataverse));
+      await confirm(page);
+      dataverse.recover();
+      offences.leftovers = dataverse.requestRows().length;
+      await page.locator("#tab-overview").click();
+      await settled(page);
+      await expect(stage(page, "form")).toHaveAttribute("aria-current", "step");
+      await expect(stageTick(page, "field")).toHaveCount(0);
+      await expect(stage(page, "field").locator(".stage-dot")).toHaveText("?");
+      await expect(bar).not.toHaveClass(/is-done/);
+
+      // Reading again settles it.
+      await checkAgain(page);
+      await expect(stageTick(page, "field")).toHaveCount(1);
+      await expect(bar).toHaveClass(/is-done/);
+    });
+
     test("without the member's inheritance and without the right to set it: step 3 waits for somebody else", async ({ open, dataverse, page }) => {
       freshlyImported(dataverse);
       switchOn(dataverse);

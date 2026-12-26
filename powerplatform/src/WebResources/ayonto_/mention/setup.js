@@ -4966,6 +4966,11 @@
     return open.find(({ table, field }) => table === state.guided?.table && field === state.guided.field) ?? open[0] ?? null;
   }
 
+  /** Whether that a field is on is old knowledge: the list could not be read, or nobody knows whether the last change was saved. @param {ColumnState | null} column */
+  function isOldOn(column) {
+    return state.columnsProblem !== null || (column !== null && state.unclear.has(keyOf(column.table, column.field)));
+  }
+
   /** How far each step is. @param {ColumnState | null} column @returns {Record<StageName, StageState>} */
   function stagesOf(column) {
     const form = column ? formStep(column) : "open";
@@ -5882,7 +5887,7 @@
     return [
       headOf("start-title", { key: title, values: { count: left } }),
       // Where the list could not be read, that a field is on is old knowledge: no green part of the bar either.
-      drawProgress(state.columnsProblem ? { ...stages, field: "unknown" } : stages, next),
+      drawProgress(isOldOn(column) ? { ...stages, field: "unknown" } : stages, next),
       ...notesOf("overview"),
       // Step 2 says it where it is its turn.
       next !== "field" && state.columnsProblem ? listNote() : null,
@@ -5931,9 +5936,8 @@
         const problem = found === "failed" || (name === "installation" && isNext && found === "open");
         const passed = found === "done" || found === "unknown" || found === "waiting";
         const isAsked = name === "form" && column !== null && isAskedFor(column);
-        // No tick where the list could not be read, so that „on“ is old knowledge, and none where a form of
-        // the table cannot be read.
-        const isUnsure = found === "done" && ((name === "field" && state.columnsProblem !== null) || (name === "form" && column !== null && hasUnreadableForm(column.table)));
+        // No tick where „on“ is old knowledge, and none where a form of the table cannot be read.
+        const isUnsure = found === "done" && ((name === "field" && isOldOn(column)) || (name === "form" && column !== null && hasUnreadableForm(column.table)));
         const isTicked = found === "done" && !isUnsure;
         const look = problem ? "is-wrong" : isNext ? "is-next" : isTicked ? "is-done" : isUnsure || found === "unknown" ? "is-unknown" : found === "waiting" || isAsked ? "is-open" : "is-later";
         return el(
@@ -6585,7 +6589,7 @@
     const steps = [teamStep(), stateOfForm(column), stateOfTrial(column)];
     /** @type {[Reservation, boolean][]} */
     const found = [
-      ["old", state.columnsProblem !== null || state.unclear.has(keyOf(column.table, column.field))],
+      ["old", isOldOn(column)],
       // For a team that is missing. A setting that somebody else has to make counts as the setting.
       ["waiting", accessStep() === "waiting"],
       ["setting", isSettingMissing()],
