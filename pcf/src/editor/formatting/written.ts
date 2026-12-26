@@ -190,7 +190,8 @@ export function lostBreaks(before: Written, changes: ChangeSet, after: Written):
                 return;
             }
             const at = changes.mapPos(from, 1);
-            const isThere = changes.mapPos(from + 1, -1) === at + 1;
+            // What was typed over it stands in the same place.
+            const isThere = changes.mapPos(from + 1, -1) === at + 1 && after.text.charAt(at) === "\\";
             if (isThere && after.tree.resolveInner(at, 1).name !== "HardBreak" && !isAsWritten(after, at)) {
                 lost.push({ from: at, to: at + 1, insert: "" });
             }

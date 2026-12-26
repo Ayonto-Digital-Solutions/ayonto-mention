@@ -46,6 +46,14 @@ describe("a backslash that stands for a line break goes with it", () => {
         expect(afterOne(before, key)).toBe(expected);
     });
 
+    test.each(["'x", "'!", "§x"])("and what is written over a line that has nothing else stands there: %s", (key) => {
+        const view = fieldAt("a\\\n‖\\\n‖b");
+        act(view, key);
+        expect(marked(view)).toBe(`a\\\n${key.slice(1)}‖\nb`);
+        undo(view);
+        expect(docOf(view)).toBe("a\\\n\\\nb");
+    });
+
     test("and one written by hand somewhere else stays", () => {
         expect(after("C:\\\\Daten‖\n\nB", "'x")).toBe("C:\\\\Datenx‖\n\nB");
         expect(after("Milch\\\nBrot‖", "'x")).toBe("Milch\\\nBrotx‖");
