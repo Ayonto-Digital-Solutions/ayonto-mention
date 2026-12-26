@@ -198,7 +198,8 @@ describe("an edit made in the field", () => {
 
         type("eins\nzwei \\<b\\> &amp;");
 
-        expect(control.getOutputs().field).toBe("eins\nzwei ‹b› &");
+        // Every character that was typed is there, the backslashes and the name of a character as well.
+        expect(control.getOutputs().field).toBe("eins\nzwei \\‹b\\› ＆amp;");
     });
 });
 
