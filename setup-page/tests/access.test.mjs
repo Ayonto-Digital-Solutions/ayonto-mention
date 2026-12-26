@@ -57,6 +57,30 @@ test("the administration role takes one more yes", async ({ open, dataverse }) =
   expect(has(dataverse, TEAM.a, ADMIN_ROLE, UNIT.root)).toBe(true);
 });
 
+test("with member's privilege inheritance off, nobody is told the team may use or set up the fields now", async ({ open, dataverse }) => {
+  dataverse.roles.forEach((role) => (role.isinherited = 0));
+  dataverse.roles.forEach((role) => (role.teams = role.teams.filter((which) => which !== TEAM.b)));
+  const page = await open("access");
+  await page.locator("#access-teams").click();
+  await toggle(page, TEAM.b, "user").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText("Team B hat die Rolle. Eine Einstellung fehlt noch: Erst dann dürfen die Mitglieder die Felder benutzen.");
+  await expect(notice(page), "and how to change it").toContainText("„Rechtevererbung des Mitglieds“");
+  await expect(notice(page)).not.toContainText("darf jetzt");
+  await expect(notice(page), "not the green of something that works").toHaveClass(/is-warning/);
+  expect(has(dataverse, TEAM.b, USER_ROLE, UNIT.north), "the role is given all the same").toBe(true);
+
+  await toggle(page, TEAM.a, "admin").click();
+  await page.locator("#dialog-check").check();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page)).toContainText("Team A hat die Rolle. Eine Einstellung fehlt noch: Erst dann dürfen die Mitglieder die Felder einrichten.");
+  await expect(notice(page)).not.toContainText("darf jetzt");
+
+  await toggle(page, TEAM.a, "admin").click();
+  await page.locator("#dialog-confirm").click();
+  await expect(notice(page), "taking it away is said as ever").toContainText("Team A darf die Felder nicht mehr einrichten.");
+});
+
 test("the default team is said to hold everybody", async ({ open }) => {
   const page = await open("access");
   await page.locator("#access-teams").click();

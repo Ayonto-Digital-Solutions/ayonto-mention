@@ -727,6 +727,18 @@ test.describe("finished", () => {
     await expect(page.locator("#start-hints")).toHaveCount(0);
   });
 
+  test("without that setting, giving a team access says that the setting is missing, not that it works now", async ({ open, dataverse }) => {
+    inherit(dataverse, 0);
+    for (const role of dataverse.roles) role.teams = [];
+    const page = await open("start");
+    await page.locator(`#start-team-${TEAM.a}`).check();
+    await page.locator("#start-give").click();
+    await confirm(page);
+    await expect(notice(page)).toContainText("Team A hat die Rolle. Eine Einstellung fehlt noch:");
+    await expect(page.locator("#panel-overview")).not.toContainText("darf jetzt");
+    await expect(title(page)).toHaveText("Fast fertig. Eine Einstellung fehlt noch.");
+  });
+
   test("without that setting a field is not listed as finished while another one is set up", async ({ open, dataverse }) => {
     inherit(dataverse, 0);
     const page = await open("start");

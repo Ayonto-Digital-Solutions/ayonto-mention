@@ -849,6 +849,8 @@
     "access.take.foreign": "Zurückgeben kann diese Seite nur die Rolle der eigenen Einheit „{unit}“.",
     "access.given.user": "{team} darf jetzt die Felder benutzen.",
     "access.given.admin": "{team} darf jetzt die Felder einrichten.",
+    "access.givenButSetting.user": "{team} hat die Rolle. Eine Einstellung fehlt noch: Erst dann dürfen die Mitglieder die Felder benutzen. {how}",
+    "access.givenButSetting.admin": "{team} hat die Rolle. Eine Einstellung fehlt noch: Erst dann dürfen die Mitglieder die Felder einrichten. {how}",
     "access.taken.user": "{team} darf die Felder nicht mehr benutzen.",
     "access.taken.admin": "{team} darf die Felder nicht mehr einrichten.",
     "access.takenPartly": "{team}: „{may}“ ist noch eingeschaltet. Entzogen sind {gone} von {count} Zuweisungen der Rolle. {reason}",
@@ -1623,6 +1625,8 @@
     "access.take.foreign": "This page can only give back the role of the team's own unit “{unit}”.",
     "access.given.user": "{team} can use the fields now.",
     "access.given.admin": "{team} can set up the fields now.",
+    "access.givenButSetting.user": "{team} has the role. One setting is still missing: only then can its members use the fields. {how}",
+    "access.givenButSetting.admin": "{team} has the role. One setting is still missing: only then can its members set up the fields. {how}",
     "access.taken.user": "{team} can no longer use the fields.",
     "access.taken.admin": "{team} can no longer set up the fields.",
     "access.takenPartly": "{team}: “{may}” is still switched on. {gone} of {count} assignments of the role have been removed. {reason}",
@@ -4529,7 +4533,10 @@
       } else {
         team.roles.delete(role);
       }
-      if ((after.length > 0) === give) {
+      if (give && after.length > 0 && isNotInherited()) {
+        // The role is there, and no member gets anything by it yet.
+        tell(area, { kind: "warning", text: { key: /** @type {TextKey} */ (`access.givenButSetting.${role}`), values: { ...values, how: { key: "roles.notInherited.todo" } } } });
+      } else if ((after.length > 0) === give) {
         tell(area, { kind: "good", text: { key: /** @type {TextKey} */ (`access.${give ? "given" : "taken"}.${role}`), values } });
       } else if (gone > 0) {
         tell(area, { kind: "warning", text: { key: "access.takenPartly", values: { ...values, gone, count: before.length, reason: problem ?? "" } } });
