@@ -550,10 +550,10 @@
     <value>Bild</value>
   </data>
   <data name="Editor_ImageWaiting" xml:space="preserve">
-    <value>„{0}“ wartet</value>
+    <value>„{0}“ wird als Nächstes hochgeladen.</value>
   </data>
   <data name="Editor_ImageUploading" xml:space="preserve">
-    <value>„{0}“ wird hochgeladen …</value>
+    <value>„{0}“ wird hochgeladen. Bitte erst danach speichern.</value>
   </data>
   <data name="Editor_ImageInserted" xml:space="preserve">
     <value>„{0}“ eingefügt</value>
@@ -562,7 +562,7 @@
     <value>Abbrechen</value>
   </data>
   <data name="Editor_ImageCancelUpload" xml:space="preserve">
-    <value>„{0}“ abbrechen</value>
+    <value>Abbrechen: „{0}“</value>
   </data>
   <data name="Editor_ImageCancelled" xml:space="preserve">
     <value>„{0}“ abgebrochen</value>
@@ -598,16 +598,16 @@
     <value>„{0}“ wurde nicht als Bild angenommen. Die Datei ist womöglich beschädigt.</value>
   </data>
   <data name="Editor_ImageUnreachable" xml:space="preserve">
-    <value>„{0}“ wurde nicht hochgeladen: Der Server war nicht erreichbar.</value>
+    <value>„{0}“ wurde nicht hochgeladen: Der Server war nicht erreichbar. Bitte erneut versuchen.</value>
   </data>
   <data name="Editor_ImageTimeout" xml:space="preserve">
-    <value>„{0}“ wurde nicht hochgeladen: Es hat zu lange gedauert.</value>
+    <value>„{0}“ wurde nicht hochgeladen: Es hat zu lange gedauert. Bitte erneut versuchen.</value>
   </data>
   <data name="Editor_ImageFailed" xml:space="preserve">
     <value>„{0}“ wurde nicht hochgeladen. Bitte erneut versuchen.</value>
   </data>
   <data name="Editor_ImageTooMany" xml:space="preserve">
-    <value>Bitte höchstens 10 Bilder auf einmal.</value>
+    <value>Es wurde kein Bild eingefügt. Bitte höchstens 10 auf einmal auswählen.</value>
   </data>
   <data name="Editor_ImageNotHere" xml:space="preserve">
     <value>An dieser Stelle geht kein Bild. Bitte eine andere wählen.</value>

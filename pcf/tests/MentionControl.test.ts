@@ -1064,6 +1064,23 @@ describe("the strings the editor ships", () => {
         }
     });
 
+    it("say of an image on its way that saving has to wait, and of one that did not make it what to do", () => {
+        for (const [strings, wait, again] of [
+            [english, /Please wait before you save\.$/, /Please try again\.$/],
+            [german, /Bitte erst danach speichern\.$/, /Bitte erneut versuchen\.$/],
+        ] as const) {
+            expect(strings.get("Editor_ImageUploading")).toMatch(wait);
+            for (const key of ["Editor_ImageUnreachable", "Editor_ImageTimeout", "Editor_ImageFailed"]) {
+                expect(strings.get(key)).toMatch(again);
+            }
+            for (const key of ["Waiting", "Uploading", "CancelUpload", "Unreachable", "Timeout"]) {
+                expect(strings.get(`Editor_Image${key}`)).toContain("{0}");
+            }
+            // The name somebody hears starts with what the button shows.
+            expect(strings.get("Editor_ImageCancelUpload")).toMatch(new RegExp(`^${strings.get("Editor_ImageCancel") ?? "-"}: `));
+        }
+    });
+
     it("take a value as the characters it is: a dollar sign is no pattern", async () => {
         await start({ value: "Zeile" });
 

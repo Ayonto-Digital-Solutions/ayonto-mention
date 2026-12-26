@@ -550,10 +550,10 @@
     <value>Image</value>
   </data>
   <data name="Editor_ImageWaiting" xml:space="preserve">
-    <value>“{0}” is waiting</value>
+    <value>“{0}” will be uploaded next.</value>
   </data>
   <data name="Editor_ImageUploading" xml:space="preserve">
-    <value>Uploading “{0}” …</value>
+    <value>Uploading “{0}”. Please wait before you save.</value>
   </data>
   <data name="Editor_ImageInserted" xml:space="preserve">
     <value>“{0}” inserted</value>
@@ -562,7 +562,7 @@
     <value>Cancel</value>
   </data>
   <data name="Editor_ImageCancelUpload" xml:space="preserve">
-    <value>Cancel “{0}”</value>
+    <value>Cancel: “{0}”</value>
   </data>
   <data name="Editor_ImageCancelled" xml:space="preserve">
     <value>“{0}” cancelled</value>
@@ -598,16 +598,16 @@
     <value>“{0}” was not accepted as an image. The file may be damaged.</value>
   </data>
   <data name="Editor_ImageUnreachable" xml:space="preserve">
-    <value>“{0}” was not uploaded: the server could not be reached.</value>
+    <value>“{0}” was not uploaded: the server could not be reached. Please try again.</value>
   </data>
   <data name="Editor_ImageTimeout" xml:space="preserve">
-    <value>“{0}” was not uploaded: it took too long.</value>
+    <value>“{0}” was not uploaded: it took too long. Please try again.</value>
   </data>
   <data name="Editor_ImageFailed" xml:space="preserve">
     <value>“{0}” was not uploaded. Please try again.</value>
   </data>
   <data name="Editor_ImageTooMany" xml:space="preserve">
-    <value>Please add no more than 10 images at once.</value>
+    <value>No image was inserted. Please choose no more than 10 at once.</value>
   </data>
   <data name="Editor_ImageNotHere" xml:space="preserve">
     <value>An image cannot go here. Please choose another place.</value>
